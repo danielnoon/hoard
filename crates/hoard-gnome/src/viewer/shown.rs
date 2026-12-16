@@ -1,0 +1,556 @@
+//! What the viewer shows for the core's state and the file's, with no GTK
+//! (docs/design/gnome-screens.md, The viewer and States).
+
+use hoard_core::grid::{GridFailure, ItemKind};
+use hoard_core::viewer::{ViewerFile, ViewerItem, ViewerState, ViewerStatus};
+
+use crate::strings;
+
+/// Where the fetch and decoding of the picture's file has got to, or the playing of a
+/// video's or a sound's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileState {
+    /// Nothing asked for: the file is not known yet, or the item has nothing to fetch.
+    Idle,
+    /// The picture is being fetched; the player waits for its stream, at the start or
+    /// after a seek.
+    Fetching,
+    /// The picture is decoded; the player's stream flows.
+    Decoded,
+    /// The picture would not decode; this computer has no decoder for the stream.
+    CouldNotDecode,
+    CouldNotFetch,
+    /// The player failed for another reason than reading its file.
+    CouldNotPlay,
+}
+
+/// What stands where the media would be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    /// A picture: the file once decoded, the grid's thumbnail until then.
+    Picture,
+    /// A video or a sound with its player: until the first frame, the thumbnail fitted
+    /// or the kind's icon; a sound keeps its own page.
+    Playback,
+    /// This computer has no decoder for the video's or sound's stream.
+    CantPlay,
+    /// The picture's bytes would not decode.
+    CantShowImage,
+    /// A file of no first-class kind.
+    OtherKind,
+    /// The item or its file could not be read.
+    Failed {
+        reason: &'static str,
+        /// Whether to offer Try Again.
+        can_retry: bool,
+        /// Whether Try Again fetches the file again, rather than reads the item again.
+        fetch: bool,
+    },
+    /// Deleted while open; `next` is the position of the item that followed it, if one
+    /// did.
+    Gone { next: Option<u64> },
+}
+
+/// Whether `kind` is shown as a picture.
+pub fn is_picture(kind: ItemKind) -> bool {
+    matches!(kind, ItemKind::Image | ItemKind::Animation)
+}
+
+/// The position of the item that followed one that is gone, for Next Item. The core
+/// keeps the gone item at its position; the grid may or may not have dropped it from
+/// its count yet. `count_before` is the count the viewer last saw while the item was
+/// there: a smaller count now means the grid dropped it, so what followed it is at its
+/// position; otherwise it is at the next one.
+pub fn gone_next(state: &ViewerState, count_before: Option<u64>) -> Option<u64> {
+    let (position, count) = (state.position?, state.count?);
+    if count_before.is_some_and(|before| count < before) {
+        return (position < count).then_some(position);
+    }
+    state.has_next.then_some(position + 1)
+}
+
+/// The page for a state of the core's viewer and of the picture's file; `count_before`
+/// is [`gone_next`]'s.
+pub fn page(state: &ViewerState, file: FileState, count_before: Option<u64>) -> Page {
+    match &state.status {
+        ViewerStatus::Gone => Page::Gone {
+            next: gone_next(state, count_before),
+        },
+        ViewerStatus::Failed { reason, can_retry } => Page::Failed {
+            reason: reason_in_words(reason),
+            can_retry: *can_retry,
+            fetch: false,
+        },
+        ViewerStatus::Loading => match state.item.as_ref().map(|item| item.kind) {
+            Some(ItemKind::Video | ItemKind::Audio) => Page::Playback,
+            _ => Page::Picture,
+        },
+        ViewerStatus::Ready => match state.item.as_ref().map(|item| item.kind) {
+            Some(ItemKind::Other) => Page::OtherKind,
+            Some(ItemKind::Video | ItemKind::Audio) => match file {
+                FileState::CouldNotDecode => Page::CantPlay,
+                FileState::CouldNotFetch => Page::Failed {
+                    reason: strings::viewer_file_failed(),
+                    can_retry: true,
+                    fetch: true,
+                },
+                FileState::CouldNotPlay => Page::Failed {
+                    reason: strings::viewer_playback_failed(),
+                    can_retry: true,
+                    fetch: true,
+                },
+                FileState::Idle | FileState::Fetching | FileState::Decoded => Page::Playback,
+            },
+            _ => match file {
+                FileState::CouldNotDecode => Page::CantShowImage,
+                FileState::CouldNotFetch => Page::Failed {
+                    reason: strings::viewer_file_failed(),
+                    can_retry: true,
+                    fetch: true,
+                },
+                FileState::Idle
+                | FileState::Fetching
+                | FileState::Decoded
+                | FileState::CouldNotPlay => Page::Picture,
+            },
+        },
+    }
+}
+
+/// The picture's file to fetch for `state`: only a ready picture has one.
+pub fn file_to_fetch(state: &ViewerState) -> Option<(&ViewerItem, &ViewerFile)> {
+    if state.status != ViewerStatus::Ready {
+        return None;
+    }
+    let item = state.item.as_ref()?;
+    if !is_picture(item.kind) {
+        return None;
+    }
+    Some((item, item.file.as_ref()?))
+}
+
+/// The video's or sound's file to play for `state`: only a ready one has one.
+pub fn media_to_play(state: &ViewerState) -> Option<(&ViewerItem, &ViewerFile)> {
+    if state.status != ViewerStatus::Ready {
+        return None;
+    }
+    let item = state.item.as_ref()?;
+    if !matches!(item.kind, ItemKind::Video | ItemKind::Audio) {
+        return None;
+    }
+    Some((item, item.file.as_ref()?))
+}
+
+/// Whether the media is being waited for, which shows a spinner once it has taken more
+/// than a second: a picture's file, or a video's or sound's stream at its start or
+/// after a seek.
+pub fn waiting(state: &ViewerState, file: FileState) -> bool {
+    match page(state, file, None) {
+        Page::Picture => {
+            state.status == ViewerStatus::Loading
+                || file == FileState::Fetching
+                || (file == FileState::Idle && file_to_fetch(state).is_some())
+        }
+        Page::Playback => {
+            state.status == ViewerStatus::Loading
+                || matches!(file, FileState::Idle | FileState::Fetching)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the back gesture is withheld: only while the picture is shown and zoomed in
+/// (`fits` is the zoom's, `None` while there is no picture).
+pub fn can_pop(page: Page, fits: Option<bool>) -> bool {
+    page != Page::Picture || fits.unwrap_or(true)
+}
+
+/// Whether the header and the controls hide after three seconds: over a picture, and
+/// over a video while it plays; not while it is paused, on a state page or the
+/// other-kind page, nor over a sound.
+pub fn hides_chrome(page: Page, kind: Option<ItemKind>, playing: bool) -> bool {
+    match page {
+        Page::Picture => true,
+        Page::Playback => kind == Some(ItemKind::Video) && playing,
+        _ => false,
+    }
+}
+
+/// Whether the zoom's three buttons are shown.
+pub fn zoom_buttons(page: Page) -> bool {
+    page == Page::Picture
+}
+
+/// The header's title: the item's title or file name, else its kind's word.
+pub fn title(item: Option<&ViewerItem>) -> String {
+    let Some(item) = item else {
+        return String::new();
+    };
+    item.title
+        .clone()
+        .filter(|title| !title.is_empty())
+        .or_else(|| {
+            item.file
+                .as_ref()
+                .and_then(|file| file.file_name.clone())
+                .filter(|name| !name.is_empty())
+        })
+        .unwrap_or_else(|| kind_word(item.kind).to_owned())
+}
+
+/// What a kind is called, for an item with no name.
+pub fn kind_word(kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::Image | ItemKind::Animation => strings::viewer_kind_image(),
+        ItemKind::Video => strings::viewer_kind_video(),
+        ItemKind::Audio => strings::viewer_kind_sound(),
+        ItemKind::Other => strings::viewer_kind_file(),
+    }
+}
+
+/// "12 of 1204", under the title; none for an item shown by itself.
+pub fn position_line(state: &ViewerState) -> Option<String> {
+    let (position, count) = (state.position? + 1, state.count?);
+    Some(strings::viewer_position(
+        &position.to_string(),
+        &count.to_string(),
+    ))
+}
+
+/// A failure of the read in a sentence.
+fn reason_in_words(failure: &GridFailure) -> &'static str {
+    match failure {
+        GridFailure::NoAnswer => strings::grid_no_answer(),
+        GridFailure::NotAllowed => strings::viewer_not_allowed(),
+        GridFailure::DeviceRevoked => strings::grid_device_revoked(),
+        GridFailure::Gone
+        | GridFailure::SavedQueryWrong
+        | GridFailure::Refused { .. }
+        | GridFailure::Failed { .. } => strings::viewer_failed(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hoard_core::http::{HttpMethod, HttpRequest};
+
+    fn file(name: Option<&str>) -> ViewerFile {
+        ViewerFile {
+            request: HttpRequest::new(HttpMethod::Get, "http://hoard/file"),
+            file_name: name.map(str::to_owned),
+            media_type: None,
+            type_name: None,
+            size: 10,
+            width: Some(4),
+            height: Some(3),
+            duration_ms: None,
+        }
+    }
+
+    fn item(kind: ItemKind, title: Option<&str>, name: Option<&str>) -> ViewerItem {
+        ViewerItem {
+            id: "1".to_owned(),
+            kind,
+            title: title.map(str::to_owned),
+            thumbnail: None,
+            file: Some(file(name)),
+            subtitles: Vec::new(),
+            cover: None,
+        }
+    }
+
+    fn state(item: Option<ViewerItem>, status: ViewerStatus) -> ViewerState {
+        ViewerState {
+            position: Some(11),
+            count: Some(1204),
+            tile: Some(11),
+            has_previous: true,
+            has_next: true,
+            item,
+            status,
+            details: None,
+        }
+    }
+
+    fn ready(kind: ItemKind) -> ViewerState {
+        state(Some(item(kind, None, None)), ViewerStatus::Ready)
+    }
+
+    #[test]
+    fn the_title_is_the_title_then_the_file_name_then_the_kinds_word() {
+        assert_eq!(
+            title(Some(&item(ItemKind::Image, Some("Otter"), Some("a.png")))),
+            "Otter"
+        );
+        assert_eq!(
+            title(Some(&item(ItemKind::Image, None, Some("a.png")))),
+            "a.png"
+        );
+        assert_eq!(title(Some(&item(ItemKind::Image, Some(""), None))), "Image");
+        assert_eq!(title(Some(&item(ItemKind::Video, None, None))), "Video");
+        assert_eq!(title(Some(&item(ItemKind::Audio, None, None))), "Sound");
+        assert_eq!(title(Some(&item(ItemKind::Other, None, None))), "File");
+        assert_eq!(title(None), "");
+    }
+
+    #[test]
+    fn the_position_counts_from_one_with_the_digits_ungrouped() {
+        assert_eq!(
+            position_line(&ready(ItemKind::Image)).as_deref(),
+            Some("12 of 1204")
+        );
+        let mut alone = ready(ItemKind::Image);
+        alone.position = None;
+        alone.count = None;
+        assert_eq!(position_line(&alone), None);
+    }
+
+    #[test]
+    fn a_picture_waits_for_its_file_and_then_shows_it() {
+        let state = ready(ItemKind::Image);
+        assert_eq!(page(&state, FileState::Fetching, None), Page::Picture);
+        assert!(waiting(&state, FileState::Fetching));
+        assert!(waiting(&state, FileState::Idle));
+        assert_eq!(page(&state, FileState::Decoded, None), Page::Picture);
+        assert!(!waiting(&state, FileState::Decoded));
+    }
+
+    #[test]
+    fn an_item_being_read_shows_its_thumbnail_and_waits() {
+        let state = state(
+            Some(item(ItemKind::Image, None, None)),
+            ViewerStatus::Loading,
+        );
+        assert_eq!(page(&state, FileState::Idle, None), Page::Picture);
+        assert!(waiting(&state, FileState::Idle));
+    }
+
+    #[test]
+    fn bytes_that_would_not_decode_are_cant_show() {
+        assert_eq!(
+            page(&ready(ItemKind::Image), FileState::CouldNotDecode, None),
+            Page::CantShowImage
+        );
+    }
+
+    #[test]
+    fn a_failed_fetch_offers_to_fetch_again() {
+        assert_eq!(
+            page(&ready(ItemKind::Animation), FileState::CouldNotFetch, None),
+            Page::Failed {
+                reason: "The file could not be loaded",
+                can_retry: true,
+                fetch: true
+            }
+        );
+    }
+
+    #[test]
+    fn a_failed_read_gives_its_reason_and_reads_again() {
+        let failed = state(
+            None,
+            ViewerStatus::Failed {
+                reason: GridFailure::NoAnswer,
+                can_retry: true,
+            },
+        );
+        assert_eq!(
+            page(&failed, FileState::Idle, None),
+            Page::Failed {
+                reason: "The library did not answer",
+                can_retry: true,
+                fetch: false
+            }
+        );
+    }
+
+    #[test]
+    fn a_gone_item_offers_the_next_or_the_grid() {
+        let mut gone = state(None, ViewerStatus::Gone);
+        assert_eq!(
+            page(&gone, FileState::Idle, None),
+            Page::Gone { next: Some(12) }
+        );
+        gone.has_next = false;
+        assert_eq!(
+            page(&gone, FileState::Idle, None),
+            Page::Gone { next: None }
+        );
+    }
+
+    #[test]
+    fn other_kinds_and_media_have_pages_of_their_own_and_nothing_to_fetch() {
+        assert_eq!(
+            page(&ready(ItemKind::Other), FileState::Idle, None),
+            Page::OtherKind
+        );
+        assert_eq!(
+            page(&ready(ItemKind::Video), FileState::Idle, None),
+            Page::Playback
+        );
+        assert_eq!(
+            page(&ready(ItemKind::Audio), FileState::Idle, None),
+            Page::Playback
+        );
+        assert!(file_to_fetch(&ready(ItemKind::Video)).is_none());
+        assert!(file_to_fetch(&ready(ItemKind::Other)).is_none());
+        assert!(file_to_fetch(&ready(ItemKind::Image)).is_some());
+        assert!(file_to_fetch(&state(None, ViewerStatus::Loading)).is_none());
+    }
+
+    #[test]
+    fn a_ready_video_or_sound_is_played_and_a_picture_or_other_file_is_not() {
+        assert!(media_to_play(&ready(ItemKind::Video)).is_some());
+        assert!(media_to_play(&ready(ItemKind::Audio)).is_some());
+        assert!(media_to_play(&ready(ItemKind::Image)).is_none());
+        assert!(media_to_play(&ready(ItemKind::Other)).is_none());
+        let loading = state(
+            Some(item(ItemKind::Video, None, None)),
+            ViewerStatus::Loading,
+        );
+        assert!(media_to_play(&loading).is_none());
+    }
+
+    #[test]
+    fn a_video_waits_until_its_stream_flows() {
+        let video = ready(ItemKind::Video);
+        assert!(waiting(&video, FileState::Idle));
+        assert!(waiting(&video, FileState::Fetching));
+        assert!(!waiting(&video, FileState::Decoded));
+        assert!(!waiting(&video, FileState::CouldNotDecode));
+    }
+
+    #[test]
+    fn a_stream_with_no_decoder_is_cant_play_and_another_failure_offers_to_try_again() {
+        let video = ready(ItemKind::Video);
+        assert_eq!(
+            page(&video, FileState::CouldNotDecode, None),
+            Page::CantPlay
+        );
+        assert_eq!(
+            page(&ready(ItemKind::Audio), FileState::CouldNotDecode, None),
+            Page::CantPlay
+        );
+        assert_eq!(
+            page(&video, FileState::CouldNotFetch, None),
+            Page::Failed {
+                reason: strings::viewer_file_failed(),
+                can_retry: true,
+                fetch: true
+            }
+        );
+        assert_eq!(
+            page(&video, FileState::CouldNotPlay, None),
+            Page::Failed {
+                reason: strings::viewer_playback_failed(),
+                can_retry: true,
+                fetch: true
+            }
+        );
+    }
+
+    /// A gone item as the core sends it: the item still there, the status Gone.
+    fn gone(position: u64, count: u64) -> ViewerState {
+        let mut gone = state(Some(item(ItemKind::Image, None, None)), ViewerStatus::Gone);
+        gone.position = Some(position);
+        gone.count = Some(count);
+        gone.has_previous = position > 0;
+        gone.has_next = position + 1 < count;
+        gone
+    }
+
+    #[test]
+    fn next_item_goes_to_what_followed_a_gone_item_while_the_grid_still_counts_it() {
+        // A, B, C, D viewing B (position 1), trashed: the grid still has four.
+        assert_eq!(gone_next(&gone(1, 4), Some(4)), Some(2));
+        assert_eq!(gone_next(&gone(1, 4), None), Some(2));
+    }
+
+    #[test]
+    fn next_item_goes_to_its_own_position_once_the_grid_dropped_the_gone_item() {
+        // The grid now has A, C, D: C is at position 1, and "next" would skip it.
+        assert_eq!(gone_next(&gone(1, 3), Some(4)), Some(1));
+        // A, B, C viewing B, trashed: A, C.
+        assert_eq!(gone_next(&gone(1, 2), Some(3)), Some(1));
+    }
+
+    #[test]
+    fn back_to_the_grid_shows_only_when_nothing_followed() {
+        // A, B, C viewing C: the grid still counts it, or has dropped it.
+        assert_eq!(gone_next(&gone(2, 3), Some(3)), None);
+        assert_eq!(gone_next(&gone(2, 2), Some(3)), None);
+        assert_eq!(
+            page(&gone(2, 2), FileState::Idle, Some(3)),
+            Page::Gone { next: None }
+        );
+        assert_eq!(
+            page(&gone(1, 2), FileState::Idle, Some(3)),
+            Page::Gone { next: Some(1) }
+        );
+    }
+
+    #[test]
+    fn a_failed_read_with_an_item_present_shows_the_failure() {
+        let failed = state(
+            Some(item(ItemKind::Image, None, None)),
+            ViewerStatus::Failed {
+                reason: GridFailure::NotAllowed,
+                can_retry: false,
+            },
+        );
+        assert_eq!(
+            page(&failed, FileState::Fetching, None),
+            Page::Failed {
+                reason: "This library does not let you see this item",
+                can_retry: false,
+                fetch: false
+            }
+        );
+    }
+
+    #[test]
+    fn a_video_being_read_shows_its_poster_and_not_the_pictures_zoom() {
+        let loading = state(
+            Some(item(ItemKind::Video, None, None)),
+            ViewerStatus::Loading,
+        );
+        let page = page(&loading, FileState::Idle, None);
+        assert_eq!(page, Page::Playback);
+        assert!(!zoom_buttons(page));
+        assert!(zoom_buttons(Page::Picture));
+    }
+
+    #[test]
+    fn the_back_gesture_is_withheld_only_while_the_picture_is_shown_zoomed_in() {
+        assert!(!can_pop(Page::Picture, Some(false)));
+        assert!(can_pop(Page::Picture, Some(true)));
+        assert!(can_pop(Page::Picture, None));
+        // A zoom that outlives its page, such as a failed read over a zoomed picture.
+        assert!(can_pop(Page::CantShowImage, Some(false)));
+        assert!(can_pop(Page::Playback, Some(false)));
+        assert!(can_pop(Page::Gone { next: None }, Some(false)));
+    }
+
+    #[test]
+    fn the_header_and_controls_hide_over_a_picture_or_a_playing_video_only() {
+        assert!(hides_chrome(Page::Picture, Some(ItemKind::Image), false));
+        assert!(hides_chrome(Page::Playback, Some(ItemKind::Video), true));
+        assert!(!hides_chrome(Page::Playback, Some(ItemKind::Video), false));
+        assert!(!hides_chrome(Page::Playback, Some(ItemKind::Audio), true));
+        assert!(!hides_chrome(Page::CantPlay, Some(ItemKind::Video), false));
+        assert!(!hides_chrome(Page::OtherKind, Some(ItemKind::Other), false));
+        assert!(!hides_chrome(
+            Page::CantShowImage,
+            Some(ItemKind::Image),
+            false
+        ));
+        assert!(!hides_chrome(Page::Gone { next: None }, None, false));
+        let failed = Page::Failed {
+            reason: "",
+            can_retry: true,
+            fetch: false,
+        };
+        assert!(!hides_chrome(failed, None, true));
+    }
+}

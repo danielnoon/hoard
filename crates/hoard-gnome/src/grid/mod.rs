@@ -19,6 +19,9 @@ pub mod model;
 /// A tile and its factory.
 pub mod tile;
 
+/// The menus of a tile.
+pub mod tile_menu;
+
 /// The path bar and the count above the grid.
 pub mod place_row;
 

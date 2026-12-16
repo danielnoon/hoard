@@ -217,7 +217,7 @@ pub fn server_disk_full(percent: u64) -> String {
     format!("The server's disk is {percent}% full")
 }
 
-/// Android, the content description and tooltip of a top bar's back arrow
+/// Android, the content description and tooltip of a top bar's back arrow; GNOME viewer, the tooltip of the header's back button
 pub fn back() -> &'static str {
     "Back"
 }
@@ -715,7 +715,7 @@ pub fn forget_body() -> &'static str {
     "This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code."
 }
 
-/// Android dialog's text button that gives up what the dialog asks
+/// Android dialog's text button that gives up what the dialog asks; GNOME toast's button that stops fetching an item's original
 pub fn cancel() -> &'static str {
     "Cancel"
 }
@@ -1008,7 +1008,7 @@ pub fn library_location() -> &'static str {
     "Location"
 }
 
-/// GNOME Preferences, the tooltip of the button that copies the library's location
+/// GNOME Preferences, the tooltip of the button that copies the library's location; GNOME tile's menu and viewer's item menu, the item that puts the item on the clipboard
 pub fn copy() -> &'static str {
     "Copy"
 }
@@ -1574,6 +1574,21 @@ pub fn shortcut_search_here() -> &'static str {
     "Search Here"
 }
 
+/// GNOME Keyboard Shortcuts dialog, the line under Search here: typing a letter in the grid searches too
+pub fn shortcut_search_typing() -> &'static str {
+    "Or just start typing"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what the arrow keys do in the grid: move the focus from tile to tile
+pub fn shortcut_move_focus() -> &'static str {
+    "Move Focus"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Page Up and Page Down do in the grid: move the focus by a screen of tiles
+pub fn shortcut_move_focus_screen() -> &'static str {
+    "Move Focus by a Screen"
+}
+
 /// GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library
 pub fn shortcut_search_everywhere() -> &'static str {
     "Search Everywhere"
@@ -1729,7 +1744,7 @@ pub fn mistake_other() -> &'static str {
     "Something in the search is wrong"
 }
 
-/// Android viewer's title bar, the line under the title: the item's place among the grid's items, each number already grouped by the locale
+/// Android viewer's title bar, the line under the title: the item's place among the grid's items, each number already grouped by the locale; GNOME viewer, the second line of the header under the title: where the item is among the grid's items, counted from 1, digits ungrouped
 pub fn viewer_position(position: &str, count: &str) -> String {
     format!("{position} of {count}")
 }
@@ -1739,37 +1754,67 @@ pub fn viewer_more() -> &'static str {
     "More"
 }
 
-/// Android viewer's title bar menu and its state pages' button; GNOME viewer's menu: fetches the item's file and offers it to another app
-pub fn open_in_another_app() -> &'static str {
-    "Open in Another App…"
+/// GNOME viewer, the header's title for an image with no title and no file name
+pub fn viewer_kind_image() -> &'static str {
+    "Image"
 }
 
-/// Android dialog while the item's file is fetched for another app, its title; the file's name and a progress bar are under it
-pub fn open_fetching() -> &'static str {
-    "Fetching the File"
+/// GNOME viewer, the header's title for a video with no title and no file name
+pub fn viewer_kind_video() -> &'static str {
+    "Video"
 }
 
-/// Android snackbar when no app on the device opens the kind of file fetched for Open in another app
-pub fn open_no_app() -> &'static str {
-    "No app on this device can open this file"
+/// GNOME viewer, the header's title for a sound with no title and no file name
+pub fn viewer_kind_sound() -> &'static str {
+    "Sound"
 }
 
-/// Android snackbar when the file for Open in another app could not be fetched; the reason is a sentence with no full stop
-pub fn open_fetch_failed(reason: &str) -> String {
-    format!("Couldn’t fetch the file. {reason}.")
+/// GNOME viewer, the header's title for a file of another kind with no title and no file name; also the name of its type when none is known, on its page
+pub fn viewer_kind_file() -> &'static str {
+    "File"
 }
 
-/// Why a file could not be fetched for another app: the device's storage is full. One sentence, no full stop
-pub fn reason_no_room() -> &'static str {
-    "The device has no room left"
+/// Android viewer, the content description and tooltip of the round button at the start edge shown with a mouse; GNOME viewer, the tooltip of the round button at the middle of the start edge
+pub fn viewer_previous() -> &'static str {
+    "Previous"
 }
 
-/// Why a file could not be fetched for another app: the library answered, but not with the file. One sentence, no full stop
-pub fn reason_file_refused() -> &'static str {
-    "The library did not send the file"
+/// Android viewer, the content description and tooltip of the round button at the end edge shown with a mouse; GNOME viewer, the tooltip of the round button at the middle of the end edge
+pub fn viewer_next() -> &'static str {
+    "Next"
 }
 
-/// Android viewer, a state page's title for a picture this device cannot decode
+/// GNOME viewer, the tooltip of the zoom box's first button
+pub fn viewer_zoom_out() -> &'static str {
+    "Zoom Out"
+}
+
+/// GNOME viewer, the tooltip of the zoom box's third button
+pub fn viewer_zoom_in() -> &'static str {
+    "Zoom In"
+}
+
+/// GNOME viewer, the tooltip of the zoom box's second button, which shows the zoom level and fits the picture to the window again
+pub fn viewer_best_fit() -> &'static str {
+    "Best Fit"
+}
+
+/// GNOME viewer, the zoom box's second button: the zoom level in percent of the picture's own pixels
+pub fn viewer_zoom_percent(percent: u64) -> String {
+    format!("{percent}%")
+}
+
+/// GNOME viewer, the tooltip of the zoom box's last button while the window is not fullscreen
+pub fn viewer_fullscreen() -> &'static str {
+    "Fullscreen"
+}
+
+/// GNOME viewer, the tooltip of the zoom box's last button while the window is fullscreen
+pub fn viewer_leave_fullscreen() -> &'static str {
+    "Leave Fullscreen"
+}
+
+/// Android viewer, a state page's title for a picture this device cannot decode; GNOME viewer, a status page's title when the picture's bytes would not decode
 pub fn viewer_cant_show_image() -> &'static str {
     "Can’t Show This Image"
 }
@@ -1794,42 +1839,62 @@ pub fn viewer_load_failed() -> &'static str {
     "Couldn’t Load This Item"
 }
 
-/// Android viewer, a state page's title when the item shown was deleted while it was open
+/// GNOME viewer, under "Can't Show This Image"
+pub fn viewer_cant_show_image_body() -> &'static str {
+    "This computer cannot decode its format"
+}
+
+/// GNOME viewer, a status page's title when the item could not be read or its file not be fetched; its body is one of the reasons below
+pub fn viewer_could_not_load() -> &'static str {
+    "Couldn't Load This Item"
+}
+
+/// Why an item could not be read: the user's role may not see it. One sentence, no full stop
+pub fn viewer_not_allowed() -> &'static str {
+    "This library does not let you see this item"
+}
+
+/// Why an item could not be read, for any reason without a sentence of its own. One sentence, no full stop
+pub fn viewer_failed() -> &'static str {
+    "The library could not show this item"
+}
+
+/// Why an item's file could not be fetched. One sentence, no full stop
+pub fn viewer_file_failed() -> &'static str {
+    "The file could not be loaded"
+}
+
+/// Android viewer, a state page's title when the item shown was deleted while it was open; GNOME viewer, a status page's title when the item was deleted while it was open
 pub fn viewer_gone() -> &'static str {
     "This Item Is Gone"
 }
 
-/// Android viewer, the body under This item is gone
+/// Android viewer, the body under This item is gone; GNOME viewer, under "This Item Is Gone"
 pub fn viewer_gone_body() -> &'static str {
     "It was deleted from the library"
 }
 
-/// Android viewer, the button on the page of a deleted item that moves to the next item
+/// Android viewer, the button on the page of a deleted item that moves to the next item; GNOME viewer, the button under "This Item Is Gone" when the grid has another item after it
 pub fn viewer_next_item() -> &'static str {
     "Next Item"
 }
 
-/// Android viewer, the button on the page of a deleted item when there is no next item: closes the viewer
+/// Android viewer, the button on the page of a deleted item when there is no next item: closes the viewer; GNOME viewer, the button under "This Item Is Gone" when the grid has no other item after it
 pub fn viewer_back_to_grid() -> &'static str {
     "Back to the Grid"
 }
 
-/// Android viewer, the content description and tooltip of the round button at the start edge shown with a mouse
-pub fn viewer_previous() -> &'static str {
-    "Previous"
+/// GNOME viewer, under the file name on the page of a file of no first-class kind: the name of its type, such as ZIP, then its size, such as 4.2 MB
+pub fn viewer_file_kind_and_size(kind: &str, size: &str) -> String {
+    format!("{kind}, {size}")
 }
 
-/// Android viewer, the content description and tooltip of the round button at the end edge shown with a mouse
-pub fn viewer_next() -> &'static str {
-    "Next"
-}
-
-/// Android viewer, the content description of the round button in the middle of a video or above a sound's seek row while it is paused
+/// Android viewer, the content description of the round button in the middle of a video or above a sound's seek row while it is paused; GNOME viewer, the tooltip of the control bar's first button while a video or a sound is paused
 pub fn viewer_play() -> &'static str {
     "Play"
 }
 
-/// Android viewer, the content description of the round play button while a video or a sound plays
+/// Android viewer, the content description of the round play button while a video or a sound plays; GNOME viewer, the tooltip of the control bar's first button while a video or a sound plays
 pub fn viewer_pause() -> &'static str {
     "Pause"
 }
@@ -1859,52 +1924,67 @@ pub fn viewer_turn() -> &'static str {
     "Turn"
 }
 
-/// Android viewer's title bar menu, the item that lists a video's subtitle tracks; also the first row of that list, which goes back
+/// GNOME viewer, the tooltip of the control bar's volume button; also the heading of the volume's section of the playback menu in a narrow window
+pub fn viewer_volume() -> &'static str {
+    "Volume"
+}
+
+/// GNOME viewer, the tooltip of the mute toggle in the volume's popover
+pub fn viewer_mute() -> &'static str {
+    "Mute"
+}
+
+/// Android viewer's title bar menu, the item that lists a video's subtitle tracks; also the first row of that list, which goes back; GNOME viewer, the tooltip of the control bar's subtitles button; also the heading of the subtitles' section of the playback menu in a narrow window
 pub fn viewer_subtitles() -> &'static str {
     "Subtitles"
 }
 
-/// Android viewer's title bar menu, the first choice of Subtitles, which shows none; also what Subtitles shows while none is on
+/// Android viewer's title bar menu, the first choice of Subtitles, which shows none; also what Subtitles shows while none is on; GNOME viewer, the subtitles menu's first item, which shows none
 pub fn viewer_subtitles_off() -> &'static str {
     "Off"
 }
 
-/// Android viewer's title bar menu, a choice of Subtitles or Audio track for a track with no language or name: its number, counted from 1
+/// Android viewer's title bar menu, a choice of Subtitles or Audio track for a track with no language or name: its number, counted from 1; GNOME viewer, an item of the subtitles or audio track menu for a track with no language or name: its number, counted from 1
 pub fn viewer_track(number: u64) -> String {
     format!("Track {number}")
 }
 
-/// Android viewer's title bar menu, the item that lists the speeds; also the first row of that list, which goes back
+/// GNOME viewer, the tooltip of the control bar's button that opens the playback menu
+pub fn viewer_playback_options() -> &'static str {
+    "Playback Options"
+}
+
+/// Android viewer's title bar menu, the item that lists the speeds; also the first row of that list, which goes back; GNOME viewer, the heading of the playback menu's speeds
 pub fn viewer_speed() -> &'static str {
     "Speed"
 }
 
-/// Android viewer's title bar menu, the choice of Speed at which the video or sound was made; also what Speed shows at that speed
+/// Android viewer's title bar menu, the choice of Speed at which the video or sound was made; also what Speed shows at that speed; GNOME viewer, the playback menu's item for the speed at which the video or sound was made
 pub fn viewer_speed_normal() -> &'static str {
     "Normal"
 }
 
-/// Android viewer's title bar menu, a choice of Speed other than Normal: how many times faster, such as 1.5 or 0.75; also what Speed shows at it
+/// Android viewer's title bar menu, a choice of Speed other than Normal: how many times faster, such as 1.5 or 0.75; also what Speed shows at it; GNOME viewer, the playback menu's item for another speed: how many times faster, such as 1.5 or 0.75
 pub fn viewer_speed_value(speed: &str) -> String {
     format!("{speed}×")
 }
 
-/// Android viewer's title bar menu, the item that lists the file's audio tracks, shown when it has more than one; also the first row of that list, which goes back
+/// Android viewer's title bar menu, the item that lists the file's audio tracks, shown when it has more than one; also the first row of that list, which goes back; GNOME viewer, the heading of the playback menu's audio tracks, shown when the file has more than one
 pub fn viewer_audio_track() -> &'static str {
     "Audio Track"
 }
 
-/// Android viewer's title bar menu, the item with a tick when on, that plays a video or a sound again from its start when it ends
+/// Android viewer's title bar menu, the item with a tick when on, that plays a video or a sound again from its start when it ends; GNOME viewer, the playback menu's check item that plays a video or a sound again from its start when it ends
 pub fn viewer_repeat() -> &'static str {
     "Repeat"
 }
 
-/// Android viewer, a state page's title for a video this device has no decoder for; its body is viewer_no_decoder_named or viewer_no_decoder
+/// Android viewer, a state page's title for a video this device has no decoder for; its body is viewer_no_decoder_named or viewer_no_decoder; GNOME viewer, a status page's title when this computer has no decoder for the video's format
 pub fn viewer_cant_play_video() -> &'static str {
     "Can’t Play This Video"
 }
 
-/// Android viewer, a state page's title for a sound this device has no decoder for; its body is viewer_no_decoder_named or viewer_no_decoder
+/// Android viewer, a state page's title for a sound this device has no decoder for; its body is viewer_no_decoder_named or viewer_no_decoder; GNOME viewer, a status page's title when this computer has no decoder for the sound's format
 pub fn viewer_cant_play_sound() -> &'static str {
     "Can’t Play This Sound"
 }
@@ -1914,7 +1994,22 @@ pub fn viewer_no_picture() -> &'static str {
     "This device can’t show the picture"
 }
 
-/// Android viewer's title bar, the content description and tooltip of the button that opens and closes the details
+/// GNOME viewer, under "Can't Play This Video" or "Can't Play This Sound": the codec the file uses, such as AV1, named by GStreamer
+pub fn viewer_cant_play_codec(codec: &str) -> String {
+    format!("It uses {codec}, which this computer has no decoder for")
+}
+
+/// GNOME viewer, under "Can't Play This Video" or "Can't Play This Sound" when the codec cannot be named
+pub fn viewer_cant_play_body() -> &'static str {
+    "This computer has no decoder for its format"
+}
+
+/// Why a video or a sound could not be played, for any failure but its file not being loaded. One sentence, no full stop
+pub fn viewer_playback_failed() -> &'static str {
+    "The file could not be played"
+}
+
+/// Android viewer's title bar, the content description and tooltip of the button that opens and closes the details; GNOME viewer, the title of the details pane's header, and the tooltip of the header's button that opens and closes it; GNOME tile's menu, the item that opens the item in the viewer with the details shown
 pub fn details() -> &'static str {
     "Details"
 }
@@ -1929,12 +2024,12 @@ pub fn details_collections() -> &'static str {
     "Collections"
 }
 
-/// Android viewer's details, the heading over the item's fields
+/// Android viewer's details, the heading over the item's fields; GNOME viewer's details, the heading over the item's fields
 pub fn details_fields() -> &'static str {
     "Fields"
 }
 
-/// Android viewer's details, the heading over the item's file
+/// Android viewer's details, the heading over the item's file; GNOME viewer's details, the heading over the file's kind, size and length
 pub fn details_file() -> &'static str {
     "File"
 }
@@ -1954,17 +2049,17 @@ pub fn details_artist() -> &'static str {
     "Artist"
 }
 
-/// Android viewer's details, the name of the built-in field of the date the item was made
+/// Android viewer's details, the name of the built-in field of the date the item was made; GNOME viewer's details, the name of the field for when the item's content was made
 pub fn details_created() -> &'static str {
     "Created"
 }
 
-/// Android viewer's details, the name of the built-in field of when and by whom the item was added
+/// Android viewer's details, the name of the built-in field of when and by whom the item was added; GNOME viewer's details, the name of the field for when and by whom the item was added
 pub fn details_added() -> &'static str {
     "Added"
 }
 
-/// Android viewer's details, the name of the built-in field of when and by whom the item was last changed
+/// Android viewer's details, the name of the built-in field of when and by whom the item was last changed; GNOME viewer's details, the name of the field for when and by whom the item was last changed
 pub fn details_changed() -> &'static str {
     "Changed"
 }
@@ -1989,12 +2084,12 @@ pub fn details_pages() -> &'static str {
     "Pages"
 }
 
-/// Android viewer's details, the name of the file's row of how many versions an item of several has
+/// Android viewer's details, the name of the file's row of how many versions an item of several has; GNOME viewer's details, the File section's row for how many versions the item's pages have
 pub fn details_versions() -> &'static str {
     "Versions"
 }
 
-/// Android viewer's details, the name of the file's row of how many attachments an item of several has
+/// Android viewer's details, the name of the file's row of how many attachments an item of several has; GNOME viewer's details, the File section's row for how many files go with the item as a whole
 pub fn details_attachments() -> &'static str {
     "Attachments"
 }
@@ -2004,27 +2099,17 @@ pub fn details_kind_and_type(kind: &str, format: &str) -> String {
     format!("{kind}, {format}")
 }
 
-/// Android viewer's details, a picture's or a video's width and height in pixels, written as plain digits
-pub fn details_dimensions(width: &str, height: &str) -> String {
-    format!("{width} × {height}")
+/// Android viewer's details, in the place of the details that could not be read; Try again is under it; GNOME viewer's details, in the pane when the item could not be read, over Try Again
+pub fn details_could_not_load() -> &'static str {
+    "Couldn’t load the details"
 }
 
-/// Android viewer's details, the file's dimensions and its size ({size}, such as 2.4 MB)
-pub fn details_dimensions_and_size(dimensions: &str, size: &str) -> String {
-    format!("{dimensions}, {size}")
-}
-
-/// Android viewer's details, when something happened ({date}, in the locale's medium form) and who did it
-pub fn details_moment(date: &str, name: &str) -> String {
-    format!("{date}, {name}")
-}
-
-/// Android viewer's details, the value of a yes or no field that is yes
+/// Android viewer's details, the value of a yes or no field that is yes; GNOME viewer's details, the value of a yes-or-no field that is yes
 pub fn details_yes() -> &'static str {
     "Yes"
 }
 
-/// Android viewer's details, the value of a yes or no field that is no
+/// Android viewer's details, the value of a yes or no field that is no; GNOME viewer's details, the value of a yes-or-no field that is no
 pub fn details_no() -> &'static str {
     "No"
 }
@@ -2054,7 +2139,182 @@ pub fn details_kind_other() -> &'static str {
     "File"
 }
 
-/// Android viewer's details, in the place of the details that could not be read; Try again is under it
-pub fn details_could_not_load() -> &'static str {
-    "Couldn’t load the details"
+/// GNOME viewer's details, the spoken label of a rating drawn as five stars, such as 4 of 5
+pub fn details_rating_label(value: u64) -> String {
+    format!("{value} of 5")
+}
+
+/// GNOME viewer's details, two parts of one value: the kind and the type of a file (Image, PNG), the dimensions and the size (2480 × 3508, 2.4 MB), a date and who did it
+pub fn details_pair(first: &str, second: &str) -> String {
+    format!("{first}, {second}")
+}
+
+/// Android viewer's details, a picture's or a video's width and height in pixels, written as plain digits; GNOME viewer's details, a picture's width and height in pixels
+pub fn details_dimensions(width: &str, height: &str) -> String {
+    format!("{width} × {height}")
+}
+
+/// Android viewer's details, the file's dimensions and its size ({size}, such as 2.4 MB)
+pub fn details_dimensions_and_size(dimensions: &str, size: &str) -> String {
+    format!("{dimensions}, {size}")
+}
+
+/// Android viewer's details, when something happened ({date}, in the locale's medium form) and who did it
+pub fn details_moment(date: &str, name: &str) -> String {
+    format!("{date}, {name}")
+}
+
+/// GNOME grid, the first item of a tile's menu: open the item or the folder
+pub fn open() -> &'static str {
+    "Open"
+}
+
+/// Android viewer's title bar menu and its state pages' button; GNOME viewer's menu: fetches the item's file and offers it to another app; GNOME tile's menu and viewer's item menu, and the button on the viewer's pages for a file this computer cannot show or play: hand the original to the system's app chooser
+pub fn open_in_another_app() -> &'static str {
+    "Open in Another App…"
+}
+
+/// Android dialog while the item's file is fetched for another app, its title; the file's name and a progress bar are under it
+pub fn open_fetching() -> &'static str {
+    "Fetching the File"
+}
+
+/// Android snackbar when no app on the device opens the kind of file fetched for Open in another app
+pub fn open_no_app() -> &'static str {
+    "No app on this device can open this file"
+}
+
+/// Android snackbar when the file for Open in another app could not be fetched; the reason is a sentence with no full stop
+pub fn open_fetch_failed(reason: &str) -> String {
+    format!("Couldn’t fetch the file. {reason}.")
+}
+
+/// Why a file could not be fetched for another app: the device's storage is full. One sentence, no full stop
+pub fn reason_no_room() -> &'static str {
+    "The device has no room left"
+}
+
+/// Why a file could not be fetched for another app: the library answered, but not with the file. One sentence, no full stop
+pub fn reason_file_refused() -> &'static str {
+    "The library did not send the file"
+}
+
+/// GNOME viewer, the tooltip of the header's menu button
+pub fn item_menu() -> &'static str {
+    "Item Menu"
+}
+
+/// GNOME toast, shown while the original of an item is fetched for Copy or Open in Another App, when that takes more than a second; the file's name between quotation marks
+pub fn getting_file(name: &str) -> String {
+    format!("Getting “{name}”…")
+}
+
+/// GNOME toast after an item was put on the clipboard
+pub fn copied_to_clipboard() -> &'static str {
+    "Copied to clipboard"
+}
+
+/// GNOME toast when the original of an item could not be fetched for Copy or Open in Another App
+pub fn could_not_get_file() -> &'static str {
+    "Couldn't get the file"
+}
+
+/// GNOME Keyboard Shortcuts dialog, the title of the section of keys that work in the viewer
+pub fn shortcuts_viewer() -> &'static str {
+    "Viewer"
+}
+
+/// GNOME Keyboard Shortcuts dialog, the title of the section of keys of a video and a sound in the viewer
+pub fn shortcuts_media() -> &'static str {
+    "Video and Sound"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Page Up and Left do in the viewer: go to the previous item
+pub fn shortcut_previous() -> &'static str {
+    "Previous Item"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Page Down and Right do in the viewer: go to the next item
+pub fn shortcut_next() -> &'static str {
+    "Next Item"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Home does in the grid and in the viewer: go to the first item
+pub fn shortcut_first() -> &'static str {
+    "First Item"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what End does in the grid and in the viewer: go to the last item
+pub fn shortcut_last() -> &'static str {
+    "Last Item"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+Plus does in the viewer: zoom a picture in
+pub fn shortcut_zoom_in() -> &'static str {
+    "Zoom In"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+Minus does in the viewer: zoom a picture out
+pub fn shortcut_zoom_out() -> &'static str {
+    "Zoom Out"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+0 does in the viewer: fit the picture to the window
+pub fn shortcut_best_fit() -> &'static str {
+    "Best Fit"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what F11 does in the viewer: fullscreen on and off
+pub fn shortcut_fullscreen() -> &'static str {
+    "Fullscreen"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what F9 does in the viewer: show or hide the details
+pub fn shortcut_details() -> &'static str {
+    "Details"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+C does on a tile and in the viewer: put the item on the clipboard
+pub fn shortcut_copy() -> &'static str {
+    "Copy"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Alt+Enter does on a tile: open the item in the viewer with the details shown
+pub fn shortcut_open_with_details() -> &'static str {
+    "Open With Details"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Shift+F10 and the Menu key do on a tile: open its menu
+pub fn shortcut_tile_menu() -> &'static str {
+    "Tile Menu"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Space does in the viewer on a video or a sound
+pub fn shortcut_play_pause() -> &'static str {
+    "Play or Pause"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Left does in the viewer on a video or a sound: seek ten seconds back
+pub fn shortcut_seek_back() -> &'static str {
+    "Seek Back"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Right does in the viewer on a video or a sound: seek ten seconds forward
+pub fn shortcut_seek_forward() -> &'static str {
+    "Seek Forward"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Up does in the viewer on a video or a sound
+pub fn shortcut_volume_up() -> &'static str {
+    "Volume Up"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Down does in the viewer on a video or a sound
+pub fn shortcut_volume_down() -> &'static str {
+    "Volume Down"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what M does in the viewer on a video or a sound
+pub fn shortcut_mute() -> &'static str {
+    "Mute"
 }

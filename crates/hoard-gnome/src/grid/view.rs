@@ -8,18 +8,21 @@ use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use futures_util::StreamExt;
-use gtk::glib;
+use gtk::{gdk, gio, glib};
 use hoard_core::grid::{
     EmptyKind, GridChild, GridError, GridFailure, GridModel, GridOrder, GridState, GridStatus, Tile,
 };
 use hoard_core::query::QueryState;
 use hoard_core::shell::{Place, ShellCollectionKind};
+use hoard_core::viewer::ItemViewer;
 
 use super::layout::{self, GAP, TileSize};
 use super::model::{self, GridListModel, Slot};
 use super::place_row::PlaceRow;
 use super::thumbnails::Thumbnails;
 use super::tile;
+use super::tile_menu;
+use crate::item_actions::Verb;
 use crate::navigation::{count_text, path_parts};
 use crate::search::{self, ResultLine, Width};
 use crate::strings;
@@ -306,12 +309,17 @@ pub struct Kept {
 pub struct PageEvents {
     /// A folder tile was opened.
     pub open_child: Box<dyn Fn(GridChild)>,
+    /// An item tile was opened: the viewer of it, which follows this page's grid, and
+    /// whether the details are to be shown (Alt+Enter).
+    pub open_item: Box<dyn Fn(Arc<ItemViewer>, bool)>,
     /// A state of the grid came, after the page has taken it.
     pub state: Box<dyn Fn(&GridState)>,
     /// A printable key was typed in the grid: it starts or goes on a search.
     pub typed: Box<dyn Fn(char)>,
     /// Search Everywhere was pressed on the page of a search that matched nothing.
     pub search_everywhere: Box<dyn Fn()>,
+    /// Copy or Open in Another App was chosen for the item with this id.
+    pub item_action: Box<dyn Fn(Verb, String)>,
 }
 
 /// The text scale: the `gtk-xft-dpi` setting over 96 dpi in thousandths, as libadwaita
@@ -372,6 +380,12 @@ pub struct GridPage {
     /// Until when a press on a tile is the second of a double-click that made this page.
     guarded_until: Instant,
     xft_dpi: RefCell<Option<glib::SignalHandlerId>>,
+    /// The tile's menu, a popover of the grid view, and the tile it was last opened for
+    /// (the core's position), which its actions are for.
+    menu: gtk::PopoverMenu,
+    menu_for: RefCell<Option<tile_menu::Target>>,
+    item_menu: gio::Menu,
+    folder_menu: gio::Menu,
 }
 
 impl GridPage {
@@ -409,9 +423,17 @@ impl GridPage {
                     }
                 }
             });
+            let menu: tile::MenuRequest = Rc::new({
+                let page = weak.clone();
+                move |tile, position, at| {
+                    if let Some(page) = page.upgrade() {
+                        page.open_menu(tile, position, at);
+                    }
+                }
+            });
             let view = gtk::GridView::builder()
                 .model(&gtk::NoSelection::new(Some(list.clone())))
-                .factory(&tile::factory(loader.clone(), side.clone(), open))
+                .factory(&tile::factory(loader.clone(), side.clone(), open, menu))
                 .enable_rubberband(false)
                 .single_click_activate(false)
                 .min_columns(1)
@@ -555,8 +577,16 @@ impl GridPage {
                 laid_out: Cell::new(false),
                 guarded_until: Instant::now() + Duration::from_millis(guard),
                 xft_dpi: RefCell::new(None),
+                menu: gtk::PopoverMenu::from_model(None::<&gio::MenuModel>),
+                menu_for: RefCell::new(None),
+                item_menu: tile_menu::item(),
+                folder_menu: tile_menu::folder(),
             }
         });
+        page.menu.set_parent(&page.view);
+        page.menu.set_has_arrow(false);
+        page.menu.set_halign(gtk::Align::Start);
+        page.install_tile_actions();
 
         let weak = Rc::downgrade(&page);
         page.try_again.connect_clicked({
@@ -610,6 +640,47 @@ impl GridPage {
                 let Some(page) = page.upgrade() else {
                     return glib::Propagation::Proceed;
                 };
+                // An open menu has the keys, Escape apart: typing in it is not a search.
+                if tile_menu::left_to_menu(page.menu.is_visible(), key) {
+                    return glib::Propagation::Proceed;
+                }
+                // Alt+Enter opens the item under the focus with its details shown.
+                if matches!(
+                    key,
+                    gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter | gtk::gdk::Key::ISO_Enter
+                ) && state.contains(gtk::gdk::ModifierType::ALT_MASK)
+                    && !state.intersects(
+                        gtk::gdk::ModifierType::CONTROL_MASK | gtk::gdk::ModifierType::SHIFT_MASK,
+                    )
+                {
+                    if let Some(position) = page.focused() {
+                        page.open_with(position, true);
+                    }
+                    return glib::Propagation::Stop;
+                }
+                // Ctrl+C copies the item under the focus.
+                if matches!(key, gtk::gdk::Key::c | gtk::gdk::Key::C)
+                    && state.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                    && !state.intersects(
+                        gtk::gdk::ModifierType::ALT_MASK | gtk::gdk::ModifierType::SHIFT_MASK,
+                    )
+                {
+                    if let Some(position) = page.focused()
+                        && let Some(Tile::Item { item }) = page.grid.tiles(position, 1).pop()
+                    {
+                        (page.events.item_action)(Verb::Copy, item.id);
+                    }
+                    return glib::Propagation::Stop;
+                }
+                // Shift+F10 and the Menu key open the menu of the tile under the focus.
+                let shift_only = state.contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                    && !state.intersects(
+                        gtk::gdk::ModifierType::CONTROL_MASK | gtk::gdk::ModifierType::ALT_MASK,
+                    );
+                if key == gtk::gdk::Key::Menu && plain || key == gtk::gdk::Key::F10 && shift_only {
+                    page.menu_at_focus();
+                    return glib::Propagation::Stop;
+                }
                 let ltr = page.view.direction() != gtk::TextDirection::Rtl;
                 let columns = i64::from(page.columns.get());
                 let step = match key {
@@ -871,6 +942,101 @@ impl GridPage {
         tile::position_of(&focus)
     }
 
+    /// Puts the tile's actions on the grid, for its menu.
+    fn install_tile_actions(self: &Rc<Self>) {
+        let group = gio::SimpleActionGroup::new();
+        let weak = Rc::downgrade(self);
+        let add = |name: &str, run: fn(&GridPage, &tile_menu::Target)| {
+            let action = gio::SimpleAction::new(name, None);
+            let weak = weak.clone();
+            action.connect_activate(move |_, _| {
+                if let Some(page) = weak.upgrade() {
+                    let target = page.menu_for.borrow().clone();
+                    if let Some(target) = target {
+                        run(&page, &target);
+                    }
+                }
+            });
+            group.add_action(&action);
+        };
+        add("open", |page, target| page.open_target(target, false));
+        add("details", |page, target| page.open_target(target, true));
+        add("copy", |page, target| page.item_action(Verb::Copy, target));
+        add("open-with", |page, target| {
+            page.item_action(Verb::OpenWith, target);
+        });
+        self.view
+            .insert_action_group(tile_menu::GROUP, Some(&group));
+    }
+
+    /// Opens what the menu opened on, if it is still where it was.
+    fn open_target(&self, target: &tile_menu::Target, details: bool) {
+        let at = target.position();
+        if self
+            .grid
+            .tiles(at, 1)
+            .pop()
+            .is_some_and(|tile| target.is_still(&tile))
+        {
+            self.open_with(at, details);
+        }
+    }
+
+    /// Asks the window to do `verb` to the item the menu opened on.
+    fn item_action(&self, verb: Verb, target: &tile_menu::Target) {
+        if let tile_menu::Target::Item { id, .. } = target {
+            (self.events.item_action)(verb, id.clone());
+        }
+    }
+
+    /// Opens the menu of the tile under the keyboard's focus, at the tile.
+    fn menu_at_focus(&self) {
+        let Some(root) = self.view.root() else { return };
+        let Some(focus) = gtk::prelude::RootExt::focus(&root) else {
+            return;
+        };
+        if focus.is_ancestor(&self.view)
+            && let Some((tile, position)) = tile::tile_of(&focus)
+        {
+            self.open_menu(&tile, position, None);
+        }
+    }
+
+    /// Opens the menu of the tile at `position`: at the pointer, whose place in the
+    /// tile's coordinates is `at`, or at the tile when the keyboard asked.
+    fn open_menu(&self, tile: &gtk::Widget, position: u64, at: Option<(f64, f64)>) {
+        let Some(target) = self
+            .grid
+            .tiles(position, 1)
+            .pop()
+            .and_then(|tile| tile_menu::Target::of(position, &tile))
+        else {
+            return;
+        };
+        let model = match target {
+            tile_menu::Target::Item { .. } => &self.item_menu,
+            tile_menu::Target::Folder { .. } => &self.folder_menu,
+        };
+        let rect = match at {
+            Some((x, y)) => tile
+                .compute_point(&self.view, &gtk::graphene::Point::new(x as f32, y as f32))
+                .map(|point| gdk::Rectangle::new(point.x() as i32, point.y() as i32, 1, 1)),
+            None => tile.compute_bounds(&self.view).map(|bounds| {
+                gdk::Rectangle::new(
+                    bounds.x() as i32,
+                    bounds.y() as i32,
+                    bounds.width() as i32,
+                    bounds.height() as i32,
+                )
+            }),
+        };
+        let Some(rect) = rect else { return };
+        *self.menu_for.borrow_mut() = Some(target);
+        self.menu.set_menu_model(Some(model));
+        self.menu.set_pointing_to(Some(&rect));
+        self.menu.popup();
+    }
+
     /// The positions a page moves by: the rows on screen, less the one that stays.
     fn page_step(&self) -> i64 {
         let columns = i64::from(self.columns.get());
@@ -895,15 +1061,29 @@ impl GridPage {
     }
 
     /// Opens the tile at `position` of the core's: a folder goes into its place; an item
-    /// does nothing yet (`gnome-viewer`). A press on a page just made, by the first
-    /// click of a double-click, is not one.
+    /// into the viewer. A press on a page just made, by the first click of a
+    /// double-click, is not one.
     fn open(&self, position: u64) {
+        self.open_with(position, false);
+    }
+
+    /// Opens the tile at `position`; an item with its details shown when `details`.
+    fn open_with(&self, position: u64, details: bool) {
         if Instant::now() < self.guarded_until {
             return;
         }
-        if let Some(Tile::Child { child }) = self.grid.tiles(position, 1).pop() {
-            (self.events.open_child)(child);
+        match self.grid.tiles(position, 1).pop() {
+            Some(Tile::Child { child }) => (self.events.open_child)(child),
+            Some(Tile::Item { .. }) => (self.events.open_item)(self.grid.open(position), details),
+            _ => {}
         }
+    }
+
+    /// Scrolls to the tile at `position` of the core's and puts the focus on it: coming
+    /// back from the viewer.
+    pub fn reveal(&self, position: u64) {
+        let list = self.list.spaced().to_list(position);
+        self.view.scroll_to(list, gtk::ListScrollFlags::FOCUS, None);
     }
 
     /// Takes a state of the grid. A new `tiles_version` refreshes the tiles' objects,
@@ -1195,6 +1375,7 @@ impl GridPage {
 
 impl Drop for GridPage {
     fn drop(&mut self) {
+        self.menu.unparent();
         self.grid.unwatch(self.watch);
         if let Some(timer) = self.counting.borrow_mut().take() {
             timer.remove();

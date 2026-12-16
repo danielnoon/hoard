@@ -83,8 +83,8 @@ The owner's, 2026-12-15, while trying #251:
 
 ## State
 
-Planned 2026-12-15, awaiting the owner's approval.
+Approved by the owner, 2026-12-15.
 
 ## Next step
 
-The owner approves the plan; then the implementer starts at Plan step 1.
+The implementer starts at Plan step 1.

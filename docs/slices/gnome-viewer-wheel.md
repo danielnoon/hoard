@@ -163,23 +163,7 @@ finish-slice, by the orchestrator:
 
 ## Next step
 
-The implementer fixes these four review findings, test-first where there is logic, then
-runs the wheel tests, clippy and fmt for `hoard-gnome`:
-
-1. `viewer/wheel.rs`, `Stepper::scroll`: a wheel's fractions are summed as f64, so ten
-   events of 0.1 add up to 0.9999999999999999 and do not step. Count a wheel in 120ths
-   of a notch (`(dy * 120.0).round()` as an integer count; the threshold is 120), or
-   compare with a small epsilon. Add a test: ten 0.1 events make one item, and so do
-   fifteen of 1/15.
-2. `viewer/mod.rs`: a partial count stays across item changes made another way (keys,
-   buttons), so a later small scroll steps. Count from nothing (`Stepper::end`) whenever
-   a new item is shown (`new_item`).
-3. `viewer/mod.rs`, the stack's controller: a mostly sideways two-finger scroll with
-   some vertical part is stopped, and can step. Make it `BOTH_AXES`, and return
-   `Proceed` without counting when `|dx| > |dy|`, so that sideways scrolling never
-   steps (gnome-screens.md: "Sideways scrolling does not step").
-4. `viewer/wheel.rs` and `viewer/picture.rs`: in Zoom mode a tilt wheel (dy 0) on a
-   zoomed-in picture now goes to `Zoom` (a no-op that stops the event); before this
-   slice it panned sideways. Give `wheel_action` a `vertical: bool` (`dy != 0.0`) and
-   send only a vertical plain wheel to `Zoom` in Zoom mode; otherwise the table is
-   unchanged. Add the rows to `each_row_of_the_table`.
+The four review findings are fixed (wheel counted in 120ths; the count cleared in
+`new_item`; the stack's controller `BOTH_AXES` and sideways scrolls never step;
+`wheel_action` takes `vertical`). The Weston run is still not done (see State); the owner
+tries the build, or a session with a built server drives it.

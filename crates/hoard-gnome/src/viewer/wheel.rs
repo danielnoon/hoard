@@ -34,6 +34,9 @@ impl ScrollWheel {
 /// starting value for the owner to tune on a touchpad.
 pub const TOUCHPAD_STEP: f64 = 100.0;
 
+/// The parts a wheel notch is counted in: what high-resolution wheels report in.
+const WHEEL_NOTCH: f64 = 120.0;
+
 /// Turns vertical scroll deltas into whole items.
 #[derive(Debug, Default)]
 pub struct Stepper {
@@ -54,8 +57,14 @@ impl Stepper {
             self.count = 0.0;
         }
         self.wheel = Some(wheel);
-        self.count += dy;
-        let threshold = if wheel { 1.0 } else { TOUCHPAD_STEP };
+        // A wheel counts in 120ths of a notch, whole numbers, so that fractions add up
+        // exactly: ten of 0.1 are a notch.
+        let (travel, threshold) = if wheel {
+            ((dy * WHEEL_NOTCH).round(), WHEEL_NOTCH)
+        } else {
+            (dy, TOUCHPAD_STEP)
+        };
+        self.count += travel;
         let items = (self.count / threshold).trunc();
         if items != 0.0 {
             self.count = 0.0;
@@ -81,9 +90,16 @@ pub enum WheelAction {
 }
 
 /// What a picture with its file decoded does with a scroll. `wheel` is whether it came
-/// from a wheel, not a touchpad; `fits` whether the picture is fitted.
-pub fn wheel_action(mode: ScrollWheel, ctrl: bool, wheel: bool, fits: bool) -> WheelAction {
-    if ctrl || (mode == ScrollWheel::Zoom && wheel) {
+/// from a wheel, not a touchpad; `vertical` whether it turns up or down, not sideways;
+/// `fits` whether the picture is fitted.
+pub fn wheel_action(
+    mode: ScrollWheel,
+    ctrl: bool,
+    wheel: bool,
+    vertical: bool,
+    fits: bool,
+) -> WheelAction {
+    if ctrl || (mode == ScrollWheel::Zoom && wheel && vertical) {
         WheelAction::Zoom
     } else if !fits {
         WheelAction::Pan
@@ -182,26 +198,43 @@ mod tests {
     }
 
     #[test]
+    fn fractions_that_do_not_add_up_in_floating_point_still_make_an_item() {
+        let mut stepper = Stepper::default();
+        let steps: i32 = (0..10).map(|_| stepper.scroll(0.1, true)).sum();
+        assert_eq!(steps, 1);
+        let steps: i32 = (0..15).map(|_| stepper.scroll(1.0 / 15.0, true)).sum();
+        assert_eq!(steps, 1);
+    }
+
+    #[test]
     fn each_row_of_the_table() {
         use ScrollWheel::{Items, Zoom};
         use WheelAction::{Pan, Pass, Zoom as Z};
+        let action = wheel_action;
         for mode in [Items, Zoom] {
             for wheel in [false, true] {
-                for fits in [false, true] {
-                    assert_eq!(wheel_action(mode, true, wheel, fits), Z);
+                for vertical in [false, true] {
+                    for fits in [false, true] {
+                        assert_eq!(action(mode, true, wheel, vertical, fits), Z);
+                    }
                 }
             }
         }
         for fits in [false, true] {
-            assert_eq!(wheel_action(Zoom, false, true, fits), Z);
+            assert_eq!(action(Zoom, false, true, true, fits), Z);
         }
+        // A sideways wheel, a tilt, never zooms.
+        assert_eq!(action(Zoom, false, true, false, false), Pan);
+        assert_eq!(action(Zoom, false, true, false, true), Pass);
         for mode in [Items, Zoom] {
             for wheel in [false, true] {
-                if mode == Zoom && wheel {
-                    continue;
+                for vertical in [false, true] {
+                    if mode == Zoom && wheel && vertical {
+                        continue;
+                    }
+                    assert_eq!(action(mode, false, wheel, vertical, false), Pan);
+                    assert_eq!(action(mode, false, wheel, vertical, true), Pass);
                 }
-                assert_eq!(wheel_action(mode, false, wheel, false), Pan);
-                assert_eq!(wheel_action(mode, false, wheel, true), Pass);
             }
         }
     }

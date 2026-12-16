@@ -282,7 +282,7 @@ impl Picture {
                     .current_event_state()
                     .contains(gdk::ModifierType::CONTROL_MASK);
                 let fits = picture.zoom().is_some_and(|zoom| zoom.fits());
-                match wheel_action(mode, ctrl, wheel, fits) {
+                match wheel_action(mode, ctrl, wheel, dy != 0.0, fits) {
                     WheelAction::Zoom => {
                         // About where the scroll happened; the pointer's last motion,
                         // or the centre, when the event does not say.

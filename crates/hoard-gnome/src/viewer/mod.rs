@@ -730,17 +730,19 @@ impl ViewerPage {
 
         // The wheel steps to the previous or next item, unless the picture, deeper in
         // the tree, took it to zoom or pan; Preferences can turn this off.
-        let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+        let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
         wheel.connect_scroll({
             let weak = weak.clone();
-            move |scroll, _, dy| {
+            move |scroll, dx, dy| {
                 let Some(page) = weak.upgrade() else {
                     return glib::Propagation::Proceed;
                 };
                 let held = gdk::ModifierType::CONTROL_MASK
                     | gdk::ModifierType::SHIFT_MASK
                     | gdk::ModifierType::ALT_MASK;
+                // Sideways scrolling never steps.
                 if dy == 0.0
+                    || dx.abs() > dy.abs()
                     || page.scroll_wheel.get() != ScrollWheel::Items
                     || scroll.current_event_state().intersects(held)
                 {
@@ -1349,6 +1351,8 @@ impl ViewerPage {
 
     /// Another item: it starts fitted, with the grid's thumbnail.
     fn new_item(self: &Rc<Self>, state: &ViewerState) {
+        // A part of a scroll counted before does not carry to this item.
+        self.stepper.borrow_mut().end();
         // What played stops before anything else starts.
         self.stop_player();
         *self.played.borrow_mut() = None;

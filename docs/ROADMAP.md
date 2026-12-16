@@ -284,7 +284,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
 - [x] `android-details` (medium; after `android-viewer`, `android-places`):
   [details](design/android-screens.md#details) as a sheet that is not modal and, from
   840 dp, a pane; a chip goes to its tag or collection.
-- [ ] `android-playback` (large; after `android-viewer`): a video or a sound plays in
+- [x] `android-playback` (large; after `android-viewer`): a video or a sound plays in
   the viewer from a Media3 player in a media session service:
   [the controls](design/android-screens.md#video), the menu (subtitles, speed, audio
   track, repeat), Turn, and the page for a video or a sound this device cannot decode.

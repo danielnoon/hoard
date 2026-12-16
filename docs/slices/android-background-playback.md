@@ -259,8 +259,8 @@ Follow the patterns there: pure rules with no Android types in `Playback.kt` and
 
 ## State
 
-Planned; waiting for the owner's approval.
+Approved by the owner, 2026-12-15.
 
 ## Next step
 
-The owner approves the plan; then an Opus implementer starts at step 1.
+An Opus implementer starts at step 1.

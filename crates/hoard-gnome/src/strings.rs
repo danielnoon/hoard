@@ -995,7 +995,7 @@ pub fn scroll_wheel() -> &'static str {
 
 /// GNOME Preferences, a choice of the Scroll Wheel row: the wheel goes to the previous or next item
 pub fn scroll_wheel_items() -> &'static str {
-    "Previous and Next Item"
+    "Previous and Next"
 }
 
 /// GNOME Preferences, a choice of the Scroll Wheel row: the wheel zooms a picture

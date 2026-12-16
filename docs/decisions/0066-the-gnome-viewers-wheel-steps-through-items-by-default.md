@@ -13,8 +13,8 @@ asked for the wheel to go to the previous or next item, with zooming kept as a c
 
 ## Decision
 
-Preferences gains a Scroll Wheel row: Previous and Next Item, the default in a new
-install, or Zoom. Previous and Next Item steps one item per wheel notch on pictures,
+Preferences gains a Scroll Wheel row: Previous and Next, the default in a new
+install, or Zoom. Previous and Next steps one item per wheel notch on pictures,
 videos and sounds, and a touchpad steps one item per deliberate distance. Zoom makes the
 plain wheel zoom a picture, fitted or zoomed in. In both modes Ctrl and the wheel zoom,
 and a picture zoomed in pans with a two-finger scroll (owner, 2026-12-15).
@@ -23,7 +23,7 @@ and a picture zoomed in pans with a two-finger scroll (owner, 2026-12-15).
 
 - The default differs from Loupe's, on purpose: Hoard's viewer is for going through a
   collection, and a person used to Loupe can choose Zoom.
-- In Previous and Next Item, the wheel pans a zoomed-in picture rather than stepping, so
+- In Previous and Next, the wheel pans a zoomed-in picture rather than stepping, so
   stepping needs the picture fitted first (Ctrl+0, or a double-click).
 - The touchpad's distance, `viewer::wheel::TOUCHPAD_STEP`, was set without a real
   touchpad and may need tuning on the owner's.

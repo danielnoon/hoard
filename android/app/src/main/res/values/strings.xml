@@ -403,7 +403,7 @@
     <!-- GNOME Preferences, the row that chooses what the scroll wheel does in the viewer -->
     <string name="scroll_wheel">Scroll wheel</string>
     <!-- GNOME Preferences, a choice of the Scroll Wheel row: the wheel goes to the previous or next item -->
-    <string name="scroll_wheel_items">Previous and next item</string>
+    <string name="scroll_wheel_items">Previous and next</string>
     <!-- GNOME Preferences, a choice of the Scroll Wheel row: the wheel zooms a picture -->
     <string name="scroll_wheel_zoom">Zoom</string>
     <!-- GNOME Preferences, the row that says whether the library runs -->

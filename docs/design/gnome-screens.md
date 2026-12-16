@@ -778,7 +778,7 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 | Do this | With |
 |---|---|
 | Play or pause | A click on a video. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was |
-| Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next Item: down is next, up is previous |
+| Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next: down is next, up is previous |
 | Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; a double-click between fit and full size. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
@@ -818,7 +818,7 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
   ([decision 0066](../decisions/0066-the-gnome-viewers-wheel-steps-through-items-by-default.md)).
   In either mode Ctrl with the wheel zooms a picture at the pointer, and a two-finger
   scroll pans a picture zoomed in.
-  - **Previous and Next Item**, the default: on a picture that fits, a video or a
+  - **Previous and Next**, the default: on a picture that fits, a video or a
     sound, one notch of a wheel is one item, down next and up previous, a
     high-resolution wheel's fractions of a notch adding up to one. A touchpad's
     two-finger scroll steps one item for each deliberate distance it covers
@@ -1241,9 +1241,11 @@ one page, without search.
 
 **Viewer**
 
-- **Scroll Wheel**, an `AdwComboRow`: "Previous and Next Item", the default in a new
+- **Scroll Wheel**, an `AdwComboRow`: "Previous and Next", the default in a new
   install, or "Zoom" ([the viewer's pointer](#pointer-and-keys); owner, 2026-12-15,
-  issue #250). The mockup predates this group and does not show it.
+  issue #250). "Previous and Next Item" was cut off in the row, so it is the shorter
+  "Previous and Next" (owner, 2026-12-15). The mockup predates this group and does not
+  show it.
 
 **Library**
 

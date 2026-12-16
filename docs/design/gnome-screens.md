@@ -848,8 +848,11 @@ Its header reads "Details". Under it, scrolling as one:
   carries the external-link icon; any other address is shown as text.
 - File rows: Kind, Size, Length (a video or a sound), then Pages, Versions and
   Attachments only when there are more than one (any, for attachments).
-- A section with nothing in it is left out, heading and all. In M2 nothing here can be
-  edited.
+- A section with nothing in it is left out, heading and all.
+- Nothing here can be edited yet. Editing tags, the title, the description and field
+  values in this pane is M2's, and the design slice `design-gnome-editing` adds it to
+  this section before it is built
+  ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)).
 - An item with no title, description, tags, collections or custom fields shows Fields,
   with Added and Changed, which every item has, and File.
 - The title comes with the item from the grid and shows at once. The rest is loaded

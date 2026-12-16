@@ -1,5 +1,6 @@
 package dev.beaw.hoard.ui.grid
 
+import dev.beaw.hoard.ui.viewer.ViewerGrids
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -29,6 +30,8 @@ class GridHolder(
     scope: kotlinx.coroutines.CoroutineScope,
     /** The search this grid shows, for a grid made by [GridsViewModel.searchHolder]; null for a place's own. */
     val searchId: Long? = null,
+    /** The page over a viewer this grid is of, for a grid made by [GridsViewModel.overHolder]; null for the others. */
+    val overId: String? = null,
 ) {
     /** Where the grid is scrolled, in lazy items: see [firstPosition] for the core's position. */
     val listState = LazyGridState()
@@ -40,6 +43,23 @@ class GridHolder(
      */
     var attached = 0
         internal set
+
+    /**
+     * How many viewers are open over this grid. While any is, another device's change does
+     * not reload it quietly, since the viewer's positions are the grid's (docs/design/core.md,
+     * "Following the grid"); the last to close checks again.
+     */
+    var viewers = 0
+        private set
+
+    fun viewerOpened() {
+        viewers++
+    }
+
+    fun viewerClosed() {
+        viewers = (viewers - 1).coerceAtLeast(0)
+        checkNewItems()
+    }
 
     /** The core position to scroll to once the grid is drawn, for a place opened at one. */
     private var pendingPosition: Int? = startPosition.takeIf { it > 0 }
@@ -73,6 +93,25 @@ class GridHolder(
         }
     }
 
+    /**
+     * Scrolls the grid so the item at [position] among its items is in view, when it is not,
+     * before the next frame: where the viewer returns to. False when the grid has not been
+     * drawn yet.
+     */
+    fun reveal(position: Long): Boolean {
+        val across = columns
+        if (across == 0) return false
+        val children = (view?.state?.childrenCount ?: 0uL).coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
+        val tile = (children + position).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        val index = positionToLazy(tile, children, across)
+        val info = listState.layoutInfo
+        val shown = info.visibleItemsInfo.firstOrNull { it.index == index }
+        val whole = shown != null && shown.offset.y >= 0 &&
+            shown.offset.y + shown.size.height <= info.viewportEndOffset - info.afterContentPadding
+        if (!whole) listState.requestScrollToItem(index)
+        return true
+    }
+
     /** What the grid draws; null until its first state. */
     var view by mutableStateOf<GridView?>(null)
         private set
@@ -102,7 +141,7 @@ class GridHolder(
      */
     fun checkNewItems() {
         val flagged = view?.state?.mayHaveChanged ?: return
-        if (rule.next(flagged, atTop = !listState.canScrollBackward) == NewItems.ReloadQuietly) {
+        if (rule.next(flagged, atTop = !listState.canScrollBackward, viewerOpen = viewers > 0) == NewItems.ReloadQuietly) {
             reload()
             // The flag fell and rose again unseen, or the reload cleared it already: the next flag reloads.
             if (!logic.mayHaveChanged()) rule.reset()
@@ -136,11 +175,13 @@ class GridHolder(
 /**
  * The grids of the shown library, one for each place on any tab's back stack once shown,
  * and one for each search shown over a place. Another library shown closes them all and
- * starts afresh; the entry leaving closes them too, and [retain] closes those of places
- * and searches that have left every stack (docs/design/android.md, "The app's structure").
+ * starts afresh; `Library` leaving the back stack closes them too ([closeAll]), and [retain]
+ * closes those of places and searches that have left every stack. It is the activity's, so the
+ * viewer, an entry of its own over `Library`, reaches the same grids (docs/design/android.md,
+ * "The app's structure").
  * [scope] is the one the grids' states are read in; the view model's own when none is given.
  */
-class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.coroutines.CoroutineScope? = null) : ViewModel() {
+class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.coroutines.CoroutineScope? = null) : ViewModel(), ViewerGrids {
     private var library: String? = null
     private val holders = HashMap<Place, GridHolder>()
 
@@ -152,6 +193,16 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
 
     /** The core position each search was at when [startOver] closed its grid. */
     private val searchResumeAt = HashMap<Long, Int>()
+
+    /** The grids of the places shown over a viewer, by the page's id: each page's own, though another draws the same place. */
+    private val overs = HashMap<String, GridHolder>()
+
+    /** The core position each such page was at when [startOver] closed its grid. */
+    private val overResumeAt = HashMap<String, Int>()
+
+    /** The pages over a viewer that are on the back stack, as last told to [retainOver]. */
+    internal var keptOvers: Set<String> = emptySet()
+        private set
 
     private var lastSearchId = 0L
 
@@ -168,7 +219,7 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
     private val resumeAt = HashMap<Place, Int>()
 
     /** How many times the grids were made anew: the pages key what they remember on it. */
-    var generation by mutableIntStateOf(0)
+    override var generation by mutableIntStateOf(0)
         private set
 
     /** The places on some tab's stack, as last told to [retain]. */
@@ -176,7 +227,7 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
         private set
 
     /** The grid of [place] in [library], made at [startPosition] if it is not there; null if the core has none. */
-    fun holder(library: String, place: Place, startPosition: Int): GridHolder? {
+    override fun holder(library: String, place: Place, startPosition: Int): GridHolder? {
         if (library != this.library) {
             closeAll()
             this.library = library
@@ -188,6 +239,32 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
             return null
         }
         return GridHolder(logic, resumeAt.remove(place) ?: startPosition, scope()).also { holders[place] = it }
+    }
+
+    /**
+     * The grid of the place page [id] over a viewer, made at [startPosition] if it is not there
+     * (a page restored after process death opens where it was): its own, so what scrolls it
+     * scrolls no other page's grid of the same place. Kept while the page is on the back stack
+     * ([retainOver]); null if the core has none for the place.
+     */
+    override fun overHolder(library: String, id: String, place: Place, startPosition: Int): GridHolder? {
+        if (library != this.library) {
+            closeAll()
+            this.library = library
+        }
+        overs[id]?.let { return it }
+        val logic = try {
+            GridLogic(core, place)
+        } catch (e: GridException) {
+            return null
+        }
+        return GridHolder(logic, overResumeAt.remove(id) ?: startPosition, scope(), overId = id).also { overs[id] = it }
+    }
+
+    /** The pages over a viewer on the back stack are [ids]: the grids of others are closed, now or as they are released. */
+    fun retainOver(ids: Set<String>) {
+        keptOvers = ids
+        overs.values.toList().forEach(::closeIfUnused)
     }
 
     /**
@@ -207,7 +284,7 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
      * The grid of the search [id], made if it is not there, as when a page draws a search
      * restored from a saved state or after [startOver]: set to the search without waiting.
      */
-    fun searchHolderFor(library: String, id: Long, place: Place, text: String, everywhere: Boolean): GridHolder? {
+    override fun searchHolderFor(library: String, id: Long, place: Place, text: String, everywhere: Boolean): GridHolder? {
         if (library != this.library) {
             closeAll()
             this.library = library
@@ -258,7 +335,7 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
     }
 
     /** A page has begun to draw [holder]; it stays open until [release]d. */
-    fun attach(holder: GridHolder) {
+    override fun attach(holder: GridHolder) {
         holder.attached++
     }
 
@@ -266,7 +343,7 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
      * A page stopped drawing [holder]: closed now if its place is on no stack and no other
      * page draws it, so a page that is still leaving always reads an open grid.
      */
-    fun release(holder: GridHolder) {
+    override fun release(holder: GridHolder) {
         holder.attached = (holder.attached - 1).coerceAtLeast(0)
         closeIfUnused(holder)
     }
@@ -285,6 +362,14 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
     }
 
     private fun closeIfUnused(holder: GridHolder) {
+        val over = holder.overId
+        if (over != null) {
+            if (overs[over] === holder && over !in keptOvers && holder.attached == 0) {
+                overs.remove(over)
+                holder.close()
+            }
+            return
+        }
         val id = holder.searchId
         if (id != null) {
             if (searches[id] === holder && id !in keptSearches && id !in pending && holder.attached == 0) {
@@ -321,6 +406,9 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
         holders.forEach { (place, holder) -> resumeAt[place] = holder.firstPosition() }
         holders.values.forEach { it.close() }
         holders.clear()
+        overs.forEach { (id, holder) -> overResumeAt[id] = holder.firstPosition() }
+        overs.values.forEach { it.close() }
+        overs.clear()
         // A search's grid is made again by its page, set to the search again.
         searches.forEach { (id, holder) -> searchResumeAt[id] = holder.firstPosition() }
         searches.values.forEach { it.close() }
@@ -329,11 +417,22 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
         generation++
     }
 
-    private fun closeAll() {
+    /**
+     * Closes every grid and forgets the library and the connection last seen: `Library` has
+     * left the back stack, or another library is shown. The view model is the activity's, so
+     * what comes after starts as if new: a first [follow] does not start over.
+     */
+    internal fun closeAll() {
+        library = null
+        seen = null
         holders.values.forEach { it.close() }
         holders.clear()
         resumeAt.clear()
         kept = emptySet()
+        overs.values.forEach { it.close() }
+        overs.clear()
+        overResumeAt.clear()
+        keptOvers = emptySet()
         searches.values.forEach { it.close() }
         searches.clear()
         searchResumeAt.clear()

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import dev.beaw.hoard.ui.viewer.OVERLAY_ENTRY
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -135,6 +136,11 @@ fun <T : Any> rememberBackGestureDecorator(motion: BackMotion, offsetPx: Float, 
     val scrim = if (dark) BACK_SCRIM_DARK else BACK_SCRIM_LIGHT
     return remember(motion, offsetPx, marginPx, scrim, corner) {
         NavEntryDecorator { entry ->
+            // An overlay (the viewer) draws its own back gesture, and nothing under it moves.
+            if (entry.metadata[OVERLAY_ENTRY] == true) {
+                entry.Content()
+                return@NavEntryDecorator
+            }
             val transition = LocalNavAnimatedContentScope.current.transition
             val held = remember { HeldPart() }
             val live = when {

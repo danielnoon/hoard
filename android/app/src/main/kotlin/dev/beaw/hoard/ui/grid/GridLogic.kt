@@ -11,6 +11,7 @@ import dev.beaw.hoard.core.GridState
 import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.core.GridModel
 import dev.beaw.hoard.core.HoardCore
+import dev.beaw.hoard.core.ItemViewer
 import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.SearchAnswer
 import dev.beaw.hoard.core.RecentSearch
@@ -290,6 +291,21 @@ class GridLogic(
 
     fun tiles(first: Int, count: Int): List<Tile> =
         if (closed) emptyList() else model.tiles(first.toULong(), count.toULong())
+
+    /**
+     * A viewer of the grid's items at [tile], in the grid's one space (a folder tile opens the
+     * first item after it); null once the grid is closed. The grid must stay open while the
+     * viewer is used (docs/design/core.md, `GridModel::open`).
+     */
+    fun open(tile: Long): ItemViewer? {
+        if (closed) return null
+        return try {
+            model.open(tile.toULong())
+        } catch (e: IllegalStateException) {
+            // Closed meanwhile.
+            null
+        }
+    }
 
     /** Reads the place again; what is on screen stays until its new tile answers. */
     fun reload() {

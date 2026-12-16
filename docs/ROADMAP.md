@@ -316,18 +316,18 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   [search](design/android-screens.md#search): typing full screen or in a panel, scope
   chips, suggestions, recent searches, a mistake underlined with its reason in words,
   and the results screen. Takes issue #88, with `gnome-search`.
-- [ ] `android-viewer` (large; after `android-grid`): [the
+- [x] `android-viewer` (large; after `android-grid`): [the
   viewer](design/android-screens.md#the-viewer) for pictures: the pager over the grid,
   the tile growing into it, zoom and pan, which gesture wins, the bars, swiping down to
   close, the mouse and keys, its states, and Open in another app.
-- [ ] `android-details` (medium; after `android-viewer`, `android-places`):
+- [x] `android-details` (medium; after `android-viewer`, `android-places`):
   [details](design/android-screens.md#details) as a sheet that is not modal and, from
   840 dp, a pane; a chip goes to its tag or collection.
-- [ ] `android-playback` (large; after `android-viewer`): a video or a sound plays in
+- [x] `android-playback` (large; after `android-viewer`): a video or a sound plays in
   the viewer from a Media3 player in a media session service:
   [the controls](design/android-screens.md#video), the menu (subtitles, speed, audio
   track, repeat), Turn, and the page for a video or a sound this device cannot decode.
-- [ ] `android-background-playback` (medium; after `android-playback`):
+- [x] `android-background-playback` (large; after `android-playback`):
   [playing with Hoard out of sight](design/android-screens.md#playing-with-hoard-out-of-sight):
   a sound, and a video's sound, play on while the viewer is the open screen; Android's
   media controls; headphones, calls and other players.

@@ -1,0 +1,168 @@
+# Slice: android-viewer-fixes
+
+- Track: android-viewer-fixes, milestone M2
+- Design areas: [android-screens.md](../design/android-screens.md) (the viewer: its states
+  table, the grow and shrink, "Left to the slices that build it"),
+  [android.md](../design/android.md) (Playback)
+- Issues taken: none
+- Model: medium. The hardest decision left to the implementer is finding where the
+  first frames of a video (and of a picture, if it flashes too) are drawn larger than
+  fitted. The method and the fix are set out below; the reviewer is large.
+
+## Goal
+
+The Android viewer's failures and its motion are honest and calm: a video the device
+cannot decode says "Can't play" with its format named, a video or a picture shows fitted
+from its first frame, and a state page fades as the viewer closes rather than shrinking
+into the tile over its thumbnail.
+
+## Acceptance checks
+
+- [ ] `playErrorOf(PlaybackException.ERROR_CODE_DECODING_FAILED, message, mime)` is a
+  decoder failure, and `failureOf` turns it into the "couldn't decode" failure with the
+  format named from the message or the fallback MIME type: shown by new tests in
+  `PlaybackTest` (or the file that tests `playErrorOf` now), with the unknown-format
+  case too.
+- [ ] `viewerPage` gives the "Can't play" page for that failure, with the new body
+  (Decisions, 1) and Open in another app, and no Try again: a `ViewerLogicTest` test.
+- [ ] On the emulator (API 37), `mandelbrot-zoom.webm` (VP9 Profile 1, RGB 4:4:4; Plan,
+  step 1) opened in the viewer shows "Can't play this video" with "This device couldn't
+  decode its VP9". If the emulator plays it instead, say so and what logcat showed; the
+  unit tests then carry the check, and the owner's phone goes under "Not verified".
+- [ ] On the emulator, a screen recording of opening each test video from its tile, and
+  of swiping from a wide video to a tall one, has no frame in which the picture is drawn
+  larger than, or stretched beyond, its fitted size. The same for opening a picture whose
+  shape differs from the screen's. The frames before and after the fix are kept under
+  the scratchpad and listed in the State.
+- [ ] On the emulator, closing the viewer (Back, and swiping down) on each state page
+  (Couldn't load, Can't play, a file of no kind Hoard shows, This item is gone) fades the
+  page in place with the black behind it; nothing of the page is drawn over the tile's
+  thumbnail. A screen recording's frames show it. Closing an image or a video still
+  shrinks into its tile.
+- [ ] `docs/design/android-screens.md` says all three: the states table and its notes,
+  the shrink ("When the tile or the shape is not known, the picture is zoomed in, or a
+  state page is shown, the viewer fades"), and the finding about decoding errors
+  rewritten to the new rule. A decision record says why a decoding error is no longer
+  "Couldn't load".
+- [ ] The viewer's unit tests pass: `./gradlew :app:testHttpTestingUnitTest --tests
+  'dev.beaw.hoard.ui.viewer.*'`; CI passes on the pushed head.
+
+## Out of scope
+
+- Playing VP9 Profile 1, JPEG XL or any other format the device lacks: the server's
+  conversion of known formats into a fixed set is the media formats pivot, run in its own
+  session (2026-12-16).
+- Trying another decoder, or the sound of a video whose picture fails mid-way: #246.
+- "The library did not answer" on a first request after a server restart: #256.
+- The connection banner: the next slice, `android-banner`.
+- The GNOME viewer's handling of the same errors.
+
+## Plan
+
+1. **A test file like the owner's.** The owner allowed reading
+   `mandelbrot-zoom.webm` from their desktop library, read-only. It is the blob
+   `b3:3fb6349f…` under `~/.var/app/dev.beaw.Hoard/data/hoard/library` (find the full
+   name with `ls`). Copy it, never move or open it for writing, into the scratch test
+   library the emulator's server serves (the same `hoard-dev` flow the earlier slices
+   used for test files, from the scratchpad). Nothing of it is committed.
+
+2. **The decoding error** (`Playback.kt`, `ViewerLogic.kt`, `ViewerScreen.kt`):
+   - Add `ERROR_CODE_DECODING_FAILED` to the codes `playErrorOf` reads as
+     `PlayError.Decoder`. Leave `ERROR_CODE_DECODING_RESOURCES_RECLAIMED` and any other
+     code as `PlayError.Stream`.
+   - Keep `PlayError.Decoder` as it is, but give it a field that says whether the decoder
+     failed to start or take the format (init failed, query failed, format unsupported,
+     exceeds capabilities) or failed while decoding (`ERROR_CODE_DECODING_FAILED`), e.g.
+     `data class Decoder(val mime: String?, val whileDecoding: Boolean)`.
+   - Add `PlayFailure.CannotDecode(val format: String?)` for the while-decoding case;
+     the other decoder errors stay `PlayFailure.CannotPlay`. `keptPlayFailure` treats it
+     as it treats `CannotPlay` (kept, not dropped like `Stream`).
+   - `ViewerPage.CannotPlay` gets the body it shows from the failure: add a field (e.g.
+     `decodingFailed: Boolean`) rather than a new page, so the page, its icon, its title
+     and its Open in another app button stay one.
+   - In `ViewerScreen.kt`'s `ViewerPage.CannotPlay` branch, the body is
+     `viewer_couldnt_decode_named` with the format, or `viewer_couldnt_decode` when it is
+     not known.
+   - Strings, in `strings/catalog.toml` beside `viewer_no_decoder_named`, then
+     `cargo xtask strings`:
+     - `viewer_couldnt_decode_named`: "This device couldn’t decode its {format}",
+       args `{ format = "text" }`, note "Android viewer, the body under a can't-play
+       title when the device has a decoder for the format but it failed on this file
+       ({format} is its name, such as VP9)".
+     - `viewer_couldnt_decode`: "This device couldn’t decode it", the same note for an
+       unknown format.
+     Use the typographic apostrophe, as the catalog's neighbours do.
+   - Tests: `playErrorOf` for `ERROR_CODE_DECODING_FAILED` with a `Format(…)` message
+     (the format read from it) and without one (the fallback); `failureOf` giving
+     `CannotDecode`; `viewerPage` giving the page with the decoding body;
+     `keptPlayFailure` keeping it.
+
+3. **The flash of a larger size** (`Controls.kt`'s `VideoPage`, `ViewerScreen.kt`):
+   - First reproduce it on the emulator with `adb shell screenrecord` and split the
+     recording into frames (`ffmpeg` in a container, or the emulator's own recording).
+     Open each video from its tile, swipe between a wide video and a tall one, and open
+     a picture whose shape differs from the screen's. Note which frames are wrong and
+     what they show (stretched to fill the page, or drawn at 100 %).
+   - Read Media3 1.11.1's `ContentFrame` and `PresentationState` source (the tag on
+     GitHub) to see what size the surface takes before the player reports a video size,
+     and whether `coverSurface` can be false before `videoSizeDp` is known, or still hold
+     the previous item's size.
+   - The fix, for a video: the frame is sized from the file before the player knows.
+     `ViewerFile` already carries `width` and `height` (read them from `ViewerItem.file`).
+     When both are known, wrap the `ContentFrame` in a box fitted to that ratio
+     (`Modifier.aspectRatio(w / h, matchHeightConstraintsFirst = …)` chosen by the page's
+     own ratio, centred) so the surface can never fill the page. When they are not known,
+     keep the shutter over the surface until the player reports a non-zero video size
+     for the current item, as well as its first frame. Pass what `VideoPage` needs as a
+     new parameter (e.g. `aspect: Float?`).
+   - For a picture: only if the recording shows the same flash. Then find where
+     (the enlarged thumbnail, Telephoto's first layout, or the file replacing the
+     thumbnail) and fit it from the file's `width` and `height` the same way. If pictures
+     do not flash, say so in the State and change nothing there.
+   - Tests: a pure function for the fitted size or ratio of a frame from the file's
+     dimensions and the page's size (with unknown, zero and rotated-looking dimensions),
+     tested in `ViewerLogicTest` or a new `FitTest`. The recording is the evidence for
+     the rest.
+
+4. **A state page fades as the viewer closes** (`ViewerScreen.kt`):
+   - Where the close sets `shrinkTo = if (zoomed) null else tileXform(state?.item)`, also
+     take the fade path when the current page is a state page: `ViewerPage.Failed`,
+     `CannotPlay`, `CannotDecode` (images), `OtherKind` and `Gone`. `Waiting`, images,
+     videos and sounds keep shrinking into the tile. Put the rule in a pure function
+     (e.g. `fun shrinksIntoTile(page: ViewerPage?, zoomed: Boolean): Boolean` in
+     `ViewerLogic.kt`) and test it.
+   - The page the close reads is the one shown when the close starts (`view` and the
+     failures it was drawn with), not one computed after `leaving` is set.
+
+5. **Design files** (the documentation step of `finish-slice` checks them):
+   - `android-screens.md`, the viewer's states table: add the row or note for a decoder
+     that failed on the file ("This device couldn’t decode its VP9", Open in another
+     app); the shrink sentence; the findings entry "A decoder failure's format name",
+     rewritten so a decoding error during playback is "Can't play", with the emulator's
+     H.264 decoder (`c2.goldfish.h264.decoder`) now showing that page too; and a dated
+     finding for the flash (what was seen, what fixed it).
+   - `android.md`'s Playback paragraph if it says how errors are read.
+   - A decision record, the next free number in `docs/decisions/`, from the README's
+     template: "A decoder that fails on a file says so", the owner's call of
+     2026-12-16, replacing the earlier rule that a decoding error is a retryable
+     "Couldn't load".
+
+## Decisions made here
+
+1. A decoder that fails on the file (Media3's `ERROR_CODE_DECODING_FAILED`) is shown as
+   "Can't play this video" (or sound), with the body "This device couldn’t decode its
+   {format}" ("This device couldn’t decode it" when the format is not known) and Open in
+   another app, and no Try again. It replaces the rule in
+   [android-screens.md](../design/android-screens.md)'s finding "A decoder failure's
+   format name" that such an error is "Couldn't load" with Try again (owner,
+   2026-12-16).
+2. A state page fades in place as the viewer closes, as a zoomed picture does; only
+   media shrinks into its tile (owner, 2026-12-16: "maybe have it fade out").
+
+## State
+
+Planned 2026-12-16 from the owner's report of the same day.
+
+## Next step
+
+Get the owner's approval of this plan, then dispatch the implementer from this file.

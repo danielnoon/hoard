@@ -599,7 +599,8 @@ parts:
 Opening a tile grows its thumbnail into the page (moved by hand from the tile, which
 stays drawn under the viewer; [Left to the slices](#left-to-the-slices-that-build-it)),
 and leaving shrinks the picture back into its tile, with the grid
-scrolled so that tile is in view. The thumbnail is shown at once, enlarged, and the
+scrolled so that tile is in view; a [state page](#the-viewers-states) fades in place
+instead. The thumbnail is shown at once, enlarged, and the
 file replaces it when it has loaded.
 
 ### The title bar
@@ -836,6 +837,10 @@ The title bar, swiping and the details stay in every one.
 | Deleted elsewhere while open (5) | `delete` | This item is gone | It was deleted from the library | Next item, or Back to the grid when there is none |
 
 - When the format's name is not known the body is "This device has no decoder for it".
+- A decoder the device has that fails on the file is the same page, with the body
+  "This device couldn’t decode its VP9" ("This device couldn’t decode it" when the
+  format is not known) and no Try again: trying again would fail the same way (owner,
+  2026-12-16).
 - A video whose picture cannot be decoded but whose sound can plays as a sound, with
   `videocam_off` on the tinted square and "This device can’t show the picture" under
   the title.
@@ -1017,7 +1022,8 @@ sees. A slice that finds the design cannot be built as written stops and says so
   its thumbnail's shape to the fitted picture, and back into the tile once popped, after the
   grid has scrolled the tile into view. Seen growing and shrinking cleanly on the emulator;
   after a scroll the shrink waits for the grid's next layout (about 175 ms on the emulator).
-  When the tile or the shape is not known, or the picture is zoomed in, the viewer fades.
+  When the tile or the shape is not known, the picture is zoomed in, or a state page is
+  shown, the viewer fades in place: only media shrinks into its tile (owner, 2026-12-16).
   The server's thumbnail of a very wide or tall picture is cropped, so such a picture grows
   as its thumbnail and then shows whole.
 - **Swiping down to close** (`android-viewer`, 2026-12-13). Telephoto's `FlickToDismiss`
@@ -1052,10 +1058,11 @@ sees. A slice that finds the design cannot be built as written stops and says so
   can't show the picture". A listed decoder that then fails is an error (decoder init
   failed, format unsupported or exceeding capabilities); through a `MediaController` the
   error keeps its code and message but not its `rendererFormat`, so the MIME type is read
-  from the `Format(…)` in the message. A decoding error during playback is not a format
-  the device lacks, so it is Couldn't load with Try again: the emulator's H.264 decoder
-  (`c2.goldfish.h264.decoder`) fails that way under its software GPU, so the test videos
-  there are AV1 (decoded in software).
+  from the `Format(…)` in the message. A decoding error during playback
+  (`ERROR_CODE_DECODING_FAILED`) is "Can't play" with "This device couldn’t decode its…"
+  (owner, 2026-12-16; it was Couldn't load with Try again before). The emulator's H.264
+  decoder (`c2.goldfish.h264.decoder`) fails that way under its software GPU, so the test
+  videos there are AV1 (decoded in software).
 - **Hiding Android's bars** (`android-viewer`, emulator, API 37, 2026-12-13).
   `WindowInsetsControllerCompat` with its default behaviour hides them, and a swipe from
   the edge brings them back to stay; the viewer reads `WindowInsets.areStatusBarsVisible`

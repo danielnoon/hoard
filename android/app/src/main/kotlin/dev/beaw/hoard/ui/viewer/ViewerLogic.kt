@@ -76,8 +76,11 @@ sealed interface ViewerPage {
     /** A video whose picture this device cannot decode, played as a sound. */
     data class SoundOfVideo(val file: ViewerFile) : ViewerPage
 
-    /** A [video] or a sound this device cannot decode; [format] is its format's name when known. */
-    data class CannotPlay(val video: Boolean, val format: String?) : ViewerPage
+    /**
+     * A [video] or a sound this device cannot decode; [format] is its format's name when known.
+     * [decodingFailed]: it has a decoder, which failed on this file.
+     */
+    data class CannotPlay(val video: Boolean, val format: String?, val decodingFailed: Boolean = false) : ViewerPage
 
     /** A picture Android cannot decode; [typeName] is its format's name when known. */
     data class CannotDecode(val typeName: String?) : ViewerPage
@@ -90,6 +93,25 @@ sealed interface ViewerPage {
 
     /** The item was deleted while it was open; [hasNext] says whether there is an item after it. */
     data class Gone(val hasNext: Boolean) : ViewerPage
+}
+
+/**
+ * The shape (width over height) a video's frame is fitted to before the player knows the
+ * picture's: the file's, when both sides are known and above zero; else null.
+ */
+fun frameAspect(width: UInt?, height: UInt?): Float? {
+    if (width == null || height == null || width == 0u || height == 0u) return null
+    return width.toFloat() / height.toFloat()
+}
+
+/**
+ * Whether the viewer closing on [page] shrinks into the item's tile: media does, unless a
+ * picture is [zoomed]; a state page fades in place, as the viewer does when the tile or the
+ * shape is not known.
+ */
+fun shrinksIntoTile(page: ViewerPage?, zoomed: Boolean): Boolean = !zoomed && when (page) {
+    is ViewerPage.Failed, is ViewerPage.CannotPlay, is ViewerPage.CannotDecode, is ViewerPage.OtherKind, is ViewerPage.Gone -> false
+    else -> true
 }
 
 /** The title bar's title: the item's title, else its file's name, else nothing. */
@@ -132,6 +154,7 @@ fun viewerPage(state: ViewerState, imageFailed: ImageFailure?, playFailed: PlayF
             val video = item.kind == ItemKind.VIDEO
             when (playFailed) {
                 is PlayFailure.CannotPlay -> ViewerPage.CannotPlay(video, playFailed.format)
+                is PlayFailure.CannotDecode -> ViewerPage.CannotPlay(video, playFailed.format, decodingFailed = true)
                 PlayFailure.Stream -> ViewerPage.Failed(GridReason.NoAnswer, true)
                 PlayFailure.NoPicture -> if (video) ViewerPage.SoundOfVideo(file) else ViewerPage.Sound(file, item.cover)
                 null -> if (video) ViewerPage.Video(file) else ViewerPage.Sound(file, item.cover)

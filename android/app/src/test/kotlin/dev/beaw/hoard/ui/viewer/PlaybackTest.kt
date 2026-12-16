@@ -350,6 +350,8 @@ class PlaybackTest {
         assertEquals(ViewerPage.SoundOfVideo(f), view(item(), failed = PlayFailure.NoPicture).page)
         assertEquals(ViewerPage.CannotPlay(video = true, format = "AV1"), view(item(), failed = PlayFailure.CannotPlay("AV1")).page)
         assertEquals(ViewerPage.CannotPlay(video = false, format = null), view(item(ItemKind.AUDIO), failed = PlayFailure.CannotPlay(null)).page)
+        assertEquals(ViewerPage.CannotPlay(video = true, format = "VP9", decodingFailed = true), view(item(), failed = PlayFailure.CannotDecode("VP9")).page)
+        assertEquals(ViewerPage.CannotPlay(video = false, format = null, decodingFailed = true), view(item(ItemKind.AUDIO), failed = PlayFailure.CannotDecode(null)).page)
         assertEquals(ViewerPage.Failed(GridReason.NoAnswer, true), view(item(), failed = PlayFailure.Stream).page)
         // A sound has no picture to lose.
         assertEquals(ViewerPage.Sound(f, null), view(item(ItemKind.AUDIO), failed = PlayFailure.NoPicture).page)
@@ -407,13 +409,17 @@ class PlaybackTest {
             PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
         )) {
-            assertEquals(PlayError.Decoder("video/hevc"), playErrorOf(code, message, "video/avc"))
+            assertEquals(PlayError.Decoder("video/hevc", whileDecoding = false), playErrorOf(code, message, "video/avc"))
         }
         // The track's type when the message names none.
-        assertEquals(PlayError.Decoder("video/avc"), playErrorOf(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, "no format", "video/avc"))
+        assertEquals(PlayError.Decoder("video/avc", whileDecoding = false), playErrorOf(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, "no format", "video/avc"))
+        // A decoder that failed on the file is told apart, with the format from the message or else the fallback.
+        assertEquals(PlayError.Decoder("video/hevc", whileDecoding = true), playErrorOf(PlaybackException.ERROR_CODE_DECODING_FAILED, message, "video/avc"))
+        assertEquals(PlayError.Decoder("video/avc", whileDecoding = true), playErrorOf(PlaybackException.ERROR_CODE_DECODING_FAILED, null, "video/avc"))
+        assertEquals(PlayError.Decoder(null, whileDecoding = true), playErrorOf(PlaybackException.ERROR_CODE_DECODING_FAILED, null, null))
+        assertEquals(PlayError.Stream, playErrorOf(PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED, message, "video/avc"))
         assertEquals(PlayError.Unsupported, playErrorOf(PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, null, null))
         for (code in listOf(
-            PlaybackException.ERROR_CODE_DECODING_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
             PlaybackException.ERROR_CODE_UNSPECIFIED,
@@ -429,8 +435,10 @@ class PlaybackTest {
 
     @Test
     fun a_decoder_that_fails_is_cant_play_and_any_other_error_is_try_again() {
-        assertEquals(PlayFailure.CannotPlay("HEVC"), failureOf(video = true, error = PlayError.Decoder("video/hevc"), tracks = listOf(h264)))
-        assertEquals(PlayFailure.CannotPlay(null), failureOf(video = true, error = PlayError.Decoder(null), tracks = emptyList()))
+        assertEquals(PlayFailure.CannotPlay("HEVC"), failureOf(video = true, error = PlayError.Decoder("video/hevc", whileDecoding = false), tracks = listOf(h264)))
+        assertEquals(PlayFailure.CannotPlay(null), failureOf(video = true, error = PlayError.Decoder(null, whileDecoding = false), tracks = emptyList()))
+        assertEquals(PlayFailure.CannotDecode("VP9"), failureOf(video = true, error = PlayError.Decoder("video/x-vnd.on2.vp9", whileDecoding = true), tracks = listOf(h264)))
+        assertEquals(PlayFailure.CannotDecode(null), failureOf(video = true, error = PlayError.Decoder(null, whileDecoding = true), tracks = emptyList()))
         assertEquals(PlayFailure.CannotPlay(null), failureOf(video = true, error = PlayError.Unsupported, tracks = emptyList()))
         assertEquals(PlayFailure.Stream, failureOf(video = true, error = PlayError.Stream, tracks = listOf(h264, aac)))
     }

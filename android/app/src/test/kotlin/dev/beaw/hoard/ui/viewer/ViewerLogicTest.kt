@@ -86,7 +86,37 @@ class ViewerLogicTest {
         assertNull(keptPlayFailure(stream, null))
         val cannot = "a" to PlayFailure.CannotPlay("AV1")
         assertEquals(cannot, keptPlayFailure(cannot, "b"))
+        val cannotDecode = "a" to PlayFailure.CannotDecode("VP9")
+        assertEquals(cannotDecode, keptPlayFailure(cannotDecode, "b"))
         assertNull(keptPlayFailure(null, "a"))
+    }
+
+    @Test
+    fun a_frame_is_fitted_to_the_files_shape_when_both_sides_are_known() {
+        assertEquals(16f / 9f, frameAspect(1920u, 1080u)!!, 0.0001f)
+        assertEquals(9f / 16f, frameAspect(1080u, 1920u)!!, 0.0001f)
+        assertEquals(1f, frameAspect(5u, 5u)!!, 0.0001f)
+        assertNull(frameAspect(null, 1080u))
+        assertNull(frameAspect(1920u, null))
+        assertNull(frameAspect(0u, 1080u))
+        assertNull(frameAspect(1920u, 0u))
+    }
+
+    @Test
+    fun only_media_shrinks_into_its_tile_and_a_state_page_or_a_zoomed_picture_fades() {
+        val file = file()
+        assertTrue(shrinksIntoTile(ViewerPage.Waiting, zoomed = false))
+        assertTrue(shrinksIntoTile(ViewerPage.Picture(file, animated = false), zoomed = false))
+        assertTrue(shrinksIntoTile(ViewerPage.Video(file), zoomed = false))
+        assertTrue(shrinksIntoTile(ViewerPage.Sound(file, null), zoomed = false))
+        assertTrue(shrinksIntoTile(ViewerPage.SoundOfVideo(file), zoomed = false))
+        assertTrue(shrinksIntoTile(null, zoomed = false))
+        assertFalse(shrinksIntoTile(ViewerPage.Picture(file, animated = false), zoomed = true))
+        assertFalse(shrinksIntoTile(ViewerPage.Failed(GridReason.NoAnswer, true), zoomed = false))
+        assertFalse(shrinksIntoTile(ViewerPage.CannotPlay(video = true, format = "VP9", decodingFailed = true), zoomed = false))
+        assertFalse(shrinksIntoTile(ViewerPage.CannotDecode("AVIF"), zoomed = false))
+        assertFalse(shrinksIntoTile(ViewerPage.OtherKind("a.pdf", "PDF", 10L), zoomed = false))
+        assertFalse(shrinksIntoTile(ViewerPage.Gone(hasNext = false), zoomed = false))
     }
 
     @Test

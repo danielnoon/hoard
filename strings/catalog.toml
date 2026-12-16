@@ -1737,6 +1737,15 @@ text = "It uses {format}, which this device has no decoder for"
 note = "Android viewer, the body under a can't-show title, when the format's name is not known"
 text = "This device has no decoder for it"
 
+[viewer_couldnt_decode_named]
+note = "Android viewer, the body under a can't-play title when the device has a decoder for the format but it failed on this file ({format} is its name, such as VP9)"
+args = { format = "text" }
+text = "This device couldn’t decode its {format}"
+
+[viewer_couldnt_decode]
+note = "Android viewer, the body under a can't-play title when the device has a decoder for the format but it failed on this file, when the format's name is not known"
+text = "This device couldn’t decode it"
+
 [viewer_kind_and_size]
 note = "Android viewer, the body of the page for a file of no kind Hoard shows: its kind's name ({kind}, such as PDF) and its size ({size}, such as 2.4 MB)"
 args = { kind = "text", size = "text" }

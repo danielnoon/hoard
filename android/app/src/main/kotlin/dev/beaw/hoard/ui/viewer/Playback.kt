@@ -259,6 +259,9 @@ sealed interface PlayFailure {
     /** Nothing in the file can be decoded here; [format] names what it uses, when known. */
     data class CannotPlay(val format: String?) : PlayFailure
 
+    /** A decoder this device has failed on this file; [format] names what it uses, when known. */
+    data class CannotDecode(val format: String?) : PlayFailure
+
     /** A video whose picture cannot be decoded here and whose sound can: it plays as a sound. */
     data object NoPicture : PlayFailure
 
@@ -268,8 +271,11 @@ sealed interface PlayFailure {
 
 /** What the player reported, read from Media3's error code. */
 sealed interface PlayError {
-    /** A decoder could not be made or could not decode; [mime] is the format's, when known. */
-    data class Decoder(val mime: String?) : PlayError
+    /**
+     * A decoder could not be made or does not take the format, or ([whileDecoding]) failed on
+     * the file; [mime] is the format's, when known.
+     */
+    data class Decoder(val mime: String?, val whileDecoding: Boolean) : PlayError
 
     /** No extractor reads the file. */
     data object Unsupported : PlayError
@@ -301,7 +307,9 @@ data class TrackInfo(
  */
 fun failureOf(video: Boolean, error: PlayError?, tracks: List<TrackInfo>, settled: Boolean = true): PlayFailure? {
     when (error) {
-        is PlayError.Decoder -> return PlayFailure.CannotPlay(formatName(error.mime))
+        is PlayError.Decoder -> return formatName(error.mime).let {
+            if (error.whileDecoding) PlayFailure.CannotDecode(it) else PlayFailure.CannotPlay(it)
+        }
         PlayError.Unsupported -> return PlayFailure.CannotPlay(null)
         PlayError.Stream -> return PlayFailure.Stream
         null -> Unit
@@ -321,7 +329,7 @@ fun failureOf(video: Boolean, error: PlayError?, tracks: List<TrackInfo>, settle
 
 /**
  * What Media3's error code means ([failureOf]): a decoder that could not start or does not take
- * the format, with the format read from [message] or else [fallbackMime]; a file no extractor
+ * the format, or that failed on the file, with the format read from [message] or else [fallbackMime]; a file no extractor
  * reads; anything else is the stream's.
  */
 fun playErrorOf(code: Int, message: String?, fallbackMime: String?): PlayError = when (code) {
@@ -329,7 +337,8 @@ fun playErrorOf(code: Int, message: String?, fallbackMime: String?): PlayError =
     PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
     PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
     PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
-    -> PlayError.Decoder(decoderMimeOf(message) ?: fallbackMime)
+    -> PlayError.Decoder(decoderMimeOf(message) ?: fallbackMime, whileDecoding = false)
+    PlaybackException.ERROR_CODE_DECODING_FAILED -> PlayError.Decoder(decoderMimeOf(message) ?: fallbackMime, whileDecoding = true)
     PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> PlayError.Unsupported
     else -> PlayError.Stream
 }

@@ -21,7 +21,7 @@ import java.util.IdentityHashMap
 
 /**
  * The session's player: [player] with every error it reports cut down to the error's code and
- * its own message, with no cause and no extras (docs/decisions/0066). Media3 sends a player's
+ * its own message, with no cause and no extras (docs/decisions/0067). Media3 sends a player's
  * error to every controller it admits with its cause's class and message, and a network error's
  * cause names the library's address. The top-level message is Media3's own ("Source error", or
  * the renderer's name and the `Format(…)` it failed on, which [decoderMimeOf] reads), so the

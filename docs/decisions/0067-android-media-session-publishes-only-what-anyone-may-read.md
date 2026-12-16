@@ -1,4 +1,4 @@
-# 0066: Android's media session publishes only what anyone may read
+# 0067: Android's media session publishes only what anyone may read
 
 - Date: 2026-12-15
 - Status: Accepted

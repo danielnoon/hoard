@@ -162,7 +162,7 @@ data class NowPlaying(val title: String, val library: String, val video: Boolean
 
 /**
  * All a media item for the session holds outside its local configuration, so all that anyone
- * holding the session's token can read of it (docs/decisions/0066; rules 1 and 2 of
+ * holding the session's token can read of it (docs/decisions/0067; rules 1 and 2 of
  * [mediaItemOf]): the request's id (an item's id and attempt), and of [NowPlaying] the title,
  * the library's name as the artist (none while it is not known), and the media type.
  */

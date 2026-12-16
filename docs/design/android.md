@@ -482,7 +482,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   the user lets read notifications. That platform session publishes the current item's media
   id and metadata to any app with its token, so the item says only what may be published
   (`mediaItemOf`, its public part `publicItemOf`;
-  [decision 0066](../decisions/0066-android-media-session-publishes-only-what-anyone-may-read.md)):
+  [decision 0067](../decisions/0067-android-media-session-publishes-only-what-anyone-may-read.md)):
   the file's and the subtitles' URLs in its local configuration, which no other process sees;
   a `MediaMetadata` with the title, the library's name as the artist (none while it is not
   known) and the media type, and no extras; no request metadata and no artwork URI; the media

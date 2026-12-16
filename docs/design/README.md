@@ -54,6 +54,7 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 |---|---|
 | What the Android screens leave to be found with the real components | The M2 slice that builds each screen ([android-screens.md](android-screens.md#left-to-the-slices-that-build-it)) |
 | What the GNOME screens leave to be found with the real widgets, and the grid measurements of issue #18 | The M2 slice that builds each screen ([gnome-screens.md](gnome-screens.md#left-to-the-slices-that-build-it)) |
+| How an edit in the details pane that fails to save, or is overtaken by another device's edit, shows; what the core's viewer offers for an edit, for both apps | `design-gnome-editing` ([interaction.md](interaction.md#viewer-and-details), [decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)) |
 | What merging two tags does, and whether it is built (issue #67) | The M3 tag manager's design slice ([data-model.md](data-model.md#tags)) |
 | Add-by-URL fetch limits (size, private addresses) | URL ingest, M3 ([server.md](server.md#ingest)) |
 | R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship; release signing | `android-release-build` ([android.md](android.md#open), issues #12 and #13) |

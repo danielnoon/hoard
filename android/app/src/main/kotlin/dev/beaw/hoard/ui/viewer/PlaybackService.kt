@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Process
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -15,6 +16,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.ListenableFuture
 import dev.beaw.hoard.HoardApplication
 import dev.beaw.hoard.R
 import dev.beaw.hoard.ui.MainActivity
@@ -115,6 +117,17 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    // Media3 starts the service when something plays, and a started service outlives its
+    // controllers. Once the player has no item (the viewer moved to an item that does not play,
+    // or left) the service is stopped after each notification update, which Media3 makes from
+    // its notification controller's view a little behind the player's and which may start it
+    // again; it then lives on only while a viewer's controller is bound to it.
+    override fun onUpdateNotificationAsync(session: MediaSession, startInForegroundRequired: Boolean): ListenableFuture<Void?> {
+        val updated = super.onUpdateNotificationAsync(session, startInForegroundRequired)
+        updated.addListener({ if (session.player.mediaItemCount == 0) stopSelf() }, ContextCompat.getMainExecutor(this))
+        return updated
+    }
 
     // Removing the app from the recent apps stops the sound and the controls, even while it plays.
     override fun onTaskRemoved(rootIntent: Intent?) {

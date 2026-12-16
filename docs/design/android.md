@@ -457,31 +457,72 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `ViewerExits.onStack` tells `leave` not to run its exit.
   **Playback** (Media3 1.11.1). One `ExoPlayer` lives in `PlaybackService`, a
   `MediaSessionService` declared for media playback (`foregroundServiceType="mediaPlayback"`,
-  `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, the session service's intent
-  filter), over the app's one `OkHttpClient` (`OkHttpDataSource` under a
-  `ResolvingDataSource`). The session is exported, so its `onConnect` admits only the app's
-  own controllers (`admitsController`: its package under its uid) and rejects the rest; a
-  media button does nothing in this slice (`onMediaButtonEvent`). The core's headers never
-  enter a media item, which a session hands to its controllers: the viewer sets the item's
-  files in `HoardApplication.playbackFiles` (`PlaybackFiles`, each URL with its own headers,
-  the file's and each subtitle attachment's) just before the item, and the data source sends
-  those headers and refuses any URL not set there, so nothing else makes the player fetch. In
-  this slice the player takes no audio focus, does not pause on unplugged headphones, holds no
-  wake lock, and the service posts no notification (`onUpdateNotificationAsync` does nothing).
+  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` and `WAKE_LOCK`, the session
+  service's intent filter; no notification permission is asked for, as a media session's
+  notification is exempt), over the app's one `OkHttpClient` (`OkHttpDataSource` under a
+  `ResolvingDataSource`). It plays on out of sight: it takes audio focus
+  (`setAudioAttributes(…, true)`: a call pauses and its end resumes, another player pauses
+  for good), pauses when headphones are unplugged (`setHandleAudioBecomingNoisy`), and holds a
+  wake lock while playing (`WAKE_MODE_NETWORK`). Media3 posts its own media notification while
+  the player has an item and is not idle, and stops the foreground service ten minutes after a
+  pause. Media3 starts the service when something plays, and a started service outlives its
+  controllers, so `onUpdateNotificationAsync` (Media3's own, then) stops it once the player
+  has no item: after each notification update, since Media3 makes them from its notification
+  controller's view, a little behind the player's, and one may start the service again; it
+  then lives only while a viewer's controller is bound to it. The core's headers never enter a media item, which a session hands to its
+  controllers: the viewer sets the item's files in `HoardApplication.playbackFiles`
+  (`PlaybackFiles`, each URL with its own headers, the file's and each subtitle attachment's)
+  just before the item, and the data source sends those headers and refuses any URL not set
+  there, so nothing else makes the player fetch. The session is exported, and Media3's
+  platform session inside it, which the notification, the lock screen, Bluetooth and a car
+  use, publishes the current item's media id and metadata to any app with its token, so the
+  item says only what may be published (`mediaItemOf`): the file's and the subtitles' URLs
+  in its local configuration, which no other process sees; a `MediaMetadata` with the title,
+  the library's name as the artist and the media type, and no extras; no request metadata and
+  no artwork URI; the media id is the item's id and attempt. The picture is fetched by the
+  app (`artworkBytes`: Coil's loader with the attachment's or thumbnail's headers, scaled to the
+  session's bitmap limit and at most 512 px, `artworkScale`, compressed as PNG or JPEG) once the
+  item is set, and the item is replaced in place with it as `artworkData` (`withArtwork`,
+  `replaceMediaItem`; only the metadata differs, so the player does not prepare again) while it
+  is still the player's; the session's `BitmapLoader` is `BytesOnlyBitmapLoader`, which decodes
+  bytes and refuses every URI. The picture is a sound's cover attachment, else the item's
+  512-pixel thumbnail (`nowPlayingOf`); the library's name is `libraryName` (the shell's once
+  read, else the entry's), which `ViewerViewModel.library` follows. `onConnect` admits by
+  `controllerAccess`: a Media3 controller from the app's package under its uid is the app's
+  (the viewer's controller gets every command; the media notification's controller,
+  `isMediaNotificationController`, gets `PLATFORM_COMMANDS` and the media button preferences
+  ten seconds back in `SLOT_BACK` and forward in `SLOT_FORWARD`, `ICON_SKIP_BACK_10` and
+  `ICON_SKIP_FORWARD_10`, so the controls have those and no previous or next); a controller
+  through the platform session (controller version 0, any package) gets `PLATFORM_COMMANDS`
+  (play and pause, seek back and forward, seek in the item, the current item and its metadata,
+  stop) and no session commands, so it cannot set an item; any other is rejected. Neither has
+  `COMMAND_GET_TIMELINE`, so the platform session publishes no queue. Media buttons take
+  Media3's default handling (play, pause; a double press of the headset button is next, which
+  a single item ignores); there is no `MEDIA_BUTTON` receiver and no `onPlaybackResumption`,
+  so a button reaches only a live session and nothing from outside starts the app or sets an
+  item. The session activity is an immutable `PendingIntent` to `MainActivity` (single-task),
+  so a tap on the controls brings the task forward with the viewer on its back stack.
+  `onTaskRemoved` stops the player, clears its item and stops the service, even while it
+  plays, so removing the app from the recent apps stops the sound and the controls.
   `PlaybackConnection` (held by `HoardApplication`) follows `PlayerClaims` (no Android types,
   `PlayerClaimsTest`): it builds the `MediaController` when the first `ViewerViewModel`
   `acquire`s it (`PlayerUsers`) and releases it when the last is cleared, so the service stops
   with the last viewer on the back stack; a connection that failed or was lost
   (`onDisconnected`) is asked for again on the next acquire or claim, and one that arrives
   after it was let go of is released. The composed viewer `claim`s the player and draws it
-  only while it holds the claim; leaving the viewer unclaims it, which stops the player and
-  clears its item, except across a turn (`isChangingConfigurations`), so the item plays on at
-  its place. An item is set only while the activity is at least started, so a controller that
-  connects while it is stopped starts nothing until it is seen. `ON_STOP` pauses (not during a
-  turn) and nothing resumes by itself. Coming back to a viewer that left composition (from a
-  place opened over it, or after Android destroyed the activity out of sight) sets its item
-  anew: it starts again from the beginning and plays; `android-background-playback` changes
-  that. `Playback.kt` (no Android types,
+  only while it holds the claim. Leaving the viewer unclaims it, which stops the player and
+  clears its item; a viewer covered by a page (a place opened over it, `ViewerExits.onStack`
+  still true as it leaves composition) `cover`s instead, which pauses what it plays and keeps
+  the claim; a turn (`isChangingConfigurations`) does neither, so the item plays on at its
+  place. A view model cleared releases as itself (`PlayerUsers.release(by)`), so a covered
+  viewer popped without coming back stops what it held. Going out of sight (Home, the screen
+  off) does nothing: there is no `ON_STOP` pause, and what plays plays on. Open in another app
+  pauses before it fetches. An item is set only while the activity is at least started, so a
+  controller that connects while it is stopped starts nothing until it is seen. Coming back to
+  a covered viewer finds its item still set, paused at its place, and sets nothing; when
+  another viewer replaced the item meanwhile, the viewer sets it anew at its start, paused
+  (`playAnew(…, play = false)`, known from `ViewerViewModel.lastSet`, the request it set
+  last); a newly shown item plays. `Playback.kt` (no Android types,
   `PlaybackTest`) holds the rules: `playRequest` (for a `Video`, `Sound` or `SoundOfVideo`
   page only: the file's URL, headers, MIME type and the subtitle attachments with their own
   headers and a type Media3 reads, from the file's name when the library's is not one

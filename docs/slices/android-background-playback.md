@@ -261,12 +261,57 @@ Follow the patterns there: pure rules with no Android types in `Playback.kt` and
 
 Approved by the owner, 2026-12-15.
 
-2026-12-15, implementer: steps 1 to 7 built and committed; the viewer's JVM tests pass
-(`./gradlew :app:testHttpTestingUnitTest --tests 'dev.beaw.hoard.ui.viewer.*'`: the unit
-tests run on the `httpTesting` build type, `testBuildType`, so `testDebugUnitTest` does not
-exist). The artwork is in `Artwork.kt` (`artworkBytes`, `BytesOnlyBitmapLoader`); what the
-viewer set last is the view model's `lastSet`, so a returning viewer knows its own request.
+2026-12-15, implementer: steps 1 to 9 built and committed. The viewer's JVM tests pass
+(`./gradlew :app:testHttpTestingUnitTest --tests 'dev.beaw.hoard.ui.viewer.*'`, 125 tests:
+the unit tests run on the `httpTesting` build type, `testBuildType`, so `testDebugUnitTest`
+does not exist). The artwork is in `Artwork.kt` (`artworkBytes`, `BytesOnlyBitmapLoader`);
+what the viewer set last is the view model's `lastSet`, so a returning viewer knows its own
+request; `PlayerUsers.release(by)` carries the viewer.
+
+Emulator run (API 37, `hoard-api37`, debug build `-Pabis=x86_64`, a server of dc6110b on
+port 4697 through `adb reverse`, a library of an MP3 with a cover attachment put into the
+database by hand, since no API makes one yet, and an AV1 video; the emulator's H.264 decoder
+fails, as android-playback found):
+
+- What is published: `dumpsys media_session` while the sound and the video played: metadata
+  `description=tone.mp3, bazzite, null` and `clip-av1.mp4, bazzite, null` (title, library's
+  name), custom actions "Back 10 seconds" and "Forward 10 seconds", no queue
+  (`queueTitle=null, size=0`), `mediaButtonReceiver=null`. `dumpsys notification --noredact`:
+  `android.title` the title, `android.text` the library's name, `android.largeIcon` a bitmap
+  (126x126 for the cover, 126x70 for the thumbnail). Neither output matched `http`,
+  `127.0.0.1`, `localhost`, `4697`, the host's LAN or tailnet address, `bearer`,
+  `authorization`, `content-type`, `accept`, `event-stream` or `/api/` (case-insensitive, 0
+  lines each, both items).
+- Out of sight: after `KEYCODE_HOME` and after `KEYCODE_SLEEP`, `PLAYING` with the position
+  moving, `ExoPlayer:WakeLockManager` partial wake lock held, for the sound and the video;
+  the video's picture was there on return (screenshot).
+- Media controls: shade and lock screen (lock screen turned on for it with `locksettings
+  set-disabled false`, and back off after) show title, library's name, cover or thumbnail,
+  play/pause, ten seconds back and forward, seek bar, no previous or next; the forward button
+  moved the position by about +10 s and the back one by about -10 s; a tap on the card
+  brought the viewer back (`topResumedActivity` MainActivity, still playing). They went on
+  moving to an image and on closing the viewer.
+- Buttons: `KEYCODE_MEDIA_PLAY_PAUSE` and `KEYCODE_HEADSETHOOK` each paused and played again
+  with the screen locked.
+- Focus: Google Photos (opened on another video) took transient focus: Hoard paused and
+  resumed when Photos closed (transient focus, as a call). A player taking focus for good: not
+  seen. A call and unplugging headphones: not verified; for the owner's phone.
+- Pausing without restarting: the Demo tag chip from the details paused the video
+  (`PAUSED`, position 87007) and back to the viewer left it `PAUSED` at 87007 with its picture;
+  opening the sound from the tag's page over it played the sound, and coming back to the
+  first viewer after that viewer closed set the video anew at 0, `PAUSED`. Open in another app
+  paused it (Photos opened the file) and coming back left it paused.
+- Stopping: moving to another item and closing the viewer stopped what played; removing the
+  task from the recent apps while playing removed the session, the notification and the
+  service.
+- Found and fixed: Media3 starts the service when something plays and never stops it when
+  the item is cleared, so after the viewer closed the service stayed started and its session
+  listed. `PlaybackService.onUpdateNotificationAsync` now stops the service once the player
+  has no item, after each notification update (a stop from the player's own listener came
+  before a late notification update that started it again); seen: after closing, no session
+  and no service.
+- Screenshots: `android-viewer-shots/background-*.png` in the side-session notes.
 
 ## Next step
 
-Step 8 (docs), then step 9 (emulator run).
+The orchestrator checks and reviews the slice (finish-slice).

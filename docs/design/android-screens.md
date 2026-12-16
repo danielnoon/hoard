@@ -1068,9 +1068,24 @@ sees. A slice that finds the design cannot be built as written stops and says so
   16 for apps that target it, on a display whose smallest width is 600 dp or more, so Turn
   is not offered there (`isInMultiWindowMode`, `Configuration.smallestScreenWidthDp`); seen
   absent at a density that makes the emulator 600 dp wide.
-- **A video's sound in the background.** The player keeps playing with no surface; that
-  the picture comes back at once on return is to be seen on a phone. What the media
-  controls show on a phone that refuses Hoard notifications is not confirmed.
+- **Playing out of sight** (`android-background-playback`, emulator, API 37, 2026-12-15). A
+  sound and a video's sound play on after Home and with the screen off (`dumpsys
+  media_session` `PLAYING`, ExoPlayer's partial wake lock held), and the video's picture is
+  there again on return. The shade's and the lock screen's controls show the title, the
+  library's name, the cover or thumbnail (as a bitmap the app put in the item), play and
+  pause, ten seconds back and forward from the media button preferences (Media3 turns
+  player-command buttons into custom actions of the platform session) and the seek bar, and no
+  previous or next; a tap on them brings the viewer back. `dumpsys media_session` and
+  `dumpsys notification --noredact` showed no URL, address, port or header name.
+  `KEYCODE_MEDIA_PLAY_PAUSE` and a single `KEYCODE_HEADSETHOOK` play and pause with the screen
+  locked. Google Photos playing a video asks for transient focus, so Hoard paused and resumed
+  when it closed; a player taking focus for good was not seen there. Removing the task from
+  the recent apps while playing removed the session and the notification. Media3 starts the
+  service when something plays and does not stop it when the item is cleared; the session
+  stayed listed after the viewer closed until the service stopped itself (`PlaybackService`).
+  The emulator's H.264 decoder still fails (Codec2 `queueCSDInputBuffer` error 14), so the
+  test video was AV1. What the controls show on a phone that refuses Hoard notifications,
+  and the picture coming back at once on a phone, are to be seen there.
 - **The local-network prompt's wording** is settled: Android 17 (API 37, emulator,
   2026-12-10) shows its Nearby devices wording, "Allow Hoard to find, connect to, and
   determine the relative position of nearby devices?", with Allow and Don’t allow; the

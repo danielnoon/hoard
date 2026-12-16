@@ -469,23 +469,39 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   controllers, so `onUpdateNotificationAsync` (Media3's own, then) stops it once the player
   has no item: after each notification update, since Media3 makes them from its notification
   controller's view, a little behind the player's, and one may start the service again; it
-  then lives only while a viewer's controller is bound to it. The core's headers never enter a media item, which a session hands to its
-  controllers: the viewer sets the item's files in `HoardApplication.playbackFiles`
+  then lives only while a viewer's controller is bound to it. The core's headers never enter
+  a media item, which a session hands to its controllers: the viewer sets the item's files in `HoardApplication.playbackFiles`
   (`PlaybackFiles`, each URL with its own headers, the file's and each subtitle attachment's)
   just before the item, and the data source sends those headers and refuses any URL not set
-  there, so nothing else makes the player fetch. The session is exported, and Media3's
-  platform session inside it, which the notification, the lock screen, Bluetooth and a car
-  use, publishes the current item's media id and metadata to any app with its token, so the
-  item says only what may be published (`mediaItemOf`; [decision 0066](../decisions/0066-android-media-session-publishes-only-what-anyone-may-read.md)): the file's and the subtitles' URLs
-  in its local configuration, which no other process sees; a `MediaMetadata` with the title,
-  the library's name as the artist and the media type, and no extras; no request metadata and
-  no artwork URI; the media id is the item's id and attempt. The picture is fetched by the
+  there, so nothing else makes the player fetch. The service is not exported: only the app
+  binds to it, and `onGetSession` gives the session only to a controller that
+  `controllerAccess` does not refuse (the app's package under its uid, or Media3's stand-in for
+  a framework browser), so Media3's stand-in for a media button sent to the service gets none;
+  the notification, the lock screen, Bluetooth, a car and buttons reach the session through
+  Media3's platform session inside it, whose token Android hands to the system and to apps
+  the user lets read notifications. That platform session publishes the current item's media
+  id and metadata to any app with its token, so the item says only what may be published
+  (`mediaItemOf`, its public part `publicItemOf`;
+  [decision 0066](../decisions/0066-android-media-session-publishes-only-what-anyone-may-read.md)):
+  the file's and the subtitles' URLs in its local configuration, which no other process sees;
+  a `MediaMetadata` with the title, the library's name as the artist (none while it is not
+  known) and the media type, and no extras; no request metadata and no artwork URI; the media
+  id is the item's id and attempt. The session's player is `PublicErrorsPlayer`, a
+  `ForwardingPlayer` around the `ExoPlayer` that reports each error as a new
+  `PlaybackException` with only its code and Media3's own top-level message, from
+  `getPlayerError`, `onPlayerError`, `onPlayerErrorChanged` and as `onEvents`' player: Media3
+  sends a player's error to every controller it admits with its cause's class and message
+  (`PlaybackException.toBundle`), and a network error's cause names the library's address.
+  The top-level message is "Source error" or the renderer's with the `Format(…)` it failed
+  on, which `decoderMimeOf` reads, so the viewer loses nothing. The picture is fetched by the
   app (`artworkBytes`: Coil's loader with the attachment's or thumbnail's headers, scaled to the
   session's bitmap limit and at most 512 px, `artworkScale`, compressed as PNG or JPEG) once the
-  item is set, and the item is replaced in place with it as `artworkData` (`withArtwork`,
-  `replaceMediaItem`; only the metadata differs, so the player does not prepare again) while it
-  is still the player's; the session's `BitmapLoader` is `BytesOnlyBitmapLoader`, which decodes
-  bytes and refuses every URI. The picture is a sound's cover attachment, else the item's
+  item is set; the session's `BitmapLoader` is `BytesOnlyBitmapLoader`, which decodes bytes and
+  refuses every URI (Media3 wraps it in its size limit and its cache). While the item is the
+  player's, the viewer keeps its metadata up with `mediaItemOf` and the picture
+  (`withArtwork`, as `artworkData`), replacing the item in place when they differ
+  (`replaceMediaItem`; only the metadata differs, so the player does not prepare again): the
+  picture once fetched, a library's name read after the item was set, a rename. The picture is a sound's cover attachment, else the item's
   512-pixel thumbnail (`nowPlayingOf`); the library's name is `libraryName` (the shell's once
   read, else the entry's), which `ViewerViewModel.library` follows. `onConnect` admits by
   `controllerAccess`: a Media3 controller from the app's package under its uid is the app's
@@ -493,14 +509,16 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `isMediaNotificationController`, gets `PLATFORM_COMMANDS` and the media button preferences
   ten seconds back in `SLOT_BACK` and forward in `SLOT_FORWARD`, `ICON_SKIP_BACK_10` and
   `ICON_SKIP_FORWARD_10`, so the controls have those and no previous or next); a controller
-  through the platform session (controller version 0, any package) gets `PLATFORM_COMMANDS`
+  through the platform session (controller version 0, any package; the version is the
+  controller's own word, so a Media3 controller from an app holding the token that says 0 gets
+  the same and no more) gets `PLATFORM_COMMANDS`
   (play and pause, seek back and forward, seek in the item, the current item and its metadata,
   stop) and no session commands, so it cannot set an item; any other is rejected. Neither has
   `COMMAND_GET_TIMELINE`, so the platform session publishes no queue. Media buttons take
   Media3's default handling (play, pause; a double press of the headset button is next, which
   a single item ignores); there is no `MEDIA_BUTTON` receiver and no `onPlaybackResumption`,
   so a button reaches only a live session and nothing from outside starts the app or sets an
-  item. The session activity is an immutable `PendingIntent` to `MainActivity` (single-task),
+  item; buttons come through the platform session. The session activity is an immutable `PendingIntent` to `MainActivity` (single-task),
   so a tap on the controls brings the task forward with the viewer on its back stack.
   `onTaskRemoved` stops the player, clears its item and stops the service, even while it
   plays, so removing the app from the recent apps stops the sound and the controls.
@@ -515,14 +533,20 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   still true as it leaves composition) `cover`s instead, which pauses what it plays and keeps
   the claim; a turn (`isChangingConfigurations`) does neither, so the item plays on at its
   place. A view model cleared releases as itself (`PlayerUsers.release(by)`), so a covered
-  viewer popped without coming back stops what it held. Going out of sight (Home, the screen
+  viewer popped without coming back stops what it held. When Android destroys the activity
+  out of sight (to reclaim memory), its view models are cleared, so a covered viewer releases
+  and its sound stops; the restored viewer sets its item anew and plays it once seen. Going
+  out of sight (Home, the screen
   off) does nothing: there is no `ON_STOP` pause, and what plays plays on. Open in another app
   pauses before it fetches. An item is set only while the activity is at least started, so a
   controller that connects while it is stopped starts nothing until it is seen. Coming back to
-  a covered viewer finds its item still set, paused at its place, and sets nothing; when
-  another viewer replaced the item meanwhile, the viewer sets it anew at its start, paused
-  (`playAnew(…, play = false)`, known from `ViewerViewModel.lastSet`, the request it set
-  last); a newly shown item plays. `Playback.kt` (no Android types,
+  a covered viewer finds its item still set, paused at its place, and sets nothing; when any
+  other viewer was opened over it meanwhile (one that showed only an image included, since
+  its claim and its leaving stop the player), the viewer sets the item anew at its start,
+  paused (`playAnew(…, play = false)`, from `ViewerViewModel.lastSet`, a `LastSet`: the same
+  request set again). A newly shown item plays, and so does the item a viewer comes back to
+  after it cleared the player itself (it moved to an item that does not play, `LastSet.clear`),
+  with the speed and tracks chosen for it. `Playback.kt` (no Android types,
   `PlaybackTest`) holds the rules: `playRequest` (for a `Video`, `Sound` or `SoundOfVideo`
   page only: the file's URL, headers, MIME type and the subtitle attachments with their own
   headers and a type Media3 reads, from the file's name when the library's is not one

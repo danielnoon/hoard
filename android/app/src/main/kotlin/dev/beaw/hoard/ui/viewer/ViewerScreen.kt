@@ -322,32 +322,46 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     LaunchedEffect(player, request?.id, started) {
         val p = player ?: return@LaunchedEffect
         when {
-            request == null -> if (p.mediaItemCount > 0) {
-                p.stop()
-                p.clearMediaItems()
+            request == null -> {
+                if (p.mediaItemCount > 0) {
+                    p.stop()
+                    p.clearMediaItems()
+                }
+                // What it sets next plays, even the item it left.
+                model.lastSet.clear()
             }
             p.currentMediaItem?.mediaId != request.id && started -> {
                 // What the player may fetch, and with which headers, before the item that fetches it.
                 app.playbackFiles.set(request)
                 // The same request set by this viewer before: it came back to an item another viewer
                 // replaced meanwhile, which waits paused at its start; anything else plays.
-                val last = model.lastSet
-                p.playAnew(request, nowPlaying, keepsChoices(last?.itemId, request), play = last?.id != request.id)
-                model.lastSet = request
+                val setting = model.lastSet.set(request)
+                p.playAnew(request, nowPlaying, setting.keepChoices, setting.play)
             }
         }
     }
     // The media controls' picture, fetched by the app and handed to the session as bytes once the
-    // item is set, in place, only while the item is still the player's (rule 3 of mediaItemOf).
+    // item is set (rule 3 of mediaItemOf); an item set before (the activity was made anew) has it.
     val artwork = nowPlaying?.artwork
     val itemSet = request != null && playerState?.mediaId == request.id
+    var picture by remember(request?.id, artwork) { mutableStateOf<ByteArray?>(null) }
     LaunchedEffect(player, request?.id, itemSet, artwork) {
         val p = player ?: return@LaunchedEffect
-        val r = request ?: return@LaunchedEffect
         val source = artwork ?: return@LaunchedEffect
-        if (!itemSet || p.currentMediaItem?.mediaMetadata?.artworkData != null) return@LaunchedEffect
-        val bytes = artworkBytes(context, source) ?: return@LaunchedEffect
-        if (p.currentMediaItem?.mediaId == r.id) p.replaceMediaItem(p.currentMediaItemIndex, withArtwork(mediaItemOf(r, nowPlaying), bytes))
+        if (!itemSet || picture != null) return@LaunchedEffect
+        picture = p.currentMediaItem?.takeIf { it.mediaId == request.id }?.mediaMetadata?.artworkData
+            ?: artworkBytes(context, source)
+    }
+    // What the controls show of the item, kept up with it in place while it is still the player's:
+    // a library's name that comes after the item was set, a rename, the picture once fetched.
+    LaunchedEffect(player, request?.id, itemSet, nowPlaying, picture) {
+        val p = player ?: return@LaunchedEffect
+        val r = request ?: return@LaunchedEffect
+        val current = p.currentMediaItem
+        if (!itemSet || current?.mediaId != r.id) return@LaunchedEffect
+        val bytes = picture ?: current.mediaMetadata.artworkData
+        val item = mediaItemOf(r, nowPlaying).let { if (bytes != null) withArtwork(it, bytes) else it }
+        if (item.mediaMetadata != current.mediaMetadata) p.replaceMediaItem(p.currentMediaItemIndex, item)
     }
     LaunchedEffect(player, repeat) { player?.repeatMode = if (repeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
     // What the player reports for the item is its page's concern (failureOf).

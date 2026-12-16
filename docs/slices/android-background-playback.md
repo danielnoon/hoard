@@ -154,9 +154,10 @@ The plan rests on these; the reviewer checks the code against them.
   coming back at once on a phone: observations for the owner's phone (android-screens.md,
   "Left to the slices").
 - When Android destroys the activity out of sight while the process lives (rare; the
-  "Don't keep activities" developer option), the viewer's view model is cleared and lets
-  go of the connection while the sound plays on; the restored viewer takes it back. Not
-  changed here; filed as an issue if the emulator shows anything worse.
+  "Don't keep activities" developer option), the viewer's view model is cleared, which
+  releases as that viewer and stops the sound; the restored viewer sets its item anew and
+  plays it once seen (android.md, "Playback"). Keeping the sound through it is not built
+  here.
 
 ## Plan
 
@@ -326,9 +327,27 @@ below; B1, B2, B3, B5, B8 (as far as it can run on the JVM) and B9 go back to th
 implementer; B4 and B6 are documents plus an issue; B7 dropped (the override is sound and
 recorded).
 
+2026-12-15, implementer, the review's findings: B1 to B9 fixed in code and documents, the
+emulator rerun still to do. B1: the session's player is `PublicErrorsPlayer`
+(`PublicErrors.kt`), errors cut to code and top-level message (Media3 1.11.1's
+`PlaybackException.toBundle` checked with `javap`: code, timestamp, message, extras, the
+cause's class name and message). B2: the service is not exported; `onGetSession` refuses
+what `controllerAccess` refuses. B3: `LastSet` (in `Playback.kt`, tested) replaces the
+view model's request; clearing the player clears it for playing but keeps the choices made
+for the item, as before the slice. B5: one effect keeps the current item's metadata up
+(`mediaItemOf` plus the picture) whenever it differs. B8: `publicItemOf`/`PublicItem` hold
+rules 1 and 2 and are tested; `withArtwork` is tested on the JVM except whole-metadata
+equality (Media3's `MediaMetadata.equals` calls Android's `TextUtils`); `mediaItemOf` itself
+cannot run on the JVM (`Uri.parse`). B9: Media3 1.11.1's `MediaSession.Builder.build` does
+wrap a given loader in `SizeLimitedBitmapLoader` and `CacheBitmapLoader`
+(`ensureBitmapLoaderIsSizeLimited`), so the KDoc now says that and that the bytes are
+already within the limits. B4/B6 in android.md and Out of scope. Viewer JVM tests: 130,
+0 failures.
+
 ## Next step
 
-The implementer fixes the review's findings, then reruns the emulator checks marked below.
+The implementer has fixed the review's findings (State); next it reruns the emulator checks
+marked below and records them.
 Files under `android/app/src/main/kotlin/dev/beaw/hoard/ui/viewer/` unless named.
 
 - **B1 (security).** `controllerVersion` is the caller's word: a Media3 controller from any

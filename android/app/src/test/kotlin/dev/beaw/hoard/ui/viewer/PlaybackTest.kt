@@ -9,6 +9,8 @@ import dev.beaw.hoard.core.ViewerFile
 import dev.beaw.hoard.core.ViewerItem
 import dev.beaw.hoard.core.ViewerState
 import dev.beaw.hoard.core.ViewerStatus
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import dev.beaw.hoard.core.Thumbnails
@@ -19,6 +21,7 @@ import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.core.ShellState
 import dev.beaw.hoard.ui.grid.GridReason
 import java.util.Locale
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -184,6 +187,50 @@ class PlaybackTest {
         assertNull(nowPlayingOf(view(item()), "Home")!!.artwork)
     }
 
+    @Test
+    fun what_anyone_reads_of_an_item_is_its_id_title_librarys_name_and_kind_never_an_address() {
+        val cover = ViewerAttachment(coverRequest, "cover.jpg", "image/jpeg")
+        val sound = item(ItemKind.AUDIO, file = file("MP3", "audio/mpeg"), cover = cover, subtitles = listOf(subtitle))
+        val v = view(sound, attempt = 2)
+        val request = playRequest(v)!!
+        val public = publicItemOf(request, nowPlayingOf(v, "Home"))
+        assertEquals(PublicItem("a#2", "Clip", "Home", MediaMetadata.MEDIA_TYPE_MUSIC), public)
+        // Nothing of the file's, the subtitles' or the cover's requests: no address, no header.
+        val shown = public.toString()
+        for (secret in listOf("http", "x/f", "x/s", "x/c", "Bearer", "Authorization")) assertFalse(secret, secret in shown)
+        assertEquals(MediaMetadata.MEDIA_TYPE_VIDEO, publicItemOf(playRequest(view(item()))!!, nowPlayingOf(view(item()), "Home")).mediaType)
+    }
+
+    @Test
+    fun an_item_whose_library_is_not_named_yet_shows_no_name_and_one_without_controls_shows_only_its_id() {
+        val v = view(item())
+        val request = playRequest(v)!!
+        assertEquals(PublicItem("a#0", "Clip", null, MediaMetadata.MEDIA_TYPE_VIDEO), publicItemOf(request, nowPlayingOf(v, "")))
+        assertEquals(PublicItem("a#0", null, null, null), publicItemOf(request, null))
+    }
+
+    @Test
+    fun the_picture_goes_in_as_bytes_and_nothing_else_of_the_item_changes() {
+        val item = MediaItem.Builder()
+            .setMediaId("a#0")
+            .setMediaMetadata(MediaMetadata.Builder().setTitle("Clip").setArtist("Home").setMediaType(MediaMetadata.MEDIA_TYPE_VIDEO).build())
+            .build()
+        val bytes = byteArrayOf(1, 2, 3)
+        val pictured = withArtwork(item, bytes)
+        assertArrayEquals(bytes, pictured.mediaMetadata.artworkData)
+        assertEquals(MediaMetadata.PICTURE_TYPE_FRONT_COVER, pictured.mediaMetadata.artworkDataType)
+        assertNull(pictured.mediaMetadata.artworkUri)
+        assertNull(pictured.mediaMetadata.extras)
+        // The rest as it was (MediaMetadata's own equals needs Android's TextUtils).
+        assertEquals("a#0", pictured.mediaId)
+        assertEquals("Clip", pictured.mediaMetadata.title.toString())
+        assertEquals("Home", pictured.mediaMetadata.artist.toString())
+        assertEquals(MediaMetadata.MEDIA_TYPE_VIDEO, pictured.mediaMetadata.mediaType)
+        assertNull(pictured.localConfiguration)
+        assertNull(pictured.requestMetadata.mediaUri)
+        assertNull(pictured.requestMetadata.extras)
+    }
+
     private fun shell(library: String?, name: String) = ShellState(
         library = library, name = name, userName = "ann", serverVersion = null, role = null,
         abilities = Abilities(add = false, makeCollection = false, seeTrash = false, administer = false),
@@ -222,6 +269,33 @@ class PlaybackTest {
         assertTrue(keepsChoices("a", again))
         assertFalse(keepsChoices("b", again))
         assertFalse(keepsChoices(null, again))
+    }
+
+    @Test
+    fun what_a_viewer_sets_plays_unless_it_comes_back_to_what_another_viewer_replaced() {
+        val x = playRequest(view(item(id = "x")))!!
+        val y = playRequest(view(item(id = "y")))!!
+        val lastSet = LastSet()
+        assertEquals(Setting(keepChoices = false, play = true), lastSet.set(x))
+        assertEquals(Setting(keepChoices = false, play = true), lastSet.set(y))
+        // Another viewer replaced y; this one sets it again, so it waits paused at its start.
+        assertEquals(Setting(keepChoices = true, play = false), lastSet.set(y))
+        // Try again on y: a new attempt, the choices kept, and it plays.
+        val yAgain = playRequest(view(item(id = "y"), attempt = 1))!!
+        assertEquals(Setting(keepChoices = true, play = true), lastSet.set(yAgain))
+    }
+
+    @Test
+    fun after_the_viewer_clears_the_player_what_it_sets_next_plays_with_its_choices_kept() {
+        val x = playRequest(view(item(id = "x")))!!
+        val lastSet = LastSet()
+        lastSet.set(x)
+        // Swiped to an image, which clears the player, and back to x: it plays, with the speed
+        // and tracks chosen for it.
+        lastSet.clear()
+        assertEquals(Setting(keepChoices = true, play = true), lastSet.set(x))
+        // Set once after the clearing, it is the last set again.
+        assertEquals(Setting(keepChoices = true, play = false), lastSet.set(x))
     }
 
     @Test

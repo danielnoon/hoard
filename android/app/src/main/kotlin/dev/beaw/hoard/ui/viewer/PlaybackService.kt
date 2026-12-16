@@ -32,16 +32,22 @@ import java.io.IOException
  * It plays on out of sight (docs/design/android-screens.md, "Playing with Hoard out of sight"):
  * it takes audio focus (a call pauses and resumes it, another player pauses it), pauses when
  * headphones are unplugged and holds a wake lock while playing, and Media3 posts the media
- * notification while the player has an item. The session is exported, so it admits by
- * [controllerAccess]: the app's own Media3 controllers (the viewer's gets everything, the media
- * notification's [PLATFORM_COMMANDS] and the ten-second buttons); a controller through the
- * platform session (Bluetooth, a car, the lock screen, an app with the token) [PLATFORM_COMMANDS]
- * and no session commands, so it can play, pause and seek and cannot set an item; anything else
- * is refused. No controller gets the queue. Media buttons take Media3's default handling; there
- * is no media button receiver and no playback resumption, so nothing from outside starts the app
- * or sets an item. The session's pictures come only from the bytes the app put in an item
- * ([BytesOnlyBitmapLoader]). Removing the app from the recent apps stops the sound and the
- * controls.
+ * notification while the player has an item.
+ *
+ * Who reaches the session (docs/decisions/0066): the service is not exported, so only the app
+ * binds to it, and [onGetSession] gives the session only to the app's own package under its uid
+ * and to the stand-in Media3 makes for a framework browser. Everyone else reaches it through
+ * the framework session's token, which Android hands to the system, Bluetooth, a car and apps
+ * the user lets read notifications. [controllerAccess] then admits commands: the app's own Media3 controllers (the
+ * viewer's gets everything, the media notification's [PLATFORM_COMMANDS] and the ten-second
+ * buttons); a controller through the framework session [PLATFORM_COMMANDS] and no session
+ * commands, so it can play, pause and seek and cannot set an item; anything else is refused. No
+ * controller gets the queue. Media buttons come through the framework session and take Media3's
+ * default handling; there is no media button receiver and no playback resumption, so nothing
+ * from outside starts the app or sets an item. Whatever a controller is admitted to read, the
+ * player's errors carry no cause ([PublicErrorsPlayer]) and the session's pictures come only
+ * from the bytes the app put in an item ([BytesOnlyBitmapLoader]). Removing the app from the
+ * recent apps stops the sound and the controls.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -56,7 +62,7 @@ class PlaybackService : MediaSessionService() {
             val headers = files.headersFor(spec.uri.toString()) ?: throw IOException("Not a file the viewer set")
             spec.withAdditionalHeaders(headers)
         }
-        val player = ExoPlayer.Builder(this)
+        val exoPlayer = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(onlySet))
             .setSeekBackIncrementMs(SEEK_STEP_MS)
             .setSeekForwardIncrementMs(SEEK_STEP_MS)
@@ -67,7 +73,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-        val ownUid = Process.myUid()
+        val player = PublicErrorsPlayer(exoPlayer)
         val platformCommands = Player.Commands.Builder().addAll(*PLATFORM_COMMANDS.toIntArray()).build()
         // The notification's and the lock screen's ten seconds back and forward, in place of previous and next.
         val buttons = listOf(
@@ -94,10 +100,9 @@ class PlaybackService : MediaSessionService() {
             .setBitmapLoader(BytesOnlyBitmapLoader())
             .setCallback(object : MediaSession.Callback {
                 override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-                    val platform = controller.controllerVersion == MediaSession.ControllerInfo.LEGACY_CONTROLLER_VERSION
                     // The builder with no session starts with no commands: each result below gives
                     // only its player commands, and no session commands.
-                    return when (controllerAccess(controller.packageName, controller.uid, platform, packageName, ownUid)) {
+                    return when (accessOf(controller)) {
                         ControllerAccess.App -> if (session.isMediaNotificationController(controller)) {
                             MediaSession.ConnectionResult.AcceptedResultBuilder()
                                 .setAvailablePlayerCommands(platformCommands)
@@ -116,7 +121,20 @@ class PlaybackService : MediaSessionService() {
             .build()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    // A controller's library version is its own word: version 0 is a controller through the
+    // framework session, or one that says it is, and gets only what any holder of that token may.
+    private fun accessOf(controller: MediaSession.ControllerInfo): ControllerAccess = controllerAccess(
+        controller.packageName,
+        controller.uid,
+        platform = controller.controllerVersion == MediaSession.ControllerInfo.LEGACY_CONTROLLER_VERSION,
+        ownPackage = packageName,
+        ownUid = Process.myUid(),
+    )
+
+    // Media3's stand-in for a media button sent to the service (own package, no uid) gets no
+    // session: media buttons come through the framework session.
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+        session.takeIf { accessOf(controllerInfo) != ControllerAccess.Refused }
 
     // Media3 starts the service when something plays, and a started service outlives its
     // controllers. Once the player has no item (the viewer moved to an item that does not play,

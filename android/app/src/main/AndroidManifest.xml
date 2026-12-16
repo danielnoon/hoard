@@ -47,11 +47,13 @@
             </intent-filter>
         </activity>
         <!-- The viewer's one player and its media session, reached through a MediaController.
-             Exported for the media controls; its onConnect admits by controllerAccess. No
-             MEDIA_BUTTON receiver: a button reaches only a live session. -->
+             Not exported: the media controls and buttons reach the session through the
+             framework session's token, and onConnect admits by controllerAccess. The intent
+             filter is how a SessionToken finds the service. No MEDIA_BUTTON receiver: a button
+             reaches only a live session. -->
         <service
             android:name=".ui.viewer.PlaybackService"
-            android:exported="true"
+            android:exported="false"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />

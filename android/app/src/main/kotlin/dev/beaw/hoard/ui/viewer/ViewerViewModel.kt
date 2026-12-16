@@ -223,7 +223,7 @@ class ViewerViewModel(
      * What this viewer set the player to last: so Try again keeps the choices made for the item,
      * and a viewer coming back to an item another viewer replaced meanwhile sets it anew paused.
      */
-    var lastSet: PlayRequest? = null
+    val lastSet = LastSet()
 
     /** Open in another app: its dialog, its progress and its outcomes. */
     val openElsewhere = OpenInAnotherApp(opener, work)

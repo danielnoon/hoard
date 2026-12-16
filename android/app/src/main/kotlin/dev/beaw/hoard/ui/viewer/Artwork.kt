@@ -62,7 +62,10 @@ suspend fun artworkBytes(context: Context, source: ArtworkSource): ByteArray? {
 /**
  * The session's bitmap loader: it decodes the bytes the app put in an item ([artworkBytes]) and
  * refuses every URI, so the session never fetches a picture from a link, even one that slipped
- * into an item (rule 3 of [mediaItemOf]). Media3 limits the decoded size and caches it.
+ * into an item (rule 3 of [mediaItemOf]). The bytes are already within the limits
+ * ([artworkBytes]); Media3 1.11.1's `MediaSession.Builder.build` also wraps any loader it is
+ * given in its `SizeLimitedBitmapLoader`, at the session's bitmap limit, and its
+ * `CacheBitmapLoader`.
  */
 @OptIn(UnstableApi::class)
 class BytesOnlyBitmapLoader : BitmapLoader {

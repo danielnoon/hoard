@@ -6,6 +6,7 @@
 // "Playing with Hoard out of sight").
 package dev.beaw.hoard.ui.viewer
 
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -160,6 +161,26 @@ data class ArtworkSource(val url: String, val headers: List<Pair<String, String>
 data class NowPlaying(val title: String, val library: String, val video: Boolean, val artwork: ArtworkSource?)
 
 /**
+ * All a media item for the session holds outside its local configuration, so all that anyone
+ * holding the session's token can read of it (docs/decisions/0066; rules 1 and 2 of
+ * [mediaItemOf]): the request's id (an item's id and attempt), and of [NowPlaying] the title,
+ * the library's name as the artist (none while it is not known), and the media type.
+ */
+data class PublicItem(val mediaId: String, val title: String?, val artist: String?, val mediaType: Int?)
+
+/** What a media item for [request] shows anyone, with [nowPlaying]'s text when there is one. */
+fun publicItemOf(request: PlayRequest, nowPlaying: NowPlaying?): PublicItem = PublicItem(
+    mediaId = request.id,
+    title = nowPlaying?.title,
+    artist = nowPlaying?.library?.takeIf { it.isNotEmpty() },
+    mediaType = when (nowPlaying?.video) {
+        true -> MediaMetadata.MEDIA_TYPE_VIDEO
+        false -> MediaMetadata.MEDIA_TYPE_MUSIC
+        null -> null
+    },
+)
+
+/**
  * What the media controls show for [view] in [library]: for a page that plays, its title, and a
  * sound's cover attachment or else the item's 512-pixel thumbnail; null for a page that does not.
  */
@@ -206,6 +227,32 @@ fun artworkScale(width: Int, height: Int, limit: Int): Pair<Int, Int> {
  * the same item; another item starts afresh.
  */
 fun keepsChoices(previousItemId: String?, next: PlayRequest): Boolean = previousItemId == next.itemId
+
+/** How a viewer sets an item on the player: keeping the choices made for it, and playing or not. */
+data class Setting(val keepChoices: Boolean, val play: Boolean)
+
+/**
+ * What a viewer set the player to last. Try again keeps the choices made for the item
+ * ([keepsChoices]). Setting the same request again means another viewer replaced it meanwhile,
+ * so it waits paused at its start; anything else plays, and so does whatever the viewer sets
+ * after it cleared the player itself (it moved to an item that does not play).
+ */
+class LastSet {
+    private var last: PlayRequest? = null
+    private var cleared = false
+
+    fun set(request: PlayRequest): Setting {
+        val setting = Setting(keepsChoices(last?.itemId, request), play = cleared || last?.id != request.id)
+        last = request
+        cleared = false
+        return setting
+    }
+
+    /** The viewer cleared the player. */
+    fun clear() {
+        cleared = true
+    }
+}
 
 /** What went wrong with a video or a sound, as far as its page is concerned. */
 sealed interface PlayFailure {

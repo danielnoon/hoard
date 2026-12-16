@@ -188,36 +188,33 @@ fun Player.togglePlay() {
  * "Playing with Hoard out of sight"). Its file's and subtitles' URLs are in the item's local
  * configuration only, which no other process sees; the core's headers are not in it at all
  * ([PlaybackFiles], set before the item). Rule 1: no request metadata, no metadata extras, no
- * artwork URI. Rule 2: of [nowPlaying], only the title, the library's name (as the artist) and
- * the media type, and the media id is the request's (an item's id and attempt, no address).
- * Rule 3: the picture comes later, as bytes the app fetched ([withArtwork]).
+ * artwork URI. Rule 2: everything else is [publicItemOf]'s, the media id and of [nowPlaying] the
+ * title, the library's name (as the artist) and the media type. Rule 3: the picture comes later,
+ * as bytes the app fetched ([withArtwork]).
  */
-fun mediaItemOf(request: PlayRequest, nowPlaying: NowPlaying?): MediaItem = MediaItem.Builder()
-    .setMediaId(request.id)
-    .setUri(request.url)
-    .setMimeType(request.mimeType)
-    .setSubtitleConfigurations(
-        request.subtitles.map {
-            MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(it.url))
-                .setMimeType(it.mimeType ?: MimeTypes.TEXT_UNKNOWN)
-                .setLabel(it.label)
-                .build()
-        },
-    )
-    .setMediaMetadata(
-        MediaMetadata.Builder()
-            .setTitle(nowPlaying?.title)
-            .setArtist(nowPlaying?.library?.takeIf { it.isNotEmpty() })
-            .setMediaType(
-                when (nowPlaying?.video) {
-                    true -> MediaMetadata.MEDIA_TYPE_VIDEO
-                    false -> MediaMetadata.MEDIA_TYPE_MUSIC
-                    null -> null
-                },
-            )
-            .build(),
-    )
-    .build()
+fun mediaItemOf(request: PlayRequest, nowPlaying: NowPlaying?): MediaItem {
+    val public = publicItemOf(request, nowPlaying)
+    return MediaItem.Builder()
+        .setMediaId(public.mediaId)
+        .setUri(request.url)
+        .setMimeType(request.mimeType)
+        .setSubtitleConfigurations(
+            request.subtitles.map {
+                MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(it.url))
+                    .setMimeType(it.mimeType ?: MimeTypes.TEXT_UNKNOWN)
+                    .setLabel(it.label)
+                    .build()
+            },
+        )
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(public.title)
+                .setArtist(public.artist)
+                .setMediaType(public.mediaType)
+                .build(),
+        )
+        .build()
+}
 
 /**
  * [item] with the media controls' picture: [bytes] the app fetched and compressed, as the front

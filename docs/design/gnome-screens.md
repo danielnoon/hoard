@@ -778,7 +778,9 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 | Do this | With |
 |---|---|
 | Play or pause | A click on a video. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was |
-| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; a double-click between fit and full size. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
+| Fullscreen | A double-click on the media, whether a picture, a video or a sound ([decision 0068](../decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md)) |
+| Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next: down is next, up is previous |
+| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
 
@@ -811,7 +813,29 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 - A picture never zooms out past fitting the window, and stops at 2,000%. Moving to
   another item starts it fitted.
 - A sideways swipe does not step through items in M2: it is the navigation view's own
-  gesture for going back. Previous and next are the side buttons and the keys.
+  gesture for going back. Previous and next are the side buttons, the keys and, by
+  default, the scroll wheel.
+- **The scroll wheel** over the media does what Preferences' Scroll Wheel says
+  ([decision 0067](../decisions/0067-the-gnome-viewers-wheel-steps-through-items-by-default.md)).
+  In either mode Ctrl with the wheel zooms a picture at the pointer, and a two-finger
+  scroll pans a picture zoomed in.
+  - **Previous and Next**, the default: on a picture that fits, a video or a
+    sound, one notch of a wheel is one item, down next and up previous, a
+    high-resolution wheel's fractions of a notch adding up to one. A touchpad's
+    two-finger scroll steps one item for each deliberate distance it covers
+    (`viewer::wheel`), the distance counted again from nothing after each step, when
+    the scroll turns back, when the fingers lift and when another item is shown. A
+    picture zoomed in pans with the wheel instead, and does not step. A scroll more
+    sideways than up or down does not step.
+  - **Zoom:** the wheel alone zooms a picture at the pointer, fitted or zoomed in, as
+    Ctrl with the wheel does; a wheel tilted sideways pans a picture zoomed in. A
+    two-finger scroll on a picture that fits does nothing, and on a video or a sound
+    the wheel does nothing.
+  - The wheel over the details, the header, the side buttons, the zoom buttons and the
+    control bar is theirs: the seek bar and the volume keep their own scrolling, and
+    elsewhere the wheel does nothing. Over a sound whose page is scrolled in a window
+    too low for it, the wheel scrolls that page.
+  - A change in Preferences applies at once, to a viewer already open too.
 - When the viewer opens, keyboard focus is on the media, so every key in the table
   works at once. Tab reaches the header and the controls.
 - Fullscreen hides the header's window controls and keeps everything else.
@@ -938,23 +962,22 @@ none follows when that position is past the end, and Back to the Grid shows then
 While the viewer is open the library's actions are off (Alt+Up, Alt+Right, Ctrl+F,
 Shift+Ctrl+F, F5 and Ctrl+R, F9, the view options and the tile size), so that the grid
 under it never changes place, size, order or search; Alt+Left goes back to the grid;
-F10, Ctrl+?, Ctrl+comma, Ctrl+W and Ctrl+Q keep working; Ctrl+Plus, Ctrl+Minus and
-Ctrl+0 are the picture's zoom. They come back when the viewer is popped.
+F10, Ctrl+?, Ctrl+comma, Ctrl+W and Ctrl+Q keep working; Ctrl+Plus, Ctrl+Minus, Ctrl+0
+and Ctrl+1 are the picture's zoom. They come back when the viewer is popped.
 
 A picture's zoom is in the surface's own scale, fractional ones included, so that 100 %
-is one picture pixel per device pixel and the 2,000 % limit follows; Ctrl with a wheel
-zooms a step per notch about the scroll's position, a touchpad's smooth scroll a tenth
-of that per unit of its own, a pinch about its centre, and a drag with two fingers is
-the pinch's, not a pan. The window is left fullscreen when the viewer goes only if
-the viewer made it so.
+is one picture pixel per device pixel and the 2,000 % limit follows; Ctrl with a wheel,
+or the wheel alone while Scroll Wheel is Zoom, zooms a step per notch about the
+scroll's position, a touchpad's smooth scroll a tenth of that per unit of its own, a
+pinch about its centre, and a drag with two fingers is the pinch's, not a pan. The
+window is left fullscreen when the viewer goes only if the viewer made it so.
 
 Best Fit fills the room with the whole picture, a small one enlarged (owner,
 2026-12-13): a 120 × 80 picture in a large window is shown at several hundred percent.
-Zoom Out stops at fit, and if fit is above 2,000 % that limit is the fit. A
-double-click switches between fit and 100 % in either direction, 100 % being below fit
-for a picture that fills the room at more than its own pixels; a picture shown below
-fit is centred and does not pan. The grid's thumbnail is enlarged to the room until the
-file arrives.
+Zoom Out stops at fit, and if fit is above 2,000 % that limit is the fit. Ctrl+1
+shows 100 % about the pointer, which is below fit for a picture that fills the room at
+more than its own pixels; a picture shown below fit is centred and does not pan. The
+grid's thumbnail is enlarged to the room until the file arrives.
 
 ## Adding
 
@@ -1218,6 +1241,14 @@ one page, without search.
   in Settings › Apps. Closing the window quits Hoard, and other devices cannot reach
   the library until it is opened again." Hoard cannot turn the system's switch back on,
   so it says where it is.
+
+**Viewer**
+
+- **Scroll Wheel**, an `AdwComboRow`: "Previous and Next", the default in a new
+  install, or "Zoom" ([the viewer's pointer](#pointer-and-keys); owner, 2026-12-15,
+  issue #250). "Previous and Next Item" was cut off in the row, so it is the shorter
+  "Previous and Next" (owner, 2026-12-15). The mockup predates this group and does not
+  show it.
 
 **Library**
 

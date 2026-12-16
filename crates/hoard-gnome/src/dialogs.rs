@@ -55,6 +55,7 @@ pub fn shortcuts() -> adw::ShortcutsDialog {
         (strings::shortcut_zoom_in(), "<Control>plus"),
         (strings::shortcut_zoom_out(), "<Control>minus"),
         (strings::shortcut_best_fit(), "<Control>0"),
+        (strings::shortcut_full_size(), "<Control>1"),
         (strings::shortcut_fullscreen(), "F11"),
         (strings::shortcut_details(), "F9"),
         (strings::shortcut_copy(), "<Control>c"),

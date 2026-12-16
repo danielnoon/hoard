@@ -983,6 +983,26 @@ pub fn preferences_library() -> &'static str {
     "Library"
 }
 
+/// GNOME Preferences, the title of the group about the viewer
+pub fn preferences_viewer() -> &'static str {
+    "Viewer"
+}
+
+/// GNOME Preferences, the row that chooses what the scroll wheel does in the viewer
+pub fn scroll_wheel() -> &'static str {
+    "Scroll Wheel"
+}
+
+/// GNOME Preferences, a choice of the Scroll Wheel row: the wheel goes to the previous or next item
+pub fn scroll_wheel_items() -> &'static str {
+    "Previous and Next"
+}
+
+/// GNOME Preferences, a choice of the Scroll Wheel row: the wheel zooms a picture
+pub fn scroll_wheel_zoom() -> &'static str {
+    "Zoom"
+}
+
 /// GNOME Preferences, the row that says whether the library runs
 pub fn library_status() -> &'static str {
     "Status"
@@ -1792,6 +1812,11 @@ pub fn viewer_zoom_in() -> &'static str {
 /// GNOME viewer, the tooltip of the zoom box's second button, which shows the zoom level and fits the picture to the window again
 pub fn viewer_best_fit() -> &'static str {
     "Best Fit"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+1 does in the viewer: show a picture at 100 %, its pixels one for one
+pub fn shortcut_full_size() -> &'static str {
+    "Full Size"
 }
 
 /// GNOME viewer, the zoom box's second button: the zoom level in percent of the picture's own pixels

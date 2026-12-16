@@ -935,6 +935,25 @@ text = "Background running is turned off for Hoard in Settings › Apps. Closing
 note = "GNOME Preferences, the title of the group about the library"
 text = "Library"
 
+[preferences_viewer]
+note = "GNOME Preferences, the title of the group about the viewer"
+text = "Viewer"
+
+[scroll_wheel]
+note = "GNOME Preferences, the row that chooses what the scroll wheel does in the viewer"
+text = "Scroll wheel"
+label = true
+
+[scroll_wheel_items]
+note = "GNOME Preferences, a choice of the Scroll Wheel row: the wheel goes to the previous or next item"
+text = "Previous and next"
+label = true
+
+[scroll_wheel_zoom]
+note = "GNOME Preferences, a choice of the Scroll Wheel row: the wheel zooms a picture"
+text = "Zoom"
+label = true
+
 [library_status]
 note = "GNOME Preferences, the row that says whether the library runs"
 text = "Status"
@@ -1676,6 +1695,11 @@ label = true
 [viewer_best_fit]
 note = "GNOME viewer, the tooltip of the zoom box's second button, which shows the zoom level and fits the picture to the window again"
 text = "Best fit"
+label = true
+
+[shortcut_full_size]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+1 does in the viewer: show a picture at 100 %, its pixels one for one"
+text = "Full size"
 label = true
 
 [viewer_zoom_percent]

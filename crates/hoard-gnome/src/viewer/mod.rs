@@ -33,6 +33,7 @@ use self::picture::Picture;
 use self::playback::{AtEnd, Codec, PlayKey, Seek, Toggle, Transport};
 use self::player::{Event, Media, Player};
 use self::shown::{FileState, Page};
+use self::wheel::{ScrollWheel, Stepper};
 
 /// When the header and the controls hide.
 pub mod chrome;
@@ -66,6 +67,9 @@ pub mod source;
 
 /// A picture's zoom and pan, with no GTK.
 pub mod zoom;
+
+/// What the scroll wheel does, with no GTK.
+pub mod wheel;
 
 /// The width under which the details are a sheet over the media.
 const NARROW: &str = "max-width: 700sp";
@@ -230,6 +234,10 @@ pub struct ViewerPage {
     missing: RefCell<Option<Codec>>,
     repeat: Cell<bool>,
     repeat_changed: Box<dyn Fn(bool)>,
+    /// What the plain wheel does, read at each scroll.
+    scroll_wheel: Rc<Cell<ScrollWheel>>,
+    /// Counts the wheel's and the touchpad's travel into items.
+    stepper: RefCell<Stepper>,
     /// The count of the grid's items the last state of an item that was there had.
     count_before: Cell<Option<u64>>,
     /// The page the last state is shown as, and whether the header and the controls hide
@@ -250,7 +258,12 @@ pub struct ViewerPage {
 impl ViewerPage {
     /// A page over `viewer`, which follows `model`'s items; `thumbnails` is where the
     /// grid's thumbnails are had from, and the file is fetched. `details` is whether the
-    /// details are open.
+    /// details are open; `repeat` whether Repeat is on; `scroll_wheel` what the plain
+    /// wheel does.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each is one thing the caller has at hand, and a record of them would only be built to be taken apart"
+    )]
     pub fn new(
         viewer: Arc<ItemViewer>,
         model: Option<Arc<GridModel>>,
@@ -258,9 +271,11 @@ impl ViewerPage {
         actions: Option<Rc<ItemActions>>,
         details: bool,
         repeat: bool,
+        scroll_wheel: Rc<Cell<ScrollWheel>>,
         events: ViewerEvents,
     ) -> Rc<ViewerPage> {
         let picture = Picture::new();
+        picture.set_scroll_wheel(scroll_wheel.clone());
         picture.set_hexpand(true);
         picture.set_vexpand(true);
         let icon = gtk::Image::builder()
@@ -588,6 +603,8 @@ impl ViewerPage {
             missing: RefCell::new(None),
             repeat: Cell::new(repeat),
             repeat_changed,
+            scroll_wheel,
+            stepper: RefCell::default(),
             count_before: Cell::new(None),
             shown: Cell::new(None),
             hides: Cell::new(true),
@@ -698,8 +715,8 @@ impl ViewerPage {
         });
         self.toolbar.add_controller(click);
 
-        // A click on a video plays or pauses it; a double-click, whose two clicks leave
-        // playback as it was, is fullscreen.
+        // A click on a video plays or pauses it; a double-click on any item, whose two
+        // clicks leave playback as it was, is fullscreen.
         let play_click = gtk::GestureClick::new();
         play_click.connect_pressed({
             let weak = weak.clone();
@@ -710,6 +727,50 @@ impl ViewerPage {
             }
         });
         self.stack.add_controller(play_click);
+
+        // The wheel steps to the previous or next item, unless the picture, deeper in
+        // the tree, took it to zoom or pan; Preferences can turn this off.
+        let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
+        wheel.connect_scroll({
+            let weak = weak.clone();
+            move |scroll, dx, dy| {
+                let Some(page) = weak.upgrade() else {
+                    return glib::Propagation::Proceed;
+                };
+                let held = gdk::ModifierType::CONTROL_MASK
+                    | gdk::ModifierType::SHIFT_MASK
+                    | gdk::ModifierType::ALT_MASK;
+                // Sideways scrolling never steps.
+                if dy == 0.0
+                    || dx.abs() > dy.abs()
+                    || page.scroll_wheel.get() != ScrollWheel::Items
+                    || scroll.current_event_state().intersects(held)
+                {
+                    return glib::Propagation::Proceed;
+                }
+                let items = page
+                    .stepper
+                    .borrow_mut()
+                    .scroll(dy, scroll.unit() == gdk::ScrollUnit::Wheel);
+                for _ in 0..items.max(0) {
+                    page.viewer.next();
+                }
+                for _ in 0..items.min(0).unsigned_abs() {
+                    page.viewer.previous();
+                }
+                page.activity();
+                glib::Propagation::Stop
+            }
+        });
+        wheel.connect_scroll_end({
+            let weak = weak.clone();
+            move |_| {
+                if let Some(page) = weak.upgrade() {
+                    page.stepper.borrow_mut().end();
+                }
+            }
+        });
+        self.stack.add_controller(wheel);
 
         // The mouse's back button.
         let back = gtk::GestureClick::builder()
@@ -1091,6 +1152,11 @@ impl ViewerPage {
                     self.picture.fit();
                 }
             }
+            gdk::Key::_1 | gdk::Key::KP_1 if ctrl && !alt => {
+                if self.zoom_buttons() {
+                    self.picture.full_size();
+                }
+            }
             _ => return glib::Propagation::Proceed,
         }
         glib::Propagation::Stop
@@ -1290,6 +1356,8 @@ impl ViewerPage {
 
     /// Another item: it starts fitted, with the grid's thumbnail.
     fn new_item(self: &Rc<Self>, state: &ViewerState) {
+        // A part of a scroll counted before does not carry to this item.
+        self.stepper.borrow_mut().end();
         // What played stops before anything else starts.
         self.stop_player();
         *self.played.borrow_mut() = None;
@@ -1532,13 +1600,13 @@ impl ViewerPage {
     }
 
     /// A press on the media: on a video, play or pause; the second press of a
-    /// double-click also fullscreen.
+    /// double-click, on whatever is shown, also fullscreen.
     fn media_pressed(self: &Rc<Self>, presses: i32) {
         if self.video_shown() {
             self.toggle_play();
-            if presses == 2 {
-                self.toggle_fullscreen();
-            }
+        }
+        if presses == 2 {
+            self.toggle_fullscreen();
         }
     }
 

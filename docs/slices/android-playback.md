@@ -207,6 +207,67 @@ Planned 2026-12-15. Implementer (Opus) dispatched.
   viewer" and android-screens.md ("Video", "Left to the slices") describe what was built and found.
   Implementer done; waiting for the orchestrator's checks and review.
 
+- 2026-12-16, orchestrator (finish-slice): scope: every changed file is accounted for by the plan.
+  Accepted departures: `ContentFrame` on a texture view (the picture follows the grow, shrink and swipe
+  down) and the app's own `Player.Listener` in place of `PlayerSurface` and Media3's state holders;
+  text subtitles drawn by the app; the service's notification suppressed until the next slice;
+  `controlsShown` without `paused`; `playbackMenu` without attachments; `failureOf` reading tracks;
+  `doubleTapSeek`, `decoderMimeOf`, `PlayerUsers`, `turned` in saved state; the extra strings. Review
+  (Fable) done: findings P1-P14 below, with the implementer.
+
 ## Next step
 
-The orchestrator: push, read the `android` job on the head commit, review, close the slice.
+The implementer fixes P1-P14 (review round), each with a test where the rule is logic, checks the
+visual and lifecycle ones on the emulator, then reports. States and given times only; no fixed waits.
+Run only the viewer test classes locally; stop Gradle, the emulator and any server before returning.
+
+- P1 (high, security). The device's bearer token is readable by any app: the core's headers ride in
+  `MediaItem.requestMetadata.extras`, which `toBundle()` sends to any controller, and the exported
+  session accepts every controller (no `onConnect`). Fix both: `onConnect` rejects any controller whose
+  package/uid is not the app's own (the next slice admits the system's media-notification controller);
+  the headers never enter the `MediaItem` (an in-process map, keyed by `mediaId` or URL, that the data
+  source reads); a foreign `setMediaItem`/`onAddMediaItems` can no longer clear or change them, nor make
+  the player fetch an arbitrary URL. Test the header map and the connection rule where they are pure;
+  bring android.md's Playback paragraph to the new mechanism.
+- P2. A video's click and double-tap seek use handlers captured at first composition
+  (`pointerInput(rtl)`): when the controller connects after the page composed, the double tap shows
+  "10" without seeking and a click does nothing. Use `rememberUpdatedState` (or key on the callbacks).
+- P3. With a mouse over a playing video the bars flicker every 3 s while the pointer keeps moving (a
+  Move does not refresh `lastTouch`); and the pointer-idle rule hides a paused video's controls and the
+  slider while it is held. A pointer move refreshes the timer; the idle hide follows `controlsShown`
+  (paused, menu, dialog and slider held keep them).
+- P4. Playback can start out of sight: `playAnew` runs when the controller connects even with the
+  activity stopped. Start (and resume) only while the viewer is at least started; a media key reaching
+  the session out of sight must not start it in this slice (P1's restriction, or the commands the
+  session allows until the next slice).
+- P5. Bitmap subtitle tracks (PGS, VobSub: `application/pgs`, `application/vobsub`, and any other the
+  app does not draw) are offered and show nothing. Leave tracks the app cannot draw out of the menu.
+  Test in the menu model.
+- P6. The auto-hide writes the user's "bars hidden" flag, which carries to the next item: a picture after
+  a video opens with its bars hidden, a video's end leaves "Play again" hidden. The auto-hide is
+  transient and is not carried; the controls show again on `ENDED` and on a pause (Space or a click).
+  Moving to another item starts with the bars as the user last set them by a tap.
+- P7. A failure can be judged from the previous item's tracks (the controller masks the item but not
+  `currentTracks`), and `playFailure` is not cleared when the item changes (a transient stream failure on
+  A stays after A → B → A). Judge tracks only once the new item is `READY`/`ENDED` or its tracks have
+  changed since it was set; clear a stream failure on item change. Test.
+- P8. Subtitle attachments get the main file's headers and the library's media type as-is: use each
+  attachment's own request headers (through P1's map), and fall back to the file name's extension when
+  the media type is one Media3 does not parse (`text/plain`, `application/octet-stream`). Test.
+- P9. Docs: dependencies.md's Media3 row still says `PlayerSurface` and Media3's state holders; say
+  what is used. android.md says what returning to the viewer does today (from a place over it, or
+  after the activity is destroyed in the background: the item starts again from the beginning and
+  plays), for the next slice to change.
+- P10. `PlaybackConnection.acquire`: a failed connection leaves `future` set and `player` null with no
+  retry, and no `onDisconnected`, so a dead session leaves a released controller in `player`. Retry on
+  the next `acquire` after a failure; clear on disconnect. Test with the rule split from the controller.
+- P11. Tests: `ViewerViewModel` acquires once and releases in `onCleared` (a fake `PlayerUsers`); the
+  claim rules (`claim`/`unclaim`/`claimedBy`, release at zero users) split out and tested; `playErrorOf`'s
+  code mapping; `decoderMimeOf` with a track label containing a comma (fix the split).
+- P12. Space acts on key repeats (holding it toggles again and again) and is taken in the preview pass,
+  so a focused button or chip no longer takes Space on a video or sound. Ignore repeats; let a focused
+  control have Space first.
+- P13. The slider sends a `seekTo` for every drag delta (a network seek each). The time follows the
+  thumb while dragging; seek on release (or throttled).
+- P14. Try again resets the speed and track choices though the item is the same ("for this item only"):
+  keep them on a retry of the same item.

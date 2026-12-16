@@ -815,18 +815,21 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
   gesture for going back. Previous and next are the side buttons, the keys and, by
   default, the scroll wheel.
 - **The scroll wheel** over the media does what Preferences' Scroll Wheel says
-  ([decision 0066](../decisions/0066-the-gnome-viewers-wheel-steps-through-items-by-default.md)). In either mode Ctrl with the wheel zooms a picture at the
-  pointer, and a two-finger scroll pans a picture zoomed in.
+  ([decision 0066](../decisions/0066-the-gnome-viewers-wheel-steps-through-items-by-default.md)).
+  In either mode Ctrl with the wheel zooms a picture at the pointer, and a two-finger
+  scroll pans a picture zoomed in.
   - **Previous and Next Item**, the default: on a picture that fits, a video or a
-    sound, one notch of a wheel is one item, down next and up previous, a high-resolution
-    wheel's fractions of a notch adding up to one. A touchpad's two-finger scroll steps
-    one item for each deliberate distance it covers (`viewer::wheel`), the distance
-    counted again from nothing after each step, when the scroll turns back and when the
-    fingers lift. A picture zoomed in pans with the wheel instead, and does not step.
-    Sideways scrolling does not step.
+    sound, one notch of a wheel is one item, down next and up previous, a
+    high-resolution wheel's fractions of a notch adding up to one. A touchpad's
+    two-finger scroll steps one item for each deliberate distance it covers
+    (`viewer::wheel`), the distance counted again from nothing after each step, when
+    the scroll turns back, when the fingers lift and when another item is shown. A
+    picture zoomed in pans with the wheel instead, and does not step. A scroll more
+    sideways than up or down does not step.
   - **Zoom:** the wheel alone zooms a picture at the pointer, fitted or zoomed in, as
-    Ctrl with the wheel does. A two-finger scroll on a picture that fits does nothing,
-    and on a video or a sound the wheel does nothing.
+    Ctrl with the wheel does; a wheel tilted sideways pans a picture zoomed in. A
+    two-finger scroll on a picture that fits does nothing, and on a video or a sound
+    the wheel does nothing.
   - The wheel over the details, the header, the side buttons, the zoom buttons and the
     control bar is theirs: the seek bar and the volume keep their own scrolling, and
     elsewhere the wheel does nothing. Over a sound whose page is scrolled in a window

@@ -198,7 +198,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   [the tile's menu](design/gnome-screens.md#the-tiles-menu) and the viewer's item menu:
   Open, Details, Copy and Open in Another App, with the original fetched into the app's
   cache first.
-- [ ] `gnome-viewer-wheel` (medium; after `gnome-item-actions`): the viewer's scroll
+- [x] `gnome-viewer-wheel` (medium; after `gnome-item-actions`): the viewer's scroll
   wheel goes to the previous or next item, or zooms a picture, as Preferences' new
   [Scroll Wheel](design/gnome-screens.md#preferences) row chooses; a touchpad steps only
   after a deliberate distance (owner, 2026-12-15). Takes issue #250.

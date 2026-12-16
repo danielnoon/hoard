@@ -371,7 +371,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   library's one shared event stream; the server announces a change to sharing, and
   sharing follows it; the hardening and race tests the reviews of sharing and the shell
   view-model found. Takes issues #81, #98 and #100.
-- [ ] `stream-hardening` (medium; after `core-streams`): the core's event stream
+- [x] `stream-hardening` (medium; after `core-streams`): the core's event stream
   hardened against a server that drops at once, a 408 or 429, odd IDs, unbounded
   buffers and settings out of range; `hoard-dev events` tested and stopped cleanly.
   Takes issue #76.

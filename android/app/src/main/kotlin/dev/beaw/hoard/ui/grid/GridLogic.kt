@@ -276,16 +276,11 @@ class GridLogic(
     private class Slow(val epoch: Int)
 
     /** Ends the refresh the user asked for when its reads have answered, reporting a failure once. */
-    private fun noteRefresh(state: GridState) = synchronized(refreshLock) {
-        if (!state.refreshing && running.compareAndSet(true, false)) report(state)
+    private fun noteRefresh(state: GridState) {
+        if (!state.refreshing && running.compareAndSet(true, false)) {
+            (state.status as? GridStatus.Failed)?.let { reports.trySend(RefreshFailed(reasonOf(it.reason))) }
+        }
     }
-
-    private fun report(state: GridState) {
-        (state.status as? GridStatus.Failed)?.let { reports.trySend(RefreshFailed(reasonOf(it.reason))) }
-    }
-
-    /** Orders [refresh]'s look at the state against [noteRefresh], so a failure is reported once. */
-    private val refreshLock = Any()
 
     @Volatile
     private var closed = false
@@ -402,15 +397,8 @@ class GridLogic(
     /** A reload the user asked for, whose failure is reported once in [failures]. */
     fun refresh() {
         reload()
-        if (closed) return
-        synchronized(refreshLock) {
-            // `refreshing` is set under the core's lock by the reload, so it is seen even if the
-            // states are not. A reload whose reads have already answered (a library that refuses
-            // at once) is over by now, and its state may have gone by [noteRefresh] before this
-            // look: its failure is reported here.
-            val state = model.state()
-            if (state.refreshing) running.set(true) else report(state)
-        }
+        // Set under the core's lock by the reload, so it is seen even if the states are not.
+        running.set(!closed && model.state().refreshing)
     }
 
     /** Whether a refresh the user asked for is running. */

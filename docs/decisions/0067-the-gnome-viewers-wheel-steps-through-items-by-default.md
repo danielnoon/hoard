@@ -1,4 +1,4 @@
-# 0066: The GNOME viewer's scroll wheel steps through items by default
+# 0067: The GNOME viewer's scroll wheel steps through items by default
 
 - Date: 2026-12-15
 - Status: Accepted

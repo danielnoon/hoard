@@ -778,7 +778,7 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 | Do this | With |
 |---|---|
 | Play or pause | A click on a video. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was |
-| Fullscreen | A double-click on the media, whether a picture, a video or a sound ([decision 0067](../decisions/0067-a-double-click-in-the-viewer-is-fullscreen.md)) |
+| Fullscreen | A double-click on the media, whether a picture, a video or a sound ([decision 0068](../decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md)) |
 | Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next: down is next, up is previous |
 | Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
@@ -816,7 +816,7 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
   gesture for going back. Previous and next are the side buttons, the keys and, by
   default, the scroll wheel.
 - **The scroll wheel** over the media does what Preferences' Scroll Wheel says
-  ([decision 0066](../decisions/0066-the-gnome-viewers-wheel-steps-through-items-by-default.md)).
+  ([decision 0067](../decisions/0067-the-gnome-viewers-wheel-steps-through-items-by-default.md)).
   In either mode Ctrl with the wheel zooms a picture at the pointer, and a two-finger
   scroll pans a picture zoomed in.
   - **Previous and Next**, the default: on a picture that fits, a video or a
@@ -872,8 +872,11 @@ Its header reads "Details". Under it, scrolling as one:
   carries the external-link icon; any other address is shown as text.
 - File rows: Kind, Size, Length (a video or a sound), then Pages, Versions and
   Attachments only when there are more than one (any, for attachments).
-- A section with nothing in it is left out, heading and all. In M2 nothing here can be
-  edited.
+- A section with nothing in it is left out, heading and all.
+- Nothing here can be edited yet. Editing tags, the title, the description and field
+  values in this pane is M2's, and the design slice `design-gnome-editing` adds it to
+  this section before it is built
+  ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)).
 - An item with no title, description, tags, collections or custom fields shows Fields,
   with Added and Changed, which every item has, and File.
 - The title comes with the item from the grid and shows at once. The rest is loaded

@@ -83,8 +83,11 @@ platform, and leaves rendering and navigation to each toolkit.
   - the upload list (built, `uploads()`);
   - the paired libraries and the active one, pairing, and sharing the bundled library.
 
-  Selection, the tag editor, and slideshow sequencing and timing are added in M3, each
-  after its design slice ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
+  Edits to the item the viewer shows (its tags, title, description and field values) are
+  added in M2 by `vm-item-editing`, after the design slice `design-gnome-editing`
+  ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). Selection and
+  slideshow sequencing and timing are added in M3. Each comes after its design slice
+  ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
 - The tus client the upload queue drives (`hoard_core::uploads`): bounded chunks,
   resuming. The five calls are `ApiClient::upload_options`, `create_upload` (answers the
   `UploadId` from `Location`), `upload_state` (HEAD: offset and length), `upload_bytes`

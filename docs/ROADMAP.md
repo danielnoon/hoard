@@ -61,6 +61,8 @@ its own session; how many run at once is the owner's call.
 | `gnome-viewer-wheel` | `gnome-viewer-wheel`, `gnome-viewer-double-click` | `gnome-viewer` |
 | `gnome-suggestions` | `gnome-search-suggestions` | `gnome-library` |
 | `gnome-adding` | `gnome-add`, `gnome-add-progress`, `gnome-add-with-options`, `gnome-new-collection` | `gnome-viewer`, `gnome-background-and-sharing`, `items-ready` |
+| `design-gnome-editing` | `design-gnome-editing` | `gnome-viewer` |
+| `gnome-editing` | `vm-item-editing`, `gnome-details-tags`, `gnome-details-fields` | `design-gnome-editing`, `gnome-adding` |
 | `items-ready` | `items-ready`, `upload-waits-ready` | nothing |
 | `android-pairing` | `android-foundation`, `android-pair-with-link`, `android-local-network`, `android-scanner` | nothing |
 | `android-frame` | `android-library-frame`, `android-settings-and-about` | `android-pairing` |
@@ -94,6 +96,12 @@ its own session; how many run at once is the owner's call.
 - A GNOME track and an Android track share no app code and run side by side. Two
   tracks of one app meet in that app's window and navigation, so they are best run one
   after the other even where the table lets both start.
+- `design-gnome-editing` is a design slice: it ends in design files the owner approves
+  and writes no app code, so it runs beside any GNOME track. No slice of `gnome-editing`
+  starts before it is approved
+  ([decision 0016](decisions/0016-app-design-before-app-code.md)). `gnome-editing` waits
+  for `gnome-adding` as well, whose `gnome-add-with-options` builds the tag entry it
+  reuses ([decision 0066](decisions/0066-gnome-details-are-edited-in-m2.md)).
 - Tracks meet each other in `Cargo.lock`, `docs/design/dependencies.md`, the checked-in
   OpenAPI document, the numbered migrations, the decision index, `strings/catalog.toml`
   and the files generated from it, and each app's tracks in its manifest, its build
@@ -205,7 +213,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 - [x] `gnome-viewer-double-click` (medium; after `gnome-viewer-wheel`): a double-click
   on the viewer's media goes fullscreen on a picture, a video and a sound alike, in
   place of the picture's fit and 100 % toggle, and Ctrl+1 shows a picture at 100 %
-  ([decision 0067](decisions/0067-a-double-click-in-the-viewer-is-fullscreen.md); owner,
+  ([decision 0068](decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md); owner,
   2026-12-15).
 - [ ] `gnome-add` (medium; after `gnome-places`): files and folders are
   [added](design/gnome-screens.md#adding) from the add button and its menu, by a drop on
@@ -225,6 +233,27 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   sidebar's plus, the add menu and Shift+Ctrl+N, and shown
   ([decision 0031](decisions/0031-gnome-design-changes-three-points.md)). Takes issue
   #142.
+- [ ] `design-gnome-editing` (extra large; after `gnome-details`): a design slice. The
+  details pane while it is edited is approved, with mockups, in
+  [gnome-screens.md](design/gnome-screens.md#details): tags added with suggestions and
+  removed, a new tag made by typing its name; the title, the description, the built-in
+  fields a person sets and the values of custom fields, each by its type; how an edit
+  saves itself, and how one that fails or is overtaken from another device shows; the
+  keyboard, in the pane and in the narrow window's sheet; what someone who may not edit
+  sees. It also settles, in [interaction.md](design/interaction.md) and
+  [core.md](design/core.md), what the core's viewer offers for an edit, for both apps
+  ([decision 0066](decisions/0066-gnome-details-are-edited-in-m2.md)).
+- [ ] `vm-item-editing` (large; after `design-gnome-editing`): the core's viewer edits
+  the item it shows, as the design slice settled: its tags, title, description and
+  field values change through the API, each edit saving itself, with its failure
+  reported and a change from another device read in.
+- [ ] `gnome-details-tags` (medium; after `vm-item-editing`, `gnome-add-with-options`):
+  tags are added and removed in [details](design/gnome-screens.md#details), with
+  suggestions and a new tag made by typing its name, in the tag entry
+  `gnome-add-with-options` built.
+- [ ] `gnome-details-fields` (medium; after `gnome-details-tags`): the title, the
+  description, the built-in fields a person sets and the values of custom fields are
+  edited in [details](design/gnome-screens.md#details), each by its type.
 
 ### Android
 
@@ -428,11 +457,12 @@ the desktop (issue #72), is M3's. So is everything
 Begins with design slices: its screens and flows are detailed and approved before they
 are built.
 
-Tag editor and tag tree, collections and smart collections, chips builder, selection
-and bulk operations, Inbox and Trash, multi-file items, slideshows, rotate and crop,
-custom fields, users and devices, invites and pairing with other libraries, add by URL,
-export and import, wtag import, polish. The server sides of reshaping items, rotate and
-crop, add by URL, export and import, and the wtag importer are built here too.
+Tag manager and tag tree, collections and smart collections, filing an item into
+collections from its details, chips builder, selection and bulk operations, Inbox and
+Trash, multi-file items, slideshows, rotate and crop, custom fields, users and devices,
+invites and pairing with other libraries, add by URL, export and import, wtag import,
+polish. The server sides of reshaping items, rotate and crop, add by URL, export and
+import, and the wtag importer are built here too.
 
 ## M4: Android parity
 

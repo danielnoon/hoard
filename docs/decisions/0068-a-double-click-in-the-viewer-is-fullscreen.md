@@ -1,4 +1,4 @@
-# 0067: A double-click in the GNOME viewer is fullscreen, on every item
+# 0068: A double-click in the GNOME viewer is fullscreen, on every item
 
 - Date: 2026-12-15
 - Status: Accepted

@@ -161,8 +161,11 @@ into the tile over its thumbnail.
 
 ## State
 
+Approved by the owner, 2026-12-16, with the body "This device couldn’t decode its
+{format}" and no Try again.
+
 Planned 2026-12-16 from the owner's report of the same day.
 
 ## Next step
 
-Get the owner's approval of this plan, then dispatch the implementer from this file.
+Implement the plan from step 1.

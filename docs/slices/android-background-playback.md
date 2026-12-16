@@ -331,7 +331,10 @@ recorded).
 emulator rerun still to do. B1: the session's player is `PublicErrorsPlayer`
 (`PublicErrors.kt`), errors cut to code and top-level message (Media3 1.11.1's
 `PlaybackException.toBundle` checked with `javap`: code, timestamp, message, extras, the
-cause's class name and message). B2: the service is not exported; `onGetSession` refuses
+cause's class name and message); each listener is wrapped in `CutErrors` with every
+callback written out, since Kotlin's `by` does not forward Java default methods (seen with
+`javap`: only the two overridden ones were in the class), and `PublicErrorsTest` checks none
+is missed and that those it can call on the JVM reach the listener unchanged. B2: the service is not exported; `onGetSession` refuses
 what `controllerAccess` refuses. B3: `LastSet` (in `Playback.kt`, tested) replaces the
 view model's request; clearing the player clears it for playing but keeps the choices made
 for the item, as before the slice. B5: one effect keeps the current item's metadata up
@@ -341,7 +344,7 @@ equality (Media3's `MediaMetadata.equals` calls Android's `TextUtils`); `mediaIt
 cannot run on the JVM (`Uri.parse`). B9: Media3 1.11.1's `MediaSession.Builder.build` does
 wrap a given loader in `SizeLimitedBitmapLoader` and `CacheBitmapLoader`
 (`ensureBitmapLoaderIsSizeLimited`), so the KDoc now says that and that the bytes are
-already within the limits. B4/B6 in android.md and Out of scope. Viewer JVM tests: 130,
+already within the limits. B4/B6 in android.md and Out of scope. Viewer JVM tests: 132,
 0 failures.
 
 ## Next step

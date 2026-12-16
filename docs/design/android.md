@@ -489,7 +489,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   id is the item's id and attempt. The session's player is `PublicErrorsPlayer`, a
   `ForwardingPlayer` around the `ExoPlayer` that reports each error as a new
   `PlaybackException` with only its code and Media3's own top-level message, from
-  `getPlayerError`, `onPlayerError`, `onPlayerErrorChanged` and as `onEvents`' player: Media3
+  `getPlayerError`, `onPlayerError`, `onPlayerErrorChanged` and as `onEvents`' player (each
+  listener is wrapped in `CutErrors`, every callback written out, since Kotlin's `by` does not
+  forward Java default methods; `PublicErrorsTest`): Media3
   sends a player's error to every controller it admits with its cause's class and message
   (`PlaybackException.toBundle`), and a network error's cause names the library's address.
   The top-level message is "Source error" or the renderer's with the `Format(…)` it failed

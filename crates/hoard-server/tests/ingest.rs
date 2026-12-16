@@ -715,6 +715,11 @@ async fn each_change_is_told_to_the_event_streams() {
         .commit(json!({"uploads": [upload], "tags": ["Cats"]}))
         .await;
     assert_eq!(outcome(&reply), "existing");
+    // The tag it made is told first, then the item.
+    assert_eq!(
+        change(&mut stream).await,
+        json!({"type": "tags_changed", "device": device})
+    );
     assert_eq!(change(&mut stream).await, changed(&item, &["all", "inbox"]));
 
     // Restored from the Trash.
@@ -985,14 +990,20 @@ async fn no_notice_names_a_processing_item() {
         .await;
     assert_eq!(reply.status, 202, "{reply:?}");
     let purge = reply.json()["job"].clone();
-    // The purge's notices come before its end.
+    // The purge's notices come before its end, after the two tags made on the way.
+    let mut made = 0;
     loop {
         let event = stream.data().await;
+        if event["type"] == "tags_changed" {
+            made += 1;
+            continue;
+        }
         assert_eq!(event["type"], "job", "{event}");
         if event["job"] == purge && event["happened"]["state"] == "succeeded" {
             break;
         }
     }
+    assert_eq!(made, 2, "a tag made through a processing item is told");
     assert_eq!(
         server
             .sql_integer("SELECT count(*) FROM items WHERE processing = 1")
@@ -1013,4 +1024,30 @@ async fn no_notice_names_a_processing_item() {
         204,
     );
     assert_eq!(change(&mut stream).await["items"], json!([sentinel]));
+}
+
+#[tokio::test]
+async fn a_commit_that_makes_a_tag_tells_the_tag_tree_changed_and_one_that_does_not_does_not() {
+    let server = TestServer::start().await;
+    let owner = Client::owner(&server);
+    let device = owner.get("/api/me").await.json()["device"]["id"].clone();
+    let mut stream = server.events(None).await;
+    let told = json!({"type": "tags_changed", "device": device});
+
+    let upload = owner.upload(b"new tag", &[]).await;
+    let reply = owner
+        .commit(json!({"uploads": [upload], "tags": ["Fresh"]}))
+        .await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    assert_eq!(change(&mut stream).await, told);
+
+    // The tag exists now: nothing is made.
+    let upload = owner.upload(b"no new tag", &[]).await;
+    let reply = owner
+        .commit(json!({"uploads": [upload], "tags": ["fresh"]}))
+        .await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    assert_eq!(change(&mut stream).await["type"], "items_changed");
+    assert_eq!(change(&mut stream).await["type"], "items_changed");
+    stream.quiet_apart_from_jobs(&server).await;
 }

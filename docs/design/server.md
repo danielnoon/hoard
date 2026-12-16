@@ -8,7 +8,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired, and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events), gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, or SQLite unable to open or write the database); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired, and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, or SQLite unable to open or write the database); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
 | `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket it says so and exits non-zero; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
@@ -949,8 +949,10 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
 - **Choices** are rows with IDs of their own, ordered by `position`; a swap of two names
   in one change is written through a parked fold, as the folded names are unique within
   a field.
-- Field definitions are not announced yet (issue #80). Searching and filtering by a
-  field are under [Search](#search), sorting by one under [Grids](#grids).
+- `POST /api/fields`, `PATCH /api/fields/{id}` and `DELETE /api/fields/{id}` publish
+  `fields_changed` with the device once their write commits; a refused one publishes
+  nothing. Searching and filtering by a field are under [Search](#search), sorting by one
+  under [Grids](#grids).
 
 ### Tags
 
@@ -968,6 +970,10 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 | `GET /api/tags/{id}/items` | `view` | A grid of the untrashed, ready items carrying that tag itself, not its descendants, as `GridRange`, in any field sort or random, `added:desc` by default; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such tag |
 | `PATCH /api/items/{id}/tags` | `edit_items` | `add` (tag IDs, or names matched against names and aliases) then `remove` (tag IDs), all or none; the item's tags (`TagRef`, by lowercase name). A name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403, nothing applied, otherwise). An item the caller does not see is `not_found` |
 
+- **Announced.** `POST /api/tags`, `PATCH /api/tags/{id}` and `DELETE /api/tags/{id}`
+  publish `tags_changed` with the device once their write commits; a refused one
+  (`name_taken`, `not_found`, `invalid_request`) publishes nothing
+  ([Events](#events)).
 - **Item counts** (`item_count`, on a tag and on every tile of a list) are the number of
   distinct untrashed, [ready](#items) items the caller sees that carry the tag or any tag beneath it, so
   a count never betrays a sensitive item. The counts of a range of tags are read in one
@@ -1095,8 +1101,8 @@ levels of a path in a query's `in:`; a smart collection has no children
   removed or moved, with the device and the union of their places; when some are
   sensitive and some are not, two notices, the sensitive ones' `hidden`. A request that
   changes nothing sets and publishes nothing. A collection's own changes (made, renamed,
-  moved, reordered, deleted) are not announced yet (issue #75), so a client shows them
-  when it next fetches.
+  moved, reordered, deleted) publish `collections_changed` with the device, once the
+  write commits; a refused one publishes nothing.
 - **Matching.** `collections::holds_sql` gives the condition that an item is in a
   collection or any collection beneath it, which [a search](#search) compiles a scope
   to; `collections::subtree` reads the IDs of a collection and every one beneath it,
@@ -1248,7 +1254,8 @@ Every response whose status is not a success has a JSON body of one shape,
 | `invalid_query` | 400 | The query of a search or of a smart collection has mistakes, which the error's `mistakes` list in order of position, each with its byte span, reason and whether it is unfinished ([Search](#search)) |
 | `in_use` | 409 | A field's type cannot change, or a choice cannot be removed, while items have values for the field or use the choice |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
-| `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it is `internal`, and logged |
+| `stopping` | 503 | The network listener was asked to open while the server is stopping. Logged at info level, not as a failure (owner's choice, 2026-12-13, with `server-connections`) |
+| `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it but the server stopping (`stopping`) is `internal`, and logged with the port |
 | `not_sharing` | 409 | A pairing code was asked for while the network listener is closed, or open but with no address to report (no network route), so its link would have no address; the message says which |
 | `code_used` | 410 | The pairing code was used already; a used code cannot be withdrawn either |
 | `code_expired` | 410 | The pairing code is past its time |
@@ -1264,6 +1271,8 @@ Requests no route takes get this shape too. What does not, yet:
 
 - A request that is not valid HTTP: hyper answers 400 with an empty body before any
   route sees it.
+- A request head not sent in full within 30 seconds: the connection closes with no
+  response ([Listening](#listening)).
 - A handler that panics: the connection closes with no response. The first handler
   that can panic inside the server adds a layer that turns a panic into `internal`
   (tower-http's, when a slice adds tower-http).
@@ -1358,6 +1367,11 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `items_changed` | `items`, the IDs; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
+  | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, a deleted tag leaving its items); a client reads again what it shows of tags |
+  | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, or deleted with their subtrees) |
+  | `fields_changed` | `device`: field definitions changed (defined, renamed, given another key, type or choices, or deleted with every item's value) |
+  | `me_changed` | `device`: the receiving user's own account changed: their role, name or sensitive access, or one of their devices' `shows_sensitive`; the client reads `GET /api/me` again |
+  | `sharing_changed` | `device`: the network listener was opened or closed (`PUT /api/sharing`); a client showing it reads `GET /api/sharing` again. It goes to every stream, since it says only that the switch changed (owner's choice, 2026-12-15, with `core-streams`) |
   | `reset` | Nothing: events were missed, so what is shown is fetched again |
 
   A client reads a `type`, a `state` or a place it does not know as `unknown`, which no
@@ -1369,13 +1383,19 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `Last-Event-ID` and gets the events after it that it may see, then live ones, none
   missing or doubled. One from another start (a restart included), one older than the
   1024, one ahead of the server or one that does not parse gets `reset` first, then live
-  events. A stream with no `Last-Event-ID` starts with live events.
+  events. A stream with no `Last-Event-ID` opens with an event that has an `id:` line and no
+  data, the latest event's ID (`<instance>-0` before any), then live events, so a client
+  that drops before any event resumes from it (owner's choice, 2026-12-13, with
+  `server-connections`).
 - **Falling behind.** A stream more than 1024 events behind (a client that does not read)
-  gets `reset` and goes on with the events after it.
+  gets `reset` and goes on with the events after it. So does every stream when the hub
+  falls behind on the jobs' events ([the hub](#events), below).
 - **A reset's ID** is the latest event's when it was sent, so it is also that event's ID,
   which the stream may have carried already: a client does not drop an event for an ID
   it has seen. The events up to it are what the client's refetch covers, so a stream
-  resumed from it misses nothing after.
+  resumed from it misses nothing after. The exception is the reset the hub publishes
+  when it falls behind on the jobs' events: that one is an event of its own, with the
+  next ID of the sequence, kept in the ring and replayed as any other.
 - **Order.** A notice is published after its write commits, so two changes committed one
   after the other may be announced in the other order. A client does not take the order
   of notices for the order of commits; what it fetches after a notice is as of then.
@@ -1387,7 +1407,15 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   made the code (an admin's included, no one else's): the hub keeps its audience
   (`Published::for_user`) with the event in the ring, so a stream that resumes is
   filtered the same way
-  ([decision 0038](../decisions/0038-a-used-code-is-announced-on-the-event-stream.md)).
+  ([decision 0038](../decisions/0038-a-used-code-is-announced-on-the-event-stream.md)). A
+  `me_changed` goes only to the streams of the user it is about, the same way; the tag,
+  collection and field notices go to every stream (owner's choices, 2026-12-15, with
+  `change-notices`: one coarse notice per kind, carrying only the device, over notices
+  listing IDs; and one notice for the user's whole account, over the role alone), and
+  so does `sharing_changed`. An event for one user (`code_used`, `me_changed`) is sent
+  to a stream of that user only after the stream reads who holds it again, as a notice
+  for sensitive items is, and a stream whose device is gone ends without it: the revoke
+  may have committed before the hub is told.
 - **Who holds a stream** is read again at its start and whenever a user or device changes
   (`Events::accounts_changed`, published by the account and user endpoints once their
   write commits), before the next event is sent: a revoked device's stream, or a removed
@@ -1400,11 +1428,13 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   carries an SSE comment line, so the client can tell a quiet stream from a dead one
   ([core.md](core.md#the-contract)).
 - **What ends a stream:** its device revoked or its user removed, the database failing
-  when the stream reads who holds it, and the server stopping: open streams end the
-  moment it is told to stop, so they do not hold the [drain](#command-line), and a stream
-  opened after that ends at once. A stream whose client has stopped reading learns this
-  only when hyper next polls it, which a full connection does not do, so such a stream
-  can hold a stop up to `DRAIN_DEADLINE`, as any stalled request does (issue #59).
+  when the stream reads who holds it, the listener it came through closing, and the
+  server stopping. A listener that closes or stops ends the connection of every stream
+  it carries at once, rather than wait for it ([Listening](#listening)), so a stream does
+  not hold the [drain](#command-line), even one whose client has stopped reading and
+  whose connection is full; a stream opened through a listener already stopping ends at
+  once, having sent nothing, not even the opening ID. Streams served in process end the
+  moment the server is told to stop, and one opened after that ends at once.
 - **Publishing a change.** A handler that changes items writes with
   `state.write_and_publish(write, publish)`, which runs the write and then, once it has
   committed, `publish` with what the write returned, both in a task of their own, so a
@@ -1426,18 +1456,35 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   the device that asked for the emptying and places `trash`, its sensitive items in a
   notice of their own ([Jobs](#jobs)). `PATCH /api/items/{id}/tags` does so too, when it
   changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
-  aliased or deleted) are not announced yet (issue #68), so a client shows them when it
-  next fetches; and a client showing a tag's items reads every `items_changed` as maybe
-  changing them, since the notice names the item's places and not its tags. `PATCH /api/collections/{id}/items` does
-  so for the items it files, unfiles or moves ([Collections](#collections)); a collection's
-  own changes are not announced yet (issue #75). Notices about field definitions (issue #80), users or
-  devices come with their slices, when a screen needs them.
+  aliased or deleted) publish `tags_changed` with the device, in `POST /api/tags`,
+  `PATCH /api/tags/{id}` and `DELETE /api/tags/{id}`, and so does a tag made for a name
+  through `PATCH /api/items/{id}/tags` or a commit, whether or not the item is still
+  processing; and a client showing a tag's items
+  reads every `items_changed` as maybe changing them, since the notice names the item's
+  places and not its tags. `PATCH /api/collections/{id}/items` does
+  so for the items it files, unfiles or moves ([Collections](#collections)); a
+  collection's own changes publish `collections_changed` (`POST`, `PATCH` and `DELETE
+  /api/collections/{id}`), and a field definition's `fields_changed`, each with the
+  device and each only once its write commits (a refused write publishes nothing, a
+  `PATCH` that changes nothing may). `PATCH /api/users/{id}` publishes `me_changed` for
+  the changed user, and `PATCH /api/me/device` for the device's user, beside
+  `accounts_changed`: `events.me_changed(user, device)` publishes with the user as the
+  event's audience, so the ring and a stream that resumes filter it as a `code_used`. The
+  hub's `tags_changed`, `collections_changed` and `fields_changed` take the device alone
+  and go to every stream. `PUT /api/sharing` publishes `events.sharing_changed(device)`,
+  to every stream, with the device that asked, after the listener has opened or closed,
+  and only when the switch changed: asking for the state it is in, or a refused open,
+  publishes nothing. `Sharing::change` decides that under the listener's lock and
+  publishes under it, in a task of its own, so of changes at once each real one is told
+  once and in order, and a request dropped meanwhile still has its change told. Notices about other users' accounts or devices come with the
+  slice whose screen needs them.
 - **The hub**, `hoard_server::events::Events`, numbers each event under the lock that
   appends it to the ring and sends it on a tokio broadcast channel of 1024, so the ring,
   the order streams see and the IDs agree; a stream subscribes and copies the ring's
   events after its last under the same lock. `Server::run` forwards the jobs' events to
-  it, subscribed before the jobs start so that it misses none of the first; job events
-  the forwarder falls behind on are dropped and logged.
+  it, subscribed before the jobs start so that it misses none of the first. Job events
+  the forwarder falls behind on are dropped and logged, and in their place every stream
+  is sent a `reset`, numbered as any event.
 
 ### Uploads
 
@@ -1616,7 +1663,9 @@ makes it processing and calls it the same way, with no device.
   starts closed, which is how the desktop app starts its bundled server. Either way an
   admin opens and closes it while the server runs, with `PUT /api/sharing`, which is
   what the app's Share on the Network switch does; `GET /api/sharing` says whether it
-  is open and where it can be reached. The server keeps no record of it: the app
+  is open and where it can be reached. A change is announced on every event stream as
+  `sharing_changed`, once the listener has opened or closed ([Events](#events)), so
+  another admin's app follows it. The server keeps no record of it: the app
   remembers its switch (owner's choice, 2026-12-09, over a setting kept in the library
   and over guessing from a terminal;
   [decision 0035](../decisions/0035-a-standalone-server-listens-by-default.md)). The
@@ -1628,18 +1677,31 @@ makes it processing and calls it the same way, with no device.
   that knows it is TCP. Its `Sharing`, held in `AppState`, opens and closes it, one at
   a time; asking for the state it is in changes nothing. Closing returns once the
   listening socket is closed, so the port is free and a new connection is refused; the
-  connections it had finish in the background under the drain deadline, idle ones
-  closed at once, which is what lets a request that closes the listener get its answer
-  over it. Closing runs in a task of its own, so it completes even when the request
-  that asked for it is dropped. The listener keeps a second handle on each connection
-  it accepted until the connection ends, and at the deadline shuts down those still
-  open: axum serves each connection in a task of its own, which dropping its serve
-  future does not end. A handler still running then finishes, but its connection is
-  gone. The local socket's connections are not ended this way yet (issue #53). Opening
+  event streams it carried end at once, and its other connections finish in the
+  background under the drain deadline, idle ones closed at once, which is what lets a
+  request that closes the listener get its answer over it. Closing runs in a task of
+  its own, so it completes even when the request that asked for it is dropped. Opening
   it again binds the same port; port 0 binds any free port, and once bound that port is
-  the one reported and bound again (the tests use it). When the
-  server stops, both listeners stop accepting and the requests in progress on either
-  get the one deadline; the database is closed only after both are done or dropped.
+  the one reported and bound again (the tests use it).
+- **Both listeners serve their connections the same way**, through
+  `hoard_server::connections::serve`, in place of `axum::serve`, whose connections can
+  be given no timer and not be ended from outside. Each connection is hyper's HTTP/1
+  connection, kept alive, in a task of a `JoinSet` the listener owns; each request on it
+  carries the listener's `Peer` and a `ConnectionHandle`. A listener that stops (closed,
+  or the server stopping) drops its listening socket, asks each connection to finish
+  (hyper's graceful shutdown: an idle one closes at once, one mid-request after its
+  response), ends at once each connection whose handle says it carries an event stream,
+  and at the deadline aborts the tasks of those still open, which drops their sockets.
+  A Unix socket's connections end as a TCP one's do. The event stream's handler marks
+  its connection, and is told when the listener is stopping already: it then answers a
+  stream that ends at once. The handler stores its mark then reads the listener's
+  stopping flag; the stop stores the flag then reads each mark, so one side always sees
+  the other. The mark is the stream's, cleared when the stream ends, so a request the
+  connection carries after a stream that ended (its device revoked, say) is let finish
+  as any other. A stream asked for through a listener already stopping sends nothing,
+  not even its opening ID. When the server stops, both listeners stop accepting and the
+  requests in progress on either get the one deadline; the database is closed only
+  after both are done or dropped.
 - It binds every IPv4 interface, `0.0.0.0`, on port 4673 (owner's choice, 2026-12-09,
   issue #7, over the Tailscale address only and over the user's choice;
   [decision 0034](../decisions/0034-the-listener-binds-every-interface.md)). Choosing
@@ -1657,6 +1719,19 @@ makes it processing and calls it the same way, with no device.
   paired where Tailscale runs sends its token over the encrypted overlay (owner's
   choice, 2026-12-09). A device paired at a local-network address sends its token in
   the clear on that network, which is accepted.
+- **Slow clients and the cap** (owner's choices, 2026-12-13, with `server-connections`).
+  Both listeners close a connection that takes more than 30 seconds to send a request
+  head (`connections::HEADER_READ_TIMEOUT`), which also closes a keep-alive connection
+  idle for 30 seconds; an event stream is a response in progress and is not held to it.
+  Each listener has at most 256 connections open (`connections::MAX_CONNECTIONS`); at
+  the cap it stops accepting until one ends, and the kernel queues the rest (over
+  accepting and closing at once, and over a cap per peer address). A body sent slowly
+  is bounded only by the cap: a body is read only after its token is checked, so only
+  a paired device gets that far. Failed tokens are not rate-limited, since a token is
+  256 random bits, and a device may hold more than one event stream; the cap bounds
+  both. A listener closed and opened again is a new listener with a cap of its own: the
+  closed one's connections still finishing do not count against it, for at most the
+  drain deadline.
 - HTTPS, when wanted, is provided by something in front (Tailscale's serve feature, a
   reverse proxy).
 - Run standalone, the binary also offers commands to create an invite, export and import.
@@ -1713,6 +1788,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |
+| `hoard_server::connections` | How both listeners serve their connections ([Listening](#listening)): `serve`, the head timeout, the cap (`Limits`), and `ConnectionHandle`, which the event stream marks its connection with |
 | `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the thumbnails, the uploads, the network listener's `Sharing`, the library's name and the event hub, with `write_and_publish` for a write whose change is announced; `ApiFailure`, the error a handler returns |
 | `hoard_server::api::media` | `GET /api/items/{id}/files/{blob}` and `.../thumbnails/{size}`: the range rules (`byte_range`) and the one response builder for 200 and 206 ([Media](#media)) |
 | `hoard_server::api::sharing` | `GET` and `PUT /api/sharing` |

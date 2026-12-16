@@ -58,8 +58,10 @@ impl RequestGate {
         self.wait(n, |counts| counts.passed).await;
     }
 
-    /// Lets one request through: one of those held, not necessarily the earliest, or the
-    /// next to arrive.
+    /// Lets one request through: the earliest of those held, or the next to arrive. The
+    /// order holds since tokio's semaphore is fair, and a request is queued for it in the
+    /// same poll that counts its arrival, so one [`RequestGate::reached`] has seen is
+    /// queued.
     pub fn release(&self) {
         self.permits.add_permits(1);
     }

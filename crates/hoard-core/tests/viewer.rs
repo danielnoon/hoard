@@ -585,6 +585,45 @@ async fn an_item_changed_elsewhere_is_read_again_in_place_and_one_trashed_is_gon
 }
 
 #[tokio::test]
+async fn a_tag_deleted_on_another_device_leaves_the_viewed_items_details() {
+    let harness = Harness::start().await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let ada = paired(&harness, "Ada", Role::Admin).await;
+    let art = owner
+        .make_tag(NewTag {
+            name: "art".into(),
+            parent: None,
+        })
+        .await
+        .unwrap();
+    owner
+        .change_item_tags(
+            id,
+            ItemTagsChange {
+                add: vec![TagChoice::Id(art.id)],
+                remove: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    let state = until(&viewer, "the tag", |s| {
+        s.details.as_ref().is_some_and(|d| d.tags.len() == 1)
+    })
+    .await;
+    assert_eq!(state.status, ViewerStatus::Ready);
+    wait_for_stream(&desktop).await;
+
+    ada.delete_tag(art.id).await.unwrap();
+    until(&viewer, "no tag", |s| {
+        s.details.as_ref().is_some_and(|d| d.tags.is_empty())
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn an_item_that_is_no_more_is_gone() {
     let harness = Harness::local_only(0).await;
     let desktop = desktop(&harness).await;

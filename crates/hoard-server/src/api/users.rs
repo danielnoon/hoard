@@ -8,6 +8,7 @@ use hoard_api::{ApiError, Device, User, UserChange};
 use super::extract::{Body, Params};
 use super::{ApiFailure, AppState};
 use crate::accounts::{Error, devices, users};
+use crate::auth::Principal;
 
 /// Every user, the owner first and then in the order they were added.
 #[utoipa::path(
@@ -40,13 +41,18 @@ pub async fn list(State(state): State<AppState>) -> Result<Json<Vec<User>>, ApiF
 )]
 pub async fn change(
     State(state): State<AppState>,
+    principal: Principal,
     Params(id): Params<i64>,
     Body(change): Body<UserChange>,
 ) -> Result<Json<User>, ApiFailure> {
+    let device = Some(principal.device.id);
     let user = state
         .write_and_publish(
             move |tx| users::change(tx, id, &change),
-            |events, _| events.accounts_changed(),
+            move |events, _| {
+                events.accounts_changed();
+                events.me_changed(id, device);
+            },
         )
         .await?;
     Ok(Json(user))

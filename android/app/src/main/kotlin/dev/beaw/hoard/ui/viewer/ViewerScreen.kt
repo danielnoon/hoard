@@ -5,7 +5,9 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.ImageDecoder
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
@@ -124,6 +126,10 @@ import androidx.compose.ui.util.lerp
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -134,6 +140,7 @@ import coil3.gif.repeatCount
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
+import dev.beaw.hoard.HoardApplication
 import dev.beaw.hoard.R
 import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.ItemKind
@@ -279,9 +286,80 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
         }
     }
 
+    // Playing (docs/design/android.md, "The viewer"): the viewer shown claims the app's one player
+    // and sets it to the item it shows; out of sight for good, or leaving, it lets go and what it
+    // played stops. A turn of the activity keeps the claim, so the item plays on at its place.
+    val app = context.applicationContext as HoardApplication
+    val connection = app.playback
+    val activity = context.activity()
+    DisposableEffect(model) {
+        connection.claim(model)
+        onDispose { if (activity?.isChangingConfigurations != true) connection.unclaim(model) }
+    }
+    LaunchedEffect(leaving) { if (leaving) connection.unclaim(model) }
+    val player = connection.player?.takeIf { connection.claimedBy(model) && !leaving }
+    val playerState = rememberPlayerState(player)
+    val page = view?.page
+    val plays = page is ViewerPage.Video || page is ViewerPage.Sound || page is ViewerPage.SoundOfVideo
+    val isVideo = page is ViewerPage.Video
+    val request = view?.let(::playRequest)
+    val repeat by app.repeat.on.collectAsState()
+    LaunchedEffect(player, request?.id) {
+        val p = player ?: return@LaunchedEffect
+        when {
+            request == null -> if (p.mediaItemCount > 0) {
+                p.stop()
+                p.clearMediaItems()
+            }
+            p.currentMediaItem?.mediaId != request.id -> p.playAnew(request)
+        }
+    }
+    LaunchedEffect(player, repeat) { player?.repeatMode = if (repeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
+    // What the player reports for the item is its page's concern (failureOf).
+    val shownItem = view?.state?.item
+    LaunchedEffect(playerState?.error, playerState?.tracks, playerState?.mediaId, request?.id) {
+        val s = playerState ?: return@LaunchedEffect
+        val r = request ?: return@LaunchedEffect
+        if (s.mediaId != r.id) return@LaunchedEffect
+        val video = shownItem?.kind == ItemKind.VIDEO
+        val main = s.tracks.firstOrNull { it.type == if (video) TrackType.Video else TrackType.Audio }?.mime
+        failureOf(video, s.error?.let { playErrorOf(it, main) }, s.tracks)?.let { model.playFailed(r.itemId, it) }
+    }
+    // Out of sight, what plays pauses, and does not start again by itself (android-background-playback
+    // keeps it playing).
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (activity?.isChangingConfigurations != true) player?.pause()
+    }
+    val waiting = request != null &&
+        (playerState == null || playerState.mediaId != request.id || playerState.playbackState == Player.STATE_BUFFERING)
+    val ring = rememberWaitRing(waiting)
+    val togglePlay = { if (plays) player?.togglePlay() }
+
+    // Turn: the screen held the other way up for the item it was pressed on, until pressed again,
+    // another item or the viewer closing; then the phone's own turning applies again.
+    val configuration = LocalConfiguration.current
+    val upright = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) Orientation.Side else Orientation.Upright
+    val turnHere = turnOffered(isVideo, activity?.isInMultiWindowMode == true, configuration.smallestScreenWidthDp)
+    val itemId = shownItem?.id
+    LaunchedEffect(itemId) {
+        if (itemId != null && model.turned != null && model.turnedFor != itemId) model.turn(null, null)
+    }
+    val holding = model.turned?.takeIf { !leaving && model.turnedFor == itemId }
+    LaunchedEffect(activity, holding) {
+        activity?.requestedOrientation = when (holding) {
+            null -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            Orientation.Side -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            Orientation.Upright -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+    }
+    DisposableEffect(activity) {
+        onDispose { if (activity?.isChangingConfigurations != true) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
+    val turn = { if (holding != null) model.turn(null, null) else model.turn(turnedOrientation(upright), itemId) }
+
     // Android's bars: light icons over the black, hidden with the title bar, and shown again
     // when the viewer leaves.
-    val window = context.activity()?.window
+    val window = activity?.window
     val androidView = LocalView.current
     val controller = remember(window) { window?.let { WindowCompat.getInsetsController(it, androidView) } }
     DisposableEffect(controller) {
@@ -298,7 +376,9 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     // The More menu, held here so a still pointer does not hide the bars under it.
     var menuOpen by remember { mutableStateOf(false) }
     val dialogOpen = model.openElsewhere.fetching.collectAsState().value != null
-    val barsShown = (!model.barsHidden || menuOpen) && !leaving
+    // A sound's bars and controls do not hide.
+    val alwaysBars = page is ViewerPage.Sound || page is ViewerPage.SoundOfVideo
+    val barsShown = (alwaysBars || !model.barsHidden || menuOpen) && !leaving
     LaunchedEffect(controller, barsShown, leaving) {
         if (barsShown || leaving) {
             controller?.show(WindowInsetsCompat.Type.systemBars())
@@ -312,7 +392,27 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     LaunchedEffect(systemBarsVisible, model.barsHidden) {
         if (edgeSwipe.barsVisible(systemBarsVisible, model.barsHidden)) model.hideBars(false)
     }
-    val toggleBars = { model.hideBars(!model.barsHidden) }
+    val toggleBars = { if (!alwaysBars) model.hideBars(!model.barsHidden) }
+
+    // A video's bars and controls hide three seconds after the last touch while it plays
+    // (controlsShown); paused, under a menu or the fetch dialog, or with the slider held, they stay.
+    var lastTouch by remember { mutableLongStateOf(nowMs()) }
+    var seeking by remember { mutableStateOf(false) }
+    val playing = playerState?.playing == true
+    LaunchedEffect(barsShown) { if (barsShown) lastTouch = nowMs() }
+    LaunchedEffect(isVideo, barsShown, playing, menuOpen, dialogOpen, seeking, lastTouch) {
+        if (!isVideo || !barsShown) return@LaunchedEffect
+        val held = menuOpen || dialogOpen || seeking
+        while (true) {
+            val since = nowMs() - lastTouch
+            if (!controlsShown(playing, held, false, since)) {
+                model.hideBars(true)
+                return@LaunchedEffect
+            }
+            if (!playing || held) return@LaunchedEffect
+            delay(CONTROLS_HIDE_MS - since)
+        }
+    }
 
     // A pointer moving shows the bars and the previous and next buttons; they hide three
     // seconds after it stops.
@@ -484,6 +584,16 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
         }
     }
 
+    // The menu's playback rows, for a video or a sound.
+    val locale = configuration.locales[0]
+    val playback = if (plays && playerState != null) playbackMenu(playerState.tracks, playerState.speed, repeat, locale) else null
+    val choices = PlaybackChoices(
+        onSubtitles = { player?.choose(C.TRACK_TYPE_TEXT, it) },
+        onSpeed = { player?.setPlaybackSpeed(it) },
+        onAudio = { player?.choose(C.TRACK_TYPE_AUDIO, it) },
+        onRepeat = app.repeat::set,
+    )
+
     // Text on the black takes the dark scheme's colour, as on a surface.
     HoardTheme(dark = true) { CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
         val slop = with(density) { DRAG_SLOP_DP.dp.toPx() }
@@ -497,6 +607,12 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                         Key.DirectionLeft -> { if (rtl) next() else previous(); true }
                         Key.DirectionRight -> { if (rtl) previous() else next(); true }
                         Key.Escape -> { if (sheetOpen) model.openDetails(false) else close(); true }
+                        Key.Spacebar -> if (plays && player != null) {
+                            togglePlay()
+                            true
+                        } else {
+                            false
+                        }
                         Key.I -> if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) {
                             false
                         } else {
@@ -512,6 +628,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.type == PointerEventType.Press) lastTouch = nowMs()
                             if (event.type == PointerEventType.Move && event.changes.any { it.type == PointerType.Mouse }) {
                                 if (model.barsHidden) model.hideBars(false)
                                 pointerMoved = System.nanoTime()
@@ -570,9 +687,28 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                             onOpenElsewhere = model::openInAnotherApp,
                             onNext = next,
                             onClose = close,
+                            player = player,
+                            playerState = playerState,
+                            onPlayPause = togglePlay,
                         )
                     } else if (state != null) {
                         NeighbourPage(holder, neighbourTile(state, page), onTap = toggleBars)
+                    }
+                }
+                // A video's or a sound's controls, over the media and not moved with it.
+                if (plays && !leaving) {
+                    if (playerState != null) {
+                        PlaybackControls(
+                            playerState,
+                            video = isVideo,
+                            shown = barsShown,
+                            ring = ring,
+                            lengthMs = state?.item?.file?.durationMs?.toLong(),
+                            turn = if (turnHere) turn else null,
+                            onSeeking = { seeking = it },
+                        )
+                    } else if (ring) {
+                        CircularProgressIndicator(Modifier.align(Alignment.Center).size(72.dp))
                     }
                 }
                 // The title bar, on a gradient under the status bar.
@@ -586,6 +722,8 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                         insets = barInsets,
                         onDetails = toggleDetails,
                         onOpenElsewhere = model::openInAnotherApp,
+                        playback = playback,
+                        choices = choices,
                     )
                 }
                 val buttons = prevNextShown(state?.hasPrevious == true, state?.hasNext == true, barsShown, pointerMoving)
@@ -759,6 +897,9 @@ private fun CurrentPage(
     onOpenElsewhere: () -> Unit,
     onNext: () -> Unit,
     onClose: () -> Unit,
+    player: Player?,
+    playerState: PlayerState?,
+    onPlayPause: () -> Unit,
 ) {
     val item = view.state.item
     val pagePadding = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 64.dp)
@@ -770,7 +911,24 @@ private fun CurrentPage(
             RingAfterASecond(waiting = true, key = item?.id)
         }
         is ViewerPage.Picture -> Picture(item!!.id, item.thumbnail, item.kind, page, view.attempt, onTap, onZoomed, onFailed)
-        ViewerPage.Placeholder -> Box(Modifier.fillMaxSize().tapToToggle(onTap)) { Enlarged(item) }
+        is ViewerPage.Video -> VideoPage(
+            player = player,
+            playing = playerState?.playing == true,
+            cues = playerState?.cues.orEmpty(),
+            onTap = onTap,
+            onClick = onPlayPause,
+            onSeek = { by -> player?.let { it.seekTo((it.currentPosition + by).coerceAtLeast(0)) } },
+        ) { Enlarged(item) }
+        is ViewerPage.Sound -> SoundPage(view.title, view.state.details?.description, page.cover, noPicture = false, onTap = onTap)
+        is ViewerPage.SoundOfVideo -> SoundPage(view.title, view.state.details?.description, null, noPicture = true, onTap = onTap)
+        is ViewerPage.CannotPlay -> StatusPage(
+            if (page.video) R.drawable.videocam else R.drawable.music_note,
+            stringResource(if (page.video) R.string.viewer_cant_play_video else R.string.viewer_cant_play_sound),
+            pagePadding.tapToToggle(onTap),
+            body = page.format?.let { stringResource(R.string.viewer_no_decoder_named, it) }
+                ?: stringResource(R.string.viewer_no_decoder),
+            first = StatusButton(stringResource(R.string.open_in_another_app), tonal = true, onClick = onOpenElsewhere),
+        )
         is ViewerPage.CannotDecode -> StatusPage(
             R.drawable.image,
             stringResource(R.string.viewer_cant_show_image),
@@ -956,7 +1114,12 @@ private fun TitleBar(
     insets: WindowInsets,
     onDetails: () -> Unit,
     onOpenElsewhere: () -> Unit,
+    playback: PlaybackMenu?,
+    choices: PlaybackChoices,
 ) {
+    // A submenu of the playback rows, shown in the same menu; closed with it.
+    var submenu by remember { mutableStateOf<Submenu?>(null) }
+    LaunchedEffect(menuOpen) { if (!menuOpen) submenu = null }
     val locale = LocalConfiguration.current.locales[0]
     val numbers = remember(locale) { NumberFormat.getInstance(locale) }
     val resources = LocalResources.current
@@ -991,14 +1154,17 @@ private fun TitleBar(
                 Box {
                     IconButton({ onMenu(true) }) { Icon(painterResource(R.drawable.more_vert), stringResource(R.string.viewer_more)) }
                     DropdownMenu(menuOpen, onDismissRequest = { onMenu(false) }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.open_in_another_app)) },
-                            enabled = view?.state?.item?.file != null,
-                            onClick = {
-                                onMenu(false)
-                                onOpenElsewhere()
-                            },
-                        )
+                        if (playback != null) PlaybackMenuItems(playback, submenu, { submenu = it }, choices) { onMenu(false) }
+                        if (submenu == null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.open_in_another_app)) },
+                                enabled = view?.state?.item?.file != null,
+                                onClick = {
+                                    onMenu(false)
+                                    onOpenElsewhere()
+                                },
+                            )
+                        }
                     }
                 }
             },

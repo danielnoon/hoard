@@ -196,8 +196,14 @@ Planned 2026-12-15. Implementer (Opus) dispatched.
   `PlaybackConnection.kt`, `RepeatStore.kt`, a start of `Controls.kt`, icons, strings, `PlaybackTest`,
   `RepeatStoreTest`, and changes to the viewer's logic, view model, navigation and application. Not
   known to compile or pass.
+- 2026-12-16: the implementer resumed. The viewer screen draws the video and sound pages, the
+  controls, the ring, the menu's playback rows, Turn, the auto-hide, Space and a click; the service
+  is in the manifest. The app compiles and `PlaybackTest`, `RepeatStoreTest` and `ViewerLogicTest`
+  pass locally. Nothing has been seen on the emulator yet.
 
 ## Next step
 
-An implementer reads the work-in-progress commit against this plan, makes it compile and its tests
-pass, and builds the rest from where it stopped (the Compose side, `Controls.kt`, onward).
+Run the viewer's other JVM tests; then check each acceptance check on the emulator (AVD
+`hoard-api37`) with test media made by ffmpeg (two audio tracks and an embedded subtitle; an
+unsupported codec), recording what Media3 reports; then the design files (android.md "The viewer",
+android-screens.md "Left to the slices").

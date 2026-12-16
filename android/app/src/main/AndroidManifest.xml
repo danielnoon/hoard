@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
+    <!-- The viewer's player lives in a media session service declared for media playback
+         (docs/design/android.md, "The viewer"). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
     <!-- Open in another app asks whether any app views the fetched file's type. -->
     <queries>
         <intent>
@@ -39,6 +44,15 @@
                 <data android:scheme="hoard" android:host="pair" />
             </intent-filter>
         </activity>
+        <!-- The viewer's one player and its media session, reached through a MediaController. -->
+        <service
+            android:name=".ui.viewer.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
         <!-- Open in another app: the files fetched into the cache, read by the app chosen. -->
         <provider
             android:name="androidx.core.content.FileProvider"

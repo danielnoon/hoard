@@ -13,8 +13,17 @@ mod supervisor;
 /// The rules of background running.
 mod background;
 
+/// The viewer of an item.
+mod viewer;
+
 /// A grid of a place.
 mod grid;
+
+/// Copy and Open in Another App, of the tile's menu and the viewer's.
+mod item_actions;
+
+/// An item's original, fetched into the app's cache.
+mod originals;
 
 /// Where the library, the store and the server program are.
 mod paths;
@@ -64,6 +73,13 @@ pub const APP_ID: &str = "dev.beaw.Hoard";
 
 fn main() -> gtk::glib::ExitCode {
     gtk::gio::resources_register_include!("hoard.gresource").expect("the app's resources");
+    // Playback reads through the app's own `hoard://` element (decision 0065).
+    if let Err(error) = gstreamer::init()
+        .map_err(|error| error.to_string())
+        .and_then(|()| viewer::source::register_element().map_err(|error| error.to_string()))
+    {
+        eprintln!("hoard-gnome: no playback: {error}");
+    }
     let application = adw::Application::builder().application_id(APP_ID).build();
     application.add_main_option(
         "background",

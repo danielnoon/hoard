@@ -106,3 +106,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0062](0062-sensitive-is-a-viewing-preference.md) | Sensitive is a viewing preference, not a security boundary | Accepted |
 | [0063](0063-search-and-lists-have-a-budget-at-100k-items.md) | Search and lists have a budget at 100k items, not 1M | Accepted |
 | [0064](0064-agent-instructions-are-tool-neutral.md) | The agent instructions and skills are tool-neutral, in `AGENTS.md` and `.agents/skills` | Accepted |
+| [0065](0065-gnome-playback-reads-through-the-apps-own-source.md) | GNOME playback reads through the app's own GStreamer source, not souphttpsrc | Accepted |

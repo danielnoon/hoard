@@ -15,6 +15,8 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
+  # Sound for video and audio playback, through PipeWire's PulseAudio service.
+  - --socket=pulseaudio
 modules:
   # The pinned Rust toolchain, written by `cargo xtask flatpak-toolchain`.
   - rust-toolchain.json

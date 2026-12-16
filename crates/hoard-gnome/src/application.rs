@@ -24,6 +24,7 @@ use hoard_core::shell::{ShellListener, ShellState};
 
 use crate::background::{self, Close};
 use crate::dialogs;
+use crate::originals;
 use crate::paths::Paths;
 use crate::portal::{self, System};
 use crate::preferences::Preferences;
@@ -150,6 +151,9 @@ impl App {
     /// and the keys of the window's actions: Ctrl+Q, Ctrl+comma, Ctrl+?, F10, F9,
     /// Ctrl+W, and F5 and Ctrl+R.
     pub fn install_actions(self: &Rc<Self>) {
+        // Only the first launch gets here, not a second one that hands over to it: what
+        // a crash left of the last run's originals goes.
+        originals::clear_in_background(&originals::root());
         let app = Rc::downgrade(self);
         let quit = gio::ActionEntry::builder("quit")
             .activate(move |_: &adw::Application, _, _| {
@@ -320,6 +324,28 @@ impl App {
                 }
             }
         };
+        let viewer_details = self.settings.borrow().viewer_details();
+        let on_viewer_details = {
+            let app = Rc::downgrade(self);
+            move |open| {
+                if let Some(app) = app.upgrade()
+                    && let Err(error) = app.settings.borrow_mut().set_viewer_details(open)
+                {
+                    eprintln!("hoard-gnome: could not keep the settings: {error}");
+                }
+            }
+        };
+        let viewer_repeat = self.settings.borrow().playback_repeat();
+        let on_viewer_repeat = {
+            let app = Rc::downgrade(self);
+            move |on| {
+                if let Some(app) = app.upgrade()
+                    && let Err(error) = app.settings.borrow_mut().set_playback_repeat(on)
+                {
+                    eprintln!("hoard-gnome: could not keep the settings: {error}");
+                }
+            }
+        };
         let window = Window::new(
             &self.application,
             size,
@@ -329,6 +355,10 @@ impl App {
             on_close,
             tile_size,
             on_tile_size,
+            viewer_details,
+            on_viewer_details,
+            viewer_repeat,
+            on_viewer_repeat,
         );
         window.draw(self.supervisor.borrow().state());
         if let Some(core) = &*self.core.borrow() {
@@ -519,6 +549,11 @@ impl App {
 
     /// Keeps the window's size, hides the window and stops the server, then quits.
     fn quit(self: &Rc<Self>) {
+        // Nothing is written after the cache is removed.
+        if let Some(window) = &*self.window.borrow() {
+            window.stop_fetches();
+        }
+        originals::clear(&originals::root());
         self.hold
             .borrow_mut()
             .get_or_insert_with(|| self.application.hold());

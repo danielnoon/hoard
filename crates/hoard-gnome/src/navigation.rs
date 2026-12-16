@@ -337,6 +337,57 @@ impl<E> History<E> {
     }
 }
 
+/// A place the content was at, to come back to: where it was, the grid's model that keeps
+/// what it had read, and where the view was.
+#[derive(Debug)]
+pub struct Visit<G, K> {
+    pub location: Location,
+    pub grid: G,
+    pub kept: K,
+    /// The tile and the id of the item the viewer was on when the place was left through
+    /// one of its chips: coming back opens the viewer on it again.
+    pub viewing: Option<(u64, String)>,
+}
+
+/// Goes somewhere new, leaving `leaving`, which keeps `viewing` if the viewer was open.
+pub fn record_visit<G, K>(
+    history: &mut History<Visit<G, K>>,
+    mut leaving: Visit<G, K>,
+    viewing: Option<(u64, String)>,
+) {
+    leaving.viewing = viewing;
+    history.visit(leaving);
+}
+
+/// How far from its old tile a viewer's item is looked for when the grid has changed.
+pub const REOPEN_REACH: u64 = 100;
+
+/// Where the viewer is opened again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reopen {
+    /// Over the grid, at this tile.
+    At(u64),
+    /// By itself, with no previous or next: the item is no longer near.
+    ById,
+}
+
+/// Where to reopen the viewer on the item `id`, which was at `tile`: there if it still
+/// is, else the nearest tile within [`REOPEN_REACH`] that holds it, else by its id.
+/// `id_at` is the id of the item at a tile, none for a folder, a tile not loaded or past
+/// the end.
+pub fn reopen_at(tile: u64, id: &str, id_at: impl Fn(u64) -> Option<String>) -> Reopen {
+    let holds = |at: u64| id_at(at).as_deref() == Some(id);
+    for distance in 0..=REOPEN_REACH {
+        if holds(tile + distance) {
+            return Reopen::At(tile + distance);
+        }
+        if distance > 0 && tile >= distance && holds(tile - distance) {
+            return Reopen::At(tile - distance);
+        }
+    }
+    Reopen::ById
+}
+
 /// The first tile to keep as the last shown, for the shell: the grid's own, but while it
 /// shows a search the position of the place the search started in (the newest back entry,
 /// when it is the same place), else the top.
@@ -685,6 +736,63 @@ mod tests {
         assert!(history.can_forward());
         assert_eq!(history.forward("a"), Ok("b"));
         assert!(history.can_back() && history.can_forward());
+    }
+
+    type Plain = Visit<(), ()>;
+
+    fn plain(place: Place) -> Plain {
+        Visit {
+            location: Location::new(place, None, Vec::new()),
+            grid: (),
+            kept: (),
+            viewing: None,
+        }
+    }
+
+    #[test]
+    fn a_visit_left_through_a_chip_gives_back_the_viewers_item_and_a_plain_one_none() {
+        let mut history = History::default();
+        record_visit(&mut history, plain(Place::All), None);
+        record_visit(
+            &mut history,
+            plain(Place::Collection { id: 1 }),
+            Some((41, "a".to_owned())),
+        );
+        let back = history.back(plain(Place::Tag { id: 2 })).unwrap();
+        assert_eq!(back.location.place, Place::Collection { id: 1 });
+        assert_eq!(back.viewing, Some((41, "a".to_owned())));
+        // A plain back leaves the visit it was made with: no viewer.
+        let back = history.back(plain(Place::Collection { id: 1 })).unwrap();
+        assert_eq!((back.location.place, back.viewing), (Place::All, None));
+    }
+
+    #[test]
+    fn the_viewer_reopens_where_its_item_is() {
+        let ids = |held: &'static [(u64, &'static str)]| {
+            move |at: u64| {
+                held.iter()
+                    .find(|(tile, _)| *tile == at)
+                    .map(|(_, id)| (*id).to_owned())
+            }
+        };
+        // Still there.
+        assert_eq!(reopen_at(5, "a", ids(&[(5, "a")])), Reopen::At(5));
+        // Moved by one either way.
+        assert_eq!(reopen_at(5, "a", ids(&[(6, "a")])), Reopen::At(6));
+        assert_eq!(reopen_at(5, "a", ids(&[(4, "a")])), Reopen::At(4));
+        // The nearer of two is taken.
+        assert_eq!(
+            reopen_at(50, "a", ids(&[(53, "a"), (48, "a")])),
+            Reopen::At(48)
+        );
+        // Near the start, nothing below it is tried.
+        assert_eq!(reopen_at(0, "a", ids(&[(3, "a")])), Reopen::At(3));
+        // At the edge of the reach, and past it.
+        assert_eq!(reopen_at(200, "a", ids(&[(100, "a")])), Reopen::At(100));
+        assert_eq!(reopen_at(200, "a", ids(&[(99, "a")])), Reopen::ById);
+        // Gone.
+        assert_eq!(reopen_at(5, "a", ids(&[(5, "b")])), Reopen::ById);
+        assert_eq!(reopen_at(5, "a", ids(&[])), Reopen::ById);
     }
 
     #[test]

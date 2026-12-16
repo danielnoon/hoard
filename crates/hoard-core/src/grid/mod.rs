@@ -30,7 +30,7 @@ mod data;
 mod records;
 mod search;
 
-use data::{Data, Job, ListKind, PAGE, Reaction, Step, react, react_to_reset, same_items};
+use data::{Data, Job, ListKind, Notice, PAGE, Reaction, Step, react, react_to_reset, same_items};
 pub use records::{
     ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridSearch,
     GridState, GridStatus, ItemKind, PathStep, RecentSearch, SearchAnswer, SearchView, SortField,
@@ -596,27 +596,43 @@ impl Inner {
             } else {
                 data.place()
             };
-            match react(place, places, device, self.device, holding.is_some()) {
-                Reaction::Ignore => {}
-                // While the first reads are out, one more reload waits for them.
-                // With a viewer open nothing moves: this device's change is another's.
-                Reaction::ReloadNow if !data.viewers.is_empty() => {
-                    data.state.may_have_changed = true;
-                }
-                Reaction::ReloadNow if data.learning() => data.reload_pending = true,
-                Reaction::ReloadNow => data.begin_generation(true),
-                Reaction::RefreshLoaded => {
-                    if let Some(pages) = holding {
-                        data.refresh.extend(pages);
-                    }
-                }
-                Reaction::MayHaveChanged => data.state.may_have_changed = true,
-            }
+            let reaction = react(place, places, device, self.device, holding.is_some());
+            data.apply(reaction, holding);
+        });
+    }
+
+    /// What a notice that names no items asks, done.
+    fn notice_changed(self: &Arc<Self>, notice: Notice, device: Option<i64>) {
+        self.mutate(|data| {
+            let reaction = data.react_to_notice(notice, device, self.device);
+            data.note_notice_during_search(notice, device, self.device);
+            data.apply(reaction, None);
         });
     }
 }
 
 impl Data {
+    /// Does what a reaction to a notice asks; `holding` is the pages the notice's items
+    /// are loaded in, if all are.
+    fn apply(&mut self, reaction: Reaction, holding: Option<std::collections::BTreeSet<u32>>) {
+        match reaction {
+            Reaction::Ignore => {}
+            // While the first reads are out, one more reload waits for them.
+            // With a viewer open nothing moves: this device's change is another's.
+            Reaction::ReloadNow if !self.viewers.is_empty() => {
+                self.state.may_have_changed = true;
+            }
+            Reaction::ReloadNow if self.learning() => self.reload_pending = true,
+            Reaction::ReloadNow => self.begin_generation(true),
+            Reaction::RefreshLoaded => {
+                if let Some(pages) = holding {
+                    self.refresh.extend(pages);
+                }
+            }
+            Reaction::MayHaveChanged => self.state.may_have_changed = true,
+        }
+    }
+
     /// Takes the answer of a read of a page, unless it was asked in an earlier
     /// generation.
     fn answered(
@@ -727,6 +743,18 @@ async fn follow_events(
                 places,
                 device,
             }) => inner.items_changed(&items, &places, device),
+            Update::Event(ServerEvent::TagsChanged { device }) => {
+                inner.notice_changed(Notice::Tags, device)
+            }
+            Update::Event(ServerEvent::CollectionsChanged { device }) => {
+                inner.notice_changed(Notice::Collections, device)
+            }
+            Update::Event(ServerEvent::FieldsChanged { device }) => {
+                inner.notice_changed(Notice::Fields, device)
+            }
+            Update::Event(ServerEvent::MeChanged { device }) => {
+                inner.notice_changed(Notice::Me, device)
+            }
             Update::Event(ServerEvent::Reset) => inner.mutate(|data| {
                 if react_to_reset() == Reaction::MayHaveChanged {
                     data.state.may_have_changed = true;

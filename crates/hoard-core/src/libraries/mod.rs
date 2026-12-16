@@ -118,7 +118,7 @@ pub(crate) struct Shared {
     bundled: Option<Arc<dyn HttpClient>>,
     store: Store,
     pub(crate) kept: Kept,
-    /// The event streams the grids share.
+    /// The event streams the view-models of a library share.
     pub(crate) streams: Streams,
     state: Mutex<State>,
     /// The key of the active library, sent at each change of it.
@@ -336,10 +336,24 @@ impl HoardCore {
             wake: Notify::new(),
         });
         let announcer = core.spawn(shared.clone().announce());
+        let bundled_device = shared
+            .state
+            .lock()
+            .expect("libraries lock")
+            .entry(BUNDLED_ID)
+            .map(|entry| entry.device_id);
         let sharing = shared
             .bundled
             .clone()
-            .map(|local| SharingModel::new(core.clone(), ApiClient::local(local)));
+            .zip(bundled_device)
+            .map(|(local, device)| {
+                SharingModel::new(
+                    core.clone(),
+                    ApiClient::local(local),
+                    shared.clone(),
+                    (BUNDLED_ID.to_owned(), device),
+                )
+            });
         let shell = ShellModel::new(core.clone(), shared.clone());
         let uploads = UploadQueue::new(core.clone(), shared.clone());
         Ok(Arc::new(HoardCore {

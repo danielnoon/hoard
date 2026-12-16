@@ -8,6 +8,7 @@ use hoard_api::{ApiError, Field, FieldChange, FieldId, NewField};
 use super::extract::{Body, Params};
 use super::{ApiFailure, AppState};
 use crate::accounts::now;
+use crate::auth::Principal;
 use crate::fields::{self, Error};
 
 /// Every custom field, by lowercase name, with its key, type and choices.
@@ -42,16 +43,19 @@ pub async fn list(State(state): State<AppState>) -> Result<Json<Vec<Field>>, Api
 )]
 pub async fn define(
     State(state): State<AppState>,
+    principal: Principal,
     Body(new): Body<NewField>,
 ) -> Result<(StatusCode, Json<Field>), ApiFailure> {
+    let device = Some(principal.device.id);
     let field = state
-        .database
-        .write(move |tx| {
-            let id = fields::define(tx, &new, now())?;
-            fields::find(tx, id)?.ok_or(Error::NotFound)
-        })
-        .await
-        .map_err(|error: Error| ApiFailure::from(error))?;
+        .write_and_publish(
+            move |tx| {
+                let id = fields::define(tx, &new, now())?;
+                fields::find(tx, id)?.ok_or(Error::NotFound)
+            },
+            move |events, _| events.fields_changed(device),
+        )
+        .await?;
     Ok((StatusCode::CREATED, Json(field)))
 }
 
@@ -74,17 +78,20 @@ pub async fn define(
 )]
 pub async fn change(
     State(state): State<AppState>,
+    principal: Principal,
     Params(id): Params<FieldId>,
     Body(change): Body<FieldChange>,
 ) -> Result<Json<Field>, ApiFailure> {
+    let device = Some(principal.device.id);
     let field = state
-        .database
-        .write(move |tx| {
-            fields::change(tx, id, &change)?;
-            fields::find(tx, id)?.ok_or(Error::NotFound)
-        })
-        .await
-        .map_err(|error: Error| ApiFailure::from(error))?;
+        .write_and_publish(
+            move |tx| {
+                fields::change(tx, id, &change)?;
+                fields::find(tx, id)?.ok_or(Error::NotFound)
+            },
+            move |events, _| events.fields_changed(device),
+        )
+        .await?;
     Ok(Json(field))
 }
 
@@ -103,11 +110,15 @@ pub async fn change(
 )]
 pub async fn remove(
     State(state): State<AppState>,
+    principal: Principal,
     Params(id): Params<FieldId>,
 ) -> Result<StatusCode, ApiFailure> {
+    let device = Some(principal.device.id);
     state
-        .database
-        .write(move |tx| fields::delete(tx, id))
+        .write_and_publish(
+            move |tx| fields::delete(tx, id),
+            move |events, _| events.fields_changed(device),
+        )
         .await
         .map_err(|error: Error| ApiFailure::from(error))?;
     Ok(StatusCode::NO_CONTENT)

@@ -1540,6 +1540,36 @@ pub enum ServerEvent {
         /// The device that made the change, or null for the server's own work.
         device: Option<i64>,
     },
+    /// The tag tree changed: a tag was made, renamed, moved or deleted. What shows tags
+    /// should be fetched again.
+    TagsChanged {
+        /// The device that made the change, or null for the server's own work.
+        device: Option<i64>,
+    },
+    /// A collection itself was made, changed or deleted (not the items in it). What
+    /// shows collections should be fetched again.
+    CollectionsChanged {
+        /// The device that made the change, or null for the server's own work.
+        device: Option<i64>,
+    },
+    /// A field definition was made, changed or deleted. What shows fields, their sort
+    /// keys or a query over them should be fetched again.
+    FieldsChanged {
+        /// The device that made the change, or null for the server's own work.
+        device: Option<i64>,
+    },
+    /// The user's own account changed: their role, name, sensitive access, or a device's
+    /// `shows_sensitive`. Sent only to the event streams of that user.
+    MeChanged {
+        /// The device that made the change, or null for the server's own work.
+        device: Option<i64>,
+    },
+    /// The network listener was opened or closed (`PUT /api/sharing`). What shows it
+    /// should read `GET /api/sharing` again.
+    SharingChanged {
+        /// The device that made the change, or null for the server's own work.
+        device: Option<i64>,
+    },
     /// Something happened to a background job.
     Job {
         job: i64,
@@ -1658,6 +1688,8 @@ pub enum ErrorCode {
     InvalidQuery,
     /// A byte range lies outside the file.
     RangeNotSatisfiable,
+    /// The server is stopping, and does not start what the request asks for.
+    Stopping,
     /// A code this build does not know; a newer server sent it. Never sent by a server,
     /// and left out of the OpenAPI document.
     #[serde(other, skip_serializing)]
@@ -1813,6 +1845,7 @@ mod tests {
             ErrorCode::CodeUsed,
             ErrorCode::CodeExpired,
             ErrorCode::NotSharing,
+            ErrorCode::Stopping,
         ] {
             let text = serde_json::to_string(&code).unwrap();
             assert_eq!(serde_json::from_str::<ErrorCode>(&text).unwrap(), code);
@@ -2093,6 +2126,61 @@ mod tests {
     }
 
     #[test]
+    fn the_change_notices_carry_their_device() {
+        for (event, kind) in [
+            (ServerEvent::TagsChanged { device: Some(2) }, "tags_changed"),
+            (
+                ServerEvent::CollectionsChanged { device: Some(2) },
+                "collections_changed",
+            ),
+            (
+                ServerEvent::FieldsChanged { device: Some(2) },
+                "fields_changed",
+            ),
+            (ServerEvent::MeChanged { device: Some(2) }, "me_changed"),
+            (
+                ServerEvent::SharingChanged { device: Some(2) },
+                "sharing_changed",
+            ),
+        ] {
+            let json = json!({"type": kind, "device": 2});
+            assert_eq!(serde_json::to_value(&event).unwrap(), json);
+            assert_eq!(serde_json::from_value::<ServerEvent>(json).unwrap(), event);
+        }
+        assert_eq!(
+            serde_json::to_value(ServerEvent::MeChanged { device: None }).unwrap(),
+            json!({"type": "me_changed", "device": null})
+        );
+    }
+
+    /// A build whose `ServerEvent` has no `code_used`: what a client older than the
+    /// event reads it as.
+    #[derive(Debug, PartialEq, Deserialize)]
+    #[serde(tag = "type", rename_all = "snake_case")]
+    enum OlderEvent {
+        Reset,
+        #[serde(other)]
+        Unknown,
+    }
+
+    #[test]
+    fn a_build_without_code_used_reads_it_as_unknown() {
+        let used = serde_json::to_value(ServerEvent::CodeUsed {
+            code: 4,
+            used_by: "Phone".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            serde_json::from_value::<OlderEvent>(used).unwrap(),
+            OlderEvent::Unknown
+        );
+        assert_eq!(
+            serde_json::from_value::<OlderEvent>(json!({"type": "reset"})).unwrap(),
+            OlderEvent::Reset
+        );
+    }
+
+    #[test]
     fn every_job_happening_has_its_state() {
         for (happened, json) in [
             (
@@ -2121,8 +2209,19 @@ mod tests {
     #[test]
     fn what_a_newer_server_sends_reads_as_unknown_and_unknown_is_never_sent() {
         let event: ServerEvent =
-            serde_json::from_value(json!({"type": "tags_changed", "tags": [1]})).unwrap();
+            serde_json::from_value(json!({"type": "shelves_changed", "shelves": [1]})).unwrap();
         assert_eq!(event, ServerEvent::Unknown);
+        for kind in [
+            "tags_changed",
+            "collections_changed",
+            "fields_changed",
+            "me_changed",
+            "sharing_changed",
+        ] {
+            let known: ServerEvent =
+                serde_json::from_value(json!({"type": kind, "device": 1})).unwrap();
+            assert_ne!(known, ServerEvent::Unknown);
+        }
         let happened: JobHappened =
             serde_json::from_value(json!({"state": "paused", "until": 5})).unwrap();
         assert_eq!(happened, JobHappened::Unknown);

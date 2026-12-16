@@ -244,6 +244,8 @@ pub struct Commit<'a> {
 pub struct Done {
     pub committed: Committed,
     pub change: Option<Change>,
+    /// The commit made a tag, so the tag tree changed.
+    pub made_tag: bool,
 }
 
 /// An item changed by a commit.
@@ -271,13 +273,14 @@ pub fn commit(tx: &Transaction<'_>, commit: Commit<'_>, actor: Actor) -> Result<
                 item: None,
             },
             change: None,
+            made_tag: false,
         },
         Match::Item(item, before) => {
             let restored = before.trashed_at.is_some();
             if restored {
                 items::restore(tx, item, actor)?;
             }
-            let changed = apply(tx, item, &commit, actor)?;
+            let (changed, made_tag) = apply(tx, item, &commit, actor)?;
             let after = items::state(tx, item, actor)?.expect("the item was there a moment ago");
             Done {
                 committed: Committed {
@@ -293,6 +296,7 @@ pub fn commit(tx: &Transaction<'_>, commit: Commit<'_>, actor: Actor) -> Result<
                     before: Some(before),
                     after,
                 }),
+                made_tag,
             }
         }
         Match::None => {
@@ -304,7 +308,7 @@ pub fn commit(tx: &Transaction<'_>, commit: Commit<'_>, actor: Actor) -> Result<
                 },
                 actor.user,
             )?;
-            apply(tx, item, &commit, actor)?;
+            let (_, made_tag) = apply(tx, item, &commit, actor)?;
             enqueue_jobs(tx, item, commit.time_zone, commit.device)?;
             let after = items::state(tx, item, actor)?.expect("the item was just made");
             Done {
@@ -317,6 +321,7 @@ pub fn commit(tx: &Transaction<'_>, commit: Commit<'_>, actor: Actor) -> Result<
                     before: None,
                     after,
                 }),
+                made_tag,
             }
         }
     };
@@ -326,20 +331,25 @@ pub fn commit(tx: &Transaction<'_>, commit: Commit<'_>, actor: Actor) -> Result<
     Ok(done)
 }
 
-/// Puts the commit's tags and collections on the item; whether anything changed.
+/// Puts the commit's tags and collections on the item; whether anything changed, and
+/// whether a tag was made.
 fn apply(
     tx: &Transaction<'_>,
     item: ItemId,
     commit: &Commit<'_>,
     actor: Actor,
-) -> Result<bool, Error> {
+) -> Result<(bool, bool), Error> {
     let mut changed = false;
+    let mut made = false;
     if !commit.tags.is_empty() {
         let change = ItemTagsChange {
             add: commit.tags.to_vec(),
             remove: Vec::new(),
         };
-        changed |= tags::change_item(tx, item, &change, actor, commit.may_create_tags)?;
+        let (tags_changed, made_tag) =
+            tags::change_item_noting(tx, item, &change, actor, commit.may_create_tags)?;
+        changed |= tags_changed;
+        made |= made_tag;
     }
     for collection in commit.collections {
         let change = CollectionItemsChange {
@@ -356,7 +366,7 @@ fn apply(
             })?;
         changed |= !done.added.is_empty();
     }
-    Ok(changed)
+    Ok((changed, made))
 }
 
 /// Queues the background jobs of a new item, each a line, in the write that makes the

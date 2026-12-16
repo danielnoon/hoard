@@ -692,6 +692,78 @@ pub(super) fn react(
     }
 }
 
+/// A change notice that names no items.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Notice {
+    Tags,
+    Collections,
+    Fields,
+    Me,
+}
+
+impl Data {
+    /// The reaction of this grid to `notice`, made by `device`, `mine` being this grid's
+    /// device. The notice touches what the grid shows by what the notice names: tags
+    /// touch the tag grids and any search or smart collection (whose query may name
+    /// tags); collections touch the collection grids; fields and the account touch every
+    /// grid. A grid it touches answers as `react` does when not every item is loaded.
+    pub(super) fn react_to_notice(
+        &self,
+        notice: Notice,
+        device: Option<i64>,
+        mine: i64,
+    ) -> Reaction {
+        // A search whose first read is out is not what the grid shows yet: the place
+        // reacts as itself, and `note_notice_during_search` notes the search's part.
+        let searching = self.reading.is_some();
+        let touched = match notice {
+            Notice::Tags => {
+                searching
+                    || match self.place() {
+                        Place::Tags | Place::Tag { .. } => true,
+                        // A smart collection's query may name tags; one not read yet may be.
+                        Place::Collection { .. } => {
+                            self.state.collection_kind != Some(ShellCollectionKind::Regular)
+                        }
+                        _ => false,
+                    }
+            }
+            Notice::Collections => {
+                matches!(self.place(), Place::Collections | Place::Collection { .. })
+            }
+            Notice::Fields | Notice::Me => true,
+        };
+        if !touched {
+            Reaction::Ignore
+        } else if device == Some(mine) {
+            Reaction::ReloadNow
+        } else {
+            Reaction::MayHaveChanged
+        }
+    }
+}
+
+impl Data {
+    /// A notice that came while a search's first read is out: what the generation the
+    /// search installs is to do about it. A search is touched by every notice but the
+    /// collections', as `react_to_notice` has it for one shown.
+    pub(super) fn note_notice_during_search(
+        &mut self,
+        notice: Notice,
+        device: Option<i64>,
+        mine: i64,
+    ) {
+        if !self.search_out || notice == Notice::Collections {
+            return;
+        }
+        if device == Some(mine) {
+            self.after_install.reload = true;
+        } else {
+            self.after_install.changed = true;
+        }
+    }
+}
+
 /// The reaction of every grid to a `reset`: events were missed, so anything may have
 /// changed.
 pub(super) fn react_to_reset() -> Reaction {

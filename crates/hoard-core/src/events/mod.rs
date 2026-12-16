@@ -37,10 +37,29 @@ const CHANNEL_CAPACITY: usize = 256;
 /// The backoff between attempts to open the stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EventSettings {
-    /// The wait after the first failure, and again after a stream opened.
+    /// The wait after the first failure, and again after a stream that stayed open for
+    /// the longest wait.
     pub first_wait: Duration,
     /// The longest wait; each failure in a row doubles the wait up to this.
     pub longest_wait: Duration,
+}
+
+/// The shortest first wait: a wait of nothing would retry in a tight loop.
+const SHORTEST_FIRST_WAIT: Duration = Duration::from_millis(10);
+/// The longest wait there may be.
+const LONGEST_WAIT: Duration = Duration::from_secs(3600);
+
+impl EventSettings {
+    /// The settings a stream runs with: the first wait at least 10 ms, the longest at
+    /// least the first, and neither more than one hour, so that doubling and jitter
+    /// cannot overflow.
+    pub(crate) fn clamped(self) -> EventSettings {
+        let first_wait = self.first_wait.clamp(SHORTEST_FIRST_WAIT, LONGEST_WAIT);
+        EventSettings {
+            first_wait,
+            longest_wait: self.longest_wait.clamp(first_wait, LONGEST_WAIT),
+        }
+    }
 }
 
 impl Default for EventSettings {
@@ -63,8 +82,8 @@ pub enum Connection {
         error: ClientError,
         next_attempt_in: Duration,
     },
-    /// The server refused the stream with a 4xx, such as 401 for a revoked device. No
-    /// further attempt is made.
+    /// The server refused the stream with a 4xx other than 408 and 429, such as 401 for
+    /// a revoked device. No further attempt is made.
     Ended {
         error: ClientError,
     },
@@ -143,6 +162,7 @@ impl EventStream {
         settings: EventSettings,
         #[allow(unused_variables)] hook: impl FnOnce(&mut Shared),
     ) -> EventStream {
+        let settings = settings.clamped();
         let (updates, _) = broadcast::channel(CHANNEL_CAPACITY);
         let mut shared = Shared {
             updates: updates.downgrade(),
@@ -217,6 +237,14 @@ impl EventStream {
     }
 }
 
+impl std::fmt::Debug for EventStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EventStream")
+            .field("connection", &self.shared.latest())
+            .finish_non_exhaustive()
+    }
+}
+
 /// Wakes a stream's backoff; see [`EventStream::retry_now`].
 #[derive(Clone)]
 pub(crate) struct RetryHandle(Arc<Shared>);
@@ -242,6 +270,16 @@ pub struct Subscription {
     done: bool,
 }
 
+impl std::fmt::Debug for Subscription {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Subscription")
+            .field("first", &self.first)
+            .field("catch_up", &self.catch_up)
+            .field("done", &self.done)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Subscription {
     /// The next update. The first is the connection's state when subscribing. A
     /// subscriber that fell behind gets `ServerEvent::Reset` in place of what it missed.
@@ -254,6 +292,30 @@ impl Subscription {
         let update = match self.first.take() {
             Some(update) => update,
             None => self.receive().await?,
+        };
+        if matches!(update, Update::Connection(Connection::Ended { .. })) {
+            self.done = true;
+        }
+        Some(update)
+    }
+
+    /// The next update if one is already waiting, without waiting for more; `None` when
+    /// none is, or the stream has ended. Gives what [`Subscription::next`] would.
+    pub(crate) fn try_next(&mut self) -> Option<Update> {
+        if self.done {
+            return None;
+        }
+        let update = match self.first.take() {
+            Some(update) => update,
+            None if std::mem::take(&mut self.catch_up) => Update::Connection(self.shared.latest()),
+            None => match self.receiver.try_recv() {
+                Ok(update) => update,
+                Err(broadcast::error::TryRecvError::Lagged(_)) => {
+                    self.catch_up = true;
+                    Update::Event(ServerEvent::Reset)
+                }
+                Err(_) => return None,
+            },
         };
         if matches!(update, Update::Connection(Connection::Ended { .. })) {
             self.done = true;
@@ -285,12 +347,18 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
         let error = match client.events(last_id.as_deref()).await {
             Ok(mut body) => {
                 shared.set_connection(Connection::Connected);
-                wait = settings.first_wait;
-                read(&mut body, &mut last_id, &shared).await
+                let opened = tokio::time::Instant::now();
+                let error = read(&mut body, &mut last_id, &shared).await;
+                // A server that accepts and drops at once keeps being backed off from:
+                // the wait starts over only for a stream that stayed open.
+                if opened.elapsed() >= settings.longest_wait {
+                    wait = settings.first_wait;
+                }
+                error
             }
             Err(error) => error,
         };
-        if matches!(error, ClientError::Refused { status, .. } if (400..500).contains(&status)) {
+        if is_final(&error) {
             shared.set_connection(Connection::Ended { error });
             return;
         }
@@ -308,8 +376,15 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
             hook(&shared.shared.retry);
         }
         wait_or_retry(retry, next_attempt_in).await;
-        wait = (wait * 2).min(settings.longest_wait);
+        wait = wait.saturating_mul(2).min(settings.longest_wait);
     }
+}
+
+/// Whether the server's answer ends the stream for good: a 4xx, except the two that ask
+/// for another try.
+fn is_final(error: &ClientError) -> bool {
+    matches!(error, ClientError::Refused { status, .. }
+        if (400..500).contains(status) && !matches!(status, 408 | 429))
 }
 
 /// Waits `wait`, or until `retry_now` is called. Not tokio's `select!`, which the
@@ -337,7 +412,17 @@ async fn read(body: &mut Body, last_id: &mut Option<String>, shared: &Publisher)
     loop {
         match body.next_chunk().await {
             Ok(Some(chunk)) => {
-                for event in parser.push(&chunk) {
+                let events = match parser.push(&chunk) {
+                    Ok(events) => events,
+                    // The connection is dropped and the next resumes from the last ID
+                    // kept, which is the last one a whole chunk was read for.
+                    Err(error) => {
+                        return ClientError::Http(HttpError::ConnectionLost {
+                            detail: error.to_string(),
+                        });
+                    }
+                };
+                for event in events {
                     // An event this build cannot read is skipped; its ID still counts.
                     if let Ok(event) = serde_json::from_str::<ServerEvent>(&event.data) {
                         shared.send_event(event);

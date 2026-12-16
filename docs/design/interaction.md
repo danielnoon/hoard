@@ -130,6 +130,9 @@ A grid can be open while another device adds files or an upload finishes.
   over the grid; using it reloads the place and goes to the top
   ([gnome/collection](mockups/gnome/collection.png) (5),
   [android/collections](mockups/android/collections.png) (7)).
+- A change to the tag tree, to collections, to field definitions or to the user's own
+  account, made on another device, counts as a change that may have changed a grid it
+  touches: the pill appears. The shell's collections, role and abilities follow at once.
 - What the user did themselves shows at once, without the pill, and what is on screen
   keeps its place.
 - An item that disappears while it is open in the viewer says so and offers the next.

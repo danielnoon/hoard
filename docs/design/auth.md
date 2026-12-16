@@ -78,7 +78,9 @@ revoke any device.
   a user or device changes, before it sends its next event. The endpoints that change or
   remove a user, revoke a device or change the asking device say so
   (`Events::accounts_changed`) once their write commits, even if the request is dropped
-  meanwhile. A revoked device's stream and a removed user's streams end, and a change to
+  meanwhile. A change to a user, or to the asking device, also publishes `me_changed` to that user's
+  streams only, so the app reads its role and abilities again without a reconnect
+  ([server.md](server.md#events)). A revoked device's stream and a removed user's streams end, and a change to
   the grant or the device's switch applies to the next notice (owner's choice,
   2026-12-09). A stream that sees sensitive items also reads its principal again before
   each notice for sensitive items, so one that reaches it before the hub is told of a
@@ -163,13 +165,17 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   again if the maker is made an admin again (owner's choice, 2026-12-09).
 - The device that used a code is recorded as text, so its maker still learns its name
   after the device is revoked. The maker learns of a use from the event stream, which
-  carries `code_used` (the code's ID and the device's name) to the maker's streams only
-  ([server.md](server.md#events),
+  carries `code_used` (the code's ID and the device's name) to the maker's streams only,
+  each reading who holds it again before it is sent, so a device of the maker revoked
+  before the hub is told does not get it ([server.md](server.md#events),
   [decision 0038](../decisions/0038-a-used-code-is-announced-on-the-event-stream.md)).
   They ask for a code's state (`waiting`, `used` or `expired`) for its expiry or after
   a `reset` or reconnect, when an event may have been missed; only the maker can, and
   can withdraw an unused code. Old code rows are not pruned yet (issue #57).
-- Rate limits on the two public endpoints are issue #52; a code is 128 random bits.
+- The two public endpoints are not rate-limited: a code is 128 random bits, so guessing
+  is not the risk, and each listener's cap on open connections bounds what a peer can
+  hold open (owner's choice, 2026-12-13, with `server-connections`;
+  [server.md](server.md#listening)).
 
 ## Local trust and bootstrap
 

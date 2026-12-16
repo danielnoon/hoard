@@ -1301,6 +1301,7 @@ dependencies = [
  "hoard-core",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

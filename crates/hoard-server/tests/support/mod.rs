@@ -549,8 +549,32 @@ impl TestServer {
 
     /// Stops the server as a shutdown signal would, and waits for it to finish.
     pub async fn stop(mut self) {
-        self.stop.take().unwrap().send(()).unwrap();
+        self.tell_stop();
+        self.finished().await;
+    }
+
+    /// Tells the server to stop, as a shutdown signal would, without waiting.
+    pub fn tell_stop(&mut self) {
+        self.stop.take().expect("told once").send(()).unwrap();
+    }
+
+    /// Waits until the server told to stop has finished.
+    pub async fn finished(mut self) {
         self.task.take().unwrap().await.unwrap().unwrap();
+    }
+
+    /// Waits until the socket is gone, which the server removes as it stops accepting,
+    /// just before it asks its connections to finish.
+    pub async fn socket_closed(&self) {
+        let started = std::time::Instant::now();
+        while UnixStream::connect(&self.socket).await.is_ok() {
+            assert!(started.elapsed() < EVENT_WAIT, "the socket stayed open");
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces that the socket closed; EVENT_WAIT bounds it"
+            )]
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 }
 
@@ -825,6 +849,9 @@ const EVENT_WAIT: Duration = Duration::from_secs(5);
 pub struct EventStream {
     pub status: u16,
     pub headers: hyper::HeaderMap,
+    /// The ID of the event with no data a stream opened without `Last-Event-ID` begins
+    /// with, once [`EventStream::next`] has read past it.
+    pub opening: Option<String>,
     body: axum::body::Body,
     /// What arrived and is not yet a whole block.
     buffer: String,
@@ -844,6 +871,7 @@ impl EventStream {
         EventStream {
             status,
             headers,
+            opening: None,
             body: response.into_body(),
             buffer: String::new(),
         }
@@ -857,8 +885,9 @@ impl EventStream {
             .expect("the event stream carried something within five seconds")
     }
 
-    /// The next event, skipping keep-alives and the sentinels of [`EventStream::quiet`];
-    /// `None` once the stream has ended. Panics if none arrives within five seconds.
+    /// The next event, skipping keep-alives, the opening ID (kept in
+    /// [`EventStream::opening`]) and the sentinels of [`EventStream::quiet`]; `None` once
+    /// the stream has ended. Panics if none arrives within five seconds.
     pub async fn next(&mut self) -> Option<Event> {
         let next = async {
             loop {
@@ -925,16 +954,24 @@ impl EventStream {
     async fn event(&mut self) -> Option<Event> {
         loop {
             let block = self.block().await?;
-            let (mut id, mut data) = (None, String::new());
+            let (mut id, mut data, mut has_data) = (None, String::new(), false);
             for line in block.lines() {
                 let (field, value) = line.split_once(':').unwrap_or((line, ""));
                 let value = value.strip_prefix(' ').unwrap_or(value);
                 match field {
                     "" => {}
                     "id" => id = Some(value.to_owned()),
-                    "data" => data.push_str(value),
+                    "data" => {
+                        has_data = true;
+                        data.push_str(value);
+                    }
                     other => panic!("an event stream field this test does not expect: {other}"),
                 }
+            }
+            if !has_data && let Some(id) = id {
+                assert!(self.opening.is_none(), "a second ID-only event: {block:?}");
+                self.opening = Some(id);
+                continue;
             }
             if let Some(id) = id {
                 return Some(Event {
@@ -954,7 +991,10 @@ impl EventStream {
                 self.buffer.drain(..end + 2);
                 return Some(block);
             }
-            let frame = self.body.frame().await?.expect("the stream reads");
+            // A connection the server ended abruptly ends the stream as a clean end does.
+            let Ok(frame) = self.body.frame().await? else {
+                return None;
+            };
             if let Ok(data) = frame.into_data() {
                 self.buffer
                     .push_str(std::str::from_utf8(&data).expect("the stream is UTF-8"));
@@ -976,10 +1016,41 @@ impl Tcp {
     }
 
     pub async fn send(&self, method: Method, path: &str, body: Option<serde_json::Value>) -> Reply {
-        let stream = TcpStream::connect(("127.0.0.1", self.port))
+        exchange(
+            self.connect().await,
+            method,
+            path,
+            self.authorization.as_deref(),
+            body,
+        )
+        .await
+    }
+
+    /// Opens the event stream, sending `last` as `Last-Event-ID` if given.
+    pub async fn events(&self, last: Option<&str>) -> EventStream {
+        let (mut sender, connection) =
+            hyper::client::conn::http1::handshake(TokioIo::new(self.connect().await))
+                .await
+                .unwrap();
+        tokio::spawn(connection);
+        let mut request = Request::get("/api/events").header(hyper::header::HOST, "localhost");
+        if let Some(authorization) = &self.authorization {
+            request = request.header(hyper::header::AUTHORIZATION, authorization);
+        }
+        if let Some(last) = last {
+            request = request.header("last-event-id", last);
+        }
+        let response = sender
+            .send_request(request.body(Full::new(Bytes::new())).unwrap())
             .await
-            .unwrap_or_else(|error| panic!("could not connect to port {}: {error}", self.port));
-        exchange(stream, method, path, self.authorization.as_deref(), body).await
+            .unwrap();
+        EventStream::new(response.map(axum::body::Body::new))
+    }
+
+    pub async fn connect(&self) -> TcpStream {
+        TcpStream::connect(("127.0.0.1", self.port))
+            .await
+            .unwrap_or_else(|error| panic!("could not connect to port {}: {error}", self.port))
     }
 }
 

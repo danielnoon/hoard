@@ -321,6 +321,72 @@ documents: android.md and android-screens.md match the code; decision 0066 recor
 constraint the design rests on (what the framework session publishes). Step 2: CI running on
 de440de. Step 5: Fable review running.
 
+CI on de440de: every job passed (run 49718510254). Fable review done: findings B1 to B9
+below; B1, B2, B3, B5, B8 (as far as it can run on the JVM) and B9 go back to the
+implementer; B4 and B6 are documents plus an issue; B7 dropped (the override is sound and
+recorded).
+
 ## Next step
 
-Sort the Fable review's findings (finish-slice step 5).
+The implementer fixes the review's findings, then reruns the emulator checks marked below.
+Files under `android/app/src/main/kotlin/dev/beaw/hoard/ui/viewer/` unless named.
+
+- **B1 (security).** `controllerVersion` is the caller's word: a Media3 controller from any
+  app that says library version 0 is taken for a platform controller and admitted with
+  `PLATFORM_COMMANDS` (`PlaybackService.kt`, `platform = controllerVersion == 0`). Admitted,
+  it gets `PlayerInfo`, including the player's error, whose bundle (check
+  `PlaybackException.toBundle` in 1.11.1) carries the cause's message: OkHttp's "Failed to
+  connect to /host:port" is the library's address. Fix both halves: (a) B2's unexported
+  service leaves only holders of the platform token able to reach the session at all; (b)
+  the session's player is a `ForwardingPlayer` (around the `ExoPlayer`, given to
+  `MediaSession.Builder`) that reports every error as a new `PlaybackException` with only the
+  error's code and its own top-level message, no cause and no extras, both from
+  `getPlayerError` and in every listener callback that carries one (`onPlayerError`,
+  `onPlayerErrorChanged`, and `onEvents`' player if Media3 reads the error from it), so no
+  controller, the viewer's included, gets a cause. The viewer's `failureOf`/`playErrorOf` use
+  only the code and the message, so nothing changes for it; check the decoder error's
+  `Format(…)` is in the top-level message (it is how `decoderMimeOf` reads it). KDoc and
+  android.md say why.
+- **B2 (security).** The exported service hands the platform session token to every app:
+  `onBind` answers `android.media.browse.MediaBrowserService` with the legacy browser binder,
+  whose `onGetRoot` connects a version-0 controller, and `onStartCommand` takes
+  `ACTION_MEDIA_BUTTON` from any app. The media controls do not need the export (the
+  notification controller is in the app's process; the shade, the lock screen, Bluetooth and
+  buttons use the framework session's token, which the system hands out). Fix: `android:exported="false"`
+  on `PlaybackService`, and `onGetSession` returns null for a controller that is not the
+  app's package under its uid or a platform controller (the media-button placeholder, own
+  package with an unknown uid, gets null; check it does not break buttons, which come
+  through the framework session). Correct the manifest comment, android.md ("The session is
+  exported…") and decision 0066 (`docs/decisions/0066-…`, not yet merged, so edit it): the
+  service is not exported; who can reach the session is the app and holders of the framework
+  session's token.
+- **B3 (defect).** In one viewer: video X plays, swipe to an image (the player is stopped and
+  cleared), swipe back to X: X waits paused at 0, since `lastSet` still names X. Fix: clear
+  `ViewerViewModel.lastSet` when the viewer clears the player (`request == null` branch of
+  `ViewerScreen`), so only a viewer whose own item was displaced by another viewer comes back
+  paused. JVM test where the view model allows it.
+- **B5 (hardening).** The title and the library's name are fixed when the item is set; the
+  library's name starts as "" and arrives later, so a viewer that sets its item in its first
+  frame shows no name, ever, when the item has no artwork. Fix: one effect keyed on the
+  request's id, `nowPlaying` and the artwork bytes replaces the current item's metadata in
+  place (`mediaItemOf(request, nowPlaying)` plus `withArtwork` when the bytes are there,
+  `replaceMediaItem`, only while the current media id is the request's), so a late library
+  name or a rename reaches the controls.
+- **B8 (missing test).** Rules 1 to 3 have no test of `mediaItemOf`/`withArtwork`. A
+  `MediaItem` cannot be built in a JVM test without Android (`Uri.parse`). If it can be made
+  to run (e.g. a pure function listing what an item carries, tested), add it; otherwise say
+  so in the report and the reviewer's reading plus the `dumpsys` check stand.
+- **B9.** `BytesOnlyBitmapLoader`'s KDoc says Media3 limits the decoded size; for a custom
+  loader the limit is only `artworkBytes`' (at most 512 px). Say that.
+- **Documents for B4 and B6** (no code): android.md says what the code does when Android
+  destroys the activity out of sight (the covered viewer's model is cleared, which stops the
+  sound; the restored viewer sets its item anew and plays it) and that returning to a
+  covered viewer after **any** other viewer was opened over it (one that showed only an image
+  included, since its claim and its leaving stop the player) sets the item anew at its start,
+  paused. Fix the slice file's "Out of scope" line on the destroyed activity to match.
+- **Emulator, after the fixes** (one build, the emulator only for it, stopped after): the
+  shade and lock-screen controls still appear and work, `KEYCODE_MEDIA_PLAY_PAUSE` and
+  `KEYCODE_HEADSETHOOK` still play and pause out of sight, the `dumpsys` greps still find
+  nothing, `dumpsys package dev.beaw.hoard` (or the debug id) shows the service not
+  exported, B3's swipe away and back plays X again, and the controls show the library's
+  name. Record outcomes here.

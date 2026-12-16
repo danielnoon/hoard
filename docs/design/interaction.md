@@ -109,8 +109,10 @@ view-models and in both apps.
 - A video or a sound plays in the viewer and nowhere else: no mini-player, no queue. It
   starts when its item is opened and stops when the viewer moves to another item or
   closes.
-- There is one details surface for the life of both apps. In M2 it shows. From M3
-  (Android: M4) it is also where tags and fields are edited, each edit saving itself.
+- There is one details surface for the life of both apps. It shows an item, and it is
+  where the item's tags and fields are edited, each edit saving itself: on GNOME in M2
+  ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)), on Android
+  from M4. Filing the item into collections from it is M3's (Android: M4).
   It stays open from item to item, which is what
   [tagging](search-and-viewing.md#tagging-ergonomics) asks for.
 - A tag or a collection named in the details is a way to that place. Going back from
@@ -178,7 +180,7 @@ M2 is detailed below; the rest is the starting point of M3's and M4's design sli
 | Grid | Looking through a place | M2 | M2 |
 | Search | Finding by query | Text, scope, suggestions: M2. Chips builder, saving: M3 | Text, scope, suggestions: M2. Chips, saving: M4 |
 | Viewer | Looking at or playing one item | Image, video, sound: M2. Pages, versions, attachments, rotate and crop: M3 | Image, video, sound: M2. The rest: M4 |
-| Details | Reading and editing what an item carries | Read: M2. Edit: M3 | Read: M2. Edit: M4 |
+| Details | Reading and editing what an item carries | Read, and editing tags, the title, the description and field values: M2. Filing into collections: M3 | Read: M2. Edit: M4 |
 | Adding | Getting files into the library | Choosers for files and folders, drop, paste, options, the upload list: M2. By address, several files as one item: M3 | Share to Hoard, pick files, by address, the upload list: M4 |
 | Selection | Acting on many items | A mode with an action bar: M3 | Long press starts it: M4 |
 | Reshaping | Combining items into one, splitting one, attaching a file, adding a version | From a selection and from details: M3 | M4 |

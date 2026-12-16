@@ -288,7 +288,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   the viewer from a Media3 player in a media session service:
   [the controls](design/android-screens.md#video), the menu (subtitles, speed, audio
   track, repeat), Turn, and the page for a video or a sound this device cannot decode.
-- [ ] `android-background-playback` (large; after `android-playback`):
+- [x] `android-background-playback` (large; after `android-playback`):
   [playing with Hoard out of sight](design/android-screens.md#playing-with-hoard-out-of-sight):
   a sound, and a video's sound, play on while the viewer is the open screen; Android's
   media controls; headphones, calls and other players.

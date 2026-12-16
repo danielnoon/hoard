@@ -62,7 +62,7 @@ Done when every design file the slice touched has been compared and matches.
 ## 5. Independent review
 
 Give a fresh subagent the slice's diff (from the commit before `Plan slice <slug>`) and
-the slice file, on the reviewer's model in the Models section of `CLAUDE.md`. Give it no
+the slice file, on the reviewer's model in the Models section of `AGENTS.md`. Give it no
 summary of your own view. Ask it for **defects**: behaviour that is wrong, an input or
 sequence that breaks it, a place where code and design files disagree, a test that
 waits a fixed time (`docs/design/tooling.md`, "Tests and time"), and anything built

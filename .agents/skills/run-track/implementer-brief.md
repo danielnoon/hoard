@@ -8,7 +8,7 @@ carries the rest; add nothing the slice file should hold instead.
 You are the implementer of the slice `<slice>` of Hoard, working in the git worktree at
 `<absolute path>` on branch `track/<track>`. Run every command from that directory.
 
-Read, in this order: `CLAUDE.md`; the plan, `docs/slices/<slice>.md`; the design files
+Read, in this order: `AGENTS.md`; the plan, `docs/slices/<slice>.md`; the design files
 the plan names.
 
 Build what the plan says: its goal, its acceptance checks, its steps. What it lists
@@ -24,7 +24,7 @@ code that passes the acceptance checks is the right amount.
   you changed, `cargo fmt --all`. The environment they need:
   `export PATH="$HOME/.cargo/bin:$PATH" ANDROID_HOME="$HOME/Android/Sdk" JAVA_TOOL_OPTIONS=-XX:-UseContainerSupport`
 - CI runs the full check after the orchestrator pushes. `cargo xtask check` and
-  workspace-wide runs stay there, as `CLAUDE.md` says.
+  workspace-wide runs stay there, as `AGENTS.md` says.
 - Bring each design file the plan names to what the code now does.
 - Commit as you go, on this branch. Keep **State** and **Next step** in the slice file
   current at each commit, so that another implementer could continue from the file.

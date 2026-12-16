@@ -107,3 +107,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0063](0063-search-and-lists-have-a-budget-at-100k-items.md) | Search and lists have a budget at 100k items, not 1M | Accepted |
 | [0064](0064-agent-instructions-are-tool-neutral.md) | The agent instructions and skills are tool-neutral, in `AGENTS.md` and `.agents/skills` | Accepted |
 | [0065](0065-gnome-playback-reads-through-the-apps-own-source.md) | GNOME playback reads through the app's own GStreamer source, not souphttpsrc | Accepted |
+| [0066](0066-the-gnome-viewers-wheel-steps-through-items-by-default.md) | The GNOME viewer's scroll wheel steps through items by default, with Zoom a choice in Preferences | Accepted |

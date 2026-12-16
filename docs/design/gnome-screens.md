@@ -814,8 +814,8 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 - A sideways swipe does not step through items in M2: it is the navigation view's own
   gesture for going back. Previous and next are the side buttons, the keys and, by
   default, the scroll wheel.
-- **The scroll wheel** over the media does what Preferences' Scroll Wheel says (owner,
-  2026-12-15, issue #250). In either mode Ctrl with the wheel zooms a picture at the
+- **The scroll wheel** over the media does what Preferences' Scroll Wheel says
+  ([decision 0066](../decisions/0066-the-gnome-viewers-wheel-steps-through-items-by-default.md)). In either mode Ctrl with the wheel zooms a picture at the
   pointer, and a two-finger scroll pans a picture zoomed in.
   - **Previous and Next Item**, the default: on a picture that fits, a video or a
     sound, one notch of a wheel is one item, down next and up previous, a high-resolution

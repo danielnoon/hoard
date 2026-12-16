@@ -215,11 +215,24 @@ Planned 2026-12-15. Implementer (Opus) dispatched.
   `doubleTapSeek`, `decoderMimeOf`, `PlayerUsers`, `turned` in saved state; the extra strings. Review
   (Fable) done: findings P1-P14 below, with the implementer.
 
+- 2026-12-16, implementer (review round): P1-P14 fixed in "Playback review: keep the token in the
+  app, ..." and the docs in "Playback review: describe the session's guard, ...". New pure rules with
+  tests: `PlaybackFiles`/`filesOf`, `admitsController`, `keepsChoices`, `playErrorOf`, `DRAWN_SUBTITLES`,
+  `failureOf(settled)`, `subtitleType`'s fallback, `keptPlayFailure`, `PlayerClaims` (new
+  `PlayerClaimsTest`), the view model's acquire and release. The viewer's JVM tests pass locally (115).
+  Seen on the emulator: playback and subtitles through `PlaybackFiles`, no token in `dumpsys
+  media_session`, media keys from the shell ignored while playing and while out of sight, the double
+  tap right after opening, the auto-hide not carried to a picture while a tap's hiding is, the end and
+  a Space pause showing the controls, the slider seeking once on release, Try again after a stream
+  failure keeping the speed, a held Space toggling once. Not seen: P3's mouse moves (the shell's
+  injected mouse moves are refused by Android's input dispatcher on API 37, and the emulator has no
+  mouse device), P4's controller connecting while stopped, P5 (no bitmap-subtitle file at hand), P7's
+  previous-item tracks, P8's attachment headers (no file with a side subtitle here). Waiting for the
+  orchestrator's checks.
+
 ## Next step
 
-The implementer fixes P1-P14 (review round), each with a test where the rule is logic, checks the
-visual and lifecycle ones on the emulator, then reports. States and given times only; no fixed waits.
-Run only the viewer test classes locally; stop Gradle, the emulator and any server before returning.
+The orchestrator checks the review round (P1-P14 below, fixed; see State) and closes the slice.
 
 - P1 (high, security). The device's bearer token is readable by any app: the core's headers ride in
   `MediaItem.requestMetadata.extras`, which `toBundle()` sends to any controller, and the exported

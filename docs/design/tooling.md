@@ -160,8 +160,8 @@ How the app is compiled in each place (owner's choices, 2026-12-09,
 - **The check command** compiles `hoard-gnome` like any crate, against the dev
   container's GTK and libadwaita development packages. Ubuntu 26.10 carries GTK 4.24.1
   and libadwaita 1.10.0, the GNOME 51 runtime's versions.
-- **CI's check job** runs in an `ubuntu:26.10` container, pinned by digest, with the same
-  packages, because GitHub's newest runner (Ubuntu 26.04) has only GTK 4.22 and
+- **CI's check job** runs in an `ubuntu:26.10` container, pinned by digest and pulled
+  through `mirror.gcr.io` ([CI](#ci)), with the same packages, because GitHub's newest runner (Ubuntu 26.04) has only GTK 4.22 and
   libadwaita 1.9. When 26.10's support ends (July 2027) the image moves to the next
   release.
 - **The Flatpak build** does not use the SDK's Rust extension (1.98.0 for GNOME 51 on
@@ -362,7 +362,7 @@ cancels the run still in progress for it; a run on `main` is never cancelled.
 |---|---|---|
 | `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main` |
 | `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest with the GTK and libadwaita development packages ([Flatpak](#flatpak)) |
-| `deny` | Always | The `deny` step, through cargo-deny's own action against the same `deny.toml` |
+| `deny` | Always | The `deny` step's command, run by cargo-deny's release binary at the version `CARGO_DENY_VERSION` names, against the same `deny.toml` |
 | `android` | When `changes` says so | `cargo xtask android`: builds the debug APK, checks it for 16 KB page size, and runs the HTTP contract suite on the JVM |
 | `flatpak-sources` | When `changes` says `gnome` | `cargo xtask flatpak-sources`, uploaded as a run artifact |
 | `flatpak` | When `changes` says `gnome` | Builds `flatpak/dev.beaw.Hoard.yml` offline in the pinned GNOME 51 image, fails unless `hoard-gnome` and `hoard-server` are in `/app/bin`, runs `hoard-server --help` inside the build, and uploads the bundle as a run artifact |
@@ -377,11 +377,28 @@ run, and the one left running can be the push's, whose event still says draft: r
 from the event, that run skipped the `slices` step on a ready pull request (2026-12-10,
 run 48680217759). When the answer is anything but "draft", the run is given
 `--for-main`.
-The `deny` step is split out because CI gets cargo-deny from its action, and the
-Android step because it needs its own toolchain and runs only when a change can affect
-the app. The action bundles its own
-cargo-deny version (0.22.2 in action v2.1.5); keep the locally installed version close
-to it when bumping either.
+The `deny` step is split out because the check job's container has no cargo-deny, and
+the Android step because it needs its own toolchain and runs only when a change can
+affect the app.
+
+No job pulls from Docker Hub without logging in (issue #257,
+[decision 0070](../decisions/0070-ci-pulls-nothing-from-docker-hub.md)). Docker Hub
+limits pulls without a login per IP address, and GitHub's runners share their
+addresses, so other people's jobs spend the limit: on 2026-12-16 a run lost its `check`
+and `deny` jobs to it. A container job's image is pulled before any step runs, so no
+cache can help.
+
+- The check job pulls Docker Hub's official `ubuntu` image through `mirror.gcr.io`,
+  Google's mirror of Docker Hub, by the same digest. A new digest for the hygiene pass is
+  read from Docker Hub's tag and used with the mirror's name. The Flatpak job's image is
+  on ghcr.io.
+- The `deny` job reads the version from `CARGO_DENY_VERSION` in `xtask/src/check.rs`,
+  downloads that release's x86_64 musl binary from cargo-deny's GitHub releases, checks
+  it against the sha256 published with it, and runs the `deny` step's command. The
+  constant is the one pin of cargo-deny's version, for the check command and CI alike;
+  the job fails if it cannot read it.
+- A new action or image that would pull from Docker Hub is put to the owner with this in
+  mind.
 
 ### The Android job's toolchain
 
@@ -502,10 +519,6 @@ Some updates are tied to a version Dependabot does not edit, or to code. Worked 
 - **setup-gradle's major updates.** Read the release notes for `cache-provider` before
   merging: an input that is renamed or dropped only warns, and the job would fall back to
   the proprietary default provider with CI still passing.
-- **cargo-deny's action.** A new action bundles a new cargo-deny; bring
-  `CARGO_DENY_VERSION` in `xtask/src/check.rs` and the install command
-  [above](#build-environment) close to it, and if the new version rejects `deny.toml`,
-  the `deny` job fails, as it should.
 - **UniFFI.** A UniFFI update, a patch included, changes the generated Kotlin and can
   invalidate the names and shapes
   [core.md](core.md#uniffi-0330-names-and-shapes-to-avoid) records for its version: take

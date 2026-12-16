@@ -107,8 +107,8 @@ names one of those, the file it is pinned in holds the current version, and this
 the version last checked, which the hygiene pass brings up to date. It cannot follow the pins written in ordinary files, which
 the hygiene pass checks against upstream:
 
-- cargo-deny's version, `CARGO_DENY_VERSION` in `xtask/src/check.rs`, and the install
-  command in [tooling.md](tooling.md#build-environment);
+- cargo-deny's version, `CARGO_DENY_VERSION` in `xtask/src/check.rs`, which CI's `deny`
+  job reads, and the install command in [tooling.md](tooling.md#build-environment);
 - in the CI workflow: cargo-ndk's version, the JDK's major version, and the Android SDK
   packages (which repeat `compileSdk`, `buildToolsVersion` and `ndkVersion` from
   `android/app/build.gradle.kts`, also not followed);
@@ -133,13 +133,13 @@ the hygiene pass checks against upstream:
 | Kotlin | Selected by the Compose compiler plugin's version | 2.4.21 | Owner's choice. The Android Gradle Plugin has Kotlin built in and brings 2.2.10 by default; 2.5.0 was four days old |
 | Android SDK | Platform, build-tools, platform-tools, from `sdkmanager` | 37.2, 37.0.0, 37.0.3 | `compileSdk` 37.2, `targetSdk` 37, `minSdk` 31. The build pins the first two; platform-tools is only for `adb` on the owner's machine |
 | Version updates | Dependabot, part of GitHub, configured by `.github/dependabot.yml` | | Owner's choice, 2026-12-08 ([decision 0018](../decisions/0018-dependabot-keeps-pins-current.md)): no third-party app; grouped, weekly pull requests ([tooling.md](tooling.md#dependabot)) |
-| CI: cargo-deny | EmbarkStudios/cargo-deny-action | v2.1.5 | Owner's choice. Bundles cargo-deny 0.22.2 |
+| CI: cargo-deny | cargo-deny's x86_64 musl release binary from its GitHub releases, at `CARGO_DENY_VERSION`, checked against the release's sha256 | 0.22.3 | Owner's choice, 2026-12-16 ([decision 0070](../decisions/0070-ci-pulls-nothing-from-docker-hub.md)), over EmbarkStudios/cargo-deny-action v2.1.5, which builds its image from Docker Hub and bundled 0.22.2, and over the alternatives in "Ruled out". No action: one shell step, which downloads the same file the action's image did |
 | CI: build cache | Swatinem/rust-cache | v2.9.3 | The usual Rust cache action. LGPL-3.0 itself, run as a separate program |
 | CI: checkout | actions/checkout | v7.0.1 | GitHub's own |
 | CI: run artifacts | actions/upload-artifact, actions/download-artifact | v7.0.2 (commit `cf430e030ddbb5b0abf93d22962f4752f3646cd9`), v8.0.2 (commit `9000827ccba6bdab643e8b6fd33ac0654aef8333`), seen 2026-12-09 | GitHub's own. Carry the generated `cargo-sources.json` from its job to the Flatpak job, which runs in a container with no Rust |
 | CI: path filters | A shell script over `git diff` | | No third-party action for a dozen lines |
 | CI: Flatpak build | flatpak/flatpak-github-actions (`flatpak-builder`), in `ghcr.io/flathub-infra/flatpak-github-actions:gnome-51` pinned by digest | v6.8 (commit `79327416609af08178ad73b352877e51450790b3`, 2026-08-30); image index `sha256:c9ef2bd7f2458a5c9066ad991017f3b7545f8ba6cffdac262f0785f952ff682f` (2026-12-09) | Owner's choice, 2026-12-06. The Flatpak project's own action; MIT ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)). The image's tag is republished about twice a week; pinned by digest, owner's choice, 2026-12-09 ([decision 0051](../decisions/0051-the-flatpak-builds-offline-with-the-pinned-toolchain.md)) |
-| CI: check job's image | `ubuntu:26.10`, pinned by digest | `sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd` (tag updated 2026-11-23, seen 2026-12-09) | Owner's choice, 2026-12-09: the dev container's distribution, with GNOME 51's GTK 4.24 and libadwaita 1.10; the runners' Ubuntu 26.04 has 4.22 and 1.9. Support ends July 2027 |
+| CI: check job's image | `ubuntu:26.10`, Docker Hub's official image, pulled through `mirror.gcr.io` and pinned by digest | `sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd` (tag updated 2026-11-23, seen 2026-12-09; the same on mirror.gcr.io and Docker Hub, 2026-12-16) | Owner's choice, 2026-12-09: the dev container's distribution, with GNOME 51's GTK 4.24 and libadwaita 1.10; the runners' Ubuntu 26.04 has 4.22 and 1.9. Support ends July 2027. Through Google's mirror, owner's choice, 2026-12-16 ([decision 0070](../decisions/0070-ci-pulls-nothing-from-docker-hub.md)): Docker Hub limits pulls without a login per IP address |
 | Flatpak build: Rust | The pinned toolchain's `rustc`, `cargo` and `rust-std` from static.rust-lang.org, in a build-only module | 1.100.1 | Owner's choice, 2026-12-09, over the SDK's rust-stable extension (1.98.0 for GNOME 51). Kept equal to `rust-toolchain.toml` by the check ([tooling.md](tooling.md#flatpak)) |
 
 ## Ruled out
@@ -175,7 +175,8 @@ the hygiene pass checks against upstream:
 | xshell | Last released in 2024 |
 | Fluent, gettext PO for the strings catalog | Android takes only a subset of Fluent; PO keys on the English text. See [decision 0017](../decisions/0017-strings-in-a-toml-catalog.md) (2026-12-08) |
 | toml_edit, basic-toml | toml_edit preserves formatting, which only matters if xtask rewrote the catalog, and it does not; basic-toml was last released 2025-03-03 and is not already in the lock (2026-12-08) |
-| taiki-e/install-action, `cargo install` in CI | For cargo-deny the owner chose its own action. For cargo-ndk, which has none, `cargo install` with the cache was chosen over taiki-e (2026-12-08) |
+| taiki-e/install-action, `cargo install` in CI | For cargo-ndk, which has no action, `cargo install` with the cache was chosen over taiki-e (2026-12-08). For cargo-deny the owner first chose its own action; on 2026-12-16 the release binary was chosen over taiki-e v2.91.3 (a new third-party action, released almost daily) and over `cargo install` (minutes of compiling on every cache miss) |
+| EmbarkStudios/cargo-deny-action; logging in to Docker Hub | The action builds its image `FROM` an image on Docker Hub, and Docker Hub limits pulls without a login per IP address, which GitHub's shared runners exhaust. A login needs a token kept as a secret, which pull requests from forks do not get. AWS ECR Public's mirror of the official images (`public.ecr.aws/docker/library/ubuntu`, the same digest) was the other mirror considered (2026-12-16, [decision 0070](../decisions/0070-ci-pulls-nothing-from-docker-hub.md)) |
 | android-actions/setup-android | A third-party action for what one `sdkmanager` command does on GitHub's runner (2026-12-08) |
 | setup-gradle's default `enhanced` cache provider; `actions/cache` or setup-java's `cache: gradle` for Gradle | The first is proprietary. The others cache the same way as `basic` but skip the wrapper check (2026-12-08) |
 | Per-crate licence exceptions for UniFFI | Every UniFFI release that adds or renames a crate would need a `deny.toml` edit; an MPL crate used unmodified already meets the rule above (2026-12-08) |

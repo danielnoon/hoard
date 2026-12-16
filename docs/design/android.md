@@ -455,6 +455,51 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   (`attach` while drawn), and a folder tile pushes another `PlaceOver`, an item tile a
   `Viewer` over it. The viewer under it leaves composition but stays on the stack:
   `ViewerExits.onStack` tells `leave` not to run its exit.
+  **Playback** (Media3 1.11.1). One `ExoPlayer` lives in `PlaybackService`, a
+  `MediaSessionService` declared for media playback (`foregroundServiceType="mediaPlayback"`,
+  `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, the session service's intent
+  filter), over the app's one `OkHttpClient` (`OkHttpDataSource` under a
+  `ResolvingDataSource`). The core's headers for a file ride in the media item's request
+  metadata extras (`PlaybackService.headersExtras`); the session's `onAddMediaItems` keeps
+  them for the file's URL and its subtitles' (a controller in the same process sends the
+  item's local configuration), and every request for those URLs sends them. In this slice
+  the player takes no audio focus, does not pause on unplugged headphones, holds no wake
+  lock, and the service posts no notification (`onUpdateNotificationAsync` does nothing).
+  `PlaybackConnection` (held by `HoardApplication`) builds the `MediaController` when the
+  first `ViewerViewModel` `acquire`s it (`PlayerUsers`) and releases it when the last is
+  cleared, so the service stops with the last viewer on the back stack. The composed viewer
+  `claim`s the player and draws it only while it holds the claim; leaving the viewer
+  unclaims it, which stops the player and clears its item, except across a turn
+  (`isChangingConfigurations`), so the item plays on at its place. `ON_STOP` pauses (not
+  during a turn) and nothing resumes by itself. `Playback.kt` (no Android types,
+  `PlaybackTest`) holds the rules: `playRequest` (for a `Video`, `Sound` or `SoundOfVideo`
+  page only: the file's URL, headers, MIME type and the subtitle attachments, its id the
+  item's id with the view's attempt, so Try again sets it anew), `failureOf` (a decoder
+  error, or a picture or sound track Media3 marks unsupported with no error, is `CannotPlay`
+  with the format named from the track's MIME type by `formatName`; a video whose picture
+  is unsupported but whose sound is not is `NoPicture`; a container Media3 cannot read is
+  `CannotPlay` with no name; anything else is `Stream`, Couldn't load with Try again),
+  `decoderMimeOf` (the MIME type from a decoder error's message, since a
+  `MediaController` passes the error's message and code but not its `rendererFormat`),
+  `controlsShown`, `ringShown`, `timeText`, `doubleTapSeek`, `turnOffered`,
+  `turnedOrientation` and the menu model `playbackMenu` (Subtitles with any text track,
+  Speed, Audio track with more than one, Repeat; a track by its language's display name,
+  else its label, else "Track n"; tracks the device cannot play are not offered).
+  `ViewerLogic` gains the pages `Video`, `Sound(cover)`, `SoundOfVideo` and
+  `CannotPlay(video, format)` and `playFailed`. `Controls.kt` draws them: `PlayerState`, the
+  player's own `Player.Listener`, refreshed on its events and every 250 ms while playing;
+  `VideoPage`, Media3's `ContentFrame` on a texture view (so the picture follows the grow,
+  shrink and swipe down's transforms), fitted, with the tile's thumbnail as its shutter,
+  `keepScreenOn` while playing, the double tap's ten seconds and the text subtitles as
+  plain text at the bottom; `SoundPage`, the cover from Coil or the tinted square;
+  `PlaybackControls` and the menu's `PlaybackMenuItems` with their submenus inside the one
+  `DropdownMenu`. A slider drag seeks as it moves, and the viewer's swipe down, the pager and
+  the auto-hide leave it alone while held. Speed is set on the player for the item; Repeat
+  is `RepeatStore` (`PreferencesRepeatStore` in the `view` file, key `repeat`). Turn sets
+  `requestedOrientation` to `SENSOR_LANDSCAPE` or `SENSOR_PORTRAIT` while held
+  (`ViewerViewModel.turned` and `turnedFor`, in its `SavedStateHandle` so the turn it makes
+  keeps it) and back to `UNSPECIFIED` when pressed again, on another item or when the
+  viewer leaves.
 - **Settings and About** (`ui/settings/`, `ui/about/`). `SettingsLogic` (no Android
   types, `SettingsTest`) makes one `SettingsGroup` for each paired library, the shown one
   first and the others in the list's order, with the "You are …" role (the shell's for the

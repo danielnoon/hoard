@@ -200,10 +200,13 @@ Planned 2026-12-15. Implementer (Opus) dispatched.
   controls, the ring, the menu's playback rows, Turn, the auto-hide, Space and a click; the service
   is in the manifest. The app compiles and `PlaybackTest`, `RepeatStoreTest` and `ViewerLogicTest`
   pass locally. Nothing has been seen on the emulator yet.
+- 2026-12-16: all the viewer's JVM tests pass locally. Every acceptance check was seen on the
+  emulator (API 37) with test media made by the host's ffmpeg (AV1 videos, since the emulator's
+  H.264 decoder fails under its software GPU; MPEG-2 and AC-3 files for the can't-play pages); the
+  controls now stay their full three seconds after a menu, dialog or seek closes. android.md "The
+  viewer" and android-screens.md ("Video", "Left to the slices") describe what was built and found.
+  Implementer done; waiting for the orchestrator's checks and review.
 
 ## Next step
 
-Run the viewer's other JVM tests; then check each acceptance check on the emulator (AVD
-`hoard-api37`) with test media made by ffmpeg (two audio tracks and an embedded subtitle; an
-unsupported codec), recording what Media3 reports; then the design files (android.md "The viewer",
-android-screens.md "Left to the slices").
+The orchestrator: push, read the `android` job on the head commit, review, close the slice.

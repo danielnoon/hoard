@@ -658,8 +658,8 @@ the media on a gradient, under the status bar:
 ### Video
 
 ([viewer-media](mockups/android/viewer-media.png) (1 to 5, 14, 15)) Media3's player
-draws the picture (`PlayerSurface`); the controls are the app's, made of Material
-components over Media3's state holders.
+draws the picture (`ContentFrame` on a texture view); the controls are the app's, made of
+Material components over the player's own listener.
 
 | Part | Component | Icon, says |
 |---|---|---|
@@ -1021,16 +1021,43 @@ sees. A slice that finds the design cannot be built as written stops and says so
   swipe down is off, so a drag at the edge only pans, as seen on the emulator. It does not
   load GIF, SVG or AVIF in tiles, so a very large one of those is decoded at screen
   size.
-- **The player's controls.** Media3's Compose modules are `@UnstableApi`. The slice
-  builds the controls from their state holders, or from the player's own listener if
-  those change under it. How a decoder failure names the format is not confirmed.
+- **The player's controls** (`android-playback`, emulator, API 37, 2026-12-16). The picture
+  is media3-ui-compose's `ContentFrame` (1.11.1, `@UnstableApi`) on a texture view rather
+  than a surface view, so it follows the transforms of the grow, the shrink and the swipe
+  down; fitted, with the tile's thumbnail as its shutter until the first frame. The
+  controls read the player through one `Player.Listener` of the app's (`PlayerState`)
+  rather than Media3's state holders: one listener gives the play button, the seek row,
+  the ring, the menu's tracks and the failure from the same events. Text subtitles are
+  drawn by the app from the player's cues as plain text at the bottom (a styled or bitmap
+  subtitle shows as its text, or not at all). Dragging the `Slider` seeks as it moves; a
+  drag that starts on it is the slider's alone.
+- **A decoder failure's format name** (`android-playback`, emulator, API 37, 2026-12-16).
+  What Media3 1.11.1 reports depends on whether a decoder is listed: for a format the
+  device lists no decoder for (MPEG-2 and AC-3 on the emulator) it raises no error; the
+  track comes back unsupported in `Tracks` (`isTrackSupported` false) and the player plays
+  what it can, so the app reads the failure from the tracks: no picture or sound to play is
+  "Can't play" named from the track's `sampleMimeType` ("It uses MPEG-2…", "It uses AC-3…"),
+  and a picture that cannot play beside a sound that can plays as a sound with "This device
+  can't show the picture". A listed decoder that then fails is an error (decoder init
+  failed, format unsupported or exceeding capabilities); through a `MediaController` the
+  error keeps its code and message but not its `rendererFormat`, so the MIME type is read
+  from the `Format(…)` in the message. A decoding error during playback is not a format
+  the device lacks, so it is Couldn't load with Try again: the emulator's H.264 decoder
+  (`c2.goldfish.h264.decoder`) fails that way under its software GPU, so the test videos
+  there are AV1 (decoded in software).
 - **Hiding Android's bars** (`android-viewer`, emulator, API 37, 2026-12-13).
   `WindowInsetsControllerCompat` with its default behaviour hides them, and a swipe from
   the edge brings them back to stay; the viewer reads `WindowInsets.areStatusBarsVisible`
   and shows its own bars with them. Android shows its "Viewing full screen" hint the first
   time.
-- **Turning the screen from a button** (`requestedOrientation`), and telling where
-  Android will ignore it.
+- **Turning the screen from a button** (`android-playback`, emulator, API 37, 2026-12-16).
+  `Activity.requestedOrientation` set to `SCREEN_ORIENTATION_SENSOR_LANDSCAPE` from upright
+  or `SENSOR_PORTRAIT` from its side turns the window at once (the activity is recreated,
+  and the item plays on at its place); `UNSPECIFIED` gives turning back to the phone.
+  Android ignores an app's orientation in a window that shares the screen and, from Android
+  16 for apps that target it, on a display whose smallest width is 600 dp or more, so Turn
+  is not offered there (`isInMultiWindowMode`, `Configuration.smallestScreenWidthDp`); seen
+  absent at a density that makes the emulator 600 dp wide.
 - **A video's sound in the background.** The player keeps playing with no surface; that
   the picture comes back at once on return is to be seen on a phone. What the media
   controls show on a phone that refuses Hoard notifications is not confirmed.

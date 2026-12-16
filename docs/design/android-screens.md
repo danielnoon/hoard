@@ -736,6 +736,13 @@ video or a sound:
 - Going from the details to a tag or collection, and Open in another app, pause what
   is playing; returning to the viewer does not start it again by itself.
 - Removing the app from the recent apps stops the sound.
+- What the media controls show is all another app can learn from them: the system's
+  session is readable by any app holding its token (Bluetooth, a car, an app allowed to
+  read notifications). It carries the title, the library's name, the cover as a picture,
+  the play state and the position, and never a file's address, the library's address or
+  the device's token; the cover is fetched by the app, never by a link handed to the
+  system. A controller coming through it may play, pause and seek, and nothing else; only
+  the app itself gets more from the session (owner, 2026-12-15).
 - The player lives in a `MediaSessionService` declared for media playback, which is
   what Android 17 requires of sound in the background; it asks for no notification
   permission, since a media session's controls are exempt.

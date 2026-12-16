@@ -1,8 +1,11 @@
 // Playing a video or a sound in the viewer: what plays, what a failure means, the controls'
-// rules and the menu's model, with no Android or Media3 types so host tests run them
+// rules and the menu's model, with no Android or Media3 types so host tests run them (Media3's
+// error codes and MIME types are constants, copied in at compile time)
 // (docs/design/android-screens.md, "Video", "Sound", "The menu" and "The viewer's states").
 package dev.beaw.hoard.ui.viewer
 
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
@@ -13,8 +16,8 @@ const val SEEK_STEP_MS = 10_000L
 /** How long the controls of a video that plays stay after the last touch, in milliseconds. */
 const val CONTROLS_HIDE_MS = 3_000L
 
-/** A subtitle attachment for the player: where it is, its type, and its name in the menu. */
-data class SubtitleSource(val url: String, val mimeType: String?, val label: String?)
+/** A subtitle attachment for the player: where it is, the core's headers for it, its type, and its name in the menu. */
+data class SubtitleSource(val url: String, val headers: List<Pair<String, String>>, val mimeType: String?, val label: String?)
 
 /**
  * What the player is to play for the item shown. [id] differs for another item and for each
@@ -45,21 +48,67 @@ fun playRequest(view: ViewerView): PlayRequest? {
         url = file.request.url,
         headers = file.request.headers.map { it.name to it.value },
         mimeType = file.mediaType,
-        subtitles = item.subtitles.map { SubtitleSource(it.request.url, subtitleType(it.mediaType, it.fileName), it.fileName) },
+        subtitles = item.subtitles.map {
+            SubtitleSource(it.request.url, it.request.headers.map { h -> h.name to h.value }, subtitleType(it.mediaType, it.fileName), it.fileName)
+        },
     )
 }
 
-/** A subtitle attachment's type: the library's, else told from the file's name; null when neither says. */
+/** The subtitle types Media3 reads from a file of their own. */
+private val SIDE_SUBTITLE_TYPES = setOf(MimeTypes.APPLICATION_SUBRIP, MimeTypes.TEXT_VTT, MimeTypes.TEXT_SSA, MimeTypes.APPLICATION_TTML)
+
+/**
+ * A subtitle attachment's type: the library's when Media3 reads it, else told from the file's
+ * name (a library may say `text/plain` or `application/octet-stream`); null when neither says.
+ */
 fun subtitleType(mediaType: String?, fileName: String?): String? {
-    if (mediaType != null) return mediaType
+    if (mediaType in SIDE_SUBTITLE_TYPES) return mediaType
     return when (fileName?.substringAfterLast('.', "")?.lowercase()) {
-        "srt" -> "application/x-subrip"
-        "vtt" -> "text/vtt"
-        "ass", "ssa" -> "text/x-ssa"
-        "ttml", "dfxp" -> "application/ttml+xml"
+        "srt" -> MimeTypes.APPLICATION_SUBRIP
+        "vtt" -> MimeTypes.TEXT_VTT
+        "ass", "ssa" -> MimeTypes.TEXT_SSA
+        "ttml", "dfxp" -> MimeTypes.APPLICATION_TTML
         else -> null
     }
 }
+
+/**
+ * The files the player may fetch and the headers each sends: the file and the subtitle
+ * attachments of the item set last. They live in the app's process only, never in a media item,
+ * so no controller sees the core's headers, and a URL not here is not fetched. Set on the main
+ * thread, read on the player's loading threads.
+ */
+class PlaybackFiles {
+    @Volatile
+    private var files: Map<String, Map<String, String>> = emptyMap()
+
+    /** What [request] may fetch, in place of what was set before; null: nothing. */
+    fun set(request: PlayRequest?) {
+        files = request?.let(::filesOf).orEmpty()
+    }
+
+    /** The headers to send for [url]; null when the player may not fetch it. */
+    fun headersFor(url: String): Map<String, String>? = files[url]
+}
+
+/** Each URL [request] fetches, with its headers; a name that repeats is joined, as HTTP allows for a list. */
+fun filesOf(request: PlayRequest): Map<String, Map<String, String>> =
+    (listOf(request.url to request.headers) + request.subtitles.map { it.url to it.headers })
+        .associate { (url, headers) -> url to headers.groupBy({ it.first }, { it.second }).mapValues { it.value.joinToString(", ") } }
+
+/**
+ * Whether the player's session admits a controller: only the app's own (its package, under its
+ * user id). Another app reaches nothing; the media controls of android-background-playback are
+ * admitted there.
+ */
+fun admitsController(packageName: String, uid: Int, ownPackage: String, ownUid: Int): Boolean =
+    packageName == ownPackage && uid == ownUid
+
+/**
+ * Whether the choices made for the item playing (speed, tracks) stay for [next]: on Try again of
+ * the same item; another item starts afresh.
+ */
+fun keepsChoices(previousItemId: String?, next: PlayRequest): Boolean = previousItemId == next.itemId
 
 /** What went wrong with a video or a sound, as far as its page is concerned. */
 sealed interface PlayFailure {
@@ -102,17 +151,19 @@ data class TrackInfo(
 
 /**
  * What a player's [error] or the file's [tracks] mean for a [video] or a sound: null while it
- * plays. A decoder that fails names its format; a video whose picture has no decoder plays as a
+ * plays. The tracks are read only once [settled]. A decoder that fails names its format; a video whose picture has no decoder plays as a
  * sound when its sound has one; a file of which nothing decodes names the first format it cannot
  * play; any other error can be tried again.
  */
-fun failureOf(video: Boolean, error: PlayError?, tracks: List<TrackInfo>): PlayFailure? {
+fun failureOf(video: Boolean, error: PlayError?, tracks: List<TrackInfo>, settled: Boolean = true): PlayFailure? {
     when (error) {
         is PlayError.Decoder -> return PlayFailure.CannotPlay(formatName(error.mime))
         PlayError.Unsupported -> return PlayFailure.CannotPlay(null)
         PlayError.Stream -> return PlayFailure.Stream
         null -> Unit
     }
+    // Until the item set is ready (or has ended), the tracks may still be the item before's.
+    if (!settled) return null
     val videos = tracks.filter { it.type == TrackType.Video }
     val audios = tracks.filter { it.type == TrackType.Audio }
     val audioPlays = audios.any { it.supported }
@@ -125,13 +176,32 @@ fun failureOf(video: Boolean, error: PlayError?, tracks: List<TrackInfo>): PlayF
 }
 
 /**
- * The type of the format a renderer failed on, from the message of Media3's error: its
- * `Format(id, label, container type, sample type, …)`, which a `MediaController` carries over
- * where the error's own fields do not come. Null when the message names none.
+ * What Media3's error code means ([failureOf]): a decoder that could not start or does not take
+ * the format, with the format read from [message] or else [fallbackMime]; a file no extractor
+ * reads; anything else is the stream's.
  */
+fun playErrorOf(code: Int, message: String?, fallbackMime: String?): PlayError = when (code) {
+    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+    PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+    -> PlayError.Decoder(decoderMimeOf(message) ?: fallbackMime)
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> PlayError.Unsupported
+    else -> PlayError.Stream
+}
+
+/**
+ * The format a renderer failed on reads `Format(id, label, container type, sample type, codecs,
+ * bitrate, language, [width, …` in Media3's error message, which a `MediaController` carries over
+ * where the error's own fields do not come. A label may hold commas, so the sample type is the
+ * one the fields after it fit: codecs (no spaces), a bitrate, a language, then `[` and a width.
+ */
+private val FAILED_FORMAT = Regex("""format=Format\((.*?), ([^, ]*), ([^ ]*), (-?\d+), ([^,\[]*), \[(-?\d+), """)
+
+/** The type of the format a renderer failed on, from Media3's error message; null when it names none. */
 fun decoderMimeOf(message: String?): String? {
-    val format = Regex("""format=Format\(([^,]*), ([^,]*), ([^,]*), ([^,]*),""").find(message ?: return null) ?: return null
-    return format.groupValues[4].trim().takeIf { "/" in it }
+    val format = FAILED_FORMAT.find(message ?: return null) ?: return null
+    return format.groupValues[2].takeIf { "/" in it }
 }
 
 /** A format's name from its type as Media3 reports it, for "It uses AV1…"; null when not known. */
@@ -259,16 +329,32 @@ data class PlaybackMenu(
     val repeat: Boolean,
 )
 
+/**
+ * The subtitle formats the viewer draws, as text: a bitmap one (PGS, VobSub, DVB) or one not
+ * known is not offered. A track's type is its own, not Media3's parsed cues'.
+ */
+val DRAWN_SUBTITLES = setOf(
+    MimeTypes.APPLICATION_SUBRIP,
+    MimeTypes.TEXT_VTT,
+    MimeTypes.TEXT_SSA,
+    MimeTypes.APPLICATION_TTML,
+    MimeTypes.APPLICATION_MP4VTT,
+    MimeTypes.APPLICATION_TX3G,
+    MimeTypes.APPLICATION_CEA608,
+    MimeTypes.APPLICATION_CEA708,
+    MimeTypes.APPLICATION_MP4CEA608,
+)
+
 /** The speeds offered, Normal among them. */
 val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
 /**
  * The menu for a file of [tracks] at [speed] with [repeat] on or off, named in [locale]. A
  * subtitle attachment is among the tracks, since the player loads it as one. A track this device
- * cannot decode is not offered.
+ * cannot decode, or a subtitle the viewer does not draw, is not offered.
  */
 fun playbackMenu(tracks: List<TrackInfo>, speed: Float, repeat: Boolean, locale: Locale): PlaybackMenu {
-    val texts = tracks.filter { it.type == TrackType.Text && it.supported }
+    val texts = tracks.filter { it.type == TrackType.Text && it.supported && it.mime in DRAWN_SUBTITLES }
     val audios = tracks.filter { it.type == TrackType.Audio && it.supported }
     val subtitles = if (texts.isEmpty()) {
         null

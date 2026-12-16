@@ -94,6 +94,7 @@ import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEvent
@@ -128,6 +129,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.navigationevent.NavigationEventInfo
@@ -304,26 +307,39 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     val isVideo = page is ViewerPage.Video
     val request = view?.let(::playRequest)
     val repeat by app.repeat.on.collectAsState()
-    LaunchedEffect(player, request?.id) {
+    // Nothing starts out of sight: an item set while the activity is stopped (the controller came
+    // late) starts once it is seen.
+    val started = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
+    // The item last set, so Try again keeps the speed and the tracks chosen for it (keepsChoices).
+    var lastItemId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(player, request?.id, started) {
         val p = player ?: return@LaunchedEffect
         when {
             request == null -> if (p.mediaItemCount > 0) {
                 p.stop()
                 p.clearMediaItems()
             }
-            p.currentMediaItem?.mediaId != request.id -> p.playAnew(request)
+            p.currentMediaItem?.mediaId != request.id && started -> {
+                // What the player may fetch, and with which headers, before the item that fetches it.
+                app.playbackFiles.set(request)
+                p.playAnew(request, keepsChoices(lastItemId, request))
+                lastItemId = request.itemId
+            }
         }
     }
     LaunchedEffect(player, repeat) { player?.repeatMode = if (repeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
     // What the player reports for the item is its page's concern (failureOf).
     val shownItem = view?.state?.item
-    LaunchedEffect(playerState?.error, playerState?.tracks, playerState?.mediaId, request?.id) {
+    LaunchedEffect(playerState?.error, playerState?.tracks, playerState?.mediaId, playerState?.playbackState, request?.id) {
         val s = playerState ?: return@LaunchedEffect
         val r = request ?: return@LaunchedEffect
         if (s.mediaId != r.id) return@LaunchedEffect
         val video = shownItem?.kind == ItemKind.VIDEO
         val main = s.tracks.firstOrNull { it.type == if (video) TrackType.Video else TrackType.Audio }?.mime
-        failureOf(video, s.error?.let { playErrorOf(it, main) }, s.tracks)?.let { model.playFailed(r.itemId, it) }
+        // The controller shows the new item at once but the item before's tracks until the player reports.
+        val settled = s.playbackState == Player.STATE_READY || s.playbackState == Player.STATE_ENDED
+        failureOf(video, s.error?.let { playErrorOf(it.errorCode, it.message, main) }, s.tracks, settled)
+            ?.let { model.playFailed(r.itemId, it) }
     }
     // Out of sight, what plays pauses, and does not start again by itself (android-background-playback
     // keeps it playing).
@@ -333,7 +349,6 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     val waiting = request != null &&
         (playerState == null || playerState.mediaId != request.id || playerState.playbackState == Player.STATE_BUFFERING)
     val ring = rememberWaitRing(waiting)
-    val togglePlay = { if (plays) player?.togglePlay() }
 
     // Turn: the screen held the other way up for the item it was pressed on, until pressed again,
     // another item or the viewer closing; then the phone's own turning applies again.
@@ -378,7 +393,16 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     val dialogOpen = model.openElsewhere.fetching.collectAsState().value != null
     // A sound's bars and controls do not hide.
     val alwaysBars = page is ViewerPage.Sound || page is ViewerPage.SoundOfVideo
-    val barsShown = (alwaysBars || !model.barsHidden || menuOpen) && !leaving
+    // A video's controls hide by themselves while it plays: that is not the person's choice, so it
+    // is not carried to the next item; a tap's is.
+    var autoHidden by remember { mutableStateOf(false) }
+    LaunchedEffect(itemId) { autoHidden = false }
+    val hiddenNow = model.barsHidden || autoHidden
+    val showBars = {
+        autoHidden = false
+        model.hideBars(false)
+    }
+    val barsShown = (alwaysBars || !hiddenNow || menuOpen) && !leaving
     LaunchedEffect(controller, barsShown, leaving) {
         if (barsShown || leaving) {
             controller?.show(WindowInsetsCompat.Type.systemBars())
@@ -389,10 +413,27 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     // A swipe in from an edge brings Android's bars back: the viewer's come with them.
     val systemBarsVisible = WindowInsets.areStatusBarsVisible
     val edgeSwipe = remember { EdgeSwipe() }
-    LaunchedEffect(systemBarsVisible, model.barsHidden) {
-        if (edgeSwipe.barsVisible(systemBarsVisible, model.barsHidden)) model.hideBars(false)
+    LaunchedEffect(systemBarsVisible, hiddenNow) {
+        if (edgeSwipe.barsVisible(systemBarsVisible, hiddenNow)) showBars()
     }
-    val toggleBars = { if (!alwaysBars) model.hideBars(!model.barsHidden) }
+    val toggleBars = {
+        if (!alwaysBars) {
+            if (model.barsHidden || autoHidden) showBars() else model.hideBars(true)
+        }
+    }
+    // Space, a click and the play button: a pause shows the controls again.
+    val togglePlay = {
+        if (plays) {
+            player?.let {
+                val pausing = it.playWhenReady && it.playbackState != Player.STATE_ENDED
+                it.togglePlay()
+                if (pausing) showBars()
+            }
+        }
+    }
+    // So does the end, where the button reads Play again.
+    val ended = playerState?.ended == true && playerState.mediaId == request?.id
+    LaunchedEffect(ended) { if (ended) showBars() }
 
     // A video's bars and controls hide three seconds after the last touch while it plays
     // (controlsShown); paused, under a menu or the fetch dialog, or with the slider held, they stay.
@@ -408,7 +449,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
         while (true) {
             val since = nowMs() - lastTouch
             if (!controlsShown(playing, held, false, since)) {
-                model.hideBars(true)
+                autoHidden = true
                 return@LaunchedEffect
             }
             if (!playing || held) return@LaunchedEffect
@@ -426,8 +467,9 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
         delay(POINTER_IDLE_MS)
         pointerMoving = false
     }
-    // Not under the More menu or the fetch dialog: once they close, a still pointer hides them.
-    val idleHides = idleHidesBars(menuOpen, dialogOpen)
+    // Not under the More menu or the fetch dialog: once they close, a still pointer hides them. A
+    // video's and a sound's follow their controls' rule instead, a moving pointer being a touch.
+    val idleHides = idleHidesBars(menuOpen, dialogOpen, plays)
     LaunchedEffect(pointerMoving, idleHides) {
         if (pointerMoved != 0L && !pointerMoving && idleHides) model.hideBars(true)
     }
@@ -609,12 +651,6 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                         Key.DirectionLeft -> { if (rtl) next() else previous(); true }
                         Key.DirectionRight -> { if (rtl) previous() else next(); true }
                         Key.Escape -> { if (sheetOpen) model.openDetails(false) else close(); true }
-                        Key.Spacebar -> if (plays && player != null) {
-                            togglePlay()
-                            true
-                        } else {
-                            false
-                        }
                         Key.I -> if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) {
                             false
                         } else {
@@ -624,6 +660,14 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                         else -> false
                     }
                 }
+                // Space after the focused control has had it (a button, a chip), and once for a key held.
+                .onKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown || event.key != Key.Spacebar || leaving || !plays || player == null) {
+                        return@onKeyEvent false
+                    }
+                    if (event.nativeKeyEvent.repeatCount == 0) togglePlay()
+                    true
+                }
                 .focusRequester(focus)
                 .focusable()
                 .pointerInput(Unit) {
@@ -632,7 +676,8 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             if (event.type == PointerEventType.Press) lastTouch = nowMs()
                             if (event.type == PointerEventType.Move && event.changes.any { it.type == PointerType.Mouse }) {
-                                if (model.barsHidden) model.hideBars(false)
+                                lastTouch = nowMs()
+                                if (model.barsHidden || autoHidden) showBars()
                                 pointerMoved = System.nanoTime()
                             }
                         }

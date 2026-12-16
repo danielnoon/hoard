@@ -140,8 +140,11 @@ fun fitScale(width: Float, height: Float, boxWidth: Float, boxHeight: Float): Fl
  */
 fun zoomLimit(fitScale: Float): Float = maxOf(MAX_ZOOM, 2f * fitScale)
 
-/** Whether a still pointer hides the bars: not while a menu or the fetch dialog is open. */
-fun idleHidesBars(menuOpen: Boolean, dialogOpen: Boolean): Boolean = !menuOpen && !dialogOpen
+/**
+ * Whether a still pointer hides the bars: not while a menu or the fetch dialog is open, and not
+ * over a video or a sound ([plays]), whose controls follow their own rule ([controlsShown]).
+ */
+fun idleHidesBars(menuOpen: Boolean, dialogOpen: Boolean, plays: Boolean = false): Boolean = !menuOpen && !dialogOpen && !plays
 
 /**
  * Tells a swipe from the edge, which brings Android's bars back while Hoard's are hidden, from

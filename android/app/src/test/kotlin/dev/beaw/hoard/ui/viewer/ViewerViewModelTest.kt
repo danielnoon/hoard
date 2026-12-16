@@ -95,9 +95,10 @@ class ViewerViewModelTest {
         saved: SavedStateHandle = SavedStateHandle(),
         details: DetailsOpenStore = MemoryDetailsOpenStore(),
         into: ViewModelStore = store,
+        players: PlayerUsers = PlayerUsers.None,
     ): ViewerViewModel {
         val key = Viewer("lib", GridRef.OfPlace(token(Place.All)), position)
-        val factory = viewModelFactory { initializer { ViewerViewModel(grids, key, saved, opener, details, scope) } }
+        val factory = viewModelFactory { initializer { ViewerViewModel(grids, key, saved, opener, details, scope, players) } }
         return ViewModelProvider.create(into, factory)[ViewerViewModel::class]
     }
 
@@ -181,6 +182,35 @@ class ViewerViewModelTest {
         waitFor { under.detailsOpen }
         top.openDetails(false)
         waitFor { !under.detailsOpen }
+    }
+
+    /** Counts what viewers ask of the player's connection. */
+    private class CountingUsers : PlayerUsers {
+        var acquired = 0
+        var released = 0
+
+        override fun acquire() {
+            acquired++
+        }
+
+        override fun release() {
+            released++
+        }
+    }
+
+    @Test
+    fun a_viewer_keeps_the_players_connection_open_from_its_making_until_it_is_cleared() {
+        library(4)
+        val users = CountingUsers()
+        val model = model(1, players = users)
+        model.ready(1)
+        model.go(2)
+        model.ready(2)
+        assertEquals(1, users.acquired)
+        assertEquals(0, users.released)
+        store.clear()
+        assertEquals(1, users.acquired)
+        assertEquals(1, users.released)
     }
 
     /** Waits for [condition], which another thread brings about; the bound only stops a hang. */

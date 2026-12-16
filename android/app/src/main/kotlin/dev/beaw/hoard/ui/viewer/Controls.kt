@@ -50,6 +50,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +74,6 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -182,14 +182,14 @@ fun Player.togglePlay() {
     }
 }
 
-/** The media item for [request]: the core's headers ride in its request extras ([PlaybackService]). */
+/**
+ * The media item for [request]. It carries no headers: those stay in the app's process
+ * ([PlaybackFiles]), set before the item.
+ */
 fun mediaItemOf(request: PlayRequest): MediaItem = MediaItem.Builder()
     .setMediaId(request.id)
     .setUri(request.url)
     .setMimeType(request.mimeType)
-    .setRequestMetadata(
-        MediaItem.RequestMetadata.Builder().setExtras(PlaybackService.headersExtras(request.headers)).build(),
-    )
     .setSubtitleConfigurations(
         request.subtitles.map {
             MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(it.url))
@@ -200,14 +200,19 @@ fun mediaItemOf(request: PlayRequest): MediaItem = MediaItem.Builder()
     )
     .build()
 
-/** Sets the player to [request] from its start, at normal speed and with its own tracks. */
-fun Player.playAnew(request: PlayRequest) {
-    trackSelectionParameters = trackSelectionParameters.buildUpon()
-        .clearOverrides()
-        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-        .build()
+/**
+ * Sets the player to [request] from its start; another item at normal speed and with its own
+ * tracks, the same one tried again with the choices made for it ([keepChoices]).
+ */
+fun Player.playAnew(request: PlayRequest, keepChoices: Boolean) {
+    if (!keepChoices) {
+        trackSelectionParameters = trackSelectionParameters.buildUpon()
+            .clearOverrides()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .build()
+        setPlaybackSpeed(1f)
+    }
     setMediaItem(mediaItemOf(request))
-    setPlaybackSpeed(1f)
     prepare()
     play()
 }
@@ -222,24 +227,11 @@ fun tracksOf(tracks: Tracks): List<TrackInfo> = tracks.groups.flatMapIndexed { g
     }
     (0 until group.length).map { i ->
         val format = group.getTrackFormat(i)
+        // Subtitles parsed as the file is read are Media3's cues, their own type in codecs.
+        val mime = if (format.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES) format.codecs else format.sampleMimeType
         // Exceeding what the decoder declares is tried; a decoder that then fails is an error.
-        TrackInfo(type, g, i, format.sampleMimeType, group.isTrackSupported(i, true), group.isTrackSelected(i), format.language, format.label)
+        TrackInfo(type, g, i, mime, group.isTrackSupported(i, true), group.isTrackSelected(i), format.language, format.label)
     }
-}
-
-/**
- * What Media3's [error] means ([failureOf]): a decoder that could not start or does not take the
- * format, with the format read from the message or else [fallbackMime]; a file no extractor reads;
- * anything else is the stream's.
- */
-fun playErrorOf(error: PlaybackException, fallbackMime: String?): PlayError = when (error.errorCode) {
-    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-    PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
-    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
-    -> PlayError.Decoder(decoderMimeOf(error.message) ?: fallbackMime)
-    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> PlayError.Unsupported
-    else -> PlayError.Stream
 }
 
 /** Chooses the track [ref] of [type] (C.TRACK_TYPE_*), or none of it when null. */
@@ -272,6 +264,10 @@ fun VideoPage(
     shutter: @Composable BoxScope.() -> Unit,
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // The gesture outlives a composition: it calls what the latest one gave (a player that connected later).
+    val tap by rememberUpdatedState(onTap)
+    val click by rememberUpdatedState(onClick)
+    val seek by rememberUpdatedState(onSeek)
     var pointer by remember { mutableStateOf(PointerType.Touch) }
     var seeked by remember { mutableLongStateOf(0L) }
     var seekedAt by remember { mutableLongStateOf(0L) }
@@ -294,10 +290,10 @@ fun VideoPage(
             }
             .pointerInput(rtl) {
                 detectTapGestures(
-                    onTap = { if (pointer == PointerType.Mouse) onClick() else onTap() },
+                    onTap = { if (pointer == PointerType.Mouse) click() else tap() },
                     onDoubleTap = { at ->
                         val by = doubleTapSeek(at.x, size.width.toFloat(), rtl)
-                        onSeek(by)
+                        seek(by)
                         seeked = by
                         seekedAt = nowMs()
                     },
@@ -413,7 +409,8 @@ private val CONTROLS_ROOM = 152.dp
  * The controls over a video or a sound: for a video the play button in the middle with back and
  * forward either side and the seek row at the bottom, Turn at its end when [turn] is given; for
  * a sound the three buttons above the seek row. [shown] fades a video's away (a sound's stay).
- * Dragging the slider seeks and the time follows the thumb; [onSeeking] says while it is held.
+ * Dragging the slider moves the time with the thumb and seeks where it is let go; [onSeeking]
+ * says while it is held.
  * The ring of a wait for the stream circles the play button, or stands alone in the middle while
  * a video's controls are hidden.
  */
@@ -473,10 +470,10 @@ fun BoxScope.PlaybackControls(
                     Text(timeText(position), style = MaterialTheme.typography.labelLarge)
                     Slider(
                         value = position.coerceIn(0L, duration.coerceAtLeast(0L)).toFloat(),
+                        // The time follows the thumb; the player seeks once, where it is let go.
                         onValueChange = {
                             if (dragging == null) onSeeking(true)
                             dragging = it
-                            player.seekTo(it.toLong())
                         },
                         onValueChangeFinished = {
                             dragging?.let { player.seekTo(it.toLong()) }

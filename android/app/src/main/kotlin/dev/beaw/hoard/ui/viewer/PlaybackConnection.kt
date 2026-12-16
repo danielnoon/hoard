@@ -28,60 +28,66 @@ interface PlayerUsers {
 
 /**
  * The app's connection to the [PlaybackService]'s player, through a `MediaController`
- * (docs/design/android.md, "The viewer"): open while any viewer is on the back stack ([acquire],
- * [release]), and [player] once connected. The viewer shown claims the player ([claim]): when
- * one that held it goes out of sight for good ([unclaim]), what it played stops, so the player
- * never plays an item no longer shown. On the main thread only.
+ * (docs/design/android.md, "The viewer"), by the rules of [PlayerClaims]: open while any viewer
+ * is on the back stack ([acquire], [release]), and [player] once connected. The viewer shown
+ * claims the player ([claim]): when one that held it goes out of sight for good ([unclaim]), what
+ * it played stops, so the player never plays an item no longer shown. On the main thread only.
  */
 class PlaybackConnection(private val context: Context) : PlayerUsers {
-    /** The controller once connected; null before, and once no viewer is on the back stack. */
-    var player by mutableStateOf<MediaController?>(null)
-        private set
-
+    // Snapshot state, so a screen that reads them follows a connection and a claim.
+    private var playerNow by mutableStateOf<MediaController?>(null)
+    private var ownerNow by mutableStateOf<Any?>(null)
     private var future: ListenableFuture<MediaController>? = null
-    private var users = 0
-    // Snapshot state, so a screen that reads claimedBy follows a claim.
-    private var owner by mutableStateOf<Any?>(null)
 
-    override fun acquire() {
-        users++
-        if (future != null) return
+    private val claims: PlayerClaims<MediaController> = PlayerClaims(
+        connect = ::connect,
+        disconnect = {
+            future?.let(MediaController::releaseFuture)
+            future = null
+        },
+        stop = {
+            it.stop()
+            it.clearMediaItems()
+        },
+        changed = {
+            playerNow = claims.player
+            ownerNow = claims.owner
+        },
+    )
+
+    /** The controller once connected; null before, and once no viewer is on the back stack. */
+    val player: MediaController? get() = playerNow
+
+    private fun connect(attempt: Int) {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val pending = MediaController.Builder(context, token).buildAsync()
+        val listener = object : MediaController.Listener {
+            override fun onDisconnected(controller: MediaController) = claims.disconnected(controller)
+        }
+        val pending = MediaController.Builder(context, token).setListener(listener).buildAsync()
         future = pending
         pending.addListener(
             {
-                // A connection let go of before it came is released by releaseFuture.
-                if (future === pending && !pending.isCancelled) player = runCatching { pending.get() }.getOrNull()
+                val made = if (pending.isCancelled) null else runCatching { pending.get() }.getOrNull()
+                if (made == null) {
+                    claims.failed(attempt)
+                } else if (!claims.connected(attempt, made)) {
+                    made.release()
+                }
             },
             ContextCompat.getMainExecutor(context),
         )
     }
 
-    override fun release() {
-        users = (users - 1).coerceAtLeast(0)
-        if (users > 0) return
-        owner = null
-        player = null
-        future?.let(MediaController::releaseFuture)
-        future = null
-    }
+    override fun acquire() = claims.acquire()
+
+    override fun release() = claims.release()
 
     /** The viewer [by] is shown and plays what it shows. */
-    fun claim(by: Any) {
-        owner = by
-    }
+    fun claim(by: Any) = claims.claim(by)
 
     /** Whether the viewer [by] holds the player. */
-    fun claimedBy(by: Any): Boolean = owner === by
+    fun claimedBy(by: Any): Boolean = ownerNow === by
 
     /** The viewer [by] is no longer shown: what it played stops. */
-    fun unclaim(by: Any) {
-        if (owner !== by) return
-        owner = null
-        player?.run {
-            stop()
-            clearMediaItems()
-        }
-    }
+    fun unclaim(by: Any) = claims.unclaim(by)
 }

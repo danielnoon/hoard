@@ -107,6 +107,14 @@ fun positionLine(state: ViewerState, number: (Long) -> String, line: (String, St
 }
 
 /**
+ * What the player reported, [held] for an item, once [shownId] is shown: a stream that failed is
+ * forgotten when another item is shown, so coming back tries it again; a file that cannot be
+ * played here stays so for its item.
+ */
+fun keptPlayFailure(held: Pair<String, PlayFailure>?, shownId: String?): Pair<String, PlayFailure>? =
+    if (held != null && held.second == PlayFailure.Stream && held.first != shownId) null else held
+
+/**
  * The page for [state]. [imageFailed] is what Coil reported for the current item's file: a
  * decode failure is the page that names the format, a fetch failure the failed page with
  * Try again. [playFailed] is what the player reported for a video or a sound ([failureOf]).
@@ -212,7 +220,9 @@ class ViewerLogic private constructor(private val viewer: ItemViewer) {
     fun views(): Flow<ViewerView> = merge<Any>(
         combine(viewer.states().catch { if (!closed) throw it }, failure, playFailure, attempts) { state, failed, played, attempt ->
             val mine = failed?.takeIf { it.first == state.item?.id }?.second
-            val playMine = played?.takeIf { it.first == state.item?.id }?.second
+            val kept = keptPlayFailure(played, state.item?.id)
+            if (kept !== played) playFailure.compareAndSet(played, kept)
+            val playMine = kept?.takeIf { it.first == state.item?.id }?.second
             ViewerView(state, viewerPage(state, mine, playMine), viewerTitle(state.item), attempt)
         },
         flow {

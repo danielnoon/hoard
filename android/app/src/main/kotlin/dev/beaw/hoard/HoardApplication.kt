@@ -16,6 +16,7 @@ import dev.beaw.hoard.ui.grid.TileSizeStore
 import dev.beaw.hoard.ui.viewer.DetailsOpenStore
 import dev.beaw.hoard.ui.viewer.OpenElsewhere
 import dev.beaw.hoard.ui.viewer.PlaybackConnection
+import dev.beaw.hoard.ui.viewer.PlaybackFiles
 import dev.beaw.hoard.ui.viewer.PreferencesDetailsOpenStore
 import dev.beaw.hoard.ui.viewer.PreferencesRepeatStore
 import dev.beaw.hoard.ui.viewer.RepeatStore
@@ -62,6 +63,9 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
 
     /** The viewer's connection to the playback service's player, open while a viewer is on the back stack. */
     val playback: PlaybackConnection by lazy { PlaybackConnection(this) }
+
+    /** The files the player may fetch, with their headers: the viewer sets them, the playback service reads them. */
+    val playbackFiles = PlaybackFiles()
 
     /**
      * The image loader, over the app's one [okHttp] (so the request's own headers are the

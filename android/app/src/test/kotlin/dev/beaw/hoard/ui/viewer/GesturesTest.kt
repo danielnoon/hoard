@@ -118,6 +118,8 @@ class GesturesTest {
         assertTrue(idleHidesBars(menuOpen = false, dialogOpen = false))
         assertFalse(idleHidesBars(menuOpen = true, dialogOpen = false))
         assertFalse(idleHidesBars(menuOpen = false, dialogOpen = true))
+        // Over a video or a sound the controls' own rule decides, a moving pointer being a touch.
+        assertFalse(idleHidesBars(menuOpen = false, dialogOpen = false, plays = true))
     }
 
     @Test

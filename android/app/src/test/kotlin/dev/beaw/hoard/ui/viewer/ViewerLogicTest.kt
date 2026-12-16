@@ -79,6 +79,17 @@ class ViewerLogicTest {
     }
 
     @Test
+    fun a_stream_that_failed_is_forgotten_once_another_item_shows_and_a_file_that_cannot_play_is_kept() {
+        val stream = "a" to PlayFailure.Stream
+        assertEquals(stream, keptPlayFailure(stream, "a"))
+        assertNull(keptPlayFailure(stream, "b"))
+        assertNull(keptPlayFailure(stream, null))
+        val cannot = "a" to PlayFailure.CannotPlay("AV1")
+        assertEquals(cannot, keptPlayFailure(cannot, "b"))
+        assertNull(keptPlayFailure(null, "a"))
+    }
+
+    @Test
     fun the_ring_shows_only_after_more_than_a_second() {
         assertFalse(ringShown(0))
         assertFalse(ringShown(RING_AFTER_MS))

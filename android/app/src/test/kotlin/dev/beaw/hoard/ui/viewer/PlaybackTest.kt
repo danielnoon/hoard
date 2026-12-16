@@ -9,6 +9,7 @@ import dev.beaw.hoard.core.ViewerFile
 import dev.beaw.hoard.core.ViewerItem
 import dev.beaw.hoard.core.ViewerState
 import dev.beaw.hoard.core.ViewerStatus
+import androidx.media3.common.PlaybackException
 import dev.beaw.hoard.ui.grid.GridReason
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -32,7 +33,8 @@ class PlaybackTest {
     private fun file(type: String? = "MP4", media: String? = "video/mp4") =
         ViewerFile(fileRequest, "a.mp4", media, type, 10uL, 1920u, 1080u, 65_000uL)
 
-    private val subtitle = ViewerAttachment(request("http://x/s"), "French.srt", null)
+    private val subtitleRequest = HttpRequest(HttpMethod.GET, "http://x/s", listOf(HttpHeader("Authorization", "Bearer s")), ByteArray(0))
+    private val subtitle = ViewerAttachment(subtitleRequest, "French.srt", null)
 
     private fun item(
         kind: ItemKind = ItemKind.VIDEO,
@@ -59,8 +61,49 @@ class PlaybackTest {
         assertEquals("http://x/f", play.url)
         assertEquals(listOf("Authorization" to "Bearer t"), play.headers)
         assertEquals("video/mp4", play.mimeType)
-        // An attachment's type is told from its name when the library sent none.
-        assertEquals(listOf(SubtitleSource("http://x/s", "application/x-subrip", "French.srt")), play.subtitles)
+        // An attachment has its own headers, and its type is told from its name when the library sent none.
+        assertEquals(listOf(SubtitleSource("http://x/s", listOf("Authorization" to "Bearer s"), "application/x-subrip", "French.srt")), play.subtitles)
+    }
+
+    @Test
+    fun the_player_may_fetch_only_the_files_set_last_each_with_its_own_headers() {
+        val files = PlaybackFiles()
+        assertNull(files.headersFor("http://x/f"))
+        val play = playRequest(view(item(subtitles = listOf(subtitle))))!!
+        files.set(play)
+        assertEquals(mapOf("Authorization" to "Bearer t"), files.headersFor("http://x/f"))
+        assertEquals(mapOf("Authorization" to "Bearer s"), files.headersFor("http://x/s"))
+        assertNull(files.headersFor("http://elsewhere/f"))
+        // Another item's files replace them; nothing set, nothing fetched.
+        files.set(play.copy(url = "http://x/g", subtitles = emptyList()))
+        assertNull(files.headersFor("http://x/f"))
+        assertNull(files.headersFor("http://x/s"))
+        assertEquals(mapOf("Authorization" to "Bearer t"), files.headersFor("http://x/g"))
+        files.set(null)
+        assertNull(files.headersFor("http://x/g"))
+    }
+
+    @Test
+    fun a_header_named_twice_is_sent_once_with_both_values() {
+        val play = playRequest(view(item()))!!.copy(headers = listOf("Accept" to "a", "Authorization" to "Bearer t", "Accept" to "b"))
+        assertEquals(mapOf("Accept" to "a, b", "Authorization" to "Bearer t"), filesOf(play)["http://x/f"])
+    }
+
+    @Test
+    fun the_session_admits_the_apps_own_controllers_only() {
+        assertTrue(admitsController("dev.beaw.Hoard", 10243, ownPackage = "dev.beaw.Hoard", ownUid = 10243))
+        assertFalse(admitsController("com.example.other", 10300, ownPackage = "dev.beaw.Hoard", ownUid = 10243))
+        // A name alone, under another app's user id, is not the app.
+        assertFalse(admitsController("dev.beaw.Hoard", 10300, ownPackage = "dev.beaw.Hoard", ownUid = 10243))
+        assertFalse(admitsController("com.android.systemui", 10243, ownPackage = "dev.beaw.Hoard", ownUid = 10243))
+    }
+
+    @Test
+    fun try_again_keeps_the_choices_made_for_the_item_and_another_item_starts_afresh() {
+        val again = playRequest(view(item(), attempt = 1))!!
+        assertTrue(keepsChoices("a", again))
+        assertFalse(keepsChoices("b", again))
+        assertFalse(keepsChoices(null, again))
     }
 
     @Test
@@ -94,6 +137,10 @@ class PlaybackTest {
     @Test
     fun a_subtitle_attachments_type_is_the_librarys_else_told_from_its_name() {
         assertEquals("text/vtt", subtitleType("text/vtt", "a.srt"))
+        // A type Media3 does not read is told from the name.
+        assertEquals("application/x-subrip", subtitleType("text/plain", "a.srt"))
+        assertEquals("text/vtt", subtitleType("application/octet-stream", "a.vtt"))
+        assertNull(subtitleType("text/plain", "a.txt"))
         assertEquals("application/x-subrip", subtitleType(null, "a.SRT"))
         assertEquals("text/vtt", subtitleType(null, "a.vtt"))
         assertEquals("text/x-ssa", subtitleType(null, "a.ass"))
@@ -151,6 +198,39 @@ class PlaybackTest {
     }
 
     @Test
+    fun the_tracks_are_read_only_once_the_item_set_is_ready() {
+        // The item before's tracks, still reported as the new item is set, say nothing.
+        assertNull(failureOf(video = true, error = null, tracks = listOf(av1Unsupported), settled = false))
+        assertEquals(PlayFailure.CannotPlay("AV1"), failureOf(video = true, error = null, tracks = listOf(av1Unsupported), settled = true))
+        // An error is the new item's.
+        assertEquals(PlayFailure.Stream, failureOf(video = true, error = PlayError.Stream, tracks = emptyList(), settled = false))
+    }
+
+    @Test
+    fun media3s_error_codes_are_a_decoder_a_file_not_read_or_the_stream() {
+        val message = "MediaCodecVideoRenderer error, index=0, format=Format(1, null, video/x-matroska, video/hevc, hvc1, -1, en, [1920, 1080, 25.0, null], [-1, -1, -1]), format_supported=YES"
+        for (code in listOf(
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+        )) {
+            assertEquals(PlayError.Decoder("video/hevc"), playErrorOf(code, message, "video/avc"))
+        }
+        // The track's type when the message names none.
+        assertEquals(PlayError.Decoder("video/avc"), playErrorOf(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, "no format", "video/avc"))
+        assertEquals(PlayError.Unsupported, playErrorOf(PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, null, null))
+        for (code in listOf(
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            PlaybackException.ERROR_CODE_UNSPECIFIED,
+        )) {
+            assertEquals(PlayError.Stream, playErrorOf(code, message, "video/avc"))
+        }
+    }
+
+    @Test
     fun a_video_that_plays_without_its_sound_is_still_a_video() {
         assertNull(failureOf(video = true, error = null, tracks = listOf(h264, ac3Unsupported)))
     }
@@ -168,6 +248,12 @@ class PlaybackTest {
         val message = "MediaCodecVideoRenderer error, index=0, format=Format(1, null, video/x-matroska, video/hevc, hvc1.1.6.L93.B0, -1, en, [1920, 1080, 25.0, null], [-1, -1]), format_supported=YES"
         assertEquals("video/hevc", decoderMimeOf(message))
         assertEquals("audio/ac3", decoderMimeOf("MediaCodecAudioRenderer error, index=1, format=Format(2, null, null, audio/ac3, null, -1, und, [-1, -1, -1.0, null], [6, 48000]), format_supported=NO_UNSUPPORTED_TYPE"))
+        // A label may hold commas.
+        assertEquals(
+            "video/mpeg2",
+            decoderMimeOf("MediaCodecVideoRenderer error, index=0, format=Format(1, Director's cut, 4K, video/x-matroska, video/mpeg2, null, -1, null, [1280, 720, 25.0, ColorInfo(BT709, Limited range, SDR SMPTE 170M, false, 8bit Luma, 8bit Chroma)], [-1, -1, -1]), format_supported=YES"),
+        )
+        assertEquals("audio/eac3", decoderMimeOf("format=Format(3, Main, stereo, null, audio/eac3, ec+3,mp4a, 640000, en, [-1, -1, -1.0, null], [6, 0, 48000])"))
         assertNull(decoderMimeOf("Source error"))
         assertNull(decoderMimeOf(null))
     }
@@ -243,8 +329,8 @@ class PlaybackTest {
 
     // --- The menu ---
 
-    private fun text(group: Int, language: String? = null, label: String? = null, selected: Boolean = false) =
-        TrackInfo(TrackType.Text, group, 0, "text/x-ssa", true, selected, language, label)
+    private fun text(group: Int, language: String? = null, label: String? = null, selected: Boolean = false, mime: String = "text/x-ssa") =
+        TrackInfo(TrackType.Text, group, 0, mime, true, selected, language, label)
 
     private fun audio(group: Int, language: String? = null, label: String? = null, selected: Boolean = false) =
         TrackInfo(TrackType.Audio, group, 0, "audio/mp4a-latm", true, selected, language, label)
@@ -303,5 +389,20 @@ class PlaybackTest {
     fun a_track_this_device_cannot_play_is_not_offered() {
         val tracks = listOf(video, audio(1, "en", selected = true), audio(2, "ja").copy(supported = false))
         assertNull(playbackMenu(tracks, 1f, false, Locale.UK).audio)
+    }
+
+    @Test
+    fun a_subtitle_drawn_as_pictures_or_of_a_kind_not_known_is_not_offered() {
+        val tracks = listOf(
+            video,
+            text(1, "en", mime = "application/x-subrip"),
+            text(2, "fr", mime = "application/pgs"),
+            text(3, "de", mime = "application/vobsub"),
+            text(4, "it", mime = "application/dvbsubs"),
+            text(5, "es", mime = "text/x-unknown"),
+        )
+        assertEquals(listOf(ChoiceLabel.Off, ChoiceLabel.Text("English")), playbackMenu(tracks, 1f, false, Locale.UK).subtitles!!.choices.map { it.label })
+        // Only pictures: no Subtitles row.
+        assertNull(playbackMenu(listOf(video, text(2, "fr", mime = "application/pgs")), 1f, false, Locale.UK).subtitles)
     }
 }

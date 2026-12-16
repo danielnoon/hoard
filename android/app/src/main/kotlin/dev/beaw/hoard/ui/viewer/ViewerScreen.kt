@@ -399,7 +399,9 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     var lastTouch by remember { mutableLongStateOf(nowMs()) }
     var seeking by remember { mutableStateOf(false) }
     val playing = playerState?.playing == true
-    LaunchedEffect(barsShown) { if (barsShown) lastTouch = nowMs() }
+    // Showing them, and letting go of a menu, the dialog or the slider, counts as a touch: a menu's
+    // own touches are in its popup, which the viewer does not see.
+    LaunchedEffect(barsShown, menuOpen, dialogOpen, seeking) { if (barsShown) lastTouch = nowMs() }
     LaunchedEffect(isVideo, barsShown, playing, menuOpen, dialogOpen, seeking, lastTouch) {
         if (!isVideo || !barsShown) return@LaunchedEffect
         val held = menuOpen || dialogOpen || seeking

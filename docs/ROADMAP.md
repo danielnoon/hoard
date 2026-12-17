@@ -286,7 +286,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   [added](design/gnome-screens.md#adding) from the add button and its menu, by a drop on
   the window and by pasting, start uploading at once, and join the regular collection
   being shown.
-- [ ] `gnome-add-progress` (medium; after `gnome-add`, `gnome-viewer`,
+- [x] `gnome-add-progress` (medium; after `gnome-add`, `gnome-viewer`,
   `gnome-background`): [progress](design/gnome-screens.md#progress) at the sidebar's
   foot or in the narrow header, the list with each file's state, Cancel, Try Again and
   Show; the toast or notification when a batch has finished; the question before a quit

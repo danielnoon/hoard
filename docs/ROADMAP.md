@@ -282,7 +282,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   place of the picture's fit and 100 % toggle, and Ctrl+1 shows a picture at 100 %
   ([decision 0068](decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md); owner,
   2026-12-15).
-- [ ] `gnome-add` (medium; after `gnome-places`): files and folders are
+- [x] `gnome-add` (medium; after `gnome-places`): files and folders are
   [added](design/gnome-screens.md#adding) from the add button and its menu, by a drop on
   the window and by pasting, start uploading at once, and join the regular collection
   being shown.

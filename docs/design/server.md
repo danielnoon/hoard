@@ -200,7 +200,8 @@ store; it needs the library's lock and no database.
   it. `hold(id, &Removal)` moves a blob's file to `blobs/held/<64 hex digits>`, sets its
   modified time to the moment of the move and syncs both folders; the blob no longer
   reads. `put_back(id, &Removal)` moves it back into its folder. `held()` lists the held
-  blobs with their modified times, and `expire_held(id, &Removal)` deletes one. Each says
+  blobs with their modified times, skipping and logging a name that is not a blob, and
+  `expire_held(id, &Removal)` deletes one. Each of the three that take a `Removal` says
   whether there was a file to act on and asserts its guard as `remove` does. For the
   [reconcile](#jobs) job.
 - **Listing.** `BlobStore::list(folder)` gives the blobs stored in
@@ -326,7 +327,7 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   `trashed_at` and is kept, but one trashed later in that same millisecond, or under a
   wall clock stepped back, is purged. Running it again deletes what is left. A file that cannot be removed is logged and the job
   retried; a crash between a batch's write and its removals leaves files no row names,
-  which reconcile removes. Each request enqueues its own job; a second finds less to do.
+  which reconcile moves to `held/` and deletes 30 days later. Each request enqueues its own job; a second finds less to do.
 - **`reconcile`** (`hoard_server::reconcile::Reconcile`, `trash-purge`): payload `null`;
   concurrency 1, the other settings the defaults. For each of the store's 256 folders in
   turn, under the store's `Removal`: list the folder's blobs (`BlobStore::list`) and
@@ -343,9 +344,10 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   from an older backup loses no file for 30 days, and putting the newer one back restores
   them. A file it cannot hold, put back or expire, or a thumbnail it cannot delete, is
   logged and counted, and the run goes on; at the end a count above 0 fails the run as
-  retryable. A folder it cannot list, or rows it cannot read, fail it at once. Each folder runs in a task of its own, as each of
+  retryable. A folder (or `held/`) it cannot list, or rows it cannot read, fail it at
+  once. Each folder, and the deleting of held files, runs in a task of its own, as each of
   `purge`'s batches does, so that a job dropped at the stop deadline holds the gate until
-  the removals of the folder it began have finished. It does not hash files against their names (verifying
+  the moves and removals of the step it began have finished. It does not hash files against their names (verifying
   them is an issue). `Server::open` enqueues it after recovering the jobs, and
   `Server::run` every 24 hours (`RECONCILE_EVERY`), both with
   `jobs::enqueue_unless_pending`, so never while one is queued or running; it has no
@@ -424,7 +426,7 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   between steps. Nor is a task a job spawns: `purge` finishes the batch, and `reconcile`
   the folder, it began in a task of its own, which may land after the job is written
   down as requeued. That is safe because running either again does the same (a purged
-  batch is not found again) and reconcile removes whatever a cut-off batch left.
+  batch is not found again) and reconcile holds, and later deletes, whatever a cut-off batch left.
 
 Not built yet: listing, retrying, dismissing or pruning failed jobs (issue #41);
 priorities and a cap across kinds (issue #42).
@@ -673,7 +675,7 @@ refused, and a version has no original. Each
     [`api::media`](#media) reads); `write` stages the bytes in `derivatives/tmp/` and renames
     them into place, with no fsync. `remove(&BlobId)` removes both sizes (one absent is
     fine), for `purge` and `reconcile`; `list(folder)` gives the blobs with at least one
-    thumbnail in that folder, for `reconcile`. There is no table: a file that exists is
+    thumbnail in that folder, for `reconcile`, and skips and logs a name that is not one. There is no table: a file that exists is
     a thumbnail made, and duplicate items share it.
   - *The job* reads the first page's default version. An item gone (purged while
     processing included) is success with nothing to set or announce. An item with no
@@ -2001,7 +2003,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::thumbnails` | The [thumbnails](#derivatives): `Thumbnails` (the files in `derivatives/`: `open`, `path`, `write`, `remove`, `list`; `AppState` and the jobs' `Context` hold one), `Size`, and the `MakeThumbnails` job with its pipeline in `thumbnails::make` and its sources in `thumbnails::decode` |
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `enqueue_unless_pending`, `kinds()` (every kind the server works) and the runner, `Jobs` |
 | `hoard_server::purge` | Emptying the Trash: the `Purge` job and `batch`, one batch's write ([Jobs](#jobs)). `api::trash` has `POST /api/trash/empty` |
-| `hoard_server::reconcile` | The `Reconcile` job, which removes stored files and thumbnails no row names, folder by folder ([Jobs](#jobs)) |
+| `hoard_server::reconcile` | The `Reconcile` job, which holds stored files and deletes thumbnails no row names, puts back held files a row names, folder by folder, and deletes files held for 30 days ([Jobs](#jobs)) |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |

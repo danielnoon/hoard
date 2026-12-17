@@ -77,11 +77,13 @@ Follow the existing patterns in `crates/hoard-server/src/blobs.rs` (blocking fil
 
 ## State
 
-Approved by the owner, 2026-12-17. Implementation in progress: step 3 (media re-check under a pin, its two tests in `tests/media.rs`), step 1 (the holding folder
-in `blobs.rs`), step 2 (reconcile holds, puts back, expires, goes on past failures,
-reports every 16th folder) and step 4 (`tests/jobs.rs`, `tests/ingest.rs`,
-`Thumbnails::list`) are committed with their tests passing.
+Approved by the owner, 2026-12-17. Steps 1 to 5 are built and committed: the holding
+folder in `blobs.rs`, reconcile (hold, put back, expire, going on past failures, progress
+every 16th folder), the media re-check under a pin with its two tests, the small
+hardening, and `docs/design/server.md` brought to the code. Clippy and fmt pass on
+`hoard-server`.
 
 ## Next step
 
-Implementer: step 5 (documentation), then clippy, fmt and the tests of `hoard-server`.
+Orchestrator: check and review the slice (`finish-slice`); file #123.6 and #123.8 as new
+issues and drop #123.7 in the close-out commit, as the acceptance checks say.

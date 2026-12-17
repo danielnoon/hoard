@@ -326,7 +326,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   glycin crate, deferred on 2026-12-13 for its 60 to 100 crates, or GStreamer, which
   the app already has (whether it plays an animated WebP is not checked). Takes issue
   #227.
-- [ ] `design-gnome-editing` (extra large; after `gnome-details`): a design slice. The
+- [x] `design-gnome-editing` (extra large; after `gnome-details`): a design slice. The
   details pane while it is edited is approved, with mockups, in
   [gnome-screens.md](design/gnome-screens.md#details): tags added with suggestions and
   removed, a new tag made by typing its name; the title, the description, the built-in

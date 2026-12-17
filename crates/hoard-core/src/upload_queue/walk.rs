@@ -86,3 +86,54 @@ fn folder(path: &Path, found: &mut Vec<Found>) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Measured, measure_paths};
+
+    fn write(path: &std::path::Path, bytes: usize) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, vec![0u8; bytes]).unwrap();
+    }
+
+    #[test]
+    fn a_folder_is_counted_by_the_walk_and_a_file_and_a_missing_path_as_one_file() {
+        let dir = std::env::temp_dir().join(format!("hoard-measure-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        write(&dir.join("pics/a.bin"), 10);
+        write(&dir.join("pics/.hidden.bin"), 100);
+        write(&dir.join("pics/.hidden/x.bin"), 100);
+        write(&dir.join("pics/sub/b.bin"), 5);
+        write(&dir.join("one.bin"), 7);
+        let (pics, one, missing) = (
+            dir.join("pics").to_string_lossy().into_owned(),
+            dir.join("one.bin").to_string_lossy().into_owned(),
+            dir.join("missing").to_string_lossy().into_owned(),
+        );
+        let measured = measure_paths(vec![pics.clone(), one.clone(), missing.clone()]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            measured,
+            vec![
+                Measured {
+                    path: pics,
+                    files: 2,
+                    bytes: 15,
+                    folder: true
+                },
+                Measured {
+                    path: one,
+                    files: 1,
+                    bytes: 7,
+                    folder: false
+                },
+                Measured {
+                    path: missing,
+                    files: 1,
+                    bytes: 0,
+                    folder: false
+                },
+            ]
+        );
+    }
+}

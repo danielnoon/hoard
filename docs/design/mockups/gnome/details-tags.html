@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: tags in the details</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.pcap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); position: relative; }
+.frag { width: 320px; background: #2a2a2e; flex-direction: column; gap: 16px; padding: 14px; }
+.arow.s { min-height: 40px; padding: 6px 12px; }
+.arow .t.cap small { margin-bottom: 1px; }
+.dim { color: var(--dim); }
+.chip .x { width: 10px; height: 10px; opacity: .6; margin-left: 2px; }
+.chip.focus { outline: 2px solid color-mix(in srgb, var(--accent-bg) 75%, transparent); outline-offset: 1px; }
+.stars { letter-spacing: 3px; font-size: 16px; }
+.drop { width: 12px; height: 12px; opacity: .6; margin-left: 6px; vertical-align: -1px; }
+.caret { display: inline-block; width: 1px; height: 17px; background: var(--fg); vertical-align: -3px; margin-left: 1px; }
+.field { padding: 9px; min-height: 44px; }
+.field.focus, .arow.focus { outline: 2px solid color-mix(in srgb, var(--accent-bg) 70%, transparent); outline-offset: -2px; border-radius: 12px; }
+.arow.err { outline: 2px solid color-mix(in srgb, var(--destructive) 75%, transparent); outline-offset: -2px; border-radius: 10px; }
+.arow.err .t small { color: var(--destructive); }
+.arow.note { min-height: 0; padding: 7px 12px; gap: 8px; font-size: 12.5px; color: var(--dim); align-items: flex-start; }
+.arow.note i[data-i] { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--warning-bg); }
+.arow.note .btn { height: 26px; font-size: 12.5px; padding: 0 10px; background: var(--fill); margin: -3px 0; flex: none; }
+.cal { display: grid; grid-template-columns: repeat(7, 30px); gap: 2px; text-align: center; font-size: 13px; }
+.cal span { height: 28px; line-height: 28px; border-radius: 50%; }
+.cal .h { color: var(--dim); font-size: 11.5px; font-weight: 700; }
+.cal .o { color: var(--dim); opacity: .5; }
+.cal .on { background: var(--accent-bg); color: #fff; font-weight: 700; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="48">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;gap:26px;padding:6px;overflow:visible;align-items:flex-start">
+<div class="panel"><p class="pcap">A tag being typed</p><div class="win dark sm frag" style="height:300px">
+  <div class="group" style="position:relative"><h5>Tags</h5><div class="boxed field focus"><div class="chips"><span class="chip "><i data-i="tag"></i>red panda<i data-i="close" class="x"></i></span><span class="chip "><i data-i="tag"></i>sketch<i data-i="close" class="x"></i></span><span style="padding:3px 2px">gestur<span class="caret"></span></span></div></div>
+  <div style="position:absolute;left:0;right:0;top:112px"><div class="popover" style="left:0;top:0;width:100%"><div class="menu-item hover"><i data-i="tag"></i><span><b>gestur</b>e drawing</span><span class="accel">64</span></div><div class="menu-item"><i data-i="tag"></i><span><b>gestur</b>al <span class="dim">in style</span></span><span class="accel">12</span></div><div class="menu-sep"></div><div class="menu-item"><i data-i="plus"></i><span>New tag “gestur”</span></div></div></div></div>
+  <div class="group"><h5>Collections</h5><div class="chips"><span class="chip"><i data-i="collection"></i>Reference › Anatomy</span></div></div>
+</div></div>
+<div class="panel"><p class="pcap">Backspace in the empty entry</p><div class="win dark sm frag" style="height:300px">
+  <div class="group"><h5>Tags</h5><div class="boxed field"><div class="chips"><span class="chip "><i data-i="tag"></i>red panda<i data-i="close" class="x"></i></span><span class="chip "><i data-i="tag"></i>sketch<i data-i="close" class="x"></i></span><span class="chip focus"><i data-i="tag"></i>gesture drawing<i data-i="close" class="x"></i></span></div></div></div>
+  <div class="group"><h5>Collections</h5><div class="chips"><span class="chip"><i data-i="collection"></i>Reference › Anatomy</span></div></div>
+</div></div>
+<div class="panel"><p class="pcap">After Page Down: the next item</p><div class="win dark sm frag" style="height:300px">
+  <div class="boxed">
+    <div class="arow s"><span class="t cap"><small>Title</small>Heron, study 1</span></div>
+    <div class="arow s"><span class="t dim">Description</span></div>
+  </div>
+  <div class="group"><h5>Tags</h5><div class="boxed field focus"><div class="chips"><span class="dim" style="padding:3px 2px"><span class="caret" style="margin-right:2px"></span>Add tags</span></div></div></div>
+</div></div>
+<b class="co" style="left:287px;top:79px">1</b><b class="co" style="left:236px;top:245px">2</b><b class="co" style="left:622px;top:81px">3</b><b class="co" style="left:574px;top:110px">4</b><b class="co" style="left:960px;top:176px">5</b>
+</div>
+</div>
+<ol class="notes">
+  <li>The tag entry of Add With Options, in the pane. Typing suggests tags, leaving out those the item carries. Enter adds the suggestion chosen, or the text typed, to the item at once.</li>
+  <li>A name no tag has is offered last. Entering it makes the tag at once: there is no Add button to wait for, so the chip carries no plus.</li>
+  <li>A chip is two buttons: its name goes to the tag as a place, and its cross takes the tag off the item at once.</li>
+  <li>Backspace in the empty entry removes nothing: it moves the focus to the last chip, where Backspace or Delete removes it. A Backspace held down stops at the empty entry.</li>
+  <li>Page Down from inside the entry goes to the next item and leaves the focus in the entry, ready for that item's tags. This item has no tag and no description yet.</li>
+</ol>
+</body>
+</html>

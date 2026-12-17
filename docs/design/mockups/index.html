@@ -178,7 +178,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <div class="pic"><img src="gnome/viewer-details.png" alt="GNOME: the viewer with details open" loading="lazy"></div>
 <ol><li>F9 or this button opens and closes the pane. It stays as it was left, from item to item and from one session to the next.</li>
   <li>Title and description.</li>
-  <li>Tags and collections. A click on one goes to that place. In M2 the pane only shows; from M3 it is where tags and fields are edited, and each edit saves itself.</li>
+  <li>Tags and collections. A click on one goes to that place. This is the pane of someone who may not edit items; someone who may sees the form that takes edits (details-edit).</li>
   <li>Fields and the item's files: pages, versions and attachments when there is more than one.</li>
   <li>Previous and next keep the pane open, so going through a run of items never closes it.</li></ol>
 </section>
@@ -221,6 +221,49 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>Audio Track, shown when the file has more than one. In a narrow window Subtitles and Volume are sections of this menu too.</li>
   <li>Repeat, off at first and remembered. Off, a video or a sound stops at its end, on its last frame; on, it starts again.</li>
   <li>The item menu in M2: Copy (the picture itself for an image, the file for anything else), Open in Another App, Fullscreen. M3 adds its actions here.</li></ol>
+</section>
+<section><h3>GNOME: the details as someone who may edit sees them<small>gnome/details-edit.html</small></h3>
+<div class="pic"><img src="gnome/details-edit.png" alt="GNOME: the details as someone who may edit sees them" loading="lazy"></div>
+<ol><li>The title and the description are rows that are always there for someone who may edit, typed in where they stand. Enter, or leaving the row, saves; Escape puts back what the library holds.</li>
+  <li>The tag entry: each chip goes to its tag and has a button that removes it, and a tag typed after them is added at once. Ctrl+T puts the focus here from anywhere in the viewer.</li>
+  <li>Collections are as for everyone else: a click goes to the place. Filing an item is M3's.</li>
+  <li>Every field has a row on every item, set or not, in the same order: Rating, Artist, Source, Created, then the library's custom fields by name. Artist is empty here, Acquired and Printed are not set.</li>
+  <li>Added and Changed, and the File section under them, are not edited. The pane scrolls.</li>
+  <li>Previous and next, and Page Up and Page Down from inside the pane, keep it open and keep the focus in the same field.</li></ol>
+</section>
+<section><h3>GNOME: a row for each type of field<small>gnome/details-fields.html</small></h3>
+<div class="pic"><img src="gnome/details-fields.png" alt="GNOME: a row for each type of field" loading="lazy"></div>
+<ol><li>Text (Artist, Source, a custom text field): an entry row, typed in where it stands.</li>
+  <li>Source takes any text, "Scanned artwork" as much as an address. While what is saved is a web address, with https:// or without, the button at its end opens it. A custom web address field has the same row and button, and https:// is added to an address typed without it.</li>
+  <li>A number: an entry row that takes a number.</li>
+  <li>Rating: five stars. A click on a star sets it, a click on the star that is the rating clears it; Left, Right and the digits do the same from the keyboard.</li>
+  <li>A date (Created, a custom date field): the day; activating the row opens its popover.</li>
+  <li>A yes or no: a list of Not Set, Yes and No.</li>
+  <li>A single choice: a list of Not Set and the field's choices.</li>
+  <li>The date popover: the day typed as year, month and day, or chosen in the calendar, which follows what is typed; Clear empties the field. Only the day is edited: a date keeps its time of day, and a new one is set at noon.</li>
+  <li>The list of a choice field. Picking saves at once; Not Set clears the value.</li></ol>
+</section>
+<section><h3>GNOME: editing in the narrow sheet<small>gnome/details-narrow.html</small></h3>
+<div class="pic"><img src="gnome/details-narrow.png" alt="GNOME: editing in the narrow sheet" loading="lazy"></div>
+<ol><li>A popover hangs from its row and may reach over the media above the sheet: here the suggestions, opening upwards for want of room below.</li>
+  <li>The sheet keeps its height, 45% of the page at most, and scrolls; the row that has the focus is scrolled into view. Here the title and the description have scrolled out at its top.</li>
+  <li>The rows, their order and their keys are the pane's. Previous and next keep the sheet open and the focus where it is.</li></ol>
+</section>
+<section><h3>GNOME: an edit that is not saved, and the details of someone who may not edit<small>gnome/details-states.html</small></h3>
+<div class="pic"><img src="gnome/details-states.png" alt="GNOME: an edit that is not saved, and the details of someone who may not edit" loading="lazy"></div>
+<ol><li>Text that is not valid (here, a number that is not one) is never sent. A source takes any text. The row is marked and a note under it says why; the text stays to be put right, and Escape puts back what the library holds.</li>
+  <li>Typed text the library could not be given stays in its row, marked, so it is not lost. Try Again sends it again; nothing is tried again by itself. Leaving the item drops it, and a toast says so.</li>
+  <li>Another device changed the description while it was being typed. The typing stays; saving it replaces the other value, and Escape shows the other value instead.</li>
+  <li>A pick (a star, a date, a choice, a tag added or removed) that could not be saved goes back to what the library holds, and a toast says so, with Try Again where trying again can help.</li>
+  <li>Someone whose role may not edit sees the details that only show: the title large, a row only for a field that has a value, chips without a cross, and nothing that takes a change.</li></ol>
+</section>
+<section><h3>GNOME: tags in the details<small>gnome/details-tags.html</small></h3>
+<div class="pic"><img src="gnome/details-tags.png" alt="GNOME: tags in the details" loading="lazy"></div>
+<ol><li>The tag entry of Add With Options, in the pane. Typing suggests tags, leaving out those the item carries. Enter adds the suggestion chosen, or the text typed, to the item at once.</li>
+  <li>A name no tag has is offered last. Entering it makes the tag at once: there is no Add button to wait for, so the chip carries no plus.</li>
+  <li>A chip is two buttons: its name goes to the tag as a place, and its cross takes the tag off the item at once.</li>
+  <li>Backspace in the empty entry removes nothing: it moves the focus to the last chip, where Backspace or Delete removes it. A Backspace held down stops at the empty entry.</li>
+  <li>Page Down from inside the entry goes to the next item and leaves the focus in the entry, ready for that item's tags. This item has no tag and no description yet.</li></ol>
 </section>
 <section><h3>GNOME: the add button<small>gnome/add-menu.html</small></h3>
 <div class="pic"><img src="gnome/add-menu.png" alt="GNOME: the add button" loading="lazy"></div>

@@ -194,7 +194,8 @@ is not empty, does not start with `-`, and holds no whitespace, `(`, `)`, `"` or
 ([search-and-viewing.md](search-and-viewing.md#canonical-text)).
 
 **Built-in fields** (owner's choice, 2026-12-09): title, description, artist (one text
-value), source URL, rating (1 to 5), content date (extracted from the file or set by
+value), source (one text value: where the item came from, a web address or anything
+else, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), rating (1 to 5), content date (extracted from the file or set by
 hand), added date, added by, changed date, changed by, kind, media type, size, width,
 height, duration, page count. Media type, width, height and duration belong to each
 version, and an item's are those of the default version of its first page, which for a
@@ -209,11 +210,11 @@ fills the item's content date, title and artist only while they are empty, so a 
 by hand is never overwritten. It sets the kind, media type, width, height and duration of
 every version of every page to what the file says, replacing what the add guessed. It
 leaves the changed date and changed by alone: reading a file is not an edit. Description,
-source URL and rating are never filled from a file.
+source and rating are never filled from a file.
 
 **Keys of the built-in fields** (owner's choice, 2026-12-09,
 [decision 0041](../decisions/0041-a-custom-date-is-a-moment.md)): `title`, `description`,
-`artist`, `source` (the source URL), `rating`, `date` (the content date), `added`,
+`artist`, `source`, `rating`, `date` (the content date), `added`,
 `added_by`, `changed`, `changed_by`, `kind`, `type` (the media type), `size`, `width`,
 `height`, `duration`, `pages` (the page count). Of these, `title`, `description`,
 `artist`, `source`, `rating` and `date` are edited by hand; the rest are the library's
@@ -250,8 +251,9 @@ at most 128 characters. A value is:
 - **Editing.** An item's fields are edited by one operation on one field of one item,
   each named by its key: `set` and `clear`. The editable built-in fields (`title`,
   `description`, `artist`, `source`, `rating`, `date`) are set and cleared the same way,
-  title, description and artist by a string (the empty string clears), `source` by an
-  absolute URL, `rating` by an integer from 1 to 5, `date` by an integer of milliseconds.
+  title, description, artist and source by a string (the empty string clears; for
+  `source` the server takes only an absolute URL until `source-text` is built),
+  `rating` by an integer from 1 to 5, `date` by an integer of milliseconds.
   A key no field has, a built-in key that is not editable, a key given twice, and a value
   of the wrong type are refused, and the edit applies in full or not at all. An edit that
   changes something sets the item's changed date and changed by; setting the value an

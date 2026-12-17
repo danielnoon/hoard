@@ -62,7 +62,8 @@ its own session; how many run at once is the owner's call.
 | `gnome-suggestions` | `gnome-search-suggestions` | `gnome-library` |
 | `gnome-adding` | `gnome-add`, `gnome-add-progress`, `gnome-add-with-options`, `gnome-new-collection` | `gnome-viewer`, `gnome-background-and-sharing`, `items-ready` |
 | `design-gnome-editing` | `design-gnome-editing` | `gnome-viewer` |
-| `gnome-editing` | `vm-item-editing`, `gnome-details-tags`, `gnome-details-fields` | `design-gnome-editing`, `gnome-adding` |
+| `source-text` | `source-text` | `backlog-server-storage` |
+| `gnome-editing` | `vm-item-editing`, `gnome-details-tags`, `gnome-details-text`, `gnome-details-picks` | `design-gnome-editing`, `gnome-adding`, `source-text` |
 | `items-ready` | `items-ready`, `upload-waits-ready` | nothing |
 | `formats-server` | `format-set`, `refused-files`, `convert-pictures`, `convert-video-and-sound` | `backlog-server-storage` |
 | `formats-clients` | `vm-formats`, `gnome-formats`, `gnome-animations`, `android-formats` | `formats-server`, `gnome-adding`, `android-viewer`, `backlog-core` |
@@ -105,7 +106,12 @@ its own session; how many run at once is the owner's call.
   starts before it is approved
   ([decision 0016](decisions/0016-app-design-before-app-code.md)). `gnome-editing` waits
   for `gnome-adding` as well, whose `gnome-add-with-options` builds the tag entry it
-  reuses ([decision 0066](decisions/0066-gnome-details-are-edited-in-m2.md)).
+  reuses ([decision 0066](decisions/0066-gnome-details-are-edited-in-m2.md)), and for
+  `source-text`, which renames the item's source under the core's viewer
+  ([decision 0077](decisions/0077-an-items-source-is-any-text.md)). `source-text`
+  changes the server's fields and items and the records the core reads them into: it
+  is small, and waits for `backlog-server-storage`, which is in the same files of the
+  API.
 - `formats-server` and `formats-clients` build
   [decision 0071](decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md):
   Hoard takes only media, in a fixed set of formats, and the server converts into it
@@ -187,6 +193,14 @@ its own session; how many run at once is the owner's call.
   writes the cost into [server.md](design/server.md#converting), and settles what a
   conversion keeps of further sound and subtitle streams, of tags and cover art, and
   of high dynamic range.
+- [ ] `source-text` (medium; after `purge-and-media`): an item's source is any text
+  ([decision 0077](decisions/0077-an-items-source-is-any-text.md),
+  [data-model.md](design/data-model.md#fields)): `PATCH /api/items/{id}/fields` sets
+  `source` by a string, as it sets `artist`, the empty string clearing it; the item's
+  `source_url` becomes `source` in the API and, by a migration, in the database, and
+  the core, the developer client and both apps follow the name. Both apps' details go
+  on showing a source that is an `http` or `https` address as a link and any other as
+  text.
 - [ ] `vm-formats` (large; after `convert-video-and-sound`): the core follows
   ([core.md](design/core.md)): the viewer's item carries its original, with its type's
   name and size in the details; the upload list fails a file the library refused with
@@ -312,7 +326,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   glycin crate, deferred on 2026-12-13 for its 60 to 100 crates, or GStreamer, which
   the app already has (whether it plays an animated WebP is not checked). Takes issue
   #227.
-- [ ] `design-gnome-editing` (extra large; after `gnome-details`): a design slice. The
+- [x] `design-gnome-editing` (extra large; after `gnome-details`): a design slice. The
   details pane while it is edited is approved, with mockups, in
   [gnome-screens.md](design/gnome-screens.md#details): tags added with suggestions and
   removed, a new tag made by typing its name; the title, the description, the built-in
@@ -323,16 +337,47 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   [core.md](design/core.md), what the core's viewer offers for an edit, for both apps
   ([decision 0066](decisions/0066-gnome-details-are-edited-in-m2.md)).
 - [ ] `vm-item-editing` (large; after `design-gnome-editing`): the core's viewer edits
-  the item it shows, as the design slice settled: its tags, title, description and
-  field values change through the API, each edit saving itself, with its failure
-  reported and a change from another device read in.
+  the item it shows, as [core.md](design/core.md#editing-an-item) gives it: commands
+  that add and remove a tag and set and clear a field, each naming its item by id and
+  answering with a typed reason when it fails; the details listing every field the library has, with its type,
+  its choices, whether it can be edited and the address a value opens when it is a web
+  address, the source as text among them; the shell's abilities to edit and to make
+  tags; edits shown at once, sent in order, read again and carried through a step and
+  a dropped future; and a grid under an open viewer that meets this device's own edit
+  as it meets another device's, in place. Both apps' details go on showing only the
+  fields that have a value, in the fields' new order. A command
+  for each in the developer client.
 - [ ] `gnome-details-tags` (medium; after `vm-item-editing`, `gnome-add-with-options`):
-  tags are added and removed in [details](design/gnome-screens.md#details), with
-  suggestions and a new tag made by typing its name, in the tag entry
-  `gnome-add-with-options` built.
-- [ ] `gnome-details-fields` (medium; after `gnome-details-tags`): the title, the
-  description, the built-in fields a person sets and the values of custom fields are
-  edited in [details](design/gnome-screens.md#details), each by its type.
+  someone who may edit sees [the form that takes edits](design/gnome-screens.md#editing-the-details),
+  its rows kept from item to item, and adds and removes tags in it
+  ([Tags in the details](design/gnome-screens.md#tags-in-the-details)), in the tag
+  entry `gnome-add-with-options` built: suggestions, a new tag made by typing its
+  name, a chip's Remove, Ctrl+T, and a pick that could not be saved
+  ([An edit that is not saved](design/gnome-screens.md#an-edit-that-is-not-saved)).
+  Page Up and Page Down step from inside the details, in either form, with the focus
+  kept and the form staying while the next item's details are read
+  ([From item to item](design/gnome-screens.md#from-item-to-item)); quitting waits for
+  an edit on its way ([Saving](design/gnome-screens.md#saving)); and Escape takes
+  its new order ([Keys in the details](design/gnome-screens.md#keys-in-the-details)).
+  The title, the description and the fields show as they did until the next two
+  slices.
+- [ ] `gnome-details-text` (medium; after `gnome-details-tags`): the rows that are
+  typed in: [Title and Description](design/gnome-screens.md#title-and-description),
+  and a text, the source, a web address and a number among
+  [the fields](design/gnome-screens.md#a-row-for-each-type-of-field), every field of
+  those types having its row, a link opened by its button. [Saving](design/gnome-screens.md#saving) on Enter and on
+  leaving, Escape putting back, text that is not valid or not saved with its note and
+  Try Again, text dropped when its item is left, and
+  [a change from another device](design/gnome-screens.md#a-change-from-another-device)
+  while typing.
+- [ ] `gnome-details-picks` (medium; after `gnome-details-text`): the rows that are
+  picked from: the rating's stars, [a date](design/gnome-screens.md#a-date) with its
+  popover, a yes or no and a single choice
+  ([A row for each type of field](design/gnome-screens.md#a-row-for-each-type-of-field)),
+  each saving when the pick is made, with its toast when it could not be saved. With
+  it every field has its row, and
+  [the narrow sheet](design/gnome-screens.md#editing-in-the-narrow-sheet) is checked
+  with all of them.
 
 ### Android
 

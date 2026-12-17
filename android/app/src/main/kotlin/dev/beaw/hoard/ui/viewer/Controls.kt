@@ -118,8 +118,8 @@ class PlayerState(val player: Player) : Player.Listener {
     var error by mutableStateOf(player.playerError)
         private set
 
-    /** Whether the player has reported a picture size for what it holds. */
-    var videoSized by mutableStateOf(sized(player))
+    /** The shape of the picture the player reports for what it holds ([videoAspect]); null while it reports none. */
+    var videoAspect by mutableStateOf(aspectOf(player))
         private set
 
     /** The subtitles to show now, as text. */
@@ -141,7 +141,7 @@ class PlayerState(val player: Player) : Player.Listener {
         speed = player.playbackParameters.speed
         tracks = tracksOf(player.currentTracks)
         error = player.playerError
-        videoSized = sized(player)
+        videoAspect = aspectOf(player)
         cues = cuesOf(player)
     }
 
@@ -150,7 +150,8 @@ class PlayerState(val player: Player) : Player.Listener {
     }
 }
 
-private fun sized(player: Player): Boolean = player.videoSize.width > 0 && player.videoSize.height > 0
+private fun aspectOf(player: Player): Float? =
+    player.videoSize.let { videoAspect(it.width, it.height, it.pixelWidthHeightRatio) }
 
 private fun cuesOf(player: Player): List<String> =
     player.currentCues.cues.mapNotNull { cue -> cue.text?.toString()?.takeIf { it.isNotBlank() } }
@@ -299,7 +300,6 @@ fun VideoPage(
     onClick: () -> Unit,
     onSeek: (Long) -> Unit,
     aspect: Float?,
-    videoSized: Boolean,
     shutter: @Composable BoxScope.() -> Unit,
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -339,9 +339,8 @@ fun VideoPage(
                 )
             },
     ) {
-        // Fitted to the file's shape from the first frame, so the surface never fills the page
-        // before the player reports the picture's size (or still holds the item before's). A file
-        // whose shape is not known keeps the shutter over the surface until the size comes.
+        // Fitted to the shape the player last reported for the item, which the page keeps when the
+        // player is let go (a closing viewer), so the surface never fills the page with a frame.
         ContentFrame(
             player = player,
             modifier = if (aspect != null) Modifier.align(Alignment.Center).aspectRatio(aspect) else Modifier.fillMaxSize(),
@@ -349,7 +348,8 @@ fun VideoPage(
             contentScale = ContentScale.Fit,
             shutter = { Box(Modifier.fillMaxSize()) { shutter() } },
         )
-        if (aspect == null && !videoSized) Box(Modifier.fillMaxSize()) { shutter() }
+        // No frame is shown unfitted: until the shape is known the thumbnail covers it.
+        if (aspect == null) Box(Modifier.fillMaxSize()) { shutter() }
         // Subtitles, as text over the lower part of the picture.
         if (cues.isNotEmpty()) {
             Text(

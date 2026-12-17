@@ -20,6 +20,6 @@ error code, including `ERROR_CODE_DECODING_RESOURCES_RECLAIMED`, stays the strea
 
 ## Consequences
 
-A file that fails to decode is not retried; if a decoder fails for a reason that a second try
-would cure, the page offers no way but Back and returning to the item, which plays it anew.
-Trying another decoder for the file is #246.
+A file that fails to decode is not retried. The failure is kept for the item: closing the
+viewer and opening the item from the grid again plays it anew, but swiping away and back
+shows the page again. Trying another decoder for the file is #246.

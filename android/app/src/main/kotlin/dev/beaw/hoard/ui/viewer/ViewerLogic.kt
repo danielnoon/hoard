@@ -96,12 +96,13 @@ sealed interface ViewerPage {
 }
 
 /**
- * The shape (width over height) a video's frame is fitted to before the player knows the
- * picture's: the file's, when both sides are known and above zero; else null.
+ * The shape (width over height) of the picture the player reports: its [width] and [height]
+ * (Media3 has applied the rotation) and [pixelRatio]; null while either side is 0.
  */
-fun frameAspect(width: UInt?, height: UInt?): Float? {
-    if (width == null || height == null || width == 0u || height == 0u) return null
-    return width.toFloat() / height.toFloat()
+fun videoAspect(width: Int, height: Int, pixelRatio: Float): Float? {
+    if (width <= 0 || height <= 0) return null
+    val ratio = if (pixelRatio > 0f) pixelRatio else 1f
+    return width * ratio / height
 }
 
 /**

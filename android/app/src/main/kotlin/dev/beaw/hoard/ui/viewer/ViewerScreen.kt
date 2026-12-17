@@ -990,6 +990,10 @@ private fun CurrentPage(
     val pagePadding = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 64.dp)
     // Only a picture zooms.
     if (view.page !is ViewerPage.Picture) LaunchedEffect(Unit) { onZoomed(false) }
+    // The shape the player last reported for this item, kept when the player is let go.
+    var aspect by remember(item?.id) { mutableStateOf<Float?>(null) }
+    val reported = playerState?.takeIf { it.mediaId == playRequest(view)?.id }?.videoAspect
+    if (reported != null && reported != aspect) aspect = reported
     when (val page = view.page) {
         ViewerPage.Waiting -> Box(Modifier.fillMaxSize().tapToToggle(onTap)) {
             Enlarged(item)
@@ -1003,8 +1007,7 @@ private fun CurrentPage(
             onTap = onTap,
             onClick = onPlayPause,
             onSeek = { by -> player?.let { it.seekTo((it.currentPosition + by).coerceAtLeast(0)) } },
-            aspect = frameAspect(page.file.width, page.file.height),
-            videoSized = playerState?.videoSized == true && playerState.mediaId == playRequest(view)?.id,
+            aspect = aspect,
         ) { Enlarged(item) }
         is ViewerPage.Sound -> SoundPage(view.title, view.state.details?.description, page.cover, noPicture = false, onTap = onTap)
         is ViewerPage.SoundOfVideo -> SoundPage(view.title, view.state.details?.description, null, noPicture = true, onTap = onTap)

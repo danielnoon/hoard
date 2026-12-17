@@ -92,14 +92,13 @@ class ViewerLogicTest {
     }
 
     @Test
-    fun a_frame_is_fitted_to_the_files_shape_when_both_sides_are_known() {
-        assertEquals(16f / 9f, frameAspect(1920u, 1080u)!!, 0.0001f)
-        assertEquals(9f / 16f, frameAspect(1080u, 1920u)!!, 0.0001f)
-        assertEquals(1f, frameAspect(5u, 5u)!!, 0.0001f)
-        assertNull(frameAspect(null, 1080u))
-        assertNull(frameAspect(1920u, null))
-        assertNull(frameAspect(0u, 1080u))
-        assertNull(frameAspect(1920u, 0u))
+    fun a_frames_shape_is_the_one_the_player_reports_with_its_pixel_shape() {
+        assertEquals(16f / 9f, videoAspect(1920, 1080, 1f)!!, 0.0001f)
+        assertEquals(9f / 16f, videoAspect(1080, 1920, 1f)!!, 0.0001f)
+        assertEquals(2f, videoAspect(1000, 1000, 2f)!!, 0.0001f)
+        assertEquals(16f / 9f, videoAspect(1920, 1080, 0f)!!, 0.0001f)
+        assertNull(videoAspect(0, 1080, 1f))
+        assertNull(videoAspect(1920, 0, 1f))
     }
 
     @Test

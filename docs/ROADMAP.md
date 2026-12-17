@@ -332,7 +332,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   [playing with Hoard out of sight](design/android-screens.md#playing-with-hoard-out-of-sight):
   a sound, and a video's sound, play on while the viewer is the open screen; Android's
   media controls; headphones, calls and other players.
-- [ ] `android-viewer-fixes` (medium; after `android-background-playback`): what the
+- [x] `android-viewer-fixes` (medium; after `android-background-playback`): what the
   owner found in the viewer on 2026-12-16. A video the device cannot decode says "Can't
   play" with its codec named, never "The library did not answer". A video or a picture is
   fitted from its first frame, with no flash of a larger size. A state's page fades as

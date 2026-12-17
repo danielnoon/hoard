@@ -298,14 +298,18 @@ struct Format {
 }
 
 #[derive(Debug, Default, Deserialize)]
-struct Stream {
+pub(crate) struct Stream {
     codec_type: Option<String>,
     codec_name: Option<String>,
+    /// The codec's profile by name, such as `High` or `Main 10`.
+    profile: Option<String>,
     width: Option<i64>,
     height: Option<i64>,
     /// As text.
     nb_frames: Option<String>,
     pix_fmt: Option<String>,
+    /// Whether and how the picture is interlaced: `progressive`, `tt`, `bb`, ...
+    field_order: Option<String>,
     /// As text, `num:den`.
     sample_aspect_ratio: Option<String>,
     #[serde(default)]
@@ -332,6 +336,32 @@ struct Disposition {
 impl Stream {
     fn is(&self, codec_type: &str) -> bool {
         self.codec_type.as_deref() == Some(codec_type)
+    }
+
+    /// Whether it is a picture stream: a video stream that is not an attached picture.
+    pub(crate) fn is_picture(&self) -> bool {
+        self.is("video") && self.disposition.attached_pic == 0
+    }
+
+    /// Whether it is a sound stream.
+    pub(crate) fn is_sound(&self) -> bool {
+        self.is("audio")
+    }
+
+    pub(crate) fn codec_name(&self) -> Option<&str> {
+        self.codec_name.as_deref()
+    }
+
+    pub(crate) fn profile(&self) -> Option<&str> {
+        self.profile.as_deref()
+    }
+
+    pub(crate) fn pix_fmt(&self) -> Option<&str> {
+        self.pix_fmt.as_deref()
+    }
+
+    pub(crate) fn field_order(&self) -> Option<&str> {
+        self.field_order.as_deref()
     }
 
     fn frames(&self) -> Option<u64> {
@@ -394,6 +424,32 @@ fn displayed(stream: &Stream, width: u32, height: u32, stretch: bool) -> (u32, u
 }
 
 impl Report {
+    pub(crate) fn streams(&self) -> &[Stream] {
+        &self.streams
+    }
+
+    /// The demuxer's names, comma-separated, such as `mov,mp4,m4a,3gp,3g2,mj2`.
+    pub(crate) fn format_name(&self) -> Option<&str> {
+        self.format.format_name.as_deref()
+    }
+
+    /// The `major_brand` tag of a file of the MP4 family, trimmed; `None` for any other
+    /// format.
+    pub(crate) fn major_brand(&self) -> Option<&str> {
+        let format = self.format_name().unwrap_or_default();
+        if !format.split(',').any(|part| part == "mov") {
+            return None;
+        }
+        Some(
+            self.format
+                .tags
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("major_brand"))?
+                .1
+                .trim(),
+        )
+    }
+
     /// Whether the file's picture has its alpha plane as a second video stream: a
     /// picture stream, not a cover, in a gray pixel format and the first one's size.
     pub fn has_alpha_stream(&self) -> bool {
@@ -531,19 +587,8 @@ fn video_kind(report: &Report, stream: &Stream) -> Kind {
 
 /// What an ISO base media file's `major_brand` says it is, for the images and image
 /// sequences that share the MP4 demuxer.
-fn by_brand(report: &Report) -> Option<(Kind, &'static str)> {
-    let format = report.format.format_name.as_deref().unwrap_or_default();
-    if !format.split(',').any(|part| part == "mov") {
-        return None;
-    }
-    let brand = report
-        .format
-        .tags
-        .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case("major_brand"))?
-        .1
-        .trim();
-    Some(match brand {
+pub(crate) fn by_brand(report: &Report) -> Option<(Kind, &'static str)> {
+    Some(match report.major_brand()? {
         "avif" => (Kind::Image, "image/avif"),
         "avis" => (Kind::Animation, "image/avif"),
         "heic" | "heix" | "heim" | "heis" => (Kind::Image, "image/heic"),

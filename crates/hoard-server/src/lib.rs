@@ -10,6 +10,7 @@ pub mod connections;
 pub mod db;
 pub mod events;
 pub mod fields;
+pub mod formats;
 pub mod ingest;
 pub mod invite;
 pub mod items;

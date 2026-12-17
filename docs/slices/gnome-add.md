@@ -176,45 +176,6 @@ The owner decided on 2026-12-16 that a plural in the strings catalog may carry
 
 ## Next step
 
-The implementer fixes the review's findings, in this slice's files, and returns a
-report. These fixes are not reviewed again.
-
-1. **Drop target accepts any drag.** `adding.rs` `connect_accept` replaces the class
-   handler's format check (first-wins accumulator), so a text drag shows the cover.
-   The handler must also require that the drop offers a `gdk::FileList` (check
-   `drop.formats()` against the target's formats, e.g. `contain_type`) and the COPY
-   action, or be removed so the class handler runs while `enter` refuses.
-2. **The empty-library page's "Add Files…" button** (gnome-screens.md, A grid, States:
-   "Add Files…, from `gnome-add`"). In `grid/view.rs`, the Empty library status page
-   (not the one for a role that cannot add) gets a button "Add Files…" with the
-   `pill` and `suggested-action` styles, action `win.add-files`, centred under the
-   body. Reuse `add_files_item` for its label if the catalog's form fits, otherwise add
-   a key. Acceptance: the button shows on an empty library for a role that can add and
-   opens the chooser.
-3. **Plurals may carry `label`.** Extend `xtask/src/strings` so a plural may have
-   `label = true` (and only that of `label`/`dialog`/`gnome`/`android`; `dialog` stays
-   text-only): GNOME raises both `one` and `other` to title case by the same rule as
-   text; Android takes them as written. Update the check's rule and its tests, and
-   `docs/design/strings.md` (the fields table and "Rules the check enforces"). Then
-   write `drop_to_add_files` in sentence case ("Drop to add 1 file", "Drop to add
-   {count} files") with `label = true`, regenerate with `cargo xtask strings`, and check
-   the GNOME output is "Drop to Add 1 File" / "Drop to Add 12 Files" (the existing
-   unit tests). Run the xtask's own tests (`cargo test -p xtask strings` or the
-   narrowest name that covers it).
-4. **Catalog notes.** `add_folder`'s note: only the folder chooser's title.
-   `pasted_image`'s note: say it is the file name on every platform that pastes, kept
-   in this form by the owner's choice.
-5. **A browser's copied picture.** In `paste`, when the clipboard's file list has no
-   entry with a local path and the clipboard also offers a texture, add the texture
-   instead.
-6. **Re-check the role after a chooser.** `chosen` adds nothing unless `open()` holds
-   (role still can add) — but a chooser's own modal dialog is not an `AdwDialog`, so
-   check only the role there.
-7. **No blocking on the main thread.** `show_cover` stats every preloaded file on the
-   main thread: read the types off it (`gio::spawn_blocking` on the paths, or
-   `query_info_future`), show "Drop to Add" until they are read, and ignore an answer
-   for a drag that has left. If `gdk::Texture` is `Send`, encode the pasted PNG in
-   `gio::spawn_blocking` too; if not, leave it and say so.
-8. **Adds dropped without a word.** In `Window::set_core`, give `Adding` the upload list
-   before any early return (the `Thumbnails::new` failure path). `add_paths` and
-   `add_picture` log `hoard-gnome: …` when there is no upload list yet.
+Review findings 1 to 8 are fixed (commits after 72cfa5d). The orchestrator checks the
+diff, pushes, builds the Flatpak for the owner's look, and writes what was seen about
+folders through the sandbox into gnome-screens.md.

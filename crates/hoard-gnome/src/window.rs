@@ -1982,6 +1982,9 @@ impl Window {
         if self.content.maker.borrow().is_some() {
             return;
         }
+        if let Some(adding) = &*self.content.adding.borrow() {
+            adding.set_uploads(core.uploads());
+        }
         let loader = match Thumbnails::new(socket) {
             Ok(loader) => loader,
             Err(error) => {
@@ -1995,9 +1998,6 @@ impl Window {
             originals,
             self.toasts.clone(),
         ));
-        if let Some(adding) = &*self.content.adding.borrow() {
-            adding.set_uploads(core.uploads());
-        }
         *self.content.maker.borrow_mut() = Some((core.clone(), loader));
         if let Some(last) = core.shell().last_shown() {
             let (place, row) = sidebar::restore(last.place);

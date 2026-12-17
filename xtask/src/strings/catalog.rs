@@ -915,7 +915,9 @@ mod tests {
             }
         );
         fails_with(
-            &one_key("args = { count = \"number\" }\none = \"A\\nb\"\nother = \"{count}\"\nlabel = true"),
+            &one_key(
+                "args = { count = \"number\" }\none = \"A\\nb\"\nother = \"{count}\"\nlabel = true",
+            ),
             "line break",
         );
     }

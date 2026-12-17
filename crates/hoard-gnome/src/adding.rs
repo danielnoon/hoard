@@ -81,6 +81,8 @@ pub struct Adding {
     /// The cover over the window while files are dragged over it, and its title.
     cover: gtk::Box,
     title: gtk::Label,
+    /// Numbers the drags, so that the types read for one that has left are ignored.
+    drag: Cell<u64>,
     add_files: gio::SimpleAction,
     add_folder: gio::SimpleAction,
 }
@@ -130,6 +132,7 @@ impl Adding {
             last_folder: RefCell::new(None),
             cover,
             title,
+            drag: Cell::new(0),
             add_files: gio::SimpleAction::new("add-files", None),
             add_folder: gio::SimpleAction::new("add-folder", None),
         });
@@ -233,6 +236,9 @@ impl Adding {
     /// What a chooser answered: a dismissed one adds nothing.
     fn chosen(&self, chosen: Result<gio::ListModel, glib::Error>) {
         match chosen {
+            // The role may have changed while the chooser was open; the chooser's own
+            // modal is not an `AdwDialog`, so only the role is looked at.
+            Ok(_) if self.can_add.get() != Some(true) => {}
             Ok(list) => {
                 let files: Vec<gio::File> = list.iter::<gio::File>().flatten().collect();
                 if let Some(parent) = files.first().and_then(|file| file.parent()) {
@@ -257,6 +263,7 @@ impl Adding {
     /// Hands `files` to the upload list; one with no path is skipped.
     fn add_paths(&self, files: Vec<gio::File>) {
         let Some(uploads) = self.uploads.borrow().clone() else {
+            eprintln!("hoard-gnome: not added, there is no upload list yet");
             return;
         };
         let paths: Vec<String> = files
@@ -277,51 +284,72 @@ impl Adding {
         }
     }
 
-    /// Adds what the clipboard holds: files, else a picture; text does nothing.
+    /// Adds what the clipboard holds: files, else a picture; text does nothing. A browser
+    /// offers a picture's address as a file with no path next to the picture itself: the
+    /// picture is added then.
     pub fn paste(self: &Rc<Self>) {
         if !self.open() {
             return;
         }
         let clipboard = self.window.clipboard();
         let formats = clipboard.formats();
+        let (files, picture) = (
+            formats.contains_type(gdk::FileList::static_type()),
+            formats.contains_type(gdk::Texture::static_type()),
+        );
         let adding = self.clone();
-        if formats.contains_type(gdk::FileList::static_type()) {
-            glib::spawn_future_local(async move {
+        glib::spawn_future_local(async move {
+            if files {
                 match clipboard
                     .read_value_future(gdk::FileList::static_type(), glib::Priority::DEFAULT)
                     .await
                 {
                     Ok(value) => {
                         if let Ok(list) = value.get::<gdk::FileList>() {
-                            adding.add_paths(list.files());
+                            let files = list.files();
+                            if !picture || files.iter().any(|file| file.path().is_some()) {
+                                adding.add_paths(files);
+                                return;
+                            }
                         }
                     }
                     Err(error) => eprintln!("hoard-gnome: could not read the clipboard: {error}"),
                 }
-            });
-        } else if formats.contains_type(gdk::Texture::static_type()) {
-            glib::spawn_future_local(async move {
+            }
+            if picture {
                 match clipboard.read_texture_future().await {
                     Ok(Some(texture)) => adding.add_picture(&texture),
                     Ok(None) => {}
                     Err(error) => eprintln!("hoard-gnome: could not read the clipboard: {error}"),
                 }
-            });
-        }
+            }
+        });
     }
 
     /// Adds a copied picture as a PNG.
     fn add_picture(&self, texture: &gdk::Texture) {
         let Some(uploads) = self.uploads.borrow().clone() else {
+            eprintln!("hoard-gnome: not added, there is no upload list yet");
             return;
         };
         let Ok(now) = glib::DateTime::now_local() else {
             return;
         };
-        let png = texture.save_to_png_bytes().to_vec();
-        if let Err(error) = uploads.add_image(pasted_image_name(&now), png, self.options()) {
-            eprintln!("hoard-gnome: could not add the picture: {error}");
-        }
+        let name = pasted_image_name(&now);
+        let options = self.options();
+        let texture = texture.clone();
+        glib::spawn_future_local(async move {
+            // Encoding a large picture takes a while: not on the main thread.
+            let png = gio::spawn_blocking(move || texture.save_to_png_bytes().to_vec()).await;
+            match png {
+                Ok(png) => {
+                    if let Err(error) = uploads.add_image(name, png, options) {
+                        eprintln!("hoard-gnome: could not add the picture: {error}");
+                    }
+                }
+                Err(_) => eprintln!("hoard-gnome: could not encode the picture"),
+            }
+        });
     }
 
     /// Ctrl+V on the window, after the focused widget: a text field keeps it.
@@ -351,9 +379,14 @@ impl Adding {
     fn connect_drop(self: &Rc<Self>) {
         let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
         target.set_preload(true);
+        // Only a drag that offers files and may be copied.
         target.connect_accept({
             let adding = Rc::downgrade(self);
-            move |_, _| adding.upgrade().is_some_and(|adding| adding.open())
+            move |_, drop| {
+                drop.formats().contains_type(gdk::FileList::static_type())
+                    && drop.actions().contains(gdk::DragAction::COPY)
+                    && adding.upgrade().is_some_and(|adding| adding.open())
+            }
         });
         target.connect_enter({
             let adding = Rc::downgrade(self);
@@ -380,7 +413,7 @@ impl Adding {
             let adding = Rc::downgrade(self);
             move |_| {
                 if let Some(adding) = adding.upgrade() {
-                    adding.cover.set_visible(false);
+                    adding.hide_cover();
                 }
             }
         });
@@ -390,7 +423,7 @@ impl Adding {
                 let Some(adding) = adding.upgrade() else {
                     return false;
                 };
-                adding.cover.set_visible(false);
+                adding.hide_cover();
                 if !adding.open() {
                     return false;
                 }
@@ -406,22 +439,51 @@ impl Adding {
         self.window.add_controller(target);
     }
 
-    /// Shows the cover, titled for what the drag holds so far.
-    fn show_cover(&self, target: &gtk::DropTarget) {
-        let entries: Option<Vec<Entry>> = target
+    /// Hides the cover, and so forgets the drag.
+    fn hide_cover(&self) {
+        self.drag.set(self.drag.get() + 1);
+        self.cover.set_visible(false);
+    }
+
+    /// Shows the cover, titled for what the drag holds so far. The files' types are read
+    /// off the main thread: until they are, the title is the one for an unknown count.
+    fn show_cover(self: &Rc<Self>, target: &gtk::DropTarget) {
+        let drag = self.drag.get() + 1;
+        self.drag.set(drag);
+        self.title.set_label(&drop_label(None));
+        self.cover.set_visible(true);
+        let Some(list) = target
             .value()
             .and_then(|value| value.get::<gdk::FileList>().ok())
-            .map(|list| list.files().iter().map(entry_of).collect());
-        self.title.set_label(&drop_label(entries.as_deref()));
-        self.cover.set_visible(true);
+        else {
+            return;
+        };
+        let paths: Vec<Option<std::path::PathBuf>> =
+            list.files().iter().map(|file| file.path()).collect();
+        let adding = self.clone();
+        glib::spawn_future_local(async move {
+            let Ok(entries) = gio::spawn_blocking(move || {
+                paths
+                    .iter()
+                    .map(|path| entry_of(path.as_deref()))
+                    .collect::<Vec<_>>()
+            })
+            .await
+            else {
+                return;
+            };
+            if adding.drag.get() == drag {
+                adding.title.set_label(&drop_label(Some(&entries)));
+            }
+        });
     }
 }
 
-/// What `file` is: its type is read from the file itself, quick for a local path.
-fn entry_of(file: &gio::File) -> Entry {
-    match file.query_file_type(gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE) {
-        gio::FileType::Regular => Entry::File,
-        gio::FileType::Directory => Entry::Folder,
+/// What the file at `path` is, read from the file itself; one with no path is unknown.
+fn entry_of(path: Option<&std::path::Path>) -> Entry {
+    match path.and_then(|path| std::fs::metadata(path).ok()) {
+        Some(meta) if meta.is_file() => Entry::File,
+        Some(meta) if meta.is_dir() => Entry::Folder,
         _ => Entry::Unknown,
     }
 }

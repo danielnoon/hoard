@@ -1002,7 +1002,7 @@ An `AdwSplitButton` ([add-menu](mockups/gnome/add-menu.png)).
 
 | Part | Does |
 |---|---|
-| The plus (1), Ctrl+O | Add Files: the system's file chooser (`GtkFileDialog`, several files, titled "Add Files", accept button "Add"), offering pictures, video and sound by default with All Files as its other filter (the library judges each file: [interaction.md](interaction.md#adding-files)), opening at the folder last added from |
+| The plus (1), Ctrl+O | Add Files: the system's file chooser (`GtkFileDialog`, several files, titled "Add Files", accept button "Add"), offering pictures, video and sound by default with All Files as its other filter (the library judges each file: [interaction.md](interaction.md#adding-files)), opening at the folder last added from while Hoard runs (owner, 2026-12-16) |
 | The arrow (2) | A menu: Add Files… (Ctrl+O); Add Folder… (3); Add With Options… (Shift+Ctrl+O) (4); under a separator, New Collection… (Shift+Ctrl+N) (5). M3 adds Add From an Address… above the separator |
 | Add Folder… | The system's chooser for folders, several at once, titled "Add Folder". One chooser cannot offer files and folders together, which is why this is its own item |
 
@@ -1018,8 +1018,9 @@ makes nothing in the library.
   "Drop to Add 12 Files", or "Drop to Add" when the count is not known. Dropping adds
   them at once.
 - **Paste:** Ctrl+V with focus anywhere but a text field adds the files on the
-  clipboard, or a copied picture, which becomes a PNG named "Pasted Image" with the
-  date and time. Text on the clipboard does nothing in M2.
+  clipboard, or a copied picture, which becomes a PNG named for the local date and time as
+  GNOME's Screenshot names its files, "Pasted Image 2026-12-16 14-03-22.png" (owner,
+  2026-12-16). Text on the clipboard does nothing in M2.
 - An open dialog takes neither, except Add With Options, which gathers what is dropped
   or pasted onto it.
 

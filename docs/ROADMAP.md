@@ -414,7 +414,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   play" with its codec named, never "The library did not answer". A video or a picture is
   fitted from its first frame, with no flash of a larger size. A state's page fades as
   the viewer closes, instead of resting on the shrinking thumbnail.
-- [ ] `android-banner` (medium; after `android-viewer-fixes`): the connection banner goes
+- [x] `android-banner` (medium; after `android-viewer-fixes`): the connection banner goes
   as soon as the library answers again, and sits above the search bar, its error
   container colour under Android's status bar (owner, 2026-12-16).
 - [ ] `android-formats` (medium; after `vm-formats`, `android-details`): Open original

@@ -195,7 +195,7 @@ H.264 1280x720 and 720x1280, AV1 1280x720, VP9 960x540, no rotation, square pixe
 
 So step 3 becomes:
 
-3. **The flash on closing** (`Controls.kt`, `ViewerScreen.kt`, `ViewerLogic.kt`):
+3. **The flash on opening and closing** (`Controls.kt`, `ViewerScreen.kt`, `ViewerLogic.kt`):
    - Take out `frameAspect` from the file's width and height, `VideoPage`'s `aspect` from
      the file, `PlayerState.videoSized` and the extra shutter, and their test.
    - Fit the frame to the shape **the player** last reported for the current item, and keep
@@ -209,14 +209,20 @@ So step 3 becomes:
      passes it to `VideoPage` as `aspect`. With an aspect, the `ContentFrame` is in a box of
      that ratio, centred in the page (as built now); without one, it fills the page as before.
      So the frame keeps its fitted shape through the shrink, when `player` is null.
-   - Keep the shutter as `ContentFrame` gives it (until the first frame).
+   - **Opening too** (the owner's screenshot from their phone, 2026-12-16: `two-languages.mp4`
+     at 0:00 with the controls shown, the picture stretched over the whole page). The first
+     frame can be drawn before the size reaches the page. So until the page has an aspect
+     for the current item (above), draw the shutter (`Enlarged(item)`, the thumbnail fitted)
+     over the `ContentFrame` as well as `ContentFrame`'s own shutter, so no frame is shown
+     unfitted. Once the aspect is known the shutter goes and the frame is in its box.
 4. Unchanged (the fade).
 5. Docs: rewrite the flash finding in `android-screens.md` to what was seen on the phone
    and what fixed it; drop the claim that the server's width and height fit the frame.
 
-Acceptance check 4 becomes: on the emulator, a screen recording of closing a playing 16:9
-video and a 9:16 one by Back, and by swiping down, has no frame in which the picture is
-stretched or fills the page; it stays its fitted shape while it shrinks into the tile. The
+Acceptance check 4 becomes: on the emulator, a screen recording of opening a 16:9 video and
+a 9:16 one from their tiles, swiping between them, and closing each by Back and by swiping
+down, has no frame in which the picture is stretched or fills the page; it stays its fitted
+shape while it shrinks into the tile. The
 orchestrator then installs the build on the owner's phone and records the same there.
 
 Also from the review, for the implementer: the decision record's sentence that going Back

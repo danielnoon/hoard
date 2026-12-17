@@ -124,6 +124,34 @@ and then shown.
 
 Built: steps 1 to 7 done; local checks pass (new_collection, sidebar, clippy). Owner's eyes pending.
 
+Built in b4c319c; main merged in (82f2f67). Finish-slice: scope matches the plan; the
+independent review (Opus) ran once, its findings below are being fixed (not reviewed
+again). Dropped: the active library changing while the dialog is open (a modal dialog
+blocks the ways to switch). The runtime's libadwaita (GNOME 51) has
+`adw_sidebar_section_set_suffix`, checked on the owner's machine, 2026-12-17.
+
 ## Next step
 
-The orchestrator checks and reviews, then closes the slice.
+The implementer fixes these, in this slice's files, and returns a report.
+
+1. **Shift+Ctrl+N under the viewer.** Add `new-collection` and `new-collection-top` to
+   the window's library actions that the viewer turns off (`window_actions` in
+   `Window::new`), so the grid under the viewer never changes place (gnome-screens.md,
+   the viewer's States). Enabled again on leaving the viewer only if the role can make
+   one.
+2. **A new top-level collection stays chosen.** When the answer arrives before the
+   shell's state lists the collection (a queued older state, or collections not yet
+   read), choose it once it is listed: use the sidebar's `pending` mechanism (a
+   `Sidebar::choose_when_listed(id)`, or `choose` setting `pending` when the row is not
+   there yet), so `update` does not fall back to All.
+3. **Copy.** "There is already a collection called “{name}” here" (curly quotes, as the
+   catalog's other names are quoted). `cancel`'s note names GNOME New Collection.
+4. **The index-to-place mapping** as a pure `places(&Rows) -> Vec<Option<Place>>` beside
+   `rows()`, used by the widget, with a test (placeholder present and absent, the
+   selection offset after it).
+5. **The same rule as adding.** `new_collection_at` gives `where_from` the shown grid
+   state's `place` (as `add_collections` does), not `self.location.place`.
+6. **While asked** the name row is insensitive, so a refusal names the text shown.
+7. **Guard the suffix.** Set `suffix` only if `AdwSidebarSection` has the property
+   (`ObjectExt::find_property`); without it, log once and leave the plus out (the
+   placeholder and the menu still make collections).

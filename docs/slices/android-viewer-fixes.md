@@ -229,7 +229,12 @@ Also from the review, for the implementer: the decision record's sentence that g
 and returning "plays it anew" is true only for closing the viewer and opening the item from
 the grid again; swiping away and back keeps the failure. Say so.
 
+Replanned step 3 built (commit after 3e335b7): `videoAspect` (pure, tested), `PlayerState.videoAspect`,
+`CurrentPage` remembers it per item, thumbnail shutter over the frame until known; file-shaped
+box and `videoSized` removed; decision 0070 sentence and the android-screens finding rewritten.
+Emulator check 4 (`rec/fin.mp4`: 16:9 and 9:16 MPEG-4, open, swipe, Back and swipe down on
+each): no stretched or page-filling frame; the picture keeps its shape while shrinking.
+
 ## Next step
 
-Implementer: step 3 as replanned, then the decision record's sentence, then the emulator
-recording for check 4.
+Orchestrator: review, push, install on the owner's phone and record there, roadmap, delete this file.

@@ -496,7 +496,9 @@ and the navigation stay.
   at the top of the page, above the bar, until the library answers again: a custom row in
   the error container colour, which reaches up under the status bar, with `cloud_off` and
   "Can’t reach Home library. Trying again…". It slides away with the bar as the grid
-  scrolls down and returns with it (owner, 2026-12-16). It has no button; the app keeps trying by itself. Tiles not yet loaded stay
+  scrolls down and returns with it (owner, 2026-12-16;
+  [decision 0073](../decisions/0073-the-android-connection-banner-sits-above-the-bar.md)).
+  It has no button; the app keeps trying by itself. Tiles not yet loaded stay
   empty wells.
 - **Can’t reach** (3) is shown on opening the app, or a library, that does not answer.
   The app keeps trying behind it, and Try again tries at once. The avatar still leads

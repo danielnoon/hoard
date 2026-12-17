@@ -3,12 +3,14 @@
 //!
 //! It moves the stored files that no `blobs` row names (a commit that failed after storing
 //! its bytes, a purge cut off between its write and its removals, a database restored from
-//! an older backup) to `blobs/held/`, deletes the thumbnails no row names, puts a held file
+//! an older backup) to `blobs/held/`, deletes the thumbnails of blobs neither named nor
+//! held, puts a held file
 //! back once a row names it again, and logs each row whose file is neither stored nor held.
 //! It works one of the store's 256 folders at a time under the store's
 //! [`Removal`](crate::blobs::Removal), so a commit storing bytes for a row it has not yet
-//! written is never taken for leftovers. Last, it deletes the files held for longer than
-//! [`HELD_FOR`] (decision 0074). A file it cannot move or delete is logged and counted, and
+//! written is never taken for leftovers. The thumbnails of a held blob stay with it. Last,
+//! it deletes the files held for longer than [`HELD_FOR`], with their thumbnails, except
+//! one a row names whose put-back failed in this run (decision 0074). A file it cannot move or delete is logged and counted, and
 //! the run goes on; it fails, to be retried, once it has worked everything. It does not
 //! hash files.
 //!
@@ -17,6 +19,7 @@
 
 use std::collections::BTreeSet;
 use std::future::Future;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use rusqlite::Connection;
@@ -60,21 +63,43 @@ impl Job for Reconcile {
     const KIND: &'static str = "reconcile";
 
     async fn run(self, context: Context) -> Result<(), Failure> {
+        // Only this job, one run at a time, moves files into or out of `held/`, and only
+        // its expiry below deletes them, so this stays true through the folders.
+        let held: Arc<BTreeSet<BlobId>> = Arc::new(
+            context
+                .blobs()
+                .held()
+                .await
+                .map_err(listing_held)?
+                .into_iter()
+                .map(|(blob, _)| blob)
+                .collect(),
+        );
         let mut failed = 0;
+        let mut not_put_back = BTreeSet::new();
         for folder in 0..=255u8 {
             if folder > 0 && context.is_stopping() {
                 return Err(Failure::stopped());
             }
-            failed += in_a_task(&context, move |context| async move {
-                reconcile(&context, folder).await
+            let held = held.clone();
+            let tidied = in_a_task(&context, move |context| async move {
+                reconcile(&context, folder, &held).await
             })
             .await?;
+            failed += tidied.failed;
+            not_put_back.extend(tidied.not_put_back);
             let done = u64::from(folder) + 1;
             if done % PROGRESS_EVERY == 0 {
                 context.progress(done, FOLDERS);
             }
         }
-        failed += in_a_task(&context, |context| async move { expire(&context).await }).await?;
+        if context.is_stopping() {
+            return Err(Failure::stopped());
+        }
+        failed += in_a_task(&context, move |context| async move {
+            expire(&context, &not_put_back).await
+        })
+        .await?;
         if failed > 0 {
             return Err(Failure::retry(format!(
                 "could not tidy {failed} files of the blob store; the log names them"
@@ -84,12 +109,17 @@ impl Job for Reconcile {
     }
 }
 
+fn listing_held(error: crate::blobs::Error) -> Failure {
+    Failure::retry(format!("could not list the held files: {error}"))
+}
+
 /// Runs one step in a task of its own, so that a job dropped at the stop deadline holds
 /// the gate until the step it began has finished: a file being moved or removed is never
 /// adopted again meanwhile.
-async fn in_a_task<F>(context: &Context, step: impl FnOnce(Context) -> F) -> Result<usize, Failure>
+async fn in_a_task<T, F>(context: &Context, step: impl FnOnce(Context) -> F) -> Result<T, Failure>
 where
-    F: Future<Output = Result<usize, Failure>> + Send + 'static,
+    T: Send + 'static,
+    F: Future<Output = Result<T, Failure>> + Send + 'static,
 {
     match tokio::spawn(step(context.clone())).await {
         Ok(done) => done,
@@ -98,9 +128,21 @@ where
     }
 }
 
-/// Reconciles one folder, under the store's removal. Gives how many files it could not
-/// move or delete, each of them logged.
-async fn reconcile(context: &Context, folder: u8) -> Result<usize, Failure> {
+/// What one folder's pass could not do.
+struct Tidied {
+    /// How many files it could not move or delete, each of them logged.
+    failed: usize,
+    /// The held blobs a row names that it could not put back, which must not expire.
+    not_put_back: Vec<BlobId>,
+}
+
+/// Reconciles one folder, under the store's removal. `held` is what was held when the run
+/// began.
+async fn reconcile(
+    context: &Context,
+    folder: u8,
+    held: &BTreeSet<BlobId>,
+) -> Result<Tidied, Failure> {
     let removal = context.blobs().removal().await;
     let stored: BTreeSet<BlobId> = context
         .blobs()
@@ -119,7 +161,10 @@ async fn reconcile(context: &Context, folder: u8) -> Result<usize, Failure> {
         .read(move |connection| rows_in(connection, folder))
         .await?;
 
-    let mut failed = 0;
+    let mut tidied = Tidied {
+        failed: 0,
+        not_put_back: Vec::new(),
+    };
     for blob in stored.difference(&rows) {
         match context.blobs().hold(blob, &removal).await {
             Ok(true) => {
@@ -128,17 +173,41 @@ async fn reconcile(context: &Context, folder: u8) -> Result<usize, Failure> {
             Ok(false) => {}
             Err(error) => {
                 tracing::error!("could not move the stored file of {blob} to held/: {error}");
-                failed += 1;
+                tidied.failed += 1;
             }
         }
     }
+    // A thumbnail goes with its file: one whose blob is stored (held just now, or not
+    // held because that failed) or was held already stays, and goes when the held file
+    // expires (decision 0074).
     let orphans: Vec<BlobId> = thumbnailed
         .into_iter()
-        .filter(|blob| !rows.contains(blob))
+        .filter(|blob| !rows.contains(blob) && !stored.contains(blob) && !held.contains(blob))
         .collect();
+    tidied.failed += remove_thumbnails(context, orphans).await;
+    for blob in rows.difference(&stored) {
+        match context.blobs().put_back(blob, &removal).await {
+            Ok(true) => tracing::info!("put the held file of {blob} back, since a row names it"),
+            Ok(false) => tracing::error!("the blob {blob} has a row but its file is missing"),
+            Err(error) => {
+                tracing::error!("could not put the held file of {blob} back: {error}");
+                tidied.failed += 1;
+                tidied.not_put_back.push(*blob);
+            }
+        }
+    }
+    drop(removal);
+    Ok(tidied)
+}
+
+/// Removes the thumbnails of `blobs`; gives how many blobs' it could not, each logged.
+async fn remove_thumbnails(context: &Context, blobs: Vec<BlobId>) -> usize {
+    if blobs.is_empty() {
+        return 0;
+    }
     let thumbnails = context.thumbnails().clone();
-    failed += tokio::task::spawn_blocking(move || {
-        orphans
+    tokio::task::spawn_blocking(move || {
+        blobs
             .iter()
             .filter(|blob| match thumbnails.remove(blob) {
                 Ok(()) => false,
@@ -150,41 +219,31 @@ async fn reconcile(context: &Context, folder: u8) -> Result<usize, Failure> {
             .count()
     })
     .await
-    .unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic()));
-    for blob in rows.difference(&stored) {
-        match context.blobs().put_back(blob, &removal).await {
-            Ok(true) => tracing::info!("put the held file of {blob} back, since a row names it"),
-            Ok(false) => tracing::error!("the blob {blob} has a row but its file is missing"),
-            Err(error) => {
-                tracing::error!("could not put the held file of {blob} back: {error}");
-                failed += 1;
-            }
-        }
-    }
-    drop(removal);
-    Ok(failed)
+    .unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic()))
 }
 
-/// Deletes the held files whose modified time is more than [`HELD_FOR`] ago, under the
-/// store's removal. Gives how many it could not delete, each of them logged. A held file
-/// that a row names again was put back by its folder's pass, so rows are not read here.
-async fn expire(context: &Context) -> Result<usize, Failure> {
+/// Deletes the held files whose modified time is more than [`HELD_FOR`] ago, with their
+/// thumbnails, under the store's removal, except those in `not_put_back`: a row names them
+/// and only putting them back failed. Gives how many files it could not delete, each of
+/// them logged. A held file that a row names was put back by its folder's pass, or is in
+/// `not_put_back`, so rows are not read again here.
+async fn expire(context: &Context, not_put_back: &BTreeSet<BlobId>) -> Result<usize, Failure> {
     let removal = context.blobs().removal().await;
-    let held = context
-        .blobs()
-        .held()
-        .await
-        .map_err(|error| Failure::retry(format!("could not list the held files: {error}")))?;
+    let held = context.blobs().held().await.map_err(listing_held)?;
     let Some(before) = SystemTime::now().checked_sub(HELD_FOR) else {
         return Ok(0);
     };
     let mut failed = 0;
+    let mut expired = Vec::new();
     for (blob, held_at) in held {
-        if held_at >= before {
+        if held_at >= before || not_put_back.contains(&blob) {
             continue;
         }
         match context.blobs().expire_held(&blob, &removal).await {
-            Ok(true) => tracing::info!("deleted the held file of {blob}, held for 30 days"),
+            Ok(true) => {
+                tracing::info!("deleted the held file of {blob}, held for 30 days");
+                expired.push(blob);
+            }
             Ok(false) => {}
             Err(error) => {
                 tracing::error!("could not delete the held file of {blob}: {error}");
@@ -192,6 +251,7 @@ async fn expire(context: &Context) -> Result<usize, Failure> {
             }
         }
     }
+    failed += remove_thumbnails(context, expired).await;
     drop(removal);
     Ok(failed)
 }
@@ -346,8 +406,8 @@ mod tests {
         Reconcile.run(context).await.unwrap();
 
         assert_eq!(library.has_files(&named.id), [true, true]);
-        // The stored file is held, not deleted; its thumbnail is deleted.
-        assert_eq!(library.has_files(&leftover.id), [false, false]);
+        // The stored file is held, not deleted, and its thumbnail is kept with it.
+        assert_eq!(library.has_files(&leftover.id), [false, true]);
         assert!(library.blobs.read(&leftover.id).await.unwrap().is_none());
         assert_eq!(library.held().await, vec![leftover.id]);
         assert!(library.blobs.held_path(&leftover.id).is_file());
@@ -377,6 +437,56 @@ mod tests {
         Reconcile.run(context).await.unwrap();
         assert!(library.held().await.is_empty());
         assert!(library.blobs.read(&stored.id).await.unwrap().is_some());
+        // Whole again: its thumbnail was kept while it was held.
+        assert_eq!(library.has_files(&stored.id), [true, true]);
+    }
+
+    /// Sets the modified time of `blob`'s held file to `days` days ago.
+    fn backdate_held(library: &Library, blob: &BlobId, days: u32) {
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        std::fs::File::open(library.blobs.held_path(blob))
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - day * days)
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_blob_stored_long_ago_is_held_for_30_days_from_the_move() {
+        let library = Library::new();
+        let stored = library.store("stored long ago", false).await;
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        std::fs::File::open(library.blobs.local_path(&stored.id).unwrap())
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - day * 31)
+            .unwrap();
+        let (context, _events, _stop) = library.context();
+        Reconcile.run(context).await.unwrap();
+        // The run that held it did not expire it.
+        assert_eq!(library.held().await, vec![stored.id]);
+    }
+
+    #[tokio::test]
+    async fn a_held_file_whose_put_back_fails_is_not_expired() {
+        let library = Library::new();
+        let stored = library.store("put back late", false).await;
+        let (context, _events, _stop) = library.context();
+        Reconcile.run(context).await.unwrap();
+        backdate_held(&library, &stored.id, 31);
+        library.row(stored.id).await;
+        library.blobs.fail_next_put_back();
+        let (context, _events, _stop) = library.context();
+        let failure = Reconcile.run(context).await.unwrap_err();
+        assert!(!failure.is_permanent(), "{failure}");
+        assert!(
+            failure.to_string().contains("could not tidy 1 files"),
+            "{failure}"
+        );
+        assert_eq!(library.held().await, vec![stored.id]);
+        // The next run puts it back.
+        let (context, _events, _stop) = library.context();
+        Reconcile.run(context).await.unwrap();
+        assert!(library.held().await.is_empty());
+        assert_eq!(library.has_files(&stored.id), [true, true]);
     }
 
     #[tokio::test]
@@ -386,17 +496,15 @@ mod tests {
         let recent = library.store("held 29 days ago", false).await;
         let (context, _events, _stop) = library.context();
         Reconcile.run(context).await.unwrap();
-        let day = std::time::Duration::from_secs(24 * 60 * 60);
-        for (blob, days) in [(old.id, 31), (recent.id, 29)] {
-            std::fs::File::open(library.blobs.held_path(&blob))
-                .unwrap()
-                .set_modified(std::time::SystemTime::now() - day * days)
-                .unwrap();
-        }
+        backdate_held(&library, &old.id, 31);
+        backdate_held(&library, &recent.id, 29);
         let (context, _events, _stop) = library.context();
         Reconcile.run(context).await.unwrap();
         assert_eq!(library.held().await, vec![recent.id]);
         assert!(!library.blobs.held_path(&old.id).exists());
+        // The thumbnails go with the file that expires, and stay with the one still held.
+        assert_eq!(library.has_files(&old.id), [false, false]);
+        assert_eq!(library.has_files(&recent.id), [false, true]);
     }
 
     #[tokio::test]
@@ -484,7 +592,8 @@ mod tests {
         drop(pin);
         // The folder it began is finished, its removals included, before a pin is given.
         let _pin = library.blobs.pin().await;
-        assert_eq!(library.has_files(&leftover.id), [false, false]);
+        assert_eq!(library.has_files(&leftover.id), [false, true]);
+        assert!(library.blobs.held_path(&leftover.id).is_file());
     }
 
     #[tokio::test]

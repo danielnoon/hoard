@@ -23,13 +23,17 @@ exist yet, and which leaves a large purge's leftovers in place for good).
 Reconcile moves a stored file that no row names into `blobs/held/` and stamps its
 modified time with the move. Each run deletes held files more than 30 days old
 (`blobs::HELD_FOR`). When a row names a blob whose file is missing but held, reconcile
-moves it back. Thumbnails with no row are still deleted, since they can be made again
-(owner, 2026-12-16, over refusing a mass removal, and over both).
+moves it back (owner, 2026-12-16, over refusing a mass removal, and over both). The
+thumbnails of a held blob stay in `derivatives/` and are deleted with the held file when
+it expires; a thumbnail whose blob has neither a row nor a held file is still deleted
+(owner, 2026-12-16, after review, over remaking thumbnails on put-back and over leaving
+them lost).
 
 ## Consequences
 
 A database restored by mistake loses nothing for 30 days. Putting the newer database back
-and starting the server again restores the files without anyone having to act. What a
+and starting the server again restores the files, with their thumbnails, without anyone
+having to act: the items come back whole. What a
 failed commit or a cut-off purge leaves behind takes disk space for 30 days before it is
 gone. Nothing lists or empties `held/` from the API; a later need for that is an issue of
 its own.

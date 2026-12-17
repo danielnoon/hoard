@@ -212,6 +212,8 @@ struct Inner {
     fail_sync_after_rename: AtomicUsize,
     /// Test hook: the next [`BlobStore::hold`] fails before it moves anything.
     fail_next_hold: AtomicBool,
+    /// Test hook: the next [`BlobStore::put_back`] fails before it moves anything.
+    fail_next_put_back: AtomicBool,
 }
 
 /// How many [`Pin`]s and [`Removal`]s have asked for the gate and not yet got it.
@@ -275,15 +277,21 @@ impl Inner {
         if self.fail_next_hold.swap(false, Ordering::SeqCst) {
             return Err(io::Error::other("injected hold failure"));
         }
-        let held = self.held_path(id);
-        // A held file of that name holds the same bytes, and is replaced.
-        match fs::rename(self.blob_path(id), &held) {
-            Ok(()) => {}
+        let stored = self.blob_path(id);
+        // Stamped, durably, while still in its folder, so that no file is ever in `held/`
+        // with the old time a failure between moving and stamping would leave, which the
+        // expiry would take at once. Its owner may set the time of a read-only file
+        // through a read-only handle.
+        let file = match File::open(&stored) {
+            Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(error) => return Err(error),
-        }
-        // Its owner may set the time of a read-only file through a read-only handle.
-        File::open(&held)?.set_modified(SystemTime::now())?;
+        };
+        file.set_modified(SystemTime::now())?;
+        file.sync_all()?;
+        drop(file);
+        // A held file of that name holds the same bytes, and is replaced.
+        fs::rename(&stored, self.held_path(id))?;
         // In `held/` before it is gone from its folder, after a power cut too.
         sync_dir(&self.held_dir())?;
         sync_dir(&self.shard(id)).map(|()| true)
@@ -291,6 +299,9 @@ impl Inner {
 
     /// Moves the held file of `id` back into its folder.
     fn put_back(&self, id: &BlobId) -> io::Result<bool> {
+        if self.fail_next_put_back.swap(false, Ordering::SeqCst) {
+            return Err(io::Error::other("injected put-back failure"));
+        }
         match fs::rename(self.held_path(id), self.blob_path(id)) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
@@ -311,7 +322,18 @@ impl Inner {
                 .to_str()
                 .and_then(|name| format!("{ALGORITHM}:{name}").parse::<BlobId>().ok());
             match id {
-                Some(id) => held.push((id, entry.metadata()?.modified()?)),
+                Some(id) => {
+                    // Not followed: a link or a folder is no held blob.
+                    let metadata = entry.metadata()?;
+                    if metadata.is_file() {
+                        held.push((id, metadata.modified()?));
+                    } else {
+                        tracing::warn!(
+                            "{} is not a file and is left alone",
+                            dir.join(&name).display()
+                        );
+                    }
+                }
                 None => tracing::warn!(
                     "{} is not a held blob and is left alone",
                     dir.join(&name).display()
@@ -478,6 +500,7 @@ impl BlobStore {
             waiting: watch::Sender::new(Waiting::default()),
             fail_sync_after_rename: AtomicUsize::new(0),
             fail_next_hold: AtomicBool::new(false),
+            fail_next_put_back: AtomicBool::new(false),
         };
         open_folders(library, &inner).map_err(|(path, source)| OpenError { path, source })?;
         Ok(BlobStore {
@@ -621,7 +644,7 @@ impl BlobStore {
     }
 
     /// The held blobs, each with the modified time it was given when it was held. A name
-    /// in `blobs/held/` that is not a blob is skipped, and logged.
+    /// in `blobs/held/` that is not a blob, or not a file, is skipped and logged.
     pub async fn held(&self) -> Result<Vec<(BlobId, SystemTime)>, Error> {
         let inner = self.inner.clone();
         blocking(move || inner.held()).await
@@ -645,6 +668,12 @@ impl BlobStore {
     #[doc(hidden)]
     pub fn fail_next_hold(&self) {
         self.inner.fail_next_hold.store(true, Ordering::SeqCst);
+    }
+
+    /// Causes the next [`BlobStore::put_back`] to fail before it moves anything. For tests.
+    #[doc(hidden)]
+    pub fn fail_next_put_back(&self) {
+        self.inner.fail_next_put_back.store(true, Ordering::SeqCst);
     }
 
     /// The blobs stored in folder `folder` (`blobs/b3/<folder as two hex digits>/`). A
@@ -1791,6 +1820,37 @@ mod tests {
         let (_scratch, store) = store();
         let foreign = other.removal().await;
         let _ = store.hold(&BlobId::of(b"x"), &foreign).await;
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "a removal is held on the store it removes from")]
+    async fn removing_under_a_removal_of_another_store_is_refused() {
+        let (_other_scratch, other) = store();
+        let (_scratch, store) = store();
+        let foreign = other.removal().await;
+        let _ = store.remove(&BlobId::of(b"x"), &foreign).await;
+    }
+
+    #[tokio::test]
+    async fn a_failure_injected_into_putting_back_leaves_the_blob_held() {
+        let (_scratch, store) = store();
+        let id = store_chunks(&store, b"stays held", 10).await.id;
+        let removal = store.removal().await;
+        store.hold(&id, &removal).await.unwrap();
+        store.fail_next_put_back();
+        assert!(store.put_back(&id, &removal).await.is_err());
+        assert!(store.held_path(&id).is_file());
+        assert!(store.local_path(&id).is_none());
+        // Once only.
+        assert!(store.put_back(&id, &removal).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_folder_in_held_is_not_listed_as_a_held_blob() {
+        let (scratch, store) = store();
+        let named = BlobId::of(b"a folder's name");
+        fs::create_dir(scratch.path().join("blobs/held").join(named.hex())).unwrap();
+        assert!(store.held().await.unwrap().is_empty());
     }
 
     #[test]

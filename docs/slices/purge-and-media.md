@@ -86,13 +86,12 @@ hardening, and `docs/design/server.md` brought to the code. Clippy and fmt pass 
 
 - Orchestrator's check: the acceptance checks' tests pass locally (lib `reconcile`/`blobs`/`thumbnails` 80, `media` 14, `ingest` 21, `jobs` 3, `purge` 6); scope matches the plan. The independent review (extra-large model) ran once; its findings are below, to be fixed in one round. That round is not reviewed again ("Not verified").
 
+- Review round (implementer, 2026-12-16): the four findings are fixed and committed. A
+  held file is stamped while still in `b3/`. Expiry skips a file whose put-back failed
+  (`fail_next_put_back` seam). Thumbnails stay with a held blob and are deleted when it
+  expires. Hardening: a `remove` foreign-`Removal` test, `held()` skips a non-file, and
+  the stop check runs before expiry. `server.md` and 0074 are updated.
+
 ## Next step
 
-Implementer: fix these review findings, each test-first, then report.
-
-1. **Defect: a held file can keep its old modified time** (`blobs.rs`, `Inner::hold`). The rename happens before the stamp, so a failure or a kill between the two leaves `held/<hex>` with the blob's original time. That file is expired by the same run's (or the next start's) expiry. Fix: stamp the file while it is still in `b3/` (open read-only, `set_modified(now)`, then `sync_all` on that handle so the time is durable), and only then rename and sync both folders. A file is never in `held/` unstamped. Test: hold a blob whose file was backdated 31 days before holding (`File::set_modified` on `local_path`), run reconcile, and the held file survives the run's expiry.
-2. **Defect: expiry deletes a held file whose put-back failed in the same run** (`reconcile.rs`, `expire`). Fix: the folder passes collect the blobs whose `put_back` returned `Err`, and `expire` skips them. Add a `#[doc(hidden)] pub fn fail_next_put_back(&self)` seam on `BlobStore`, like `fail_next_hold`. Test: a held file backdated 31 days that a row names, with `fail_next_put_back`. The run fails retryably, the file is still held after the run, and the next run puts it back. Correct the module comment and `server.md` (Jobs), which say rows need not be read at expiry.
-3. **Owner's decision: thumbnails stay with a held blob.** Reconcile no longer deletes the thumbnails of a blob that is held: one it holds in this run, or one already in `held/`. `expire` removes the thumbnails (`Thumbnails::remove`) along with each held file it deletes, and a failure there is counted like the others. A thumbnail whose blob has neither a row nor a held file is still deleted. Tests: after a hold the thumbnail is still there; after put-back it is still there; after expiry it is gone. Update `server.md` (Jobs; the Thumbnails store's `remove` line if needed) and decision record 0074's Decision and Consequences: thumbnails are kept with the held file and deleted with it, so a put-back restores the item whole. 0074 is not merged yet, so it may be edited.
-4. **Hardening:** (a) a test that `remove` with another store's `Removal` panics, beside the `hold` one; (b) `held()` skips and warns about an entry that is not a regular file (a directory with a 64-hex name), so expiry does not fail on it every run; (c) `Reconcile::run` checks `context.is_stopping()` after the last folder and gives up with `Failure::stopped()` before the expiry step.
-
-Then run the tests of what changed, clippy on `hoard-server` and `cargo fmt --all --check`, commit, and report as before.
+Orchestrator: check the review round, then close the slice (`finish-slice`).

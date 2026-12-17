@@ -197,10 +197,12 @@ store; it needs the library's lock and no database.
   never removes anything by itself, and it does not know what refers to a blob.
 - **Holding** ([decision 0074](../decisions/0074-reconcile-holds-what-no-row-names.md)).
   `BlobStore::open` makes `blobs/held/` (mode 0700) and, unlike `tmp/`, does not empty
-  it. `hold(id, &Removal)` moves a blob's file to `blobs/held/<64 hex digits>`, sets its
-  modified time to the moment of the move and syncs both folders; the blob no longer
-  reads. `put_back(id, &Removal)` moves it back into its folder. `held()` lists the held
-  blobs with their modified times, skipping and logging a name that is not a blob, and
+  it. `hold(id, &Removal)` sets the modified time of a blob's file to now and makes it
+  durable while the file is still in its folder, then moves it to
+  `blobs/held/<64 hex digits>` and syncs both folders, so no file is ever held with an
+  older time; the blob no longer reads. `put_back(id, &Removal)` moves it back into its
+  folder. `held()` lists the held blobs with their modified times, skipping and logging a
+  name that is not a blob or an entry that is not a regular file, and
   `expire_held(id, &Removal)` deletes one. Each of the three that take a `Removal` says
   whether there was a file to act on and asserts its guard as `remove` does. For the
   [reconcile](#jobs) job.
@@ -333,16 +335,19 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   turn, under the store's `Removal`: list the folder's blobs (`BlobStore::list`) and
   thumbnails (`Thumbnails::list`), read in one read the `blobs` rows and any adopted
   `uploads.blob_id` of that folder (a range of the key, `id >= 'b3:xx' AND id < 'b3:xxg'`),
-  move each stored file no row names to `blobs/held/` (`BlobStore::hold`) and delete each
-  thumbnail no row names; for each row whose file is missing, move the file back if it is
-  held (`put_back`) and otherwise log an error naming it, which does not fail the job. It
-  reports `progress(folder + 1, 256)` after every 16th folder, and gives up between
-  folders when the server is stopping. After the last folder, under one `Removal`, it
-  deletes the held files whose modified time is more than 30 days old
-  (`blobs::HELD_FOR`; [decision
-  0074](../decisions/0074-reconcile-holds-what-no-row-names.md)), so a database restored
-  from an older backup loses no file for 30 days, and putting the newer one back restores
-  them. A file it cannot hold, put back or expire, or a thumbnail it cannot delete, is
+  move each stored file no row names to `blobs/held/` (`BlobStore::hold`), and delete each
+  thumbnail whose blob has no row and is neither stored nor held (`held()`, listed once
+  when the run begins): the thumbnails of a held blob stay with it. For each row whose
+  file is missing, move the file back if it is held (`put_back`) and otherwise log an
+  error naming it, which does not fail the job. It reports `progress(folder + 1, 256)`
+  after every 16th folder, and gives up between folders, and before the last step, when
+  the server is stopping. After the last folder, under one `Removal`, it deletes the held
+  files whose modified time is more than 30 days old (`blobs::HELD_FOR`; [decision
+  0074](../decisions/0074-reconcile-holds-what-no-row-names.md)) with their thumbnails,
+  except a file a row names whose `put_back` failed in this run; rows are not read again
+  for this step. So a database restored from an older backup loses no file for 30 days,
+  and putting the newer one back restores them with their thumbnails. A file it cannot
+  hold, put back or expire, or a thumbnail it cannot delete, is
   logged and counted, and the run goes on; at the end a count above 0 fails the run as
   retryable. A folder (or `held/`) it cannot list, or rows it cannot read, fail it at
   once. Each folder, and the deleting of held files, runs in a task of its own, as each of

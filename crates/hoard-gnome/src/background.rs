@@ -1,7 +1,10 @@
 //! The rules of background running, without GTK (docs/design/gnome.md, Background
 //! permission; docs/design/gnome-screens.md, Preferences).
 
+use hoard_core::upload_queue::UploadListState;
+
 use crate::portal::System;
+use crate::progress;
 use crate::settings::Background;
 use crate::strings;
 
@@ -81,12 +84,15 @@ pub fn switches(settings: Background, system: &System) -> Switches {
     }
 }
 
-/// The line Background Apps shows while Hoard has no window.
-pub fn status_line(shared: bool) -> &'static str {
-    if shared {
-        strings::background_shared()
+/// The line Background Apps shows while Hoard has no window: the files being added while
+/// there are any, else whether the library is shared.
+pub fn status_line(shared: bool, uploads: Option<&UploadListState>) -> String {
+    if let Some(line) = uploads.and_then(progress::background_line) {
+        line
+    } else if shared {
+        strings::background_shared().to_owned()
     } else {
-        strings::background_library_running()
+        strings::background_library_running().to_owned()
     }
 }
 
@@ -197,7 +203,31 @@ mod tests {
 
     #[test]
     fn the_status_line_says_the_library_runs_and_whether_it_is_shared() {
-        assert_eq!(status_line(false), "Library running");
-        assert_eq!(status_line(true), "Shared on the network");
+        assert_eq!(status_line(false, None), "Library running");
+        assert_eq!(status_line(true, None), "Shared on the network");
+    }
+
+    #[test]
+    fn the_status_line_says_how_many_files_are_being_added_while_there_are_any() {
+        use hoard_core::upload_queue::{BatchProgress, UploadRow, UploadRowState};
+        let state = |state, finished| UploadListState {
+            rows: vec![UploadRow {
+                id: 1,
+                name: "a.png".into(),
+                size: 1,
+                state,
+            }],
+            batch: BatchProgress {
+                files: 12,
+                finished,
+                ..BatchProgress::default()
+            },
+            busy: finished < 12,
+        };
+        let busy = state(UploadRowState::Waiting, 7);
+        assert_eq!(status_line(true, Some(&busy)), "Adding 5 files");
+        let idle = state(UploadRowState::Added { item: None }, 12);
+        assert_eq!(status_line(true, Some(&idle)), "Shared on the network");
+        assert_eq!(status_line(false, Some(&idle)), "Library running");
     }
 }

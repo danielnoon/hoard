@@ -139,6 +139,17 @@ pub struct BatchSummary {
     pub cancelled: u32,
 }
 
+/// What one path given to Add With Options holds, counted by the upload list's own walk.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Measured {
+    pub path: String,
+    /// The files the path is, or the folder holds (an unreadable path counts as one).
+    pub files: u64,
+    pub bytes: u64,
+    /// The path is a folder (a symlink to one included).
+    pub folder: bool,
+}
+
 /// A regular collection, for choosing where files go.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CollectionNode {

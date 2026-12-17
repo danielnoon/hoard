@@ -8,5 +8,6 @@
     <file>icons/scalable/actions/inbox-symbolic.svg</file>
     <file>icons/scalable/actions/image-symbolic.svg</file>
     <file>icons/scalable/actions/pages-symbolic.svg</file>
+    <file>icons/scalable/actions/upload-symbolic.svg</file>
   </gresource>
 </gresources>

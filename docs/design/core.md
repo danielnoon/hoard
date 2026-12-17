@@ -632,7 +632,12 @@ before any request) and `HoardCore`:
   collections whole, every page of each level, depth first in manual order, as
   `CollectionNode` with `id`, `name`, `parent` and `path` (the names above it); smart
   collections are left out, and their children not read (the server makes none there)
-  (`CollectionTreeError`: `NoLibrary`, `NoAnswer`, `Failed`). Rust-only,
+  (`CollectionTreeError`: `NoLibrary`, `NoAnswer`, `Failed`). The free function
+  `measure_paths(paths)` counts each path for Add With Options: a `Measured` with `path`,
+  `files`, `bytes` and `folder`, by the walk an add reads folders with (so names starting
+  with a dot and symlinked folders are passed over as an add passes them over; a file, or
+  a path that cannot be read, counts as one file). It reads the disk and blocks: a
+  platform calls it off its main thread. Rust-only,
   `set_upload_settings`, for tests. A cancel while a row's upload is
   being made lets the call finish and then deletes the upload it made.
 

@@ -19,6 +19,25 @@ mod viewer;
 /// A grid of a place.
 mod grid;
 
+/// Adding files: the choosers, the drop and the paste.
+mod adding;
+
+/// The tag entry: chips and a text field that suggests tags.
+mod tag_entry;
+
+/// Add With Options.
+mod add_dialog;
+
+/// New Collection: what it says and decides, and its dialog.
+mod new_collection;
+mod new_collection_dialog;
+
+/// The words of the progress of adding, without GTK.
+mod progress;
+
+/// The progress of adding: the sidebar's foot, the header's button and the list.
+mod progress_widgets;
+
 /// Copy and Open in Another App, of the tile's menu and the viewer's.
 mod item_actions;
 

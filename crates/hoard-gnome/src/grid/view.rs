@@ -454,14 +454,20 @@ impl GridPage {
             let counting = adw::StatusPage::new();
             counting.set_paintable(Some(&adw::SpinnerPaintable::new(Some(&counting))));
             stack.add_named(&counting, Some(COUNTING));
-            stack.add_named(
-                &status_page(
-                    "image-symbolic",
-                    strings::grid_empty_library(),
-                    strings::grid_empty_library_body(),
-                ),
-                Some(EMPTY_LIBRARY),
+            // The empty library's page, for a role that can add, offers the chooser.
+            let add_files = gtk::Button::builder()
+                .label(strings::add_files_item())
+                .css_classes(["pill", "suggested-action"])
+                .halign(gtk::Align::Center)
+                .action_name("win.add-files")
+                .build();
+            let empty_library = status_page(
+                "image-symbolic",
+                strings::grid_empty_library(),
+                strings::grid_empty_library_body(),
             );
+            empty_library.set_child(Some(&add_files));
+            stack.add_named(&empty_library, Some(EMPTY_LIBRARY));
             stack.add_named(
                 &status_page(
                     "image-symbolic",

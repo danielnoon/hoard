@@ -76,7 +76,7 @@ note = "GNOME window, under \"The Library Stopped\""
 text = "Hoard's server closed unexpectedly"
 
 [try_again]
-note = "GNOME window, the suggested button under \"The Library Could Not Start\" and under \"Couldn't Load This Place\"; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages"
+note = "GNOME window, the suggested button under \"The Library Could Not Start\" and under \"Couldn't Load This Place\"; GNOME's list of files being added, the button on a row that failed and can be tried again; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages; GNOME Add With Options, the button under \"Couldn't load the collections\""
 text = "Try again"
 label = true
 
@@ -117,12 +117,12 @@ text = "Inbox"
 label = true
 
 [place_tags]
-note = "GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places"
+note = "GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places; GNOME Add With Options, the title of the tags' group"
 text = "Tags"
 label = true
 
 [collections_heading]
-note = "GNOME sidebar, the heading above the top-level collections"
+note = "GNOME sidebar, the heading above the top-level collections; GNOME Add With Options, the title of the collections' group"
 text = "Collections"
 label = true
 
@@ -469,12 +469,12 @@ text = "Clear search"
 label = true
 
 [search_tag_parent]
-note = "Android search, a tag suggestion's dimmed second part naming the tag it is under"
+note = "Android search and GNOME search and tag entry, a tag suggestion's dimmed second part naming the tag it is under"
 args = { parent = "text" }
 text = "in {parent}"
 
 [search_tag_alias]
-note = "Android search, a tag suggestion's dimmed second part when another name of the tag matched"
+note = "Android search and GNOME search and tag entry, a tag suggestion's dimmed second part when another name of the tag matched"
 args = { alias = "text" }
 text = "also called {alias}"
 
@@ -677,7 +677,7 @@ note = "Android dialog body under Forget <library>?"
 text = "This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code."
 
 [cancel]
-note = "Android dialog's text button that gives up what the dialog asks; GNOME toast's button that stops fetching an item's original"
+note = "Android dialog's text button that gives up what the dialog asks; GNOME New Collection, the button that closes it; GNOME toast's button that stops fetching an item's original; GNOME's list of files being added, the tooltip of a row's button that cancels adding that file"
 text = "Cancel"
 label = true
 
@@ -834,7 +834,7 @@ text = "This device’s name"
 label = true
 
 [name_field]
-note = "Android This device's name dialog, the label of the field holding the name"
+note = "Android This device's name dialog, the label of the field holding the name; GNOME New Collection, the label of the name row"
 text = "Name"
 label = true
 
@@ -2214,3 +2214,424 @@ label = true
 note = "GNOME Keyboard Shortcuts dialog, what M does in the viewer on a video or a sound"
 text = "Mute"
 label = true
+
+# Adding: the add button, the choosers, the drop and the paste (GNOME; docs/design/gnome-screens.md,
+# Adding).
+
+[add_files]
+note = "GNOME content header, the add button's tooltip; the file chooser's title"
+text = "Add files"
+label = true
+
+[add_files_item]
+note = "GNOME add button's menu, the item that opens the file chooser (Ctrl+O)"
+text = "Add files"
+label = true
+dialog = true
+
+[more_ways_to_add]
+note = "GNOME content header, the tooltip of the add button's arrow, which opens its menu"
+text = "More ways to add"
+label = true
+
+[add_folder]
+note = "GNOME folder chooser, its title"
+text = "Add folder"
+label = true
+
+[add_folder_item]
+note = "GNOME add button's menu, the item that opens the folder chooser"
+text = "Add folder"
+label = true
+dialog = true
+
+[add]
+note = "GNOME file chooser and folder chooser, the accept button"
+text = "Add"
+label = true
+
+[pictures_video_and_sound]
+note = "GNOME file chooser, the default filter's name: pictures, video and sound"
+text = "Pictures, video and sound"
+label = true
+
+[all_files]
+note = "GNOME file chooser, the other filter's name"
+text = "All files"
+label = true
+
+[drop_to_add_files]
+note = "GNOME overlay covering the window while files are dragged over it, under the upload icon, when the number is known"
+args = { count = "number" }
+one = "Drop to add 1 file"
+other = "Drop to add {count} files"
+label = true
+
+[drop_to_add]
+note = "GNOME overlay covering the window while files or folders are dragged over it, under the upload icon, when the number is not known"
+text = "Drop to add"
+label = true
+
+[pasted_image]
+note = "The file name given to a picture pasted from the clipboard, on every platform that pastes, with the local date as yyyy-mm-dd and time as hh-mm-ss, as GNOME Screenshot names its files. Kept in this title-case form by the owner's choice (2026-12-16). Keep the .png"
+args = { date = "text", time = "text" }
+text = "Pasted Image {date} {time}.png"
+
+[shortcut_add_files]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+O does: open the file chooser to add files"
+text = "Add files"
+label = true
+
+[shortcut_paste]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+V does outside a text field: add the files or the picture on the clipboard"
+text = "Add from the clipboard"
+label = true
+
+# Add With Options (GNOME; docs/design/gnome-screens.md, Add With Options).
+
+[add_with_options_item]
+note = "GNOME add button's menu, the item that opens Add With Options (Shift+Ctrl+O)"
+text = "Add with options"
+label = true
+dialog = true
+
+[add_with_options]
+note = "GNOME Add With Options, the dialog's title"
+text = "Add with options"
+label = true
+
+[shortcut_add_with_options]
+note = "GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+O does: open Add With Options"
+text = "Add with options"
+label = true
+
+[shortcut_new_collection]
+note = "GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+N does: open New Collection"
+text = "New collection"
+label = true
+
+[new_collection]
+note = "GNOME New Collection, the dialog's heading; the tooltip of the plus in the sidebar's Collections heading; the sidebar's row that opens it while the library has no collections"
+text = "New collection"
+label = true
+
+[new_collection_item]
+note = "GNOME add button's menu, the item that opens New Collection (Shift+Ctrl+N)"
+text = "New collection"
+label = true
+dialog = true
+
+[create]
+note = "GNOME New Collection, the suggested button that makes the collection"
+text = "Create"
+label = true
+
+[new_collection_top]
+note = "GNOME New Collection, under the heading: the collection will be made at the top level"
+text = "At the top level"
+
+[new_collection_in]
+note = "GNOME New Collection, under the heading: the collection will be made inside the collection shown, with its path and name"
+args = { path = "text" }
+text = "In {path}"
+
+[new_collection_in_here]
+note = "GNOME New Collection, under the heading: the collection will be made inside the collection shown, whose name is not read yet"
+text = "In this collection"
+
+[collection_reason_empty]
+note = "Why a collection was not made: the name is empty. One sentence, no full stop; under the name in GNOME's New Collection"
+text = "Give the collection a name"
+
+[collection_reason_too_long]
+note = "Why a collection was not made: the name is too long. One sentence, no full stop; under the name in GNOME's New Collection"
+text = "The name is too long"
+
+[collection_reason_control]
+note = "Why a collection was not made: the name has a control character. One sentence, no full stop; under the name in GNOME's New Collection"
+text = "The name has a character that can't be used"
+
+[collection_reason_slash]
+note = "Why a collection was not made: the name has a slash. One sentence, no full stop; under the name in GNOME's New Collection"
+text = "A name can't contain a slash"
+
+[collection_reason_taken]
+note = "Why a collection was not made: its parent already has one with that name. One sentence, no full stop; under the name in GNOME's New Collection"
+args = { name = "text" }
+text = "There is already a collection called “{name}” here"
+
+[collection_reason_parent_gone]
+note = "Why a collection was not made: the collection it was to go in is gone. One sentence, no full stop; under the name in GNOME's New Collection"
+text = "The collection it was to go in is no longer in the library"
+
+[collection_reason_not_allowed]
+note = "Why a collection was not made: this user's role cannot make one. One sentence, no full stop; under the name in GNOME's New Collection"
+text = "This library does not let you make collections"
+
+[no_files_chosen]
+note = "GNOME Add With Options, the title of the row that gathers the files while none is gathered"
+text = "No files chosen"
+label = true
+
+[no_files_chosen_hint]
+note = "GNOME Add With Options, the subtitle of the row that gathers the files while none is gathered"
+text = "Choose them, or drop or paste them here"
+
+[files_gathered]
+note = "GNOME Add With Options, the title of the row that gathers the files once something is gathered: how many files are chosen, the files of a folder counted"
+args = { count = "number" }
+one = "1 file"
+other = "{count} files"
+
+[choose_files_button]
+note = "GNOME Add With Options, the button of the gathering row that opens the file chooser"
+text = "Files"
+label = true
+dialog = true
+
+[choose_folder_button]
+note = "GNOME Add With Options, the button of the gathering row that opens the folder chooser"
+text = "Folder"
+label = true
+dialog = true
+
+[files_to_add]
+note = "GNOME Add With Options, the title of the second page, the list of what is gathered"
+text = "Files to add"
+label = true
+
+[gathered_folder]
+note = "GNOME Add With Options, the subtitle of a gathered folder's row: how many files it holds"
+args = { count = "number" }
+one = "Folder, 1 file"
+other = "Folder, {count} files"
+
+[counting]
+note = "GNOME Add With Options, the subtitle of a gathered row, and the size under the gathering row's title, while the files are being counted"
+text = "Counting…"
+
+[remove]
+note = "GNOME Add With Options, the tooltip of the button that takes a gathered file, a tag's chip or a collection's chip out"
+text = "Remove"
+label = true
+
+[add_tags_placeholder]
+note = "GNOME tag entry, the placeholder while there is no chip"
+text = "Add tags"
+
+[new_tag_row]
+note = "GNOME tag entry's suggestions, the last row, which offers the typed name as a tag that does not exist yet"
+args = { name = "text" }
+text = "New tag “{name}”"
+
+[choose_collections]
+note = "GNOME Add With Options, the tooltip of the button that opens the list of collections to file into"
+text = "Choose collections"
+label = true
+
+[search_collections]
+note = "GNOME Add With Options, the placeholder of the field that narrows the collections"
+text = "Search collections"
+
+[collections_load_failed]
+note = "GNOME Add With Options, the collections popover's title when the tree could not be read; Try Again is under it"
+text = "Couldn't load the collections"
+
+[new_items_arrive_in_inbox]
+note = "GNOME Add With Options, the dimmed line under the tags and collections"
+text = "New items arrive in the Inbox"
+
+# Progress of adding: the sidebar's foot, the header's button, the list, the toast, the
+# notification, the question before quitting and Background Apps' line (GNOME;
+# docs/design/gnome-screens.md, Progress, When a batch has finished, Closing while files
+# are being added).
+
+[adding_progress]
+note = "GNOME sidebar's foot, the first line while files are being added: how many of the batch's files are added, out of how many"
+args = { done = "number", count = "number" }
+one = "Adding {done} of 1"
+other = "Adding {done} of {count}"
+label = true
+
+[adding_files_tooltip]
+note = "GNOME content header's button that opens the list of files being added, its tooltip, in a window too narrow for the sidebar"
+text = "Adding files"
+label = true
+
+[finishing_up]
+note = "GNOME sidebar's foot, in place of the time left, once every byte is sent and files are still being processed"
+text = "Finishing up…"
+
+[finishing_up_tooltip]
+note = "GNOME content header's button that opens the list of files being added, its tooltip once every byte is sent and files are still being processed"
+text = "Finishing up…"
+label = true
+
+[seconds_left]
+note = "GNOME sidebar's foot, dimmed under the first line, when under a minute is left"
+args = { count = "number" }
+one = "1 second left"
+other = "{count} seconds left"
+
+[minutes_left]
+note = "GNOME sidebar's foot, dimmed under the first line, when a minute or more is left, rounded up"
+args = { count = "number" }
+one = "1 minute left"
+other = "{count} minutes left"
+
+[files_not_added]
+note = "GNOME sidebar's foot, beside a warning icon, once nothing is unfinished and some files failed"
+args = { count = "number" }
+one = "1 file couldn't be added"
+other = "{count} files couldn't be added"
+
+[adding_list_head]
+note = "GNOME list of files being added, its heading while anything is unfinished"
+args = { count = "number" }
+one = "Adding 1 file"
+other = "Adding {count} files"
+label = true
+
+[added_list_head]
+note = "GNOME list of files being added, its heading once nothing is unfinished"
+args = { count = "number" }
+one = "1 file added"
+other = "{count} files added"
+label = true
+
+[cancel_all]
+note = "GNOME list of files being added, the button in its head that stops every file not yet added"
+text = "Cancel all"
+label = true
+
+[show]
+note = "GNOME list of files being added, the button on a row whose file was already in the library; the toast's and the notification's button that opens the Inbox"
+text = "Show"
+label = true
+
+[show_details]
+note = "GNOME notification of a batch with files that could not be added, its button: brings the window up with the list of files open"
+text = "Show details"
+label = true
+
+[row_waiting]
+note = "GNOME list of files being added, a row's second line while the file waits its turn"
+text = "Waiting"
+
+[row_uploading]
+note = "GNOME list of files being added, a row's second line while the file is sent: how much of it is sent, out of its size, each as the system words a size"
+args = { sent = "text", size = "text" }
+text = "{sent} of {size}"
+
+[row_processing]
+note = "GNOME list of files being added, a row's second line once the file is sent and the library is making its item"
+text = "Processing"
+
+[row_added]
+note = "GNOME list of files being added, a row's second line once its item is ready"
+text = "Added"
+
+[already_in_the_library]
+note = "GNOME list of files being added, a row's second line for a file the library already holds; the toast for a batch of nothing but such files"
+text = "Already in the library"
+
+[notification_already_held]
+note = "GNOME notification of a batch of nothing but files the library already holds, its title"
+text = "Already in the library"
+label = true
+
+[row_failed]
+note = "GNOME list of files being added, a row's second line for a file that failed; the reason, one sentence, follows after a colon"
+args = { reason = "text" }
+text = "Couldn't be added: {reason}"
+
+[add_reason_unreadable]
+note = "Why a file could not be added: it could not be read from this computer. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added"
+text = "The file could not be read"
+
+[add_reason_no_answer]
+note = "Why a file could not be added: the library did not answer, after trying again. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added; GNOME New Collection, the reason under the name when there is no library or it did not answer"
+text = "The library did not answer"
+
+[add_reason_interrupted]
+note = "Why a file could not be added: the library no longer has the upload. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added"
+text = "The upload was interrupted"
+
+[add_reason_too_large]
+note = "Why a file could not be added: it is bigger than the library takes. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added"
+text = "The file is too large for this library"
+
+[add_reason_not_allowed]
+note = "Why a file could not be added: this user's role cannot add. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added"
+text = "This library does not let you add files"
+
+[add_reason_device_revoked]
+note = "Why a file could not be added: the library has removed this device. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added"
+text = "The library no longer knows this device"
+
+[add_reason_failed]
+note = "Why a file could not be added: any other failure the library reports. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added; GNOME New Collection, the reason under the name for any other failure"
+text = "Something went wrong in the library"
+
+[batch_items_added]
+note = "GNOME toast when a batch has finished and the window is in front: how many items it added"
+args = { count = "number" }
+one = "1 item added"
+other = "{count} items added"
+
+[notification_items_added]
+note = "GNOME notification when a batch has finished and the window is hidden, closed or behind another: its title"
+args = { count = "number" }
+one = "1 item added"
+other = "{count} items added"
+label = true
+
+[notification_in_the_inbox]
+note = "GNOME notification of a batch that added items, its body"
+text = "They are in the Inbox"
+
+[notification_files_not_added]
+note = "GNOME notification of a batch with files that could not be added, its title"
+args = { count = "number" }
+one = "1 file couldn't be added"
+other = "{count} files couldn't be added"
+label = true
+
+[notification_items_were_added]
+note = "GNOME notification of a batch with files that could not be added and some that were, its body"
+args = { count = "number" }
+one = "1 item was added"
+other = "{count} items were added"
+
+[stop_adding_title]
+note = "GNOME dialog asking before Hoard quits while files are waiting or being sent, its heading"
+text = "Stop adding files?"
+label = true
+
+[stop_adding_body]
+note = "GNOME dialog asking before Hoard quits while files are waiting or being sent, its body: how many of the batch's files are not added yet"
+args = { count = "number", total = "number" }
+one = "{count} of {total} files has not been added yet. Closing Hoard now stops it, and it will have to be added again."
+other = "{count} of {total} files have not been added yet. Closing Hoard now stops them, and they will have to be added again."
+
+[stop_adding_body_all]
+note = "GNOME dialog asking before Hoard quits while files are waiting or being sent, its body when every file of the batch is not added yet"
+args = { count = "number" }
+one = "{count} file has not been added yet. Closing Hoard now stops it, and it will have to be added again."
+other = "{count} files have not been added yet. Closing Hoard now stops them, and they will have to be added again."
+
+[keep_open]
+note = "GNOME dialog asking before Hoard quits while files are being added, the default button, which does nothing"
+text = "Keep open"
+label = true
+
+[stop_and_close]
+note = "GNOME dialog asking before Hoard quits while files are being added, the destructive button that quits"
+text = "Stop and close"
+label = true
+
+[background_adding]
+note = "Background Apps, the line shown under Hoard's name while it has no window and files are being added: how many of the batch's files are not added yet"
+args = { count = "number" }
+one = "Adding 1 file"
+other = "Adding {count} files"

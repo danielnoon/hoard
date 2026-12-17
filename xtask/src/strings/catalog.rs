@@ -192,15 +192,14 @@ fn parse_entry(key: &str, value: toml::Value, problems: &mut Vec<String>) -> Opt
     };
 
     for (field, present) in [
-        ("label", platform.label.is_some()),
         ("dialog", platform.dialog.is_some()),
         ("gnome", platform.gnome.is_some()),
         ("android", platform.android.is_some()),
     ] {
         if present {
             problems.push(format!(
-                "a plural takes no `{field}`; `label`, `dialog`, `gnome` and `android` go \
-                 only with `text`"
+                "a plural takes no `{field}`; `dialog`, `gnome` and `android` go only with \
+                 `text`"
             ));
         }
     }
@@ -210,13 +209,30 @@ fn parse_entry(key: &str, value: toml::Value, problems: &mut Vec<String>) -> Opt
                 .to_owned(),
         );
     }
+    let label = platform.label.unwrap_or(false);
+    if label && (plural.0.contains('\n') || plural.1.contains('\n')) {
+        problems.push(
+            "a `label` holds no line break; its words are raised to title case on one line"
+                .to_owned(),
+        );
+    }
     let one = check_form("one", &plural.0, &declared, true, problems);
     let other = check_form("other", &plural.1, &declared, false, problems);
-    let forms = Forms::Plural {
-        one: one?,
-        other: other?,
+    let (one, other) = (one?, other?);
+    // GNOME raises a label's forms by the rule for a text; Android takes them as written.
+    let gnome = if label {
+        Forms::Plural {
+            one: parse_text(&title_case(&plural.0)).ok()?,
+            other: parse_text(&title_case(&plural.1)).ok()?,
+        }
+    } else {
+        Forms::Plural {
+            one: one.clone(),
+            other: other.clone(),
+        }
     };
-    Some(entry(key, note, args, forms.clone(), forms))
+    let android = Forms::Plural { one, other };
+    Some(entry(key, note, args, android, gnome))
 }
 
 fn entry(
@@ -866,16 +882,44 @@ mod tests {
     }
 
     #[test]
-    fn a_plural_takes_no_label_dialog_or_override() {
+    fn a_plural_takes_no_dialog_or_override() {
         let plural = "args = { count = \"number\" }\none = \"One\"\nother = \"{count}\"";
         for (field, value) in [
-            ("label", "true"),
             ("dialog", "false"),
             ("gnome", "\"{count}\""),
             ("android", "\"{count}\""),
         ] {
             fails_with(&one_key(&format!("{plural}\n{field} = {value}")), field);
         }
+    }
+
+    #[test]
+    fn a_plural_label_is_raised_for_gnome_only() {
+        let catalog = parse(&one_key(
+            "args = { count = \"number\" }\none = \"Drop to add 1 file\"\nother = \"Drop to add {count} files\"\nlabel = true",
+        ))
+        .unwrap();
+        let entry = &catalog.entries[0];
+        assert_eq!(
+            entry.android,
+            Forms::Plural {
+                one: vec![lit("Drop to add 1 file")],
+                other: vec![lit("Drop to add "), ph("count"), lit(" files")],
+            }
+        );
+        assert_eq!(
+            entry.gnome,
+            Forms::Plural {
+                one: vec![lit("Drop to Add 1 File")],
+                other: vec![lit("Drop to Add "), ph("count"), lit(" Files")],
+            }
+        );
+        fails_with(
+            &one_key(
+                "args = { count = \"number\" }\none = \"A\\nb\"\nother = \"{count}\"\nlabel = true",
+            ),
+            "line break",
+        );
     }
 
     #[test]

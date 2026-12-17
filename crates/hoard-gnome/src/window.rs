@@ -8,13 +8,15 @@ use std::sync::Arc;
 
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
-use hoard_core::grid::{GridChild, GridModel, GridSearch, GridState, GridStatus, Tile};
+use hoard_core::grid::{ChildKind, GridChild, GridModel, GridSearch, GridState, GridStatus, Tile};
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::QueryState;
 use hoard_core::query::TextUnits;
 use hoard_core::shell::{self, ShellState};
+use hoard_core::upload_queue::UploadListState;
 use hoard_core::viewer::ItemViewer;
 
+use crate::adding::{self, Adding};
 use crate::grid::frames;
 use crate::grid::layout::TileSize;
 use crate::grid::order::{self, DirectionRow};
@@ -27,7 +29,10 @@ use crate::navigation::{
     self, History, Location, Reopen, Restored, child_location, follows_unprompted, parent,
     path_parts, position_to_keep, restored_by, top_of, up_location,
 };
+use crate::new_collection::{self, Where};
+use crate::new_collection_dialog;
 use crate::originals::{self, Originals};
+use crate::progress_widgets::Progress;
 use crate::search::{self, TextChange, Width};
 use crate::settings::WindowSize;
 use crate::sidebar::{self, Place, Sidebar};
@@ -150,8 +155,18 @@ struct Content {
     /// Turns the window's own library actions (reload, search, the sidebar, the view
     /// options' button) off while the viewer is open, and on again.
     window_actions: RefCell<Option<LibraryActions>>,
+    /// Adding files, once the window is made.
+    adding: RefCell<Option<Rc<Adding>>>,
+    /// The progress of adding, once the window is made.
+    progress: RefCell<Option<Rc<Progress>>>,
     /// Unknown until the user's role is read.
     can_add: Cell<Option<bool>>,
+    /// New Collection inside the collection shown, and at the top level; both are enabled
+    /// while the role can make a collection.
+    new_collection: gio::SimpleAction,
+    new_collection_top: gio::SimpleAction,
+    /// Whether the role can make a collection.
+    can_make: Cell<bool>,
     /// How wide the window is.
     width: Cell<Width>,
     /// Whether the place shown is the one kept from the last run and the person has not
@@ -588,18 +603,21 @@ impl Content {
         self.show(visit.location, Some(visit.grid), Some(kept), focus);
         match reopen {
             Some((Reopen::At(tile), _)) => self.open_item(model.open(tile), Some(model), false),
-            Some((Reopen::ById, id)) => {
-                let by_id = self
-                    .maker
-                    .borrow()
-                    .as_ref()
-                    .map(|(core, _)| core.viewer(id));
-                match by_id {
-                    Some(Ok(viewer)) => self.open_item(viewer, None, false),
-                    Some(Err(error)) => eprintln!("hoard-gnome: no viewer of the item: {error}"),
-                    None => {}
-                }
-            }
+            Some((Reopen::ById, id)) => self.open_item_by_id(id),
+            None => {}
+        }
+    }
+
+    /// Opens the item `id` by itself in the viewer, with no grid behind it to follow.
+    fn open_item_by_id(self: &Rc<Self>, id: String) {
+        let by_id = self
+            .maker
+            .borrow()
+            .as_ref()
+            .map(|(core, _)| core.viewer(id));
+        match by_id {
+            Some(Ok(viewer)) => self.open_item(viewer, None, false),
+            Some(Err(error)) => eprintln!("hoard-gnome: no viewer of the item: {error}"),
             None => {}
         }
     }
@@ -763,9 +781,18 @@ impl Content {
         self.smaller
             .set_enabled(library && self.tile_size.get().smaller().is_some());
         self.size_action.set_enabled(library);
+        self.update_new_collection();
         if let Some(set) = &*self.window_actions.borrow() {
             set(library);
         }
+    }
+
+    /// Turns New Collection on while the role can make a collection and the viewer is not
+    /// open: the grid under the viewer does not change place.
+    fn update_new_collection(&self) {
+        let on = self.can_make.get() && self.viewer.borrow().is_none();
+        self.new_collection.set_enabled(on);
+        self.new_collection_top.set_enabled(on);
     }
 
     /// How wide the window is: moves the search entry and its switch to where that width
@@ -773,6 +800,9 @@ impl Content {
     fn set_width(&self, width: Width) {
         if self.width.replace(width) == width {
             return;
+        }
+        if let Some(progress) = &*self.progress.borrow() {
+            progress.set_width(width);
         }
         let focused = self.entry_focused();
         let position = self.entry.position();
@@ -845,6 +875,89 @@ impl Content {
     /// The core's state of the grid shown, none with no grid.
     fn shown_state(&self) -> Option<GridState> {
         self.grid.borrow().as_ref().map(|page| page.model().state())
+    }
+
+    /// The collections an add joins: the regular collection shown, its grid or a search
+    /// scoped to it.
+    fn add_collections(&self) -> Vec<i64> {
+        let Some(state) = self.shown_state() else {
+            return Vec::new();
+        };
+        let everywhere = state
+            .search
+            .as_ref()
+            .is_some_and(|search| search.everywhere);
+        adding::joined_collections(&state.place, state.collection_kind, everywhere)
+    }
+
+    /// Where a collection made now goes: inside the regular collection shown, else at the
+    /// top level.
+    fn new_collection_at(&self, top: bool) -> Where {
+        let Some(state) = self.shown_state().filter(|_| !top) else {
+            return Where::Top;
+        };
+        let everywhere = state
+            .search
+            .as_ref()
+            .is_some_and(|search| search.everywhere);
+        new_collection::where_from(
+            &state.place,
+            &state.path,
+            state.name.as_deref(),
+            state.collection_kind,
+            everywhere,
+        )
+    }
+
+    /// Opens New Collection over `window`, unless another dialog is open.
+    fn open_new_collection(self: &Rc<Self>, window: &adw::ApplicationWindow, top: bool) {
+        if window.visible_dialog().is_some() {
+            return;
+        }
+        let Some(model) = self.maker.borrow().as_ref().map(|(core, _)| core.shell()) else {
+            return;
+        };
+        let content = Rc::downgrade(self);
+        new_collection_dialog::present(
+            window,
+            model,
+            self.new_collection_at(top),
+            Box::new(move |made, at| {
+                if let Some(content) = content.upgrade() {
+                    content.collection_made(made, at);
+                }
+            }),
+        );
+    }
+
+    /// Shows the collection just made: one at the top level in the sidebar, selected; one
+    /// inside another as a folder tile of the place shown would be opened, so that the
+    /// sidebar keeps the top-level row selected.
+    fn collection_made(self: &Rc<Self>, made: shell::ShellCollection, at: Where) {
+        match at {
+            Where::Top => {
+                if let Some(sidebar) = self.sidebar.borrow().clone() {
+                    sidebar.choose(Place::Collection {
+                        id: made.id,
+                        name: made.name,
+                    });
+                }
+            }
+            Where::Inside { .. } => self.open_child(&GridChild {
+                id: made.id,
+                name: made.name,
+                kind: ChildKind::Regular,
+                item_count: None,
+            }),
+        }
+    }
+
+    /// The regular collection an add joins, with its names from the top, for Add With
+    /// Options to start with.
+    fn shown_collection(&self) -> Option<(i64, Vec<String>)> {
+        let state = self.shown_state()?;
+        let path: Vec<String> = state.path.iter().map(|step| step.name.clone()).collect();
+        adding::shown_collection_of(&self.add_collections(), &path, state.name.as_deref())
     }
 
     /// The state the search's widgets follow: that of the grid of a search just begun,
@@ -1271,9 +1384,11 @@ impl Content {
 /// The window and the parts of it that change.
 pub struct Window {
     window: adw::ApplicationWindow,
+    add_button: adw::SplitButton,
     sidebar: Rc<Sidebar>,
     toasts: adw::ToastOverlay,
     content: Rc<Content>,
+    progress: Rc<Progress>,
 }
 
 impl Window {
@@ -1403,6 +1518,33 @@ impl Window {
             .build();
         let content_header = adw::HeaderBar::builder().title_widget(&search_box).build();
         content_header.pack_start(&sidebar_button);
+        let add_menu = gio::Menu::new();
+        add_menu.append(Some(strings::add_files_item()), Some("win.add-files"));
+        add_menu.append(Some(strings::add_folder_item()), Some("win.add-folder"));
+        add_menu.append(
+            Some(strings::add_with_options_item()),
+            Some("win.add-with-options"),
+        );
+        // Under a separator, hidden for a role that cannot make a collection.
+        let new_collection_item = gio::MenuItem::new(
+            Some(strings::new_collection_item()),
+            Some("win.new-collection"),
+        );
+        new_collection_item
+            .set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+        let new_collection_section = gio::Menu::new();
+        new_collection_section.append_item(&new_collection_item);
+        add_menu.append_section(None, &new_collection_section);
+        // Shown once the user's role can add.
+        let add_button = adw::SplitButton::builder()
+            .icon_name("list-add-symbolic")
+            .tooltip_text(strings::add_files())
+            .dropdown_tooltip(strings::more_ways_to_add())
+            .action_name("win.add-files")
+            .menu_model(&add_menu)
+            .visible(false)
+            .build();
+        content_header.pack_start(&add_button);
         // The switch at the start balances View Options at the end.
         content_header.pack_start(&scope_reveal);
         let view_options = Rc::new(ViewOptions::new());
@@ -1430,7 +1572,12 @@ impl Window {
             navigation: adw::NavigationView::new(),
             viewer: RefCell::new(None),
             window_actions: RefCell::new(None),
+            adding: RefCell::new(None),
+            progress: RefCell::new(None),
             can_add: Cell::new(None),
+            new_collection: gio::SimpleAction::new("new-collection", None),
+            new_collection_top: gio::SimpleAction::new("new-collection-top", None),
+            can_make: Cell::new(false),
             width: Cell::new(Width::Wide),
             restored: Cell::new(false),
             sidebar: RefCell::new(None),
@@ -1540,6 +1687,42 @@ impl Window {
             .content(&toasts)
             .build();
 
+        let adding = Adding::new(
+            &window,
+            {
+                let content = Rc::downgrade(&content);
+                Box::new(move || {
+                    content
+                        .upgrade()
+                        .map(|content| content.add_collections())
+                        .unwrap_or_default()
+                })
+            },
+            {
+                let content = Rc::downgrade(&content);
+                Box::new(move || {
+                    content
+                        .upgrade()
+                        .and_then(|content| content.shown_collection())
+                })
+            },
+        );
+        *content.adding.borrow_mut() = Some(adding);
+
+        // The foot of the sidebar over 700 sp, the header's button under it, and the list
+        // of both.
+        let progress = Progress::new(&window, &content.title, {
+            let content = Rc::downgrade(&content);
+            move |item| {
+                if let Some(content) = content.upgrade() {
+                    content.open_item_by_id(item);
+                }
+            }
+        });
+        content_header.pack_start(progress.header_button());
+        sidebar.widget().add_bottom_bar(progress.foot());
+        *content.progress.borrow_mut() = Some(progress.clone());
+
         // Under 700 sp the sidebar slides over the content, from a button in the header.
         let breakpoint = adw::Breakpoint::new(
             adw::BreakpointCondition::parse(NARROW).expect("the breakpoint condition parses"),
@@ -1596,6 +1779,22 @@ impl Window {
                 }
             });
             window.add_action(&action);
+        }
+        // New Collection: Shift+Ctrl+N, the add menu and the sidebar's plus.
+        for (action, top) in [
+            (&content.new_collection, false),
+            (&content.new_collection_top, true),
+        ] {
+            action.set_enabled(false);
+            action.connect_activate({
+                let (content, window) = (Rc::downgrade(&content), window.downgrade());
+                move |_, _| {
+                    if let (Some(content), Some(window)) = (content.upgrade(), window.upgrade()) {
+                        content.open_new_collection(&window, top);
+                    }
+                }
+            });
+            window.add_action(action);
         }
         entry.connect_changed({
             let content = Rc::downgrade(&content);
@@ -1720,6 +1919,14 @@ impl Window {
             }
         });
         window.add_action(&main_menu);
+
+        // The toast's Show: the Inbox, as a visit, as choosing its row is.
+        let show_inbox = gio::SimpleAction::new("show-inbox", None);
+        show_inbox.connect_activate({
+            let sidebar = sidebar.clone();
+            move |_, _| sidebar.choose(Place::Inbox)
+        });
+        window.add_action(&show_inbox);
 
         // F5 and Ctrl+R: the grid shown reads its place again.
         let reload = gio::SimpleAction::new("reload", None);
@@ -1918,9 +2125,11 @@ impl Window {
         });
         Window {
             window,
+            add_button,
             sidebar,
             toasts,
             content,
+            progress,
         }
     }
 
@@ -1939,6 +2148,11 @@ impl Window {
         if self.content.maker.borrow().is_some() {
             return;
         }
+        if let Some(adding) = &*self.content.adding.borrow() {
+            adding.set_uploads(core.uploads());
+            adding.set_editor(core.query_editor(TextUnits::Chars));
+        }
+        self.progress.set_uploads(core.uploads());
         let loader = match Thumbnails::new(socket) {
             Ok(loader) => loader,
             Err(error) => {
@@ -2019,9 +2233,48 @@ impl Window {
         self.sidebar.update(state);
         let can_add = can_add(state);
         self.content.can_add.set(can_add);
+        self.add_button.set_visible(can_add == Some(true));
+        let can_make = state.abilities.make_collection;
+        self.content.can_make.set(can_make);
+        self.content.update_new_collection();
+        if let Some(adding) = &*self.content.adding.borrow() {
+            adding.set_can_add(can_add);
+            adding.set_can_make(state.abilities.make_collection);
+        }
         if let Some(grid) = &*self.content.grid.borrow() {
             grid.set_can_add(can_add);
         }
+    }
+
+    /// Shows the upload list's state: the foot, the header's button and the list.
+    pub fn uploads_changed(&self, state: &UploadListState) {
+        self.progress.set_state(state);
+    }
+
+    /// Opens the list of files being added, if there is anything in it.
+    pub fn show_uploads(&self) {
+        self.progress.open();
+    }
+
+    /// Goes to the Inbox, as a visit.
+    pub fn show_inbox(&self) {
+        self.sidebar.choose(Place::Inbox);
+    }
+
+    /// Whether the window is shown and in front.
+    pub fn is_active(&self) -> bool {
+        self.window.is_visible() && self.window.is_active()
+    }
+
+    /// Says `text` in a toast whose button Show goes to the Inbox.
+    pub fn toast_with_show(&self, text: &str) {
+        self.toasts.add_toast(
+            adw::Toast::builder()
+                .title(text)
+                .button_label(strings::show())
+                .action_name("win.show-inbox")
+                .build(),
+        );
     }
 
     /// Hides the window, which stops what the viewer plays: the app may run on in the

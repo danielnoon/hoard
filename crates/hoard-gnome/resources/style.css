@@ -182,6 +182,31 @@ entry.hoard-search-entry.empty > image.right {
   background-color: alpha(currentColor, 0.15);
 }
 
+.hoard-chip button {
+  min-height: 16px;
+  min-width: 16px;
+  padding: 0;
+  margin: 0;
+}
+
+/* The tag entry: chips and a text field in a box styled as an entry. */
+.hoard-tag-entry {
+  background-color: alpha(currentColor, 0.1);
+  border-radius: 8px;
+  padding: 6px 8px;
+  min-height: 24px;
+}
+
+.hoard-tag-entry:focus-within {
+  outline: 2px solid alpha(@accent_color, 0.6);
+  outline-offset: -2px;
+}
+
+.hoard-tag-entry text {
+  background: none;
+  box-shadow: none;
+}
+
 .hoard-details {
   background-color: #242424;
   color: #ffffff;
@@ -190,4 +215,9 @@ entry.hoard-search-entry.empty > image.right {
 .hoard-details headerbar {
   --headerbar-bg-color: #242424;
   --headerbar-backdrop-color: #242424;
+}
+
+/* The cover over the window while files are dragged over it (Adding, Drop and paste). */
+.drop-overlay {
+  background-color: alpha(@window_bg_color, 0.9);
 }

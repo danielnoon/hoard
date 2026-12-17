@@ -120,8 +120,9 @@ async fn request(autostart: bool) -> Result<System, glib::Error> {
 }
 
 /// Sets the line Background Apps shows under Hoard's name. An error is written to
-/// standard error and otherwise ignored: the portal refuses it outside a sandbox.
-pub async fn set_status(message: &str) {
+/// standard error and otherwise ignored: the portal refuses it outside a sandbox. Whether
+/// the portal took it.
+pub async fn set_status(message: &str) -> bool {
     let result = async {
         let connection = gio::bus_get_future(gio::BusType::Session).await?;
         let options = glib::VariantDict::new(None);
@@ -140,9 +141,10 @@ pub async fn set_status(message: &str) {
             .await
     }
     .await;
-    if let Err(error) = result {
+    if let Err(error) = &result {
         eprintln!("hoard-gnome: could not set the status: {}", error.message());
     }
+    result.is_ok()
 }
 
 #[cfg(test)]

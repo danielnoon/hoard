@@ -422,8 +422,8 @@ A `GtkPopover` from the header's button
   high (owner and orchestrator, 2026-12-11).
 - **Direction** (2): two radio items worded for the field: "Newest First" and "Oldest
   First" for a date, "A to Z" and "Z to A" for text, the source included (owner,
-  2026-12-17), "Highest First" and "Lowest First" for a rating or another number, "Largest First" and "Smallest First" for a
-  size, and "Descending" and "Ascending" for any other kind, a duration included
+  2026-12-17), "Highest First" and "Lowest First" for a rating or another number,
+  "Largest First" and "Smallest First" for a size, and "Descending" and "Ascending" for any other kind, a duration included
   (owner, 2026-12-11, as on Android; issue #221). A field chosen anew starts
   descending for a date, a number or a size, and ascending for the rest (orchestrator,
   2026-12-11). Collection Order has none. Random has one item in their place,

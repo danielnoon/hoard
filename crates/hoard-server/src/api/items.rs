@@ -569,10 +569,10 @@ pub async fn change_tags(
 
 /// Sets and clears fields of an item, built-in and custom, each named by its key, all or
 /// none: `clear` first, then `set`. The built-in keys that may be edited are `title`,
-/// `description`, `artist`, `source`, `rating` and `date`. A key may appear once. An empty
-/// string clears a text, title, description or artist value. A change that changes
-/// something sets the item's changed date and is told to every event stream that may see
-/// the item.
+/// `description`, `artist`, `source`, `rating` and `date`. A key may appear once. The
+/// source is any text. An empty string clears a text, title, description, artist or source
+/// value. A change that changes something sets the item's changed date and is told to
+/// every event stream that may see the item.
 #[utoipa::path(
     patch,
     path = "/items/{id}/fields",

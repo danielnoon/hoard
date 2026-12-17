@@ -449,9 +449,9 @@ A tap outside, back or Escape closes either. Neither closes at a choice.
   adds "Collection order" first and starts on it (4). The list scrolls inside the
   sheet or card when it is long.
 - **Direction** (2): a connected button group of two `ToggleButton`s worded for the field:
-  "Newest first" and "Oldest first" for a date, "A to Z" and "Z to A" for text (the source included, owner, 2026-12-17),
-  "Highest first" and "Lowest first" for a rating or another number, "Largest first"
-  and "Smallest first" for a size, and "Ascending" and "Descending" for any other
+  "Newest first" and "Oldest first" for a date, "A to Z" and "Z to A" for text (the
+  source included, owner, 2026-12-17), "Highest first" and "Lowest first" for a rating
+  or another number, "Largest first" and "Smallest first" for a size, and "Ascending" and "Descending" for any other
   kind. Collection order has none. Random has a tonal button in their place,
   `refresh` and "Shuffle again" (5).
 - **Tile size** (3): a connected button group of four `ToggleButton`s: Small, Medium,

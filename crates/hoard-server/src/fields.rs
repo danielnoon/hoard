@@ -1240,6 +1240,9 @@ mod tests {
                 "{key} {value:?}"
             );
         }
+        // A source is any text, a web address or not.
+        assert!(set(&mut db, x, "source", text("nope")).unwrap());
+        assert_eq!(row(&db)[3], Value::Text("nope".into()));
         let clear = ItemFieldsChange {
             set: vec![],
             clear: ["title", "description", "artist", "source", "rating", "date"]

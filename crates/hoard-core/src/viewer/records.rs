@@ -386,17 +386,20 @@ fn fields_of(item: &Item, fields: &[Field]) -> Vec<DetailsField> {
         ));
     }
     if let Some(source) = &item.source {
-        let lowered = source.trim().to_lowercase();
-        let value = source.clone();
-        let link = lowered.starts_with("http://") || lowered.starts_with("https://");
-        out.push(built_in(
-            "source",
-            if link {
-                DetailsValue::Url { value }
-            } else {
-                DetailsValue::Text { value }
-            },
-        ));
+        // A link is the address without the space around it, so that every app can open
+        // it; other text is as it was typed.
+        let trimmed = source.trim();
+        let lowered = trimmed.to_ascii_lowercase();
+        let value = if lowered.starts_with("http://") || lowered.starts_with("https://") {
+            DetailsValue::Url {
+                value: trimmed.to_owned(),
+            }
+        } else {
+            DetailsValue::Text {
+                value: source.clone(),
+            }
+        };
+        out.push(built_in("source", value));
     }
     if let Some(rating) = item.rating {
         out.push(built_in("rating", DetailsValue::Rating { value: rating }));

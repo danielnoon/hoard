@@ -315,7 +315,7 @@ mod tests {
                 field(
                     key,
                     match *key {
-                        "title" | "description" | "artist" | "type" => SortKind::Text,
+                        "title" | "description" | "artist" | "source" | "type" => SortKind::Text,
                         "rating" | "width" | "height" | "pages" => SortKind::Number,
                         "date" | "added" | "changed" => SortKind::Date,
                         "size" => SortKind::Size,

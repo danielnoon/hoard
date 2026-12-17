@@ -29,7 +29,7 @@ by that name, showing an `http` or `https` source as a link and any other as tex
       `hoard-server openapi` (`cargo xtask openapi` regenerated it; CI's `openapi` check).
 - [ ] The core's viewer gives `source` as `DetailsValue::Url` when it is an `http` or
       `https` address (case ignored, surrounding space ignored) and as
-      `DetailsValue::Text` otherwise, the value as stored in both (tests in
+      `DetailsValue::Text` otherwise: a link without the space around it, text as stored (tests in
       `crates/hoard-core/src/viewer/tests.rs`).
 - [ ] The core's sort kind for `source` is `SortKind::Text`, so both apps offer "A to Z"
       and "Z to A" for it (test in `crates/hoard-core/src/grid/`).
@@ -112,8 +112,13 @@ Built by the implementer (commit 511acc9). finish-slice:
 - 2, CI: running on the pushed head.
 - 3, scope: every changed file is in the plan.
 - 4, documents: compared; core.md's viewer paragraph re-wrapped.
-- 5, review: running on Opus.
+- 5, review (Opus, one pass): no blocking defects. Fixed here by the orchestrator, not
+  reviewed again: the core's `Url` for a source is the address without the space around
+  it (Android opened an untrimmed one with no effect); `change_item_fields`' doc comment
+  names the source, openapi.json regenerated; the GNOME sort test's stand-in sorts
+  `source` as text; the server unit test accepts "nope" as a source; two design lines
+  re-wrapped. Plan's acceptance check on the viewer amended: a link is trimmed.
 
 ## Next step
 
-Read the review's findings and the CI run on the head; then close out.
+Read the CI run on the head; then close out.

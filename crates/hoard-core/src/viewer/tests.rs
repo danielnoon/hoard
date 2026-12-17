@@ -285,10 +285,7 @@ fn a_source_is_a_link_when_it_is_an_http_or_https_address_and_text_otherwise() {
         source_of("https://example.org/a"),
         url("https://example.org/a")
     );
-    assert_eq!(
-        source_of(" HTTP://Example.org "),
-        url(" HTTP://Example.org ")
-    );
+    assert_eq!(source_of(" HTTP://Example.org "), url("HTTP://Example.org"));
     assert_eq!(source_of("Scanned artwork"), text("Scanned artwork"));
     assert_eq!(
         source_of("example.org/red-panda"),

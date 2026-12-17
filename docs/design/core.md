@@ -682,7 +682,7 @@ before any request) and `HoardCore`:
   are `Details { title, description, tags, collections, fields, files }` read with the
   item: tags and collections with their id, name and path (`PathStep`s), `fields` the
   built-in ones that have a value (`artist` text; `source` a url when it is an `http`
-  or `https` address, case and the space around it ignored, and text otherwise;
+  or `https` address, case ignored, without the space around it, and text otherwise;
   `rating`, `date`, then `added` and `changed` as `Moment { ms, by }` with the user's
   name) and then the custom ones with their `name`, each a `DetailsValue` typed by the
   field's type (`Text`, `Url`, `Number`, `Rating`, `Date`, `YesNo`, `Choice { name }`,

@@ -354,7 +354,7 @@
     <string name="you_are">You are %1$s</string>
     <!-- Android Settings, the row that shows this device's name in a library and opens the dialog that changes it; the dialog's title -->
     <string name="this_devices_name">This device’s name</string>
-    <!-- Android This device's name dialog, the label of the field holding the name -->
+    <!-- Android This device's name dialog, the label of the field holding the name; GNOME New Collection, the label of the name row -->
     <string name="name_field">Name</string>
     <!-- Android This device's name dialog, under the field -->
     <string name="name_supporting">What %1$s calls this device</string>
@@ -987,6 +987,34 @@
     <string name="add_with_options">Add with options</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+O does: open Add With Options -->
     <string name="shortcut_add_with_options">Add with options</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+N does: open New Collection -->
+    <string name="shortcut_new_collection">New collection</string>
+    <!-- GNOME New Collection, the dialog's heading; the tooltip of the plus in the sidebar's Collections heading; the sidebar's row that opens it while the library has no collections -->
+    <string name="new_collection">New collection</string>
+    <!-- GNOME add button's menu, the item that opens New Collection (Shift+Ctrl+N) -->
+    <string name="new_collection_item">New collection</string>
+    <!-- GNOME New Collection, the suggested button that makes the collection -->
+    <string name="create">Create</string>
+    <!-- GNOME New Collection, under the heading: the collection will be made at the top level -->
+    <string name="new_collection_top">At the top level</string>
+    <!-- GNOME New Collection, under the heading: the collection will be made inside the collection shown, with its path and name -->
+    <string name="new_collection_in">In %1$s</string>
+    <!-- GNOME New Collection, under the heading: the collection will be made inside the collection shown, whose name is not read yet -->
+    <string name="new_collection_in_here">In this collection</string>
+    <!-- Why a collection was not made: the name is empty. One sentence, no full stop; under the name in GNOME's New Collection -->
+    <string name="collection_reason_empty">Give the collection a name</string>
+    <!-- Why a collection was not made: the name is too long. One sentence, no full stop; under the name in GNOME's New Collection -->
+    <string name="collection_reason_too_long">The name is too long</string>
+    <!-- Why a collection was not made: the name has a control character. One sentence, no full stop; under the name in GNOME's New Collection -->
+    <string name="collection_reason_control">The name has a character that can\'t be used</string>
+    <!-- Why a collection was not made: the name has a slash. One sentence, no full stop; under the name in GNOME's New Collection -->
+    <string name="collection_reason_slash">A name can\'t contain a slash</string>
+    <!-- Why a collection was not made: its parent already has one with that name. One sentence, no full stop; under the name in GNOME's New Collection -->
+    <string name="collection_reason_taken">There is already a collection called %1$s here</string>
+    <!-- Why a collection was not made: the collection it was to go in is gone. One sentence, no full stop; under the name in GNOME's New Collection -->
+    <string name="collection_reason_parent_gone">The collection it was to go in is no longer in the library</string>
+    <!-- Why a collection was not made: this user's role cannot make one. One sentence, no full stop; under the name in GNOME's New Collection -->
+    <string name="collection_reason_not_allowed">This library does not let you make collections</string>
     <!-- GNOME Add With Options, the title of the row that gathers the files while none is gathered -->
     <string name="no_files_chosen">No files chosen</string>
     <!-- GNOME Add With Options, the subtitle of the row that gathers the files while none is gathered -->
@@ -1081,7 +1109,7 @@
     <string name="row_failed">Couldn\'t be added: %1$s</string>
     <!-- Why a file could not be added: it could not be read from this computer. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added -->
     <string name="add_reason_unreadable">The file could not be read</string>
-    <!-- Why a file could not be added: the library did not answer, after trying again. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added -->
+    <!-- Why a file could not be added: the library did not answer, after trying again. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added; GNOME New Collection, the reason under the name when there is no library or it did not answer -->
     <string name="add_reason_no_answer">The library did not answer</string>
     <!-- Why a file could not be added: the library no longer has the upload. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added -->
     <string name="add_reason_interrupted">The upload was interrupted</string>
@@ -1091,7 +1119,7 @@
     <string name="add_reason_not_allowed">This library does not let you add files</string>
     <!-- Why a file could not be added: the library has removed this device. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added -->
     <string name="add_reason_device_revoked">The library no longer knows this device</string>
-    <!-- Why a file could not be added: any other failure the library reports. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added -->
+    <!-- Why a file could not be added: any other failure the library reports. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added; GNOME New Collection, the reason under the name for any other failure -->
     <string name="add_reason_failed">Something went wrong in the library</string>
     <!-- GNOME toast when a batch has finished and the window is in front: how many items it added -->
     <plurals name="batch_items_added">

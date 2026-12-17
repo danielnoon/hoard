@@ -297,6 +297,7 @@ impl App {
             ("win.reload", &["F5", "<Control>r"]),
             ("win.add-files", &["<Control>o"]),
             ("win.add-with-options", &["<Shift><Control>o"]),
+            ("win.new-collection", &["<Shift><Control>n"]),
             ("win.search", &["<Control>f"]),
             ("win.search-everywhere", &["<Shift><Control>f"]),
             ("win.go-back", &["<Alt>Left"]),

@@ -873,7 +873,7 @@ pub fn this_devices_name() -> &'static str {
     "This Device’s Name"
 }
 
-/// Android This device's name dialog, the label of the field holding the name
+/// Android This device's name dialog, the label of the field holding the name; GNOME New Collection, the label of the name row
 pub fn name_field() -> &'static str {
     "Name"
 }
@@ -2438,6 +2438,76 @@ pub fn shortcut_add_with_options() -> &'static str {
     "Add With Options"
 }
 
+/// GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+N does: open New Collection
+pub fn shortcut_new_collection() -> &'static str {
+    "New Collection"
+}
+
+/// GNOME New Collection, the dialog's heading; the tooltip of the plus in the sidebar's Collections heading; the sidebar's row that opens it while the library has no collections
+pub fn new_collection() -> &'static str {
+    "New Collection"
+}
+
+/// GNOME add button's menu, the item that opens New Collection (Shift+Ctrl+N)
+pub fn new_collection_item() -> &'static str {
+    "New Collection…"
+}
+
+/// GNOME New Collection, the suggested button that makes the collection
+pub fn create() -> &'static str {
+    "Create"
+}
+
+/// GNOME New Collection, under the heading: the collection will be made at the top level
+pub fn new_collection_top() -> &'static str {
+    "At the top level"
+}
+
+/// GNOME New Collection, under the heading: the collection will be made inside the collection shown, with its path and name
+pub fn new_collection_in(path: &str) -> String {
+    format!("In {path}")
+}
+
+/// GNOME New Collection, under the heading: the collection will be made inside the collection shown, whose name is not read yet
+pub fn new_collection_in_here() -> &'static str {
+    "In this collection"
+}
+
+/// Why a collection was not made: the name is empty. One sentence, no full stop; under the name in GNOME's New Collection
+pub fn collection_reason_empty() -> &'static str {
+    "Give the collection a name"
+}
+
+/// Why a collection was not made: the name is too long. One sentence, no full stop; under the name in GNOME's New Collection
+pub fn collection_reason_too_long() -> &'static str {
+    "The name is too long"
+}
+
+/// Why a collection was not made: the name has a control character. One sentence, no full stop; under the name in GNOME's New Collection
+pub fn collection_reason_control() -> &'static str {
+    "The name has a character that can't be used"
+}
+
+/// Why a collection was not made: the name has a slash. One sentence, no full stop; under the name in GNOME's New Collection
+pub fn collection_reason_slash() -> &'static str {
+    "A name can't contain a slash"
+}
+
+/// Why a collection was not made: its parent already has one with that name. One sentence, no full stop; under the name in GNOME's New Collection
+pub fn collection_reason_taken(name: &str) -> String {
+    format!("There is already a collection called {name} here")
+}
+
+/// Why a collection was not made: the collection it was to go in is gone. One sentence, no full stop; under the name in GNOME's New Collection
+pub fn collection_reason_parent_gone() -> &'static str {
+    "The collection it was to go in is no longer in the library"
+}
+
+/// Why a collection was not made: this user's role cannot make one. One sentence, no full stop; under the name in GNOME's New Collection
+pub fn collection_reason_not_allowed() -> &'static str {
+    "This library does not let you make collections"
+}
+
 /// GNOME Add With Options, the title of the row that gathers the files while none is gathered
 pub fn no_files_chosen() -> &'static str {
     "No Files Chosen"
@@ -2645,7 +2715,7 @@ pub fn add_reason_unreadable() -> &'static str {
     "The file could not be read"
 }
 
-/// Why a file could not be added: the library did not answer, after trying again. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added
+/// Why a file could not be added: the library did not answer, after trying again. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added; GNOME New Collection, the reason under the name when there is no library or it did not answer
 pub fn add_reason_no_answer() -> &'static str {
     "The library did not answer"
 }
@@ -2670,7 +2740,7 @@ pub fn add_reason_device_revoked() -> &'static str {
     "The library no longer knows this device"
 }
 
-/// Why a file could not be added: any other failure the library reports. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added
+/// Why a file could not be added: any other failure the library reports. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added; GNOME New Collection, the reason under the name for any other failure
 pub fn add_reason_failed() -> &'static str {
     "Something went wrong in the library"
 }

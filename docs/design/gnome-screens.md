@@ -1181,6 +1181,9 @@ made and filled; renaming, moving, deleting, reordering and smart collections ar
   the sidebar, selected; one made inside another appears among its parent's folder
   tiles, and the sidebar keeps the top-level one it is under selected (5).
 - Both ways in are absent for a role that cannot make a collection.
+- If the dialog is closed while the library is asked, the collection is still made and
+  is not shown. Inside a collection whose own name is not read yet, the line under the
+  heading says "In this collection".
 
 ## Share With Other Devices
 

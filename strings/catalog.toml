@@ -834,7 +834,7 @@ text = "This device’s name"
 label = true
 
 [name_field]
-note = "Android This device's name dialog, the label of the field holding the name"
+note = "Android This device's name dialog, the label of the field holding the name; GNOME New Collection, the label of the name row"
 text = "Name"
 label = true
 
@@ -2305,6 +2305,69 @@ note = "GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+O does: open Add With O
 text = "Add with options"
 label = true
 
+[shortcut_new_collection]
+note = "GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+N does: open New Collection"
+text = "New collection"
+label = true
+
+[new_collection]
+note = "GNOME New Collection, the dialog's heading; the tooltip of the plus in the sidebar's Collections heading; the sidebar's row that opens it while the library has no collections"
+text = "New collection"
+label = true
+
+[new_collection_item]
+note = "GNOME add button's menu, the item that opens New Collection (Shift+Ctrl+N)"
+text = "New collection"
+label = true
+dialog = true
+
+[create]
+note = "GNOME New Collection, the suggested button that makes the collection"
+text = "Create"
+label = true
+
+[new_collection_top]
+note = "GNOME New Collection, under the heading: the collection will be made at the top level"
+text = "At the top level"
+
+[new_collection_in]
+note = "GNOME New Collection, under the heading: the collection will be made inside the collection shown, with its path and name"
+args = { path = "text" }
+text = "In {path}"
+
+[new_collection_in_here]
+note = "GNOME New Collection, under the heading: the collection will be made inside the collection shown, whose name is not read yet"
+text = "In this collection"
+
+[collection_reason_empty]
+note = "Why a collection was not made: the name is empty. One sentence, no full stop; under the name in GNOME's New Collection"
+text = "Give the collection a name"
+
+[collection_reason_too_long]
+note = "Why a collection was not made: the name is too long. One sentence, no full stop; under the name in GNOME's New Collection"
+text = "The name is too long"
+
+[collection_reason_control]
+note = "Why a collection was not made: the name has a control character. One sentence, no full stop; under the name in GNOME's New Collection"
+text = "The name has a character that can't be used"
+
+[collection_reason_slash]
+note = "Why a collection was not made: the name has a slash. One sentence, no full stop; under the name in GNOME's New Collection"
+text = "A name can't contain a slash"
+
+[collection_reason_taken]
+note = "Why a collection was not made: its parent already has one with that name. One sentence, no full stop; under the name in GNOME's New Collection"
+args = { name = "text" }
+text = "There is already a collection called {name} here"
+
+[collection_reason_parent_gone]
+note = "Why a collection was not made: the collection it was to go in is gone. One sentence, no full stop; under the name in GNOME's New Collection"
+text = "The collection it was to go in is no longer in the library"
+
+[collection_reason_not_allowed]
+note = "Why a collection was not made: this user's role cannot make one. One sentence, no full stop; under the name in GNOME's New Collection"
+text = "This library does not let you make collections"
+
 [no_files_chosen]
 note = "GNOME Add With Options, the title of the row that gathers the files while none is gathered"
 text = "No files chosen"
@@ -2487,7 +2550,7 @@ note = "Why a file could not be added: it could not be read from this computer. 
 text = "The file could not be read"
 
 [add_reason_no_answer]
-note = "Why a file could not be added: the library did not answer, after trying again. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added"
+note = "Why a file could not be added: the library did not answer, after trying again. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added; GNOME New Collection, the reason under the name when there is no library or it did not answer"
 text = "The library did not answer"
 
 [add_reason_interrupted]
@@ -2507,7 +2570,7 @@ note = "Why a file could not be added: the library has removed this device. One 
 text = "The library no longer knows this device"
 
 [add_reason_failed]
-note = "Why a file could not be added: any other failure the library reports. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added"
+note = "Why a file could not be added: any other failure the library reports. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added; GNOME New Collection, the reason under the name for any other failure"
 text = "Something went wrong in the library"
 
 [batch_items_added]

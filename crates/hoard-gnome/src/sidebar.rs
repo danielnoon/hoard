@@ -81,11 +81,20 @@ pub struct Rows {
     pub inbox_count: Option<u64>,
     /// The collections in the state's order; none while they are unread.
     pub collections: Vec<CollectionRow>,
+    /// Whether the role can make a collection: the Collections heading has its plus.
+    pub can_make: bool,
+    /// The row "New Collection" that stands in the Collections section while the
+    /// collections are read, there are none and the role can make one: without an item
+    /// the section draws no heading, and so no plus (issue #142).
+    pub placeholder: bool,
 }
 
 /// The rows `state` gives.
 pub fn rows(state: &ShellState) -> Rows {
+    let can_make = state.abilities.make_collection;
     Rows {
+        can_make,
+        placeholder: can_make && state.collections.as_ref().is_some_and(Vec::is_empty),
         inbox_count: state.inbox_count.filter(|count| *count > 0),
         collections: state
             .collections
@@ -161,8 +170,8 @@ pub struct Sidebar {
     sidebar: adw::Sidebar,
     collections: adw::SidebarSection,
     inbox_count: gtk::Label,
-    /// The place of each item, by its index in the sidebar.
-    places: RefCell<Vec<Place>>,
+    /// The place of each item, by its index in the sidebar; none for the placeholder.
+    places: RefCell<Vec<Option<Place>>>,
     chosen: RefCell<Place>,
     /// Whether the collections have been read.
     read: Cell<bool>,
@@ -173,6 +182,10 @@ pub struct Sidebar {
     person_chose: Cell<bool>,
     /// The collections' rows as shown.
     shown: RefCell<Vec<CollectionRow>>,
+    /// Whether the placeholder row is shown.
+    placeholder: Cell<bool>,
+    /// The plus in the Collections heading.
+    plus: gtk::Button,
     menu_button: gtk::MenuButton,
     /// Told the place and whether the person chose it (otherwise `update` replaced it).
     chosen_changed: ChosenChanged,
@@ -214,6 +227,16 @@ impl Sidebar {
         first.append(item(strings::place_tags(), "tag-symbolic"));
         let collections = adw::SidebarSection::new();
         collections.set_title(Some(strings::collections_heading()));
+        // The heading's suffix (libadwaita 1.10) has no binding yet, so it is set by name.
+        let plus = gtk::Button::builder()
+            .icon_name("list-add-symbolic")
+            .tooltip_text(strings::new_collection())
+            .action_name("win.new-collection-top")
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
+            .visible(false)
+            .build();
+        collections.set_property("suffix", &plus);
 
         let sidebar = adw::Sidebar::new();
         sidebar.append(first);
@@ -229,12 +252,14 @@ impl Sidebar {
             sidebar: sidebar.clone(),
             collections,
             inbox_count,
-            places: RefCell::new(FIXED.to_vec()),
+            places: RefCell::new(FIXED.iter().cloned().map(Some).collect()),
             chosen: RefCell::new(Place::All),
             read: Cell::new(false),
             pending: RefCell::new(None),
             person_chose: Cell::new(false),
             shown: RefCell::new(Vec::new()),
+            placeholder: Cell::new(false),
+            plus,
             menu_button,
             chosen_changed: Box::new(chosen_changed),
         });
@@ -242,8 +267,16 @@ impl Sidebar {
         sidebar.connect_activated(move |_, index| {
             let Some(this) = weak.upgrade() else { return };
             let place = this.places.borrow().get(index as usize).cloned();
-            if let Some(place) = place {
-                this.choose(place);
+            match place {
+                Some(Some(place)) => this.choose(place),
+                // The placeholder is no place: the dialog opens, and the row that was
+                // chosen stays so.
+                Some(None) => {
+                    let chosen = this.chosen.borrow().clone();
+                    this.select(&chosen);
+                    let _ = this.sidebar.activate_action("win.new-collection-top", None);
+                }
+                None => {}
             }
         });
         this
@@ -281,7 +314,12 @@ impl Sidebar {
 
     /// Selects `place`'s row, without telling.
     fn select(&self, place: &Place) {
-        if let Some(index) = self.places.borrow().iter().position(|p| p == place) {
+        if let Some(index) = self
+            .places
+            .borrow()
+            .iter()
+            .position(|p| p.as_ref() == Some(place))
+        {
             self.sidebar.set_selected(index as u32);
         }
         *self.chosen.borrow_mut() = place.clone();
@@ -330,10 +368,16 @@ impl Sidebar {
             self.pending.borrow_mut().take();
         }
         let chosen = keep(&wanted, &rows);
+        self.plus.set_visible(rows.can_make);
         // Rebuilt only when the collections differ, so that a row keeps its focus and
         // tooltip while the Inbox's count changes.
-        if *self.shown.borrow() != rows.collections {
+        if *self.shown.borrow() != rows.collections || self.placeholder.get() != rows.placeholder {
             self.collections.remove_all();
+            if rows.placeholder {
+                self.collections
+                    .append(item(strings::new_collection(), "list-add-symbolic"));
+            }
+            self.placeholder.set(rows.placeholder);
             for row in &rows.collections {
                 self.collections.append(
                     adw::SidebarItem::builder()
@@ -346,12 +390,17 @@ impl Sidebar {
             }
             *self.shown.borrow_mut() = rows.collections.clone();
         }
-        let mut places = FIXED.to_vec();
-        places.extend(rows.collections.iter().map(|row| Place::Collection {
-            id: row.id,
-            name: row.name.clone(),
+        let mut places: Vec<Option<Place>> = FIXED.iter().cloned().map(Some).collect();
+        places.extend(rows.placeholder.then_some(None));
+        places.extend(rows.collections.iter().map(|row| {
+            Some(Place::Collection {
+                id: row.id,
+                name: row.name.clone(),
+            })
         }));
-        let index = places.iter().position(|place| *place == chosen);
+        let index = places
+            .iter()
+            .position(|place| place.as_ref() == Some(&chosen));
         *self.places.borrow_mut() = places;
         if let Some(index) = index {
             self.sidebar.set_selected(index as u32);
@@ -466,6 +515,30 @@ mod tests {
                 (9, "Odd", "collection-symbolic"),
             ]
         );
+    }
+
+    fn can_make(mut state: ShellState) -> ShellState {
+        state.abilities.make_collection = true;
+        state
+    }
+
+    #[test]
+    fn the_plus_is_for_a_role_that_can_make_a_collection() {
+        assert!(!rows(&state(None, Some(vec![]))).can_make);
+        assert!(rows(&can_make(state(None, Some(vec![])))).can_make);
+    }
+
+    #[test]
+    fn a_placeholder_stands_in_while_the_collections_read_are_none() {
+        // Read and empty, for a role that can make one (#142).
+        assert!(rows(&can_make(state(None, Some(vec![])))).placeholder);
+        // Unread, so none is known to be missing.
+        assert!(!rows(&can_make(state(None, None))).placeholder);
+        // A role that cannot make one has nothing to open.
+        assert!(!rows(&state(None, Some(vec![]))).placeholder);
+        // It goes when the first collection exists.
+        let first = vec![collection(7, "Trips", ShellCollectionKind::Regular)];
+        assert!(!rows(&can_make(state(None, Some(first)))).placeholder);
     }
 
     #[test]

@@ -122,8 +122,8 @@ and then shown.
 
 ## State
 
-Approved by the owner, 2026-12-17.
+Built: steps 1 to 7 done; local checks pass (new_collection, sidebar, clippy). Owner's eyes pending.
 
 ## Next step
 
-An implementer on the medium model builds it from step 1.
+The orchestrator checks and reviews, then closes the slice.

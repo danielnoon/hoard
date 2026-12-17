@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
-use hoard_core::grid::{GridChild, GridModel, GridSearch, GridState, GridStatus, Tile};
+use hoard_core::grid::{ChildKind, GridChild, GridModel, GridSearch, GridState, GridStatus, Tile};
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::QueryState;
 use hoard_core::query::TextUnits;
@@ -29,6 +29,8 @@ use crate::navigation::{
     self, History, Location, Reopen, Restored, child_location, follows_unprompted, parent,
     path_parts, position_to_keep, restored_by, top_of, up_location,
 };
+use crate::new_collection::{self, Where};
+use crate::new_collection_dialog;
 use crate::originals::{self, Originals};
 use crate::progress_widgets::Progress;
 use crate::search::{self, TextChange, Width};
@@ -159,6 +161,10 @@ struct Content {
     progress: RefCell<Option<Rc<Progress>>>,
     /// Unknown until the user's role is read.
     can_add: Cell<Option<bool>>,
+    /// New Collection inside the collection shown, and at the top level; both are enabled
+    /// while the role can make a collection.
+    new_collection: gio::SimpleAction,
+    new_collection_top: gio::SimpleAction,
     /// How wide the window is.
     width: Cell<Width>,
     /// Whether the place shown is the one kept from the last run and the person has not
@@ -873,6 +879,62 @@ impl Content {
         adding::joined_collections(&state.place, state.collection_kind, everywhere)
     }
 
+    /// Where a collection made now goes: inside the regular collection shown, else at the
+    /// top level.
+    fn new_collection_at(&self, top: bool) -> Where {
+        let Some(state) = self.shown_state().filter(|_| !top) else {
+            return Where::Top;
+        };
+        let everywhere = state
+            .search
+            .as_ref()
+            .is_some_and(|search| search.everywhere);
+        new_collection::where_from(&self.location.borrow(), state.collection_kind, everywhere)
+    }
+
+    /// Opens New Collection over `window`, unless another dialog is open.
+    fn open_new_collection(self: &Rc<Self>, window: &adw::ApplicationWindow, top: bool) {
+        if window.visible_dialog().is_some() {
+            return;
+        }
+        let Some(model) = self.maker.borrow().as_ref().map(|(core, _)| core.shell()) else {
+            return;
+        };
+        let content = Rc::downgrade(self);
+        new_collection_dialog::present(
+            window,
+            model,
+            self.new_collection_at(top),
+            Box::new(move |made, at| {
+                if let Some(content) = content.upgrade() {
+                    content.collection_made(made, at);
+                }
+            }),
+        );
+    }
+
+    /// Shows the collection just made: one at the top level in the sidebar, selected; one
+    /// inside another as a folder tile of the place shown would be opened, so that the
+    /// sidebar keeps the top-level row selected.
+    fn collection_made(self: &Rc<Self>, made: shell::ShellCollection, at: Where) {
+        match at {
+            Where::Top => {
+                if let Some(sidebar) = self.sidebar.borrow().clone() {
+                    sidebar.choose(Place::Collection {
+                        id: made.id,
+                        name: made.name,
+                    });
+                }
+            }
+            Where::Inside { .. } => self.open_child(&GridChild {
+                id: made.id,
+                name: made.name,
+                kind: ChildKind::Regular,
+                item_count: None,
+            }),
+        }
+    }
+
     /// The regular collection an add joins, with its names from the top, for Add With
     /// Options to start with.
     fn shown_collection(&self) -> Option<(i64, Vec<String>)> {
@@ -1446,6 +1508,16 @@ impl Window {
             Some(strings::add_with_options_item()),
             Some("win.add-with-options"),
         );
+        // Under a separator, hidden for a role that cannot make a collection.
+        let new_collection_item = gio::MenuItem::new(
+            Some(strings::new_collection_item()),
+            Some("win.new-collection"),
+        );
+        new_collection_item
+            .set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+        let new_collection_section = gio::Menu::new();
+        new_collection_section.append_item(&new_collection_item);
+        add_menu.append_section(None, &new_collection_section);
         // Shown once the user's role can add.
         let add_button = adw::SplitButton::builder()
             .icon_name("list-add-symbolic")
@@ -1486,6 +1558,8 @@ impl Window {
             adding: RefCell::new(None),
             progress: RefCell::new(None),
             can_add: Cell::new(None),
+            new_collection: gio::SimpleAction::new("new-collection", None),
+            new_collection_top: gio::SimpleAction::new("new-collection-top", None),
             width: Cell::new(Width::Wide),
             restored: Cell::new(false),
             sidebar: RefCell::new(None),
@@ -1687,6 +1761,22 @@ impl Window {
                 }
             });
             window.add_action(&action);
+        }
+        // New Collection: Shift+Ctrl+N, the add menu and the sidebar's plus.
+        for (action, top) in [
+            (&content.new_collection, false),
+            (&content.new_collection_top, true),
+        ] {
+            action.set_enabled(false);
+            action.connect_activate({
+                let (content, window) = (Rc::downgrade(&content), window.downgrade());
+                move |_, _| {
+                    if let (Some(content), Some(window)) = (content.upgrade(), window.upgrade()) {
+                        content.open_new_collection(&window, top);
+                    }
+                }
+            });
+            window.add_action(action);
         }
         entry.connect_changed({
             let content = Rc::downgrade(&content);
@@ -2126,6 +2216,9 @@ impl Window {
         let can_add = can_add(state);
         self.content.can_add.set(can_add);
         self.add_button.set_visible(can_add == Some(true));
+        let can_make = state.abilities.make_collection;
+        self.content.new_collection.set_enabled(can_make);
+        self.content.new_collection_top.set_enabled(can_make);
         if let Some(adding) = &*self.content.adding.borrow() {
             adding.set_can_add(can_add);
             adding.set_can_make(state.abilities.make_collection);

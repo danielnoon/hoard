@@ -748,6 +748,19 @@ Down, Enter, comma, Tab, Backspace and Escape, and the suggestions' popover (aut
 off, its rows not focusable) is only shown. The collections popover reads
 `UploadQueue::collection_tree()` each time it opens.
 
+New Collection (`new_collection.rs`, the rules and words without GTK;
+`new_collection_dialog.rs`, an `AdwDialog` with no header bar laid out as an alert) is
+reached by the window actions `new-collection` (Shift+Ctrl+N and the add menu's last
+item) and `new-collection-top` (the sidebar's plus and its placeholder row), both enabled
+while `abilities.make_collection` is true; the menu item hides with its action. The
+first goes inside the regular collection shown (the rule of `adding::joined_collections`),
+else to the top level. The dialog awaits `ShellModel::make_collection` on the main loop;
+a refusal stays under the name, and if the dialog was closed while the library was asked
+the collection is made and not shown. `Content::collection_made` then chooses the new
+top-level collection's sidebar row, or opens one made inside another as a folder tile.
+The Collections heading's plus is `AdwSidebarSection:suffix`, which gtk-rs 0.9.2 does not
+bind, so the sidebar sets it by name.
+
 The progress (`progress.rs`, the words, without GTK; `progress_widgets.rs`, the
 widgets): the application watches `UploadQueue` as it watches the shell, a listener on a
 core thread sending each state and each batch's end, in order, over an unbounded channel

@@ -28,6 +28,10 @@ mod tag_entry;
 /// Add With Options.
 mod add_dialog;
 
+/// New Collection: what it says and decides, and its dialog.
+mod new_collection;
+mod new_collection_dialog;
+
 /// The words of the progress of adding, without GTK.
 mod progress;
 

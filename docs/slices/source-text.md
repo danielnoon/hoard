@@ -102,8 +102,18 @@ no app build.
 
 ## State
 
-Built and tested locally (server, core, hoard-dev, openapi, docs); CI checks Android and Flatpak.
+Approved by the owner, 2026-12-17, with a medium (Sonnet) implementer.
+
+Built by the implementer (commit 511acc9). finish-slice:
+- 1, acceptance checks: re-run here, all pass (`--test fields` 18, `--test search` 28,
+  `--lib db::migrations fields::` 38, core `--lib viewer` 9, core `--test grid
+  the_orders_offered` 1); the grep finds only the migrations, their test, the roadmap
+  line and this file. Android unit tests and both app builds: CI only.
+- 2, CI: running on the pushed head.
+- 3, scope: every changed file is in the plan.
+- 4, documents: compared; core.md's viewer paragraph re-wrapped.
+- 5, review: running on Opus.
 
 ## Next step
 
-Orchestrator pushes and reads CI.
+Read the review's findings and the CI run on the head; then close out.

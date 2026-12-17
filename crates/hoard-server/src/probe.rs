@@ -361,15 +361,19 @@ impl Stream {
 /// The size a picture stream of `width` by `height` is shown in: its width stretched
 /// by a pixel shape that is not square, then the sides traded when it is turned a
 /// quarter.
-fn displayed(stream: &Stream, width: u32, height: u32) -> (u32, u32) {
-    let ratio = stream.sample_aspect_ratio.as_deref().and_then(|text| {
-        let (num, den) = text.split_once(':')?;
-        let (num, den) = (
-            num.trim().parse::<u64>().ok()?,
-            den.trim().parse::<u64>().ok()?,
-        );
-        (num > 0 && den > 0 && num != den).then_some((num, den))
-    });
+fn displayed(stream: &Stream, width: u32, height: u32, stretch: bool) -> (u32, u32) {
+    let ratio = stream
+        .sample_aspect_ratio
+        .as_deref()
+        .filter(|_| stretch)
+        .and_then(|text| {
+            let (num, den) = text.split_once(':')?;
+            let (num, den) = (
+                num.trim().parse::<u64>().ok()?,
+                den.trim().parse::<u64>().ok()?,
+            );
+            (num > 0 && den > 0 && num != den).then_some((num, den))
+        });
     let width = match ratio {
         Some((num, den)) => {
             let stretched = (u64::from(width) * num + den / 2) / den;
@@ -480,7 +484,8 @@ pub fn facts(report: &Report) -> Facts {
     if let (Some(stream), Some(w), Some(h)) = (video, width, height)
         && matches!(kind, Kind::Video | Kind::Animation)
     {
-        let shown = displayed(stream, w, h);
+        // Only a video's pixel shape is shown: players and `image` ignore a GIF's.
+        let shown = displayed(stream, w, h, kind == Kind::Video);
         (width, height) = (Some(shown.0), Some(shown.1));
     }
     Facts {
@@ -1045,6 +1050,41 @@ mod tests {
     }
 
     #[test]
+    fn an_animation_is_turned_but_not_stretched() {
+        let found = turned(
+            ("gif", "gif"),
+            json!({"sample_aspect_ratio": "2:1", "side_data_list": [
+                {"side_data_type": "Display Matrix", "rotation": 90}]}),
+        );
+        assert_eq!(found.kind, Some(Kind::Animation));
+        assert_eq!((found.width, found.height), (Some(48), Some(64)));
+        let found = turned(("gif", "gif"), json!({"sample_aspect_ratio": "2:1"}));
+        assert_eq!((found.width, found.height), (Some(64), Some(48)));
+    }
+
+    #[test]
+    fn the_alpha_plane_is_a_second_gray_picture_stream_of_the_first_ones_size() {
+        let alpha = |extra: serde_json::Value| {
+            let mut stream = json!({"codec_type": "video", "codec_name": "av1", "width": 64,
+                                    "height": 48, "pix_fmt": "gray"});
+            for (key, value) in extra.as_object().unwrap() {
+                stream[key] = value.clone();
+            }
+            let colour = json!({"codec_type": "video", "codec_name": "av1", "width": 64,
+                                "height": 48, "pix_fmt": "yuv420p"});
+            report(json!({"streams": [colour, stream]})).has_alpha_stream()
+        };
+        assert!(alpha(json!({})));
+        assert!(alpha(json!({"pix_fmt": "gray10le"})));
+        assert!(!alpha(json!({"disposition": {"attached_pic": 1}})));
+        assert!(!alpha(json!({"pix_fmt": "yuv420p"})));
+        assert!(!alpha(json!({"width": 32})));
+        assert!(!alpha(json!({"height": 24})));
+        let single = report(json!({"streams": [picture("av1", None)]}));
+        assert!(!single.has_alpha_stream());
+    }
+
+    #[test]
     fn an_image_keeps_its_size_whatever_the_report_says() {
         let found = turned(("mjpeg", "jpeg_pipe"), {
             let mut extra = matrix(90.0);
@@ -1073,12 +1113,17 @@ mod tests {
         let apple = "2023-06-01T10:00:00+0200";
         let keys = [
             ("com.apple.quicktime.creationdate", apple),
-            ("date", "2023-06-01T08:00:00Z"),
+            ("date", "2022-03-04T05:06:07Z"),
             ("creation_time", muxed),
         ];
         // Apple's key beats each of the others.
         assert_eq!(
             dated(json!({keys[0].0: apple, keys[1].0: keys[1].1})),
+            Some(shot)
+        );
+        // A negative offset: 02:00 at -0600 is 08:00 UTC.
+        assert_eq!(
+            dated(json!({keys[0].0: "2023-06-01T02:00:00-0600", "date": keys[1].1})),
             Some(shot)
         );
         assert_eq!(
@@ -1088,7 +1133,7 @@ mod tests {
         // A `date` with a time beats creation_time.
         assert_eq!(
             dated(json!({keys[1].0: keys[1].1, keys[2].0: muxed})),
-            Some(shot)
+            Some(1_646_370_367_000)
         );
         // creation_time beats a `date` that is a year or a day.
         assert_eq!(

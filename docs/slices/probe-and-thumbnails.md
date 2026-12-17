@@ -51,7 +51,7 @@ A video's or an animation's stored width and height are the shape it is shown in
 
 ## State
 
-Approved by the owner, 2026-12-16. Implemented steps 1 to 5 (probe rotation, pixel shape, date order, AVIF alpha, server.md); tests pass locally. Awaiting the orchestrator's review and CI.
+Approved by the owner, 2026-12-16. Built; the five review findings are fixed (commit "Fix the review findings"). Awaiting the orchestrator's check and CI.
 
 - Orchestrator's check: the tests pass locally (lib `probe`/`thumbnails` 41, `tests/probe.rs` 10, `tests/thumbnails.rs` 12), and the scope matches the plan. The independent review (large model) ran once. Its findings are below, to be fixed in one round that is not reviewed again. Dropped from the review: a second gray AVIF stream that might be a depth or gain map rather than alpha (uncertain; it goes under "Not verified"), and `by_brand` reading only the major brand while `is_avif` also reads the compatible brands (consistent with the plan; `format-set` rewrites `by_brand`).
 

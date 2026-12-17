@@ -642,9 +642,10 @@ refused, and a version has no original. Each
   most, then a retry); a non-zero exit means the file is not media, which is not a
   failure: the version stays as committed. From the report:
   - The first video stream that is not an attached picture gives width and height, as
-    they are shown: for a `video` or an `animation` the width is stretched by a stream's
-    `sample_aspect_ratio` when it is not 1:1 (both parts above 0; rounded, at least 1),
-    then the two trade places when the display matrix (`side_data_list`, "Display
+    they are shown: for a `video` the width is stretched by a stream's `sample_aspect_ratio`
+    when it is not 1:1 (both parts above 0; rounded, at least 1; an animation's is not,
+    since players and `image` ignore it); then, for a `video` or an `animation`, the two
+    trade places when the display matrix (`side_data_list`, "Display
     Matrix", `rotation`; else the older `rotate` tag) turns it 90 or 270 degrees (the
     rotation rounded to the nearest 90). An `image` keeps its size, apart from a photo's
     EXIF orientation below, so nothing is turned twice. With
@@ -713,7 +714,8 @@ refused, and a version has no original. Each
     `ffprobe` shows a second picture stream in a `gray` format of the first's size,
     ffmpeg runs `-filter_complex "[0:v:0][0:v:1]alphamerge,<filter>,format=rgba"` in
     place of `-map 0:v:0 -vf <filter>`, so the frame is an RGBA PNG; a failed `ffprobe` is
-    no alpha. (A video shorter than a second has no frame at 1 s;
+    no alpha, and when the alpha command gives no frame the plain command runs as for
+    any file. The `ftyp` box's 64-bit size and its size 0 (to the end) are read. (A video shorter than a second has no frame at 1 s;
     cover art has none after any seek.) A non-zero exit or no output at the second try
     is no picture. ffmpeg missing is a permanent failure, saying so, and only when the
     file needed it. ffmpeg applies a video's rotation itself.

@@ -98,6 +98,39 @@ pads for the status bar itself, the bar below drops its top inset while it shows
 `android.md` updated. Checked on the emulator (light, dark, All and a collection, scroll).
 The decision record is the orchestrator's.
 
+**Review, 2026-12-16** (large model, one pass, on `0d4e24e..23d2507`):
+1. The `rememberUpdatedState` change in `PlacesArea` is almost certainly inert: the compiled
+   `LibraryFrameKt` builds `page` and `results` with `rememberComposableLambda`, one instance
+   that keeps its identity and invalidates itself when its captures change, so a cached
+   Navigation 3 entry already redraws with the current state. Step 1 (reproduce first) was not
+   done, so the stuck banner's cause is not known. The implementer saw recovery take about
+   2.5 minutes after several drops, which points at the core's event-stream backoff
+   (`crates/hoard-core/src/events/mod.rs`, `backoff.rs`; `Shell::retry_now`).
+2. Scrolled down with the bar fully hidden, a drop adds the banner and the column's bottom
+   (part of the bar, without the banner) slides back on screen under the status bar
+   (`PlacePage`'s `topPx` grows, `BarScroll.hidden` stays). Fix: when `topPx` changes while
+   the bar is fully hidden, keep it fully hidden.
+3. `docs/design/mockups/android/grid-states.html` (state 2) and its PNG still draw the banner
+   under the bar.
+Hardening: `BarScroll`'s KDoc for `max` should say it holds the banner too.
+
 ## Next step
 
-Review, then the orchestrator's close.
+Implementer:
+1. **Evidence for the stuck banner, before any fix for it.** On the emulator, log each
+   `ShellConnection` the frame sees (state and time) in a debug log line of your own, not
+   committed. With a grid on screen: stop the server, wait for the banner, start the server,
+   and record: when `Connected` arrives; whether the banner goes at that moment; and, in a
+   second run, whether switching tab clears the banner earlier, and what `ShellConnection` is
+   at that moment. Repeat after several drops in one session (the backoff grows). Read the
+   core's backoff (`events/mod.rs`, `backoff.rs`: its start, its growth, its cap). Write what
+   you saw into the State with times.
+2. If the banner follows `ShellConnection` and the long stay is the core's backoff, remove the
+   inert `rememberUpdatedState` lines and `android.md`'s claimed cause, and **return with the
+   question**: the fix is then outside this slice's files (the core, or the app nudging
+   `retryNow` when the shown grid's requests succeed), with the options you see. If the UI does
+   lag behind `ShellConnection`, find where, fix it, and say so.
+3. Fix review point 2 (`BarScroll` / `PlacePage`) and the KDoc.
+4. Update the mockup `grid-states.html` (state 2: banner above the bar, its colour under the
+   status bar) and render it with `docs/design/mockups/render.py` as its README says, in a
+   container or the Flatpak SDK if it needs a browser; if it cannot be rendered here, say so.

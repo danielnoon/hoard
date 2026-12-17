@@ -295,7 +295,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   [Add With Options](design/gnome-screens.md#add-with-options): the dialog gathers
   files and folders, takes tags, new ones included, and regular collections, and adds
   with them.
-- [ ] `gnome-new-collection` (medium; after `gnome-places`, `gnome-add`):
+- [x] `gnome-new-collection` (medium; after `gnome-places`, `gnome-add`):
   [a collection is made](design/gnome-screens.md#making-a-collection) from the
   sidebar's plus, the add menu and Shift+Ctrl+N, and shown
   ([decision 0031](decisions/0031-gnome-design-changes-three-points.md)). Takes issue

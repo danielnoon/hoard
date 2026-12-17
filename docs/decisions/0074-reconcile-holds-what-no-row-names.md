@@ -1,6 +1,6 @@
 # 0074: Reconcile holds what no row names for 30 days instead of deleting it
 
-- Date: 2026-12-17
+- Date: 2026-12-16
 - Status: Accepted
 
 ## Context
@@ -24,7 +24,7 @@ Reconcile moves a stored file that no row names into `blobs/held/` and stamps it
 modified time with the move. Each run deletes held files more than 30 days old
 (`blobs::HELD_FOR`). When a row names a blob whose file is missing but held, reconcile
 moves it back. Thumbnails with no row are still deleted, since they can be made again
-(owner, 2026-12-17, over refusing a mass removal, and over both).
+(owner, 2026-12-16, over refusing a mass removal, and over both).
 
 ## Consequences
 

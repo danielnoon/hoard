@@ -188,7 +188,7 @@ and a paste, takes tags (new ones included) and regular collections, and adds wi
 
 ## State
 
-Planned; waiting for the owner's approval.
+Approved by the owner, 2026-12-17.
 
 Detour (2026-12-17, owner's request): the flaky test
 `originals::tests::a_cancelled_fetch_leaves_no_file_and_closes_the_stream` (#266) failed
@@ -198,5 +198,4 @@ its limit). Carry into this slice's close-out commit.
 
 ## Next step
 
-The owner approves the plan; then an implementer on the medium model builds it from
-step 1.
+An implementer on the medium model builds it from step 1.

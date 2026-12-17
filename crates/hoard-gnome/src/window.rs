@@ -15,6 +15,7 @@ use hoard_core::query::TextUnits;
 use hoard_core::shell::{self, ShellState};
 use hoard_core::viewer::ItemViewer;
 
+use crate::adding::{self, Adding};
 use crate::grid::frames;
 use crate::grid::layout::TileSize;
 use crate::grid::order::{self, DirectionRow};
@@ -150,6 +151,8 @@ struct Content {
     /// Turns the window's own library actions (reload, search, the sidebar, the view
     /// options' button) off while the viewer is open, and on again.
     window_actions: RefCell<Option<LibraryActions>>,
+    /// Adding files, once the window is made.
+    adding: RefCell<Option<Rc<Adding>>>,
     /// Unknown until the user's role is read.
     can_add: Cell<Option<bool>>,
     /// How wide the window is.
@@ -847,6 +850,19 @@ impl Content {
         self.grid.borrow().as_ref().map(|page| page.model().state())
     }
 
+    /// The collections an add joins: the regular collection shown, its grid or a search
+    /// scoped to it.
+    fn add_collections(&self) -> Vec<i64> {
+        let Some(state) = self.shown_state() else {
+            return Vec::new();
+        };
+        let everywhere = state
+            .search
+            .as_ref()
+            .is_some_and(|search| search.everywhere);
+        adding::joined_collections(&state.place, state.collection_kind, everywhere)
+    }
+
     /// The state the search's widgets follow: that of the grid of a search just begun,
     /// else of the one shown.
     fn front_state(&self) -> Option<GridState> {
@@ -1271,6 +1287,7 @@ impl Content {
 /// The window and the parts of it that change.
 pub struct Window {
     window: adw::ApplicationWindow,
+    add_button: adw::SplitButton,
     sidebar: Rc<Sidebar>,
     toasts: adw::ToastOverlay,
     content: Rc<Content>,
@@ -1403,6 +1420,19 @@ impl Window {
             .build();
         let content_header = adw::HeaderBar::builder().title_widget(&search_box).build();
         content_header.pack_start(&sidebar_button);
+        let add_menu = gio::Menu::new();
+        add_menu.append(Some(strings::add_files_item()), Some("win.add-files"));
+        add_menu.append(Some(strings::add_folder_item()), Some("win.add-folder"));
+        // Shown once the user's role can add.
+        let add_button = adw::SplitButton::builder()
+            .icon_name("list-add-symbolic")
+            .tooltip_text(strings::add_files())
+            .dropdown_tooltip(strings::more_ways_to_add())
+            .action_name("win.add-files")
+            .menu_model(&add_menu)
+            .visible(false)
+            .build();
+        content_header.pack_start(&add_button);
         // The switch at the start balances View Options at the end.
         content_header.pack_start(&scope_reveal);
         let view_options = Rc::new(ViewOptions::new());
@@ -1430,6 +1460,7 @@ impl Window {
             navigation: adw::NavigationView::new(),
             viewer: RefCell::new(None),
             window_actions: RefCell::new(None),
+            adding: RefCell::new(None),
             can_add: Cell::new(None),
             width: Cell::new(Width::Wide),
             restored: Cell::new(false),
@@ -1539,6 +1570,17 @@ impl Window {
             .height_request(MIN_HEIGHT)
             .content(&toasts)
             .build();
+
+        let adding = Adding::new(&window, {
+            let content = Rc::downgrade(&content);
+            Box::new(move || {
+                content
+                    .upgrade()
+                    .map(|content| content.add_collections())
+                    .unwrap_or_default()
+            })
+        });
+        *content.adding.borrow_mut() = Some(adding);
 
         // Under 700 sp the sidebar slides over the content, from a button in the header.
         let breakpoint = adw::Breakpoint::new(
@@ -1918,6 +1960,7 @@ impl Window {
         });
         Window {
             window,
+            add_button,
             sidebar,
             toasts,
             content,
@@ -1952,6 +1995,9 @@ impl Window {
             originals,
             self.toasts.clone(),
         ));
+        if let Some(adding) = &*self.content.adding.borrow() {
+            adding.set_uploads(core.uploads());
+        }
         *self.content.maker.borrow_mut() = Some((core.clone(), loader));
         if let Some(last) = core.shell().last_shown() {
             let (place, row) = sidebar::restore(last.place);
@@ -2019,6 +2065,10 @@ impl Window {
         self.sidebar.update(state);
         let can_add = can_add(state);
         self.content.can_add.set(can_add);
+        self.add_button.set_visible(can_add == Some(true));
+        if let Some(adding) = &*self.content.adding.borrow() {
+            adding.set_can_add(can_add);
+        }
         if let Some(grid) = &*self.content.grid.borrow() {
             grid.set_can_add(can_add);
         }

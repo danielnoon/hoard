@@ -19,6 +19,9 @@ mod viewer;
 /// A grid of a place.
 mod grid;
 
+/// Adding files: the choosers, the drop and the paste.
+mod adding;
+
 /// Copy and Open in Another App, of the tile's menu and the viewer's.
 mod item_actions;
 

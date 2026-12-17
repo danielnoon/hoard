@@ -1,0 +1,492 @@
+//! Adding media: the file and folder choosers, the drop onto the window and the paste
+//! (docs/design/gnome-screens.md, Adding; docs/design/gnome.md, Adding media).
+//!
+//! The window builds an [`Adding`] once it exists and calls [`Adding::set_uploads`] once
+//! the core is made and [`Adding::set_can_add`] with each change of the role. Everything
+//! chosen, dropped or pasted goes to the core's upload list at once.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use adw::prelude::*;
+use gtk::{gdk, gio, glib};
+use hoard_core::shell::{Place, ShellCollectionKind};
+use hoard_core::upload_queue::{AddOptions, UploadQueue};
+
+use crate::strings;
+
+/// What one thing in a drag is, as far as the drop's label cares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Entry {
+    File,
+    Folder,
+    /// Not read yet, or neither a file nor a folder.
+    Unknown,
+}
+
+/// The overlay's title for a drag of `entries`, none while they are not loaded. The
+/// count is known only when every entry is a file: a folder's files are not read before
+/// the drop.
+fn drop_label(entries: Option<&[Entry]>) -> String {
+    match entries {
+        Some(entries)
+            if !entries.is_empty() && entries.iter().all(|entry| *entry == Entry::File) =>
+        {
+            strings::drop_to_add_files(entries.len() as u64)
+        }
+        _ => strings::drop_to_add().to_owned(),
+    }
+}
+
+/// The name of a picture pasted at `now`, as GNOME's Screenshot names its files.
+fn pasted_image_name(now: &glib::DateTime) -> String {
+    let part = |format: &str| {
+        now.format(format)
+            .map(|text| text.to_string())
+            .unwrap_or_default()
+    };
+    strings::pasted_image(&part("%Y-%m-%d"), &part("%H-%M-%S"))
+}
+
+/// The collections an add joins: the regular collection shown, its grid or a search
+/// scoped to it; none anywhere else.
+pub fn joined_collections(
+    place: &Place,
+    kind: Option<ShellCollectionKind>,
+    search_everywhere: bool,
+) -> Vec<i64> {
+    match place {
+        Place::Collection { id }
+            if kind == Some(ShellCollectionKind::Regular) && !search_everywhere =>
+        {
+            vec![*id]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The collections an add joins, from the grid shown.
+pub type Collections = Box<dyn Fn() -> Vec<i64>>;
+
+/// Adding files from the window.
+pub struct Adding {
+    window: adw::ApplicationWindow,
+    uploads: RefCell<Option<Arc<UploadQueue>>>,
+    collections: Collections,
+    /// Unknown until the user's role is read.
+    can_add: Cell<Option<bool>>,
+    /// The folder last added from with a chooser, in this run.
+    last_folder: RefCell<Option<gio::File>>,
+    /// The cover over the window while files are dragged over it, and its title.
+    cover: gtk::Box,
+    title: gtk::Label,
+    add_files: gio::SimpleAction,
+    add_folder: gio::SimpleAction,
+}
+
+impl Adding {
+    /// Puts the drop's overlay over the window's content, a drop target and Ctrl+V on
+    /// the window, and its actions `add-files` and `add-folder` (both off until the role
+    /// can add).
+    pub fn new(window: &adw::ApplicationWindow, collections: Collections) -> Rc<Adding> {
+        let icon = gtk::Image::builder()
+            .icon_name("upload-symbolic")
+            .pixel_size(64)
+            .build();
+        let title = gtk::Label::builder().css_classes(["title-1"]).build();
+        let cover = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(12)
+            .halign(gtk::Align::Fill)
+            .valign(gtk::Align::Fill)
+            .css_classes(["drop-overlay"])
+            .visible(false)
+            .can_target(false)
+            .build();
+        let centre = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(12)
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::Center)
+            .vexpand(true)
+            .build();
+        centre.append(&icon);
+        centre.append(&title);
+        cover.append(&centre);
+        // The window's own content goes in the overlay, which takes its place.
+        let overlay = gtk::Overlay::new();
+        let content = window.content();
+        window.set_content(None::<&gtk::Widget>);
+        overlay.set_child(content.as_ref());
+        overlay.add_overlay(&cover);
+        window.set_content(Some(&overlay));
+
+        let adding = Rc::new(Adding {
+            window: window.clone(),
+            uploads: RefCell::new(None),
+            collections,
+            can_add: Cell::new(None),
+            last_folder: RefCell::new(None),
+            cover,
+            title,
+            add_files: gio::SimpleAction::new("add-files", None),
+            add_folder: gio::SimpleAction::new("add-folder", None),
+        });
+        adding.set_can_add(None);
+        adding.add_files.connect_activate({
+            let adding = Rc::downgrade(&adding);
+            move |_, _| {
+                if let Some(adding) = adding.upgrade() {
+                    adding.add_files();
+                }
+            }
+        });
+        adding.add_folder.connect_activate({
+            let adding = Rc::downgrade(&adding);
+            move |_, _| {
+                if let Some(adding) = adding.upgrade() {
+                    adding.add_folders();
+                }
+            }
+        });
+        window.add_action(&adding.add_files);
+        window.add_action(&adding.add_folder);
+        adding.connect_drop();
+        adding.connect_paste();
+        adding
+    }
+
+    /// The core's upload list, once the core is made.
+    pub fn set_uploads(&self, uploads: Arc<UploadQueue>) {
+        *self.uploads.borrow_mut() = Some(uploads);
+    }
+
+    /// Whether the user's role can add; unknown before it is read.
+    pub fn set_can_add(&self, can_add: Option<bool>) {
+        self.can_add.set(can_add);
+        let enabled = can_add == Some(true);
+        self.add_files.set_enabled(enabled);
+        self.add_folder.set_enabled(enabled);
+        if !enabled {
+            self.cover.set_visible(false);
+        }
+    }
+
+    /// Whether anything can be added now: the role can, and no dialog is over the window.
+    fn open(&self) -> bool {
+        self.can_add.get() == Some(true) && self.window.visible_dialog().is_none()
+    }
+
+    /// The file chooser, then the files chosen.
+    pub fn add_files(self: &Rc<Self>) {
+        if !self.open() {
+            return;
+        }
+        let pictures = gtk::FileFilter::new();
+        pictures.set_name(Some(strings::pictures_video_and_sound()));
+        for kind in ["image/*", "video/*", "audio/*"] {
+            pictures.add_mime_type(kind);
+        }
+        let all = gtk::FileFilter::new();
+        all.set_name(Some(strings::all_files()));
+        all.add_pattern("*");
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&pictures);
+        filters.append(&all);
+        let dialog = self.dialog(strings::add_files());
+        dialog.set_filters(Some(&filters));
+        dialog.set_default_filter(Some(&pictures));
+        let (adding, window) = (self.clone(), self.window.clone());
+        glib::spawn_future_local(async move {
+            let chosen = dialog.open_multiple_future(Some(&window)).await;
+            adding.chosen(chosen);
+        });
+    }
+
+    /// The folder chooser, then the folders chosen.
+    pub fn add_folders(self: &Rc<Self>) {
+        if !self.open() {
+            return;
+        }
+        let dialog = self.dialog(strings::add_folder());
+        let (adding, window) = (self.clone(), self.window.clone());
+        glib::spawn_future_local(async move {
+            let chosen = dialog.select_multiple_folders_future(Some(&window)).await;
+            adding.chosen(chosen);
+        });
+    }
+
+    /// A chooser titled `title`, opening at the folder last added from.
+    fn dialog(&self, title: &str) -> gtk::FileDialog {
+        let dialog = gtk::FileDialog::builder()
+            .title(title)
+            .accept_label(strings::add())
+            .modal(true)
+            .build();
+        if let Some(folder) = &*self.last_folder.borrow() {
+            dialog.set_initial_folder(Some(folder));
+        }
+        dialog
+    }
+
+    /// What a chooser answered: a dismissed one adds nothing.
+    fn chosen(&self, chosen: Result<gio::ListModel, glib::Error>) {
+        match chosen {
+            Ok(list) => {
+                let files: Vec<gio::File> = list.iter::<gio::File>().flatten().collect();
+                if let Some(parent) = files.first().and_then(|file| file.parent()) {
+                    *self.last_folder.borrow_mut() = Some(parent);
+                }
+                self.add_paths(files);
+            }
+            Err(error) if error.matches(gtk::DialogError::Dismissed) => {}
+            Err(error) => eprintln!("hoard-gnome: the chooser failed: {error}"),
+        }
+    }
+
+    /// The options of an add: the collection shown and the local time zone.
+    fn options(&self) -> AddOptions {
+        AddOptions {
+            collections: (self.collections)(),
+            tags: Vec::new(),
+            time_zone: Some(glib::TimeZone::local().identifier().to_string()),
+        }
+    }
+
+    /// Hands `files` to the upload list; one with no path is skipped.
+    fn add_paths(&self, files: Vec<gio::File>) {
+        let Some(uploads) = self.uploads.borrow().clone() else {
+            return;
+        };
+        let paths: Vec<String> = files
+            .iter()
+            .filter_map(|file| match file.path() {
+                Some(path) => Some(path.to_string_lossy().into_owned()),
+                None => {
+                    eprintln!("hoard-gnome: not added, it has no path: {}", file.uri());
+                    None
+                }
+            })
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        if let Err(error) = uploads.add(paths, self.options()) {
+            eprintln!("hoard-gnome: could not add files: {error}");
+        }
+    }
+
+    /// Adds what the clipboard holds: files, else a picture; text does nothing.
+    pub fn paste(self: &Rc<Self>) {
+        if !self.open() {
+            return;
+        }
+        let clipboard = self.window.clipboard();
+        let formats = clipboard.formats();
+        let adding = self.clone();
+        if formats.contains_type(gdk::FileList::static_type()) {
+            glib::spawn_future_local(async move {
+                match clipboard
+                    .read_value_future(gdk::FileList::static_type(), glib::Priority::DEFAULT)
+                    .await
+                {
+                    Ok(value) => {
+                        if let Ok(list) = value.get::<gdk::FileList>() {
+                            adding.add_paths(list.files());
+                        }
+                    }
+                    Err(error) => eprintln!("hoard-gnome: could not read the clipboard: {error}"),
+                }
+            });
+        } else if formats.contains_type(gdk::Texture::static_type()) {
+            glib::spawn_future_local(async move {
+                match clipboard.read_texture_future().await {
+                    Ok(Some(texture)) => adding.add_picture(&texture),
+                    Ok(None) => {}
+                    Err(error) => eprintln!("hoard-gnome: could not read the clipboard: {error}"),
+                }
+            });
+        }
+    }
+
+    /// Adds a copied picture as a PNG.
+    fn add_picture(&self, texture: &gdk::Texture) {
+        let Some(uploads) = self.uploads.borrow().clone() else {
+            return;
+        };
+        let Ok(now) = glib::DateTime::now_local() else {
+            return;
+        };
+        let png = texture.save_to_png_bytes().to_vec();
+        if let Err(error) = uploads.add_image(pasted_image_name(&now), png, self.options()) {
+            eprintln!("hoard-gnome: could not add the picture: {error}");
+        }
+    }
+
+    /// Ctrl+V on the window, after the focused widget: a text field keeps it.
+    fn connect_paste(self: &Rc<Self>) {
+        let controller = gtk::ShortcutController::new();
+        controller.set_propagation_phase(gtk::PropagationPhase::Bubble);
+        let adding = Rc::downgrade(self);
+        controller.add_shortcut(gtk::Shortcut::new(
+            Some(gtk::KeyvalTrigger::new(
+                gdk::Key::v,
+                gdk::ModifierType::CONTROL_MASK,
+            )),
+            Some(gtk::CallbackAction::new(move |_, _| {
+                match adding.upgrade() {
+                    Some(adding) if adding.open() => {
+                        adding.paste();
+                        glib::Propagation::Stop
+                    }
+                    _ => glib::Propagation::Proceed,
+                }
+            })),
+        ));
+        self.window.add_controller(controller);
+    }
+
+    /// The drop target over the whole window.
+    fn connect_drop(self: &Rc<Self>) {
+        let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+        target.set_preload(true);
+        target.connect_accept({
+            let adding = Rc::downgrade(self);
+            move |_, _| adding.upgrade().is_some_and(|adding| adding.open())
+        });
+        target.connect_enter({
+            let adding = Rc::downgrade(self);
+            move |target, _, _| match adding.upgrade() {
+                Some(adding) if adding.open() => {
+                    adding.show_cover(target);
+                    gdk::DragAction::COPY
+                }
+                _ => gdk::DragAction::empty(),
+            }
+        });
+        // The files arrive after the drag has entered.
+        target.connect_value_notify({
+            let adding = Rc::downgrade(self);
+            move |target| {
+                if let Some(adding) = adding.upgrade()
+                    && adding.cover.is_visible()
+                {
+                    adding.show_cover(target);
+                }
+            }
+        });
+        target.connect_leave({
+            let adding = Rc::downgrade(self);
+            move |_| {
+                if let Some(adding) = adding.upgrade() {
+                    adding.cover.set_visible(false);
+                }
+            }
+        });
+        target.connect_drop({
+            let adding = Rc::downgrade(self);
+            move |_, value, _, _| {
+                let Some(adding) = adding.upgrade() else {
+                    return false;
+                };
+                adding.cover.set_visible(false);
+                if !adding.open() {
+                    return false;
+                }
+                match value.get::<gdk::FileList>() {
+                    Ok(list) => {
+                        adding.add_paths(list.files());
+                        true
+                    }
+                    Err(_) => false,
+                }
+            }
+        });
+        self.window.add_controller(target);
+    }
+
+    /// Shows the cover, titled for what the drag holds so far.
+    fn show_cover(&self, target: &gtk::DropTarget) {
+        let entries: Option<Vec<Entry>> = target
+            .value()
+            .and_then(|value| value.get::<gdk::FileList>().ok())
+            .map(|list| list.files().iter().map(entry_of).collect());
+        self.title.set_label(&drop_label(entries.as_deref()));
+        self.cover.set_visible(true);
+    }
+}
+
+/// What `file` is: its type is read from the file itself, quick for a local path.
+fn entry_of(file: &gio::File) -> Entry {
+    match file.query_file_type(gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE) {
+        gio::FileType::Regular => Entry::File,
+        gio::FileType::Directory => Entry::Folder,
+        _ => Entry::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drop_of_files_says_how_many() {
+        assert_eq!(drop_label(Some(&[Entry::File; 12])), "Drop to Add 12 Files");
+    }
+
+    #[test]
+    fn a_drop_of_one_file_says_so() {
+        assert_eq!(drop_label(Some(&[Entry::File])), "Drop to Add 1 File");
+    }
+
+    #[test]
+    fn a_folder_or_an_unknown_entry_leaves_the_count_out() {
+        assert_eq!(
+            drop_label(Some(&[Entry::File, Entry::Folder])),
+            "Drop to Add"
+        );
+        assert_eq!(
+            drop_label(Some(&[Entry::File, Entry::Unknown])),
+            "Drop to Add"
+        );
+        assert_eq!(drop_label(Some(&[])), "Drop to Add");
+        assert_eq!(drop_label(None), "Drop to Add");
+    }
+
+    #[test]
+    fn a_pasted_picture_is_named_for_the_local_time() {
+        let now = glib::DateTime::from_local(2026, 12, 16, 14, 3, 22.0).unwrap();
+        assert_eq!(
+            pasted_image_name(&now),
+            "Pasted Image 2026-12-16 14-03-22.png"
+        );
+    }
+
+    #[test]
+    fn only_a_regular_collection_shown_is_joined() {
+        let regular = Some(ShellCollectionKind::Regular);
+        let collection = Place::Collection { id: 7 };
+        assert_eq!(joined_collections(&collection, regular, false), vec![7]);
+        // A search scoped to it is the same; one everywhere is not.
+        assert!(joined_collections(&collection, regular, true).is_empty());
+        // Smart, unknown or not yet read.
+        assert!(
+            joined_collections(&collection, Some(ShellCollectionKind::Smart), false).is_empty()
+        );
+        assert!(
+            joined_collections(&collection, Some(ShellCollectionKind::Other), false).is_empty()
+        );
+        assert!(joined_collections(&collection, None, false).is_empty());
+        for place in [
+            Place::All,
+            Place::Inbox,
+            Place::Trash,
+            Place::Collections,
+            Place::Tags,
+            Place::Tag { id: 7 },
+        ] {
+            assert!(joined_collections(&place, regular, false).is_empty());
+        }
+    }
+}

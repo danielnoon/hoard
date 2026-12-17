@@ -952,4 +952,33 @@
     <string name="shortcut_volume_down">Volume down</string>
     <!-- GNOME Keyboard Shortcuts dialog, what M does in the viewer on a video or a sound -->
     <string name="shortcut_mute">Mute</string>
+    <!-- GNOME content header, the add button's tooltip; the file chooser's title -->
+    <string name="add_files">Add files</string>
+    <!-- GNOME add button's menu, the item that opens the file chooser (Ctrl+O) -->
+    <string name="add_files_item">Add files</string>
+    <!-- GNOME content header, the tooltip of the add button's arrow, which opens its menu -->
+    <string name="more_ways_to_add">More ways to add</string>
+    <!-- GNOME add button's menu, the item that opens the folder chooser; the folder chooser's title -->
+    <string name="add_folder">Add folder</string>
+    <!-- GNOME add button's menu, the item that opens the folder chooser -->
+    <string name="add_folder_item">Add folder</string>
+    <!-- GNOME file chooser and folder chooser, the accept button -->
+    <string name="add">Add</string>
+    <!-- GNOME file chooser, the default filter's name: pictures, video and sound -->
+    <string name="pictures_video_and_sound">Pictures, video and sound</string>
+    <!-- GNOME file chooser, the other filter's name -->
+    <string name="all_files">All files</string>
+    <!-- GNOME overlay covering the window while files are dragged over it, under the upload icon, when the number is known. Title case, as a heading -->
+    <plurals name="drop_to_add_files">
+        <item quantity="one">Drop to Add 1 File</item>
+        <item quantity="other">Drop to Add %1$d Files</item>
+    </plurals>
+    <!-- GNOME overlay covering the window while files or folders are dragged over it, under the upload icon, when the number is not known -->
+    <string name="drop_to_add">Drop to add</string>
+    <!-- GNOME, the file name given to a picture pasted from the clipboard, with the local date as yyyy-mm-dd and time as hh-mm-ss, as GNOME Screenshot names its files. Keep the .png -->
+    <string name="pasted_image">Pasted Image %1$s %2$s.png</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+O does: open the file chooser to add files -->
+    <string name="shortcut_add_files">Add files</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+V does outside a text field: add the files or the picture on the clipboard -->
+    <string name="shortcut_paste">Add from the clipboard</string>
 </resources>

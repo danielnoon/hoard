@@ -165,8 +165,12 @@ collection being shown.
 
 ## State
 
-Approved by the owner, 2026-12-16.
+Approved by the owner, 2026-12-16. Built by the implementer: steps 1 to 7 except the
+"Left to the slices" note in gnome-screens.md, which waits for the owner's look in a
+Flatpak build. `cargo test -p hoard-gnome adding` and `cargo clippy -p hoard-gnome
+--all-targets` pass locally.
 
 ## Next step
 
-An implementer on the medium model builds it from step 1.
+The orchestrator checks the diff, pushes, builds the Flatpak for the owner's look, and
+writes what was seen about folders through the sandbox into gnome-screens.md.

@@ -2214,3 +2214,74 @@ label = true
 note = "GNOME Keyboard Shortcuts dialog, what M does in the viewer on a video or a sound"
 text = "Mute"
 label = true
+
+# Adding: the add button, the choosers, the drop and the paste (GNOME; docs/design/gnome-screens.md,
+# Adding).
+
+[add_files]
+note = "GNOME content header, the add button's tooltip; the file chooser's title"
+text = "Add files"
+label = true
+
+[add_files_item]
+note = "GNOME add button's menu, the item that opens the file chooser (Ctrl+O)"
+text = "Add files"
+label = true
+dialog = true
+
+[more_ways_to_add]
+note = "GNOME content header, the tooltip of the add button's arrow, which opens its menu"
+text = "More ways to add"
+label = true
+
+[add_folder]
+note = "GNOME add button's menu, the item that opens the folder chooser; the folder chooser's title"
+text = "Add folder"
+label = true
+
+[add_folder_item]
+note = "GNOME add button's menu, the item that opens the folder chooser"
+text = "Add folder"
+label = true
+dialog = true
+
+[add]
+note = "GNOME file chooser and folder chooser, the accept button"
+text = "Add"
+label = true
+
+[pictures_video_and_sound]
+note = "GNOME file chooser, the default filter's name: pictures, video and sound"
+text = "Pictures, video and sound"
+label = true
+
+[all_files]
+note = "GNOME file chooser, the other filter's name"
+text = "All files"
+label = true
+
+[drop_to_add_files]
+note = "GNOME overlay covering the window while files are dragged over it, under the upload icon, when the number is known. Title case, as a heading"
+args = { count = "number" }
+one = "Drop to Add 1 File"
+other = "Drop to Add {count} Files"
+
+[drop_to_add]
+note = "GNOME overlay covering the window while files or folders are dragged over it, under the upload icon, when the number is not known"
+text = "Drop to add"
+label = true
+
+[pasted_image]
+note = "GNOME, the file name given to a picture pasted from the clipboard, with the local date as yyyy-mm-dd and time as hh-mm-ss, as GNOME Screenshot names its files. Keep the .png"
+args = { date = "text", time = "text" }
+text = "Pasted Image {date} {time}.png"
+
+[shortcut_add_files]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+O does: open the file chooser to add files"
+text = "Add files"
+label = true
+
+[shortcut_paste]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+V does outside a text field: add the files or the picture on the clipboard"
+text = "Add from the clipboard"
+label = true

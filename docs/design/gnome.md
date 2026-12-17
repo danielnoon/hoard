@@ -706,6 +706,25 @@ files and folders itself and takes tags and collections up front, and from M3 "a
 one item" ([interaction.md](interaction.md#adding-files),
 [gnome-screens.md](gnome-screens.md#adding)).
 
+As built (`adding.rs`, which the window makes once it exists and gives the core's upload
+list, `HoardCore::uploads()`, when the core is made): the add button's plus, Add Files…
+and Ctrl+O open a `GtkFileDialog` (several files; "Pictures, Video and Sound" by default
+and "All Files"), Add Folder… another (several folders). Both open at the parent of the
+first thing chosen last, kept in memory for the run. What is chosen goes to
+`UploadQueue::add` at once, by its path; one with no path is skipped and logged. One
+`GtkDropTarget` for `gdk::FileList`, with preload, sits on the window, so the viewer is
+covered; while a drag is over it a `GtkOverlay` cover shows `upload-symbolic` and "Drop
+to Add 12 Files" when every entry is a file (each preloaded file is statted for its type)
+and "Drop to Add" when one is a folder or not yet loaded. Ctrl+V is a
+`GtkShortcutController` on the window in the bubble phase, not an application accelerator,
+so a focused text field pastes text itself; it adds the clipboard's files, else a copied
+picture as a PNG through `UploadQueue::add_image`, named "Pasted Image" with the local
+date and time. The drop target refuses, and Ctrl+V and Ctrl+O do nothing, while an
+`AdwDialog` is open or the role cannot add (or is not yet read, when the button is also
+hidden). Each add carries the local time zone's GLib identifier, and the id of the
+regular collection shown (its grid, or a search scoped to it); from any other place the
+collections are empty. A failed add (`AddError`) is written to standard error only.
+
 Nothing unfinished is kept when the app quits; no upload is resumed afterwards. A file
 already committed and being processed is the server's: it finishes, the bundled server's
 at its next start. Files

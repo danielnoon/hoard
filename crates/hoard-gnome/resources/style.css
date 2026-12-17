@@ -191,3 +191,8 @@ entry.hoard-search-entry.empty > image.right {
   --headerbar-bg-color: #242424;
   --headerbar-backdrop-color: #242424;
 }
+
+/* The cover over the window while files are dragged over it (Adding, Drop and paste). */
+.drop-overlay {
+  background-color: alpha(@window_bg_color, 0.9);
+}

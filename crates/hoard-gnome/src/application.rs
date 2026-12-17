@@ -219,6 +219,7 @@ impl App {
             ("win.toggle-sidebar", &["F9"]),
             ("window.close", &["<Control>w"]),
             ("win.reload", &["F5", "<Control>r"]),
+            ("win.add-files", &["<Control>o"]),
             ("win.search", &["<Control>f"]),
             ("win.search-everywhere", &["<Shift><Control>f"]),
             ("win.go-back", &["<Alt>Left"]),

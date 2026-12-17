@@ -2353,3 +2353,72 @@ pub fn shortcut_volume_down() -> &'static str {
 pub fn shortcut_mute() -> &'static str {
     "Mute"
 }
+
+/// GNOME content header, the add button's tooltip; the file chooser's title
+pub fn add_files() -> &'static str {
+    "Add Files"
+}
+
+/// GNOME add button's menu, the item that opens the file chooser (Ctrl+O)
+pub fn add_files_item() -> &'static str {
+    "Add Files…"
+}
+
+/// GNOME content header, the tooltip of the add button's arrow, which opens its menu
+pub fn more_ways_to_add() -> &'static str {
+    "More Ways to Add"
+}
+
+/// GNOME add button's menu, the item that opens the folder chooser; the folder chooser's title
+pub fn add_folder() -> &'static str {
+    "Add Folder"
+}
+
+/// GNOME add button's menu, the item that opens the folder chooser
+pub fn add_folder_item() -> &'static str {
+    "Add Folder…"
+}
+
+/// GNOME file chooser and folder chooser, the accept button
+pub fn add() -> &'static str {
+    "Add"
+}
+
+/// GNOME file chooser, the default filter's name: pictures, video and sound
+pub fn pictures_video_and_sound() -> &'static str {
+    "Pictures, Video and Sound"
+}
+
+/// GNOME file chooser, the other filter's name
+pub fn all_files() -> &'static str {
+    "All Files"
+}
+
+/// GNOME overlay covering the window while files are dragged over it, under the upload icon, when the number is known. Title case, as a heading
+pub fn drop_to_add_files(count: u64) -> String {
+    if count == 1 {
+        "Drop to Add 1 File".to_owned()
+    } else {
+        format!("Drop to Add {count} Files")
+    }
+}
+
+/// GNOME overlay covering the window while files or folders are dragged over it, under the upload icon, when the number is not known
+pub fn drop_to_add() -> &'static str {
+    "Drop to Add"
+}
+
+/// GNOME, the file name given to a picture pasted from the clipboard, with the local date as yyyy-mm-dd and time as hh-mm-ss, as GNOME Screenshot names its files. Keep the .png
+pub fn pasted_image(date: &str, time: &str) -> String {
+    format!("Pasted Image {date} {time}.png")
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+O does: open the file chooser to add files
+pub fn shortcut_add_files() -> &'static str {
+    "Add Files"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+V does outside a text field: add the files or the picture on the clipboard
+pub fn shortcut_paste() -> &'static str {
+    "Add From the Clipboard"
+}

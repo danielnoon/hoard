@@ -120,11 +120,84 @@ The orchestrator, not the implementer, runs the seed against a bare server in
   seed keeps working when `formats-server` refuses what is outside it.
 - `seed` without `--reset` refuses a library that is not empty.
 
+## Replan, 2026-12-17 (owner's choices after review)
+
+Checked against a bare server in `~/.local/share/hoard-devel` on 2026-12-17: `seed` made
+42 items, 10 tags and 5 collections in 16 s (all 42 ready about 100 s later, with the
+debug server); a second `seed` refused, exit 1; `--server`, a socket outside
+`hoard-devel` and a `..` path into the Flatpak's library were refused; `seed --reset`
+after every item was ready ended at 42 items, 10 tags and 5 collections, none doubled.
+
+The review (Opus) found that `--reset` cannot see sensitive items (the local device does
+not show them, and the owner is not granted them by default) nor items still processing
+(every place filters them out, and no API lists them), and that the guard does not
+resolve a link in the socket's own name. The owner chose (question tool, 2026-12-17) to
+fix `--reset` through the API, with a server addition, over dropping `--reset` or
+resetting only what it can see. The implementer adds:
+
+1. **Server: `GET /api/items/processing`**, capability `empty_trash` (the same as
+   emptying the Trash, which it precedes), answering
+   `ProcessingItems { count: u64 }` (new in `hoard-api`, documented like its neighbours):
+   the number of items with `processing = 1`, trashed or not, sensitive or not. It is a
+   count only: no ids, no fields, so no hidden item is shown. Its handler goes in
+   `crates/hoard-server/src/api/items.rs` beside the item routes, registered in
+   `api/mod.rs` before `/items/{id}` if the router needs it; an integration test in
+   `crates/hoard-server/tests/items.rs` following its neighbours: 0 on an empty library,
+   1 while an item is processing (make one the way the file's other processing tests
+   do), 0 once it is ready, and `forbidden` (or the code those tests use) for a device
+   without `empty_trash`. Run `cargo xtask openapi` and commit the document. Document it
+   in server.md beside `GET /api/items/{id}`, and in auth.md's capability table if it
+   lists endpoints.
+2. **Core:** `ApiClient::processing_items(&self) -> Result<ProcessingItems, ClientError>`
+   in `crates/hoard-core/src/api/calls.rs`, following `empty_trash`, with a test like
+   its neighbours'; core.md's list of calls if it lists them.
+3. **Developer client:** `hoard-dev processing`, printing the answer (the run-track rule:
+   each endpoint's call and its command in the developer client).
+4. **The guard:** canonicalize the **whole** socket path (the socket exists: a server is
+   running), then require that a component of its **parent** is exactly `hoard-devel`
+   (the file name never counts). New tests: a link in the last position named
+   `server.sock` inside a `hoard-devel` folder pointing at a file under `hoard/library`
+   fails; a file named `hoard-devel` under `hoard/library` fails; a missing socket fails
+   with "no server is running at …". gnome.md says the guard stops mistakes, not a link
+   or hard link made to fool it.
+5. **`--reset`**, in this order, through `seed.rs`:
+   - Subscribe to the event stream first (`ApiClient::events`, as `hoard-dev events`
+     does), so no event between a request and the wait is missed.
+   - Read `GET /api/me`; keep the owner's `sensitive_granted` and this device's
+     `shows_sensitive`; turn both on (`PATCH /api/users/{own id}` with
+     `sensitive_granted: true`, `PATCH /api/me/device` with `shows_sensitive: true`).
+     Whatever happens after, put both back as they were before returning, errors
+     included, and say on stderr if putting them back failed.
+   - Wait until `processing_items().count` is 0: read it, and while it is above 0 wait
+     for the next `ItemsChanged` event (or a stream reconnect), then read it again;
+     give up after 10 minutes with an error saying how many are still processing.
+   - Move every item of All to the Trash, taking the first 500 again until All's total
+     is 0 (as now).
+   - Empty the Trash and wait for that job's `Job { job, happened: Succeeded }` event;
+     `Failed` is an error, `Retrying` keeps waiting; a limit of 10 minutes. The Trash
+     poll and its `#[allow]` go, and tokio's `time` feature with them if nothing else
+     needs it.
+   - Delete every collection and tag, as now.
+6. **The non-empty check** (without `--reset`) also counts `processing_items()`. A
+   library holding only sensitive items still counts as empty; the seed then adds its
+   items beside them, and its summary counts only the items the commits answered as
+   made or matched visibly, never a hidden match (read `CommitOutcome`), so it never
+   claims what it did not make.
+7. Tests for the parts that are pure (the guard; the decision of what to put back; how
+   a commit outcome is counted), and for the waits with a fake event stream and a
+   scripted HTTP client where the crate's tests already have them
+   (`hoard_core::http::testing`), waiting for the state they check, never a fixed time.
+8. gnome.md's seed paragraph and decision-free docs brought to what is built.
+
+The orchestrator then reruns the fifth acceptance check, adding: mark one seeded item
+sensitive, then `seed --reset` straight after a seed (items still processing), and see 42
+items, none left over, and the owner's two switches as they were.
+
 ## State
 
-Built, 2026-12-17: seed.rs, the `seed` command, tests, gnome.md and core.md. `cargo test
--p hoard-dev` and clippy pass. Not run against a server (the orchestrator's check).
+Approved by the owner, 2026-12-17. Built once (26760e1); replanned as above after the
+review.
 
 ## Next step
 
-The orchestrator runs the fifth acceptance check, reviews, and pushes.
+Implementer: build the replan's steps 1 to 8, then report.

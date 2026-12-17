@@ -79,7 +79,7 @@ pub fn library_stopped_description() -> &'static str {
     "Hoard's server closed unexpectedly"
 }
 
-/// GNOME window, the suggested button under "The Library Could Not Start" and under "Couldn't Load This Place"; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages
+/// GNOME window, the suggested button under "The Library Could Not Start" and under "Couldn't Load This Place"; GNOME's list of files being added, the button on a row that failed and can be tried again; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages
 pub fn try_again() -> &'static str {
     "Try Again"
 }
@@ -715,7 +715,7 @@ pub fn forget_body() -> &'static str {
     "This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code."
 }
 
-/// Android dialog's text button that gives up what the dialog asks; GNOME toast's button that stops fetching an item's original
+/// Android dialog's text button that gives up what the dialog asks; GNOME toast's button that stops fetching an item's original; GNOME's list of files being added, the tooltip of a row's button that cancels adding that file
 pub fn cancel() -> &'static str {
     "Cancel"
 }
@@ -2421,4 +2421,226 @@ pub fn shortcut_add_files() -> &'static str {
 /// GNOME Keyboard Shortcuts dialog, what Ctrl+V does outside a text field: add the files or the picture on the clipboard
 pub fn shortcut_paste() -> &'static str {
     "Add From the Clipboard"
+}
+
+/// GNOME sidebar's foot, the first line while files are being added: how many of the batch's files are added, out of how many
+pub fn adding_progress(done: u64, count: u64) -> String {
+    if count == 1 {
+        format!("Adding {done} of 1")
+    } else {
+        format!("Adding {done} of {count}")
+    }
+}
+
+/// GNOME content header's button that opens the list of files being added, its tooltip, in a window too narrow for the sidebar
+pub fn adding_files_tooltip() -> &'static str {
+    "Adding Files"
+}
+
+/// GNOME sidebar's foot, in place of the time left, and the header button's tooltip, once every byte is sent and files are still being processed
+pub fn finishing_up() -> &'static str {
+    "Finishing up…"
+}
+
+/// GNOME sidebar's foot, dimmed under the first line, when under a minute is left
+pub fn seconds_left(count: u64) -> String {
+    if count == 1 {
+        "1 second left".to_owned()
+    } else {
+        format!("{count} seconds left")
+    }
+}
+
+/// GNOME sidebar's foot, dimmed under the first line, when a minute or more is left, rounded up
+pub fn minutes_left(count: u64) -> String {
+    if count == 1 {
+        "1 minute left".to_owned()
+    } else {
+        format!("{count} minutes left")
+    }
+}
+
+/// GNOME sidebar's foot, beside a warning icon, and the header button's tooltip, once nothing is unfinished and some files failed
+pub fn files_not_added(count: u64) -> String {
+    if count == 1 {
+        "1 file couldn't be added".to_owned()
+    } else {
+        format!("{count} files couldn't be added")
+    }
+}
+
+/// GNOME list of files being added, its heading while anything is unfinished
+pub fn adding_list_head(count: u64) -> String {
+    if count == 1 {
+        "Adding 1 File".to_owned()
+    } else {
+        format!("Adding {count} Files")
+    }
+}
+
+/// GNOME list of files being added, its heading once nothing is unfinished
+pub fn added_list_head(count: u64) -> String {
+    if count == 1 {
+        "1 File Added".to_owned()
+    } else {
+        format!("{count} Files Added")
+    }
+}
+
+/// GNOME list of files being added, the button in its head that stops every file not yet added
+pub fn cancel_all() -> &'static str {
+    "Cancel All"
+}
+
+/// GNOME list of files being added, the button on a row whose file was already in the library; the toast's and the notification's button that opens the Inbox
+pub fn show() -> &'static str {
+    "Show"
+}
+
+/// GNOME notification of a batch with files that could not be added, its button: brings the window up with the list of files open
+pub fn show_details() -> &'static str {
+    "Show Details"
+}
+
+/// GNOME list of files being added, a row's second line while the file waits its turn
+pub fn row_waiting() -> &'static str {
+    "Waiting"
+}
+
+/// GNOME list of files being added, a row's second line while the file is sent: how much of it, out of how much, with the unit at the end
+pub fn row_uploading(sent: &str, total: &str) -> String {
+    format!("{sent} of {total}")
+}
+
+/// GNOME list of files being added, a row's second line once the file is sent and the library is making its item
+pub fn row_processing() -> &'static str {
+    "Processing"
+}
+
+/// GNOME list of files being added, a row's second line once its item is ready
+pub fn row_added() -> &'static str {
+    "Added"
+}
+
+/// GNOME list of files being added, a row's second line for a file the library already holds; the toast and the notification's title for a batch of nothing but such files
+pub fn already_in_the_library() -> &'static str {
+    "Already in the library"
+}
+
+/// GNOME list of files being added, a row's second line for a file that failed; the reason, one sentence, follows after a colon
+pub fn row_failed(reason: &str) -> String {
+    format!("Couldn't be added: {reason}")
+}
+
+/// Why a file could not be added: it could not be read from this computer. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added
+pub fn add_reason_unreadable() -> &'static str {
+    "The file could not be read"
+}
+
+/// Why a file could not be added: the library did not answer, after trying again. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added
+pub fn add_reason_no_answer() -> &'static str {
+    "The library did not answer"
+}
+
+/// Why a file could not be added: the library no longer has the upload. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added
+pub fn add_reason_interrupted() -> &'static str {
+    "The upload was interrupted"
+}
+
+/// Why a file could not be added: it is bigger than the library takes. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added
+pub fn add_reason_too_large() -> &'static str {
+    "The file is too large for this library"
+}
+
+/// Why a file could not be added: this user's role cannot add. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added
+pub fn add_reason_not_allowed() -> &'static str {
+    "This library does not let you add files"
+}
+
+/// Why a file could not be added: the library has removed this device. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added
+pub fn add_reason_device_revoked() -> &'static str {
+    "The library no longer knows this device"
+}
+
+/// Why a file could not be added: any other failure the library reports. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added
+pub fn add_reason_failed() -> &'static str {
+    "Something went wrong in the library"
+}
+
+/// GNOME toast when a batch has finished and the window is in front: how many items it added
+pub fn batch_items_added(count: u64) -> String {
+    if count == 1 {
+        "1 item added".to_owned()
+    } else {
+        format!("{count} items added")
+    }
+}
+
+/// GNOME notification when a batch has finished and the window is hidden, closed or behind another: its title
+pub fn notification_items_added(count: u64) -> String {
+    if count == 1 {
+        "1 Item Added".to_owned()
+    } else {
+        format!("{count} Items Added")
+    }
+}
+
+/// GNOME notification of a batch that added items, its body
+pub fn notification_in_the_inbox() -> &'static str {
+    "They are in the Inbox"
+}
+
+/// GNOME notification of a batch with files that could not be added, its title
+pub fn notification_files_not_added(count: u64) -> String {
+    if count == 1 {
+        "1 File Couldn't Be Added".to_owned()
+    } else {
+        format!("{count} Files Couldn't Be Added")
+    }
+}
+
+/// GNOME notification of a batch with files that could not be added and some that were, its body
+pub fn notification_items_were_added(count: u64) -> String {
+    if count == 1 {
+        "1 item was added".to_owned()
+    } else {
+        format!("{count} items were added")
+    }
+}
+
+/// GNOME dialog asking before Hoard quits while files are waiting or being sent, its heading
+pub fn stop_adding_title() -> &'static str {
+    "Stop Adding Files?"
+}
+
+/// GNOME dialog asking before Hoard quits while files are waiting or being sent, its body: how many of the batch's files are not added yet
+pub fn stop_adding_body(count: u64, total: u64) -> String {
+    if count == 1 {
+        format!(
+            "{count} of {total} files has not been added yet. Closing Hoard now stops it, and it will have to be added again."
+        )
+    } else {
+        format!(
+            "{count} of {total} files have not been added yet. Closing Hoard now stops them, and they will have to be added again."
+        )
+    }
+}
+
+/// GNOME dialog asking before Hoard quits while files are being added, the default button, which does nothing
+pub fn keep_open() -> &'static str {
+    "Keep Open"
+}
+
+/// GNOME dialog asking before Hoard quits while files are being added, the destructive button that quits
+pub fn stop_and_close() -> &'static str {
+    "Stop and Close"
+}
+
+/// Background Apps, the line shown under Hoard's name while it has no window and files are being added: how many of the batch's files are not added yet
+pub fn background_adding(count: u64) -> String {
+    if count == 1 {
+        "Adding 1 file".to_owned()
+    } else {
+        format!("Adding {count} files")
+    }
 }

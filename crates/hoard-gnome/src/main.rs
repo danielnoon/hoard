@@ -22,6 +22,12 @@ mod grid;
 /// Adding files: the choosers, the drop and the paste.
 mod adding;
 
+/// The words of the progress of adding, without GTK.
+mod progress;
+
+/// The progress of adding: the sidebar's foot, the header's button and the list.
+mod progress_widgets;
+
 /// Copy and Open in Another App, of the tile's menu and the viewer's.
 mod item_actions;
 

@@ -115,7 +115,20 @@ the diff is the seven files the plan names, plus the gnome.md row of
 icons though `style.css` is a resource too; step 4, the documents are the slice. CI and
 the extra-large review are running on 595739f.
 
+
+Review (Fable, one pass, 2026-12-17), each fixed in the documents and not reviewed
+again: the seed could reach a real library through `--server` or a path that only names
+`hoard-devel` (now socket only, resolved path); a restart through `quit` could start the
+new build before the old one left the bus, or meet "Stop Adding Files?" (now it waits
+for the bus name, with a limit, and says why it started nothing); one shared library
+breaks across worktrees' migrations (`--fresh`); a rule removed from `style.css` stays
+until a rebuild (written as a limit); the plain app already keeps the place and window
+size, only the open item is new; the background reason no longer says a portal would
+answer outside the Flatpak, which gnome.md's Background permission section says it does
+not; the roadmap no longer calls this slice extra large; no icon of its own and no
+`--background` option written down. The README row, the Resources paragraph and the
+sentence on screenshots in tooling.md are outside the plan's list but true and kept.
+
 ## Next step
 
-Sort the review's findings, fix what is a defect, read CI on the head commit, and put
-the documents to the owner for approval.
+Read CI on the head commit and put the documents to the owner for approval.

@@ -36,9 +36,10 @@ to as a canonical way to test the app", "everything should go through CI", and i
 - **The profile is chosen at build time**, by a cargo feature `devel` on `hoard-gnome`
   (owner's choice, 2026-12-17), so a launch cannot forget it and the Flatpak can never
   be built as the development copy. A run-time variable was ruled out for that reason.
-- **It never runs in the background** (owner's choice, 2026-12-17). Outside Flatpak the
-  Background portal's Start at Login would leave an autostart entry for a cargo build.
-  Background behaviour is tried in CI's Flatpak.
+- **It never runs in the background** (owner's choice, 2026-12-17). Outside the Flatpak
+  the app still asks the Background portal, and an autostart entry for a cargo build is
+  not wanted, whether or not a portal answers. Background behaviour is tried in CI's
+  Flatpak.
 - **Hot reload of widgets is ruled out.** The interface is built in Rust; moving it into
   layout files is a rewrite nobody asked for. Only `style.css` is reloaded live.
 
@@ -46,6 +47,10 @@ to as a canonical way to test the app", "everything should go through CI", and i
 
 - One app id means one development copy on the desktop at a time, shared by every
   worktree: the last session to restart it wins, and it holds no library anyone keeps.
+  Worktrees differ in their migrations, so the run command can start it on empty
+  folders, and the seed fills them again.
+- The seed empties libraries, so it takes only a local socket inside a `hoard-devel`
+  folder, never a paired server's address.
 - The development copy differs from the Flatpak in what the container provides: its
   `ffmpeg`, its GStreamer plugins, no portal sandbox. What it shows can mislead about
   formats and playback, which is one more reason CI's Flatpak is the check.

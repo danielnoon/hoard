@@ -396,7 +396,8 @@ minute ([gnome.md](design/gnome.md#development-copy),
 owner's feedback, never evidence: CI's Flatpak is the check
 ([decision 0078](decisions/0078-a-development-copy-of-the-gnome-app.md)).
 
-- [ ] `design-gnome-dev-copy` (extra large; design slice): the development copy, and
+- [ ] `design-gnome-dev-copy` (design slice, written by the track's orchestrator on the
+  large model and reviewed on the extra-large, owner's choice 2026-12-17): the development copy, and
   the rule that CI's Flatpak stays the check, written into this roadmap, decision 0078,
   [gnome.md](design/gnome.md#development-copy) and
   [tooling.md](design/tooling.md#the-development-copy).
@@ -404,15 +405,17 @@ owner's feedback, never evidence: CI's Flatpak is the check
   `devel` on `hoard-gnome` gives the app id `dev.beaw.Hoard.Devel`, the `hoard-devel`
   folders for the library, the store, the settings and the originals, the resource base
   path kept at `/dev/beaw/Hoard`, libadwaita's striped `devel` header bar, and no
-  background running. Built without it, the app is unchanged.
+  background running or `--background` option. Built without it, the app is unchanged.
 - [ ] `dev-seed` (medium; after `gnome-dev-profile`): `hoard-dev seed` fills a library
   through its running server with generated pictures, videos, tags and collections;
-  `--reset` empties the library first.
+  `--reset` empties the library first. It takes only a local socket inside a
+  `hoard-devel` folder.
 - [ ] `gnome-dev-run` (medium; after `dev-seed`): one command builds `hoard-gnome` with
-  `devel` and `hoard-server`, stops the running development copy cleanly and starts the
-  new one detached from the session; it reopens on the library, collection and item it
-  showed, at its window size; it reloads `style.css` from the source folder when the
-  file changes.
+  `devel` and `hoard-server`, stops the running development copy cleanly, waits for it
+  to leave the session bus, and starts the new one detached from the session, or says
+  why it could not; `--fresh` starts it on empty folders; it reopens the item that was
+  open in the viewer as well as the place and window size the app keeps; it reloads
+  `style.css` from the source folder when the file changes.
 
 ### Android
 

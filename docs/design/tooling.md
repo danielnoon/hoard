@@ -231,8 +231,9 @@ unchanged. A pull request's screenshots and "Not verified" are written as before
 - Showing its window on the owner's desktop needs the owner's leave, asked in the plan
   of the slice that does it.
 - There is one development copy on the desktop at a time, shared by every worktree,
-  because it has one app id: the last session to restart it wins. A session stops it
-  (its `quit` action) when it is done with it.
+  because it has one app id: the last session to restart it wins. A library left by a
+  worktree with newer migrations will not open: `cargo xtask gnome-dev --fresh`, then
+  the seed. A session stops it (its `quit` action) when it is done with it.
 - It differs from the Flatpak in what the container provides: `ffmpeg`, GStreamer's
   plugins, no sandbox. What it shows of formats and playback is checked in CI's
   Flatpak.

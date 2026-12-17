@@ -317,33 +317,48 @@ the feature, the app is unchanged. With it:
   development builds.
 - It never runs in the background (owner's choice, 2026-12-17): it never calls the
   Background portal, closing its window stops its server and quits, and Preferences
-  shows Run in Background and Start at Login off and insensitive. Outside Flatpak the
-  portal's Start at Login would write an autostart entry for a cargo build.
+  shows Run in Background and Start at Login off and insensitive. It has no
+  `--background` option. Outside the Flatpak the code would still ask the portal, and
+  an autostart entry for a cargo build is not wanted, whether or not a portal answers.
+- It has no icon or desktop file of its own: the About dialog and the shell show no
+  icon for it, as for any cargo build.
 
 **The seed** (`dev-seed`). `hoard-dev seed --socket <library>/server.sock` fills the
 library behind a running server with generated media: pictures of several sizes and
 shapes, short videos, tags on them and collections holding them, made with `ffmpeg` and
 added through the server's API as any client adds them, the same for the same seed
 number. `--reset` first empties the library through the API: every item to the Trash
-and the Trash emptied, every tag and collection deleted. It refuses a socket outside a
-`hoard-devel` folder, so it cannot touch the owner's own library.
+and the Trash emptied, every tag and collection deleted. So that it cannot touch the
+owner's own library, `seed` takes only `--socket`, never `--server`, and refuses a
+socket whose resolved path (symbolic links and `..` followed) has no `hoard-devel`
+folder in it.
 
 **The run command** (`gnome-dev-run`). `cargo xtask gnome-dev` builds `hoard-gnome`
 with `devel` and `hoard-server`, asks the running development copy to quit through its
-`quit` action, so it stops its server cleanly and saves where it was, and starts the
-new build detached from the session, its output going to a log file in its state
-folder. A session runs it after each change it wants the owner to see; nothing watches
-the source for changes. The build's cargo profile is the one that keeps the loop within
-about a minute, which that slice measures.
+`quit` action, so it stops its server cleanly and saves where it was, waits until the
+copy has exited and its app id has left the session bus, and only then starts the new
+build, detached from the session, its output going to a log file in its state folder.
+A build started earlier would find the old copy still on the bus, hand it the launch
+and exit, and the owner would see the old code. When the copy does not exit within the
+command's time limit (it asks "Stop Adding Files?" while files are on their way, and
+Keep Open is its default), the command says so and starts nothing. A session runs it
+after each change it wants the owner to see; nothing watches the source for changes.
+The build's cargo profile is the one that keeps the loop within about a minute, which
+that slice measures.
 
-- It reopens where it was: on the library, the place in the sidebar and the item open
-  in the viewer, at the window's size. The app built without `devel` keeps its own
-  starting page.
+- `--fresh` removes the `hoard-devel` folders while no copy runs, before the start.
+  Worktrees differ in their migrations, so a server older than the library's database
+  cannot open it, and `seed --reset`, which needs a running server, cannot help; a
+  fresh library is the way out, seeded again.
+- It reopens where it was. Like the app, it keeps the window's size and the place and
+  first tile shown ([Last shown](#grid)); the development copy also reopens the item
+  that was open in the viewer.
 - It loads `style.css` from the source folder (`crates/hoard-gnome/resources/`, a path
   compiled in) over the bundled one, and loads it again when a file monitor says it
-  changed, so a style change shows without a rebuild. Nothing else reloads: the
-  interface is built in Rust, and moving it into layout files is a rewrite nobody asked
-  for.
+  changed, so a rule added or changed shows without a rebuild. A rule removed from the
+  file stays until the next build, because libadwaita still loads the bundled copy
+  under it. Nothing else reloads: the interface is built in Rust, and moving it into
+  layout files is a rewrite nobody asked for.
 
 ## Images
 

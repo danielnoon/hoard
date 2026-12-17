@@ -97,10 +97,13 @@ no app build.
 
 ## Decisions made here
 
+- Sorting by Source offers text's words, "A to Z" and "Z to A" (owner, 2026-12-17):
+  written into gnome-screens.md and android-screens.md, "Direction".
+
 ## State
 
-Planned 2026-12-17.
+Approved by the owner, 2026-12-17, with a medium (Sonnet) implementer.
 
 ## Next step
 
-Owner approves the plan and the implementer's model.
+Implementer starts at Plan step 1, the migration.

@@ -466,6 +466,9 @@ async fn run(
                 }
             },
             move |events, done| {
+                if done.made_tag {
+                    events.tags_changed(Some(device));
+                }
                 let Some(change) = &done.change else { return };
                 // A processing item, one just made among them, is announced once it is
                 // ready, by the job that makes it so.
@@ -543,10 +546,13 @@ pub async fn change_tags(
                 let item_state = items::state(tx, id, actor)?
                     .filter(|item| item.trashed_at.is_none() || may_triage)
                     .ok_or(tags::Error::NoSuchItem)?;
-                let changed = tags::change_item(tx, id, &change, actor, may_create)?;
-                Ok::<_, tags::Error>((item_state, changed, tags::of_item(tx, id)?))
+                let (changed, made) = tags::change_item_noting(tx, id, &change, actor, may_create)?;
+                Ok::<_, tags::Error>((item_state, (changed, made), tags::of_item(tx, id)?))
             },
-            move |events, (item_state, changed, _)| {
+            move |events, (item_state, (changed, made), _)| {
+                if *made {
+                    events.tags_changed(Some(device));
+                }
                 if *changed && !item_state.processing {
                     events.items_changed(ItemsChange {
                         items: vec![id],

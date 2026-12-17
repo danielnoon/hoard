@@ -14,7 +14,7 @@ The order of work. This is the only place "what's next" lives.
   the owner to close or park
   ([decision 0053](decisions/0053-every-open-issue-gets-an-outcome.md)).
 - A slice's line gives the size proposed for its implementer (the Models section of
-  [`CLAUDE.md`](../CLAUDE.md)), which the owner confirms with the slice's plan, and the
+  [`AGENTS.md`](../AGENTS.md)), which the owner confirms with the slice's plan, and the
   slices it stands on.
 
 ## Done
@@ -58,21 +58,28 @@ its own session; how many run at once is the owner's call.
 | `gnome-background-and-sharing` | `gnome-background`, `gnome-share-dialog`, `gnome-share-dialog-fit` | `gnome-app` |
 | `gnome-library` | `gnome-grid`, `gnome-places`, `gnome-view-options`, `gnome-search` | `gnome-app`, `items-ready` |
 | `gnome-viewer` | `gnome-viewer`, `gnome-details`, `gnome-playback`, `gnome-item-actions` | `gnome-library` |
+| `gnome-viewer-wheel` | `gnome-viewer-wheel`, `gnome-viewer-double-click` | `gnome-viewer` |
 | `gnome-suggestions` | `gnome-search-suggestions` | `gnome-library` |
 | `gnome-adding` | `gnome-add`, `gnome-add-progress`, `gnome-add-with-options`, `gnome-new-collection` | `gnome-viewer`, `gnome-background-and-sharing`, `items-ready` |
+| `design-gnome-editing` | `design-gnome-editing` | `gnome-viewer` |
+| `gnome-editing` | `vm-item-editing`, `gnome-details-tags`, `gnome-details-fields` | `design-gnome-editing`, `gnome-adding` |
 | `items-ready` | `items-ready`, `upload-waits-ready` | nothing |
+| `formats-server` | `format-set`, `refused-files`, `convert-pictures`, `convert-video-and-sound` | `backlog-server-storage` |
+| `formats-clients` | `vm-formats`, `gnome-formats`, `gnome-animations`, `android-formats` | `formats-server`, `gnome-adding`, `android-viewer`, `backlog-core` |
 | `android-pairing` | `android-foundation`, `android-pair-with-link`, `android-local-network`, `android-scanner` | nothing |
 | `android-frame` | `android-library-frame`, `android-settings-and-about` | `android-pairing` |
 | `android-library` | `android-grid`, `android-places`, `android-grid-fixes`, `android-view-options` | `android-frame`, `items-ready` |
 | `android-search` | `android-search` | `android-library` |
 | `android-viewer` | `android-viewer`, `android-details`, `android-playback`, `android-background-playback` | `android-library` |
-| `android-release` | `android-release-build` | `android-viewer`, `backlog-android` |
+| `android-viewer-fixes` | `android-viewer-fixes`, `android-banner` | `android-viewer` |
+| `android-release` | `android-release-build` | `android-viewer`, `android-viewer-fixes`, `backlog-android` |
 | `backlog-flaky` | `flaky-tests`, `waits-core-models`, `waits-core-runtime`, `waits-server` | nothing |
 | `backlog-waits-lint` | `waits-lint` | `backlog-flaky` |
 | `backlog-tooling` | `tooling-pins` | `android-pairing` |
+| `ci-off-docker-hub` | `ci-off-docker-hub` | nothing |
 | `backlog-server-organising` | `server-organising`, `names-and-values`, `search-cost` | nothing |
 | `backlog-server-storage` | `server-storage`, `purge-and-media`, `probe-and-thumbnails` | `items-ready` |
-| `backlog-events` | `server-connections`, `change-notices`, `core-streams` | `backlog-flaky`, `backlog-server-organising`, `items-ready` |
+| `backlog-events` | `server-connections`, `change-notices`, `core-streams`, `stream-hardening` | `backlog-flaky`, `backlog-server-organising`, `items-ready` |
 | `backlog-core` | `uploads-hardening`, `core-libraries`, `grid-and-query` | `items-ready` |
 | `backlog-gnome` | `gnome-supervisor`, `gnome-background-sharing` | `gnome-adding` |
 | `backlog-android` | `android-pairing-hardening`, `android-screens` | `android-viewer` |
@@ -93,6 +100,27 @@ its own session; how many run at once is the owner's call.
 - A GNOME track and an Android track share no app code and run side by side. Two
   tracks of one app meet in that app's window and navigation, so they are best run one
   after the other even where the table lets both start.
+- `design-gnome-editing` is a design slice: it ends in design files the owner approves
+  and writes no app code, so it runs beside any GNOME track. No slice of `gnome-editing`
+  starts before it is approved
+  ([decision 0016](decisions/0016-app-design-before-app-code.md)). `gnome-editing` waits
+  for `gnome-adding` as well, whose `gnome-add-with-options` builds the tag entry it
+  reuses ([decision 0066](decisions/0066-gnome-details-are-edited-in-m2.md)).
+- `formats-server` and `formats-clients` build
+  [decision 0071](decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md):
+  Hoard takes only media, in a fixed set of formats, and the server converts into it
+  ([server.md](design/server.md#formats)). `formats-server` waits for
+  `backlog-server-storage`, whose `probe-and-thumbnails` changes the probe it extends.
+  `formats-clients` holds slices of both apps, each small and all standing on
+  `vm-formats`; it waits for `gnome-adding`, whose `gnome-add` builds the file chooser
+  as [gnome-screens.md](design/gnome-screens.md#adding) now describes it and whose
+  `gnome-add-progress` builds the upload list that shows a refused file, and for
+  `backlog-core`, whose `uploads-hardening` changes the same upload list in the core.
+  It meets `gnome-editing` in the core's viewer and the GNOME details pane, and
+  `backlog-android`'s `android-screens` in the Android viewer's pages: of each such
+  pair, one runs after the other even where the table lets both start. M2 does not
+  close before both formats tracks have merged: its promise is that what a library
+  holds shows on both apps.
 - Tracks meet each other in `Cargo.lock`, `docs/design/dependencies.md`, the checked-in
   OpenAPI document, the numbered migrations, the decision index, `strings/catalog.toml`
   and the files generated from it, and each app's tracks in its manifest, its build
@@ -120,6 +148,54 @@ its own session; how many run at once is the owner's call.
   already holds included, learning it from the event stream with no timer of its own;
   a batch ends only then; `finishing` for a full bar while files are still processed
   ([core.md](design/core.md)).
+
+- [ ] `format-set` (large; after `probe-and-thumbnails`): the server judges every new
+  file ([server.md](design/server.md#formats),
+  [decision 0071](decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
+  The probe finds each version's format in the set, convertible or neither, by a rule
+  over ffprobe's report that this slice writes into
+  [the set](design/server.md#the-set). A file that is neither is refused: its
+  processing item is removed, with the blobs nothing else names. Kinds are image,
+  animation, video and audio in the schema, the API, the OpenAPI document and the query
+  language, the commit's guess follows, and the core's records follow the API's kinds
+  so that the workspace builds. The probe's ending write enqueues `thumbnails`. Its
+  plan settles what the migration does with rows the new schema cannot hold.
+- [ ] `refused-files` (large; after `format-set`): a refusal is told and is the only
+  other ending ([From a file to a ready item](design/server.md#from-a-file-to-a-ready-item)).
+  Every stream that would have been told of the item becoming ready is told of its
+  refusal, with the reason; a `probe` that fails for good, or that the runner fails
+  itself, refuses its item, and the ready sweep refuses where it would have made such
+  an item ready. Its plan settles the event's shape and how a device that missed the
+  notice learns the reason (with issue #198).
+- [ ] `convert-pictures` (large; after `refused-files`): the `convert` job and the
+  original ([From a file to a ready item](design/server.md#from-a-file-to-a-ready-item)).
+  A still picture outside the set becomes PNG or AVIF and an animation animated WebP;
+  the conversion is the page's default version and the file as added its original, a
+  marker on a version in the schema and the API; the item is ready when its last job
+  has ended, its thumbnails made of the default version; a conversion that ends any way
+  but in success refuses the file; adding a converted file again finds its original.
+  Its plan settles how a JPEG XL is read for whether it is lossless or holds a
+  recompressed JPEG, what a conversion keeps of a picture's colour profile and
+  metadata, and it measures the AVIF's quality setting.
+- [ ] `convert-video-and-sound` (large; after `convert-pictures`): a video outside the
+  set becomes AV1 by SVT-AV1 with Opus sound in MP4, its streams that are in the set
+  copied and a file with only a wrong container repackaged; sound becomes FLAC or Opus,
+  or is repackaged when only its container is outside the set. One conversion runs at
+  a time, reports its progress in a way a client can tie to its item, and starts over
+  after a stop. It measures SVT-AV1's preset and quality on the owner's desktop, as
+  [decision 0011](decisions/0011-avif-kept-after-measurement.md) did for thumbnails,
+  writes the cost into [server.md](design/server.md#converting), and settles what a
+  conversion keeps of further sound and subtitle streams, of tags and cover art, and
+  of high dynamic range.
+- [ ] `vm-formats` (large; after `convert-video-and-sound`): the core follows
+  ([core.md](design/core.md)): the viewer's item carries its original, with its type's
+  name and size in the details; the upload list fails a file the library refused with
+  which of the two reasons, learned from the event stream, a row waiting on another
+  upload's item included, and its Processing row says a file is being converted, with
+  the conversion's progress; `hoard-dev` shows an original and a refusal. Large because
+  it changes what the upload list's waiter does with the event stream, as
+  `upload-waits-ready` did. Its plan settles what a folder's walk does with files
+  whose names say they are not media.
 
 ### GNOME
 
@@ -181,22 +257,31 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 - [ ] `gnome-search-suggestions` (medium; after `gnome-search`):
   [suggestions](design/gnome-screens.md#suggestions): the popover hung from the entry,
   Up and Down, Tab completing, and Escape closing it first.
-- [ ] `gnome-viewer` (medium; after `gnome-grid`):
+- [x] `gnome-viewer` (medium; after `gnome-grid`):
   [the viewer](design/gnome-screens.md#the-viewer) for pictures: the page over the
   library, always dark; the file replacing the enlarged thumbnail; zoom and pan;
   previous and next; the header and controls that hide; fullscreen; its states.
-- [ ] `gnome-details` (medium; after `gnome-viewer`, `gnome-places`):
+- [x] `gnome-details` (medium; after `gnome-viewer`, `gnome-places`):
   [details](design/gnome-screens.md#details) as a pane beside the media and a sheet in
   a narrow window; a chip goes to its tag or collection and back returns to the item.
-- [ ] `gnome-playback` (large; after `gnome-viewer`): a video or a sound plays in the
+- [x] `gnome-playback` (large; after `gnome-viewer`): a video or a sound plays in the
   viewer through GStreamer with the device's token on its requests: the control bar,
   volume, subtitles, the playback menu (speed, audio track, repeat), the narrow
   layout, and the page for a video or a sound this computer cannot decode. Closing the
   window stops what is playing.
-- [ ] `gnome-item-actions` (medium; after `gnome-details`):
+- [x] `gnome-item-actions` (medium; after `gnome-details`):
   [the tile's menu](design/gnome-screens.md#the-tiles-menu) and the viewer's item menu:
-  Open, Details, Copy and Open in Another App, with the original fetched into the app's
+  Open, Details, Copy and Open in Another App, with the file fetched into the app's
   cache first.
+- [x] `gnome-viewer-wheel` (medium; after `gnome-item-actions`): the viewer's scroll
+  wheel goes to the previous or next item, or zooms a picture, as Preferences' new
+  [Scroll Wheel](design/gnome-screens.md#preferences) row chooses; a touchpad steps only
+  after a deliberate distance (owner, 2026-12-15). Takes issue #250.
+- [x] `gnome-viewer-double-click` (medium; after `gnome-viewer-wheel`): a double-click
+  on the viewer's media goes fullscreen on a picture, a video and a sound alike, in
+  place of the picture's fit and 100 % toggle, and Ctrl+1 shows a picture at 100 %
+  ([decision 0068](decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md); owner,
+  2026-12-15).
 - [ ] `gnome-add` (medium; after `gnome-places`): files and folders are
   [added](design/gnome-screens.md#adding) from the add button and its menu, by a drop on
   the window and by pasting, start uploading at once, and join the regular collection
@@ -215,6 +300,39 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   sidebar's plus, the add menu and Shift+Ctrl+N, and shown
   ([decision 0031](decisions/0031-gnome-design-changes-three-points.md)). Takes issue
   #142.
+- [ ] `gnome-formats` (medium; after `vm-formats`, `gnome-add-progress`,
+  `gnome-item-actions`): Open Original in Another App… in
+  [the tile's menu](design/gnome-screens.md#the-tiles-menu) and the viewer's, for an
+  item whose file the library converted; Original in the details' File group; the
+  upload list's rows for a refused file and for one being converted. The page and the
+  tile icon for a file that is not media are removed, with their strings and tests.
+- [ ] `gnome-animations` (medium; after `gnome-viewer`): GIF and animated WebP play in
+  the viewer, as the set promises of every client
+  ([gnome.md](design/gnome.md#images)). Its plan puts the library to the owner: the
+  glycin crate, deferred on 2026-12-13 for its 60 to 100 crates, or GStreamer, which
+  the app already has (whether it plays an animated WebP is not checked). Takes issue
+  #227.
+- [ ] `design-gnome-editing` (extra large; after `gnome-details`): a design slice. The
+  details pane while it is edited is approved, with mockups, in
+  [gnome-screens.md](design/gnome-screens.md#details): tags added with suggestions and
+  removed, a new tag made by typing its name; the title, the description, the built-in
+  fields a person sets and the values of custom fields, each by its type; how an edit
+  saves itself, and how one that fails or is overtaken from another device shows; the
+  keyboard, in the pane and in the narrow window's sheet; what someone who may not edit
+  sees. It also settles, in [interaction.md](design/interaction.md) and
+  [core.md](design/core.md), what the core's viewer offers for an edit, for both apps
+  ([decision 0066](decisions/0066-gnome-details-are-edited-in-m2.md)).
+- [ ] `vm-item-editing` (large; after `design-gnome-editing`): the core's viewer edits
+  the item it shows, as the design slice settled: its tags, title, description and
+  field values change through the API, each edit saving itself, with its failure
+  reported and a change from another device read in.
+- [ ] `gnome-details-tags` (medium; after `vm-item-editing`, `gnome-add-with-options`):
+  tags are added and removed in [details](design/gnome-screens.md#details), with
+  suggestions and a new tag made by typing its name, in the tag entry
+  `gnome-add-with-options` built.
+- [ ] `gnome-details-fields` (medium; after `gnome-details-tags`): the title, the
+  description, the built-in fields a person sets and the values of custom fields are
+  edited in [details](design/gnome-screens.md#details), each by its type.
 
 ### Android
 
@@ -277,23 +395,37 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   [search](design/android-screens.md#search): typing full screen or in a panel, scope
   chips, suggestions, recent searches, a mistake underlined with its reason in words,
   and the results screen. Takes issue #88, with `gnome-search`.
-- [ ] `android-viewer` (large; after `android-grid`): [the
+- [x] `android-viewer` (large; after `android-grid`): [the
   viewer](design/android-screens.md#the-viewer) for pictures: the pager over the grid,
   the tile growing into it, zoom and pan, which gesture wins, the bars, swiping down to
   close, the mouse and keys, its states, and Open in another app.
-- [ ] `android-details` (medium; after `android-viewer`, `android-places`):
+- [x] `android-details` (medium; after `android-viewer`, `android-places`):
   [details](design/android-screens.md#details) as a sheet that is not modal and, from
   840 dp, a pane; a chip goes to its tag or collection.
-- [ ] `android-playback` (large; after `android-viewer`): a video or a sound plays in
+- [x] `android-playback` (large; after `android-viewer`): a video or a sound plays in
   the viewer from a Media3 player in a media session service:
   [the controls](design/android-screens.md#video), the menu (subtitles, speed, audio
   track, repeat), Turn, and the page for a video or a sound this device cannot decode.
-- [ ] `android-background-playback` (medium; after `android-playback`):
+- [x] `android-background-playback` (large; after `android-playback`):
   [playing with Hoard out of sight](design/android-screens.md#playing-with-hoard-out-of-sight):
   a sound, and a video's sound, play on while the viewer is the open screen; Android's
   media controls; headphones, calls and other players.
+- [x] `android-viewer-fixes` (medium; after `android-background-playback`): what the
+  owner found in the viewer on 2026-12-16. A video the device cannot decode says "Can't
+  play" with its codec named, never "The library did not answer". A video or a picture is
+  fitted from its first frame, with no flash of a larger size. A state's page fades as
+  the viewer closes, instead of resting on the shrinking thumbnail.
+- [x] `android-banner` (medium; after `android-viewer-fixes`): the connection banner goes
+  as soon as the library answers again, and sits above the search bar, its error
+  container colour under Android's status bar (owner, 2026-12-16).
+- [ ] `android-formats` (medium; after `vm-formats`, `android-details`): Open original
+  in another app in [the viewer's menu](design/android-screens.md#open-in-another-app),
+  for an item whose file the library converted, and the original's format and size in
+  the details. The page and the tile icon for a file that is not media are removed,
+  with their strings and tests. The owner adds a JPEG XL picture and a 4:4:4 WebM and
+  sees both on the phone.
 - [ ] `android-release-build` (medium; after `android-background-playback`,
-  `android-search`, `android-details`, `android-settings-and-about`,
+  `android-banner`, `android-search`, `android-details`, `android-settings-and-about`,
   `android-pairing-hardening`, `android-screens`): a minified, signed release build runs
   on the owner's phone: the keep rules for JNA and the bindings, the ABIs that ship, and
   a run on a 16 KB system if one can be had ([android.md](design/android.md#open)).
@@ -336,10 +468,14 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   production sleep, each poll and each fake's sleep on a paused clock allowed by name
   ([tooling.md](design/tooling.md#tests-and-time),
   [decision 0058](decisions/0058-the-no-fixed-waits-lint-is-a-track-of-its-own.md)).
-- [ ] `tooling-pins` (medium; after `android-scanner`): the Android SDK packages and
-  cargo-deny's version are each pinned in one place; the strings catalog takes labels
-  on plurals and handles its title-case edge cases; `core_version` is used or removed.
-  Takes issues #26, #27, #154 and #158.
+- [ ] `tooling-pins` (medium; after `android-scanner`): the Android SDK packages are
+  pinned in one place; the strings catalog takes labels on plurals and handles its
+  title-case edge cases; `core_version` is used or removed. Takes issues #26, #154 and
+  #158 (#27, cargo-deny's version, went to `ci-off-docker-hub`).
+- [x] `ci-off-docker-hub` (medium): no CI job pulls from Docker Hub without
+  credentials. The check job's Ubuntu image comes from `mirror.gcr.io` by the same
+  digest, and the deny job installs cargo-deny's release binary at the version
+  `CARGO_DENY_VERSION` names, in place of cargo-deny's action. Takes issues #257 and #27.
 - [x] `server-organising` (medium): the hardening the reviews of items, tags,
   collections and custom fields found; a saved sort that survives a field key's rename;
   `hoard-api`'s doc comments matching the behaviour. Takes issues #50, #55, #74, #78,
@@ -358,19 +494,23 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   answers 404; reconcile does not delete what a restored database lacks without a
   safeguard; purge and reconcile hardened. Takes issues #120, #122 and #123.
 - [ ] `probe-and-thumbnails` (medium; after `purge-and-media`): a video's date and
-  rotation, probing again, and AVIF originals' alpha. Takes issues #105, #106 and #109
+  rotation, probing again, and an AVIF's alpha. Takes issues #105, #106 and #109
   (#108 is delivered by `items-ready`).
-- [ ] `server-connections` (large; after `waits-server`, `search-cost`): the network
+- [x] `server-connections` (large; after `waits-server`, `search-cost`): the network
   listener and the local socket bound slow clients and end their connections at the
   drain deadline, and an event stream ends when its listener closes. Takes issues #52,
   #53, #54, #59, #60 and #66.
-- [ ] `change-notices` (medium; after `server-connections`): the server announces
+- [x] `change-notices` (medium; after `server-connections`): the server announces
   changes to tags, collections, field definitions and a user's role, and the shell,
   the grids and the query editor follow them. Takes issues #68, #75, #80, #99 and #104.
-- [ ] `core-streams` (large; after `change-notices`): the shell and sharing use the
-  library's one shared event stream; the hardening and race tests the reviews of the
-  core's event stream, sharing and shell view-models found. Takes issues #76, #81, #98
-  and #100.
+- [x] `core-streams` (large; after `change-notices`): the shell and sharing use the
+  library's one shared event stream; the server announces a change to sharing, and
+  sharing follows it; the hardening and race tests the reviews of sharing and the shell
+  view-model found. Takes issues #81, #98 and #100.
+- [x] `stream-hardening` (medium; after `core-streams`): the core's event stream
+  hardened against a server that drops at once, a 408 or 429, odd IDs, unbounded
+  buffers and settings out of range; `hoard-dev events` tested and stopped cleanly.
+  Takes issue #76.
 - [ ] `uploads-hardening` (medium): the core's uploader and the upload list hardened
   against odd settings, answers and files, with the fault tests they lack. Takes issues
   #113, #114, #115, #116, #128, #129 and #179.
@@ -414,11 +554,12 @@ the desktop (issue #72), is M3's. So is everything
 Begins with design slices: its screens and flows are detailed and approved before they
 are built.
 
-Tag editor and tag tree, collections and smart collections, chips builder, selection
-and bulk operations, Inbox and Trash, multi-file items, slideshows, rotate and crop,
-custom fields, users and devices, invites and pairing with other libraries, add by URL,
-export and import, wtag import, polish. The server sides of reshaping items, rotate and
-crop, add by URL, export and import, and the wtag importer are built here too.
+Tag manager and tag tree, collections and smart collections, filing an item into
+collections from its details, chips builder, selection and bulk operations, Inbox and
+Trash, multi-file items, slideshows, rotate and crop, custom fields, users and devices,
+invites and pairing with other libraries, add by URL, export and import, wtag import,
+polish. The server sides of reshaping items, rotate and crop, add by URL, export and
+import, and the wtag importer are built here too.
 
 ## M4: Android parity
 

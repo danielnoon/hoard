@@ -8,7 +8,8 @@ use clap::{Args, ValueEnum};
 
 use crate::{android, flatpak, licences, openapi, slices, strings};
 
-/// The version of cargo-deny the project is checked with.
+/// The version of cargo-deny the project is checked with. CI's `deny` job reads it
+/// from this line, so keep the line's form: `const CARGO_DENY_VERSION: &str = "<v>";`.
 const CARGO_DENY_VERSION: &str = "0.22.3";
 
 #[derive(Args)]

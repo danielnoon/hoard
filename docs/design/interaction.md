@@ -38,8 +38,8 @@ view-models and in both apps.
 
 - **All** holds every ready item that is not in the Trash, the Inbox's items included.
   A new file is therefore never out of sight: it appears once it is ready (its file
-  read and its thumbnail made, or found impossible), in every place it belongs to at
-  once. Until then it is
+  read, converted if its format is outside the [set](server.md#formats), and its
+  thumbnail made or found impossible), in every place it belongs to at once. Until then it is
   [processing](data-model.md#state), and only the upload list shows it
   ([decision 0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)).
 - **Inbox** holds the items nobody has triaged. **Trash** holds what was deleted. Both
@@ -106,11 +106,18 @@ view-models and in both apps.
 - Leaving the viewer returns to the grid, scrolled to the item last shown.
 - The grid's thumbnail is shown at once, enlarged, and the file replaces it when it has
   loaded. Something that says "waiting" appears only after a second of waiting.
+- What the viewer shows is always a file in the [set](server.md#formats), which both
+  apps show and play, so no item is one device's and not another's. Where the library
+  converted the file that was added, the item's menu also offers the original to
+  another app, and the details name its format and size
+  ([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
 - A video or a sound plays in the viewer and nowhere else: no mini-player, no queue. It
   starts when its item is opened and stops when the viewer moves to another item or
   closes.
-- There is one details surface for the life of both apps. In M2 it shows. From M3
-  (Android: M4) it is also where tags and fields are edited, each edit saving itself.
+- There is one details surface for the life of both apps. It shows an item, and it is
+  where the item's tags and fields are edited, each edit saving itself: on GNOME in M2
+  ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)), on Android
+  from M4. Filing the item into collections from it is M3's (Android: M4).
   It stays open from item to item, which is what
   [tagging](search-and-viewing.md#tagging-ergonomics) asks for.
 - A tag or a collection named in the details is a way to that place. Going back from
@@ -130,6 +137,9 @@ A grid can be open while another device adds files or an upload finishes.
   over the grid; using it reloads the place and goes to the top
   ([gnome/collection](mockups/gnome/collection.png) (5),
   [android/collections](mockups/android/collections.png) (7)).
+- A change to the tag tree, to collections, to field definitions or to the user's own
+  account, made on another device, counts as a change that may have changed a grid it
+  touches: the pill appears. The shell's collections, role and abilities follow at once.
 - What the user did themselves shows at once, without the pill, and what is on screen
   keeps its place.
 - An item that disappears while it is open in the viewer says so and offers the next.
@@ -153,9 +163,13 @@ The same rules in both apps; the pictures are
 - **The library cannot be reached:** with nothing on screen yet, a full page says so
   with a button to try again. With a grid already shown, the grid stays and a banner
   sits across its top until the connection is back; the app keeps trying by itself.
-- **A file the device cannot show** says which format and offers the original to
-  another app. A file that failed to load offers one retry. Previous and next keep
-  working in every such state.
+- **A file that will not decode**, though its format is in the set (a damaged file, a
+  video too heavy for the device, a desktop without its codecs), says so, names the
+  format where it knows it, and offers the file to another app. It is a failure, not an
+  expected state: every item in a grid is meant to show. A file that failed to load
+  offers one retry. Previous and next keep working in every such state.
+- **A file Hoard does not take** (one that is not media, or that the library cannot
+  convert) never becomes an item: its row in the upload list says why.
 
 ### What a role cannot do is not shown
 
@@ -175,7 +189,7 @@ M2 is detailed below; the rest is the starting point of M3's and M4's design sli
 | Grid | Looking through a place | M2 | M2 |
 | Search | Finding by query | Text, scope, suggestions: M2. Chips builder, saving: M3 | Text, scope, suggestions: M2. Chips, saving: M4 |
 | Viewer | Looking at or playing one item | Image, video, sound: M2. Pages, versions, attachments, rotate and crop: M3 | Image, video, sound: M2. The rest: M4 |
-| Details | Reading and editing what an item carries | Read: M2. Edit: M3 | Read: M2. Edit: M4 |
+| Details | Reading and editing what an item carries | Read, and editing tags, the title, the description and field values: M2. Filing into collections: M3 | Read: M2. Edit: M4 |
 | Adding | Getting files into the library | Choosers for files and folders, drop, paste, options, the upload list: M2. By address, several files as one item: M3 | Share to Hoard, pick files, by address, the upload list: M4 |
 | Selection | Acting on many items | A mode with an action bar: M3 | Long press starts it: M4 |
 | Reshaping | Combining items into one, splitting one, attaching a file, adding a version | From a selection and from details: M3 | M4 |
@@ -321,16 +335,17 @@ Purpose: see one item properly, and go through its neighbours.
 The viewer replaces the grid and the sidebar in the same window
 ([gnome/viewer-image](mockups/gnome/viewer-image.png)). Its header has back (1), the
 title or file name and the position in the grid (2), details (3) and the item menu (4):
-Copy, Open the original in another app, Fullscreen.
+Copy, Open in Another App, Open Original in Another App (only for an item whose file
+the library converted), Fullscreen.
 
 | Do this | With |
 |---|---|
 | Back to the grid | Escape (first leaves fullscreen), the back button, Alt+Left |
-| Previous, next | Page Up, Page Down, the buttons at the sides; also Left, Right wherever there is no seek bar |
+| Previous, next | Page Up, Page Down, the buttons at the sides; also Left, Right wherever there is no seek bar; the scroll wheel, unless Preferences gives it to zoom |
 | First, last | Home, End |
 | Details | F9 |
-| Fullscreen | F11; on a video also F and a double-click |
-| Zoom a picture | Ctrl+scroll or pinch at the pointer; Ctrl+Plus, Ctrl+Minus; Ctrl+0 fits; a double-click switches between fit and full size; dragging pans |
+| Fullscreen | F11; a double-click on the media; on a video also F |
+| Zoom a picture | Ctrl+scroll or pinch at the pointer, or the wheel alone when Preferences gives it to zoom; Ctrl+Plus, Ctrl+Minus; Ctrl+0 fits; Ctrl+1 shows it at full size; dragging pans |
 | Play, pause | Space, a click on the picture |
 | Seek | Left, Right: ten seconds; dragging the bar |
 | Volume | Up, Down; M mutes |
@@ -366,6 +381,10 @@ Inbox is for.
   files or a copied picture. **The files start uploading at once.** Nothing asks first.
   The add menu has Add Folder beside Add Files (3), because the system's chooser picks
   files or folders, never both.
+- Hoard takes pictures, animations, video and sound. The file chooser offers those by
+  default, and the library judges each file by what it holds: one in a format outside
+  the [set](server.md#formats) is converted while its row says Processing, and one the
+  library does not take ends as a failed row that says so, with no Try Again.
 - Every new item arrives in the Inbox. Added while a regular collection is shown, the
   items join that collection too.
 - **Add With Options** ([gnome/add-menu](mockups/gnome/add-menu.png) (4)) is the way to
@@ -533,7 +552,8 @@ The viewer is a screen of its own, edge to edge
 - While a picture is zoomed in, a drag only pans: it does not change item, close the
   viewer or open details. With the sheet open, swiping down closes the sheet, not the
   viewer.
-- The menu in the bar holds Open in another app.
+- The menu in the bar holds Open in another app and, for an item whose file the library
+  converted, Open original in another app.
 - **Video** ([android/viewer-media](mockups/android/viewer-media.png)): the menu holds
   subtitles, speed and audio track (6). Turning the phone turns the video, and a button
   turns it without turning the phone (4).
@@ -643,13 +663,15 @@ Selection is not here in M2. It is added in M3, with the
 - For the current item: id, kind, title or file name, the thumbnail the grid already
   has, where to load or stream the file from (address and headers; the bytes are the
   platform's to fetch), its type and size, and for video and sound the subtitle and
-  cover attachments.
+  cover attachments. The file is the default version of the first page, always in the
+  set. When that page has an original, the same for it (address and headers, file name,
+  type and size), for Open Original in Another App and the details.
 - Details: title, description, tags and collections (each with its path and id, so it
   can be navigated to), fields with their values, and a summary of the item's files
   (type, size, pages, versions, attachments).
 - State: loading; ready; failed; gone (deleted elsewhere, or trashed and not viewed
-  from the Trash). "This device cannot decode it" is found by the platform's decoder,
-  not the core. An item that changes elsewhere is read again in place.
+  from the Trash). A file that will not decode is found by the platform's decoder, not
+  the core, and is the platform's failure to show. An item that changes elsewhere is read again in place.
 - Playback (position, volume, speed, track, fullscreen) is the platform's. Whether the
   details pane is open is the app's, remembered by the app.
 
@@ -666,13 +688,17 @@ Selection is not here in M2. It is added in M3, with the
   the library that is still processing); added, with the item's id, once the item is
   ready; already in the library, with the existing item's id, or none when the user
   cannot see that item, once that item is ready; failed, with the reason and whether
-  trying again can help.
+  trying again can help. A file the library refused (not media Hoard takes, or one it
+  could not read or convert) is failed with that reason, and trying again cannot help.
+  While a file is converted, being processed says so and carries the conversion's
+  progress.
 - For the whole: how many of how many, overall progress (of bytes only), whether every
   byte is sent while files are still being processed, the time left when it can be
   estimated, whether anything failed, and whether anything is waiting or uploading (the
   app warns before a quit; a file being processed is committed and finishes on the
   server). A file is finished when its item is ready, or the add ended otherwise
-  (failed); the list learns that an item is ready from the library's event stream.
+  (failed, or refused); the list learns that an item is ready, or was refused, from the
+  library's event stream.
 - Commands: cancel all, cancel one, try one again, forget the finished ones. Only a
   waiting or uploading file can be cancelled; one tried again goes to the end of the
   queue.

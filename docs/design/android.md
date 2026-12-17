@@ -15,6 +15,16 @@ file is the platform under them.
 
 - Android 12 or later (`minSdk` 31). Thumbnails are AVIF, which Android decodes natively
   from 12.
+- The app shows the [set](server.md#formats) with the platform's own decoders and
+  bundles none: every item's file is in a format Android's documents promise from
+  Android 12, or one of the five the set takes beyond them (H.264's High profile, FLAC
+  beyond stereo at 48 kHz, AV1 on Android 12 and 13, an AVIF with full chroma, a WAV
+  of more than 16 bits: [server.md](server.md#the-set)). What a phone has no decoder for
+  never reaches it, because the library converts it
+  ([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
+  Read on 2026-12-16: HEIC and 10-bit AVIF are "device optional", and the platform has
+  no JPEG XL, TIFF or APNG; none of Media3's software decoder modules is published as
+  a library (each is built from source with the NDK), so they are not a way round.
 - `targetSdk` 37 (Android 17). `compileSdk` is 37.2: Compose 1.13 does not compile
   against 37.0.
 - No Google Play Services anywhere, so the app can ship on F-Droid, as a direct APK, and
@@ -150,7 +160,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `OkHttpClient`, which the image loader and the player will share, and its one
   `HoardCore`, made when first asked for: `OkHttpHttpClient` over that client,
   `KeystoreSecretStore` in the no-backup directory, and `files/core` as the core's
-  store directory. A core that cannot be made fails as an uncaught exception.
+  store directory. A core that cannot be made fails as an uncaught exception. It also holds
+  `openElsewhere`, the viewer's Open in another app over the same HTTP client.
 - **Flows** (`dev.beaw.hoard.flows`): `HoardCore.libraries()`, `ShellModel.states()`
   and `UploadQueue.states()` wrap the core's listeners, each a `callbackFlow` that
   watches, `trySend`s, unwatches when closed and conflates
@@ -167,7 +178,12 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `ConfirmPairing(link, look, origin)` and `PairingProblem(problem, link, origin,
   deviceName)`; and `PlaceKey(library, place)`, a place on a tab's stack in the library frame
   (`place` is `token(Place)`, a string, since the core's place is not serializable). `look` is a `@Serializable` copy of the core's `CodeLook`
-  (`LookedCode`), so the confirmation needs no second look; `problem` is one row of
+  (`LookedCode`), so the confirmation needs no second look; `Viewer(library, grid, position)`,
+  the viewer over a grid (`grid` is a `GridRef`, `OfPlace(place)` or `OfSearch(id, place,
+  text, everywhere)`, enough to make the grid again after process death; `position` is the
+  item's among the grid's items when opened); `PlaceOver(library, place)`, a tag's or
+  collection's place as a page over the viewer it was followed from (`place` is `token(Place)`);
+  `problem` is one row of
   [the pages' table](android-screens.md#when-pairing-does-not-work) (`Problem`);
   `deviceName` is set when the failure came while pairing, so Try again repeats the
   pairing, not the look, and `look` is what the code said then, so a retried pairing
@@ -218,7 +234,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   held, else Can't reach; `Ended(DeviceRevoked)` is No longer paired and any other
   `Ended` Couldn't open. `shownSomething` is whether the grid of the place shown, whichever it is, has shown
   anything (`GridView.shownSomething`: Ready or Empty at least once since the grid was
-  made). `LibraryFrameLogic` (over
+  made). While the banner is the page, a tab switch, or the shown grid's status reaching Ready
+  or Empty from something else (a request that succeeded), calls `retryNow` once
+  (`retryOnActivity`, `gridRequestSucceeded`), so the banner does not wait out the core's
+  backoff, which doubles to 30 s and starts at that cap after a stream that lived under 30 s
+  (owner, 2026-12-16). `LibraryFrameLogic` (over
   the core, and the same `LocalNetworkGate` as pairing) combines `ShellModel.states()` and
   `HoardCore.libraries()` into `FrameState`, asks the gate while the connection is failing,
   logs a refusal that ended the connection once under the tag `Library`, and does
@@ -255,8 +275,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   following the dispatcher's back events, so the gesture shrinks this area only; its
   `onBack` is `TabStacks.back`. A `BackHandler` shows All from the top of the Inbox,
   Collections or Tags; at All's top nothing handles back and it leaves the app. Each
-  place's page (`PlacePage`) holds its own bar and banner, which slide by its own
-  `BarScroll` (at the very top the bar is shown in full): the search bar at a top level,
+  place's page (`PlacePage`) holds its own banner and bar, which slide by its own
+  `BarScroll` (at the very top the bar is shown in full). The banner is drawn first, at the
+  very top, with its error container colour reaching under the status bar (it pads for the
+  top inset itself); while it is shown the bar below pads no more for the status bar. Both
+  slide away together, and the colour leaves the status bar with them. The bar is: the search bar at a top level,
   `PlaceBar` (a `TopAppBar`: back, the name, the parent's name beneath) in a collection or
   tag; so the bar moves with its page. `GridsViewModel` holds a `GridHolder` for each
   `Place` shown. A grid is closed only when its place is on no tab's stack (`retain`) and no
@@ -283,8 +306,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   (`COUNT_SLOW_MS`, a function the logic is given so a test needs no clock), then a
   progress ring; a known count is the grid, its tiles empty wells until they load.
   `NewItemsRule` is the rule for `may_have_changed`: a quiet reload at the top, once per
-  flag, the "New items" pill when scrolled down. `GridsViewModel`, on the `Library`
-  entry, holds a `GridHolder` for each place once shown (the logic, what it
+  flag, the "New items" pill when scrolled down. `GridsViewModel`, the activity's (so the
+  viewer, an entry of its own, reaches the same grids; `HoardNavigation` closes them all when
+  `Library` leaves the back stack), holds a `GridHolder` for each place once shown (the logic, what it
   draws, and the grid's `LazyGridState`, so a place left and returned to is where it was and
   the frame can read where the shown one is); a library switched to closes them all.
   Folder tiles and items are one `LazyVerticalGrid` in the item tiles' columns
@@ -303,7 +327,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   it is paired again), `GridsViewModel.follow` (told by `LibraryFrame`, and remembering the
   last connection itself, since pairing again is a screen over the frame) calls `startOver()`:
   it closes every grid, keeps the library and the places retained, and raises `generation`,
-  which the pages key their grids on, so they make new ones at the positions the places were
+  which the pages key their grids on (and an open viewer follows, `ViewerViewModel.followGrids`,
+  moving to the new grid at its item), so they make new ones at the positions the places were
   at, so a place that failed because
   the device was refused loads again without restarting the app. `gridPage` also takes the place and gives `EmptyCollection`,
   `EmptySmartCollection`, `EmptyTag`, `NoCollections` and `NoTags`, waiting (Blank) for the
@@ -317,11 +342,15 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   the tile shows its kind's icon; any other failure is `broken_image` until the grid's
   next reload, which is a count (`GridHolder.reloads`) that ends it. The image loader is
   `HoardApplication`'s `SingletonImageLoader.Factory`: Coil's `OkHttpNetworkFetcherFactory`
-  over the app's one `OkHttpClient`, with Coil's default memory and disk caches. The
+  over the app's one `OkHttpClient`, with Coil's default memory and disk caches, and
+  Coil's `AnimatedImageDecoder` (Android's `ImageDecoder`), so an animated GIF or WebP
+  plays. An item tile opens the viewer (`GridArea`'s `onOpenItem`, a position among the
+  grid's items) and tells `LocalTileSpots` where it is in the window and which thumbnail it
+  loaded, both forgotten when the tile leaves composition (`TileSpotsTest`). The
   frame lays the grid out under the status bar and, in the rail layout, the gesture bar:
   only the horizontal insets are padded around it, its `contentPadding` puts the first
-  row under the search bar and banner (measured) and the last above the gesture bar, and
-  the search bar and banner, over it, slide up and down by `BarScroll`, a
+  row under the banner and search bar (measured) and the last above the gesture bar, and
+  the banner and search bar, over it, slide up and down by `BarScroll`, a
   `NestedScrollConnection` on the grid's area that follows what the grid consumed. The
   pull indicator and the pill ride with the bar; the pill never goes above the status
   bar's bottom, since the status bar takes the touches over it (seen on the emulator,
@@ -355,6 +384,232 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   finger's place is read on the track, since the handle moves under it. A drag calls
   `requestScrollToItem(index, offset)` from `scrollTarget`, over the grid's real rows (the
   widest cell, the gap in pixels).
+- **The viewer** (`ui/viewer/`, [android-screens.md](android-screens.md#the-viewer)).
+  `PlacePage` and the results push `Viewer` over `Library` (only when `Library` is on top).
+  Its entry is drawn by `OverlaySceneStrategy` (`ViewerScene.kt`) as an `OverlayScene`, so
+  the library stays composed under it; it is marked `OVERLAY_ENTRY`, which
+  `rememberBackGestureDecorator` passes through, and its content key is
+  `overlayContentKey(key)`. Navigation 3 gives back only to the scene under an overlay, so the
+  viewer handles back itself (`NavigationBackHandler`), shrinking the media with the
+  gesture's progress. `ViewerViewModel` finds its grid's `GridHolder` in `GridsViewModel`
+  (through `ViewerGrids`, so `ViewerViewModelTest` can watch the order), `attach`es it while
+  on the back stack and `release`s it in `onCleared` after closing its `ItemViewer`;
+  `GridsViewModel` is the activity's, and `closeAll` (when `Library` leaves the back stack)
+  also forgets the library and the connection last seen, so a first `follow` after it does
+  not start over; while it is open the grid does not reload quietly for another device's change
+  (`GridHolder.viewers`, `NewItemsRule`'s `viewerOpen`), since the viewer's positions are the
+  grid's, and the last viewer to close checks again; the position it is on, whether the bars are hidden and whether it has grown
+  from its tile are in its `SavedStateHandle`, so a turn or process death opens it at the
+  item last shown. `ViewerLogic` (no Android types, `ViewerLogicTest` over the real core)
+  opens the core's `ItemViewer` at the tile (`children + position`, or at 0 then `go` when
+  the grid has no state yet), offers `views()` (the state, the `ViewerPage` to draw by
+  `viewerPage`, the title, a retry count) until closed, and does `next`, `previous`, `go`,
+  `retry` and `imageFailed` (Coil's failure for the item, by `imageFailure`: only a decoder
+  that cannot read the data, `ImageError.CannotRead`, is the "can't show" page; a source
+  that ends early, a failed fetch and anything unknown are Couldn't load with Try again);
+  `positionLine`, `pageCount` (at least one page, so an empty grid's Gone has its page) and
+  `neighbourTile` are its rules. `Gestures.kt` (no Android types, `GesturesTest`) holds the gesture rules:
+  `dragIntent` (the first 8 dp decide: sideways pages, down closes, up opens the
+  details), `dragAction` (what a decided drag does: up opens the details, down with the sheet open
+  closes it rather than the viewer, down with the pane open closes the viewer, nothing while zoomed in), `closes` (past a third of the height or a flick of 1,000 dp/s), `dragScale`,
+  `dragBackdrop`, `doubleTap` (full size, or twice the fit when full size is smaller),
+  `zoomLimit` (four times full size, or twice the fit when that is more, from `fitScale`),
+  `prevNextShown`, `idleHidesBars` (a still pointer does not hide the bars under the More
+  menu or the fetch dialog) and `EdgeSwipe` (Android's bars back after being seen hidden is
+  a swipe from the edge, and shows the viewer's; a new window's first insets after a turn are
+  not). `ViewerScreen` is in `HoardTheme(dark = true)`, black behind the media,
+  with light bar icons: a `HorizontalPager` (one page beyond each side) whose settled page
+  calls `go`; the current page is the item's (`ZoomableAsyncImage`, Telephoto, up to
+  `zoomLimit` of the file's size in the window, with the tile's thumbnail from Coil's memory as its placeholder and a ring after a
+  second; Ctrl with the wheel zooms, and Telephoto takes no keys, since Left and Right
+  page), the pages beside it their tile's thumbnail. Zoomed in, the pager and the swipe down
+  are off, so a drag only pans. The swipe down is the viewer's own `pointerInput` in the
+  initial pass over the pager; a second finger before the 8 dp is Telephoto's pinch. The
+  media grows from its tile and shrinks back into it by hand, from the tile's bounds in
+  `LocalTileSpots` and the thumbnail's shape (no `SharedTransitionLayout`): the exit runs
+  from `onRemove` once popped, after `GridHolder.reveal` has scrolled the tile into view; a
+  fade when the tile or the shape is not known, or when zoomed in. A tap shows or hides the
+  title bar and Android's bars (`WindowInsetsControllerCompat`, shown again when the viewer
+  leaves). A moving mouse shows them and the previous and next buttons, hidden three
+  seconds after it stops; Left, Right and Escape page and close. Open in another app
+  (`OpenElsewhere.kt`, no Android types apart from its cache directory, `OpenElsewhereTest`;
+  `OpenInAnotherApp` runs one fetch at a time and its dialog, which a cancelled fetch never
+  closes for a newer one) streams the file through the core's `HttpClient` into
+  `cache/open/<item>/<name>` (the name cut to 250 UTF-8 bytes keeping its extension; a
+  `.part` file renamed only when it holds the file's size, deleted when short, cancelled or
+  failed; the item's stale `.part` files, a killed process's, deleted first; a whole one is
+  reused) under a dialog with a progress bar and Cancel, then offers it with `ACTION_VIEW` in
+  Android's chooser through the `FileProvider` `${applicationId}.files` (`res/xml/file_paths.xml`);
+  no app for it, or a failed fetch, is a snackbar.
+  **The details** (`Details.kt`, no Android types, `DetailsTest`): `detailsSections` makes the
+  sections to draw from the core's `Details` through a `DetailsFormat` (the catalog's words,
+  the locale's dates, numbers and sizes behind one seam): the heading, Tags and Collections
+  as `DetailsChip`s (id, name, kind, the whole path as "Reference › Anatomy"), Fields as rows
+  (a built-in key named from the catalog, a custom one by its `name`, a rating as `Stars`, a
+  web address as `Url`), and File, always; `detailsState` is `Shown`, `Waiting(ring)` (after
+  more than a second, on numbers) or `Failed(canRetry)`. `DetailsOpenStore` (`PreferencesDetailsOpenStore`
+  in the `view` file, key `details-open`, held by `HoardApplication` beside the tile size)
+  remembers whether they are open from one visit to the next; `ViewerViewModel.detailsOpen`
+  starts from it, is carried from item to item and across a turn in its `SavedStateHandle`,
+  and writes the store. `DetailsPanel.kt` draws them: `DetailsContent` (one scrolling column; chips are
+  `AssistChip`s in a `FlowRow`, each in a `TooltipBox` for the path; rows are `ListItem`s, a
+  long press copies a value, a web address opens with the `UriHandler`); under 840 dp wide
+  `DetailsSheet`, a sheet of our own over `AnchoredDraggable` (anchors `Closed`, `Half` and
+  `Full`, `Half` only from 480 dp high, 640 dp wide at most), with a nested scroll connection
+  so a drag up on the contents moves the sheet first and a pull down from their top moves it
+  down; the media's box is laid out above the sheet's top (`DetailsSheetState.mediaBottom`,
+  read in the layout phase), so the picture is fitted into what is left and the viewer's own
+  size, origin and grow and shrink follow that box (at the stop the sheet opens at, so the grow
+  starts from the right size). The media box is one `Row` child in both layouts, so crossing 840 dp does not make
+  it again and keep its zoom; the details fade with the backdrop, so they go with the media as it shrinks. From 840 dp `DetailsPane` is the other child of that `Row`
+  beside the media box, 360 dp wide, `surfaceContainer`, rounded at its start; the title bar
+  and the previous and next buttons are inside the media box. With the sheet open the first
+  back is a second `NavigationBackHandler` that closes it (the media does not shrink), and `I`
+  toggles. A chip pushes `PlaceOver` (only while its viewer is on top), a page of the
+  navigation like `Settings`, not an overlay (Navigation 3 draws only one overlay at a time, so
+  one pushed over the viewer's was never seen): `PlaceOverScreen` (`ui/library/PlaceOver.kt`)
+  is `PlacePage` (nested, no search) full-window over the grid from `GridsViewModel`
+  (`attach` while drawn), and a folder tile pushes another `PlaceOver`, an item tile a
+  `Viewer` over it. The viewer under it leaves composition but stays on the stack:
+  `ViewerExits.onStack` tells `leave` not to run its exit.
+  **Playback** (Media3 1.11.1). One `ExoPlayer` lives in `PlaybackService`, a
+  `MediaSessionService` declared for media playback (`foregroundServiceType="mediaPlayback"`,
+  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` and `WAKE_LOCK`, the session
+  service's intent filter; no notification permission is asked for, as a media session's
+  notification is exempt), over the app's one `OkHttpClient` (`OkHttpDataSource` under a
+  `ResolvingDataSource`). It plays on out of sight: it takes audio focus
+  (`setAudioAttributes(…, true)`: a call pauses and its end resumes, another player pauses
+  for good), pauses when headphones are unplugged (`setHandleAudioBecomingNoisy`), and holds a
+  wake lock while playing (`WAKE_MODE_NETWORK`). Media3 posts its own media notification while
+  the player has an item and is not idle, and stops the foreground service ten minutes after a
+  pause. Media3 starts the service when something plays, and a started service outlives its
+  controllers, so `onUpdateNotificationAsync` (Media3's own, then) stops it once the player
+  has no item: after each notification update, since Media3 makes them from its notification
+  controller's view, a little behind the player's, and one may start the service again; it
+  then lives only while a viewer's controller is bound to it. The core's headers never enter
+  a media item, which a session hands to its controllers: the viewer sets the item's files in `HoardApplication.playbackFiles`
+  (`PlaybackFiles`, each URL with its own headers, the file's and each subtitle attachment's)
+  just before the item, and the data source sends those headers and refuses any URL not set
+  there, so nothing else makes the player fetch. The service is not exported: only the app
+  binds to it, and `onGetSession` gives the session only to a controller that
+  `controllerAccess` does not refuse (the app's package under its uid, or Media3's stand-in for
+  a framework browser), so Media3's stand-in for a media button sent to the service gets none;
+  the notification, the lock screen, Bluetooth, a car and buttons reach the session through
+  Media3's platform session inside it, whose token Android hands to the system and to apps
+  the user lets read notifications. That platform session publishes the current item's media
+  id and metadata to any app with its token, so the item says only what may be published
+  (`mediaItemOf`, its public part `publicItemOf`;
+  [decision 0069](../decisions/0069-android-media-session-publishes-only-what-anyone-may-read.md)):
+  the file's and the subtitles' URLs in its local configuration, which no other process sees;
+  a `MediaMetadata` with the title, the library's name as the artist (none while it is not
+  known) and the media type, and no extras; no request metadata and no artwork URI; the media
+  id is the item's id and attempt. The session's player is `PublicErrorsPlayer`, a
+  `ForwardingPlayer` around the `ExoPlayer` that reports each error as a new
+  `PlaybackException` with only its code and Media3's own top-level message, from
+  `getPlayerError`, `onPlayerError`, `onPlayerErrorChanged` and as `onEvents`' player (each
+  listener is wrapped in `CutErrors`, every callback written out, since Kotlin's `by` does not
+  forward Java default methods; `PublicErrorsTest`): Media3
+  sends a player's error to every controller it admits with its cause's class and message
+  (`PlaybackException.toBundle`), and a network error's cause names the library's address.
+  The top-level message is "Source error" or the renderer's with the `Format(…)` it failed
+  on, which `decoderMimeOf` reads, so the viewer loses nothing. The picture is fetched by the
+  app (`artworkBytes`: Coil's loader with the attachment's or thumbnail's headers, scaled to the
+  session's bitmap limit and at most 512 px, `artworkScale`, compressed as PNG or JPEG) once the
+  item is set; the session's `BitmapLoader` is `BytesOnlyBitmapLoader`, which decodes bytes and
+  refuses every URI (Media3 wraps it in its size limit and its cache). While the item is the
+  player's, the viewer keeps its metadata up with `mediaItemOf` and the picture
+  (`withArtwork`, as `artworkData`), replacing the item in place when they differ
+  (`replaceMediaItem`; only the metadata differs, so the player does not prepare again): the
+  picture once fetched, a library's name read after the item was set, a rename. The picture is a sound's cover attachment, else the item's
+  512-pixel thumbnail (`nowPlayingOf`); the library's name is `libraryName` (the shell's once
+  read, else the entry's), which `ViewerViewModel.library` follows. `onConnect` admits by
+  `controllerAccess`: a Media3 controller from the app's package under its uid is the app's
+  (the viewer's controller gets every command; the media notification's controller,
+  `isMediaNotificationController`, gets `PLATFORM_COMMANDS` and the media button preferences
+  ten seconds back in `SLOT_BACK` and forward in `SLOT_FORWARD`, `ICON_SKIP_BACK_10` and
+  `ICON_SKIP_FORWARD_10`, so the controls have those and no previous or next); a controller
+  through the platform session (controller version 0, any package; the version is the
+  controller's own word, so a Media3 controller from an app holding the token that says 0 gets
+  the same and no more) gets `PLATFORM_COMMANDS`
+  (play and pause, seek back and forward, seek in the item, the current item and its metadata,
+  stop) and no session commands, so it cannot set an item; any other is rejected. Neither has
+  `COMMAND_GET_TIMELINE`, so the platform session publishes no queue. Media buttons take
+  Media3's default handling (play, pause; a double press of the headset button is next, which
+  a single item ignores); there is no `MEDIA_BUTTON` receiver and no `onPlaybackResumption`,
+  so a button reaches only a live session and nothing from outside starts the app or sets an
+  item; buttons come through the platform session. The session activity is an immutable `PendingIntent` to `MainActivity` (single-task),
+  so a tap on the controls brings the task forward with the viewer on its back stack.
+  `onTaskRemoved` stops the player, clears its item and stops the service, even while it
+  plays, so removing the app from the recent apps stops the sound and the controls.
+  `PlaybackConnection` (held by `HoardApplication`) follows `PlayerClaims` (no Android types,
+  `PlayerClaimsTest`): it builds the `MediaController` when the first `ViewerViewModel`
+  `acquire`s it (`PlayerUsers`) and releases it when the last is cleared, so the service stops
+  with the last viewer on the back stack; a connection that failed or was lost
+  (`onDisconnected`) is asked for again on the next acquire or claim, and one that arrives
+  after it was let go of is released. The composed viewer `claim`s the player and draws it
+  only while it holds the claim. Leaving the viewer unclaims it, which stops the player and
+  clears its item; a viewer covered by a page (a place opened over it, `ViewerExits.onStack`
+  still true as it leaves composition) `cover`s instead, which pauses what it plays and keeps
+  the claim; a turn (`isChangingConfigurations`) does neither, so the item plays on at its
+  place. A view model cleared releases as itself (`PlayerUsers.release(by)`), so a covered
+  viewer popped without coming back stops what it held. When Android destroys the activity
+  out of sight (to reclaim memory), its view models are cleared, so a covered viewer releases
+  and its sound stops; the restored viewer sets its item anew and plays it once seen. Going
+  out of sight (Home, the screen
+  off) does nothing: there is no `ON_STOP` pause, and what plays plays on. Open in another app
+  pauses before it fetches. An item is set only while the activity is at least started, so a
+  controller that connects while it is stopped starts nothing until it is seen. Coming back to
+  a covered viewer finds its item still set, paused at its place, and sets nothing; when any
+  other viewer was opened over it meanwhile (one that showed only an image included, since
+  its claim and its leaving stop the player), the viewer sets the item anew at its start,
+  paused (`playAnew(…, play = false)`, from `ViewerViewModel.lastSet`, a `LastSet`: the same
+  request set again). A newly shown item plays, and so does the item a viewer comes back to
+  after it cleared the player itself (it moved to an item that does not play, `LastSet.clear`),
+  with the speed and tracks chosen for it. `Playback.kt` (no Android types,
+  `PlaybackTest`) holds the rules: `playRequest` (for a `Video`, `Sound` or `SoundOfVideo`
+  page only: the file's URL, headers, MIME type and the subtitle attachments with their own
+  headers and a type Media3 reads, from the file's name when the library's is not one
+  (`subtitleType`); its id the item's id with the view's attempt, so Try again sets it anew,
+  keeping the speed and tracks chosen for the item, `keepsChoices`), `failureOf` (read once
+  the item set is ready or ended, since the controller reports the new item before its
+  tracks; a decoder error, or a picture or sound track Media3 marks unsupported with no
+  error, is `CannotPlay`
+  with the format named from the track's MIME type by `formatName`; a video whose picture
+  is unsupported but whose sound is not is `NoPicture`; a container Media3 cannot read is
+  `CannotPlay` with no name; a decoder that fails on the file, `ERROR_CODE_DECODING_FAILED`,
+  is `CannotDecode(format)`, the same page with "This device couldn’t decode its…" (decision
+  0072); anything else is `Stream`, Couldn't load with Try again),
+  `playErrorOf` (Media3's error code to a decoder error, a file not read or the stream's) and
+  `decoderMimeOf` (the MIME type from a decoder error's message, since a `MediaController`
+  passes the error's message and code but not its `rendererFormat`; a label may hold commas),
+  `controlsShown`, `ringShown`, `timeText`, `doubleTapSeek`, `turnOffered`,
+  `turnedOrientation` and the menu model `playbackMenu` (Subtitles with any text track,
+  Speed, Audio track with more than one, Repeat; a track by its language's display name,
+  else its label, else "Track n"; tracks the device cannot play are not offered, nor
+  subtitles the viewer does not draw as text, `DRAWN_SUBTITLES`: PGS, VobSub and DVB are
+  pictures; a track's type is read from `codecs` when Media3 has parsed it into its own cues).
+  `ViewerLogic` gains the pages `Video`, `Sound(cover)`, `SoundOfVideo` and
+  `CannotPlay(video, format, decodingFailed)` and `playFailed`; a stream failure is forgotten once another
+  item shows (`keptPlayFailure`), so coming back tries it again. `Controls.kt` draws them: `PlayerState`, the
+  player's own `Player.Listener`, refreshed on its events and every 250 ms while playing;
+  `VideoPage`, Media3's `ContentFrame` on a texture view (so the picture follows the grow,
+  shrink and swipe down's transforms), fitted, with the tile's thumbnail as its shutter,
+  `keepScreenOn` while playing, the double tap's ten seconds and the text subtitles as
+  plain text at the bottom; `SoundPage`, the cover from Coil or the tinted square;
+  `PlaybackControls` and the menu's `PlaybackMenuItems` with their submenus inside the one
+  `DropdownMenu`. While the slider is dragged the time follows the thumb, and the player seeks
+  once, where it is let go; the viewer's swipe down, the pager and the auto-hide leave it alone
+  while held. A video's controls hide by themselves three seconds after the last touch or
+  pointer move (`controlsShown`); that hiding is the screen's, not the view model's
+  `barsHidden`, so the next item starts with the bars as a tap last left them, and a pause
+  (Space, a click) or the end shows them again. A still pointer does not hide a video's or a
+  sound's (`idleHidesBars`). Space plays or pauses in the key events' second pass, after a
+  focused control, and not again for a key held. Speed is set on the player for the item; Repeat
+  is `RepeatStore` (`PreferencesRepeatStore` in the `view` file, key `repeat`). Turn sets
+  `requestedOrientation` to `SENSOR_LANDSCAPE` or `SENSOR_PORTRAIT` while held
+  (`ViewerViewModel.turned` and `turnedFor`, in its `SavedStateHandle` so the turn it makes
+  keeps it) and back to `UNSPECIFIED` when pressed again, on another item or when the
+  viewer leaves.
 - **Settings and About** (`ui/settings/`, `ui/about/`). `SettingsLogic` (no Android
   types, `SettingsTest`) makes one `SettingsGroup` for each paired library, the shown one
   first and the others in the list's order, with the "You are …" role (the shell's for the

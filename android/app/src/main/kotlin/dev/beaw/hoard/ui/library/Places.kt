@@ -131,8 +131,9 @@ fun PlacesArea(
 
 /**
  * One place's page: its grid, or a connection's page in its place, under its bar. The bar
- * (the search bar at a top level, [PlaceBar] inside a place) and the [banner] slide away as
- * the grid scrolls down and return as it scrolls up, so each page has its own.
+ * (the search bar at a top level, [PlaceBar] inside a place) and the [banner], which is drawn
+ * above it with its colour under the status bar, slide away together as the grid scrolls down
+ * and return as it scrolls up, so each page has its own.
  */
 @Composable
 fun PlacePage(
@@ -156,11 +157,12 @@ fun PlacePage(
     searching: Boolean = false,
     /** What "Search everywhere" does on the page of a search that matched nothing. */
     onSearchEverywhere: () -> Unit = {},
+    /** Opens the viewer at the item at this position among the grid's items. */
+    onOpenItem: (Long) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val bar = remember { BarScroll() }
     var topPx by remember { mutableIntStateOf(0) }
-    bar.max = topPx.toFloat()
     val topDp = with(density) { topPx.toDp() }
     val barBottom = { (topPx - bar.hidden).coerceAtLeast(0f).roundToInt() }
     val gridView = holder?.view
@@ -173,6 +175,7 @@ fun PlacePage(
     // Each page has its own: one leaving during a move does not follow the one arriving.
     val page = pageFor(gridView)
     val showsGrid = page == FramePage.None || page == FramePage.Banner
+    val bannerShown = page == FramePage.Banner
     val listPage = showsGrid && gridView?.page == GridPage.Grid
     LaunchedEffect(listPage) { bar.reset() }
     // At the very top the bar is shown in full, however the grid got there.
@@ -195,6 +198,7 @@ fun PlacePage(
                             onToTop = bar::reset,
                             onOpen = onOpen,
                             onSearchEverywhere = onSearchEverywhere,
+                            onOpenItem = onOpenItem,
                         )
                     }
                 }
@@ -205,14 +209,20 @@ fun PlacePage(
         Column(
             Modifier
                 .offset { IntOffset(0, -bar.hidden.roundToInt()) }
-                .onSizeChanged { topPx = it.height },
+                .onSizeChanged {
+                    topPx = it.height
+                    bar.resize(it.height.toFloat())
+                },
         ) {
+            if (bannerShown) banner()
+            // Under the banner the status bar is already covered.
+            val barInsets = if (bannerShown) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             if (nested && !searching) {
                 val state = gridView?.state
                 Box(
                     Modifier
                         .background(MaterialTheme.colorScheme.surface)
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+                        .then(barInsets),
                 ) {
                     PlaceBar(
                         state?.name,
@@ -223,11 +233,10 @@ fun PlacePage(
                     )
                 }
             } else {
-                Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
+                Box(barInsets) {
                     searchBar(optionsButton, controls)
                 }
             }
-            if (page == FramePage.Banner) banner()
         }
         val optionsState = gridView?.state
         if (optionsOpen && hasViewOptions && holder != null && optionsState != null) {

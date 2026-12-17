@@ -3,8 +3,10 @@
 
 mod store;
 
+use std::future::Future;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,7 +20,7 @@ use hoard_api::{
     TagChoice, TagId, TagSuggestionsQuery, TagsQuery, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace, REQUEST_TIMEOUT, ThumbnailSize};
-use hoard_core::events::{Connection, EventStream, Update};
+use hoard_core::events::{Connection, EventStream, Subscription, Update};
 use hoard_core::http::{
     Body, HttpClient, HttpHeader, HttpRequest, ReqwestHttpClient, StreamTimeouts,
 };
@@ -880,25 +882,72 @@ fn update_line(update: &Update) -> Value {
     }
 }
 
-/// Prints the stream's updates until it ends, which is a failure.
-fn events(core: &Core, client: ApiClient) -> Result<Value, String> {
+/// Why `follow` returned.
+#[derive(Debug)]
+enum Followed {
+    /// The stop signal came.
+    Stopped,
+    /// The server ended the stream.
+    Ended(ClientError),
+    /// The stream's task stopped with no word from the server.
+    Closed,
+}
+
+/// Prints each update through `print` until the stream ends or `stop` is ready.
+async fn follow(
+    updates: &mut Subscription,
+    stop: impl Future<Output = ()>,
+    print: &mut impl FnMut(&Value),
+) -> Followed {
+    let mut stop = pin!(stop);
+    loop {
+        let update = tokio::select! {
+            biased;
+            () = stop.as_mut() => return Followed::Stopped,
+            update = updates.next() => update,
+        };
+        let Some(update) = update else {
+            return Followed::Closed;
+        };
+        print(&update_line(&update));
+        if let Update::Connection(Connection::Ended { error }) = update {
+            return Followed::Ended(error);
+        }
+    }
+}
+
+/// Resolves on Ctrl-C; never, if the handler cannot be installed.
+async fn ctrl_c() {
+    if tokio::signal::ctrl_c().await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Prints the stream's updates, each as one compact JSON line through `out`, until
+/// `stop` is ready, which ends it cleanly with a last line `{"stopped":true}`, or until
+/// the stream ends, which is a failure.
+fn events(
+    core: &Core,
+    client: ApiClient,
+    stop: impl Future<Output = ()> + Send + 'static,
+    mut out: impl FnMut(String) + Send + 'static,
+) -> Result<Value, String> {
     let stream = EventStream::start(core, client);
     let mut updates = stream.subscribe();
-    let ended = core
+    let (followed, mut out) = core
         .block_on(async move {
-            while let Some(update) = updates.next().await {
-                println!("{}", update_line(&update));
-                if let Update::Connection(Connection::Ended { error }) = update {
-                    return Some(error);
-                }
-            }
-            None
+            let followed = follow(&mut updates, stop, &mut |line| out(line.to_string())).await;
+            (followed, out)
         })
         .map_err(|e| ClientError::from(e).to_string())?;
     drop(stream);
-    match ended {
-        Some(error) => Err(format!("the event stream ended: {error}")),
-        None => Err("the event stream ended".to_owned()),
+    match followed {
+        Followed::Stopped => {
+            out(json!({"stopped": true}).to_string());
+            Ok(Value::Null)
+        }
+        Followed::Ended(error) => Err(format!("the event stream ended: {error}")),
+        Followed::Closed => Err("the event stream ended".to_owned()),
     }
 }
 
@@ -1210,7 +1259,7 @@ fn execute(cli: Cli) -> Result<Value, String> {
     let core = Core::new().map_err(|e| format!("cannot start the runtime: {e}"))?;
     if matches!(cli.command, Command::Events) {
         let client = context.client().map_err(failure_message)?;
-        return events(&core, client);
+        return events(&core, client, ctrl_c(), |line| println!("{line}"));
     }
     if let Command::File {
         item,
@@ -1631,5 +1680,94 @@ mod tests {
         assert!(
             Cli::try_parse_from(["hoard-dev", "me", "--socket", "s", "--server", "u"]).is_err()
         );
+    }
+
+    #[test]
+    fn an_update_prints_as_one_json_line_of_each_kind() {
+        let error = ClientError::Http(hoard_core::http::HttpError::ConnectionLost {
+            detail: "cut".into(),
+        });
+        let text = error.to_string();
+        let item = hoard_api::ItemId::new_v7(1, [7; 10]);
+        let changed = ServerEvent::ItemsChanged {
+            items: vec![item],
+            places: vec![hoard_api::Place::Inbox],
+            device: Some(3),
+        };
+        assert_eq!(
+            update_line(&Update::Event(changed.clone())),
+            serde_json::to_value(&changed).unwrap()
+        );
+        assert_eq!(
+            update_line(&Update::Event(ServerEvent::Unknown)),
+            json!({"type": "unknown"})
+        );
+        assert_eq!(
+            update_line(&Update::Event(ServerEvent::Reset)),
+            serde_json::to_value(ServerEvent::Reset).unwrap()
+        );
+        assert_eq!(
+            update_line(&Update::Connection(Connection::Connecting)),
+            json!({"connection": "connecting"})
+        );
+        assert_eq!(
+            update_line(&Update::Connection(Connection::Connected)),
+            json!({"connection": "connected"})
+        );
+        assert_eq!(
+            update_line(&Update::Connection(Connection::Retrying {
+                error: error.clone(),
+                next_attempt_in: Duration::from_millis(1500),
+            })),
+            json!({"connection": "retrying", "error": text, "next_attempt_in_ms": 1500})
+        );
+        assert_eq!(
+            update_line(&Update::Connection(Connection::Ended { error })),
+            json!({"connection": "ended", "error": text})
+        );
+    }
+
+    /// `events` on an in-memory client with no server to reach (a refused connection,
+    /// whatever listens on the real port 80), stopped once it has said that it is
+    /// retrying. Returns its result and the lines it printed.
+    fn events_until_retrying() -> (Result<Value, String>, Vec<String>) {
+        let core = Core::new().unwrap();
+        let client = ApiClient::local(Arc::new(hoard_core::http::testing::MemoryHttpClient::new()));
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let mut stop = Some(stop);
+        let lines = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = lines.clone();
+        let result = events(
+            &core,
+            client,
+            async {
+                let _ = stopped.await;
+            },
+            move |line| {
+                // Stop once the stream has said that it is retrying.
+                if line.contains("\"retrying\"")
+                    && let Some(stop) = stop.take()
+                {
+                    let _ = stop.send(());
+                }
+                seen.lock().unwrap().push(line);
+            },
+        );
+        let lines = lines.lock().unwrap().clone();
+        (result, lines)
+    }
+
+    #[test]
+    fn events_stops_cleanly_when_the_stop_comes_and_prints_one_compact_line() {
+        let (result, lines) = events_until_retrying();
+        assert_eq!(result, Ok(Value::Null));
+        assert_eq!(lines[0], r#"{"connection":"connecting"}"#);
+        assert!(
+            lines[1].starts_with(r#"{"connection":"retrying""#),
+            "{lines:?}"
+        );
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines[2], r#"{"stopped":true}"#);
+        assert!(lines.iter().all(|line| !line.contains('\n')));
     }
 }

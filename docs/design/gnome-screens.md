@@ -236,9 +236,9 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
 - **A tile whose thumbnail is loading** is the empty well. Every item a grid shows has
   its thumbnail made, or has none ([server.md](server.md#media)), so a thumbnail the
   library does not have (a 404) is never asked for again: the tile shows its kind's
-  icon in the well (`image-x-generic-symbolic`, `video-x-generic-symbolic`,
-  `audio-x-generic-symbolic`), or `image-missing-symbolic` when the thumbnail could not
-  be loaded (any other failure, asked for again at a reload).
+  icon in the well (`image-x-generic-symbolic`, `video-x-generic-symbolic` or
+  `audio-x-generic-symbolic`: `layout::kind_icon`), or `image-missing-symbolic` when the
+  thumbnail could not be loaded (any other failure, asked for again at a reload).
 
 ### The row above the grid
 
@@ -317,13 +317,66 @@ A `GtkPopoverMenu` at the pointer, or at the tile when opened from the keyboard
 | Open | The same as a click |
 | Details (Alt+Enter) | Opens the item in the viewer with the details shown |
 | Copy (Ctrl+C) | Puts the item on the clipboard: an image as a picture and as a file, anything else as a file |
-| Open in Another App… | Hands the original to the system's app chooser |
+| Open in Another App… | Hands the file Hoard shows to the system's app chooser |
+| Open Original in Another App… | Only for an item whose file the library converted ([server.md](server.md#formats)): hands the original, as it was added, to the app chooser. Built by `gnome-formats` |
 
-- Both need the original file, which is fetched first into the app's cache and removed
-  when Hoard quits. A fetch that takes more than a second shows a toast that stays,
+- All three need a file, which is fetched first into the app's cache and removed
+  when Hoard quits. Copy copies what Hoard shows, never the original. A fetch that takes more than a second shows a toast that stays,
   "Getting “hands-ref-07.png”…" with "Cancel". Then Copy says "Copied to clipboard" in
   a toast; a fetch that failed says "Couldn't get the file".
 - A folder tile's menu has Open alone. M3 adds its actions to both.
+
+Built (`grid/tile.rs`, `grid/view.rs`, `grid/tile_menu.rs`, `item_actions.rs`,
+`originals.rs`): the menu is one `GtkPopoverMenu` per grid, a child of the grid view,
+with no arrow, whose model is set to the item's or the folder's each time it opens; its
+items are the actions of the group `tile`, which act on the tile it was opened for: the menu keeps that tile's id (`tile_menu::Target`), not its position, and Open and Details do nothing if another tile is at the position by then. While it is open the grid's key handler leaves every key but Escape to the menu, so typing in it does not start a search.
+The secondary button opens it on press, a `GtkGestureLongPress` limited to touch on a
+long press, and the grid's capture-phase key handler on Shift+F10 and the Menu key, at
+the tile under the focus; the same handler takes Ctrl+C. Accelerators shown beside
+the items are the menu items' `accel` attribute: the actions do not own the keys.
+Seen under Weston (2026-12-15) opened from the keyboard path, at the tile, for an item
+and for a folder, with the screenshots; a right-click and a long press were not driven
+(there is no input injection), and neither were Shift+F10, the Menu key and Ctrl+C on a
+tile.
+
+- **The file** is fetched to `<user cache dir>/hoard/originals/<item id>/<file
+  name>` (`originals.rs`): the file name is the viewer file's, made safe for a path (the
+  part after the last separator; a name over 240 bytes is shortened in its stem and keeps
+  its extension; with no usable name, the item's id plus the extension of the media type
+  where it is known), streamed through the loader's client and runtime
+  (`HttpClient::open`, never whole in memory) under a temporary name of its own
+  (`.part-<n>`), the writes on a thread of their own and not a worker of the runtime,
+  and renamed when the body is complete and has the file's size. A cancelled or failed fetch removes its partial
+  file as its future is dropped or ends. An item is fetched once a session: a second
+  Copy finds the file, and a Copy asked while it is fetched shares that fetch. The
+  `originals` directory is removed when Hoard quits and, in the first process only, when
+  it starts (renamed aside at once and removed on a thread). Closing the window and
+  quitting stop the fetches under way. An item of a tile is found through a viewer of
+  that one item (`HoardCore::viewer`); the toast's second is counted from the moment the
+  action was chosen, and Cancel works from then, while the item is read as well as while
+  its file is fetched.
+- **Copy** puts an image or an animation (its first frame) on the clipboard as a
+  `GdkTexture`, decoded on `gio::spawn_blocking`, with a `GdkFileList` of the file; a
+  file the decoder refuses, and every other kind, goes as the file list alone. Seen
+  under Weston: the clipboard's formats for a PNG are the texture's (`image/png` and
+  the others GDK writes), `text/uri-list` and the file-transfer portal's
+  (`application/vnd.portal.filetransfer`, `application/vnd.portal.files`); for a
+  broken PNG the file list's alone. Whether another app inside the Flatpak
+  receives the file through that portal was not seen: it takes the installed Flatpak
+  and a second app.
+- **Open in Another App…** is a `gtk::FileLauncher` with `always-ask`. Seen under Weston
+  with the host's xdg-desktop-portal in the session: the launch reached the OpenURI
+  portal, whose GTK backend then logged "Unhandled parent window type" and "Failed to
+  associate portal window with parent window", and its chooser window did not appear
+  in a screenshot. What the chooser looks like was not seen; a refused or failed launch
+  is logged, not shown.
+- **The toast** is an `AdwToast` with no timeout and "Cancel", added after one second
+  of waiting (a GLib timeout) and dismissed when the wait ends; Cancel ends the read of
+  the item and stops the fetch for everyone waiting on it and says nothing more. "Copied to clipboard" (only when the clipboard took the item) and "Couldn't
+  get the file" are plain toasts. A Copy that a newer Copy replaced says and puts nothing. Seen under Weston: the slow fetch with the server
+  stopped (SIGSTOP), its Cancel (driven through its handler) leaving no file and no
+  further toast, "Copied to clipboard", and, with the server stopped for the core's 30 s,
+  "Couldn't get the file".
 
 ### Scrolling
 
@@ -584,10 +637,37 @@ The second page of the window's `AdwNavigationView`. Its tree, in a wide window:
 Only the media's side hides anything: the details pane and its header are always
 shown while open, fullscreen included.
 
+Built (`crates/hoard-gnome/src/viewer/`): the page is an `AdwNavigationPage` (tag
+`viewer`) pushed over the library page of the window's `AdwNavigationView`. Its child is
+an `AdwBreakpointBin` (360 × 294 minimum) around an `AdwMultiLayoutView` with two layouts
+that share two slots, `media` (the `AdwToolbarView` above) and `details` (the pane):
+`wide`, the `AdwOverlaySplitView` described here, and `narrow`, an `AdwBottomSheet`
+([below](#the-viewer-in-a-narrow-window)). The bin's breakpoint (`max-width: 700sp`) was
+used rather than the window's, which cannot reach a page made later; its
+`current-breakpoint` chooses the layout. A page can be pushed over a page that holds an
+`AdwOverlaySplitView`: it covers the sidebar too (seen under Weston, 2026-12-13). The
+rules that need no GTK are tested files of their own: `zoom.rs`, `chrome.rs`, `shown.rs`
+and `details.rs`; `details_pane.rs` is the pane's widget.
+
 - **It is always dark**, on a light desktop too, the details with it (owner,
   2026-12-08). libadwaita has no dark style for one page, so the viewer page carries
   the app's own dark colours in CSS, and the controls over the media use the `osd`
-  style. The library keeps the desktop's style.
+  style. The library keeps the desktop's style. The page's class `hoard-viewer` sets
+  libadwaita's colour variables (`--window-bg-color`, `--headerbar-bg-color`,
+  `--popover-bg-color` and the rest) to the dark palette in `resources/style.css`;
+  everything under the page resolves its colours from them, so the page, its header
+  and its status pages are dark on a light desktop (seen under Weston with the
+  desktop's style light, 2026-12-13). Popovers are children of their button in the CSS
+  tree and inherit the variables (seen under Weston with the control bar's menus,
+  2026-12-15). Inside the `osd` control bar they also take the bar's translucent
+  background, so the page's CSS gives a popover there the popover colours again; a
+  tooltip is a window of its own and may follow the system's style. The details pane and the bottom sheet are dark on a light
+  desktop (seen under Weston with the desktop's style light, 2026-12-13), but they get
+  their colours from the class `hoard-details` on the pane itself (`#242424`), and the
+  page's sidebar variables as well: the split view's sidebar was light until the page set
+  them, and the sheet's body took the page's own colour until the pane set its own. The
+  pane's header takes the same colour and has no gradient; only the media's header has
+  one.
 - Opening shows the grid's thumbnail at once, enlarged, and the file replaces it
   ([viewer-states](mockups/gnome/viewer-states.png) (1)).
 
@@ -598,8 +678,8 @@ An `AdwHeaderBar` over the top of the media
 
 | Part | Widget | Icon, tooltip |
 |---|---|---|
-| Back | The navigation view's own back button | `go-previous-symbolic`, "Back" |
-| Title | `AdwWindowTitle` | The item's title, or its file name; under it "12 of 1,204". An item opened by itself (Show on an upload) has no second line |
+| Back | A button of the page's own (the header bar's `show-back-button` is off), because the navigation view's hides itself while the page's `can-pop` is off | `go-previous-symbolic`, "Back" |
+| Title | `AdwWindowTitle` | The item's title, or its file name; under it "12 of 1204" (digits ungrouped, as the grid's count is). An item opened by itself (Show on an upload) has no second line |
 | Details | `GtkToggleButton` | `sidebar-show-right-symbolic`, "Details" |
 | Item menu | `GtkMenuButton` | `view-more-symbolic`, "Item Menu" |
 | Window controls | The header bar's own; in the details pane's header while that is open beside the media | |
@@ -628,17 +708,42 @@ An `AdwHeaderBar` over the top of the media
 | Playback menu | `GtkMenuButton` | `emblem-system-symbolic`, "Playback Options" |
 | Fullscreen | Button | As for a picture |
 
+Built (`viewer/controls.rs`): the bar is a `GtkBox` in an `AdwClamp` of 680 sp at the
+bottom of the overlay, with the classes `osd` and `toolbar`. The seek scale seeks on
+`change-value`, so a drag seeks as it goes; the player's position updates do not move
+it while a seek is in flight. The volume popover is a `GtkPopover` of the mute toggle and a
+scale from 0 to 1; its icon is high, medium or low by thirds of the scale, and muted
+when muted or at 0 (`playback::volume_icon`). The volume is kept for the session, not
+written down: the next item plays at it. Subtitles and the playback menu are
+`gio::Menu`s whose items are the stateful actions `player.subtitles` (-1 for Off),
+`player.speed` (an index into the speeds), `player.audio-track` and `player.repeat`. The
+menu buttons open upwards, since the bar is at the window's bottom. The times are
+"0:07" and "1:02:03" (`playback::time_text`) in tabular figures. A track is named by its
+language as GStreamer reports it, or "Track 2" when it has none.
 - **Hiding:** the header and the controls over the media fade out after three seconds
   without the pointer moving, and any pointer movement or key brings them back. While
-  a video plays, the pointer hides with them. They stay while the pointer is over one
-  of them, while a menu is open and while keyboard focus is on one of them. A video's
-  stay while it is paused; a picture has no such state, so its always hide after the
-  three seconds.
+  a video plays, the pointer hides with them. The header and the controls
+  fade through an opacity class and stop taking the pointer while faded. (The toolbar
+  view's `reveal-top-bars` slides the bar away instead of fading it, which is why it is
+  not used: read from libadwaita 1.10's source, 2026-12-13.) The rule is `chrome.rs`
+  and its timer a GLib timeout. They hide only over a picture and over a video while
+  it plays (`shown::hides_chrome`, which takes whether it plays); on a state page
+  and a sound they stay shown, as they do over any page while the
+  pointer or the focus is on a control. Clicking a button does not give it the
+  keyboard focus that holds them (`focus-on-click` is off); reaching one by Tab does.
+  They stay while the pointer is over one of them, while a menu is open and while
+  keyboard focus is on one of them. A video's stay while it is paused; a picture has no
+  such state, so its always hide after the three seconds. The hidden pointer is the
+  `none` cursor on the media's toolbar view.
 - A sound shows its cover, or `audio-x-generic-symbolic` on a tinted square, with its
   title and description under it ([viewer-audio](mockups/gnome/viewer-audio.png) (1)).
-  Its header and controls do not hide.
+  Its header and controls do not hide. In M2 a sound has no cover attachment, so it
+  always shows the square (240 px, `#8f7ab3`, the class `hoard-viewer-sound-art`).
 - A wait for the file or the stream of more than a second shows an `AdwSpinner` over
-  the media ([viewer-states](mockups/gnome/viewer-states.png) (1)).
+  the media ([viewer-states](mockups/gnome/viewer-states.png) (1)). For a video or a
+  sound that is until the player first plays, and while it buffers after a seek;
+  the grid's thumbnail shows, fitted, until the first frame (seen under Weston with the
+  server stopped mid-seek, 2026-12-15).
 
 ### The two menus
 
@@ -647,10 +752,25 @@ An `AdwHeaderBar` over the top of the media
 - **Playback menu:** "Speed" with 0.5×, 0.75×, Normal, 1.25×, 1.5×, 2× (1), for this
   item only; "Audio Track" when the file has more than one (2); "Repeat" (3), off in a
   new install and remembered. With Repeat off a video or a sound stops at its end, on
-  its last frame, and Space plays it again from the start.
-- **Item menu** (4): Copy (Ctrl+C), Open in Another App…, Fullscreen (F11), which reads
-  Leave Fullscreen while fullscreen. Copy and Open in Another App… are the
-  [tile's](#the-tiles-menu).
+  its last frame, and Space plays it again from the start. A seek after the end leaves
+  it paused at the new place. Built: the speed is Normal
+  again on each item; Repeat is the settings file's `playback` / `repeat`
+  ([gnome.md](gnome.md#settings)); subtitles start Off on each item, as their menu
+  says, until a track is chosen. Seen under Weston (2026-12-15): speed, both audio
+  tracks and a subtitle track switched, and Repeat on and off.
+- **Item menu** (4): Copy (Ctrl+C), Open in Another App…, Open Original in Another App…
+  for an item that has an original, Fullscreen (F11), which reads
+  Leave Fullscreen while fullscreen. Copy and the two Open entries are the
+  [tile's](#the-tiles-menu). Built: a `GtkMenuButton` in the header, packed after the
+  details button's place so it sits between it and the window controls, with the
+  actions of the group `viewer` on the page; Copy and Open in Another App… are off
+  until the item is ready and has its file, and act on the item shown, whose file is
+  fetched as the tile's is. Ctrl+C copies the item shown, except with the focus in the
+  details, where it is left to what is there. While the item menu is open its keys are
+  the menu's, as the control bar's are (`playback::left_to_menu`), and Escape closes
+  it first. The menu holds the header and the controls shown, as an open control-bar
+  menu does. Seen under Weston (2026-12-15): the menu, and Leave Fullscreen in it
+  while fullscreen.
 
 ### Pointer and keys
 
@@ -659,17 +779,64 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 | Do this | With |
 |---|---|
 | Play or pause | A click on a video. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was |
-| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; a double-click between fit and full size. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
+| Fullscreen | A double-click on the media, whether a picture, a video or a sound ([decision 0068](../decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md)) |
+| Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next: down is next, up is previous |
+| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
 
+- **F9** opens and closes the details, in either layout, with the focus anywhere on the
+  page. The keys that step or zoom are the media's: with the focus inside the details
+  they are left to what is there (selecting text); Escape, F9 and F11 work everywhere on
+  the page.
 - **Escape**, in order: closes an open menu; leaves fullscreen; closes the details when
   they are a sheet; otherwise goes back to the grid. The viewer handles Escape itself
-  for that reason.
+  for that reason, in a key controller in the capture phase on the page, and it works
+  with the navigation view's `pop-on-escape` left on: libadwaita 1.10 binds Escape on
+  the navigation view as a class shortcut, which runs in the bubble phase after the
+  page's capture handler has stopped the key (read from its source, 2026-12-13; only
+  the handler itself was driven under Weston). The sheet's step is built and was driven
+  under Weston (2026-12-13). The control bar's menus close on Escape themselves, and
+  the page's handler closes one that is open before anything else.
+- **A video's or a sound's keys** (`playback::play_key`): Space plays or pauses, Left
+  and Right seek ten seconds, Up and Down move the volume a tenth, M mutes, F is
+  fullscreen (also M and F as capitals, from Caps Lock; Shift+M and Shift+F do
+  nothing). Page Up, Page Down, Home and End still step. While one of the bar's menus
+  is open, every key but Escape, F9 and F11 is the menu's (`playback::left_to_menu`;
+  driven under Weston, 2026-12-15). A click on a video plays or pauses it; the
+  second press of a double-click plays or pauses it again and goes fullscreen.
+- **The back gesture while zoomed** is withheld by the page's `can-pop`, which is off
+  only while the picture is what is shown and it is zoomed in, and on again once it fits
+  or another page is shown (`shown::can_pop`). libadwaita then also hides
+  its own back button, ignores Alt+Left on the navigation view and claims the swipe;
+  the page's own back button, Escape, the mouse's back button and the window's
+  Alt+Left still go back, because they pop the navigation view themselves.
 - A picture never zooms out past fitting the window, and stops at 2,000%. Moving to
   another item starts it fitted.
 - A sideways swipe does not step through items in M2: it is the navigation view's own
-  gesture for going back. Previous and next are the side buttons and the keys.
+  gesture for going back. Previous and next are the side buttons, the keys and, by
+  default, the scroll wheel.
+- **The scroll wheel** over the media does what Preferences' Scroll Wheel says
+  ([decision 0067](../decisions/0067-the-gnome-viewers-wheel-steps-through-items-by-default.md)).
+  In either mode Ctrl with the wheel zooms a picture at the pointer, and a two-finger
+  scroll pans a picture zoomed in.
+  - **Previous and Next**, the default: on a picture that fits, a video or a
+    sound, one notch of a wheel is one item, down next and up previous, a
+    high-resolution wheel's fractions of a notch adding up to one. A touchpad's
+    two-finger scroll steps one item for each deliberate distance it covers
+    (`viewer::wheel`), the distance counted again from nothing after each step, when
+    the scroll turns back, when the fingers lift and when another item is shown. A
+    picture zoomed in pans with the wheel instead, and does not step. A scroll more
+    sideways than up or down does not step.
+  - **Zoom:** the wheel alone zooms a picture at the pointer, fitted or zoomed in, as
+    Ctrl with the wheel does; a wheel tilted sideways pans a picture zoomed in. A
+    two-finger scroll on a picture that fits does nothing, and on a video or a sound
+    the wheel does nothing.
+  - The wheel over the details, the header, the side buttons, the zoom buttons and the
+    control bar is theirs: the seek bar and the volume keep their own scrolling, and
+    elsewhere the wheel does nothing. Over a sound whose page is scrolled in a window
+    too low for it, the wheel scrolls that page.
+  - A change in Preferences applies at once, to a viewer already open too.
 - When the viewer opens, keyboard focus is on the media, so every key in the table
   works at once. Tab reaches the header and the controls.
 - Fullscreen hides the header's window controls and keeps everything else.
@@ -680,7 +847,10 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 
 Beside the media, the end pane of the viewer's split view, 320 sp wide. F9, the
 header's button or Alt+Enter on a tile open and close it; it stays as it was left from
-item to item and from one session to the next.
+item to item and from one session to the next (the settings file's `viewer` / `details`,
+[gnome.md](gnome.md#settings)). Alt+Enter on a tile opens the viewer with it shown and
+keeps it so. While the pane is open beside the media the window controls are in the
+pane's header and not in the media's; fullscreen hides them in both and keeps the pane.
 
 Its header reads "Details". Under it, scrolling as one:
 
@@ -690,17 +860,31 @@ Its header reads "Details". Under it, scrolling as one:
 | Tags | An `AdwWrapBox` of chips: `tag-symbolic` and the name. A tooltip gives the tag's whole path |
 | Collections | The same, with the collection's icon and its path as "Reference › Anatomy" |
 | Fields | An `AdwPreferencesGroup` of `AdwActionRow`s in the `property` style, one per field that has a value, the built-in ones included (Rating, Source, Created, Added as "2 Dec 2026, Daniel"); the value can be selected and copied. A web address is a link |
-| File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or sound. An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many |
+| File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or sound. An item whose file the library converted adds Original, with the format and size of the file as it was added ("JPEG XL, 3.1 MB"; built by `gnome-formats`). An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many; an original is not counted among the versions |
 
-- A chip is a button: it goes to that tag or collection as a place. Going back from
-  there returns to the item ([interaction.md](interaction.md#viewer-and-details)).
-- A section with nothing in it is left out, heading and all. In M2 nothing here can be
-  edited.
-- An item with no title, description, tags, collections or fields still has its File
-  section.
+- A chip is a flat button with a pill-shaped background (the class `hoard-chip`): it goes
+  to that tag or collection as a place. A tag's chip reads its name; a collection's reads
+  its path ("Reference › Anatomy"); the tooltip of each is the whole path. Going back
+  from there returns to the item ([interaction.md](interaction.md#viewer-and-details),
+  [gnome.md](gnome.md#navigation)).
+- A field's row is an `AdwActionRow` in the `property` style, its value the subtitle,
+  selectable, with no markup. A rating is five stars with the accessible label "4 of 5".
+  A web address (`http` or `https` only) is a row that opens with `GtkUriLauncher` and
+  carries the external-link icon; any other address is shown as text.
+- File rows: Kind, Size, Length (a video or a sound), then Pages, Versions and
+  Attachments only when there are more than one (any, for attachments).
+- A section with nothing in it is left out, heading and all.
+- Nothing here can be edited yet. Editing tags, the title, the description and field
+  values in this pane is M2's, and the design slice `design-gnome-editing` adds it to
+  this section before it is built
+  ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)).
+- An item with no title, description, tags, collections or custom fields shows Fields,
+  with Added and Changed, which every item has, and File.
 - The title comes with the item from the grid and shows at once. The rest is loaded
   when the item is shown; if that takes more than a second an `AdwSpinner` stands in
-  its place, and if it fails, "Couldn't load the details" with "Try Again".
+  its place, and if it fails, "Couldn't load the details" with "Try Again" (offered only
+  when the core says the read can be asked again; `ItemViewer::retry`). For an item that
+  is gone nothing shows beneath the header.
 
 ### The viewer in a narrow window
 
@@ -712,9 +896,24 @@ Its header reads "Details". Under it, scrolling as one:
   previous and next keep working and keep it open. The app fits the media into what is
   left above the sheet (2), since a bottom sheet does not resize what it lies over. The
   sheet is dragged down, or closed with F9, Escape or the header's button.
+- **How the media is fitted above the sheet** (seen under Weston at 600 px wide,
+  2026-12-13): the page gives the media's toolbar view a bottom margin as tall as the
+  sheet (`AdwBottomSheet`'s `sheet-height`, notified as it opens, closes and is
+  dragged), so the picture refits into the room above and its zoom box sits above the
+  sheet. A sheet has the natural height of the pane, which is the whole window, so the
+  pane's scrolled window is capped at 45% of the page's height (the page's size is
+  followed by the `resize` signal of an invisible `GtkDrawingArea` over the page, which
+  has the size; a widget has no signal of its own for it); the pane scrolls past
+  that. The sheet is not modal: previous and next keep working and keep it open. The
+  pane's own header is hidden in the sheet, and the window controls are in the media's
+  header.
 - **Under 500 sp** the control bar spans the window and keeps play, the times, the
   seek bar, the playback menu and fullscreen (3). Volume and Subtitles become sections
-  of the playback menu (4). The picture's zoom box keeps its four parts.
+  of the playback menu (4). The picture's zoom box keeps its four parts. Built as a
+  second breakpoint of the page's `AdwBreakpointBin` (`max-width: 500sp`, added after
+  the 700 sp one so that both apply); the volume section is the same mute toggle and
+  scale, as a custom item of the menu (`playback::placement`; seen under Weston at
+  420 px, 2026-12-15).
 
 ### States
 
@@ -723,10 +922,67 @@ media would be; the header, previous and next stay.
 
 | State | Icon | Title | Body | Button |
 |---|---|---|---|---|
-| A format this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | It uses AV1, which this computer has no decoder for | Open in Another App… |
-| A file of no first-class kind ([viewer-more](mockups/gnome/viewer-more.png) (1)) | The system's icon for its type | The file's name | Its kind and size | Open in Another App… |
+| A file this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | It uses HEVC, which this computer has no decoder for; "This computer has no decoder for its format" when the codec has no name | Open in Another App… |
 | Failed to load (3) | `dialog-warning-symbolic` | Couldn't Load This Item | The reason in a sentence | Try Again |
 | Deleted elsewhere while open ([viewer-more](mockups/gnome/viewer-more.png) (2)) | `user-trash-symbolic` | This Item Is Gone | It was deleted from the library | Next Item, or Back to the Grid when there is none |
+
+Every item's file is in the [set](server.md#formats), which the GNOME runtime decodes,
+so the first row is a failure and not an expected state: a damaged file, or a runtime
+whose codecs extension is missing ([gnome.md](gnome.md#packaging)). There is no page for
+a file that is not media: the library takes none
+([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
+
+The media is a `GtkStack` that holds the keyboard's focus itself (so that every key
+works whichever child is shown): the picture widget, the kind's icon for a video or a
+sound with no thumbnail, and the status page. Seen under Weston: Can't Show This Image
+(a file the server calls an image whose bytes do not decode) and
+This Item Is Gone with Back to the Grid (an item trashed with `hoard-dev` while open).
+Couldn't Load This Item, the spinner after a second, and This Item Is Gone with Next
+Item are covered by the unit tests of `shown.rs` and not seen.
+
+A video or a sound has two children of the stack of its own: the video's
+`GtkPicture` of the sink's paintable, and the sound's page. Can't Play is the decoder
+missing for the item's own kind, named from the caps of the stream that has no
+decoder (the missing-plugin message's), else of the kind's first stream in GstPlay's
+media info, through a table of codec names; a codec the table lacks gets "This
+computer has no decoder for its format". A video whose sound has no decoder plays
+without sound (playbin3 plays on). A video file with no video stream shows the
+sound's page. Any other failure is Couldn't Load This
+Item with Try Again, which starts the player again: "The file could not be loaded" when
+reading the file failed, "The file could not be played" otherwise. Seen under Weston
+(2026-12-15): Can't Play This Video for AV1 with and without a sound track, Can't Play
+This Sound for Opus (both with their decoders turned off by `GST_PLUGIN_FEATURE_RANK`),
+and Couldn't Load This Item with the server stopped through a seek, then Try Again
+playing. Open in Another App… is the button of Can't Show This Image, Can't Play This
+Video and Can't Play This Sound, and does what the menu's does;
+seen under Weston on Can't Show This Image (Can't Play's is the
+same code and was not driven again).
+
+Next Item goes to the item that followed the gone one. The core keeps the gone item at
+its position, and the grid under it reloads and may drop it from its count, so the
+page remembers the count it last saw with the item there: a smaller count means what
+followed is now at the same position, otherwise at the next one (`shown::gone_next`);
+none follows when that position is past the end, and Back to the Grid shows then.
+
+While the viewer is open the library's actions are off (Alt+Up, Alt+Right, Ctrl+F,
+Shift+Ctrl+F, F5 and Ctrl+R, F9, the view options and the tile size), so that the grid
+under it never changes place, size, order or search; Alt+Left goes back to the grid;
+F10, Ctrl+?, Ctrl+comma, Ctrl+W and Ctrl+Q keep working; Ctrl+Plus, Ctrl+Minus, Ctrl+0
+and Ctrl+1 are the picture's zoom. They come back when the viewer is popped.
+
+A picture's zoom is in the surface's own scale, fractional ones included, so that 100 %
+is one picture pixel per device pixel and the 2,000 % limit follows; Ctrl with a wheel,
+or the wheel alone while Scroll Wheel is Zoom, zooms a step per notch about the
+scroll's position, a touchpad's smooth scroll a tenth of that per unit of its own, a
+pinch about its centre, and a drag with two fingers is the pinch's, not a pan. The
+window is left fullscreen when the viewer goes only if the viewer made it so.
+
+Best Fit fills the room with the whole picture, a small one enlarged (owner,
+2026-12-13): a 120 × 80 picture in a large window is shown at several hundred percent.
+Zoom Out stops at fit, and if fit is above 2,000 % that limit is the fit. Ctrl+1
+shows 100 % about the pointer, which is below fit for a picture that fills the room at
+more than its own pixels; a picture shown below fit is centred and does not pan. The
+grid's thumbnail is enlarged to the room until the file arrives.
 
 ## Adding
 
@@ -746,7 +1002,7 @@ An `AdwSplitButton` ([add-menu](mockups/gnome/add-menu.png)).
 
 | Part | Does |
 |---|---|
-| The plus (1), Ctrl+O | Add Files: the system's file chooser (`GtkFileDialog`, several files, titled "Add Files", accept button "Add"), with no filter, opening at the folder last added from |
+| The plus (1), Ctrl+O | Add Files: the system's file chooser (`GtkFileDialog`, several files, titled "Add Files", accept button "Add"), offering pictures, video and sound by default with All Files as its other filter (the library judges each file: [interaction.md](interaction.md#adding-files)), opening at the folder last added from |
 | The arrow (2) | A menu: Add Files… (Ctrl+O); Add Folder… (3); Add With Options… (Shift+Ctrl+O) (4); under a separator, New Collection… (Shift+Ctrl+N) (5). M3 adds Add From an Address… above the separator |
 | Add Folder… | The system's chooser for folders, several at once, titled "Add Folder". One chooser cannot offer files and folders together, which is why this is its own item |
 
@@ -843,10 +1099,10 @@ picture is named.
 |---|---|---|
 | Waiting | Waiting | `window-close-symbolic`, tooltip "Cancel" (6) |
 | Uploading | 86 of 131 MB | An `AdwSpinner`; the same Cancel |
-| Being processed: from its commit until its item is ready, a file a processing item already holds included | Processing | An `AdwSpinner` |
+| Being processed: from its commit until its item is ready, a file a processing item already holds included | Processing; while the library converts the file, Converting with its progress ("Converting, 40 %"), built by `gnome-formats` | An `AdwSpinner` |
 | Added | Added | `object-select-symbolic`; a click on the row shows the item, unless the item was purged before it was ready, when the row does nothing |
 | Already in the library (3), once that item is ready | Already in the library | Show |
-| Failed (4) | Couldn't be added: the reason | Try Again, when trying again can help |
+| Failed (4) | Couldn't be added: the reason. For a file the library refused: "Couldn't be added: Hoard takes pictures, video and sound" or "Couldn't be added: the library couldn't read or convert it" | Try Again, when trying again can help; never for a refused file |
 
 - Cancel All stops everything unfinished at once, without asking. What was already
   added stays. A cancelled file leaves the list.
@@ -991,6 +1247,14 @@ one page, without search.
   the library until it is opened again." Hoard cannot turn the system's switch back on,
   so it says where it is.
 
+**Viewer**
+
+- **Scroll Wheel**, an `AdwComboRow`: "Previous and Next", the default in a new
+  install, or "Zoom" ([the viewer's pointer](#pointer-and-keys); owner, 2026-12-15,
+  issue #250). "Previous and Next Item" was cut off in the row, so it is the shorter
+  "Previous and Next" (owner, 2026-12-15). The mockup predates this group and does not
+  show it.
+
 **Library**
 
 - **Status** (3), a row in the `property` style: "Starting", "Running", or "Stopped"
@@ -1015,7 +1279,13 @@ M3 adds whether sensitive items are shown on this computer.
   `shortcuts-dialog.ui` libadwaita opens by itself, whose titles would be outside the
   catalog). Its sections are Library, Search, Viewer, Video and Sound, and General,
   and it lists every key in this file and in
-  [interaction.md](interaction.md#gnome-the-m2-flows).
+  [interaction.md](interaction.md#gnome-the-m2-flows): the Keyboard table's rows
+  (focus, Home and End, Open, Details, the tile's menu on Shift+F10 and Menu, Copy, Back,
+  Forward, Up, Reload, tile size, Search here with "Or just start typing" under it,
+  Search everywhere), the viewer's and the media keys. `AdwShortcutLabel` draws a key by
+  its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
+  accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,
+  libadwaita 1.10), and an item with no accelerator shows "No Shortcut".
 - **About Hoard** is the stock `AdwAboutDialog`: the icon, "Hoard", the version, the
   developer name "The Hoard contributors", links to the website and the issue tracker,
   and the licence. It has no Credits page. Its Troubleshooting
@@ -1087,7 +1357,8 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 | `vm-upload-queue` | Takes files and folders gathered in any mix. Keeps nothing on disk: no upload is resumed after the app was quit. Says how many files a batch has before they are read, where it can, for "Adding 7 of 12", and an estimate of the time left once it has one |
 | `vm-upload-queue`, `ingest-commit`, `tags` | An add can name a tag that does not exist yet, which is made when the add is committed |
 | `vm-sharing`, `sharing`, `pairing` | When the listener cannot be opened, the reason in a form the app can put into words. For an add-a-device code: when it runs out, and the name of the device that used it |
-| `vm-item` | Whether an item is an animated image, for its badge; for a file the viewer cannot show, its type's name |
+| `vm-item` | Whether an item is an animated image, for its badge; a file's type's name |
+| `vm-formats` | For an item whose file the library converted, its original: where to fetch it, its name, its type's name and its size. For a file the library refused, which of the two reasons |
 | The GNOME app | The server's last lines of output and both versions, for Copy Details |
 
 ## Left to the slices that build it
@@ -1095,10 +1366,6 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 Each is a fact to find with the real widget, not a decision about what a person sees.
 A slice that finds the design cannot be built as written stops and says so.
 
-- Whether an `AdwNavigationView` page can be pushed over a page holding a split view.
-  The documentation does not say; the code suggests it can. If it cannot, the viewer
-  is a second child of a stack and the back gestures are bound by hand.
-- Whether Escape can be handled by the viewer first with `pop-on-escape` left on.
 - Folders through the sandbox: whether a folder that was dropped or pasted, or chosen
   in the chooser, can be read through to its files from inside the Flatpak. Files and
   folders that arrive by drop or paste are readable only for the session, which fits
@@ -1107,21 +1374,13 @@ A slice that finds the design cannot be built as written stops and says so.
 - What GNOME Shell does when Hoard is asked to quit from Background Apps and asks its
   question instead of exiting; the Shell's side was read only as far as its spinner.
   If the Shell does not wait, quitting from there stops the uploads without asking.
-- Whether the viewer page can be dark by the app's own CSS, with its popovers,
-  tooltips and bottom sheet, while the rest of the app follows the system. libadwaita
-  has no dark style for a part of a window and documents no such pattern. If it cannot
-  be done cleanly, the header and the controls over the media are dark (the `osd`
-  style) and the viewer's menus and details follow the system's style.
-- With the bottom sheet not modal, how the media is fitted into the room above it.
-- Whether the navigation view's back gesture can be withheld while a picture is zoomed
-  in, so that panning sideways does not go back.
 - An `AdwNavigationView` inside an `AdwDialog`, for Add With Options's second page.
 - Not confirmed at a source, and written here as what the app does, whoever has to do
   it: arrow keys moving through the sidebar; a sidebar section's heading staying when
   the section is empty; Escape putting the overlaid sidebar away; the focus ring on a
-  tile; pasting files or a picture from inside the sandbox; putting a
-  picture and a file on the clipboard; and the app chooser behind Open in Another
-  App, which is the OpenURI portal's.
+  tile; and pasting files or a picture from inside the sandbox. (The clipboard's
+  picture and file, and the app chooser behind Open in Another App, were built and
+  looked at by `gnome-item-actions`: [The tile's menu](#the-tiles-menu).)
 - Everything [Scrolling](#scrolling) lists as waiting for the real grid.
 
 ## Findings this rests on

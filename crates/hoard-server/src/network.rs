@@ -5,24 +5,21 @@
 //! opens and closes it while the server runs, through [`Sharing`]; every connection to
 //! it is a network peer, which proves who it is with a device's token.
 
-use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::io;
-use std::net::{Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, UdpSocket};
-use std::pin::Pin;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::Router;
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::auth::Peer;
+use crate::connections::{self, Limits};
 
 /// The port the network listener binds unless told another.
 pub const DEFAULT_PORT: u16 = 4673;
@@ -63,6 +60,8 @@ struct Control {
     /// [`Sharing::stop`]. It holds the server's state, and with it this listener, so it is
     /// let go when the server stops.
     router: Option<Router>,
+    /// The limits on the listener's connections.
+    limits: Limits,
     /// How long the connections of a closed listener may take to finish.
     deadline: Duration,
     stopped: bool,
@@ -85,9 +84,10 @@ struct Serving {
     /// Ends when the listening socket is closed.
     closed: oneshot::Receiver<()>,
     task: JoinHandle<()>,
-    /// What the listener has open, read by tests through [`Sharing::connections`].
+    /// How many connections the listener has open, read by tests through
+    /// [`Sharing::connections`].
     #[cfg(test)]
-    connections: Connections,
+    connections: watch::Receiver<usize>,
 }
 
 impl Sharing {
@@ -98,6 +98,7 @@ impl Sharing {
                 control: tokio::sync::Mutex::new(Control {
                     listener: Listener::Closed,
                     router: None,
+                    limits: Limits::default(),
                     deadline: crate::DRAIN_DEADLINE,
                     stopped: false,
                     draining: Vec::new(),
@@ -157,23 +158,71 @@ impl Sharing {
     /// called inside a tokio runtime.
     pub async fn open(&self) -> Result<hoard_api::Sharing, OpenError> {
         let mut control = self.inner.control.lock().await;
+        self.open_locked(&mut control).await?;
+        Ok(self.state())
+    }
+
+    /// Opens or closes the listener, as [`Sharing::open`] and [`Sharing::close`] do, and
+    /// calls `changed` when that changed whether it is open: under the listener's lock,
+    /// so changes are told in the order they were made, each once. The change and its
+    /// telling start when this is called, in a task of their own, and complete whether or
+    /// not the future is awaited or dropped, as a handler is when its client goes away.
+    /// Must be called inside a tokio runtime.
+    pub fn change(
+        &self,
+        on: bool,
+        changed: impl FnOnce() + Send + 'static,
+    ) -> impl Future<Output = Result<hoard_api::Sharing, OpenError>> + Send + 'static {
+        let sharing = self.clone();
+        let changing = tokio::spawn(async move {
+            let mut control = sharing.inner.control.lock().await;
+            let did = if on {
+                sharing.open_locked(&mut control).await?
+            } else {
+                let was_open = sharing.close_locked(&mut control).await;
+                if was_open {
+                    tracing::info!("closed the network listener");
+                }
+                was_open
+            };
+            if did {
+                changed();
+            }
+            Ok(sharing.state())
+        });
+        async move {
+            match changing.await {
+                Ok(result) => result,
+                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+                Err(error) => panic!("changing the network listener was cancelled: {error}"),
+            }
+        }
+    }
+
+    /// Opens the listener, holding `control`, if it is closed. Says whether it opened it.
+    async fn open_locked(&self, control: &mut Control) -> Result<bool, OpenError> {
         if !matches!(control.listener, Listener::Closed) {
-            return Ok(self.state());
+            return Ok(false);
         }
         if control.stopped {
-            return Err(OpenError::Io(io::Error::other("the server is stopping")));
+            return Err(OpenError::Stopping);
         }
         let port = self.port();
         let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
             .await
             .map_err(|error| match error.kind() {
                 io::ErrorKind::AddrInUse => OpenError::PortInUse(port),
-                _ => OpenError::Io(error),
+                _ => OpenError::Io { port, error },
             })?;
-        let bound = listener.local_addr().map_err(OpenError::Io)?.port();
+        let bound = listener
+            .local_addr()
+            .map_err(|error| OpenError::Io { port, error })?
+            .port();
         self.inner.port.store(bound, Ordering::Relaxed);
         control.listener = match control.router.clone() {
-            Some(router) => Listener::Serving(serve(listener, router, control.deadline)),
+            Some(router) => {
+                Listener::Serving(serve(listener, router, control.limits, control.deadline))
+            }
             None => Listener::Bound(listener),
         };
         *self.inner.open_port.lock().expect("never poisoned") = Some(bound);
@@ -183,13 +232,13 @@ impl Sharing {
             addresses = %state.addresses.join(" "),
             "opened the network listener"
         );
-        Ok(state)
+        Ok(true)
     }
 
     /// Closes the listener, if it is open. The returned future ends once the listening
-    /// socket is closed, so the port is free; the connections it had finish in the
-    /// background, within the drain deadline, which is what lets a request that closes
-    /// the listener get its answer over it.
+    /// socket is closed, so the port is free. Its event streams end at once; the other
+    /// connections it had finish in the background, within the drain deadline, which is
+    /// what lets a request that closes the listener get its answer over it.
     ///
     /// The closing starts when this is called, in a task of its own, and completes
     /// whether or not the future is awaited or dropped, as a handler is when its client
@@ -213,10 +262,12 @@ impl Sharing {
         }
     }
 
-    /// Serves the listener with `router` from now on: now, if it is open, and whenever it
-    /// is opened. The connections of a listener closed later get `deadline` to finish.
-    pub(crate) async fn serve(&self, router: Router, deadline: Duration) {
+    /// Serves the listener with `router` from now on, its connections under `limits`:
+    /// now, if it is open, and whenever it is opened. The connections of a listener
+    /// closed later get `deadline` to finish.
+    pub(crate) async fn serve(&self, router: Router, limits: Limits, deadline: Duration) {
         let mut control = self.inner.control.lock().await;
+        control.limits = limits;
         control.deadline = deadline;
         if let Listener::Bound(_) = control.listener {
             let Listener::Bound(listener) =
@@ -224,7 +275,7 @@ impl Sharing {
             else {
                 unreachable!()
             };
-            control.listener = Listener::Serving(serve(listener, router.clone(), deadline));
+            control.listener = Listener::Serving(serve(listener, router.clone(), limits, deadline));
         }
         control.router = Some(router);
     }
@@ -234,15 +285,7 @@ impl Sharing {
     #[cfg(test)]
     pub(crate) async fn connections(&self) -> Option<watch::Receiver<usize>> {
         match &self.inner.control.lock().await.listener {
-            Listener::Serving(serving) => Some(
-                serving
-                    .connections
-                    .0
-                    .lock()
-                    .expect("never poisoned")
-                    .count
-                    .subscribe(),
-            ),
+            Listener::Serving(serving) => Some(serving.connections.clone()),
             _ => None,
         }
     }
@@ -294,214 +337,61 @@ impl Sharing {
     }
 }
 
-/// Serves `listener` with `router` until told to stop, then gives its connections up to
-/// `deadline` to finish and ends those still open.
-fn serve(listener: TcpListener, router: Router, deadline: Duration) -> Serving {
-    let (stop, stopping) = watch::channel(false);
+/// Serves `listener` with `router` until told to stop, then as
+/// [`connections::serve`] does: its event streams end at once, the rest of its
+/// connections get up to `deadline` to finish.
+fn serve(listener: TcpListener, router: Router, limits: Limits, deadline: Duration) -> Serving {
+    let (stop, mut stopping) = watch::channel(false);
     let (closed_tx, closed) = oneshot::channel();
-    let connections = Connections::default();
+    let (open, _) = watch::channel(0);
     #[cfg(test)]
-    let tracked = connections.clone();
+    let count = open.subscribe();
     let listener = NetworkListener {
         listener,
-        connections: connections.clone(),
         _closed: closed_tx,
     };
-    let task = tokio::spawn(async move {
-        let told = |mut stopping: watch::Receiver<bool>| async move {
-            // A sender dropped without a word is told too.
-            let _ = stopping.wait_for(|stopping| *stopping).await;
-        };
-        let served = axum::serve(
-            listener,
-            router.into_make_service_with_connect_info::<Peer>(),
-        )
-        .with_graceful_shutdown(told(stopping.clone()));
-        let gave_up = async {
-            told(stopping).await;
-            #[allow(
-                clippy::disallowed_methods,
-                reason = "the shutdown deadline of a listener"
-            )]
-            tokio::time::sleep(deadline).await;
-        };
-        tokio::select! {
-            served = served => {
-                if let Err(error) = served {
-                    tracing::error!("the network listener failed: {error}");
-                }
-            }
-            () = gave_up => {
-                // axum runs each connection in a task of its own, which dropping its serve
-                // future leaves running; ending the sockets is what ends them.
-                let ended = connections.end_all();
-                tracing::warn!(
-                    "{ended} network connections still open {}s after closing were ended",
-                    deadline.as_secs_f32()
-                );
-            }
-        }
-    });
+    let told = async move {
+        // A sender dropped without a word is told too.
+        let _ = stopping.wait_for(|stopping| *stopping).await;
+    };
+    let task = tokio::spawn(connections::serve(
+        listener,
+        router,
+        // Every connection to it is a network peer, from whatever address, loopback
+        // included (docs/design/auth.md).
+        Peer::Network,
+        limits,
+        told,
+        deadline,
+        open,
+    ));
     Serving {
         stop,
         closed,
         task,
         #[cfg(test)]
-        connections: tracked,
+        connections: count,
     }
 }
 
-/// The TCP listener as axum serves it. Dropping it closes the listening socket and
-/// tells whoever holds the other end of `_closed`. Every connection it accepts is kept
-/// track of in `connections` until it ends.
+/// The TCP listener as it is served. Dropping it closes the listening socket and tells
+/// whoever holds the other end of `_closed`.
 struct NetworkListener {
     listener: TcpListener,
-    connections: Connections,
     _closed: oneshot::Sender<()>,
 }
 
 impl axum::serve::Listener for NetworkListener {
-    type Io = Connection;
+    type Io = TcpStream;
     type Addr = SocketAddr;
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
-        loop {
-            // axum's own implementation logs and retries a failed accept.
-            let (stream, address) = axum::serve::Listener::accept(&mut self.listener).await;
-            match self.connections.track(stream) {
-                Ok(connection) => return (connection, address),
-                Err(error) => tracing::warn!(
-                    "a network connection was closed: it could not be kept track of: {error}"
-                ),
-            }
-        }
+        // axum's own implementation logs and retries a failed accept.
+        axum::serve::Listener::accept(&mut self.listener).await
     }
 
     fn local_addr(&self) -> io::Result<Self::Addr> {
         self.listener.local_addr()
-    }
-}
-
-/// The connections a listener accepted that are still open, each by a second handle on
-/// its socket, so that they can be ended at the deadline. A connection leaves when it
-/// ends, so nothing accumulates.
-#[derive(Clone, Debug, Default)]
-struct Connections(Arc<Mutex<Tracked>>);
-
-#[derive(Debug, Default)]
-struct Tracked {
-    next: u64,
-    open: HashMap<u64, std::net::TcpStream>,
-    /// How many are open, for [`Sharing::connections`].
-    #[cfg(test)]
-    count: watch::Sender<usize>,
-}
-
-impl Connections {
-    /// Keeps track of `stream` until the connection it becomes is dropped.
-    fn track(&self, stream: TcpStream) -> io::Result<Connection> {
-        let stream = stream.into_std()?;
-        let handle = stream.try_clone()?;
-        let stream = TcpStream::from_std(stream)?;
-        let mut tracked = self.0.lock().expect("never poisoned");
-        let id = tracked.next;
-        tracked.next += 1;
-        tracked.open.insert(id, handle);
-        #[cfg(test)]
-        tracked.count.send_replace(tracked.open.len());
-        Ok(Connection {
-            stream,
-            _leaves: Leaves {
-                connections: self.clone(),
-                id,
-            },
-        })
-    }
-
-    /// Shuts down every connection still open, which ends what serves it at its next read
-    /// or write. Says how many there were.
-    fn end_all(&self) -> usize {
-        let mut tracked = self.0.lock().expect("never poisoned");
-        let open = std::mem::take(&mut tracked.open);
-        #[cfg(test)]
-        tracked.count.send_replace(0);
-        drop(tracked);
-        for handle in open.values() {
-            let _ = handle.shutdown(Shutdown::Both);
-        }
-        open.len()
-    }
-}
-
-/// Takes a connection out of [`Connections`] when it is dropped.
-struct Leaves {
-    connections: Connections,
-    id: u64,
-}
-
-impl Drop for Leaves {
-    fn drop(&mut self) {
-        let mut tracked = self.connections.0.lock().expect("never poisoned");
-        tracked.open.remove(&self.id);
-        #[cfg(test)]
-        tracked.count.send_replace(tracked.open.len());
-    }
-}
-
-/// A connection the network listener accepted: its TCP stream, kept track of until it
-/// is dropped.
-struct Connection {
-    stream: TcpStream,
-    _leaves: Leaves,
-}
-
-impl AsyncRead for Connection {
-    fn poll_read(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().stream).poll_read(cx, buf)
-    }
-}
-
-impl AsyncWrite for Connection {
-    fn poll_write(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.get_mut().stream).poll_write(cx, buf)
-    }
-
-    fn poll_write_vectored(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        bufs: &[io::IoSlice<'_>],
-    ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.get_mut().stream).poll_write_vectored(cx, bufs)
-    }
-
-    fn is_write_vectored(&self) -> bool {
-        self.stream.is_write_vectored()
-    }
-
-    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().stream).poll_flush(cx)
-    }
-
-    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().stream).poll_shutdown(cx)
-    }
-}
-
-/// Every connection to the network listener is a network peer, from whatever address,
-/// loopback included (docs/design/auth.md).
-impl axum::extract::connect_info::Connected<axum::serve::IncomingStream<'_, NetworkListener>>
-    for Peer
-{
-    fn connect_info(_: axum::serve::IncomingStream<'_, NetworkListener>) -> Self {
-        Peer::Network
     }
 }
 
@@ -555,8 +445,10 @@ fn is_tailscale(ip: Ipv4Addr) -> bool {
 pub enum OpenError {
     /// Another program is listening on the port.
     PortInUse(u16),
-    /// The operating system refused.
-    Io(io::Error),
+    /// The server is stopping, and opens nothing more.
+    Stopping,
+    /// The operating system refused to listen on `port`.
+    Io { port: u16, error: io::Error },
 }
 
 impl fmt::Display for OpenError {
@@ -567,7 +459,10 @@ impl fmt::Display for OpenError {
                 "port {port} is in use by another program; choose another with --port, or \
                  serve on the local socket only with --local-only"
             ),
-            OpenError::Io(error) => write!(f, "could not listen on the network: {error}"),
+            OpenError::Stopping => write!(f, "the server is stopping"),
+            OpenError::Io { port, error } => {
+                write!(f, "could not listen on the network on port {port}: {error}")
+            }
         }
     }
 }
@@ -575,8 +470,8 @@ impl fmt::Display for OpenError {
 impl std::error::Error for OpenError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            OpenError::PortInUse(_) => None,
-            OpenError::Io(error) => Some(error),
+            OpenError::PortInUse(_) | OpenError::Stopping => None,
+            OpenError::Io { error, .. } => Some(error),
         }
     }
 }
@@ -685,9 +580,17 @@ mod tests {
     async fn serving(deadline: Duration) -> Sharing {
         let sharing = Sharing::new(0);
         sharing.open().await.unwrap();
-        sharing.serve(Router::new(), deadline).await;
+        sharing
+            .serve(Router::new(), Limits::default(), deadline)
+            .await;
         sharing
     }
+
+    /// Far past every limit here: a bound that turns a hang into a failure.
+    const HANG: Duration = Duration::from_secs(600);
+
+    /// Shorter than the head timeout, which would otherwise end a half request first.
+    const DEADLINE: Duration = Duration::from_secs(10);
 
     /// A connection that has sent part of a request head, accepted by the server.
     async fn half_a_request(sharing: &Sharing) -> TcpStream {
@@ -701,80 +604,146 @@ mod tests {
             .await
             .unwrap();
         // Until the server has taken the connection.
-        tokio::time::timeout(
-            Duration::from_secs(5),
-            connections.wait_for(|open| *open >= 1),
-        )
-        .await
-        .expect("the server accepted the connection")
-        .unwrap();
+        tokio::time::timeout(HANG, connections.wait_for(|open| *open >= 1))
+            .await
+            .expect("the server accepted the connection")
+            .unwrap();
         stream
     }
 
-    /// Waits up to `within` for the server to end `stream`.
-    async fn ended(stream: &mut TcpStream, within: Duration) -> bool {
+    /// Waits for the server to end `stream`.
+    async fn ended(stream: &mut TcpStream) {
         use tokio::io::AsyncReadExt;
         let mut buffer = [0; 256];
-        loop {
-            match tokio::time::timeout(within, stream.read(&mut buffer)).await {
-                Err(_) => return false,
-                Ok(Ok(0) | Err(_)) => return true,
-                // A response would be the server answering; it has nothing to answer.
-                Ok(Ok(_)) => continue,
-            }
-        }
+        let ended = async {
+            // A response would be the server answering; it has nothing to answer.
+            while let Ok(1..) = stream.read(&mut buffer).await {}
+        };
+        tokio::time::timeout(HANG, ended)
+            .await
+            .expect("the server ended the connection");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_close_whose_caller_is_dropped_still_closes() {
-        let deadline = Duration::from_millis(500);
-        let sharing = serving(deadline).await;
+        let sharing = serving(DEADLINE).await;
         let port = sharing.port();
         let mut stream = half_a_request(&sharing).await;
+        let started = tokio::time::Instant::now();
         // Polled once, then dropped, as a handler is when its client goes away.
         tokio::select! {
             biased;
             _ = sharing.close() => panic!("closing finished in one poll"),
             () = std::future::ready(()) => {}
         }
-        let started = std::time::Instant::now();
         while sharing.state().on {
-            assert!(
-                started.elapsed() < Duration::from_secs(2),
-                "the state stayed on"
-            );
+            assert!(started.elapsed() < HANG, "the state stayed on");
             #[allow(
                 clippy::disallowed_methods,
-                reason = "a poll: nothing announces that sharing turned off; a 2 s deadline bounds it"
+                reason = "a poll: nothing announces that sharing turned off; HANG bounds it"
             )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         TcpStream::connect((Ipv4Addr::LOCALHOST, port))
             .await
             .unwrap_err();
-        // A test of the drain deadline: stopping waits for the closed listener's
-        // connections, cut at the 500 ms deadline.
+        // A test of the drain deadline, on the paused clock: stopping waits for the
+        // closed listener's connections, cut at the deadline.
         sharing.stop().await;
+        let elapsed = started.elapsed();
         assert!(
-            started.elapsed() >= deadline / 2,
-            "stopping did not wait for the closed listener ({:?})",
-            started.elapsed()
+            elapsed >= DEADLINE && elapsed < DEADLINE + Duration::from_secs(1),
+            "stopping did not wait for the closed listener ({elapsed:?})"
         );
         // Ended already, since stopping waited for it: a hang bound, not a wait.
-        assert!(ended(&mut stream, Duration::from_secs(5)).await);
+        ended(&mut stream).await;
+        assert_eq!(started.elapsed(), elapsed);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_deadline_ends_the_connections_of_a_closed_listener() {
+        let sharing = serving(DEADLINE).await;
+        let mut stream = half_a_request(&sharing).await;
+        let started = tokio::time::Instant::now();
+        sharing.close().await;
+        ended(&mut stream).await;
+        // A test of the drain deadline, on the paused clock.
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed >= DEADLINE && elapsed < DEADLINE + Duration::from_secs(1),
+            "{elapsed:?}"
+        );
     }
 
     #[tokio::test]
-    async fn the_deadline_ends_the_connections_of_a_closed_listener() {
-        // A test of the drain deadline: 300 ms, and a hang bound of two seconds more.
-        let deadline = Duration::from_millis(300);
-        let sharing = serving(deadline).await;
-        let mut stream = half_a_request(&sharing).await;
-        sharing.close().await;
-        assert!(
-            ended(&mut stream, deadline + Duration::from_secs(2)).await,
-            "the connection outlived the deadline"
-        );
+    async fn a_change_is_told_once_and_asking_for_the_state_it_is_in_tells_nothing() {
+        let sharing = Sharing::new(0);
+        let (told, mut changes) = tokio::sync::mpsc::unbounded_channel();
+        let tell = |what: &'static str| {
+            let told = told.clone();
+            move || told.send(what).unwrap()
+        };
+        assert!(sharing.change(true, tell("on")).await.unwrap().on);
+        assert!(sharing.change(true, tell("on again")).await.unwrap().on);
+        assert!(!sharing.change(false, tell("off")).await.unwrap().on);
+        assert!(!sharing.change(false, tell("off again")).await.unwrap().on);
+        drop(told);
+        let mut all = Vec::new();
+        while let Some(what) = changes.recv().await {
+            all.push(what);
+        }
+        assert_eq!(all, ["on", "off"]);
+        sharing.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_change_whose_caller_is_dropped_is_still_made_and_told() {
+        let sharing = Sharing::new(0);
+        let (told, changed) = tokio::sync::oneshot::channel();
+        // Dropped before it is polled, as a handler is when its client goes away.
+        drop(sharing.change(true, move || told.send(()).unwrap()));
+        tokio::time::timeout(HANG, changed)
+            .await
+            .expect("the change was told")
+            .unwrap();
+        assert!(sharing.state().on);
+        sharing.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_refused_open_tells_nothing() {
+        let taken = std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+        let sharing = Sharing::new(taken.local_addr().unwrap().port());
+        let error = sharing.change(true, || panic!("told")).await.unwrap_err();
+        assert!(matches!(error, OpenError::PortInUse(_)), "{error:?}");
+        sharing.stop().await;
+    }
+
+    #[tokio::test]
+    async fn opening_while_stopping_is_refused_as_stopping() {
+        let sharing = Sharing::new(0);
+        sharing.stop().await;
+        let error = sharing.open().await.unwrap_err();
+        assert!(matches!(error, OpenError::Stopping), "{error:?}");
+        assert!(!sharing.state().on);
+    }
+
+    #[test]
+    fn every_refusal_but_stopping_names_the_port() {
+        for error in [
+            OpenError::PortInUse(4673),
+            OpenError::Io {
+                port: 4673,
+                error: io::Error::from(io::ErrorKind::PermissionDenied),
+            },
+            OpenError::Io {
+                port: 4673,
+                error: io::Error::from(io::ErrorKind::AddrNotAvailable),
+            },
+        ] {
+            assert!(error.to_string().contains("4673"), "{error}");
+        }
+        assert_eq!(OpenError::Stopping.to_string(), "the server is stopping");
     }
 
     #[tokio::test]

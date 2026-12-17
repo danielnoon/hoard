@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use gtk::glib;
 
 use crate::grid::layout::TileSize;
+use crate::viewer::wheel::ScrollWheel;
 
 /// The window's smallest size: a width or height under it is not a size anyone kept.
 const MIN_WIDTH: i32 = 360;
@@ -20,6 +21,8 @@ const GROUP: &str = "window";
 const VIEW: &str = "view";
 const BACKGROUND: &str = "background";
 const SHARING: &str = "sharing";
+const VIEWER: &str = "viewer";
+const PLAYBACK: &str = "playback";
 
 /// The window's size and whether it was maximised.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +70,12 @@ pub struct Settings {
     /// Whether the person left sharing on the network on.
     sharing: bool,
     tile_size: TileSize,
+    /// Whether the viewer's details are open.
+    viewer_details: bool,
+    /// Whether a video or a sound plays again from its start when it ends.
+    playback_repeat: bool,
+    /// What the viewer's plain scroll wheel does.
+    scroll_wheel: ScrollWheel,
 }
 
 impl Settings {
@@ -79,6 +88,9 @@ impl Settings {
             background: read_background(&keys),
             sharing: keys.boolean(SHARING, "on").unwrap_or(false),
             tile_size: read_tile_size(&keys),
+            viewer_details: keys.boolean(VIEWER, "details").unwrap_or(false),
+            playback_repeat: keys.boolean(PLAYBACK, "repeat").unwrap_or(false),
+            scroll_wheel: read_scroll_wheel(&keys),
             path,
             keys,
         }
@@ -132,6 +144,42 @@ impl Settings {
     pub fn set_tile_size(&mut self, size: TileSize) -> std::io::Result<()> {
         self.tile_size = size;
         self.keys.set_string(VIEW, "tile-size", size.name());
+        self.write()
+    }
+
+    /// Whether the viewer's details are left open; off in a new install.
+    pub fn viewer_details(&self) -> bool {
+        self.viewer_details
+    }
+
+    /// Keeps `on` and writes the file.
+    pub fn set_viewer_details(&mut self, on: bool) -> std::io::Result<()> {
+        self.viewer_details = on;
+        self.keys.set_boolean(VIEWER, "details", on);
+        self.write()
+    }
+
+    /// Whether Repeat is on in the viewer's playback menu; off in a new install.
+    pub fn playback_repeat(&self) -> bool {
+        self.playback_repeat
+    }
+
+    /// Keeps `on` and writes the file.
+    pub fn set_playback_repeat(&mut self, on: bool) -> std::io::Result<()> {
+        self.playback_repeat = on;
+        self.keys.set_boolean(PLAYBACK, "repeat", on);
+        self.write()
+    }
+
+    /// What the viewer's plain scroll wheel does; previous and next item in a new install.
+    pub fn scroll_wheel(&self) -> ScrollWheel {
+        self.scroll_wheel
+    }
+
+    /// Keeps `mode` and writes the file.
+    pub fn set_scroll_wheel(&mut self, mode: ScrollWheel) -> std::io::Result<()> {
+        self.scroll_wheel = mode;
+        self.keys.set_string(VIEWER, "scroll-wheel", mode.name());
         self.write()
     }
 
@@ -194,6 +242,14 @@ fn read_tile_size(keys: &glib::KeyFile) -> TileSize {
     keys.string(VIEW, "tile-size")
         .ok()
         .and_then(|text| TileSize::from_name(text.as_str()))
+        .unwrap_or_default()
+}
+
+/// A missing or unknown value is previous and next item.
+fn read_scroll_wheel(keys: &glib::KeyFile) -> ScrollWheel {
+    keys.string(VIEWER, "scroll-wheel")
+        .ok()
+        .and_then(|text| ScrollWheel::from_name(text.as_str()))
         .unwrap_or_default()
 }
 
@@ -385,6 +441,76 @@ mod tests {
         let mut settings = read;
         settings.set_window(WindowSize::default()).unwrap();
         assert_eq!(Settings::load(path).tile_size(), TileSize::Small);
+    }
+
+    #[test]
+    fn the_scroll_wheel_defaults_to_items_and_reads_back_beside_the_other_keys() {
+        let dir = dir("scroll-wheel");
+        let path = dir.join("settings.ini");
+        assert_eq!(
+            Settings::load(path.clone()).scroll_wheel(),
+            ScrollWheel::Items
+        );
+        for text in ["huge", "", "Zoom"] {
+            std::fs::write(&path, format!("[viewer]\nscroll-wheel={text}\n")).unwrap();
+            assert_eq!(
+                Settings::load(path.clone()).scroll_wheel(),
+                ScrollWheel::Items
+            );
+        }
+        std::fs::write(&path, "[viewer]\ndetails=true\n[view]\ntile-size=small\n").unwrap();
+        let mut settings = Settings::load(path.clone());
+        settings.set_scroll_wheel(ScrollWheel::Zoom).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("scroll-wheel=zoom"), "{text}");
+        let read = Settings::load(path);
+        assert_eq!(read.scroll_wheel(), ScrollWheel::Zoom);
+        assert!(read.viewer_details());
+        assert_eq!(read.tile_size(), TileSize::Small);
+    }
+
+    #[test]
+    fn the_viewers_details_default_to_closed_and_read_back_beside_the_other_groups() {
+        let dir = dir("viewer-details");
+        let path = dir.join("settings.ini");
+        assert!(!Settings::load(path.clone()).viewer_details());
+        std::fs::write(&path, "[viewer]\ndetails=maybe\n").unwrap();
+        assert!(!Settings::load(path.clone()).viewer_details());
+        let mut settings = Settings::load(path.clone());
+        settings.set_tile_size(TileSize::Small).unwrap();
+        settings.set_viewer_details(true).unwrap();
+        let read = Settings::load(path.clone());
+        assert!(read.viewer_details());
+        assert_eq!(read.tile_size(), TileSize::Small);
+        let mut settings = read;
+        settings.set_sharing(true).unwrap();
+        assert!(Settings::load(path.clone()).viewer_details());
+        settings.set_viewer_details(false).unwrap();
+        let read = Settings::load(path);
+        assert!(!read.viewer_details());
+        assert!(read.sharing());
+    }
+
+    #[test]
+    fn repeat_defaults_to_off_and_reads_back_beside_the_other_groups() {
+        let dir = dir("playback-repeat");
+        let path = dir.join("settings.ini");
+        assert!(!Settings::load(path.clone()).playback_repeat());
+        std::fs::write(&path, "[playback]\nrepeat=maybe\n").unwrap();
+        assert!(!Settings::load(path.clone()).playback_repeat());
+        let mut settings = Settings::load(path.clone());
+        settings.set_viewer_details(true).unwrap();
+        settings.set_playback_repeat(true).unwrap();
+        let read = Settings::load(path.clone());
+        assert!(read.playback_repeat());
+        assert!(read.viewer_details());
+        let mut settings = read;
+        settings.set_tile_size(TileSize::Large).unwrap();
+        assert!(Settings::load(path.clone()).playback_repeat());
+        settings.set_playback_repeat(false).unwrap();
+        let read = Settings::load(path);
+        assert!(!read.playback_repeat());
+        assert_eq!(read.tile_size(), TileSize::Large);
     }
 
     #[test]

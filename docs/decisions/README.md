@@ -105,3 +105,12 @@ What this makes easy, what it makes hard, what must be watched.
 | [0061](0061-the-trash-bounds-every-sort-by-its-trashed-date.md) | The Trash's snapshot is its trashed date in every sort | Accepted |
 | [0062](0062-sensitive-is-a-viewing-preference.md) | Sensitive is a viewing preference, not a security boundary | Accepted |
 | [0063](0063-search-and-lists-have-a-budget-at-100k-items.md) | Search and lists have a budget at 100k items, not 1M | Accepted |
+| [0064](0064-agent-instructions-are-tool-neutral.md) | The agent instructions and skills are tool-neutral, in `AGENTS.md` and `.agents/skills` | Accepted |
+| [0065](0065-gnome-playback-reads-through-the-apps-own-source.md) | GNOME playback reads through the app's own GStreamer source, not souphttpsrc | Accepted |
+| [0066](0066-gnome-details-are-edited-in-m2.md) | An item's tags and fields are edited in the GNOME details pane in M2 | Accepted |
+| [0067](0067-the-gnome-viewers-wheel-steps-through-items-by-default.md) | The GNOME viewer's scroll wheel steps through items by default, with Zoom a choice in Preferences | Accepted |
+| [0068](0068-a-double-click-in-the-viewer-is-fullscreen.md) | A double-click in the GNOME viewer is fullscreen on every item; Ctrl+1 shows 100 % | Accepted |
+| [0069](0069-android-media-session-publishes-only-what-anyone-may-read.md) | Android's media session publishes only what anyone may read | Accepted |
+| [0071](0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md) | Hoard takes only media, in a fixed set of formats; the server converts into it and keeps the original | Accepted |
+| [0072](0072-a-decoder-that-fails-on-a-file-says-so.md) | A decoder that fails on a file says so: "Can't play", with no Try again | Accepted |
+| [0073](0073-the-android-connection-banner-sits-above-the-bar.md) | Android's connection banner sits above the bar, its colour under the status bar | Accepted |

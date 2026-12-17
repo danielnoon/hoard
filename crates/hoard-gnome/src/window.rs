@@ -8,11 +8,12 @@ use std::sync::Arc;
 
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
-use hoard_core::grid::{GridChild, GridModel, GridSearch, GridState, GridStatus};
+use hoard_core::grid::{GridChild, GridModel, GridSearch, GridState, GridStatus, Tile};
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::QueryState;
 use hoard_core::query::TextUnits;
 use hoard_core::shell::{self, ShellState};
+use hoard_core::viewer::ItemViewer;
 
 use crate::grid::frames;
 use crate::grid::layout::TileSize;
@@ -21,15 +22,19 @@ use crate::grid::place_row::detach;
 use crate::grid::thumbnails::Thumbnails;
 use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
 use crate::grid::view_options::ViewOptions;
+use crate::item_actions::{ItemActions, Target, Verb};
 use crate::navigation::{
-    History, Location, Restored, child_location, follows_unprompted, parent, path_parts,
-    position_to_keep, restored_by, top_of, up_location,
+    self, History, Location, Reopen, Restored, child_location, follows_unprompted, parent,
+    path_parts, position_to_keep, restored_by, top_of, up_location,
 };
+use crate::originals::{self, Originals};
 use crate::search::{self, TextChange, Width};
 use crate::settings::WindowSize;
 use crate::sidebar::{self, Place, Sidebar};
 use crate::strings;
 use crate::supervisor::{Failure, LibraryState};
+use crate::viewer::wheel::ScrollWheel;
+use crate::viewer::{ViewerEvents, ViewerPage};
 use hoard_api::serve::ServeFailure;
 
 /// The stack's pages.
@@ -114,11 +119,10 @@ fn can_add(state: &ShellState) -> Option<bool> {
 
 /// A place the content was at, to come back to: where it was, the grid's model that
 /// keeps what it had read, and where the view was.
-struct Visit {
-    location: Location,
-    grid: Arc<GridModel>,
-    kept: Kept,
-}
+type Visit = navigation::Visit<Arc<GridModel>, Kept>;
+
+/// Turns the window's own library actions on or off.
+type LibraryActions = Box<dyn Fn(bool)>;
 
 /// The content beside the sidebar: the page of the library's state, or the grid of the
 /// place shown.
@@ -136,7 +140,16 @@ struct Content {
     history: RefCell<History<Visit>>,
     /// What grids are made with, once the core is made.
     maker: RefCell<Option<(Arc<HoardCore>, Rc<Thumbnails>)>>,
+    /// Copy and Open in Another App, once the core is made.
+    actions: RefCell<Option<Rc<ItemActions>>>,
     grid: RefCell<Option<Rc<GridPage>>>,
+    /// The window's pages: the library, and the viewer over it.
+    navigation: adw::NavigationView,
+    /// The viewer, while it is on the navigation view.
+    viewer: RefCell<Option<Rc<ViewerPage>>>,
+    /// Turns the window's own library actions (reload, search, the sidebar, the view
+    /// options' button) off while the viewer is open, and on again.
+    window_actions: RefCell<Option<LibraryActions>>,
     /// Unknown until the user's role is read.
     can_add: Cell<Option<bool>>,
     /// How wide the window is.
@@ -152,6 +165,16 @@ struct Content {
     tile_size: Cell<TileSize>,
     /// Called with each size chosen, to keep it.
     on_tile_size: Box<dyn Fn(TileSize)>,
+    /// Whether the viewer's details are open, which each viewer opens as.
+    viewer_details: Cell<bool>,
+    /// Called with each change of that, to keep it.
+    on_viewer_details: Box<dyn Fn(bool)>,
+    /// Whether the viewer's videos and sounds play again when they end.
+    viewer_repeat: Cell<bool>,
+    /// Called with each change of that, to keep it.
+    on_viewer_repeat: Box<dyn Fn(bool)>,
+    /// What the viewer's plain wheel does, shared with the application's setting.
+    scroll_wheel: Rc<Cell<ScrollWheel>>,
     view_options: Rc<ViewOptions>,
     /// The search entry and its scope switch: one widget each, moved between the
     /// header, the row above the grid and the search bar as the width changes.
@@ -184,6 +207,13 @@ struct Content {
 }
 
 impl Content {
+    /// Stops the fetches of originals under way.
+    fn stop_fetches(&self) {
+        if let Some(actions) = &*self.actions.borrow() {
+            actions.stop_fetches();
+        }
+    }
+
     /// The place the sidebar's `place` row is, at its top level.
     fn row_location(place: &Place) -> Location {
         Location {
@@ -226,6 +256,14 @@ impl Content {
                     }
                 }
             }),
+            open_item: Box::new({
+                let (weak, model) = (weak.clone(), model.clone());
+                move |viewer, details| {
+                    if let Some(content) = weak.upgrade() {
+                        content.open_item(viewer, Some(model.clone()), details);
+                    }
+                }
+            }),
             state: Box::new({
                 let (weak, model) = (weak.clone(), model.clone());
                 move |state| {
@@ -251,9 +289,19 @@ impl Content {
                     }
                 }
             }),
-            search_everywhere: Box::new(move || {
-                if let Some(content) = weak.upgrade() {
-                    content.scope.set_active_name(Some(EVERYWHERE));
+            search_everywhere: Box::new({
+                let weak = weak.clone();
+                move || {
+                    if let Some(content) = weak.upgrade() {
+                        content.scope.set_active_name(Some(EVERYWHERE));
+                    }
+                }
+            }),
+            item_action: Box::new(move |verb: Verb, id| {
+                if let Some(content) = weak.upgrade()
+                    && let Some(actions) = content.actions.borrow().clone()
+                {
+                    actions.do_verb(verb, Target::Id(id));
                 }
             }),
         };
@@ -333,6 +381,7 @@ impl Content {
                 first_shown: grid.first_shown(),
                 focused: grid.focused(),
             },
+            viewing: None,
         })
     }
 
@@ -345,18 +394,125 @@ impl Content {
 
     /// Goes to a new place, leaving the one shown to come back to.
     fn go_to(self: &Rc<Self>, location: Location) {
+        self.go_to_viewing(location, None);
+    }
+
+    /// Goes to a new place, leaving the one shown to come back to, the viewer on the
+    /// tile `viewing` open over it when it comes back.
+    fn go_to_viewing(self: &Rc<Self>, location: Location, viewing: Option<(u64, String)>) {
         self.restored.set(false);
         if let Some(visit) = self.leaving() {
-            self.history.borrow_mut().visit(visit);
+            navigation::record_visit(&mut self.history.borrow_mut(), visit, viewing);
         }
         self.follow(&location);
         self.show(location, None, None, true);
+    }
+
+    /// A chip of the viewer's details was pressed: closes the viewer and goes to the
+    /// tag or collection, leaving the place shown with the viewer's item to come back
+    /// to.
+    fn follow_from_viewer(self: &Rc<Self>, location: Location) {
+        let Some(viewer) = self.viewer.borrow_mut().take() else {
+            return;
+        };
+        let viewing = viewer.tile().zip(viewer.item_id());
+        drop(viewer);
+        self.navigation.pop();
+        self.library_actions();
+        self.go_to_viewing(location, viewing);
     }
 
     /// Opens a folder tile: the child's place, under the one shown.
     fn open_child(self: &Rc<Self>, child: &GridChild) {
         let location = child_location(&self.location.borrow(), child);
         self.go_to(location);
+    }
+
+    /// Opens an item: the viewer over the library, showing the grid's thumbnail of it at
+    /// once. `model` is the grid the viewer follows.
+    /// `details` opens it with the details shown, which is then how it is kept.
+    fn open_item(
+        self: &Rc<Self>,
+        viewer: Arc<ItemViewer>,
+        model: Option<Arc<GridModel>>,
+        details: bool,
+    ) {
+        if self.viewer.borrow().is_some() {
+            return;
+        }
+        let Some((_, loader)) = self.maker.borrow().clone() else {
+            return;
+        };
+        if details {
+            self.set_viewer_details(true);
+        }
+        let events = ViewerEvents {
+            go_to: Box::new({
+                let weak = Rc::downgrade(self);
+                move |place, name, path| {
+                    if let Some(content) = weak.upgrade() {
+                        content.follow_from_viewer(Location::new(place, Some(name), path));
+                    }
+                }
+            }),
+            details_changed: Box::new({
+                let weak = Rc::downgrade(self);
+                move |open| {
+                    if let Some(content) = weak.upgrade() {
+                        content.set_viewer_details(open);
+                    }
+                }
+            }),
+            repeat_changed: Box::new({
+                let weak = Rc::downgrade(self);
+                move |on| {
+                    if let Some(content) = weak.upgrade()
+                        && content.viewer_repeat.replace(on) != on
+                    {
+                        (content.on_viewer_repeat)(on);
+                    }
+                }
+            }),
+        };
+        let page = ViewerPage::new(
+            viewer,
+            model,
+            loader,
+            self.actions.borrow().clone(),
+            self.viewer_details.get(),
+            self.viewer_repeat.get(),
+            self.scroll_wheel.clone(),
+            events,
+        );
+        self.navigation.push(page.widget());
+        *self.viewer.borrow_mut() = Some(page);
+        self.library_actions();
+    }
+
+    /// Keeps whether the viewer's details are open.
+    fn set_viewer_details(&self, open: bool) {
+        if self.viewer_details.replace(open) != open {
+            (self.on_viewer_details)(open);
+        }
+    }
+
+    /// The viewer was popped: the grid is as it was, with the focus on the tile of the
+    /// item last shown, scrolled into view.
+    fn viewer_closed(self: &Rc<Self>) {
+        let Some(viewer) = self.viewer.borrow_mut().take() else {
+            return;
+        };
+        let tile = viewer.tile();
+        drop(viewer);
+        self.library_actions();
+        if let (Some(tile), Some(grid)) = (tile, &*self.grid.borrow()) {
+            let grid = Rc::downgrade(grid);
+            glib::idle_add_local_once(move || {
+                if let Some(grid) = grid.upgrade() {
+                    grid.reveal(tile);
+                }
+            });
+        }
     }
 
     /// Goes to the part of the path bar at `index`.
@@ -383,6 +539,11 @@ impl Content {
 
     /// Goes back to the place before (Alt+Left, the mouse's back button).
     fn back(self: &Rc<Self>) {
+        // Over the viewer it goes back to the grid.
+        if self.viewer.borrow().is_some() {
+            self.navigation.pop();
+            return;
+        }
         let Some(current) = self.leaving() else {
             return;
         };
@@ -408,8 +569,39 @@ impl Content {
     fn come_back(self: &Rc<Self>, visit: Visit) {
         self.restored.set(false);
         self.follow(&visit.location);
-        let focus = visit.kept.focused.is_some();
-        self.show(visit.location, Some(visit.grid), Some(visit.kept), focus);
+        let model = visit.grid.clone();
+        let mut kept = visit.kept;
+        // The viewer is to open again over the item it was left on, which may have moved
+        // while the person was elsewhere.
+        let reopen = visit.viewing.as_ref().map(|(tile, id)| {
+            let reopen = navigation::reopen_at(*tile, id, |at| match model.tiles(at, 1).pop() {
+                Some(Tile::Item { item }) => Some(item.id),
+                _ => None,
+            });
+            if let Reopen::At(tile) = reopen {
+                // The grid behind it is scrolled to the item.
+                kept.first_shown = tile;
+            }
+            (reopen, id.clone())
+        });
+        let focus = kept.focused.is_some() && reopen.is_none();
+        self.show(visit.location, Some(visit.grid), Some(kept), focus);
+        match reopen {
+            Some((Reopen::At(tile), _)) => self.open_item(model.open(tile), Some(model), false),
+            Some((Reopen::ById, id)) => {
+                let by_id = self
+                    .maker
+                    .borrow()
+                    .as_ref()
+                    .map(|(core, _)| core.viewer(id));
+                match by_id {
+                    Some(Ok(viewer)) => self.open_item(viewer, None, false),
+                    Some(Err(error)) => eprintln!("hoard-gnome: no viewer of the item: {error}"),
+                    None => {}
+                }
+            }
+            None => {}
+        }
     }
 
     /// Takes a row of the sidebar the person chose: its place, unless the content is at
@@ -484,7 +676,7 @@ impl Content {
         let options = self.grid_state().as_ref().and_then(order::options);
         self.view_options.show(options.as_ref());
         for action in [&self.sort, &self.sort_direction, &self.shuffle_again] {
-            action.set_enabled(options.is_some());
+            action.set_enabled(options.is_some() && self.viewer.borrow().is_none());
         }
         let chosen = options
             .as_ref()
@@ -550,10 +742,30 @@ impl Content {
     fn update_actions(&self) {
         let location = self.location.borrow();
         let history = self.history.borrow();
-        self.back.set_enabled(history.can_back());
-        self.forward.set_enabled(history.can_forward());
-        self.up
-            .set_enabled(parent(location.place, location.name.is_some(), &location.path).is_some());
+        // Over the viewer, Back (Alt+Left) goes back to the grid, and the rest of the
+        // library's history and places are not reachable.
+        let library = self.viewer.borrow().is_none();
+        self.back.set_enabled(!library || history.can_back());
+        self.forward.set_enabled(library && history.can_forward());
+        self.up.set_enabled(
+            library && parent(location.place, location.name.is_some(), &location.path).is_some(),
+        );
+    }
+
+    /// The library's actions are off while the viewer is open, so that the grid under it
+    /// never changes place, size, order or search, and back on once it is popped.
+    fn library_actions(&self) {
+        let library = self.viewer.borrow().is_none();
+        self.update_actions();
+        self.refresh_view_options(false);
+        self.larger
+            .set_enabled(library && self.tile_size.get().larger().is_some());
+        self.smaller
+            .set_enabled(library && self.tile_size.get().smaller().is_some());
+        self.size_action.set_enabled(library);
+        if let Some(set) = &*self.window_actions.borrow() {
+            set(library);
+        }
     }
 
     /// How wide the window is: moves the search entry and its switch to where that width
@@ -1081,6 +1293,11 @@ impl Window {
         on_close: impl Fn() + 'static,
         tile_size: TileSize,
         on_tile_size: impl Fn(TileSize) + 'static,
+        viewer_details: bool,
+        on_viewer_details: impl Fn(bool) + 'static,
+        viewer_repeat: bool,
+        on_viewer_repeat: impl Fn(bool) + 'static,
+        scroll_wheel: Rc<Cell<ScrollWheel>>,
     ) -> Window {
         let stack = gtk::Stack::new();
         stack.add_named(&adw::Bin::new(), Some(NOTHING));
@@ -1208,7 +1425,11 @@ impl Window {
             location: RefCell::new(Content::row_location(&Place::All)),
             history: RefCell::new(History::default()),
             maker: RefCell::new(None),
+            actions: RefCell::new(None),
             grid: RefCell::new(None),
+            navigation: adw::NavigationView::new(),
+            viewer: RefCell::new(None),
+            window_actions: RefCell::new(None),
             can_add: Cell::new(None),
             width: Cell::new(Width::Wide),
             restored: Cell::new(false),
@@ -1218,6 +1439,11 @@ impl Window {
             up: gio::SimpleAction::new("go-up", None),
             tile_size: Cell::new(tile_size),
             on_tile_size: Box::new(on_tile_size),
+            viewer_details: Cell::new(viewer_details),
+            on_viewer_details: Box::new(on_viewer_details),
+            viewer_repeat: Cell::new(viewer_repeat),
+            on_viewer_repeat: Box::new(on_viewer_repeat),
+            scroll_wheel,
             view_options: view_options.clone(),
             entry: entry.clone(),
             scope: scope.clone(),
@@ -1288,8 +1514,18 @@ impl Window {
             .title(strings::app_name())
             .child(&split)
             .build();
-        let navigation = adw::NavigationView::new();
+        let navigation = content.navigation.clone();
         navigation.add(&page);
+        navigation.connect_popped({
+            let content = Rc::downgrade(&content);
+            move |_, page| {
+                if let Some(content) = content.upgrade()
+                    && page.tag().as_deref() == Some("viewer")
+                {
+                    content.viewer_closed();
+                }
+            }
+        });
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&navigation));
 
@@ -1458,7 +1694,13 @@ impl Window {
         });
         split.connect_collapsed_notify({
             let toggle = toggle.clone();
-            move |split| toggle.set_enabled(split.is_collapsed())
+            let content = Rc::downgrade(&content);
+            move |split| {
+                let library = content
+                    .upgrade()
+                    .is_none_or(|content| content.viewer.borrow().is_none());
+                toggle.set_enabled(library && split.is_collapsed());
+            }
         });
         window.add_action(&toggle);
 
@@ -1638,12 +1880,41 @@ impl Window {
         });
         split.add_controller(buttons);
 
+        // What the library's windows actions do while the viewer is open: nothing.
+        {
+            let actions: Vec<gio::SimpleAction> = [
+                "search",
+                "search-everywhere",
+                "reload",
+                "go-to-path",
+                "show-view-options",
+            ]
+            .into_iter()
+            .filter_map(|name| {
+                window
+                    .lookup_action(name)
+                    .and_downcast::<gio::SimpleAction>()
+            })
+            .collect();
+            let (toggle, split) = (toggle.clone(), split.clone());
+            *content.window_actions.borrow_mut() = Some(Box::new(move |on| {
+                toggle.set_enabled(on && split.is_collapsed());
+                for action in &actions {
+                    action.set_enabled(on);
+                }
+            }));
+        }
         if frames::wanted() {
             frames::install(&window);
         }
-        window.connect_close_request(move |_| {
-            on_close();
-            glib::Propagation::Stop
+        window.connect_close_request({
+            let content = content.clone();
+            move |_| {
+                // A file still being fetched is not wanted by a window that is closing.
+                content.stop_fetches();
+                on_close();
+                glib::Propagation::Stop
+            }
         });
         Window {
             window,
@@ -1675,6 +1946,12 @@ impl Window {
                 return;
             }
         };
+        let originals = Originals::new(originals::root(), loader.clone());
+        *self.content.actions.borrow_mut() = Some(ItemActions::new(
+            core.clone(),
+            originals,
+            self.toasts.clone(),
+        ));
         *self.content.maker.borrow_mut() = Some((core.clone(), loader));
         if let Some(last) = core.shell().last_shown() {
             let (place, row) = sidebar::restore(last.place);
@@ -1715,6 +1992,11 @@ impl Window {
         Some((place, position))
     }
 
+    /// Stops the fetches of originals under way: the app is quitting.
+    pub fn stop_fetches(&self) {
+        self.content.stop_fetches();
+    }
+
     /// The window's size as it is kept: its size unmaximised, and whether it is
     /// maximised.
     pub fn size(&self) -> WindowSize {
@@ -1742,7 +2024,12 @@ impl Window {
         }
     }
 
+    /// Hides the window, which stops what the viewer plays: the app may run on in the
+    /// background without it.
     pub fn hide(&self) {
+        if let Some(viewer) = &*self.content.viewer.borrow() {
+            viewer.stop_playback();
+        }
         self.window.set_visible(false);
     }
 

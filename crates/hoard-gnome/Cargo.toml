@@ -15,6 +15,13 @@ futures-channel = "0.3.34"
 futures-util = { version = "0.3.34", default-features = false }
 # The same glib gtk4 re-exports, named for the feature that has `user_state_dir`.
 glib = { version = "0.22.11", features = ["v2_72"] }
+# Playback: the pipeline, and the app's own `hoard://` source element (decision 0065).
+gstreamer = "0.25.4"
+# The source element's base class, `BaseSrc`, which serves random-access reads.
+gstreamer-base = "0.25.4"
+# GstPlay: play, pause, seek, volume, speed and tracks over playbin3; `v1_26` for
+# choosing a track by its stream's id, which playbin3 selects by (the runtime has 1.28).
+gstreamer-play = { version = "0.25.0", features = ["v1_26"] }
 gtk = { package = "gtk4", version = "0.11.5", features = ["v4_24"] }
 hoard-api.workspace = true
 hoard-core = { path = "../hoard-core", features = ["reqwest"] }
@@ -22,6 +29,10 @@ hoard-core = { path = "../hoard-core", features = ["reqwest"] }
 qrcode = { version = "0.15.0", default-features = false }
 # The bundled server's parent-death signal (docs/design/gnome.md).
 rustix = { version = "1.1.6", features = ["process"] }
+
+[dev-dependencies]
+# The in-memory HTTP client, which the source element's tests read through.
+hoard-core = { path = "../hoard-core", features = ["reqwest", "http-testing"] }
 
 [build-dependencies]
 glib-build-tools = "0.22.8"

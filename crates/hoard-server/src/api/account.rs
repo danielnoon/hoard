@@ -51,10 +51,14 @@ pub async fn change_this_device(
     Body(change): Body<DeviceChange>,
 ) -> Result<Json<Device>, ApiFailure> {
     let device = principal.device.id;
+    let user = principal.user.id;
     let device = state
         .write_and_publish(
             move |tx| devices::change(tx, device, &change),
-            |events, _| events.accounts_changed(),
+            move |events, _| {
+                events.accounts_changed();
+                events.me_changed(user, Some(device));
+            },
         )
         .await?;
     Ok(Json(device))

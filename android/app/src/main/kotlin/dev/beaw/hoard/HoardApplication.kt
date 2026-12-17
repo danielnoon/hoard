@@ -4,6 +4,7 @@ import android.app.Application
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.gif.AnimatedImageDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.http.OkHttpHttpClient
@@ -12,6 +13,13 @@ import dev.beaw.hoard.secrets.KeystoreSecretStore
 import dev.beaw.hoard.ui.grid.MissingThumbnails
 import dev.beaw.hoard.ui.grid.PreferencesTileSizeStore
 import dev.beaw.hoard.ui.grid.TileSizeStore
+import dev.beaw.hoard.ui.viewer.DetailsOpenStore
+import dev.beaw.hoard.ui.viewer.OpenElsewhere
+import dev.beaw.hoard.ui.viewer.PlaybackConnection
+import dev.beaw.hoard.ui.viewer.PlaybackFiles
+import dev.beaw.hoard.ui.viewer.PreferencesDetailsOpenStore
+import dev.beaw.hoard.ui.viewer.PreferencesRepeatStore
+import dev.beaw.hoard.ui.viewer.RepeatStore
 import java.io.File
 import okhttp3.OkHttpClient
 
@@ -43,21 +51,47 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
         PreferencesTileSizeStore(getSharedPreferences(PreferencesTileSizeStore.FILE, MODE_PRIVATE))
     }
 
+    /** Whether the viewer's details are open, kept in the same preferences. */
+    val detailsOpen: DetailsOpenStore by lazy {
+        PreferencesDetailsOpenStore(getSharedPreferences(PreferencesDetailsOpenStore.FILE, MODE_PRIVATE))
+    }
+
+    /** Whether a video or a sound starts again at its end, kept in the same preferences. */
+    val repeat: RepeatStore by lazy {
+        PreferencesRepeatStore(getSharedPreferences(PreferencesRepeatStore.FILE, MODE_PRIVATE))
+    }
+
+    /** The viewer's connection to the playback service's player, open while a viewer is on the back stack. */
+    val playback: PlaybackConnection by lazy { PlaybackConnection(this) }
+
+    /** The files the player may fetch, with their headers: the viewer sets them, the playback service reads them. */
+    val playbackFiles = PlaybackFiles()
+
     /**
      * The image loader, over the app's one [okHttp] (so the request's own headers are the
-     * core's), with Coil's default memory and disk caches.
+     * core's), with Coil's default memory and disk caches; an animated GIF or WebP is decoded
+     * by Android's `ImageDecoder`, so it plays.
      */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { okHttp })) }
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { okHttp }))
+                add(AnimatedImageDecoder.Factory())
+            }
             .build()
 
     /** Asks for the local-network permission on behalf of whichever activity is showing. */
     val localNetworkAsker = dev.beaw.hoard.net.LocalNetworkAsker()
 
+    /** The core's HTTP client over [okHttp], which Open in another app streams files through too. */
+    private val http: OkHttpHttpClient by lazy { OkHttpHttpClient(okHttp) }
+
+    /** Fetches an item's file into the cache for another app to open. */
+    val openElsewhere: OpenElsewhere by lazy { OpenElsewhere(http, cacheDir) }
+
     val core: HoardCore by lazy {
         HoardCore(
-            OkHttpHttpClient(okHttp),
+            http,
             // The tokens are not backed up: they are sealed by a key that stays on the device.
             KeystoreSecretStore(File(noBackupFilesDir, "device-tokens"), KeystoreCipher()),
             File(filesDir, "core").apply { mkdirs() }.path,

@@ -8,7 +8,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired and pruning old [pairing codes](auth.md#pairing), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events), gives the requests, in-flight commits and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port in use (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, or SQLite unable to open or write the database); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired and pruning old [pairing codes](auth.md#pairing), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests, in-flight commits and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, or SQLite unable to open or write the database); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
 | `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket (`NotFound` or `ConnectionRefused`) it says so and exits non-zero; any other socket error (such as permission denied or a path too long) or a server that does not answer within ten seconds (`invite::TIMEOUT`) prints that error; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
@@ -30,7 +30,7 @@ its mode.
 - `server.sock`, the [local socket](#listening), while the server runs.
 - `hoard.db`, the [database](#database-access), with SQLite's `hoard.db-wal` and
   `hoard.db-shm` beside it while the server runs.
-- `blobs/`, the [blob store](#blob-store): originals, byte-exact, addressed by
+- `blobs/`, the [blob store](#blob-store): files, byte-exact, addressed by
   `b3:<hash>` (BLAKE3, with the algorithm in the ID so another can be added).
 - `derivatives/`, mode 0700, made when the library opens (`hoard_server::thumbnails`):
   `thumbnails/<2 hex>/<64 hex>-256.avif` and `-512.avif`, named by the blob they were made
@@ -132,8 +132,9 @@ Owner's choices, 2026-12-08, for every table:
 ## Blob store
 
 A blob is bytes, identified by the hash of exactly those bytes
-([data-model.md](data-model.md#duplicates)). Originals are stored byte-exact and hashed as
-received; nothing is converted, stripped or re-encoded. `hoard_server::blobs` holds the
+([data-model.md](data-model.md#duplicates)). A file is stored byte-exact and hashed as
+received, and never changed, stripped or re-encoded; a [conversion](#formats) is a
+second blob, stored beside the file it was made from. `hoard_server::blobs` holds the
 store; it needs the library's lock and no database.
 
 - A blob's ID is `b3:` and its BLAKE3 hash in 64 lowercase hex digits, `BlobId`. Text in
@@ -252,8 +253,8 @@ change that needs it, so the two cannot disagree. No whole-library work ever run
 an HTTP request. New kinds of analysis are added as new job kinds.
 
 Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)), `purge`
-and `reconcile` (below). To come, each with its slice: fetch a URL, apply an image edit,
-import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
+and `reconcile` (below). To come, each with its slice: `convert` ([Formats](#formats)), fetch a URL, apply an
+image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 
 - **`probe`** (`hoard_server::probe`, `probe-and-metadata`): one job per new item,
   enqueued by the commit that makes it, payload `{item, time_zone, device}`, `device`
@@ -409,6 +410,173 @@ import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 Not built yet: listing, retrying, dismissing or pruning failed jobs (issue #41);
 priorities and a cap across kinds (issue #42).
 
+## Formats
+
+Hoard takes media and nothing else, and shows it in a fixed **set** of formats that the
+server and every client show or play (owner's choices, 2026-12-16,
+[decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
+The server is the judge. It reads each new file and finds its format **in the set**,
+**convertible**, or neither: a file in the set is stored and shown as it was added, a
+convertible one is converted into the set with the file kept as the page's
+[original](data-model.md#items-and-their-files), and any other is refused as an item.
+
+Built by the track `formats-server` ([roadmap](../ROADMAP.md#m2-basic-clients)); what the
+code does until then is [at the end of this section](#not-built-yet).
+
+### The set
+
+| Kind | In the set |
+|---|---|
+| Image | JPEG; PNG; WebP; AVIF of up to 8 bits a channel; a GIF of one frame |
+| Animation | GIF; animated WebP |
+| Video | In MP4, WebM or Matroska: one picture stream of H.264 (Baseline, Main or High profile), HEVC (Main profile), VP8, VP9 (profile 0) or AV1 (Main profile), each 4:2:0 at 8 bits a channel, AV1 at 10 bits too; its sound streams, if it has any, each AAC, MP3, Opus, Vorbis or FLAC |
+| Audio | MP3; AAC in MP4 (an M4A file); Opus or Vorbis in Ogg; FLAC; WAV holding PCM |
+
+- Whether a file is in the set is read from the file: the container, each stream's
+  codec, its profile and its pixel format, as `ffprobe` reports them. The file's name
+  and the type its uploader declared decide nothing.
+- **Why these.** They are what Android's documents promise on every device from Android
+  12, the app's minimum, and what the GNOME runtime decodes
+  ([gnome.md](gnome.md#images)). Read on 2026-12-16, in Android's supported-formats page
+  and the Android 16 compatibility definition: JPEG, PNG, GIF and WebP pictures on every
+  version and 8-bit AVIF from Android 12; H.264 Baseline and Main, HEVC Main, VP8 and
+  VP9 decoders, and AV1 Main at 8 and 10 bits (required from Android 14; a software
+  decoder ships from Android 10); AAC, MP3, Opus, Vorbis, FLAC and PCM sound. HEIC and
+  10-bit AVIF are "device optional". JPEG XL, TIFF, APNG, 10-bit H.264 and HEVC, 4:4:4
+  video and VP9's profiles 1 to 3 are promised nowhere, so they are outside it.
+- **Five members go beyond what those documents promise**, and are in the set because
+  phones decode them in practice. Three by the owner's choice, 2026-12-16: H.264's High
+  profile, which nearly every MP4 uses; FLAC beyond stereo at 48 kHz; and AV1 on Android
+  12 and 13, where a phone without a hardware decoder plays it in software. Two found
+  by the pivot's review the same day: an AVIF with full chroma, which Android's "AVIF
+  (baseline profile)" does not cover and which every thumbnail both apps show already
+  is ([Derivatives](#derivatives)); and a WAV of more than 16 bits, which Android's
+  page does not list and Media3 reads with its own WAV reader (from Media3's
+  documents; not tried on a phone).
+- **The set bounds no resolution, frame rate, level or bit rate.** A file in the set
+  that a device still cannot decode (a damaged file, a 4K video on a weak phone, a
+  desktop runtime without its codecs extension) is a failure the viewer reports as one
+  ([interaction.md](interaction.md#waiting-nothing-and-trouble)).
+- Left to `format-set`: the exact rule for a video, written here when it is built
+  (levels, interlaced pictures, a file with several picture streams, which containers
+  hold which streams).
+
+### Converting
+
+A file outside the set that the installed `ffmpeg` decodes is convertible, if it holds a
+picture or a sound:
+
+| A file that is | Becomes |
+|---|---|
+| A still picture stored without loss: TIFF, BMP, PSD, QOI, TGA, PNM, EXR, a lossless JPEG XL | PNG, with up to 16 bits a channel kept |
+| Any other still picture: HEIC and HEIF, AVIF of more than 8 bits, a lossy JPEG XL, JPEG 2000 | AVIF: 8 bits, full chroma, at a quality `convert-pictures` measures |
+| An animation outside the set: APNG, animated AVIF, animated JPEG XL, animated HEIF | Animated WebP, lossless when the source is, with its transparency |
+| A video with a stream or a container outside the set | MP4. A picture stream outside the set becomes AV1 (Main profile, 4:2:0) by SVT-AV1, at 10 bits when the source has more than 8 and at 8 otherwise; a sound stream outside it becomes Opus. A stream already in the set is copied, so a file whose streams are all in it (H.264 in MOV, AVI or MPEG-TS) is only repackaged |
+| Sound whose codec is in the set, in a container that is not: AAC as ADTS, Opus in WebM or Matroska, FLAC in Ogg | Repackaged without encoding again, into the container the set names for that codec |
+| Sound stored without loss: ALAC, WavPack, APE, TAK, AIFF | FLAC |
+| Any other sound: WMA, AC-3, DTS and the like | Opus in Ogg, at about 160 kbit/s for stereo and more for more channels |
+
+Owner's choices, 2026-12-16: PNG for a lossless picture and AVIF for a lossy one, over
+AVIF for all and PNG for all; AV1 over VP9 (larger files, a far slower encoder, and
+10-bit that Android does not promise) and over H.264 (x264 is GPL, which
+[dependencies.md](dependencies.md) rules out, and the base runtime has no H.264
+encoder); FLAC and Opus over FLAC for everything and over AAC.
+
+- A JPEG XL is lossless when its header says its pixels are not XYB-encoded, which is
+  what `jxlinfo` reports as "(possibly) lossless", and it does not hold a recompressed
+  JPEG. A JPEG XL made from a JPEG is not XYB-encoded either, yet its picture was
+  stored with loss, so it becomes AVIF and not a PNG several times its size; such a
+  file has a `jbrd` box, or a frame coded with VarDCT (from the format's description;
+  no file was tried). `ffprobe` says none of this: how the server reads it is
+  `convert-pictures`'s to settle. Where the server cannot tell whether a picture was
+  stored without loss, it becomes PNG.
+- Pictures are decoded as a thumbnail's source is ([Derivatives](#derivatives)) and
+  encoded in-process by `image` (its PNG encoder; ravif for AVIF), so they need no
+  encoder of ffmpeg's. Animations, video and sound are converted by the `ffmpeg`
+  program, with its `libwebp_anim`, `libsvtav1`, `libopus` and `flac` encoders
+  ([dependencies.md](dependencies.md#server)).
+- What is convertible therefore depends on the installed ffmpeg, its encoders as well
+  as its decoders. A conversion whose encoder is missing fails for good, saying so.
+- A conversion keeps the picture's size, frame rate and orientation. What else it
+  keeps is settled by the slice that builds it, and written here: a picture's colour
+  profile, and the transfer of a picture or video of high dynamic range; embedded
+  metadata (a sound's tags, and its cover art, which its thumbnail is made from); a
+  video's further sound and subtitle streams. The fields the probe reads are read from
+  the file as it was added, before it is converted. `convert-video-and-sound` also
+  sets SVT-AV1's preset and quality, measuring the cost on the owner's desktop as
+  [the thumbnails' was](#measured-thumbnail-cost).
+- **Refused**, as neither: a file with no picture and no sound (a zip, a text file); a
+  file ffmpeg cannot decode; SVG, which has no one size to convert to; PDF, comic
+  archives and e-books, for now.
+
+### From a file to a ready item
+
+- The commit makes the item [processing](#items) and enqueues `probe`, as now. The probe
+  reads every version and, in the write that ends it, enqueues what its findings call
+  for: a `convert` job for each page whose default version is outside the set, or
+  `thumbnails` at once when none is. The write that ends an item's last `convert`
+  enqueues `thumbnails`. So thumbnails are made of the file that has become the first
+  page's default version, and the item is [ready](#jobs) when the last of its jobs has
+  ended. An [original](data-model.md#items-and-their-files) is outside the set by
+  definition and is never converted: a page that arrives with its original and its
+  conversion, as an [import](#export)'s does, has nothing to convert.
+- **`convert`**: one job per page to convert, one running at a time, since a video
+  encode uses every core. It writes the conversion through a `BlobWriter`, then in one
+  write adds it as a version of the page, makes it the default, and marks the file
+  that was added as the page's original. It reports progress as any job does, and the
+  upload list shows it (owner's choice, 2026-12-16); a stop or a crash starts it over.
+  **Open**, for `convert-video-and-sound` and `vm-formats`: how that progress reaches
+  a row of the upload list, since a `job` event names its job and kind and no item
+  ([Events](#events)); and whether a conversion can be cancelled from the list.
+- **Refusing.** An item is refused when its probe finds a file that is neither in the
+  set nor convertible, when a conversion fails for good, and when its `probe` or a
+  `convert` ends in any way but success: failed for good (a missing `ffprobe`, a last
+  attempt), or failed by the runner itself, at recovery after its attempts or as a kind
+  it does not know. So no item is ready whose default versions were not judged and
+  found in the set. Only `thumbnails` may fail and leave its item to become ready
+  (owner's choice, 2026-12-16, over keeping such an item processing and trying again
+  at each start;
+  [decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)
+  says what this replaces of decision 0057). A long encode cut off by a crash five
+  times is refused with the rest, and its file is added again.
+  - The item is deleted in the write that ends the job (it is processing, so it is in
+    no list), as [`purge`](#jobs) deletes one: its rows, its other jobs' work, and the
+    `blobs` rows nothing else names, whose files and thumbnails are then removed as
+    purge removes them. The [ready sweep](#jobs) refuses, where it would have made it
+    ready, an item whose `probe` or `convert` the runner ended itself.
+  - The devices of the user who added it are told on the [event stream](#events), with
+    the item and the reason: not media Hoard takes, or the library could not read or
+    convert it. So is every other stream that would have been told of the item
+    becoming ready: an upload that matched the item while it was processing waits for
+    it ([Ingest](#ingest)), another user's included, and fails with it. The core's
+    upload list shows that file as failed with the reason ([core.md](core.md)).
+  - Files added as the pages of one item are refused together. A commit that matched a
+    ready item made no item and is not affected.
+  - Left to `refused-files`: the event's shape, and how a device that missed the
+    notice, the sweep's refusals among them, learns the reason (with issue #198).
+- **The API.** A version says whether it is an original; a page's versions are listed
+  default first, the original last. `Kind` has four values. A conversion and an
+  original are addressed, checked and cached as any version's file is
+  ([Media](#media)): a conversion's bytes are a blob, so its address never changes
+  ([decision 0048](../decisions/0048-media-is-addressed-by-item-and-blob.md)).
+- **Cost.** A converted page stores its conversion on top of its original. A picture or
+  a sound converts in seconds. A video outside the set is encoded at about the speed it
+  plays on the owner's desktop (an estimate from SVT-AV1's published figures, not
+  measured), so a long one is processing for as long as it lasts; one whose streams are
+  in the set is repackaged in seconds.
+- **No upgrade path** (owner's choice, 2026-12-16: nothing is released). A library made
+  before the set is not converted; its files are added again to a new one. What the
+  migration does with rows the new schema cannot hold is `format-set`'s to settle.
+
+### Not built yet
+
+Until `formats-server`'s slices land, the code on `main` takes any file: the commit's
+guess of a kind falls back to a fifth kind for a file that is no media, the probe leaves
+such a file as it was committed, `probe` and `thumbnails` are enqueued side by side by
+the commit, a `probe` that fails ends as one that succeeded, nothing is converted or
+refused, and a version has no original. Each
+[slice](../ROADMAP.md#server-and-core) removes its part of this paragraph.
+
 ## Derivatives
 
 - A thumbnail is the whole picture, cut to 2:1 from its middle when it is longer than
@@ -419,22 +587,23 @@ priorities and a cap across kinds (issue #42).
   on its short edge. A picture is never made larger than its original's long edge; the
   2:1 cut-out of a longer picture may be enlarged up to that (owner's choice,
   2026-12-09). The full-screen viewer shows
-  originals, so there is no screen-size preview; one can be added later as its own
-  derivative if viewing huge originals remotely is slow.
+  the file itself, so there is no screen-size preview; one can be added later as its own
+  derivative if viewing huge pictures remotely is slow.
 - Thumbnails are encoded with ravif (through `image`, which fixes 8-bit output) at speed
   8, quality 70, one thread per encode: SSIMULACRA2 63 to 78 on photos, about 44 KiB per
   item for both sizes ([measurements](#measured-thumbnail-cost),
   [decision 0011](../decisions/0011-avif-kept-after-measurement.md)). Building rav1e's
   assembly needs `nasm`; without it encoding is 2.5× slower.
 - Still images are decoded by the `image` crate (JPEG, PNG, GIF, WebP, TIFF, BMP). What
-  it cannot decode, AVIF, HEIC and JPEG XL originals among them, is decoded by the same
-  `ffmpeg` that makes poster frames, so the server links no dav1d, libheif or JPEG XL
-  decoder; which of those formats get a thumbnail depends on the ffmpeg installed
+  it cannot decode, AVIF, HEIC and JPEG XL among them, is decoded by the same
+  `ffmpeg` that makes poster frames, for a thumbnail and for a
+  [conversion](#converting) alike, so the server links no dav1d, libheif or JPEG XL
+  decoder; which of those formats it reads depends on the ffmpeg installed
   (owner's choice, 2026-12-09,
   [decision 0046](../decisions/0046-ffmpeg-decodes-what-image-cannot-and-no-video-previews.md)).
 - A video's thumbnail is a poster frame; an audio file's is its embedded cover art, and
   one without has none. Only the first page's default version gets thumbnails (owner's
-  choice, 2026-12-09).
+  choice, 2026-12-09), which for a converted file is the conversion.
 - There are no short video previews in v1: a video's tile is its poster-frame thumbnail.
   A design slice that wants previews (on hover, while scrubbing) chooses their format
   then (owner's choice, 2026-12-09, decision 0046).
@@ -949,8 +1118,10 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
 - **Choices** are rows with IDs of their own, ordered by `position`; a swap of two names
   in one change is written through a parked fold, as the folded names are unique within
   a field.
-- Field definitions are not announced yet (issue #80). Searching and filtering by a
-  field are under [Search](#search), sorting by one under [Grids](#grids).
+- `POST /api/fields`, `PATCH /api/fields/{id}` and `DELETE /api/fields/{id}` publish
+  `fields_changed` with the device once their write commits; a refused one publishes
+  nothing. Searching and filtering by a field are under [Search](#search), sorting by one
+  under [Grids](#grids).
 
 ### Tags
 
@@ -968,6 +1139,10 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 | `GET /api/tags/{id}/items` | `view` | A grid of the untrashed, ready items carrying that tag itself, not its descendants, as `GridRange`, in any field sort or random, `added:desc` by default; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such tag |
 | `PATCH /api/items/{id}/tags` | `edit_items` | `add` (tag IDs, or names matched against names and aliases) then `remove` (tag IDs), all or none; the item's tags (`TagRef`, by lowercase name). A name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403, nothing applied, otherwise). An item the caller does not see is `not_found` |
 
+- **Announced.** `POST /api/tags`, `PATCH /api/tags/{id}` and `DELETE /api/tags/{id}`
+  publish `tags_changed` with the device once their write commits; a refused one
+  (`name_taken`, `not_found`, `invalid_request`) publishes nothing
+  ([Events](#events)).
 - **Item counts** (`item_count`, on a tag and on every tile of a list) are the number of
   distinct untrashed, [ready](#items) items the caller sees that carry the tag or any tag beneath it, so
   a count never betrays a sensitive item. The counts of a range of tags are read in one
@@ -1095,8 +1270,8 @@ levels of a path in a query's `in:`; a smart collection has no children
   removed or moved, with the device and the union of their places; when some are
   sensitive and some are not, two notices, the sensitive ones' `hidden`. A request that
   changes nothing sets and publishes nothing. A collection's own changes (made, renamed,
-  moved, reordered, deleted) are not announced yet (issue #75), so a client shows them
-  when it next fetches.
+  moved, reordered, deleted) publish `collections_changed` with the device, once the
+  write commits; a refused one publishes nothing.
 - **Matching.** `collections::holds_sql` gives the condition that an item is in a
   collection or any collection beneath it, which [a search](#search) compiles a scope
   to; `collections::subtree` reads the IDs of a collection and every one beneath it,
@@ -1248,7 +1423,8 @@ Every response whose status is not a success has a JSON body of one shape,
 | `invalid_query` | 400 | The query of a search or of a smart collection has mistakes, which the error's `mistakes` list in order of position, each with its byte span, reason and whether it is unfinished ([Search](#search)) |
 | `in_use` | 409 | A field's type cannot change, or a choice cannot be removed, while items have values for the field or use the choice |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
-| `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it is `internal`, and logged |
+| `stopping` | 503 | The network listener was asked to open while the server is stopping. Logged at info level, not as a failure (owner's choice, 2026-12-13, with `server-connections`) |
+| `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it but the server stopping (`stopping`) is `internal`, and logged with the port |
 | `not_sharing` | 409 | A pairing code was asked for while the network listener is closed, or open but with no address to report (no network route), so its link would have no address; the message says which |
 | `code_used` | 410 | The pairing code was used already; a used code cannot be withdrawn either |
 | `code_expired` | 410 | The pairing code is past its time |
@@ -1264,6 +1440,8 @@ Requests no route takes get this shape too. What does not, yet:
 
 - A request that is not valid HTTP: hyper answers 400 with an empty body before any
   route sees it.
+- A request head not sent in full within 30 seconds: the connection closes with no
+  response ([Listening](#listening)).
 - A handler that panics: the connection closes with no response. The first handler
   that can panic inside the server adds a layer that turns a panic into `internal`
   (tower-http's, when a slice adds tower-http).
@@ -1286,7 +1464,8 @@ the sensitive filter. Details in [auth.md](auth.md#the-boundary).
 
 ### Media
 
-Built by `media-serving`. Originals and derivatives are served with range requests.
+Built by `media-serving`. Files and derivatives are served with range requests. A
+conversion and an original are each a version's blob and are served as any other.
 Clients' image and video libraries fetch them directly with the device token; these
 bytes do not pass through the core, which only builds the requests
 (`ApiClient::file_request`, `thumbnail_request`; [core.md](core.md)).
@@ -1358,6 +1537,11 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `items_changed` | `items`, the IDs; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
+  | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, a deleted tag leaving its items); a client reads again what it shows of tags |
+  | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, or deleted with their subtrees) |
+  | `fields_changed` | `device`: field definitions changed (defined, renamed, given another key, type or choices, or deleted with every item's value) |
+  | `me_changed` | `device`: the receiving user's own account changed: their role, name or sensitive access, or one of their devices' `shows_sensitive`; the client reads `GET /api/me` again |
+  | `sharing_changed` | `device`: the network listener was opened or closed (`PUT /api/sharing`); a client showing it reads `GET /api/sharing` again. It goes to every stream, since it says only that the switch changed (owner's choice, 2026-12-15, with `core-streams`) |
   | `reset` | Nothing: events were missed, so what is shown is fetched again |
 
   A client reads a `type`, a `state` or a place it does not know as `unknown`, which no
@@ -1369,13 +1553,19 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `Last-Event-ID` and gets the events after it that it may see, then live ones, none
   missing or doubled. One from another start (a restart included), one older than the
   1024, one ahead of the server or one that does not parse gets `reset` first, then live
-  events. A stream with no `Last-Event-ID` starts with live events.
+  events. A stream with no `Last-Event-ID` opens with an event that has an `id:` line and no
+  data, the latest event's ID (`<instance>-0` before any), then live events, so a client
+  that drops before any event resumes from it (owner's choice, 2026-12-13, with
+  `server-connections`).
 - **Falling behind.** A stream more than 1024 events behind (a client that does not read)
-  gets `reset` and goes on with the events after it.
+  gets `reset` and goes on with the events after it. So does every stream when the hub
+  falls behind on the jobs' events ([the hub](#events), below).
 - **A reset's ID** is the latest event's when it was sent, so it is also that event's ID,
   which the stream may have carried already: a client does not drop an event for an ID
   it has seen. The events up to it are what the client's refetch covers, so a stream
-  resumed from it misses nothing after.
+  resumed from it misses nothing after. The exception is the reset the hub publishes
+  when it falls behind on the jobs' events: that one is an event of its own, with the
+  next ID of the sequence, kept in the ring and replayed as any other.
 - **Order.** A notice is published after its write commits, so two changes committed one
   after the other may be announced in the other order. A client does not take the order
   of notices for the order of commits; what it fetches after a notice is as of then.
@@ -1387,7 +1577,15 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   made the code (an admin's included, no one else's): the hub keeps its audience
   (`Published::for_user`) with the event in the ring, so a stream that resumes is
   filtered the same way
-  ([decision 0038](../decisions/0038-a-used-code-is-announced-on-the-event-stream.md)).
+  ([decision 0038](../decisions/0038-a-used-code-is-announced-on-the-event-stream.md)). A
+  `me_changed` goes only to the streams of the user it is about, the same way; the tag,
+  collection and field notices go to every stream (owner's choices, 2026-12-15, with
+  `change-notices`: one coarse notice per kind, carrying only the device, over notices
+  listing IDs; and one notice for the user's whole account, over the role alone), and
+  so does `sharing_changed`. An event for one user (`code_used`, `me_changed`) is sent
+  to a stream of that user only after the stream reads who holds it again, as a notice
+  for sensitive items is, and a stream whose device is gone ends without it: the revoke
+  may have committed before the hub is told.
 - **Who holds a stream** is read again at its start and whenever a user or device changes
   (`Events::accounts_changed`, published by the account and user endpoints once their
   write commits), before the next event is sent: a revoked device's stream, or a removed
@@ -1400,11 +1598,13 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   carries an SSE comment line, so the client can tell a quiet stream from a dead one
   ([core.md](core.md#the-contract)).
 - **What ends a stream:** its device revoked or its user removed, the database failing
-  when the stream reads who holds it, and the server stopping: open streams end the
-  moment it is told to stop, so they do not hold the [drain](#command-line), and a stream
-  opened after that ends at once. A stream whose client has stopped reading learns this
-  only when hyper next polls it, which a full connection does not do, so such a stream
-  can hold a stop up to `DRAIN_DEADLINE`, as any stalled request does (issue #59).
+  when the stream reads who holds it, the listener it came through closing, and the
+  server stopping. A listener that closes or stops ends the connection of every stream
+  it carries at once, rather than wait for it ([Listening](#listening)), so a stream does
+  not hold the [drain](#command-line), even one whose client has stopped reading and
+  whose connection is full; a stream opened through a listener already stopping ends at
+  once, having sent nothing, not even the opening ID. Streams served in process end the
+  moment the server is told to stop, and one opened after that ends at once.
 - **Publishing a change.** A handler that changes items writes with
   `state.write_and_publish(write, publish)`, which runs the write and then, once it has
   committed, `publish` with what the write returned, both in a task of their own, so a
@@ -1426,18 +1626,35 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   the device that asked for the emptying and places `trash`, its sensitive items in a
   notice of their own ([Jobs](#jobs)). `PATCH /api/items/{id}/tags` does so too, when it
   changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
-  aliased or deleted) are not announced yet (issue #68), so a client shows them when it
-  next fetches; and a client showing a tag's items reads every `items_changed` as maybe
-  changing them, since the notice names the item's places and not its tags. `PATCH /api/collections/{id}/items` does
-  so for the items it files, unfiles or moves ([Collections](#collections)); a collection's
-  own changes are not announced yet (issue #75). Notices about field definitions (issue #80), users or
-  devices come with their slices, when a screen needs them.
+  aliased or deleted) publish `tags_changed` with the device, in `POST /api/tags`,
+  `PATCH /api/tags/{id}` and `DELETE /api/tags/{id}`, and so does a tag made for a name
+  through `PATCH /api/items/{id}/tags` or a commit, whether or not the item is still
+  processing; and a client showing a tag's items
+  reads every `items_changed` as maybe changing them, since the notice names the item's
+  places and not its tags. `PATCH /api/collections/{id}/items` does
+  so for the items it files, unfiles or moves ([Collections](#collections)); a
+  collection's own changes publish `collections_changed` (`POST`, `PATCH` and `DELETE
+  /api/collections/{id}`), and a field definition's `fields_changed`, each with the
+  device and each only once its write commits (a refused write publishes nothing, a
+  `PATCH` that changes nothing may). `PATCH /api/users/{id}` publishes `me_changed` for
+  the changed user, and `PATCH /api/me/device` for the device's user, beside
+  `accounts_changed`: `events.me_changed(user, device)` publishes with the user as the
+  event's audience, so the ring and a stream that resumes filter it as a `code_used`. The
+  hub's `tags_changed`, `collections_changed` and `fields_changed` take the device alone
+  and go to every stream. `PUT /api/sharing` publishes `events.sharing_changed(device)`,
+  to every stream, with the device that asked, after the listener has opened or closed,
+  and only when the switch changed: asking for the state it is in, or a refused open,
+  publishes nothing. `Sharing::change` decides that under the listener's lock and
+  publishes under it, in a task of its own, so of changes at once each real one is told
+  once and in order, and a request dropped meanwhile still has its change told. Notices about other users' accounts or devices come with the
+  slice whose screen needs them.
 - **The hub**, `hoard_server::events::Events`, numbers each event under the lock that
   appends it to the ring and sends it on a tokio broadcast channel of 1024, so the ring,
   the order streams see and the IDs agree; a stream subscribes and copies the ring's
   events after its last under the same lock. `Server::run` forwards the jobs' events to
-  it, subscribed before the jobs start so that it misses none of the first; job events
-  the forwarder falls behind on are dropped and logged.
+  it, subscribed before the jobs start so that it misses none of the first. Job events
+  the forwarder falls behind on are dropped and logged, and in their place every stream
+  is sent a `reset`, numbered as any event.
 
 ### Uploads
 
@@ -1514,8 +1731,11 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
 - **Add by URL**: the server fetches a direct file URL itself and records it as the
   item's source. Page-scraping extractors are out of scope.
 - On commit the server hashes the bytes, resolves [duplicates](data-model.md#duplicates),
-  creates the item in the Inbox, processing, and enqueues probing, metadata extraction
-  and derivatives. The item appears once those jobs have ended ([Items](#items)).
+  creates the item in the Inbox, processing, and enqueues probing and metadata
+  extraction, which lead to a conversion when the file's format is outside the set and
+  then to derivatives ([Formats](#from-a-file-to-a-ready-item)). The item appears once
+  those jobs have ended ([Items](#items)); a file that is not media, or cannot be
+  converted, is refused then, and its item removed.
 
 **Open:** limits for URL fetches (maximum size, whether private addresses are allowed).
 
@@ -1545,9 +1765,11 @@ Several uploads are always the pages of a new item, never a match. Only a page's
 version counts, not an attachment. Of several holders a visible item not in the Trash
 comes first, then a trashed one, then the lowest (oldest) ID; a hidden one only when no
 other holds the bytes. Every upload named is consumed in every outcome. A new item's
-`kind` comes from `ingest::kind_of`: the top level of the upload's `filetype` metadata
-(`image/`, `video/`, `audio/`, ignoring case), else the extension of its `filename` from
-a fixed table, else `other`; probing corrects it later. File name and media type are the
+`kind` is a guess until it is probed, from `ingest::kind_of`: the top level of the
+upload's `filetype` metadata (`image/`, `video/`, `audio/`, ignoring case), else the
+extension of its `filename` from a fixed table. Nothing reads the guess: a processing
+item is in no list, and the probe sets the kind or refuses the file
+([Formats](#formats)). File name and media type are the
 `filename` and `filetype` values of the upload's metadata (base64 of UTF-8; one that is
 not is ignored).
 
@@ -1631,7 +1853,9 @@ makes it processing and calls it the same way, with no device.
   starts closed, which is how the desktop app starts its bundled server. Either way an
   admin opens and closes it while the server runs, with `PUT /api/sharing`, which is
   what the app's Share on the Network switch does; `GET /api/sharing` says whether it
-  is open and where it can be reached. The server keeps no record of it: the app
+  is open and where it can be reached. A change is announced on every event stream as
+  `sharing_changed`, once the listener has opened or closed ([Events](#events)), so
+  another admin's app follows it. The server keeps no record of it: the app
   remembers its switch (owner's choice, 2026-12-09, over a setting kept in the library
   and over guessing from a terminal;
   [decision 0035](../decisions/0035-a-standalone-server-listens-by-default.md)). The
@@ -1643,18 +1867,31 @@ makes it processing and calls it the same way, with no device.
   that knows it is TCP. Its `Sharing`, held in `AppState`, opens and closes it, one at
   a time; asking for the state it is in changes nothing. Closing returns once the
   listening socket is closed, so the port is free and a new connection is refused; the
-  connections it had finish in the background under the drain deadline, idle ones
-  closed at once, which is what lets a request that closes the listener get its answer
-  over it. Closing runs in a task of its own, so it completes even when the request
-  that asked for it is dropped. The listener keeps a second handle on each connection
-  it accepted until the connection ends, and at the deadline shuts down those still
-  open: axum serves each connection in a task of its own, which dropping its serve
-  future does not end. A handler still running then finishes, but its connection is
-  gone. The local socket's connections are not ended this way yet (issue #53). Opening
+  event streams it carried end at once, and its other connections finish in the
+  background under the drain deadline, idle ones closed at once, which is what lets a
+  request that closes the listener get its answer over it. Closing runs in a task of
+  its own, so it completes even when the request that asked for it is dropped. Opening
   it again binds the same port; port 0 binds any free port, and once bound that port is
-  the one reported and bound again (the tests use it). When the
-  server stops, both listeners stop accepting and the requests in progress on either
-  get the one deadline; the database is closed only after both are done or dropped.
+  the one reported and bound again (the tests use it).
+- **Both listeners serve their connections the same way**, through
+  `hoard_server::connections::serve`, in place of `axum::serve`, whose connections can
+  be given no timer and not be ended from outside. Each connection is hyper's HTTP/1
+  connection, kept alive, in a task of a `JoinSet` the listener owns; each request on it
+  carries the listener's `Peer` and a `ConnectionHandle`. A listener that stops (closed,
+  or the server stopping) drops its listening socket, asks each connection to finish
+  (hyper's graceful shutdown: an idle one closes at once, one mid-request after its
+  response), ends at once each connection whose handle says it carries an event stream,
+  and at the deadline aborts the tasks of those still open, which drops their sockets.
+  A Unix socket's connections end as a TCP one's do. The event stream's handler marks
+  its connection, and is told when the listener is stopping already: it then answers a
+  stream that ends at once. The handler stores its mark then reads the listener's
+  stopping flag; the stop stores the flag then reads each mark, so one side always sees
+  the other. The mark is the stream's, cleared when the stream ends, so a request the
+  connection carries after a stream that ended (its device revoked, say) is let finish
+  as any other. A stream asked for through a listener already stopping sends nothing,
+  not even its opening ID. When the server stops, both listeners stop accepting and the
+  requests in progress on either get the one deadline; the database is closed only
+  after both are done or dropped.
 - It binds every IPv4 interface, `0.0.0.0`, on port 4673 (owner's choice, 2026-12-09,
   issue #7, over the Tailscale address only and over the user's choice;
   [decision 0034](../decisions/0034-the-listener-binds-every-interface.md)). Choosing
@@ -1672,6 +1909,19 @@ makes it processing and calls it the same way, with no device.
   paired where Tailscale runs sends its token over the encrypted overlay (owner's
   choice, 2026-12-09). A device paired at a local-network address sends its token in
   the clear on that network, which is accepted.
+- **Slow clients and the cap** (owner's choices, 2026-12-13, with `server-connections`).
+  Both listeners close a connection that takes more than 30 seconds to send a request
+  head (`connections::HEADER_READ_TIMEOUT`), which also closes a keep-alive connection
+  idle for 30 seconds; an event stream is a response in progress and is not held to it.
+  Each listener has at most 256 connections open (`connections::MAX_CONNECTIONS`); at
+  the cap it stops accepting until one ends, and the kernel queues the rest (over
+  accepting and closing at once, and over a cap per peer address). A body sent slowly
+  is bounded only by the cap: a body is read only after its token is checked, so only
+  a paired device gets that far. Failed tokens are not rate-limited, since a token is
+  256 random bits, and a device may hold more than one event stream; the cap bounds
+  both. A listener closed and opened again is a new listener with a cap of its own: the
+  closed one's connections still finishing do not count against it, for at most the
+  drain deadline.
 - HTTPS, when wanted, is provided by something in front (Tailscale's serve feature, a
   reverse proxy).
 - Run standalone, the binary also offers commands to create an invite, export and import.
@@ -1681,7 +1931,9 @@ makes it processing and calls it the same way, with no device.
 Built in M3; the binary has no `export` or `import` command yet. An export is a
 directory, optionally archived:
 
-- original files under their own names;
+- every version's file under its own name, a converted page's
+  [original](data-model.md#items-and-their-files) and its conversion both, so an import
+  converts nothing again;
 - documented JSON describing items, their pages, versions and attachments, tags and
   aliases, collections, fields and state, at full fidelity;
 - optionally, users and device enrolments, so paired devices keep working against the
@@ -1689,7 +1941,8 @@ directory, optionally archived:
 
 Any Hoard server can import an export. A person can also read it without Hoard. An
 export writes every item, processing or ready; an import makes each item it makes
-[processing](#items) and enqueues its `probe` and `thumbnails`, so it appears as its
+[processing](#items) and enqueues its `probe`, as a commit does
+([From a file to a ready item](#from-a-file-to-a-ready-item)), so it appears as its
 jobs end.
 Export and import are the supported way to back up and to move a library.
 
@@ -1702,9 +1955,11 @@ Built in M3. A separate tool pulls a library from a running wtag server through 
   items are marked triaged.
 - Its "autotagged" marker is kept as an ordinary tag.
 - Other tags arrive flat, to be arranged into a tree afterwards.
-- Files are imported as wtag stored them; wtag did not keep originals.
-- Each item is made [processing](#items) with its `probe` and `thumbnails` jobs, as a
-  commit's is, and appears as they end.
+- Files are imported as wtag stored them; wtag kept no file as it was added. A file
+  outside the [set](#formats) is converted as an added one is, and one Hoard does not
+  take is left out and reported.
+- Each item is made [processing](#items) with its `probe` job, as a commit's is, and
+  appears as its jobs end.
 
 ## Building on the server
 
@@ -1728,6 +1983,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |
+| `hoard_server::connections` | How both listeners serve their connections ([Listening](#listening)): `serve`, the head timeout, the cap (`Limits`), and `ConnectionHandle`, which the event stream marks its connection with |
 | `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the thumbnails, the uploads, the network listener's `Sharing`, the library's name and the event hub, with `write_and_publish` for a write whose change is announced; `ApiFailure`, the error a handler returns |
 | `hoard_server::api::media` | `GET /api/items/{id}/files/{blob}` and `.../thumbnails/{size}`: the range rules (`byte_range`) and the one response builder for 200 and 206 ([Media](#media)) |
 | `hoard_server::api::sharing` | `GET` and `PUT /api/sharing` |

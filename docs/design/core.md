@@ -83,8 +83,11 @@ platform, and leaves rendering and navigation to each toolkit.
   - the upload list (built, `uploads()`);
   - the paired libraries and the active one, pairing, and sharing the bundled library.
 
-  Selection, the tag editor, and slideshow sequencing and timing are added in M3, each
-  after its design slice ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
+  Edits to the item the viewer shows (its tags, title, description and field values) are
+  added in M2 by `vm-item-editing`, after the design slice `design-gnome-editing`
+  ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). Selection and
+  slideshow sequencing and timing are added in M3. Each comes after its design slice
+  ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
 - The tus client the upload queue drives (`hoard_core::uploads`): bounded chunks,
   resuming. The five calls are `ApiClient::upload_options`, `create_upload` (answers the
   `UploadId` from `Location`), `upload_state` (HEAD: offset and length), `upload_bytes`
@@ -225,16 +228,27 @@ before any request) and `HoardCore`:
   `None`, `Making`, `Ready { link, expires_at }`, `Failed { detail }`).
   `watch(listener)` and `unwatch(id)` take a `SharingListener` (`on_change(state)`,
   `on_device_added(device_name)`); `set_sharing(on)` and `new_code()` answer with the
-  state, a refusal being in it, not an error. While at least one listener watches, one
-  task holds the library's event stream, reads the switch again at each (re)connection
-  and `reset` (a read begun before or during a change of the switch does not undo
-  it, and is taken again), and while sharing is on keeps one add-a-device code: made at once,
-  renewed at its `expires_at` and when `code_used` names it, asked about again after a
-  `reset` or reconnect. A `code_used` of any code this watch made, the one being
-  replaced included, names the device to the listeners once. A code that cannot be made
-  is `CodeView::Failed` until `new_code()`. A code exists only while a listener watches:
-  the last listener to go withdraws it, and any made in flight, and stops the stream;
-  `new_code()` with nobody watching makes none ([auth.md](auth.md#pairing)).
+  state, a refusal being in it, not an error. Of `set_sharing` calls that overlap, the
+  latest one's answer is kept, an earlier one's dropped whenever it comes, and
+  `changing` stays until the latest is answered, or is dropped unanswered (its caller
+  cancelled). Should the server have applied them in another order, a watched model
+  reads the switch again at the `sharing_changed`; an unwatched one has no stream to
+  correct it, and the next `watch` reads it again. While at least one listener watches,
+  one task holds a share of the bundled library's event stream, the one its shell and
+  grids share ([Listeners](#listeners)), reads the switch again at each (re)connection,
+  `reset` and `sharing_changed` (another device opened or closed the listener; a read
+  begun before or during a change of the switch does not undo it, and is taken again),
+  and while sharing is on keeps one add-a-device code: made at once, renewed at its
+  `expires_at` and when `code_used` names it, asked about again after a `reset` or
+  reconnect. A `code_used` of any code this watch made, the one being replaced included,
+  names the device to the listeners once; a code the server reports used with no name
+  is renewed and names nobody. A code that cannot be made is `CodeView::Failed` until
+  `new_code()`. A code exists only while a listener watches: the last listener to go,
+  by `unwatch` or dropped for an error, withdraws it, and any made in flight, and ends
+  the task, which drops its share of the stream. A task told to stop does nothing more,
+  even while a request of its own is still out, so a watch soon after has one task
+  keeping the code; `new_code()` with nobody watching makes none
+  ([auth.md](auth.md#pairing)).
 - Rust-only, `active_client()`: an `ApiClient` for the active library.
 - `shell()` is the `ShellModel`: one for the core's life, following the active library,
   so an app keeps one listener across a switch (owner's choice, 2026-12-09, with
@@ -250,21 +264,32 @@ before any request) and `HoardCore`:
   { next_attempt_in_ms }` or `Ended { reason }`, the reason `DeviceRevoked` (a 401) or
   `Refused { status, detail }`: an end reaches Kotlin as a state, not as an error.
   `watch(listener)` and `unwatch(id)` take a `ShellListener`; while at least one
-  listener watches, one task holds the active library's event stream, reads the
+  listener watches, one task holds a share of the active library's event stream, the
+  one its grids share ([Listeners](#listeners)), reads the
   library's name, the user (`GET /api/me`), the Inbox's count and every page of the
   top-level collections at each (re)connection and `reset`, and the Inbox's count again
   at each `items_changed` naming the Inbox or a place this build does not know, the
   notice that makes a new item [ready](server.md#items) included (a burst
-  of notices costs one read in flight and one after it). A read that fails keeps what
-  was known, to be tried at the next (re)connection, `reset` or notice. When the active
-  library changes (a switch, a forget, a pairing) the stream is dropped, the state
-  starts over for the new library (its entry's names, the rest unknown, `Connecting`, or
-  `NoLibrary` with none; a library with no token kept is `Ended { DeviceRevoked }` and
-  opens no stream) and a new stream opens; what an older library's request answers
-  later is dropped. An `Ended` stays so until the library changes, and the last
-  `unwatch` leaves the connection as it was. The last listener to go closes the stream.
-  `retry_now()` ends the wait before the active library's next attempt, so that the
-  attempt is made at once (the Can't reach page's Try again); while connected, connecting,
+  of notices costs one read in flight and one after it). A `collections_changed` reads
+  the top-level collections again (a read begun before `make_collection` is still
+  dropped), and a `me_changed` reads `GET /api/me` and the Inbox's count again, so the role,
+  the abilities and the role the library entry keeps change without a reconnect, and the
+  count follows the sensitive switches; `tags_changed` and
+  `fields_changed` leave the shell alone. A read that fails keeps what was known, and
+  while the stream stays connected is tried again, only the parts that failed, after
+  the stream's waits (`EventSettings`): the first, doubling to the longest, and back to
+  the first once a round of reads succeeds; a new connection state, a `reset` or a
+  notice that schedules a read replaces the pending retry (owner's choice, 2026-12-15,
+  with `change-notices`). When the active
+  library changes (a switch, a forget, a pairing) the share is dropped (and the stream
+  closed, when nothing else holds it), the state starts over for the new library (its
+  entry's names, the rest unknown, `Connecting`, or `NoLibrary` with none; a library with
+  no token kept is `Ended { DeviceRevoked }` and subscribes to no stream) and the new
+  library's stream is subscribed to; what an older library's request answers later is
+  dropped. An `Ended` stays so until the library changes, and the last `unwatch` leaves
+  the connection as it was. The last listener to go drops the share.
+  `retry_now()` ends the wait before the active library's stream's next attempt, for its
+  grids too, so that the attempt is made at once (the Can't reach page's Try again); while connected, connecting,
   ended or not watched it does nothing and leaves nothing behind to cut a later wait
   short.
   `make_collection(name, parent)` checks the name as the server does (trimmed; not
@@ -279,9 +304,7 @@ before any request) and `HoardCore`:
   position)` read and save, at once, the place and position last shown for the active
   library; `Place` is `All`, `Inbox`, `Trash`, `Collections`, `Tags`, `Collection { id }`
   or `Tag { id }`, and the app calls `keep_last_shown` when it wants the place kept
-  (GNOME as it closes, Android in `onStop`), not on every scroll. The collections' own
-  changes made by another device, and a changed role, are not announced yet: the shell
-  reads them again at the next (re)connection or `reset`. `keep_last_shown` fails with a
+  (GNOME as it closes, Android in `onStop`), not on every scroll. `keep_last_shown` fails with a
   `ShellError`: `NoLibrary` or `Failed`.
 
 - `grid(place, utc_offset_minutes, units)` makes a `GridModel` (`hoard_core::grid`) of a
@@ -313,7 +336,7 @@ before any request) and `HoardCore`:
   `sortable` is every built-in key in `BUILT_IN_KEYS`' order, each a `SortField { key,
   name, kind }` (`name` only for a custom field, which the app names otherwise), then the
   custom fields in the server's order; the fields are read when the grid is made and at
-  each reload, since a change of them is not announced (issue #80). `GridOrder` is
+  each reload, which a `fields_changed` brings. `GridOrder` is
   `Field { key, descending }`, `Random { seed }`, `Collection` and `Trashed { descending
   }`, `hoard_api::Sort` in the core's own type; `own_order` is true in a regular
   collection and `trashed_order` in the Trash, and `set_order` refuses the order a place
@@ -428,9 +451,15 @@ before any request) and `HoardCore`:
     in order, are the stored page's, so a title or a badge changes in place and an item
     that left or moved sets `may_have_changed` instead. Any other that touches the place,
     and `reset` (`react_to_reset`), set `may_have_changed`, which
-    `reload()` clears; counts and tiles stay as they were until then. A collection's own
-    changes and the tag tree's are not announced (issues #75, #68), and the grid shows
-    them at its next reload.
+    `reload()` clears; counts and tiles stay as they were until then. The notices that
+    name no items are met as an `items_changed` that touches the grid, by
+    `Data::react_to_notice`: from this device a reload now (held back to
+    `may_have_changed` while a viewer is open), from another `may_have_changed`. A
+    `tags_changed` touches the tag grids (`Tags`, `Tag`), any grid showing a search and
+    any smart collection (or one not read yet), whose queries may name tags; a
+    `collections_changed` the collection grids (`Collections`, `Collection`); a
+    `fields_changed` and a `me_changed` every grid (its sortable keys and queries, and
+    the sensitive switches that decide what it holds). Any other grid ignores the notice.
   - `watch(listener)` and `unwatch(id)` take a `GridListener` (`on_change(state:
     GridState)`), with the notifier of the shell. Dropping the model stops its tasks and
     its share of the stream, and an answer that arrives after it stores nothing and
@@ -449,8 +478,16 @@ before any request) and `HoardCore`:
   `file_request` builds for the default version of the first page, file name, media
   type, `type_name`, size, width, height, duration), `subtitles` and `cover`
   (`ViewerAttachment`: request, file name, media type). For one item it is `None` until
-  read. `type_name` is from a table of the media types the probe knows (PNG, JPEG, ...
-  PDF), else the file name's extension in capitals, else `None`. `ViewerStatus` is
+  read. `type_name` is from a table of the media types the probe knows (PNG, JPEG, ...),
+  else the file name's extension in capitals, else `None`. The file is always in the
+  [set](server.md#formats), so every platform shows it. To come with `vm-formats`:
+  `ViewerItem::original`, an `Option<ViewerOriginal>` with the request, file name, media
+  type, `type_name` and size of the first page's
+  [original](data-model.md#items-and-their-files) when it has one, for Open Original in
+  Another App; the original's type name and size in `Details`' `files`; the names of the
+  convertible formats (JPEG XL, HEIC, TIFF, ...) in the type-name table; and a `kind` of
+  the four kinds, with `Other` kept only as what a kind this build does not know
+  becomes (below). `ViewerStatus` is
   `Loading`, `Ready`, `Failed { reason, can_retry }` (the grid's `GridFailure`) or
   `Gone` (a 404, or the item in the Trash where the grid is not the Trash). `details`
   are `Details { title, description, tags, collections, fields, files }` read with the
@@ -487,7 +524,8 @@ before any request) and `HoardCore`:
     Each step counts, an answer to an earlier step is dropped, and so is one to an
     earlier read of the same step.
   - **What may have changed.** The viewer holds its own `Subscription` to the library's
-    shared stream. An `items_changed` naming the current item, and `reset`, read it again
+    shared stream. An `items_changed` naming the current item, `reset`, and a
+    `tags_changed`, `collections_changed`, `fields_changed` or `me_changed` read it again
     and replace its file and details in place; a failure of that read leaves what is
     shown. A 404, or an item in the Trash, is `Gone`, and `next()` and `previous()` still
     move on; a notice naming a gone item reads it again, and if it is there and not
@@ -552,7 +590,17 @@ before any request) and `HoardCore`:
   `TooLarge` (413), `NotAllowed` (403), `DeviceRevoked` (401), `Refused { status, detail
   }` (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`, `Failed` and
   an `Unreadable` file that failed while sending can be retried; a path that could not
-  be read at all, and the refusals, cannot. A commit refused with a 5xx is treated as
+  be read at all, and the refusals, cannot. To come with `vm-formats`: `NotMedia` and
+  `NotConvertible`, for a file the library refused after its commit because it is not
+  media Hoard takes or because the library could not read or convert it
+  ([server.md](server.md#from-a-file-to-a-ready-item)); the queue learns of it from the
+  event stream, as it learns that an item is ready, and neither can be retried. A row
+  waiting on a processing item another upload made fails the same way when that item is
+  refused. A `Processing` row then says that its item's file is being converted, with
+  the conversion's progress. **Open**, for that slice: how that progress reaches the
+  row, with the server's side of it; and what a folder's walk does with files whose
+  names say they are not media (proposed: they are passed over, and the list says how
+  many). A commit refused with a 5xx is treated as
   one whose answer was lost: `NoAnswer`, since the server may have failed after it made
   the item and a proxy's 502 or 504 may follow a commit that was made. `retry(row)` puts
   a failed row that can be tried again at the end of the queue: it resumes its upload if
@@ -593,9 +641,9 @@ before any request) and `HoardCore`:
   replaces, a bold run) is in the unit the app names when it gets one, `TextUnits`:
   `Utf8` bytes, `Utf16` code units or `Chars` (owner's choice, 2026-12-09, with
   `core-query-editing`). A position inside a character, or between the two units of a
-  UTF-16 pair, is moved back to its start; one past the end is the end. The editor has
-  no state: it reads the active library at each call, so it follows a switch. It checks
-  and suggests:
+  UTF-16 pair, is moved back to its start; one past the end is the end. The editor reads
+  the active library at each call, so it follows a switch; the one thing it keeps is the
+  fields list below. It checks and suggests:
   - `check(text)` is a `QueryCheck`: the `mistakes` (`Mistake`: a `TextSpan`, a
     `MistakeKind`, `unfinished`) of `hoard_query::parse`, and a `state`: `Wrong` when any
     mistake is not unfinished, else `Incomplete` when any is, else `Good`. `MistakeKind`
@@ -608,8 +656,8 @@ before any request) and `HoardCore`:
     `hoard_query::expected_at`. Nothing is suggested when nothing is typed, or when neither
     a tag nor a key may be typed there; a value is never suggested yet. Tags come first
     (`GET /api/tags/suggestions`), then keys, `limit` in all: the built-in keys, the
-    keywords and the custom fields' keys (`GET /api/fields`, read with each suggestion
-    that may hold a key, the two requests made together) whose folded form starts with
+    keywords and the custom fields' keys (`GET /api/fields`, read with the tag lookup
+    unless the editor holds the list, the two requests made together) whose folded form starts with
     what is typed. A `Suggestion` has `shown` (a tag's name, its alias when one matched,
     or the key), `bold` (the run of `shown` that matched), `replacement`, `replaces` (the
     word's whole token, else what was typed of it) and a `SuggestionKind`: `Tag { id,
@@ -619,6 +667,12 @@ before any request) and `HoardCore`:
   - `suggest_tags(text, limit)` is the tag lookup alone, for a field that takes one
     tag's name (Add With Options): the replacement is the plain name and `replaces` the
     whole text.
+  - When the fields cannot be read, `suggest` answers the tag suggestions and the
+    built-in keys without the custom ones; the editor keeps the active library's fields
+    list while that library's shared event stream is connected, and drops it on
+    `fields_changed`, a `reset`, a lost connection or a switch of library (owner's
+    choice, 2026-12-15, with `change-notices`). A list read before such a drop is not
+    kept if it answers after it.
   - Both `suggest`s fail with a `QueryEditingError`: `NoLibrary`, `NoAnswer`, `Failed`.
 
 Every record and error a view-model exports is its own type, converted from `hoard-api`
@@ -958,12 +1012,27 @@ by `hoard_core::events`: `EventStream::start(&core, client)` holds one stream pe
 library on the core's runtime, and dropping it closes the connection and stops the
 task. It parses the server-sent events (`events::parser::SseParser`, the HTML standard's
 rules for the `id` and `data` fields), resumes with `Last-Event-ID` after any drop, and
-reconnects after 1 second, doubling to 30, each wait within ±20 %, back to 1 second once
-a stream opens (`EventSettings`); it stops only on a 4xx answer, such as 401 for a
-revoked device. A stream that ends or is lost, a 5xx, a refused connection, an answer
-that is not `text/event-stream` and a body silent past the idle limit are all retried.
+reconnects after 1 second, doubling to 30, each wait within ±20 % (`EventSettings`,
+which a stream clamps where it starts: the first wait at least 10 ms, the longest at
+least the first, neither more than an hour, so that no setting makes a tight loop or
+overflows). The
+wait goes back to 1 second only once a stream has stayed open for the longest wait, so a
+server that accepts and drops at once is still backed off from (owner's choice,
+2026-12-15, with `stream-hardening`). It stops only on a 4xx answer other than 408 and
+429, such as 401 for a revoked device; a 408 or 429 is retried with the usual backoff
+(owner's choice, 2026-12-15). A stream that ends or is lost, a 5xx, a refused
+connection, an answer that is not `text/event-stream` and a body silent past the idle
+limit are all retried.
 An event whose `data` is not a `ServerEvent` is skipped; its `id` still counts for
-resuming.
+resuming. An `id` whose value holds a byte outside printable ASCII (0x20 to 0x7E) is
+ignored, so the last ID stays what it was: the ID goes back in a header, and the HTML
+standard, which takes any ID without NUL, would let a server stop every reconnect. The
+parser holds a line of 1 MiB at most (`MAX_LINE`) and a block whose `data` is 8 MiB at
+most (`MAX_DATA`); past either it frees what it held and the connection counts as lost,
+retried with backoff and resumed from the last ID, so a server cannot make the core
+buffer without end.
+An event too large for the limits keeps the stream `Retrying`, each reconnect getting it
+again, until the server's buffer has moved past it and it sends `reset`.
 
 `EventStream::subscribe` gives a `Subscription`; its `next()` returns `Update`s: a
 `ServerEvent`, or a `Connection` state, which is the shell's one connection fact
@@ -975,19 +1044,28 @@ on a broadcast channel of 256. A subscriber that falls behind receives
 `ServerEvent::Reset` in place of what it missed, then the latest connection state,
 then the updates still held; if the stream ended meanwhile, it receives `Reset`, then
 `Ended`, and then `None`. The
-developer client shows them: `hoard-dev events`.
+developer client shows them: `hoard-dev events` prints each as a JSON line, and on
+Ctrl-C drops the stream, prints `{"stopped":true}` and exits with status 0.
 
 The stream's tests (`events/tests.rs`) run on a paused `Core::paused()`
 ([the runtime](#async-functions-and-the-runtime)) against a scripted platform client,
 so the backoff takes no time; the one against a real socket runs on `Core::new()`.
 
-The grids of one library share one `EventStream` (`events::shared::Streams`, kept by
-library id and device id with the libraries' shared state and holding each stream
-weakly), started by the first grid that subscribes and dropped after the last, each grid
-holding a `Subscription` for its whole life, so a grid in the back stack still learns that it may have changed (owner's
-choice, 2026-12-10, with `vm-library`). The viewer, and the upload list while any of its
-rows waits for an item, subscribe to the same streams. The shell and sharing still hold a stream each
-(issue #98).
+The view-models of one library share one `EventStream` (`events::shared::Streams`, kept
+by library id and device id with the libraries' shared state and holding each stream
+weakly), started by the first that subscribes and dropped after the last, so a library
+has one `GET /api/events` connection however many watch it. Each grid holds a
+`Subscription` for its whole life, so a grid in the back stack still learns that it may
+have changed (owner's choice, 2026-12-10, with `vm-library`). The viewer, and the upload
+list while any of its rows waits for an item, subscribe to the same streams, and so does
+the query editor while it keeps the fields list (it drops its share, and the stream with
+it when nothing else holds it, at a switch or a forget of the active library). So do the
+shell, while watched, for the active library (it drops its share at a switch and at the
+last `unwatch`), and sharing, while watched, for the bundled library (its last `unwatch`
+drops its share, and so does the end of its stream). A stream keeps the backoff it was
+started with (`Streams::subscribe_with` takes the settings of a stream it starts). A
+stream that has ended is not handed out again: those holding it keep it, and the next
+subscriber gets a new one, which makes its own attempt.
 
 What Kotlin receives is a view-model's state, through a listener. `vm-libraries`
 exported the first, `LibrariesListener`, whose one method returns a `Result` (see

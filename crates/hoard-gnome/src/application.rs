@@ -24,6 +24,7 @@ use hoard_core::shell::{ShellListener, ShellState};
 
 use crate::background::{self, Close};
 use crate::dialogs;
+use crate::originals;
 use crate::paths::Paths;
 use crate::portal::{self, System};
 use crate::preferences::Preferences;
@@ -33,6 +34,7 @@ use crate::share_dialog::ShareDialog;
 use crate::sharing;
 use crate::strings;
 use crate::supervisor::{Action, Event, LibraryState, Supervisor};
+use crate::viewer::wheel::ScrollWheel;
 use crate::window::Window;
 
 /// How often the server is asked whether it answers while it starts.
@@ -58,6 +60,8 @@ pub struct App {
     application: adw::Application,
     paths: Paths,
     settings: RefCell<Settings>,
+    /// What the viewer's plain wheel does: the setting, which open viewers read.
+    scroll_wheel: Rc<Cell<ScrollWheel>>,
     supervisor: RefCell<Supervisor>,
     /// The running server and its generation.
     process: RefCell<Option<(u64, ServerProcess)>>,
@@ -112,9 +116,11 @@ pub struct App {
 impl App {
     pub fn new(application: &adw::Application) -> Rc<App> {
         let paths = Paths::find();
+        let settings = Settings::load(paths.settings.clone());
         Rc::new(App {
             application: application.clone(),
-            settings: RefCell::new(Settings::load(paths.settings.clone())),
+            scroll_wheel: Rc::new(Cell::new(settings.scroll_wheel())),
+            settings: RefCell::new(settings),
             paths,
             supervisor: RefCell::new(Supervisor::new()),
             process: RefCell::new(None),
@@ -150,6 +156,9 @@ impl App {
     /// and the keys of the window's actions: Ctrl+Q, Ctrl+comma, Ctrl+?, F10, F9,
     /// Ctrl+W, and F5 and Ctrl+R.
     pub fn install_actions(self: &Rc<Self>) {
+        // Only the first launch gets here, not a second one that hands over to it: what
+        // a crash left of the last run's originals goes.
+        originals::clear_in_background(&originals::root());
         let app = Rc::downgrade(self);
         let quit = gio::ActionEntry::builder("quit")
             .activate(move |_: &adw::Application, _, _| {
@@ -320,6 +329,28 @@ impl App {
                 }
             }
         };
+        let viewer_details = self.settings.borrow().viewer_details();
+        let on_viewer_details = {
+            let app = Rc::downgrade(self);
+            move |open| {
+                if let Some(app) = app.upgrade()
+                    && let Err(error) = app.settings.borrow_mut().set_viewer_details(open)
+                {
+                    eprintln!("hoard-gnome: could not keep the settings: {error}");
+                }
+            }
+        };
+        let viewer_repeat = self.settings.borrow().playback_repeat();
+        let on_viewer_repeat = {
+            let app = Rc::downgrade(self);
+            move |on| {
+                if let Some(app) = app.upgrade()
+                    && let Err(error) = app.settings.borrow_mut().set_playback_repeat(on)
+                {
+                    eprintln!("hoard-gnome: could not keep the settings: {error}");
+                }
+            }
+        };
         let window = Window::new(
             &self.application,
             size,
@@ -329,6 +360,11 @@ impl App {
             on_close,
             tile_size,
             on_tile_size,
+            viewer_details,
+            on_viewer_details,
+            viewer_repeat,
+            on_viewer_repeat,
+            self.scroll_wheel.clone(),
         );
         window.draw(self.supervisor.borrow().state());
         if let Some(core) = &*self.core.borrow() {
@@ -496,6 +532,18 @@ impl App {
                     }
                 }
             },
+            self.scroll_wheel.get(),
+            {
+                let app = weak.clone();
+                move |mode| {
+                    if let Some(app) = app.upgrade() {
+                        app.scroll_wheel.set(mode);
+                        if let Err(error) = app.settings.borrow_mut().set_scroll_wheel(mode) {
+                            eprintln!("hoard-gnome: could not keep the settings: {error}");
+                        }
+                    }
+                }
+            },
             &self.paths.library,
         ));
         preferences.draw(self.supervisor.borrow().state());
@@ -519,6 +567,11 @@ impl App {
 
     /// Keeps the window's size, hides the window and stops the server, then quits.
     fn quit(self: &Rc<Self>) {
+        // Nothing is written after the cache is removed.
+        if let Some(window) = &*self.window.borrow() {
+            window.stop_fetches();
+        }
+        originals::clear(&originals::root());
         self.hold
             .borrow_mut()
             .get_or_insert_with(|| self.application.hold());

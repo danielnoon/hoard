@@ -1,0 +1,403 @@
+//! The details pane: the sections of `details` for the item shown, drawn into a toolbar
+//! view with a header of its own (docs/design/gnome-screens.md, Details).
+//!
+//! It is one widget, which an `AdwMultiLayoutView` moves between the end pane of a split
+//! view and a bottom sheet. It is rebuilt only when what it shows changes.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
+
+use adw::prelude::*;
+use gtk::accessible::AccessibleExtManual;
+use gtk::{gio, glib};
+use hoard_core::grid::PathStep;
+use hoard_core::shell::Place;
+use hoard_core::viewer::{Details, ViewerState};
+
+use crate::strings;
+
+use super::details::{self, PaneState, Value};
+
+/// The wait for the details after which a spinner shows.
+const SPINNER_AFTER: Duration = Duration::from_secs(1);
+
+/// What the pane asks of the viewer.
+pub struct PaneEvents {
+    /// A tag or collection chip was pressed: go to that place, whose name and path
+    /// (its ancestors, nearest last) these are.
+    pub go_to: Box<dyn Fn(Place, String, Vec<PathStep>)>,
+    /// Try Again was pressed.
+    pub retry: Box<dyn Fn()>,
+}
+
+/// What was drawn last, to draw again only when it changes.
+#[derive(PartialEq)]
+struct Drawn {
+    item: Option<String>,
+    title: Option<String>,
+    state: PaneState,
+    details: Option<Details>,
+}
+
+pub struct DetailsPane {
+    root: adw::ToolbarView,
+    header: adw::HeaderBar,
+    scrolled: gtk::ScrolledWindow,
+    content: gtk::Box,
+    /// What takes the focus when the widget that had it is removed.
+    focus_target: gtk::Widget,
+    events: PaneEvents,
+    /// The last state shown, for when the spinner's wait ends.
+    state: RefCell<Option<ViewerState>>,
+    waited: Cell<bool>,
+    wait: RefCell<Option<glib::SourceId>>,
+    drawn: RefCell<Option<Drawn>>,
+}
+
+impl DetailsPane {
+    pub fn new(events: PaneEvents, focus_target: gtk::Widget) -> Rc<DetailsPane> {
+        let header = adw::HeaderBar::builder()
+            .title_widget(&adw::WindowTitle::new(strings::details(), ""))
+            .show_start_title_buttons(false)
+            .show_back_button(false)
+            .build();
+        let content = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(18)
+            .margin_top(6)
+            .margin_bottom(18)
+            .margin_start(12)
+            .margin_end(12)
+            .build();
+        let scrolled = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vexpand(true)
+            // A sheet is as tall as what is in it, up to what the window leaves.
+            .propagate_natural_height(true)
+            .child(&content)
+            .build();
+        let root = adw::ToolbarView::builder()
+            .content(&scrolled)
+            .css_classes(["hoard-details"])
+            .build();
+        root.add_top_bar(&header);
+        Rc::new(DetailsPane {
+            root,
+            header,
+            scrolled,
+            content,
+            focus_target,
+            events,
+            state: RefCell::new(None),
+            waited: Cell::new(false),
+            wait: RefCell::new(None),
+            drawn: RefCell::new(None),
+        })
+    }
+
+    pub fn widget(&self) -> &adw::ToolbarView {
+        &self.root
+    }
+
+    /// The most height the pane asks for, which is what a sheet is: the pane scrolls past
+    /// it. `None` for the pane beside the media, which has all the height.
+    pub fn set_max_height(&self, height: Option<i32>) {
+        self.scrolled.set_max_content_height(height.unwrap_or(-1));
+    }
+
+    pub fn header(&self) -> &adw::HeaderBar {
+        &self.header
+    }
+
+    /// Shows `state`: nothing is built again unless what the pane shows has changed.
+    pub fn show(self: &Rc<Self>, state: &ViewerState) {
+        let id = state.item.as_ref().map(|item| item.id.clone());
+        let (new_item, was_waiting) = {
+            let drawn = self.drawn.borrow();
+            (
+                drawn.as_ref().is_none_or(|drawn| drawn.item != id),
+                drawn.as_ref().is_some_and(|drawn| {
+                    matches!(drawn.state, PaneState::Title | PaneState::Spinner)
+                }),
+            )
+        };
+        // The wait for a second starts again for a new item, and when the pane goes back
+        // to loading from something else (Try Again).
+        let loading_again = !was_waiting && details::pane_state(state, false) == PaneState::Title;
+        if new_item || loading_again {
+            self.waited.set(false);
+            if let Some(timer) = self.wait.borrow_mut().take() {
+                timer.remove();
+            }
+        }
+        *self.state.borrow_mut() = Some(state.clone());
+        let pane = details::pane_state(state, self.waited.get());
+        if pane == PaneState::Title && self.wait.borrow().is_none() {
+            let weak = Rc::downgrade(self);
+            let timer = glib::timeout_add_local_once(SPINNER_AFTER, move || {
+                if let Some(pane) = weak.upgrade() {
+                    pane.wait.borrow_mut().take();
+                    pane.waited.set(true);
+                    let state = pane.state.borrow().clone();
+                    if let Some(state) = state {
+                        pane.show(&state);
+                    }
+                }
+            });
+            *self.wait.borrow_mut() = Some(timer);
+        } else if pane != PaneState::Title
+            && pane != PaneState::Spinner
+            && let Some(timer) = self.wait.borrow_mut().take()
+        {
+            timer.remove();
+        }
+        let title = state
+            .details
+            .as_ref()
+            .and_then(|details| details.title.clone())
+            .or_else(|| state.item.as_ref().and_then(|item| item.title.clone()))
+            .filter(|title| !title.is_empty());
+        let drawn = Drawn {
+            item: id,
+            title,
+            state: pane,
+            details: state.details.clone(),
+        };
+        if self.drawn.borrow().as_ref() == Some(&drawn) {
+            return;
+        }
+        // A rebuild removes what had the focus: it goes back to the media.
+        let had_focus = self
+            .root
+            .root()
+            .and_then(|root| root.focus())
+            .is_some_and(|focus| focus.is_ancestor(&self.content));
+        self.draw(&drawn);
+        if had_focus {
+            self.focus_target.grab_focus();
+        }
+        if new_item {
+            self.scrolled.vadjustment().set_value(0.0);
+        }
+        *self.drawn.borrow_mut() = Some(drawn);
+    }
+
+    fn draw(self: &Rc<Self>, drawn: &Drawn) {
+        while let Some(child) = self.content.first_child() {
+            self.content.remove(&child);
+        }
+        if drawn.state == PaneState::Gone {
+            return;
+        }
+        let details = drawn.details.as_ref();
+        let description = details
+            .and_then(|details| details.description.clone())
+            .filter(|description| !description.is_empty());
+        if drawn.title.is_some() || description.is_some() {
+            let head = gtk::Box::new(gtk::Orientation::Vertical, 6);
+            if let Some(title) = &drawn.title {
+                head.append(&text_label(title, &["title-2"]));
+            }
+            if let Some(description) = &description {
+                head.append(&text_label(description, &["dim-label"]));
+            }
+            self.content.append(&head);
+        }
+        match drawn.state {
+            PaneState::Title | PaneState::Gone => {}
+            PaneState::Spinner => {
+                let spinner = adw::Spinner::builder()
+                    .halign(gtk::Align::Center)
+                    .width_request(32)
+                    .height_request(32)
+                    .margin_top(12)
+                    .build();
+                self.content.append(&spinner);
+            }
+            PaneState::Failed { can_retry } => {
+                let failed = gtk::Box::new(gtk::Orientation::Vertical, 12);
+                failed.set_margin_top(12);
+                failed.append(&text_label(strings::details_could_not_load(), &["heading"]));
+                if can_retry {
+                    let retry = gtk::Button::builder()
+                        .label(strings::try_again())
+                        .css_classes(["pill"])
+                        .halign(gtk::Align::Center)
+                        .build();
+                    retry.connect_clicked({
+                        let weak = Rc::downgrade(self);
+                        move |_| {
+                            if let Some(pane) = weak.upgrade() {
+                                (pane.events.retry)();
+                            }
+                        }
+                    });
+                    failed.append(&retry);
+                }
+                self.content.append(&failed);
+            }
+            PaneState::Ready => {
+                if let Some(details) = details {
+                    self.sections(details);
+                }
+            }
+        }
+    }
+
+    /// The sections that have something in them.
+    fn sections(self: &Rc<Self>, details: &Details) {
+        if !details.tags.is_empty() {
+            let chips = chips();
+            for tag in &details.tags {
+                let path = details::path_text(&tag.path, &tag.name);
+                let chip = self.chip("tag-symbolic", &tag.name, &path);
+                let (id, name, steps) = (tag.id, tag.name.clone(), tag.path.clone());
+                self.on_chip(&chip, Place::Tag { id }, name, steps);
+                chips.append(&chip);
+            }
+            self.section(strings::place_tags(), &chips);
+        }
+        if !details.collections.is_empty() {
+            let chips = chips();
+            for collection in &details.collections {
+                let path = details::path_text(&collection.path, &collection.name);
+                let chip = self.chip("collection-symbolic", &path, &path);
+                let (id, name, steps) = (
+                    collection.id,
+                    collection.name.clone(),
+                    collection.path.clone(),
+                );
+                self.on_chip(&chip, Place::Collection { id }, name, steps);
+                chips.append(&chip);
+            }
+            self.section(strings::collections_heading(), &chips);
+        }
+        if !details.fields.is_empty() {
+            let zone = glib::TimeZone::local();
+            let group = adw::PreferencesGroup::new();
+            for field in &details.fields {
+                let name = details::field_name(field);
+                group.add(&self.field_row(&name, details::field_value(&field.value, &zone)));
+            }
+            self.section(strings::details_fields(), &group);
+        }
+        let group = adw::PreferencesGroup::new();
+        for (name, value) in details::file_rows(&details.files) {
+            group.add(&property_row(&name, &value));
+        }
+        self.section(strings::details_file(), &group);
+    }
+
+    fn section(&self, heading: &str, body: &impl IsA<gtk::Widget>) {
+        let section = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        section.append(&text_label(heading, &["heading"]));
+        section.append(body);
+        self.content.append(&section);
+    }
+
+    /// A pill with an icon and a name.
+    fn chip(&self, icon: &str, label: &str, tooltip: &str) -> gtk::Button {
+        let inside = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        inside.append(&gtk::Image::from_icon_name(icon));
+        let name = gtk::Label::builder()
+            .label(label)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build();
+        inside.append(&name);
+        gtk::Button::builder()
+            .child(&inside)
+            .css_classes(["flat", "hoard-chip"])
+            .tooltip_text(tooltip)
+            .build()
+    }
+
+    fn on_chip(
+        self: &Rc<Self>,
+        chip: &gtk::Button,
+        place: Place,
+        name: String,
+        path: Vec<PathStep>,
+    ) {
+        let weak = Rc::downgrade(self);
+        chip.connect_clicked(move |_| {
+            if let Some(pane) = weak.upgrade() {
+                (pane.events.go_to)(place, name.clone(), path.clone());
+            }
+        });
+    }
+
+    fn field_row(&self, name: &str, value: Value) -> adw::ActionRow {
+        match value {
+            Value::Text(text) => property_row(name, &text),
+            Value::Stars { filled } => {
+                let row = property_row(name, &details::stars_text(filled));
+                row.upcast_ref::<gtk::Widget>().update_property(&[
+                    gtk::accessible::Property::Label(&format!(
+                        "{name}, {}",
+                        details::stars_label(filled)
+                    )),
+                ]);
+                row
+            }
+            Value::Link(url) => {
+                let row = property_row(name, &url);
+                if let Some(target) = details::link_target(&url).map(str::to_owned) {
+                    row.set_subtitle_selectable(false);
+                    row.set_activatable(true);
+                    row.add_suffix(&gtk::Image::from_icon_name("adw-external-link-symbolic"));
+                    row.connect_activated(move |row| {
+                        let window = row.root().and_downcast::<gtk::Window>();
+                        gtk::UriLauncher::new(&target).launch(
+                            window.as_ref(),
+                            gio::Cancellable::NONE,
+                            |result| {
+                                if let Err(error) = result {
+                                    eprintln!("hoard-gnome: could not open the link: {error}");
+                                }
+                            },
+                        );
+                    });
+                }
+                row
+            }
+        }
+    }
+}
+
+impl Drop for DetailsPane {
+    fn drop(&mut self) {
+        if let Some(timer) = self.wait.take() {
+            timer.remove();
+        }
+    }
+}
+
+fn chips() -> adw::WrapBox {
+    adw::WrapBox::builder()
+        .child_spacing(6)
+        .line_spacing(6)
+        .build()
+}
+
+fn text_label(text: &str, classes: &[&str]) -> gtk::Label {
+    gtk::Label::builder()
+        .label(text)
+        .xalign(0.0)
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .selectable(true)
+        .css_classes(classes.to_vec())
+        .build()
+}
+
+/// A row with the name above its value, which can be selected.
+fn property_row(name: &str, value: &str) -> adw::ActionRow {
+    adw::ActionRow::builder()
+        .title(name)
+        .subtitle(value)
+        .use_markup(false)
+        .subtitle_selectable(true)
+        .css_classes(["property"])
+        .build()
+}

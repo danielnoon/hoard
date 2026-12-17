@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +67,7 @@ import dev.beaw.hoard.net.LocalNetworkAsker
 import dev.beaw.hoard.net.holdsLocalNetwork
 import dev.beaw.hoard.ui.MediumWidth
 import dev.beaw.hoard.ui.StatusButton
+import dev.beaw.hoard.ui.GridRef
 import dev.beaw.hoard.ui.Notice
 import dev.beaw.hoard.ui.StatusPage
 import dev.beaw.hoard.ui.windowWidthDp
@@ -134,6 +136,8 @@ fun LibraryFrame(
     onAbout: () -> Unit,
     onPairAgain: () -> Unit,
     onNoLibrary: (Notice?) -> Unit,
+    /** Opens the viewer over a grid at a position among its items. */
+    onOpenViewer: (library: String, grid: GridRef, position: Long) -> Unit = { _, _, _ -> },
 ) {
     val state = model.state
     val wide = windowWidthDp() >= MediumWidth
@@ -228,6 +232,23 @@ fun LibraryFrame(
     val shownGrid = shownHolder?.view
     val local by produceState(false, state.shell.connection, shownGrid?.shownSomething, state.address, state.recheck) {
         value = model.localWithoutPermission(state.shell.connection, shownGrid?.shownSomething == true, state.address)
+    }
+    // While the banner shows, a tab switch or a request of the shown grid that succeeded asks the core
+    // to try at once, so the banner does not wait out the core's backoff (`retryOnActivity`).
+    val nudge by rememberUpdatedState {
+        if (retryOnActivity(state.shell.connection, shownGrid?.shownSomething == true)) model.retryNow()
+    }
+    var firstTab by remember { mutableStateOf(true) }
+    LaunchedEffect(stacks.tab) {
+        if (firstTab) firstTab = false else nudge()
+    }
+    val gridStatus = shownGrid?.state?.status
+    var previousStatus by remember { mutableStateOf<GridStatus?>(null) }
+    LaunchedEffect(gridStatus) {
+        if (gridStatus != null) {
+            if (gridRequestSucceeded(previousStatus, gridStatus)) nudge()
+            previousStatus = gridStatus
+        }
     }
     var listOpen by rememberSaveable { mutableStateOf(false) }
     // A row's action closes the list at once as far as the saved state goes, and the sheet
@@ -387,6 +408,10 @@ fun LibraryFrame(
                             onBack = leave,
                             onOpen = {},
                             onSearchEverywhere = { widen(true) },
+                            onOpenItem = { position ->
+                                val ref = GridRef.OfSearch(shown.id, token(shown.place), shown.text, shown.everywhere)
+                                onOpenViewer(libraryId, ref, position)
+                            },
                         )
                     },
                 ) { place ->
@@ -436,6 +461,7 @@ fun LibraryFrame(
                         },
                         onBack = { stacks.back(from = place)?.let { stacks = it } },
                         onOpen = { opened -> stacks = stacks.open(opened, from = place) },
+                        onOpenItem = { position -> onOpenViewer(libraryId, GridRef.OfPlace(token(place)), position) },
                     )
                 }
             }

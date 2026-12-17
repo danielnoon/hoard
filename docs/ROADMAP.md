@@ -396,7 +396,7 @@ minute ([gnome.md](design/gnome.md#development-copy),
 owner's feedback, never evidence: CI's Flatpak is the check
 ([decision 0078](decisions/0078-a-development-copy-of-the-gnome-app.md)).
 
-- [ ] `design-gnome-dev-copy` (design slice, written by the track's orchestrator on the
+- [x] `design-gnome-dev-copy` (design slice, written by the track's orchestrator on the
   large model and reviewed on the extra-large, owner's choice 2026-12-17): the development copy, and
   the rule that CI's Flatpak stays the check, written into this roadmap, decision 0078,
   [gnome.md](design/gnome.md#development-copy) and

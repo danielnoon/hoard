@@ -493,7 +493,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
 - [x] `purge-and-media` (large; after `server-storage`): a file request racing a purge
   answers 404; reconcile does not delete what a restored database lacks without a
   safeguard; purge and reconcile hardened. Takes issues #120, #122 and #123.
-- [ ] `probe-and-thumbnails` (medium; after `purge-and-media`): a video's date and
+- [x] `probe-and-thumbnails` (medium; after `purge-and-media`): a video's date and
   rotation, and an AVIF's alpha. Takes issues #105 and #109 (#108 is delivered by
   `items-ready`). Probing again (#106) waits until `formats-server` has settled what a
   probe does to a ready item (owner, 2026-12-16).

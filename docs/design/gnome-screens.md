@@ -126,7 +126,7 @@ In order ([library](mockups/gnome/library.png) (4 to 6)):
 | Sidebar button, only under 700 sp | `GtkToggleButton` | `sidebar-show-symbolic`, "Show Sidebar" |
 | Add | `AdwSplitButton` | `list-add-symbolic`, "Add Files"; the arrow, "More Ways to Add" |
 | Scope switch, over 700 sp while a search in a place is shown | `AdwToggleGroup` ([Scope](#scope)), at the start to balance View Options at the end (owner, 2026-12-12) | |
-| Upload progress, only under 700 sp and while files are added | `GtkMenuButton` with a custom ring | "Adding Files" |
+| Upload progress, only under 700 sp and while files are added | `GtkMenuButton` holding a ring the app draws (`progress_widgets.rs`) | "Adding Files" |
 | Search, as the header's title widget | Custom entry ([Search](#search)); under 500 sp an `AdwWindowTitle` with the place's name | |
 | Search button, only under 500 sp | `GtkToggleButton` | `system-search-symbolic`, "Search" |
 | View options | `GtkMenuButton` | `view-sort-descending-symbolic`, "View Options" |

@@ -476,18 +476,29 @@ impl App {
     }
 
     /// Gives Background Apps the line for the library's state now, unless it has it.
-    fn set_status(&self) {
+    fn set_status(self: &Rc<Self>) {
         let line = background::status_line(self.sharing.borrow().0, self.uploads.borrow().as_ref());
         if self.status.borrow().as_ref() == Some(&line) {
             return;
         }
-        *self.status.borrow_mut() = Some(line.clone());
-        glib::spawn_future_local(async move { portal::set_status(&line).await });
+        let app = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            // Kept only once the portal has taken it, so that the next change tries again.
+            if portal::set_status(&line).await
+                && let Some(app) = app.upgrade()
+            {
+                *app.status.borrow_mut() = Some(line);
+            }
+        });
     }
 
     /// The window was asked to close: hides it and, unless the system or the preference
     /// says otherwise, keeps the library running; otherwise quits.
     fn close_window(self: &Rc<Self>) {
+        // The question before a quit stands: the window stays up under it.
+        if self.asking.get() {
+            return;
+        }
         // Closing that quits asks first, with the window still up.
         let run = self.settings.borrow().background().run;
         if background::on_close(run, &self.system.get()) == Close::Quit && self.unsent() > 0 {
@@ -684,6 +695,8 @@ impl App {
             return;
         };
         if self.asking.replace(true) {
+            // Asked again (Ctrl+Q once more): the window comes up over what hid it.
+            self.show_window();
             return;
         }
         self.show_window();
@@ -698,10 +711,19 @@ impl App {
         dialog.connect_response(None, {
             let app = Rc::downgrade(self);
             move |_, response| {
-                let Some(app) = app.upgrade() else { return };
-                app.asking.set(false);
-                if response == "stop" {
+                if response == "stop"
+                    && let Some(app) = app.upgrade()
+                {
                     app.quit_now();
+                }
+            }
+        });
+        // However it goes, the question is over.
+        dialog.connect_closed({
+            let app = Rc::downgrade(self);
+            move |_| {
+                if let Some(app) = app.upgrade() {
+                    app.asking.set(false);
                 }
             }
         });
@@ -999,7 +1021,7 @@ impl App {
 
     /// Keeps what is known of sharing, and shows it in an open Preferences and, while
     /// there is no window, in Background Apps.
-    fn set_known_sharing(&self, on: bool, addresses: &[String]) {
+    fn set_known_sharing(self: &Rc<Self>, on: bool, addresses: &[String]) {
         {
             let mut known = self.sharing.borrow_mut();
             if known.0 == on && known.1 == addresses {

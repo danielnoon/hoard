@@ -140,17 +140,25 @@ else "Library running"; it is given to the portal only when it differs from the 
   back by themselves ([core.md](core.md)). A core made after its server exited is kept;
   one that could not be made leaves the next start to try. A failure is kept for Copy
   Details only while its server is the one running.
-- **Closing and quitting** (`application.rs`, `background.rs`). The window's close
-  request, from its close button and Ctrl+W, keeps the window's size, hides the window
-  and holds the application. With Run in Background off it quits at once. Otherwise it
-  asks the portal ([below](#background-permission)) with the stored Start at Login and
-  then does what `on_close` says: hide (set the status line "Library running" through
-  `SetStatus`) when the system allows it or there is no portal, quit when it refuses.
-  A launch that shows the window while the portal is being asked cancels the quit.
-  The `app.quit` action, on Ctrl+Q and from Background Apps, hides the window, holds the
-  application and lets the supervisor stop the server; the app quits when it says so. A
-  launch while it stops does nothing: the window stays hidden. Launching while the app
-  is windowless presents the window and drops the hold.
+- **Closing and quitting** (`application.rs`, `background.rs`, `progress.rs`). The
+  window's close request, from its close button and Ctrl+W, first asks the question
+  below when closing would quit (Run in Background off, or the system last said it
+  refuses) and files are waiting or uploading; the window stays up under the question.
+  Otherwise it keeps the window's size, hides the window and holds the application.
+  With Run in Background off it quits at once. Otherwise it asks the portal
+  ([below](#background-permission)) with the stored Start at Login and then does what
+  `on_close` says: hide (set the status line through `SetStatus`) when the system allows
+  it or there is no portal, quit when it refuses. A launch that shows the window while
+  the portal is being asked cancels the quit.
+  The `app.quit` action, on Ctrl+Q and from Background Apps, is `quit`: with files
+  waiting or uploading (`progress::quit_body`) it brings the window up if it is hidden
+  and presents an `AdwAlertDialog` "Stop Adding Files?", "Keep Open" (default, and what
+  closing it does) or the destructive "Stop and Close"; while it is open, closing the
+  window does nothing and a second quit presents the window again. Stop and Close, or
+  nothing unsent, runs `quit_now`: it hides the window, holds the application and lets
+  the supervisor stop the server; the app quits when it says so. A launch while it stops
+  does nothing: the window stays hidden. Launching while the app is windowless presents
+  the window and drops the hold.
 - **Starting windowless.** `hoard-gnome --background` (the command the portal is given
   for starting at login) registers the application first. If another instance holds the
   name it exits 0 and changes nothing; otherwise it starts the library with no window,

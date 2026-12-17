@@ -988,8 +988,10 @@
     </plurals>
     <!-- GNOME content header's button that opens the list of files being added, its tooltip, in a window too narrow for the sidebar -->
     <string name="adding_files_tooltip">Adding files</string>
-    <!-- GNOME sidebar's foot, in place of the time left, and the header button's tooltip, once every byte is sent and files are still being processed -->
+    <!-- GNOME sidebar's foot, in place of the time left, once every byte is sent and files are still being processed -->
     <string name="finishing_up">Finishing up…</string>
+    <!-- GNOME content header's button that opens the list of files being added, its tooltip once every byte is sent and files are still being processed -->
+    <string name="finishing_up_tooltip">Finishing up…</string>
     <!-- GNOME sidebar's foot, dimmed under the first line, when under a minute is left -->
     <plurals name="seconds_left">
         <item quantity="one">1 second left</item>
@@ -1000,7 +1002,7 @@
         <item quantity="one">1 minute left</item>
         <item quantity="other">%1$d minutes left</item>
     </plurals>
-    <!-- GNOME sidebar's foot, beside a warning icon, and the header button's tooltip, once nothing is unfinished and some files failed -->
+    <!-- GNOME sidebar's foot, beside a warning icon, once nothing is unfinished and some files failed -->
     <plurals name="files_not_added">
         <item quantity="one">1 file couldn\'t be added</item>
         <item quantity="other">%1$d files couldn\'t be added</item>
@@ -1023,14 +1025,16 @@
     <string name="show_details">Show details</string>
     <!-- GNOME list of files being added, a row's second line while the file waits its turn -->
     <string name="row_waiting">Waiting</string>
-    <!-- GNOME list of files being added, a row's second line while the file is sent: how much of it, out of how much, with the unit at the end -->
+    <!-- GNOME list of files being added, a row's second line while the file is sent: how much of it is sent, out of its size, each as the system words a size -->
     <string name="row_uploading">%1$s of %2$s</string>
     <!-- GNOME list of files being added, a row's second line once the file is sent and the library is making its item -->
     <string name="row_processing">Processing</string>
     <!-- GNOME list of files being added, a row's second line once its item is ready -->
     <string name="row_added">Added</string>
-    <!-- GNOME list of files being added, a row's second line for a file the library already holds; the toast and the notification's title for a batch of nothing but such files -->
+    <!-- GNOME list of files being added, a row's second line for a file the library already holds; the toast for a batch of nothing but such files -->
     <string name="already_in_the_library">Already in the library</string>
+    <!-- GNOME notification of a batch of nothing but files the library already holds, its title -->
+    <string name="notification_already_held">Already in the library</string>
     <!-- GNOME list of files being added, a row's second line for a file that failed; the reason, one sentence, follows after a colon -->
     <string name="row_failed">Couldn\'t be added: %1$s</string>
     <!-- Why a file could not be added: it could not be read from this computer. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added -->
@@ -1075,6 +1079,11 @@
     <plurals name="stop_adding_body">
         <item quantity="one">%1$d of %2$d files has not been added yet. Closing Hoard now stops it, and it will have to be added again.</item>
         <item quantity="other">%1$d of %2$d files have not been added yet. Closing Hoard now stops them, and they will have to be added again.</item>
+    </plurals>
+    <!-- GNOME dialog asking before Hoard quits while files are waiting or being sent, its body when every file of the batch is not added yet -->
+    <plurals name="stop_adding_body_all">
+        <item quantity="one">%1$d file has not been added yet. Closing Hoard now stops it, and it will have to be added again.</item>
+        <item quantity="other">%1$d files have not been added yet. Closing Hoard now stops them, and they will have to be added again.</item>
     </plurals>
     <!-- GNOME dialog asking before Hoard quits while files are being added, the default button, which does nothing -->
     <string name="keep_open">Keep open</string>

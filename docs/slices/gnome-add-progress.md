@@ -209,7 +209,7 @@ None yet.
 ## State
 
 Approved by the owner, 2026-12-16. Built in 53598f4 and 3db697d. Finish-slice: scope
-matches the plan; the independent review (Opus) ran once and its findings below are
+matches the plan; the independent review (Opus) ran once and its findings were
 being fixed; these fixes are not reviewed again. Dropped from the review: a window that
 can flash before the question while the portal has not yet answered once (narrow; noted
 for "Not verified"); a folder still being read before its rows appear gets no question
@@ -217,41 +217,5 @@ for "Not verified"); a folder still being read before its rows appear gets no qu
 
 ## Next step
 
-The implementer fixes these, in this slice's files, and returns a report.
-
-1. **A width change wipes the list.** `attach()`'s `popdown` fires `closed`, which calls
-   `forget_finished`. Only a close by the person forgets: ignore the popdown `attach`
-   makes (a flag), and open the list on the right parent after it moves if it was open.
-   The same for Show Details on a window whose breakpoint fires after the idle open.
-2. **Rows rebuilt on every update.** Match rows by `id`, keep each row's widget, and
-   update its subtitle and end in place; replace the end widget only when the kind of
-   end changes; keep the list's order without removing and re-appending rows. A
-   button keeps its focus across updates.
-3. **The quit question stuck.** Reset `asking` on the dialog's `closed` signal (any
-   way it goes), not only on a response; while the question is open, `close_window`
-   does nothing (the question stands); `quit()` while asking presents the window again.
-4. **"Finishing up…" after the batch is done.** While the list is open the foot and the
-   ring still follow the state (finishing off, the bar full, the timer and tick stopped);
-   only their leaving waits for the list to close.
-5. **"0 Files Added" over an empty list.** When the list holds no rows (Cancel All
-   before anything finished), close it.
-6. **Head and rows disagree.** The head counts the rows the list shows ("Adding 5
-   Files" over five rows; "5 Files Added"), not `batch.files`.
-7. **Sizes.** Use `glib::format_size` for both sizes, in `progress.rs` (glib needs no
-   GTK init in tests), so units and rounding are the system's; "86.0 MB of 131.1 MB"
-   style is acceptable if `format_size` gives that; then the second line is a catalog
-   string with two text placeholders ("{sent} of {size}"). Update the tests.
-8. **Notes and case.** `files_not_added`'s note: not the tooltip. A notification title
-   "Already in the library" needs a key with `label = true`; the tooltip "Finishing
-   Up…" a key with `label = true` (the foot's dimmed line keeps sentence case).
-9. **Quit body for one.** When every file of the batch is unsent, the body counts only
-   them ("1 file has not been added yet…" / "5 files have not been added yet…"), else
-   "5 of 12 files…".
-10. **Stale design text.** gnome-screens.md, Icons: the ring is drawn by the app
-    (`progress_widgets.rs`). gnome.md, "Closing and quitting" (about lines 143-152):
-    bring it to the question before a quit as built.
-11. **`set_status`** records the line only after `portal::set_status` has been sent
-    successfully (if the portal call reports failure; if it does not, leave it).
-12. **Tests:** `list_head` with no rows; `quit_body`'s clamp; sizes at 0 and 999,999
-    bytes; `background_line` while busy with `files == finished`; `notification` with
-    added, failed and cancelled all above zero.
+The review's findings 1 to 12 are fixed (see the commit "Fix the review's findings on
+gnome-add-progress"); the orchestrator checks them.

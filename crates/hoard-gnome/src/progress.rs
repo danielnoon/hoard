@@ -89,17 +89,14 @@ pub fn tooltip(indicator: &Indicator) -> &'static str {
     match indicator {
         Indicator::Progress {
             finishing: true, ..
-        } => strings::finishing_up(),
+        } => strings::finishing_up_tooltip(),
         _ => strings::adding_files_tooltip(),
     }
 }
 
-/// The list's head: the batch's files, or the rows when there is no batch.
+/// The list's head, counting the rows the list shows.
 pub fn list_head(state: &UploadListState) -> String {
-    let count = match state.batch.files {
-        0 => state.rows.len() as u64,
-        files => files.into(),
-    };
+    let count = state.rows.len() as u64;
     if unfinished(state) {
         strings::adding_list_head(count)
     } else {
@@ -125,24 +122,9 @@ pub enum RowEnd {
     Nothing,
 }
 
-/// `bytes` in the unit 1000 to the power of `step`, with `decimals` decimals.
-fn in_unit(bytes: u64, step: u32, decimals: usize) -> String {
-    format!("{:.decimals$}", bytes as f64 / 1000f64.powi(step as i32))
-}
-
-/// "86 of 131 MB": both in the unit of the whole, as `glib::format_size` names them,
-/// with one decimal when the whole is under ten of them.
+/// "86.0\u{a0}MB of 131.0\u{a0}MB": both as the system words a size.
 fn sent_of_size(sent: u64, size: u64) -> String {
-    const UNITS: [&str; 5] = ["bytes", "kB", "MB", "GB", "TB"];
-    let step = (0..UNITS.len() as u32)
-        .rev()
-        .find(|step| size >= 1000u64.pow(*step))
-        .unwrap_or(0);
-    let decimals = usize::from(step > 0 && size < 10 * 1000u64.pow(step));
-    strings::row_uploading(
-        &in_unit(sent, step, decimals),
-        &format!("{} {}", in_unit(size, step, decimals), UNITS[step as usize]),
-    )
+    strings::row_uploading(&glib::format_size(sent), &glib::format_size(size))
 }
 
 /// The sentence for why a file could not be added.
@@ -221,7 +203,7 @@ pub fn notification(batch: &BatchSummary) -> Option<(String, Option<String>, boo
             false,
         ))
     } else if batch.already_held > 0 && batch.cancelled == 0 {
-        Some((strings::already_in_the_library().to_owned(), None, false))
+        Some((strings::notification_already_held().to_owned(), None, false))
     } else {
         None
     }
@@ -244,8 +226,14 @@ pub fn unsent(state: &UploadListState) -> u32 {
 /// The body of the question before a quit, none when nothing is waiting or uploading.
 pub fn quit_body(state: &UploadListState) -> Option<String> {
     let unsent = unsent(state);
-    (unsent > 0)
-        .then(|| strings::stop_adding_body(unsent.into(), state.batch.files.max(unsent).into()))
+    let total = state.batch.files.max(unsent);
+    (unsent > 0).then(|| {
+        if unsent == total {
+            strings::stop_adding_body_all(unsent.into())
+        } else {
+            strings::stop_adding_body(unsent.into(), total.into())
+        }
+    })
 }
 
 /// Background Apps' line while the upload list is busy: the batch's unfinished files.
@@ -342,7 +330,7 @@ mod tests {
                 finishing: true,
             }
         );
-        assert_eq!(tooltip(&indicator(&state)), "Finishing up…");
+        assert_eq!(tooltip(&indicator(&state)), "Finishing Up…");
     }
 
     #[test]
@@ -388,11 +376,14 @@ mod tests {
 
     #[test]
     fn the_head_counts_the_batch_and_says_when_it_is_done() {
-        let busy = list(vec![file(1, 1, UploadRowState::Waiting)], batch(12, 0));
+        let rows = |count: u64, state: UploadRowState| {
+            (1..=count).map(|id| file(id, 1, state.clone())).collect()
+        };
+        let busy = list(rows(12, UploadRowState::Waiting), batch(12, 0));
         assert_eq!(list_head(&busy), "Adding 12 Files");
         assert!(can_cancel_all(&busy));
         let done = list(
-            vec![file(1, 1, UploadRowState::Added { item: None })],
+            rows(12, UploadRowState::Added { item: None }),
             batch(12, 12),
         );
         assert_eq!(list_head(&done), "12 Files Added");
@@ -402,15 +393,11 @@ mod tests {
             batch(1, 1),
         );
         assert_eq!(list_head(&one), "1 File Added");
-        // No batch: the rows.
-        let none = list(
-            vec![
-                file(1, 1, UploadRowState::Added { item: None }),
-                file(2, 1, UploadRowState::Added { item: None }),
-            ],
-            BatchProgress::default(),
-        );
-        assert_eq!(list_head(&none), "2 Files Added");
+        // The rows shown are counted, whatever the batch says.
+        let cancelled = list(rows(5, UploadRowState::Waiting), batch(12, 0));
+        assert_eq!(list_head(&cancelled), "Adding 5 Files");
+        let none = list(Vec::new(), BatchProgress::default());
+        assert_eq!(list_head(&none), "0 Files Added");
     }
 
     #[test]
@@ -425,22 +412,22 @@ mod tests {
             ),
             (
                 file(1, large, UploadRowState::Uploading { sent: 86_000_000 }),
-                "86 of 131 MB",
+                "86.0\u{a0}MB of 131.0\u{a0}MB",
                 RowEnd::SpinnerAndCancel,
             ),
             (
                 file(1, 4_200_000, UploadRowState::Uploading { sent: 1_000_000 }),
-                "1.0 of 4.2 MB",
+                "1.0\u{a0}MB of 4.2\u{a0}MB",
                 RowEnd::SpinnerAndCancel,
             ),
             (
                 file(1, 900, UploadRowState::Uploading { sent: 100 }),
-                "100 of 900 bytes",
+                "100 bytes of 900 bytes",
                 RowEnd::SpinnerAndCancel,
             ),
             (
                 file(1, 12_000, UploadRowState::Uploading { sent: 0 }),
-                "0 of 12 kB",
+                "0 bytes of 12.0\u{a0}kB",
                 RowEnd::SpinnerAndCancel,
             ),
             (
@@ -451,7 +438,7 @@ mod tests {
                         sent: 1_500_000_000,
                     },
                 ),
-                "1.5 of 3.0 GB",
+                "1.5\u{a0}GB of 3.0\u{a0}GB",
                 RowEnd::SpinnerAndCancel,
             ),
             (
@@ -493,6 +480,14 @@ mod tests {
         for (row_in, line, end) in cases {
             assert_eq!(row(&row_in), (line.to_owned(), end), "{row_in:?}");
         }
+    }
+
+    #[test]
+    fn sizes_are_worded_by_the_system_at_the_edges() {
+        let line = |size, sent| row(&file(1, size, UploadRowState::Uploading { sent })).0;
+        assert_eq!(line(0, 0), "0 bytes of 0 bytes");
+        assert_eq!(line(999_999, 999_999), "1000.0\u{a0}kB of 1000.0\u{a0}kB");
+        assert_eq!(line(999, 1), "1 byte of 999 bytes");
     }
 
     #[test]
@@ -588,7 +583,15 @@ mod tests {
         );
         assert_eq!(
             notification(&summary(0, 3, 0, 0)),
-            Some(("Already in the library".into(), None, false))
+            Some(("Already in the Library".into(), None, false))
+        );
+        assert_eq!(
+            notification(&summary(4, 1, 2, 3)),
+            Some((
+                "2 Files Couldn't Be Added".into(),
+                Some("4 items were added".into()),
+                true
+            ))
         );
         assert_eq!(notification(&summary(0, 0, 0, 5)), None);
         assert_eq!(notification(&summary(0, 3, 0, 1)), None);
@@ -633,5 +636,9 @@ mod tests {
             batch(12, 12),
         );
         assert_eq!(background_line(&idle), None);
+        // Busy with every file counted finished: nothing to say.
+        let nothing_left = list(vec![file(1, 1, UploadRowState::Processing)], batch(12, 12));
+        assert!(nothing_left.busy);
+        assert_eq!(background_line(&nothing_left), None);
     }
 }

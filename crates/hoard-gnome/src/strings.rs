@@ -2437,9 +2437,14 @@ pub fn adding_files_tooltip() -> &'static str {
     "Adding Files"
 }
 
-/// GNOME sidebar's foot, in place of the time left, and the header button's tooltip, once every byte is sent and files are still being processed
+/// GNOME sidebar's foot, in place of the time left, once every byte is sent and files are still being processed
 pub fn finishing_up() -> &'static str {
     "Finishing up…"
+}
+
+/// GNOME content header's button that opens the list of files being added, its tooltip once every byte is sent and files are still being processed
+pub fn finishing_up_tooltip() -> &'static str {
+    "Finishing Up…"
 }
 
 /// GNOME sidebar's foot, dimmed under the first line, when under a minute is left
@@ -2460,7 +2465,7 @@ pub fn minutes_left(count: u64) -> String {
     }
 }
 
-/// GNOME sidebar's foot, beside a warning icon, and the header button's tooltip, once nothing is unfinished and some files failed
+/// GNOME sidebar's foot, beside a warning icon, once nothing is unfinished and some files failed
 pub fn files_not_added(count: u64) -> String {
     if count == 1 {
         "1 file couldn't be added".to_owned()
@@ -2507,9 +2512,9 @@ pub fn row_waiting() -> &'static str {
     "Waiting"
 }
 
-/// GNOME list of files being added, a row's second line while the file is sent: how much of it, out of how much, with the unit at the end
-pub fn row_uploading(sent: &str, total: &str) -> String {
-    format!("{sent} of {total}")
+/// GNOME list of files being added, a row's second line while the file is sent: how much of it is sent, out of its size, each as the system words a size
+pub fn row_uploading(sent: &str, size: &str) -> String {
+    format!("{sent} of {size}")
 }
 
 /// GNOME list of files being added, a row's second line once the file is sent and the library is making its item
@@ -2522,9 +2527,14 @@ pub fn row_added() -> &'static str {
     "Added"
 }
 
-/// GNOME list of files being added, a row's second line for a file the library already holds; the toast and the notification's title for a batch of nothing but such files
+/// GNOME list of files being added, a row's second line for a file the library already holds; the toast for a batch of nothing but such files
 pub fn already_in_the_library() -> &'static str {
     "Already in the library"
+}
+
+/// GNOME notification of a batch of nothing but files the library already holds, its title
+pub fn notification_already_held() -> &'static str {
+    "Already in the Library"
 }
 
 /// GNOME list of files being added, a row's second line for a file that failed; the reason, one sentence, follows after a colon
@@ -2622,6 +2632,19 @@ pub fn stop_adding_body(count: u64, total: u64) -> String {
     } else {
         format!(
             "{count} of {total} files have not been added yet. Closing Hoard now stops them, and they will have to be added again."
+        )
+    }
+}
+
+/// GNOME dialog asking before Hoard quits while files are waiting or being sent, its body when every file of the batch is not added yet
+pub fn stop_adding_body_all(count: u64) -> String {
+    if count == 1 {
+        format!(
+            "{count} file has not been added yet. Closing Hoard now stops it, and it will have to be added again."
+        )
+    } else {
+        format!(
+            "{count} files have not been added yet. Closing Hoard now stops them, and they will have to be added again."
         )
     }
 }

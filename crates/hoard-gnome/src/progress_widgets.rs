@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use hoard_core::upload_queue::{UploadListState, UploadQueue, UploadRow};
+use hoard_core::upload_queue::{UploadListState, UploadQueue, UploadRow, UploadRowState};
 
 use crate::progress::{self, Indicator, RowEnd};
 use crate::search::Width;
@@ -137,6 +137,16 @@ fn row_end(
     }
 }
 
+/// A row of the list as it is held: the file's record, its widget, and the end it has.
+struct Held {
+    row: UploadRow,
+    widget: adw::ActionRow,
+    /// The kind of end and the item it shows, with the widget standing there.
+    end: (RowEnd, Option<String>, Option<gtk::Widget>),
+    /// The item a click on the row shows, read by the row's activation.
+    item: Rc<RefCell<Option<String>>>,
+}
+
 /// The foot, the header's button and the list.
 pub struct Progress {
     window: adw::ApplicationWindow,
@@ -159,12 +169,15 @@ pub struct Progress {
     cancel_all: gtk::Button,
     list: gtk::ListBox,
     state: RefCell<UploadListState>,
-    /// The rows as the list holds them.
-    rows: RefCell<Vec<(UploadRow, adw::ActionRow)>>,
+    /// The rows as the list holds them, in order.
+    rows: RefCell<Vec<Held>>,
     uploads: RefCell<Option<Arc<UploadQueue>>>,
     width: Cell<Width>,
     /// Whether the list hangs from the foot (true) or the header's button (false).
     attached: Cell<Option<bool>>,
+    /// Whether the app is moving the list from one parent to the other: the popdown that
+    /// makes is not the person's closing it.
+    moving: Cell<bool>,
     pulse: RefCell<Option<glib::SourceId>>,
     turn: RefCell<Option<gtk::TickCallbackId>>,
     /// Told the id of an item to show by itself.
@@ -291,6 +304,7 @@ impl Progress {
             uploads: RefCell::new(None),
             width: Cell::new(Width::Wide),
             attached: Cell::new(None),
+            moving: Cell::new(false),
             pulse: RefCell::new(None),
             turn: RefCell::new(None),
             on_show: Box::new(on_show),
@@ -329,6 +343,9 @@ impl Progress {
             let this = Rc::downgrade(&this);
             move |_| {
                 let Some(this) = this.upgrade() else { return };
+                if this.moving.get() {
+                    return;
+                }
                 if !progress::can_cancel_all(&this.state.borrow())
                     && let Some(uploads) = &*this.uploads.borrow()
                 {
@@ -358,9 +375,12 @@ impl Progress {
 
     /// Opens the list, if there is anything to show.
     pub fn open(&self) {
-        if !self.visible() {
-            return;
+        if self.visible() {
+            self.popup();
         }
+    }
+
+    fn popup(&self) {
         if self.width.get() == Width::Wide {
             self.popover.popup();
         } else {
@@ -369,7 +389,7 @@ impl Progress {
     }
 
     /// The window's width changed.
-    pub fn set_width(&self, width: Width) {
+    pub fn set_width(self: &Rc<Self>, width: Width) {
         self.width.set(width);
         self.layout();
     }
@@ -379,7 +399,10 @@ impl Progress {
         *self.state.borrow_mut() = state.clone();
         self.show_indicator();
         self.layout();
-        if self.popover.is_visible() {
+        // Nothing left to list: the list closes.
+        if self.popover.is_visible() && state.rows.is_empty() {
+            self.popover.popdown();
+        } else if self.popover.is_visible() {
             self.fill_list();
             self.show_head();
         }
@@ -391,7 +414,7 @@ impl Progress {
     }
 
     /// Puts the foot or the button where the width has it, or takes it away.
-    fn layout(&self) {
+    fn layout(self: &Rc<Self>) {
         let shown = self.visible();
         let wide = self.width.get() == Width::Wide;
         self.attach(wide);
@@ -402,10 +425,12 @@ impl Progress {
     }
 
     /// Hangs the list from the foot or the header's button.
-    fn attach(&self, wide: bool) {
+    fn attach(self: &Rc<Self>, wide: bool) {
         if self.attached.get() == Some(wide) {
             return;
         }
+        let was_open = self.popover.is_visible();
+        self.moving.set(true);
         self.popover.popdown();
         match self.attached.get() {
             Some(true) => self.popover.unparent(),
@@ -418,19 +443,32 @@ impl Progress {
             self.header.set_popover(Some(&self.popover));
         }
         self.attached.set(Some(wide));
+        // The list that was open opens again from its new parent.
+        let this = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            if let Some(this) = this.upgrade() {
+                this.moving.set(false);
+                if was_open {
+                    this.popup();
+                }
+            }
+        });
     }
 
     /// Shows the indicator of the state in the foot and the button; with the list open and
     /// nothing to say, what they said stays.
     fn show_indicator(&self) {
         let indicator = progress::indicator(&self.state.borrow());
-        if indicator == Indicator::None && self.popover.is_visible() {
-            return;
-        }
         self.header
             .set_tooltip_text(Some(progress::tooltip(&indicator)));
         let (warning, finishing) = match &indicator {
-            Indicator::None => (false, false),
+            // With the list open the foot stays, saying what it said, done: the bar full.
+            Indicator::None => {
+                self.foot_bar.set_fraction(1.0);
+                self.drawn.fraction.set(1.0);
+                self.foot_detail.set_visible(false);
+                (self.foot_warning.is_visible(), false)
+            }
             Indicator::Failed { line } => {
                 self.foot_warning_line.set_label(line);
                 (true, false)
@@ -503,52 +541,59 @@ impl Progress {
             .set_visible(progress::can_cancel_all(&state));
     }
 
-    /// Makes the list's rows those of the state, keeping the row of a file that did not
-    /// change.
+    /// Makes the list's rows those of the state: a file's row is kept, its second line and
+    /// its end changed in place, so that a button keeps its focus; rows come and go and
+    /// move only as the state's order asks.
     fn fill_list(self: &Rc<Self>) {
         let wanted = self.state.borrow().rows.clone();
-        let mut old = self.rows.borrow_mut();
-        let same =
-            old.len() == wanted.len() && old.iter().zip(&wanted).all(|(old, new)| old.0 == *new);
-        if same {
-            return;
+        let mut held = self.rows.borrow_mut();
+        // Rows whose file left the list.
+        held.retain(|old| {
+            let stays = wanted.iter().any(|row| row.id == old.row.id);
+            if !stays {
+                self.list.remove(&old.widget);
+            }
+            stays
+        });
+        for (at, row) in wanted.into_iter().enumerate() {
+            match held.iter().position(|old| old.row.id == row.id) {
+                Some(found) => {
+                    if found != at {
+                        // Moved, as a retried file goes to the end.
+                        let moved = held.remove(found);
+                        self.list.remove(&moved.widget);
+                        self.list.insert(&moved.widget, at as i32);
+                        held.insert(at, moved);
+                    }
+                    if held[at].row != row {
+                        self.update_row(&mut held[at], row);
+                    }
+                }
+                None => {
+                    let new = self.build_row(row);
+                    self.list.insert(&new.widget, at as i32);
+                    held.insert(at, new);
+                }
+            }
         }
-        let mut rows = Vec::with_capacity(wanted.len());
-        for row in wanted {
-            let widget = match old.iter().find(|(held, _)| *held == row) {
-                Some((_, widget)) => widget.clone(),
-                None => self.build_row(&row),
-            };
-            rows.push((row, widget));
-        }
-        // The rows are taken out and put back in one go, which a scrolled list keeps its
-        // place through.
-        for (_, widget) in old.iter() {
-            self.list.remove(widget);
-        }
-        for (_, widget) in &rows {
-            self.list.append(widget);
-        }
-        *old = rows;
     }
 
-    fn build_row(self: &Rc<Self>, row: &UploadRow) -> adw::ActionRow {
-        let (second, end) = progress::row(row);
-        let widget = adw::ActionRow::builder()
-            .title(&row.name)
-            .subtitle(&second)
-            .use_markup(false)
-            .title_lines(1)
-            .build();
-        let (kind, _) = gio::content_type_guess(Some(&row.name), None);
-        let icon = gio::content_type_get_symbolic_icon(&kind);
-        widget.add_prefix(&gtk::Image::from_gicon(&icon));
-        let id = row.id;
-        let item = match &row.state {
-            hoard_core::upload_queue::UploadRowState::Added { item }
-            | hoard_core::upload_queue::UploadRowState::AlreadyHeld { item } => item.clone(),
+    /// The item a row's end or click shows: an added or already held file's, when known.
+    fn item_of(row: &UploadRow) -> Option<String> {
+        match &row.state {
+            UploadRowState::Added { item } | UploadRowState::AlreadyHeld { item } => item.clone(),
             _ => None,
-        };
+        }
+    }
+
+    /// Makes the end of a row: the actions know the file by its id and read the item when
+    /// they are used.
+    fn make_end(
+        self: &Rc<Self>,
+        id: u64,
+        end: RowEnd,
+        item: &Rc<RefCell<Option<String>>>,
+    ) -> Option<gtk::Widget> {
         let with_uploads = |act: fn(&UploadQueue, u64)| {
             let this = Rc::downgrade(self);
             move || {
@@ -560,27 +605,77 @@ impl Progress {
             }
         };
         let show = {
-            let this = Rc::downgrade(self);
-            let item = item.clone();
+            let (this, item) = (Rc::downgrade(self), item.clone());
             move || {
-                if let (Some(this), Some(item)) = (this.upgrade(), item.clone()) {
+                if let (Some(this), Some(item)) = (this.upgrade(), item.borrow().clone()) {
                     this.popover.popdown();
                     (this.on_show)(item);
                 }
             }
         };
-        if let Some(end) = row_end(
+        row_end(
             end,
             with_uploads(UploadQueue::cancel),
             with_uploads(UploadQueue::retry),
-            show.clone(),
-        ) {
-            widget.add_suffix(&end);
+            show,
+        )
+    }
+
+    fn build_row(self: &Rc<Self>, row: UploadRow) -> Held {
+        let widget = adw::ActionRow::builder()
+            .title(&row.name)
+            .use_markup(false)
+            .title_lines(1)
+            .build();
+        let (kind, _) = gio::content_type_guess(Some(&row.name), None);
+        let icon = gio::content_type_get_symbolic_icon(&kind);
+        widget.add_prefix(&gtk::Image::from_gicon(&icon));
+        let item = Rc::new(RefCell::new(None));
+        widget.connect_activated({
+            let (this, item) = (Rc::downgrade(self), item.clone());
+            move |_| {
+                if let (Some(this), Some(item)) = (this.upgrade(), item.borrow().clone()) {
+                    this.popover.popdown();
+                    (this.on_show)(item);
+                }
+            }
+        });
+        let mut held = Held {
+            row: UploadRow {
+                id: row.id,
+                name: row.name.clone(),
+                size: row.size,
+                state: UploadRowState::Waiting,
+            },
+            widget,
+            end: (RowEnd::Nothing, None, None),
+            item,
+        };
+        self.update_row(&mut held, row);
+        held
+    }
+
+    fn update_row(self: &Rc<Self>, held: &mut Held, row: UploadRow) {
+        let (second, end) = progress::row(&row);
+        held.widget.set_subtitle(&second);
+        let item = Self::item_of(&row);
+        *held.item.borrow_mut() = item.clone();
+        held.widget
+            .set_activatable(end == RowEnd::Added && item.is_some());
+        // The end is replaced only when its kind, or the item it shows, changes.
+        if held.end.0 != end
+            || held.end.1 != item
+            || (held.end.2.is_none() && end != RowEnd::Nothing)
+        {
+            if let Some(old) = held.end.2.take() {
+                held.widget.remove(&old);
+            }
+            let new = self.make_end(row.id, end, &held.item);
+            if let Some(new) = &new {
+                held.widget.add_suffix(new);
+            }
+            held.end = (end, item, new);
         }
-        if end == RowEnd::Added && item.is_some() {
-            widget.set_activatable(true);
-            widget.connect_activated(move |_| show());
-        }
-        widget
+        held.row = row;
     }
 }

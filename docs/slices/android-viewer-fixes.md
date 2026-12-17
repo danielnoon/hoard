@@ -164,8 +164,15 @@ into the tile over its thumbnail.
 Approved by the owner, 2026-12-16, with the body "This device couldn’t decode its
 {format}" and no Try again.
 
-Planned 2026-12-16 from the owner's report of the same day.
+Built 2026-12-16, all steps. Decoding error: `PlayError.Decoder(mime, whileDecoding)`,
+`PlayFailure.CannotDecode`, `ViewerPage.CannotPlay.decodingFailed`, strings, tests.
+Fade: `shrinksIntoTile(page, zoomed)`, the page read at the start of `exit`. Frame:
+`frameAspect`, `VideoPage(aspect, videoSized)`. Docs: android.md, android-screens.md
+finding, decision 0070. Emulator: the VP9 file shows the decode page; state pages fade on
+Back and swipe down, video shrinks. The flash of a larger size did not reproduce (wide and
+tall MPEG-4, a picture) before or after; the fix is by the source reading. Frames are under
+the scratchpad's `rec/` (before-m4.mp4, after-m4.mp4, after-vp9.mp4, after-close.mp4, pic.mp4).
 
 ## Next step
 
-Implement the plan from step 1.
+Orchestrator: review, push, roadmap, delete this file.

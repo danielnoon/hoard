@@ -1061,8 +1061,19 @@ sees. A slice that finds the design cannot be built as written stops and says so
   from the `Format(…)` in the message. A decoding error during playback
   (`ERROR_CODE_DECODING_FAILED`) is "Can't play" with "This device couldn’t decode its…"
   (owner, 2026-12-16; it was Couldn't load with Try again before). The emulator's H.264
-  decoder (`c2.goldfish.h264.decoder`) fails that way under its software GPU, so the test
-  videos there are AV1 (decoded in software).
+  decoder (`c2.goldfish.h264.decoder`) fails that way under its software GPU, and so does its
+  VP8 one (`c2.goldfish.vp8.decoder`, 2026-12-16): test videos there that play are the ones
+  with only a software decoder, such as AV1 and MPEG-4 part 2. VP9 Profile 1 (RGB 4:4:4) shows
+  "This device couldn’t decode its VP9" on it.
+- **A video's frame is fitted from the file's shape** (`android-viewer-fixes`, emulator, API 37,
+  2026-12-16). Media3's `ContentFrame` takes the page's whole size until the player reports a
+  picture size, and keeps the size of the item before while the next one has none yet
+  (`PresentationState` changes it only for a size that is not unknown), so a frame can be
+  drawn larger than fitted. The frame is now put in a box of the file's shape (`frameAspect`,
+  from `ViewerFile.width` and `height`), and a file whose shape is not known keeps the shutter
+  until the player reports a size. The flash itself was not seen in screen recordings of
+  opening and swiping between a wide and a tall MPEG-4 video, before or after the change, nor
+  of opening a picture whose shape differs from the screen's; pictures were left as they were.
 - **Hiding Android's bars** (`android-viewer`, emulator, API 37, 2026-12-13).
   `WindowInsetsControllerCompat` with its default behaviour hides them, and a swipe from
   the edge brings them back to stay; the viewer reads `WindowInsets.areStatusBarsVisible`

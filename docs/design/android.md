@@ -559,7 +559,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   error, is `CannotPlay`
   with the format named from the track's MIME type by `formatName`; a video whose picture
   is unsupported but whose sound is not is `NoPicture`; a container Media3 cannot read is
-  `CannotPlay` with no name; anything else is `Stream`, Couldn't load with Try again),
+  `CannotPlay` with no name; a decoder that fails on the file, `ERROR_CODE_DECODING_FAILED`,
+  is `CannotDecode(format)`, the same page with "This device couldn’t decode its…" (decision
+  0070); anything else is `Stream`, Couldn't load with Try again),
   `playErrorOf` (Media3's error code to a decoder error, a file not read or the stream's) and
   `decoderMimeOf` (the MIME type from a decoder error's message, since a `MediaController`
   passes the error's message and code but not its `rendererFormat`; a label may hold commas),
@@ -570,7 +572,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   subtitles the viewer does not draw as text, `DRAWN_SUBTITLES`: PGS, VobSub and DVB are
   pictures; a track's type is read from `codecs` when Media3 has parsed it into its own cues).
   `ViewerLogic` gains the pages `Video`, `Sound(cover)`, `SoundOfVideo` and
-  `CannotPlay(video, format)` and `playFailed`; a stream failure is forgotten once another
+  `CannotPlay(video, format, decodingFailed)` and `playFailed`; a stream failure is forgotten once another
   item shows (`keptPlayFailure`), so coming back tries it again. `Controls.kt` draws them: `PlayerState`, the
   player's own `Player.Listener`, refreshed on its events and every 250 ms while playing;
   `VideoPage`, Media3's `ContentFrame` on a texture view (so the picture follows the grow,

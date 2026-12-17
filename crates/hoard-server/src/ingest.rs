@@ -83,7 +83,8 @@ impl From<Error> for ApiFailure {
 }
 
 /// The kind a file is taken for at the commit: the declared media type's top level, else
-/// the file name's extension, else `Other`. Probing the bytes corrects it later.
+/// the file name's extension, else `Image`. Nothing reads the guess: the probe sets the
+/// kind, or refuses the file.
 pub fn kind_of(file_type: Option<&str>, file_name: Option<&str>) -> Kind {
     if let Some(file_type) = file_type {
         let top = file_type.split('/').next().unwrap_or_default();
@@ -109,7 +110,7 @@ pub fn kind_of(file_type: Option<&str>, file_name: Option<&str>) -> Kind {
         ) => Kind::Image,
         Some("mp4" | "m4v" | "mov" | "mkv" | "webm" | "avi") => Kind::Video,
         Some("mp3" | "flac" | "ogg" | "oga" | "opus" | "m4a" | "wav" | "aac") => Kind::Audio,
-        _ => Kind::Other,
+        _ => Kind::Image,
     }
 }
 
@@ -407,7 +408,7 @@ mod tests {
     use crate::blobs::{self, BlobId};
 
     #[test]
-    fn the_kind_is_the_declared_type_then_the_extension_then_other() {
+    fn the_kind_is_the_declared_type_then_the_extension_then_image() {
         for (file_type, file_name, kind) in [
             (Some("image/png"), None, Kind::Image),
             (Some("IMAGE/x-whatever"), Some("a.mp3"), Kind::Image),
@@ -419,15 +420,15 @@ mod tests {
                 Some("a.WEBM"),
                 Kind::Video,
             ),
-            (Some("application/pdf"), Some("a.pdf"), Kind::Other),
+            (Some("application/pdf"), Some("a.pdf"), Kind::Image),
             (None, Some("holiday.JPEG"), Kind::Image),
             (None, Some("a.tiff"), Kind::Image),
             (None, Some("a.mkv"), Kind::Video),
             (None, Some("a.opus"), Kind::Audio),
-            (None, Some("a.tar.gz"), Kind::Other),
-            (None, Some("noextension"), Kind::Other),
+            (None, Some("a.tar.gz"), Kind::Image),
+            (None, Some("noextension"), Kind::Image),
             (None, Some(".png"), Kind::Image),
-            (None, None, Kind::Other),
+            (None, None, Kind::Image),
         ] {
             assert_eq!(
                 kind_of(file_type, file_name),

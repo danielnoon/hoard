@@ -299,7 +299,7 @@ async fn a_blob_a_commit_adopts_again_is_not_removed_under_it() {
                             blob: stored,
                             file_name: None,
                             media_type: Some("text/plain".into()),
-                            kind: Kind::Other,
+                            kind: Kind::Image,
                         }],
                         attachments: vec![],
                     },

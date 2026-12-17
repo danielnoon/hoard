@@ -363,7 +363,7 @@ mod tests {
                     },
                     file_name: None,
                     media_type: None,
-                    kind: Kind::Other,
+                    kind: Kind::Image,
                 }],
                 attachments: vec![NewAttachment {
                     role: AttachmentRole::Other,

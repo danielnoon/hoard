@@ -114,8 +114,6 @@ pub enum Kind {
     Animation,
     Video,
     Audio,
-    /// Any other file.
-    Other,
     /// A kind this build does not know; a newer server sent it. Never sent by a server.
     #[serde(other, skip_serializing)]
     Unknown,

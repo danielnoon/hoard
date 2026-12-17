@@ -266,7 +266,7 @@ async fn several_uploads_are_the_pages_of_one_item_in_the_order_given() {
 }
 
 #[tokio::test]
-async fn the_kind_comes_from_the_type_then_the_extension_then_other() {
+async fn the_kind_comes_from_the_type_then_the_extension_then_image() {
     let server = TestServer::start().await;
     let owner = Client::owner(&server);
     for (metadata, kind) in [
@@ -276,8 +276,8 @@ async fn the_kind_comes_from_the_type_then_the_extension_then_other() {
         ),
         (vec![("filetype", "audio/flac")], "audio"),
         (vec![("filename", "clip.MKV")], "video"),
-        (vec![("filename", "notes.txt")], "other"),
-        (vec![], "other"),
+        (vec![("filename", "notes.txt")], "image"),
+        (vec![], "image"),
     ] {
         let upload = owner
             .upload(format!("{metadata:?}").as_bytes(), &metadata)

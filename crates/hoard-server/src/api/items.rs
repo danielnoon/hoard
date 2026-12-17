@@ -194,7 +194,7 @@ fn user_name(
 /// whose pages are the uploads in the order given (`added`; 201). Where several items hold
 /// the bytes, one that is not in the Trash is chosen before one that is, then the oldest.
 /// An item's kind comes from the upload's `filetype` metadata, else its `filename`'s
-/// extension, else it is `other`; the file's own bytes correct it later. Every upload named
+/// extension, else it is `image`; the file's own bytes correct it later. Every upload named
 /// is consumed, whatever the outcome; a request refused leaves them all. Two uploads of the
 /// same bytes committed at the same time make one item.
 ///

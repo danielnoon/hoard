@@ -178,8 +178,9 @@ before its job ends (server.md, "Refusing"); the commit's guess falls back to `i
 ## State
 
 Approved by the owner, 2026-12-17, with the large model for the implementer. Step 1
-(migration `0017-four-kinds` and its test in `db::migrations`) is built.
+(migration `0017-four-kinds` and its test in `db::migrations`) and step 2 (four kinds,
+`openapi.json` regenerated) are built.
 
 ## Next step
 
-The implementer builds the plan from step 2.
+The implementer builds the plan from step 3.

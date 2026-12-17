@@ -486,8 +486,12 @@ mod tests {
             .unwrap();
         migrate(&mut connection, &MIGRATIONS[..before]).unwrap();
         let blob = |seed: &str| crate::blobs::BlobId::of(seed.as_bytes()).to_string();
-        let (only, shared, ordinary, attached) =
-            (blob("only"), blob("shared"), blob("ordinary"), blob("attached"));
+        let (only, shared, ordinary, attached) = (
+            blob("only"),
+            blob("shared"),
+            blob("ordinary"),
+            blob("attached"),
+        );
         for id in [&only, &shared, &ordinary, &attached] {
             connection
                 .execute("INSERT INTO blobs (id, size) VALUES (?1, 1)", [id])
@@ -566,7 +570,9 @@ mod tests {
             "item_fields",
         ] {
             let left: i64 = connection
-                .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row.get(0))
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
                 .unwrap();
             assert_eq!(left, 0, "{table}");
         }
@@ -591,7 +597,11 @@ mod tests {
         );
         assert_eq!(
             indexes,
-            ["versions_by_blob", "versions_by_page", "versions_one_default"]
+            [
+                "versions_by_blob",
+                "versions_by_page",
+                "versions_one_default"
+            ]
         );
     }
 

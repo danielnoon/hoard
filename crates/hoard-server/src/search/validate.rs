@@ -145,7 +145,7 @@ pub(crate) fn built_in(folded: &str) -> Option<Key> {
     })
 }
 
-const KINDS: [&str; 5] = ["image", "animation", "video", "audio", "other"];
+const KINDS: [&str; 4] = ["image", "animation", "video", "audio"];
 
 /// Checks `parsed` against the library. Answers the checked query, `None` when it matches
 /// everything, or every mistake in it (its syntax errors included) in order of position.

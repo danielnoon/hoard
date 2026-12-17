@@ -178,7 +178,6 @@ pub(crate) fn kind_column(kind: Kind) -> Result<&'static str, Error> {
         Kind::Animation => Ok("animation"),
         Kind::Video => Ok("video"),
         Kind::Audio => Ok("audio"),
-        Kind::Other => Ok("other"),
         Kind::Unknown => Err(Error::Invalid("no such kind".into())),
     }
 }
@@ -189,8 +188,7 @@ fn kind_from_column(kind: &str) -> Kind {
         "animation" => Kind::Animation,
         "video" => Kind::Video,
         "audio" => Kind::Audio,
-        "other" => Kind::Other,
-        // The column's CHECK allows only the five above.
+        // The column's CHECK allows only the four above.
         _ => Kind::Unknown,
     }
 }
@@ -375,7 +373,8 @@ pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Resu
             |row| {
                 Ok(Item {
                     id,
-                    kind: Kind::Other,
+                    // Set from the first page once the pages are read.
+                    kind: Kind::Image,
                     page_count: 0,
                     title: row.get(0)?,
                     description: row.get(1)?,
@@ -440,7 +439,7 @@ pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Resu
         .pages
         .first()
         .and_then(|page| page.versions.first())
-        .map_or(Kind::Other, |version| version.kind);
+        .map_or(Kind::Image, |version| version.kind);
 
     let mut attachments = connection.prepare(
         "SELECT attachments.id, attachments.role, attachments.blob_id, blobs.size, \

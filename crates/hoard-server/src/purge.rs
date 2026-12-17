@@ -279,7 +279,7 @@ mod tests {
             blob,
             file_name: None,
             media_type: None,
-            kind: Kind::Other,
+            kind: Kind::Image,
         }
     }
 

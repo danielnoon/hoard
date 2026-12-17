@@ -312,7 +312,7 @@ pub(crate) fn grid_items(
             })
             // An item always has a page with a default version; one that does not shows
             // as a bare file rather than failing the whole range.
-            .unwrap_or((Kind::Other, None, None, None));
+            .unwrap_or((Kind::Image, None, None, None));
         items.push(GridItem {
             id,
             kind,

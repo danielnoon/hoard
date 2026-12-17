@@ -67,6 +67,27 @@ pub fn joined_collections(
     }
 }
 
+/// The regular collection to start Add With Options with: its id, and its names from the
+/// top with its own last, as far as they are known (the grid's name is read after its
+/// place, and the chip is still there with the id alone).
+pub fn shown_collection_of(
+    joined: &[i64],
+    path: &[String],
+    name: Option<&str>,
+) -> Option<(i64, Vec<String>)> {
+    let id = *joined.first()?;
+    let mut names = path.to_vec();
+    match name {
+        Some(name) => names.push(name.to_owned()),
+        // The names above without the collection's own would read as another collection.
+        None => names.clear(),
+    }
+    Some((id, names))
+}
+
+/// Told whether the role may make tags.
+pub type Follower = Box<dyn Fn(bool)>;
+
 /// The collections an add joins, from the grid shown.
 pub type Collections = Box<dyn Fn() -> Vec<i64>>;
 
@@ -83,6 +104,8 @@ pub struct Adding {
     editor: RefCell<Option<Arc<QueryEditor>>>,
     /// Whether the role may make tags.
     can_make: Cell<bool>,
+    /// Told when the role's right to make tags changes, while Add With Options is open.
+    follower: RefCell<Option<Follower>>,
     /// Unknown until the user's role is read.
     can_add: Cell<Option<bool>>,
     /// The folder last added from with a chooser, in this run.
@@ -145,6 +168,7 @@ impl Adding {
             shown,
             editor: RefCell::new(None),
             can_make: Cell::new(false),
+            follower: RefCell::new(None),
             can_add: Cell::new(None),
             last_folder: RefCell::new(None),
             cover,
@@ -200,6 +224,14 @@ impl Adding {
     /// Whether the user's role may make tags and collections.
     pub fn set_can_make(&self, can_make: bool) {
         self.can_make.set(can_make);
+        if let Some(follower) = &*self.follower.borrow() {
+            follower(can_make);
+        }
+    }
+
+    /// Add With Options, while it is open, follows the right to make tags.
+    pub fn follow_can_make(&self, follower: Option<Follower>) {
+        *self.follower.borrow_mut() = follower;
     }
 
     /// Whether the user's role can add; unknown before it is read.
@@ -334,6 +366,10 @@ impl Adding {
 
     /// Adds `paths` with the tags and collections chosen.
     pub fn add_with(&self, paths: Vec<String>, tags: Vec<TagToAdd>, collections: Vec<i64>) {
+        // The role may have changed while the dialog was open.
+        if self.can_add.get() != Some(true) {
+            return;
+        }
         let Some(uploads) = self.uploads.borrow().clone() else {
             eprintln!("hoard-gnome: not added, there is no upload list yet");
             return;
@@ -630,6 +666,17 @@ mod tests {
             pasted_image_name(&now),
             "Pasted Image 2026-12-16 14-03-22.png"
         );
+    }
+
+    #[test]
+    fn the_shown_collection_starts_with_its_id_even_before_its_name_is_read() {
+        let above = vec!["Reference".to_owned()];
+        assert_eq!(
+            shown_collection_of(&[3], &above, Some("Anatomy")),
+            Some((3, vec!["Reference".to_owned(), "Anatomy".to_owned()]))
+        );
+        assert_eq!(shown_collection_of(&[3], &above, None), Some((3, vec![])));
+        assert_eq!(shown_collection_of(&[], &above, Some("Anatomy")), None);
     }
 
     #[test]

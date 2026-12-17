@@ -31,7 +31,7 @@
     <string name="library_stopped">The library stopped</string>
     <!-- GNOME window, under "The Library Stopped" -->
     <string name="library_stopped_description">Hoard\'s server closed unexpectedly</string>
-    <!-- GNOME window, the suggested button under "The Library Could Not Start" and under "Couldn't Load This Place"; GNOME's list of files being added, the button on a row that failed and can be tried again; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages -->
+    <!-- GNOME window, the suggested button under "The Library Could Not Start" and under "Couldn't Load This Place"; GNOME's list of files being added, the button on a row that failed and can be tried again; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages; GNOME Add With Options, the button under "Couldn't load the collections" -->
     <string name="try_again">Try again</string>
     <!-- GNOME window, the suggested button under "The Library Stopped", and the button of the banner over a grid saying the library stopped -->
     <string name="start_again">Start again</string>
@@ -47,9 +47,9 @@
     <string name="place_all">All</string>
     <!-- GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away; Android's navigation bar and rail, the second of the four places -->
     <string name="place_inbox">Inbox</string>
-    <!-- GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places -->
+    <!-- GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places; GNOME Add With Options, the title of the tags' group -->
     <string name="place_tags">Tags</string>
-    <!-- GNOME sidebar, the heading above the top-level collections -->
+    <!-- GNOME sidebar, the heading above the top-level collections; GNOME Add With Options, the title of the collections' group -->
     <string name="collections_heading">Collections</string>
     <!-- GNOME sidebar header, tooltip of the main menu button -->
     <string name="main_menu">Main menu</string>
@@ -197,9 +197,9 @@
     <string name="search_clear">Clear</string>
     <!-- Android search, the accessibility description and tooltip of the results screen bar's button that ends the search -->
     <string name="search_clear_search">Clear search</string>
-    <!-- Android search, a tag suggestion's dimmed second part naming the tag it is under -->
+    <!-- Android search and GNOME search and tag entry, a tag suggestion's dimmed second part naming the tag it is under -->
     <string name="search_tag_parent">in %1$s</string>
-    <!-- Android search, a tag suggestion's dimmed second part when another name of the tag matched -->
+    <!-- Android search and GNOME search and tag entry, a tag suggestion's dimmed second part when another name of the tag matched -->
     <string name="search_tag_alias">also called %1$s</string>
     <!-- Android search, the count of results under the results screen's bar; GNOME, the row above a search's grid, at its start: how many items match -->
     <plurals name="search_results">
@@ -991,7 +991,7 @@
     <string name="no_files_chosen">No files chosen</string>
     <!-- GNOME Add With Options, the subtitle of the row that gathers the files while none is gathered -->
     <string name="no_files_chosen_hint">Choose them, or drop or paste them here</string>
-    <!-- GNOME Add With Options, the title of the row that gathers the files once something is gathered: how many files and folders are chosen -->
+    <!-- GNOME Add With Options, the title of the row that gathers the files once something is gathered: how many files are chosen, the files of a folder counted -->
     <plurals name="files_gathered">
         <item quantity="one">1 file</item>
         <item quantity="other">%1$d files</item>
@@ -1015,10 +1015,6 @@
     <string name="add_tags_placeholder">Add tags</string>
     <!-- GNOME tag entry's suggestions, the last row, which offers the typed name as a tag that does not exist yet -->
     <string name="new_tag_row">New tag “%1$s”</string>
-    <!-- GNOME tag entry's suggestions, the dimmed words after a tag that is under another: the other's name -->
-    <string name="tag_in_parent">in %1$s</string>
-    <!-- GNOME tag entry's suggestions, the dimmed words after a tag found by an alias: the alias -->
-    <string name="tag_also_called">also called %1$s</string>
     <!-- GNOME Add With Options, the tooltip of the button that opens the list of collections to file into -->
     <string name="choose_collections">Choose collections</string>
     <!-- GNOME Add With Options, the placeholder of the field that narrows the collections -->

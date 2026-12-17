@@ -39,6 +39,17 @@ fn tag_of(suggestion: &Suggestion) -> Option<(i64, &str)> {
     }
 }
 
+/// Whether `suggestion` is the tag called `wanted` (lowercase), by its name or by the alias
+/// that matched.
+fn is_called(suggestion: &Suggestion, wanted: &str) -> bool {
+    match &suggestion.kind {
+        SuggestionKind::Tag { name, alias, .. } => {
+            name.to_lowercase() == wanted || (*alias && suggestion.shown.to_lowercase() == wanted)
+        }
+        SuggestionKind::Field { .. } => false,
+    }
+}
+
 /// The chips of a tag entry.
 #[derive(Debug, Default)]
 pub struct TagChips {
@@ -81,9 +92,10 @@ impl TagChips {
             return false;
         }
         let wanted = text.to_lowercase();
-        if let Some(found) = suggestions.iter().find(|suggestion| {
-            tag_of(suggestion).is_some_and(|(_, name)| name.to_lowercase() == wanted)
-        }) {
+        if let Some(found) = suggestions
+            .iter()
+            .find(|suggestion| is_called(suggestion, &wanted))
+        {
             return self.choose(found);
         }
         if !may_make || self.has_name(text) {
@@ -94,6 +106,26 @@ impl TagChips {
             id: None,
         });
         true
+    }
+
+    /// Enter, a comma, Tab or a click: a chip of the row chosen, else of the text. Gives
+    /// whether a chip was made and whether the text is to be cleared: it is when it made a
+    /// chip, when a row was chosen, when it names a chip already there, and when it is
+    /// empty; otherwise it stays.
+    fn commit(
+        &mut self,
+        row: Option<Row>,
+        text: &str,
+        suggestions: &[Suggestion],
+        may_make: bool,
+    ) -> (bool, bool) {
+        let chosen = row.is_some();
+        let made = match row {
+            Some(Row::Tag(suggestion)) => self.choose(&suggestion),
+            Some(Row::New) | None => self.enter_text(text, suggestions, may_make),
+        };
+        let named = self.has_name(text.trim());
+        (made, made || chosen || named || text.trim().is_empty())
     }
 
     pub fn remove(&mut self, index: usize) {
@@ -133,9 +165,9 @@ pub fn offers_new(
     may_make
         && !text.is_empty()
         && !chips.has_name(text)
-        && !suggestions.iter().any(|suggestion| {
-            tag_of(suggestion).is_some_and(|(_, name)| name.to_lowercase() == wanted)
-        })
+        && !suggestions
+            .iter()
+            .any(|suggestion| is_called(suggestion, &wanted))
 }
 
 /// The row chosen after Up or Down among `rows`: none, then the first, on to the last,
@@ -152,23 +184,13 @@ pub fn move_selection(selected: Option<usize>, rows: usize, down: bool) -> Optio
     }
 }
 
-/// `shown` as Pango markup, the run `bold` (in characters) in bold.
-fn bold_markup(shown: &str, bold: TextSpan) -> String {
-    let chars: Vec<char> = shown.chars().collect();
-    let start = (bold.start as usize).min(chars.len());
-    let end = (bold.end as usize).clamp(start, chars.len());
-    let part = |from: usize, to: usize| {
-        glib::markup_escape_text(&chars[from..to].iter().collect::<String>()).to_string()
-    };
-    if start == end {
-        return part(0, chars.len());
-    }
-    format!(
-        "{}<b>{}</b>{}",
-        part(0, start),
-        part(start, end),
-        part(end, chars.len())
-    )
+/// The bytes of `shown` the run `bold` (in characters) covers; none for an empty run.
+fn bold_bytes(shown: &str, bold: TextSpan) -> Option<(usize, usize)> {
+    let chars = shown.chars().count();
+    let start = (bold.start as usize).min(chars);
+    let end = (bold.end as usize).clamp(start, chars);
+    let byte = |at: usize| shown.char_indices().nth(at).map_or(shown.len(), |(i, _)| i);
+    (start != end).then(|| (byte(start), byte(end)))
 }
 
 /// What a row of the popover is.
@@ -181,7 +203,7 @@ enum Row {
 
 struct Inner {
     editor: Arc<QueryEditor>,
-    may_make: bool,
+    may_make: Cell<bool>,
     root: gtk::Box,
     wrap: adw::WrapBox,
     text: gtk::Text,
@@ -237,7 +259,7 @@ impl TagEntry {
         popover.set_parent(&root);
         let inner = Rc::new(Inner {
             editor,
-            may_make,
+            may_make: Cell::new(may_make),
             root,
             wrap,
             text,
@@ -256,6 +278,11 @@ impl TagEntry {
     /// The widget to put in a page.
     pub fn widget(&self) -> &gtk::Box {
         &self.inner.root
+    }
+
+    /// Whether a name no tag has makes a chip, as the role changes.
+    pub fn set_may_make(&self, may_make: bool) {
+        self.inner.may_make.set(may_make);
     }
 
     /// What an add takes.
@@ -290,6 +317,7 @@ impl Inner {
             move |_| {
                 if let Some(inner) = inner.upgrade() {
                     inner.popover.popdown();
+                    inner.list.unselect_all();
                 }
             }
         });
@@ -297,9 +325,11 @@ impl Inner {
         // A click in the field's blank part goes to the text.
         let click = gtk::GestureClick::new();
         click.connect_released({
-            let text = self.text.clone();
+            let text = self.text.downgrade();
             move |_, _, _, _| {
-                text.grab_focus();
+                if let Some(text) = text.upgrade() {
+                    text.grab_focus();
+                }
             }
         });
         self.root.add_controller(click);
@@ -312,8 +342,12 @@ impl Inner {
             }
         });
         self.root.connect_destroy({
-            let popover = self.popover.clone();
-            move |_| popover.unparent()
+            let popover = self.popover.downgrade();
+            move |_| {
+                if let Some(popover) = popover.upgrade() {
+                    popover.unparent();
+                }
+            }
         });
         self.show_chips();
     }
@@ -326,10 +360,15 @@ impl Inner {
         );
         let open = self.popover.is_visible();
         let empty = self.text.text().trim().is_empty();
+        // A row is chosen only while the popover shows it.
+        let selected = if open {
+            self.list.selected_row().map(|row| row.index() as usize)
+        } else {
+            None
+        };
         match key {
             gdk::Key::Up | gdk::Key::Down if open && plain => {
                 let rows = self.rows.borrow().len();
-                let selected = self.list.selected_row().map(|row| row.index() as usize);
                 match move_selection(selected, rows, key == gdk::Key::Down) {
                     Some(at) => self
                         .list
@@ -339,16 +378,22 @@ impl Inner {
                 glib::Propagation::Stop
             }
             gdk::Key::Return | gdk::Key::KP_Enter if plain && !empty => {
-                self.commit(self.list.selected_row().map(|row| row.index() as usize));
+                self.commit(selected);
                 glib::Propagation::Stop
             }
             gdk::Key::comma if plain => {
-                self.commit(self.list.selected_row().map(|row| row.index() as usize));
+                self.commit(selected);
                 glib::Propagation::Stop
             }
+            // Tab completes when it has something to complete; else focus moves on.
             gdk::Key::Tab if open && plain => {
-                self.commit(self.list.selected_row().map(|row| row.index() as usize));
-                glib::Propagation::Stop
+                if self.commit(selected) {
+                    glib::Propagation::Stop
+                } else {
+                    self.popover.popdown();
+                    self.list.unselect_all();
+                    glib::Propagation::Proceed
+                }
             }
             gdk::Key::BackSpace
                 if plain
@@ -361,41 +406,41 @@ impl Inner {
             }
             gdk::Key::Escape if open => {
                 self.popover.popdown();
+                self.list.unselect_all();
                 glib::Propagation::Stop
             }
             _ => glib::Propagation::Proceed,
         }
     }
 
-    /// Makes a chip of the row chosen, else of the text typed, and clears the text.
-    fn commit(self: &Rc<Self>, row: Option<usize>) {
+    /// Makes a chip of the row chosen, else of the text typed, and clears the text when
+    /// that is due. Whether a chip was made.
+    fn commit(self: &Rc<Self>, row: Option<usize>) -> bool {
         let text = self.text.text().to_string();
         let row = row.and_then(|at| self.rows.borrow().get(at).cloned());
-        let chosen = row.is_some();
-        let made = {
-            let suggestions = self.suggestions.borrow();
-            let mut chips = self.chips.borrow_mut();
-            match row {
-                Some(Row::Tag(suggestion)) => chips.choose(&suggestion),
-                Some(Row::New) | None => chips.enter_text(&text, &suggestions, self.may_make),
-            }
-        };
-        // Text that makes no chip stays, unless it names a chip already there.
-        let named = self
-            .chips
-            .borrow()
-            .chips()
-            .iter()
-            .any(|chip| chip.name.to_lowercase() == text.trim().to_lowercase());
-        if made || chosen || named || text.trim().is_empty() {
+        let (made, clear) = self.chips.borrow_mut().commit(
+            row,
+            &text,
+            &self.suggestions.borrow(),
+            self.may_make.get(),
+        );
+        if clear {
             self.generation.set(self.generation.get() + 1);
             self.text.set_text("");
-            self.suggestions.borrow_mut().clear();
+            self.clear_rows();
             self.popover.popdown();
         }
         if made {
             self.chips_changed();
         }
+        made
+    }
+
+    /// Forgets the suggestions and the rows shown, and the row chosen.
+    fn clear_rows(&self) {
+        self.suggestions.borrow_mut().clear();
+        self.rows.borrow_mut().clear();
+        self.list.remove_all();
     }
 
     /// The text changed: asks for the suggestions of it.
@@ -403,8 +448,9 @@ impl Inner {
         let generation = self.generation.get() + 1;
         self.generation.set(generation);
         let text = self.text.text().to_string();
+        // What was suggested is for the text before this one.
+        self.clear_rows();
         if text.trim().is_empty() {
-            self.suggestions.borrow_mut().clear();
             self.popover.popdown();
             return;
         }
@@ -421,9 +467,19 @@ impl Inner {
 
     /// Fills the popover and opens it, or closes it when there is nothing to offer.
     fn show_suggestions(&self) {
+        // An answer that comes after the focus has gone opens nothing.
+        if !self.text.has_focus() {
+            self.popover.popdown();
+            return;
+        }
         let text = self.text.text().to_string();
         let suggestions = self.suggestions.borrow().clone();
-        let new = offers_new(&text, &suggestions, &self.chips.borrow(), self.may_make);
+        let new = offers_new(
+            &text,
+            &suggestions,
+            &self.chips.borrow(),
+            self.may_make.get(),
+        );
         let mut rows: Vec<Row> = suggestions.into_iter().map(Row::Tag).collect();
         if new {
             rows.push(Row::New);
@@ -511,12 +567,21 @@ impl Inner {
     }
 }
 
-fn dimmed(markup: &str) -> gtk::Label {
-    gtk::Label::builder()
-        .label(markup)
-        .use_markup(true)
-        .css_classes(["dim-label"])
-        .build()
+/// A label of `text` with the bytes `bold` in bold; the text is shown as it is.
+fn label(text: &str, bold: Option<(usize, usize)>, dim: bool) -> gtk::Label {
+    let label = gtk::Label::builder().label(text).build();
+    if dim {
+        label.add_css_class("dim-label");
+    }
+    if let Some((start, end)) = bold {
+        let attributes = gtk::pango::AttrList::new();
+        let mut weight = gtk::pango::AttrInt::new_weight(gtk::pango::Weight::Bold);
+        weight.set_start_index(start as u32);
+        weight.set_end_index(end as u32);
+        attributes.insert(weight);
+        label.set_attributes(Some(&attributes));
+    }
+    label
 }
 
 /// A suggestion's row: the tag icon, its name with the typed part in bold, a dimmed
@@ -534,26 +599,24 @@ fn tag_row(suggestion: &Suggestion) -> gtk::Box {
     else {
         return row;
     };
-    let bold = bold_markup(&suggestion.shown, suggestion.bold);
-    let (main, detail) = if *alias {
-        (
-            glib::markup_escape_text(name).to_string(),
-            Some(strings::tag_also_called(&bold)),
-        )
+    let bold = bold_bytes(&suggestion.shown, suggestion.bold);
+    if *alias {
+        row.append(&label(name, None, false));
+        // The alias ends the words, and the typed run is bold inside it.
+        let words = strings::search_tag_alias(&suggestion.shown);
+        let bold = words
+            .strip_suffix(suggestion.shown.as_str())
+            .zip(bold)
+            .map(|(before, (start, end))| (before.len() + start, before.len() + end));
+        row.append(&label(&words, bold, true));
     } else {
-        (
-            bold,
-            parent.as_deref().map(|parent| {
-                glib::markup_escape_text(&strings::tag_in_parent(parent)).to_string()
-            }),
-        )
-    };
-    row.append(&gtk::Label::builder().label(&main).use_markup(true).build());
-    if let Some(detail) = detail {
-        row.append(&dimmed(&detail));
+        row.append(&label(&suggestion.shown, bold, false));
+        if let Some(parent) = parent {
+            row.append(&label(&strings::search_tag_parent(parent), None, true));
+        }
     }
     row.append(&gtk::Box::builder().hexpand(true).build());
-    row.append(&dimmed(&item_count.to_string()));
+    row.append(&label(&item_count.to_string(), None, true));
     row
 }
 
@@ -687,10 +750,58 @@ mod tests {
     }
 
     #[test]
-    fn the_matched_run_is_bold_and_the_rest_escaped() {
-        let bold = |start, end| bold_markup("a<b>c", TextSpan { start, end });
-        assert_eq!(bold(1, 3), "a<b>&lt;b</b>&gt;c");
-        assert_eq!(bold(0, 0), "a&lt;b&gt;c");
-        assert_eq!(bold(4, 90), "a&lt;b&gt;<b>c</b>");
+    fn the_matched_run_is_bold_in_bytes() {
+        let bold = |shown, start, end| bold_bytes(shown, TextSpan { start, end });
+        assert_eq!(bold("ab", 0, 1), Some((0, 1)));
+        assert_eq!(bold("éé x", 1, 3), Some((2, 5)));
+        assert_eq!(bold("ab", 1, 90), Some((1, 2)));
+        assert_eq!(bold("ab", 1, 1), None);
+    }
+
+    fn alias(id: i64, name: &str, alias: &str) -> Suggestion {
+        let mut suggestion = tag(id, name);
+        suggestion.shown = alias.to_owned();
+        if let SuggestionKind::Tag { alias, .. } = &mut suggestion.kind {
+            *alias = true;
+        }
+        suggestion
+    }
+
+    #[test]
+    fn an_alias_typed_in_full_is_its_tag_and_offers_no_new_one() {
+        let suggestions = [alias(4, "drawing", "Sketchbook")];
+        let mut chips = TagChips::default();
+        assert!(!offers_new("sketchbook", &suggestions, &chips, true));
+        assert!(chips.enter_text("sketchbook", &suggestions, false));
+        assert_eq!(chips.to_add(), vec![TagToAdd::Existing { id: 4 }]);
+        assert_eq!(names(&chips), ["drawing"]);
+        // A part of the alias is neither.
+        assert!(offers_new(
+            "sketch",
+            &suggestions,
+            &TagChips::default(),
+            true
+        ));
+    }
+
+    #[test]
+    fn typed_text_stays_unless_it_makes_a_chip_or_is_settled() {
+        let mut chips = TagChips::default();
+        // Unknown to a role that may not make tags: nothing, and the text stays.
+        assert_eq!(chips.commit(None, "gestur", &[], false), (false, false));
+        assert_eq!(chips.commit(None, "gestur", &[], true), (true, true));
+        // Its name chipped already: no second chip, and the text goes.
+        assert_eq!(chips.commit(None, "Gestur", &[], true), (false, true));
+        assert_eq!(chips.commit(None, "  ", &[], true), (false, true));
+        // A row chosen that is chipped already makes none, and the text goes.
+        let row = Some(Row::Tag(tag(4, "anatomy")));
+        assert_eq!(chips.commit(row.clone(), "ana", &[], true), (true, true));
+        assert_eq!(chips.commit(row, "ana", &[], true), (false, true));
+        // The row for a new tag takes the text.
+        assert_eq!(
+            chips.commit(Some(Row::New), "hands", &[], true),
+            (true, true)
+        );
+        assert_eq!(chips.chips().len(), 3);
     }
 }

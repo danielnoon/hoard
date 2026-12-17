@@ -136,4 +136,29 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn a_symlinked_folder_inside_a_folder_is_not_followed() {
+        let dir = std::env::temp_dir().join(format!("hoard-measure-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        write(&dir.join("pics/a.bin"), 10);
+        write(&dir.join("elsewhere/b.bin"), 100);
+        if std::os::unix::fs::symlink(dir.join("elsewhere"), dir.join("pics/link")).is_err() {
+            // A system that cannot make a symlink has nothing to show here.
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let pics = dir.join("pics").to_string_lossy().into_owned();
+        let measured = measure_paths(vec![pics.clone()]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            measured,
+            vec![Measured {
+                path: pics,
+                files: 1,
+                bytes: 10,
+                folder: true
+            }]
+        );
+    }
 }

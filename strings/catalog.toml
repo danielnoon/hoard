@@ -76,7 +76,7 @@ note = "GNOME window, under \"The Library Stopped\""
 text = "Hoard's server closed unexpectedly"
 
 [try_again]
-note = "GNOME window, the suggested button under \"The Library Could Not Start\" and under \"Couldn't Load This Place\"; GNOME's list of files being added, the button on a row that failed and can be tried again; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages"
+note = "GNOME window, the suggested button under \"The Library Could Not Start\" and under \"Couldn't Load This Place\"; GNOME's list of files being added, the button on a row that failed and can be tried again; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages; GNOME Add With Options, the button under \"Couldn't load the collections\""
 text = "Try again"
 label = true
 
@@ -117,12 +117,12 @@ text = "Inbox"
 label = true
 
 [place_tags]
-note = "GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places"
+note = "GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places; GNOME Add With Options, the title of the tags' group"
 text = "Tags"
 label = true
 
 [collections_heading]
-note = "GNOME sidebar, the heading above the top-level collections"
+note = "GNOME sidebar, the heading above the top-level collections; GNOME Add With Options, the title of the collections' group"
 text = "Collections"
 label = true
 
@@ -469,12 +469,12 @@ text = "Clear search"
 label = true
 
 [search_tag_parent]
-note = "Android search, a tag suggestion's dimmed second part naming the tag it is under"
+note = "Android search and GNOME search and tag entry, a tag suggestion's dimmed second part naming the tag it is under"
 args = { parent = "text" }
 text = "in {parent}"
 
 [search_tag_alias]
-note = "Android search, a tag suggestion's dimmed second part when another name of the tag matched"
+note = "Android search and GNOME search and tag entry, a tag suggestion's dimmed second part when another name of the tag matched"
 args = { alias = "text" }
 text = "also called {alias}"
 
@@ -2315,7 +2315,7 @@ note = "GNOME Add With Options, the subtitle of the row that gathers the files w
 text = "Choose them, or drop or paste them here"
 
 [files_gathered]
-note = "GNOME Add With Options, the title of the row that gathers the files once something is gathered: how many files and folders are chosen"
+note = "GNOME Add With Options, the title of the row that gathers the files once something is gathered: how many files are chosen, the files of a folder counted"
 args = { count = "number" }
 one = "1 file"
 other = "{count} files"
@@ -2360,16 +2360,6 @@ text = "Add tags"
 note = "GNOME tag entry's suggestions, the last row, which offers the typed name as a tag that does not exist yet"
 args = { name = "text" }
 text = "New tag “{name}”"
-
-[tag_in_parent]
-note = "GNOME tag entry's suggestions, the dimmed words after a tag that is under another: the other's name"
-args = { parent = "text" }
-text = "in {parent}"
-
-[tag_also_called]
-note = "GNOME tag entry's suggestions, the dimmed words after a tag found by an alias: the alias"
-args = { alias = "text" }
-text = "also called {alias}"
 
 [choose_collections]
 note = "GNOME Add With Options, the tooltip of the button that opens the list of collections to file into"

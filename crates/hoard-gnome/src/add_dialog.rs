@@ -166,7 +166,11 @@ struct Chosen {
 }
 
 impl Chosen {
+    /// "Reference › Anatomy"; "…" until the names are known.
     fn label(&self) -> String {
+        if self.path.is_empty() {
+            return "…".to_owned();
+        }
         self.path.join(" › ")
     }
 }
@@ -181,7 +185,10 @@ struct Dialog {
     gather_row: adw::ActionRow,
     thumbnails: gtk::Box,
     files_group: adw::PreferencesGroup,
-    files_rows: RefCell<Vec<adw::ActionRow>>,
+    /// A row of the second page for each path gathered, in order.
+    files_rows: RefCell<Vec<(String, adw::ActionRow)>>,
+    /// The paths the thumbnails show.
+    thumb_paths: RefCell<Vec<String>>,
     /// Numbers the changes of what is gathered, for the thumbnails.
     version: Cell<u64>,
     tags: TagEntry,
@@ -199,6 +206,26 @@ struct Dialog {
 /// Opens the dialog over `window`.
 pub fn present(adding: &Rc<Adding>, window: &adw::ApplicationWindow, setup: Setup) {
     let dialog = Dialog::new(adding, setup);
+    // The one strong owner: it lives until the dialog is closed, and every handler and
+    // future holds the dialog weakly or only while it runs.
+    let owner = RefCell::new(Some(dialog.clone()));
+    dialog.dialog.connect_closed({
+        let adding = Rc::downgrade(adding);
+        move |_| {
+            if let Some(adding) = adding.upgrade() {
+                adding.follow_can_make(None);
+            }
+            owner.borrow_mut().take();
+        }
+    });
+    adding.follow_can_make(Some(Box::new({
+        let dialog = Rc::downgrade(&dialog);
+        move |can_make| {
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.tags.set_may_make(can_make);
+            }
+        }
+    })));
     dialog.dialog.present(Some(window));
 }
 
@@ -333,10 +360,18 @@ impl Dialog {
         dialog.set_focus(Some(&files_button));
 
         // The thumbnails are left out in the sheet, which is the narrow window's.
-        let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
-            adw::BreakpointConditionLengthType::MaxWidth,
-            450.0,
-            adw::LengthUnit::Px,
+        // A dialog is a sheet when the window is narrow or short.
+        let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_or(
+            adw::BreakpointCondition::new_length(
+                adw::BreakpointConditionLengthType::MaxWidth,
+                450.0,
+                adw::LengthUnit::Px,
+            ),
+            adw::BreakpointCondition::new_length(
+                adw::BreakpointConditionLengthType::MaxHeight,
+                360.0,
+                adw::LengthUnit::Px,
+            ),
         ));
         narrow.add_setter(&thumbnails, "visible", Some(&false.to_value()));
         dialog.add_breakpoint(narrow);
@@ -352,6 +387,7 @@ impl Dialog {
             thumbnails,
             files_group,
             files_rows: RefCell::new(Vec::new()),
+            thumb_paths: RefCell::new(Vec::new()),
             version: Cell::new(0),
             tags,
             chosen: RefCell::new(
@@ -371,6 +407,9 @@ impl Dialog {
         });
         this.refresh();
         this.show_chosen();
+        if this.chosen.borrow().iter().any(|one| one.path.is_empty()) {
+            this.load_tree();
+        }
         this.connect(&cancel, &files_button, &folder_button, &popover, &try_again);
         this
     }
@@ -384,9 +423,11 @@ impl Dialog {
         try_again: &gtk::Button,
     ) {
         cancel.connect_clicked({
-            let dialog = self.dialog.clone();
+            let dialog = self.dialog.downgrade();
             move |_| {
-                dialog.close();
+                if let Some(dialog) = dialog.upgrade() {
+                    dialog.close();
+                }
             }
         });
         self.add_button.connect_clicked({
@@ -591,37 +632,61 @@ impl Dialog {
         if !some && self.nav.visible_page_tag().as_deref() == Some("files") {
             self.nav.pop();
         }
-        for row in self.files_rows.borrow_mut().drain(..) {
-            self.files_group.remove(&row);
-        }
+        // A row stays for its path across answers of the count, so that the focus on its
+        // Remove button does; rows are made again only when the paths change.
         let gathered = self.gathered.borrow();
-        for (index, entry) in gathered.entries.iter().enumerate() {
-            let row = adw::ActionRow::builder()
-                .title(glib::markup_escape_text(&entry.name()))
-                .subtitle(glib::markup_escape_text(&entry.subtitle()))
-                .build();
-            let remove = gtk::Button::builder()
-                .icon_name("window-close-symbolic")
-                .tooltip_text(strings::remove())
-                .valign(gtk::Align::Center)
-                .css_classes(["flat"])
-                .build();
-            remove.connect_clicked({
-                let this = Rc::downgrade(self);
-                move |_| {
-                    if let Some(this) = this.upgrade() {
-                        this.gathered.borrow_mut().remove(index);
-                        this.refresh();
+        let same = {
+            let rows = self.files_rows.borrow();
+            rows.len() == gathered.entries.len()
+                && rows
+                    .iter()
+                    .zip(&gathered.entries)
+                    .all(|((path, _), entry)| *path == entry.path)
+        };
+        if !same {
+            for (_, row) in self.files_rows.borrow_mut().drain(..) {
+                self.files_group.remove(&row);
+            }
+            for entry in &gathered.entries {
+                let row = adw::ActionRow::new();
+                let remove = gtk::Button::builder()
+                    .icon_name("window-close-symbolic")
+                    .tooltip_text(strings::remove())
+                    .valign(gtk::Align::Center)
+                    .css_classes(["flat"])
+                    .build();
+                remove.connect_clicked({
+                    let this = Rc::downgrade(self);
+                    let path = entry.path.clone();
+                    move |_| {
+                        if let Some(this) = this.upgrade() {
+                            {
+                                let mut gathered = this.gathered.borrow_mut();
+                                if let Some(at) =
+                                    gathered.entries.iter().position(|entry| entry.path == path)
+                                {
+                                    gathered.remove(at);
+                                }
+                            }
+                            this.refresh();
+                        }
                     }
-                }
-            });
-            row.add_suffix(&remove);
-            self.files_group.add(&row);
-            self.files_rows.borrow_mut().push(row);
+                });
+                row.add_suffix(&remove);
+                self.files_group.add(&row);
+                self.files_rows.borrow_mut().push((entry.path.clone(), row));
+            }
+        }
+        for ((_, row), entry) in self.files_rows.borrow().iter().zip(&gathered.entries) {
+            row.set_title(&glib::markup_escape_text(&entry.name()));
+            row.set_subtitle(&glib::markup_escape_text(&entry.subtitle()));
         }
         let first: Vec<String> = gathered.paths().into_iter().take(3).collect();
         drop(gathered);
-        self.show_thumbnails(first);
+        if *self.thumb_paths.borrow() != first {
+            *self.thumb_paths.borrow_mut() = first.clone();
+            self.show_thumbnails(first);
+        }
     }
 
     /// Thumbnails of the first three, GIO's own where it has one, else the kind's icon.
@@ -728,7 +793,23 @@ impl Dialog {
             }
             match tree {
                 Ok(tree) => {
+                    // A collection chosen before its names were read gets them now.
+                    let named = {
+                        let mut chosen = this.chosen.borrow_mut();
+                        let mut named = false;
+                        for one in chosen.iter_mut().filter(|one| one.path.is_empty()) {
+                            if let Some(node) = tree.iter().find(|node| node.id == one.id) {
+                                one.path = node.path.clone();
+                                one.path.push(node.name.clone());
+                                named = true;
+                            }
+                        }
+                        named
+                    };
                     *this.tree.borrow_mut() = tree;
+                    if named {
+                        this.show_chosen();
+                    }
                     this.fill_tree();
                     this.tree_stack.set_visible_child_name("list");
                 }
@@ -973,6 +1054,15 @@ mod tests {
         assert_eq!(filter_tree(&tree, "POSE"), vec![0, 3]);
         assert_eq!(filter_tree(&tree, "a"), vec![0, 1, 2, 4]);
         assert!(filter_tree(&tree, "zzz").is_empty());
+    }
+
+    #[test]
+    fn a_collection_whose_names_are_not_read_has_a_placeholder_chip() {
+        let chosen = Chosen {
+            id: 2,
+            path: Vec::new(),
+        };
+        assert_eq!(chosen.label(), "…");
     }
 
     #[test]

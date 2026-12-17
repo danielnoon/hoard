@@ -79,7 +79,7 @@ pub fn library_stopped_description() -> &'static str {
     "Hoard's server closed unexpectedly"
 }
 
-/// GNOME window, the suggested button under "The Library Could Not Start" and under "Couldn't Load This Place"; GNOME's list of files being added, the button on a row that failed and can be tried again; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages
+/// GNOME window, the suggested button under "The Library Could Not Start" and under "Couldn't Load This Place"; GNOME's list of files being added, the button on a row that failed and can be tried again; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages; GNOME Add With Options, the button under "Couldn't load the collections"
 pub fn try_again() -> &'static str {
     "Try Again"
 }
@@ -119,12 +119,12 @@ pub fn place_inbox() -> &'static str {
     "Inbox"
 }
 
-/// GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places
+/// GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places; GNOME Add With Options, the title of the tags' group
 pub fn place_tags() -> &'static str {
     "Tags"
 }
 
-/// GNOME sidebar, the heading above the top-level collections
+/// GNOME sidebar, the heading above the top-level collections; GNOME Add With Options, the title of the collections' group
 pub fn collections_heading() -> &'static str {
     "Collections"
 }
@@ -491,12 +491,12 @@ pub fn search_clear_search() -> &'static str {
     "Clear Search"
 }
 
-/// Android search, a tag suggestion's dimmed second part naming the tag it is under
+/// Android search and GNOME search and tag entry, a tag suggestion's dimmed second part naming the tag it is under
 pub fn search_tag_parent(parent: &str) -> String {
     format!("in {parent}")
 }
 
-/// Android search, a tag suggestion's dimmed second part when another name of the tag matched
+/// Android search and GNOME search and tag entry, a tag suggestion's dimmed second part when another name of the tag matched
 pub fn search_tag_alias(alias: &str) -> String {
     format!("also called {alias}")
 }
@@ -2448,7 +2448,7 @@ pub fn no_files_chosen_hint() -> &'static str {
     "Choose them, or drop or paste them here"
 }
 
-/// GNOME Add With Options, the title of the row that gathers the files once something is gathered: how many files and folders are chosen
+/// GNOME Add With Options, the title of the row that gathers the files once something is gathered: how many files are chosen, the files of a folder counted
 pub fn files_gathered(count: u64) -> String {
     if count == 1 {
         "1 file".to_owned()
@@ -2499,16 +2499,6 @@ pub fn add_tags_placeholder() -> &'static str {
 /// GNOME tag entry's suggestions, the last row, which offers the typed name as a tag that does not exist yet
 pub fn new_tag_row(name: &str) -> String {
     format!("New tag “{name}”")
-}
-
-/// GNOME tag entry's suggestions, the dimmed words after a tag that is under another: the other's name
-pub fn tag_in_parent(parent: &str) -> String {
-    format!("in {parent}")
-}
-
-/// GNOME tag entry's suggestions, the dimmed words after a tag found by an alias: the alias
-pub fn tag_also_called(alias: &str) -> String {
-    format!("also called {alias}")
 }
 
 /// GNOME Add With Options, the tooltip of the button that opens the list of collections to file into

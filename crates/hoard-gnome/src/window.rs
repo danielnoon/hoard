@@ -877,10 +877,8 @@ impl Content {
     /// Options to start with.
     fn shown_collection(&self) -> Option<(i64, Vec<String>)> {
         let state = self.shown_state()?;
-        let id = *self.add_collections().first()?;
-        let mut names: Vec<String> = state.path.iter().map(|step| step.name.clone()).collect();
-        names.push(state.name.clone()?);
-        Some((id, names))
+        let path: Vec<String> = state.path.iter().map(|step| step.name.clone()).collect();
+        adding::shown_collection_of(&self.add_collections(), &path, state.name.as_deref())
     }
 
     /// The state the search's widgets follow: that of the grid of a search just begun,

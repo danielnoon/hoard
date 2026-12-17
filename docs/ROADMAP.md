@@ -490,7 +490,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
 - [x] `server-storage` (medium): tus uploads, ingest's recovery of a failed commit, old
   pairing codes pruned, the command-line invite's errors, and binary bodies in the
   OpenAPI document. Takes issues #57, #58, #64, #96 and #117.
-- [ ] `purge-and-media` (large; after `server-storage`): a file request racing a purge
+- [x] `purge-and-media` (large; after `server-storage`): a file request racing a purge
   answers 404; reconcile does not delete what a restored database lacks without a
   safeguard; purge and reconcile hardened. Takes issues #120, #122 and #123.
 - [ ] `probe-and-thumbnails` (medium; after `purge-and-media`): a video's date and

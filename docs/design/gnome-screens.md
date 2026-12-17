@@ -98,8 +98,10 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   cannot make one. The section and its heading stay when there are no collections, so
   the plus is always reachable.
   `AdwSidebar` draws no heading for a section with no items (seen in `gnome-window`,
-  2026-12-10), so today a library with no collections shows no "Collections";
-  `gnome-new-collection` keeps the plus reachable another way (owner, 2026-12-10).
+  2026-12-10). So while a library has no collections and the role can make one, the
+  section holds one item, "New Collection" with `list-add-symbolic`, which opens the
+  same dialog as the plus and is not a place; with it the heading and its plus draw
+  too, and it goes when the first collection exists (owner, 2026-12-16, issue #142).
 - Choosing the place a search is in goes to that place's top level as a visit, leaving
   the search in Back (owner, 2026-12-11).
 - The sidebar scrolls as a whole when the collections outgrow it. A name too long for

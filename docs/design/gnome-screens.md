@@ -1054,7 +1054,9 @@ the files itself. The numbers below are [add-dialog](mockups/gnome/add-dialog.pn
   from the field at its start edge and width. Its placeholder, while there is no chip,
   is "Add tags". Enter or a comma makes a chip of the suggestion chosen, or of the text
   typed. A name no tag has yet is offered last, as "New tag “gestur”"; its chip carries
-  a plus until Add makes the tag, so cancelling makes nothing. Each chip has a small
+  a plus until Add makes the tag, so cancelling makes nothing. For a role that may not make
+  tags (`create_tags_and_collections`) the offer is absent, and a name no tag has makes
+  no chip (owner, 2026-12-16). Each chip has a small
   `window-close-symbolic` button, tooltip "Remove"; Backspace in an empty entry removes
   the last chip.
 - **Collections** (6, 7): chips of the regular collections to file into, each with its

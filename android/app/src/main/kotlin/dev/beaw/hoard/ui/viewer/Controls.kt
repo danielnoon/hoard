@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,12 +64,14 @@ import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
@@ -87,6 +90,7 @@ import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import dev.beaw.hoard.R
 import dev.beaw.hoard.core.ViewerAttachment
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 
 /** How often the time and the slider follow a playing file, in milliseconds. */
@@ -299,6 +303,7 @@ fun VideoPage(
     onTap: () -> Unit,
     onClick: () -> Unit,
     onSeek: (Long) -> Unit,
+    itemId: String?,
     aspect: Float?,
     shutter: @Composable BoxScope.() -> Unit,
 ) {
@@ -314,6 +319,19 @@ fun VideoPage(
         if (seekedAt == 0L) return@LaunchedEffect
         delay(SEEK_SHOWN_MS)
         seeked = 0L
+    }
+    // The texture view is an Android view: its new size lands a frame after Compose's. So the
+    // shutter stays until the frame's laid-out size has the aspect's shape and a frame has been
+    // drawn after it, or the one frame between would show the picture at the page's size.
+    var frameSize by remember { mutableStateOf(IntSize.Zero) }
+    var fitted by remember(itemId, aspect) { mutableStateOf(false) }
+    LaunchedEffect(itemId, aspect, frameSize) {
+        val shape = aspect ?: return@LaunchedEffect
+        if (frameSize.height > 0 && abs(frameSize.width.toFloat() / frameSize.height - shape) < 0.01f * shape) {
+            withFrameNanos { }
+            withFrameNanos { }
+            fitted = true
+        }
     }
     Box(
         Modifier
@@ -343,13 +361,14 @@ fun VideoPage(
         // player is let go (a closing viewer), so the surface never fills the page with a frame.
         ContentFrame(
             player = player,
-            modifier = if (aspect != null) Modifier.align(Alignment.Center).aspectRatio(aspect) else Modifier.fillMaxSize(),
+            modifier = (if (aspect != null) Modifier.align(Alignment.Center).aspectRatio(aspect) else Modifier.fillMaxSize())
+                .onSizeChanged { frameSize = it },
             surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
             contentScale = ContentScale.Fit,
             shutter = { Box(Modifier.fillMaxSize()) { shutter() } },
         )
-        // No frame is shown unfitted: until the shape is known the thumbnail covers it.
-        if (aspect == null) Box(Modifier.fillMaxSize()) { shutter() }
+        // No frame is shown unfitted: until the shape is known and laid out the thumbnail covers it.
+        if (aspect == null || !fitted) Box(Modifier.fillMaxSize()) { shutter() }
         // Subtitles, as text over the lower part of the picture.
         if (cues.isNotEmpty()) {
             Text(

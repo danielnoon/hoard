@@ -244,13 +244,12 @@ frame the shape arrives, the shutter is taken off and the `ContentFrame` goes fr
 inside Compose and its new size lands a frame after Compose's, so for one frame it draws
 the picture at the page's size.
 
+Built 2026-12-16 after the phone's one stretched frame on opening: `VideoPage` keeps the
+shutter until the frame's laid-out size (`onSizeChanged`) has the aspect's ratio and two frames
+(`withFrameNanos`) have been drawn after it, per item and aspect (`itemId` parameter). Viewer
+unit tests pass. Emulator `rec/fin2.mp4` (16:9 and 9:16, open, swipe, Back, swipe down): no
+stretched frame on opening, every frame read at 30 fps.
+
 ## Next step
 
-Implementer: keep the shutter (`Enlarged(item)`) over the frame until the surface has been
-drawn at its fitted size, not only until the shape is known. When the page's aspect
-becomes known, the box takes that shape; take the shutter off only once the frame's laid
-out size has that ratio (`onSizeChanged`) and one more frame has been drawn after it
-(`withFrameNanos` in a `LaunchedEffect`, keyed by the item and the aspect). This is UI timing, not a
-test, so a frame wait is right here. Keep it per item, so swiping to another item covers
-it again until its own shape is laid out. The emulator recording for check 4 again; the
-orchestrator records the owner's phone.
+Orchestrator: review, push, install on the owner's phone and record there, roadmap, delete this file.

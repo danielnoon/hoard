@@ -1007,6 +1007,7 @@ private fun CurrentPage(
             onTap = onTap,
             onClick = onPlayPause,
             onSeek = { by -> player?.let { it.seekTo((it.currentPosition + by).coerceAtLeast(0)) } },
+            itemId = item?.id,
             aspect = aspect,
         ) { Enlarged(item) }
         is ViewerPage.Sound -> SoundPage(view.title, view.state.details?.description, page.cover, noPicture = false, onTap = onTap)

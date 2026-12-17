@@ -788,9 +788,12 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 - **F9** opens and closes the details, in either layout, with the focus anywhere on the
   page. The keys that step or zoom are the media's: with the focus inside the details
   they are left to what is there (selecting text); Escape, F9 and F11 work everywhere on
-  the page.
+  the page. Where the details take edits, Page Up and Page Down step from inside them
+  too ([From item to item](#from-item-to-item)).
 - **Escape**, in order: closes an open menu; leaves fullscreen; closes the details when
-  they are a sheet; otherwise goes back to the grid. The viewer handles Escape itself
+  they are a sheet; otherwise goes back to the grid. Where the details take edits there
+  are two more steps after the first ([Keys in the details](#keys-in-the-details)).
+  The viewer handles Escape itself
   for that reason, in a key controller in the capture phase on the page, and it works
   with the navigation view's `pop-on-escape` left on: libadwaita 1.10 binds Escape on
   the navigation view as a class shortcut, which runs in the bubble phase after the
@@ -843,7 +846,12 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 
 ### Details
 
-([viewer-details](mockups/gnome/viewer-details.png))
+([viewer-details](mockups/gnome/viewer-details.png),
+[details-edit](mockups/gnome/details-edit.png),
+[details-tags](mockups/gnome/details-tags.png),
+[details-fields](mockups/gnome/details-fields.png),
+[details-states](mockups/gnome/details-states.png),
+[details-narrow](mockups/gnome/details-narrow.png))
 
 Beside the media, the end pane of the viewer's split view, 320 sp wide. F9, the
 header's button or Alt+Enter on a tile open and close it; it stays as it was left from
@@ -852,7 +860,10 @@ item to item and from one session to the next (the settings file's `viewer` / `d
 keeps it so. While the pane is open beside the media the window controls are in the
 pane's header and not in the media's; fullscreen hides them in both and keeps the pane.
 
-Its header reads "Details". Under it, scrolling as one:
+Its header reads "Details". Under it, scrolling as one, the pane has two forms. Someone
+who may edit items sees [the form that takes edits](#editing-the-details). Someone who
+may not sees this one, which only shows
+([viewer-details](mockups/gnome/viewer-details.png)):
 
 | Section | Holds |
 |---|---|
@@ -874,10 +885,11 @@ Its header reads "Details". Under it, scrolling as one:
 - File rows: Kind, Size, Length (a video or a sound), then Pages, Versions and
   Attachments only when there are more than one (any, for attachments).
 - A section with nothing in it is left out, heading and all.
-- Nothing here can be edited yet. Editing tags, the title, the description and field
-  values in this pane is M2's, and the design slice `design-gnome-editing` adds it to
-  this section before it is built
-  ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)).
+- Nothing in this form can be edited, and nothing in it says anything could be: a
+  control a role does not allow is absent
+  ([interaction.md](interaction.md#what-a-role-cannot-do-is-not-shown);
+  [details-states](mockups/gnome/details-states.png) (5)). Until
+  `gnome-details-tags` is built it is the only form, whoever looks.
 - An item with no title, description, tags, collections or custom fields shows Fields,
   with Added and Changed, which every item has, and File.
 - The title comes with the item from the grid and shows at once. The rest is loaded
@@ -885,6 +897,318 @@ Its header reads "Details". Under it, scrolling as one:
   its place, and if it fails, "Couldn't load the details" with "Try Again" (offered only
   when the core says the read can be asked again; `ItemViewer::retry`). For an item that
   is gone nothing shows beneath the header.
+
+#### Editing the details
+
+([details-edit](mockups/gnome/details-edit.png))
+
+Someone who may edit items (`edit_items`: an editor or an admin,
+[auth.md](auth.md#users-and-roles)) sees every part they can change in a form that
+takes the change. In M2 that is the title, the description, the tags, the built-in
+fields a person sets and the values of the custom fields the library has
+([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). The choices
+marked "owner" in this section are of 2026-12-16
+([decision 0074](../decisions/0074-the-gnome-details-pane-while-it-is-edited.md)).
+`gnome-details-tags` builds this form and its tags, `gnome-details-text` the rows that
+are typed in, and `gnome-details-picks` the rows that are picked from, all on the
+core's edits ([core.md](core.md#editing-an-item)). Until its slice is built, a part
+shows as the other form shows it.
+
+| Section | Holds |
+|---|---|
+| (no heading) | An `AdwPreferencesGroup` of two rows that are always there: [Title and Description](#title-and-description) (1) |
+| Tags | [The tag entry](#tags-in-the-details), always there (2) |
+| Collections | As in the other form: chips that go to their place, left out when the item is in no collection (3). Filing an item is M3's |
+| Fields | An `AdwPreferencesGroup` with [a row for every field](#a-row-for-each-type-of-field), set or not: Rating, Artist, Source, Created, each custom field by its name, then Added and Changed, which nobody edits (4, 5) |
+| File | As in the other form |
+
+- **Every field has its row on every item**, in the same order (owner), so that going
+  through a run of items the same field is in the same place and the focus can stay on
+  it. A library with many custom fields has a long pane, and the pane scrolls.
+- **The title and the description are rows** (owner), not the large text of the other
+  form: the viewer's header already shows the title, and an empty row is plainly
+  somewhere to type.
+- **The rows are made once and kept.** A change of the viewer's state changes the
+  values of the rows it touches and nothing else. Rows come and go only when the
+  library's fields change or the user's role does. This form never rebuilds itself as
+  the other form does, so the focus stays where it is.
+- **The pane shows what the library holds.** The one exception is text that was typed
+  and is not saved, which stays in its row until it is saved or put back
+  ([Saving](#saving)).
+- While the library's custom fields cannot be read, an item's custom values show as
+  the other form shows them and cannot be edited; the rest can.
+- Loading, a failed load and an item that is gone are the other form's: the title
+  shows at once, the sections give way to the spinner or to "Couldn't load the
+  details", and nothing shows for an item that is gone.
+
+#### Title and description
+
+- **Title:** an `AdwEntryRow` titled "Title". An item with none has an empty row: its
+  file name, which the viewer's header shows in a title's place, is not put there. The
+  header follows the row once it is saved.
+- **Description:** custom, a row that looks as an entry row does and holds several
+  lines: an `AdwPreferencesRow` with the caption "Description" over a `GtkTextView`
+  that wraps. It is as tall as its text, eight lines at most, and scrolls within itself
+  beyond that. Empty and without the focus it shows its caption alone, as an empty
+  entry row shows its title. Enter is a new line, and Tab leaves it.
+
+#### Tags in the details
+
+([details-tags](mockups/gnome/details-tags.png))
+
+The field is the tag entry `gnome-add-with-options` builds for
+[Add With Options](#add-with-options): chips in an `AdwWrapBox` followed by a text
+entry, with its suggestions in a popover hung from the field, Up and Down, Tab, and
+Enter or a comma making a chip. What differs here is that the item exists and each
+change is saved as it is made:
+
+- **A tag entered is added to the item at once** (1): no button waits. The entry
+  empties, and the chip shows, in its place by name, when the library has answered,
+  which is when it is known which tag a typed name is. If that takes more than a second
+  an `AdwSpinner` shows at the field's end.
+- **A name entered without choosing a suggestion** is the tag of that name or alias
+  when there is one, compared as tag names are, and a new tag at the root otherwise.
+  The chip therefore reads as the library has it: "kitty", entered where the tag "cat"
+  has that alias, becomes "cat".
+- **A new tag is made at once.** A name no tag has is offered last, as "New tag
+  “gestur”" (2), so that making one is seen before it is done; its chip carries no
+  plus. For a role that may not make tags (`create_tags_and_collections`) the offer is
+  absent, and entering such a name makes nothing: a toast says "You can't make new tags
+  in this library".
+- **Suggestions leave out the tags the item carries.** Entering the name of one of
+  those empties the entry and changes nothing.
+- The entry takes 128 characters, the most a tag's name has. Its placeholder, while
+  the item has no tag, is "Add tags".
+- **A chip** (3) is two buttons in one pill. Its name, with `tag-symbolic`, goes to the
+  tag as a place, as in the other form, with the whole path as its tooltip. A small
+  `window-close-symbolic`, tooltip "Remove", takes the tag off the item at once: the
+  chip goes at once and comes back if the library refuses. Nothing asks first, and
+  nothing undoes it in M2: the tag is added again by typing it.
+- **Backspace in the empty entry removes nothing here** (4), as it does in Add With
+  Options, where nothing is saved yet. It moves the focus to the last chip, and only a
+  press of its own does: a Backspace held down to empty the entry stops at the empty
+  entry. On a chip, Backspace or Delete removes it, and the focus goes to the chip
+  before it, or to the entry when there is none. Left and Right move from chip to chip;
+  Right from the last one, and any character typed, return to the entry; Left at the
+  entry's start goes to the last chip. Enter or Space on a chip goes to its place.
+- **The field is one stop for Tab**, which lands in the entry. Ctrl+T puts the focus
+  there from anywhere on the viewer's page, opening the details first when they are
+  closed.
+- A tag that another device adds, removes, renames or deletes shows in the chips as it
+  happens. What is being typed in the entry stays.
+
+#### A row for each type of field
+
+([details-fields](mockups/gnome/details-fields.png))
+
+| Type | Fields | Row | With no value |
+|---|---|---|---|
+| Text | Artist; a custom text | An `AdwEntryRow` titled with the field's name (1) | The title alone |
+| Web address | Source; a custom URL | An `AdwEntryRow` whose input purpose is a URL, taking 2,048 characters. While the saved value is an `http` or `https` address, a flat `adw-external-link-symbolic` button at its end, tooltip "Open Link", opens it with `GtkUriLauncher` (2) | The title alone |
+| Number | A custom number | An `AdwEntryRow` whose input purpose is a number (3) | The title alone |
+| Rating | Rating | An `AdwActionRow` with five stars at its end (4), custom | Five empty stars |
+| Date | Created; a custom date | An `AdwActionRow` with the day at its end, as "14 Mar 2026"; activating it opens [the date popover](#a-date) (5, 8) | "Not Set", dimmed |
+| Yes or no | A custom yes/no | An `AdwComboRow`: Not Set, Yes, No (6) | Not Set |
+| Single choice | A custom choice | An `AdwComboRow`: Not Set, then the field's choices in their order (7, 9) | Not Set |
+| | Added, Changed | As in the other form: a row in the `property` style, selectable, "2 Dec 2026, Daniel" | Every item has both |
+
+- **A row that is typed in** (the first three, with Title and Description) holds the
+  value as text and saves as [Saving](#saving) says. Emptying it clears the value.
+  What is typed is saved without the space before and after it.
+- **A number** is written as the other form shows it, and the entry reads that back.
+  It also reads a comma as the decimal mark. Anything else is not a number.
+- **A web address** must be whole, with its scheme, as the library requires
+  ([data-model.md](data-model.md#fields)): "example.org/x" is not one.
+- **The stars** are one control and one stop for Tab: five flat buttons,
+  `starred-symbolic` up to the rating and `non-starred-symbolic` after it. A click on a
+  star sets that rating; a click on the star that is the rating clears it. With the
+  focus on it, Left and Right lower and raise it by one (lowering from one clears it),
+  1 to 5 set it, and 0, Delete or Backspace clear it. To a screen reader it is a slider
+  named "Rating" whose value is "4 of 5", or "Not rated".
+- **A choice or a yes/no** is picked from the row's list, and Not Set clears it. A
+  choice another device renames or removes changes in the list as it happens.
+- A row that is picked from (the stars, a date, a choice, a yes/no) saves the moment
+  the pick is made and shows it at once.
+- A custom field of a type this version does not know shows its value as the other
+  form does and cannot be edited.
+
+##### A date
+
+A date is a moment ([decision 0041](../decisions/0041-a-custom-date-is-a-moment.md)),
+and the pane shows and edits its day, in the computer's time zone (owner).
+
+- The popover hangs from the row and holds a `GtkEntry`, a `GtkCalendar` under it and,
+  when the field has a value, a flat "Clear" ([details-fields](mockups/gnome/details-fields.png) (8)).
+- **The entry** takes the day as year, month and day, "1987-06-02", the form the
+  query language writes; its placeholder is "YYYY-MM-DD". The popover opens with the
+  focus in it, the value's day there and selected. As soon as what is typed is a day,
+  the calendar shows it. Enter saves it and closes the popover. While the text is not
+  a day the entry is marked as wrong and Enter does nothing.
+- **The calendar** opens at the value's month, or at this month. Choosing a day in it
+  saves that day and closes the popover.
+- **Only the day is edited.** A value keeps its time of day, so a photograph's stays.
+  A value set where there was none is at noon, so that it reads as the same day in
+  time zones near the one it was set in. The time of day is neither shown nor edited
+  in M2.
+- Clear clears the value and closes. Escape, or a click outside, closes without
+  saving.
+
+#### Saving
+
+Each edit saves itself; nothing is a form with a button
+([interaction.md](interaction.md#viewer-and-details)).
+
+- **A pick saves when it is made:** a star, a day, a choice, a yes or no, a tag
+  entered or removed.
+- **Typed text saves on Enter and when the focus leaves its row** (owner): by Tab, by
+  a click elsewhere, by a step to another item, by closing the details, by leaving the
+  viewer and by closing the window. In the description Enter is a new line, and
+  Ctrl+Enter saves it. Text that is what the library holds saves nothing.
+- **Escape puts back what the library holds** in the row that has the focus, and the
+  focus stays there.
+- **Nothing says that a save worked.** The value is simply what was entered, and
+  Changed shows the new moment. A save that takes more than a second shows an
+  `AdwSpinner` at its row's end until it is answered.
+- **Edits to one item reach the library in the order they were made**, each as one
+  change of one tag or one field.
+- **Text typed for one item is never saved to another.** A step saves what is being
+  typed to the item it was typed on before the next item shows.
+- **Quitting:** text being typed is saved as the window closes, and Hoard waits for
+  edits on their way, two seconds at most, before it stops the library
+  ([Background and quitting](#background-and-quitting)).
+
+#### An edit that is not saved
+
+([details-states](mockups/gnome/details-states.png))
+
+Three things can keep an edit from being saved. Typed text is treated one way and a
+pick another (owner): typed text would be lost if the row went back, and a pick is one
+click to make again.
+
+| What happened | Typed text | A pick |
+|---|---|---|
+| **It is not valid:** not a web address, not a number. Found before anything is sent | Stays in its row, which takes the `error` style, with the reason in a note under it (1). Nothing is sent until it is changed | Cannot happen: a pick offers only what is valid |
+| **The library did not answer,** or failed | Stays in its row, marked the same way, with "Not saved: the library did not answer" and "Try Again" in the note (2) | The row goes back to what the library holds, and a toast says "Couldn't save “Rating”", "Couldn't add the tag “ink”" or "Couldn't remove the tag “ink”", with "Try Again" (4) |
+| **The library refused it:** the role no longer allows it, or the field, the choice or the tag is no more | Stays, marked, with the reason and no Try Again | The row goes back, and a toast gives the reason, with no button |
+
+- **The note** is custom: a row of the same list, directly under the row it speaks of,
+  not activatable, holding `dialog-warning-symbolic`, the sentence in small text and,
+  where the table gives one, a flat button. It goes when the text is saved or put
+  back.
+- **Try Again** sends the same edit again. In the note it sends the row's text as it
+  now is. On a toast it is there only while the item is still the one shown.
+- **Nothing is tried again by itself**, and nothing is kept to send when the library
+  is back: an edit made while the library cannot be reached fails as any other.
+- **Leaving the item with text that is not saved drops it**, whether it was not valid
+  or could not be saved, and a toast says so: "“Source” of “Red panda, study 3” was
+  not saved", or "3 changes to “Red panda, study 3” were not saved". An edit still on
+  its way when its item is left is carried through, and says the same if it then
+  fails. The item is named by its title, or its file name.
+- **An item that is gone** needs no words of its own: an edit to it fails, and the
+  viewer shows [This Item Is Gone](#states-1).
+- The reasons, in words: "The library did not answer"; "You can no longer edit items
+  in this library"; "The library did not accept this"; "A web address starts with its
+  scheme, such as https://"; "This is not a number"
+  ([Reasons in words](#reasons-in-words)).
+
+#### A change from another device
+
+- **A row nobody is typing in shows the new value as it happens**, in place, and so do
+  the chips. Tags cannot collide: two devices that add and remove tags on one item
+  both get what they asked for ([data-model.md](data-model.md#tags)).
+- **A row being typed in keeps its text** (owner). When the value the library holds
+  for it changes meanwhile, a note under the row says "Changed on another device"
+  ([details-states](mockups/gnome/details-states.png) (3)). Saving puts the typed text
+  in its place, since the library keeps the last value written; Escape shows the other
+  device's value. The note goes either way. The same holds for text that could not be
+  saved, whose note then carries both sentences.
+- A field that is deleted takes its row with it, and a field that is defined gets one,
+  as it happens. A change of the user's role to one that may not edit turns the pane
+  into the other form, and text not saved then is dropped as it is when its item is
+  left.
+- **The grid under the viewer does not move** while the viewer is open
+  ([core.md](core.md#editing-an-item)), so an edit never takes an item out of
+  the run being gone through: an item whose tag was the search, once that tag is
+  removed, is still there to step back to. Back in the grid, a tile whose item was
+  edited has changed in place; where an edit moved an item or took it out of the place
+  or the search, the grid reloads at its top or shows its pill, as it does for any
+  change ([New items](#new-items)).
+
+#### From item to item
+
+Going through a run of items with the details open is what the pane is kept open for
+([search-and-viewing.md](search-and-viewing.md#tagging-ergonomics)).
+
+- **Page Up and Page Down step from anywhere on the viewer's page** (owner), the
+  details' rows included ([details-tags](mockups/gnome/details-tags.png) (5)). The
+  side buttons and the scroll wheel over the media step as they always did, and leave
+  the focus where it is. Home, End, Left, Right, Space and the letters stay with
+  whatever in the details has the focus.
+- **The focus stays on the same control** across a step: the tag entry, or the row of
+  the same field. A focus on a chip goes to the tag entry. Enter a tag, Page Down, and
+  type the next item's.
+- Until the new item's details have arrived, the Title row shows the title its tile
+  had and the other rows are empty and take no change. The tag entry takes typing at
+  once, and a tag entered then is added to the new item all the same.
+- If the details take more than a second, or fail, the sections give way as in the
+  other form, and a focus that was in them goes to the media.
+- The pane keeps its scroll position across a step, where the other form returns to
+  its top.
+- Following a chip to its place and coming back returns to the item with the pane as
+  it was.
+
+#### Keys in the details
+
+| Do this | With |
+|---|---|
+| Add tags: put the focus in the tag entry, opening the details first | Ctrl+T |
+| Previous item, next item, the focus staying where it is | Page Up, Page Down |
+| Move between the rows | Tab, Shift+Tab; Up and Down within a group |
+| Save what is typed | Enter; Ctrl+Enter in the description; moving the focus away |
+| Put back what the library holds | Escape |
+| Open a date or a list of choices | Enter or Space on its row |
+| Set the rating | Left, Right; 1 to 5; 0, Delete or Backspace to clear |
+| Reach the chips, and remove one | Backspace in the empty entry, or Left at its start; then Backspace or Delete |
+| Return to the media | Escape, with nothing to put back |
+
+- **Escape** on the viewer's page, in order: closes an open menu or popover (the
+  suggestions, a date, a list of choices); puts back text that is typed and not saved
+  in the row that has the focus; moves the focus from the details to the media; leaves
+  fullscreen; closes the details when they are a sheet; goes back to the grid. Two
+  presses to abandon an edit therefore never leave the viewer.
+- F9 closes the details from inside them too: what is being typed is saved, and the
+  focus goes to the media.
+- Ctrl+T is in the Viewer section of Keyboard Shortcuts, as "Add tags".
+- Ctrl+C and Ctrl+V with the focus in a row are the row's.
+
+#### Editing in the narrow sheet
+
+([details-narrow](mockups/gnome/details-narrow.png))
+
+Under 700 sp the form is the same rows in the same order, in
+[the sheet](#the-viewer-in-a-narrow-window), with the same keys.
+
+- The sheet keeps its height, 45% of the page at most, and scrolls. A row that takes
+  the focus is scrolled into view.
+- A popover (the suggestions, a date, a list of choices) hangs from its row and may
+  reach over the media above the sheet (1).
+- Toasts are the window's, as everywhere.
+- Previous and next keep the sheet open and the focus where it is, as beside the
+  media.
+
+#### Starting copy of the editing form
+
+| Where | Copy |
+|---|---|
+| Rows | Title; Description; Rating; Artist; Source; Created; Added; Changed |
+| The tag entry | Add tags (placeholder); New tag “gestur”; Remove (tooltip) |
+| A list's first entry; a date with no value | Not Set |
+| A yes/no | Yes; No |
+| The date popover | YYYY-MM-DD (placeholder); Clear |
+| The link button | Open Link (tooltip) |
+| The stars, to a screen reader | Rating; 4 of 5; Not rated |
+| Notes | Not saved: the library did not answer; Try Again; Changed on another device |
+| Toasts | Couldn't save “Rating”; Couldn't add the tag “ink”; Couldn't remove the tag “ink”; “Source” of “Red panda, study 3” was not saved; 3 changes to “Red panda, study 3” were not saved; You can't make new tags in this library |
 
 ### The viewer in a narrow window
 
@@ -1318,8 +1642,9 @@ From the system's theme, adwaita-icon-theme 51: `open-menu`, `list-add`,
 `video-x-generic`, `audio-x-generic`, `image-missing`, `media-playback-start`,
 `media-playback-pause`, `media-playlist-repeat`, `audio-volume-high`, `-medium`, `-low`
 and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-in`,
-`zoom-out`, `edit-copy`, `dialog-warning`, `emblem-system`, `phone`; each with
-`-symbolic`.
+`zoom-out`, `edit-copy`, `dialog-warning`, `emblem-system`, `phone`, `starred`,
+`non-starred`; each with `-symbolic`. From libadwaita's own icons:
+`adw-external-link-symbolic`.
 
 Bundled with the app, from GNOME's Icon Development Kit (CC0-1.0), because the theme
 has none: `tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`, and
@@ -1346,6 +1671,7 @@ pattern of these:
 | Adding a file | The file could not be read; The library has no room left; The upload was interrupted |
 | Starting the library | The folder it is kept in cannot be written to; Another copy of Hoard is using this library; It was last opened by a newer version of Hoard |
 | Sharing | Port 4673 is being used by another app |
+| Saving an edit | The library did not answer; You can no longer edit items in this library; This is not a number |
 
 ## What this adds to what the core and the server are asked for
 
@@ -1358,6 +1684,7 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 | `vm-upload-queue`, `ingest-commit`, `tags` | An add can name a tag that does not exist yet, which is made when the add is committed |
 | `vm-sharing`, `sharing`, `pairing` | When the listener cannot be opened, the reason in a form the app can put into words. For an add-a-device code: when it runs out, and the name of the device that used it |
 | `vm-item` | Whether an item is an animated image, for its badge; a file's type's name |
+| `vm-item-editing` | For the item the viewer shows: every field the library has, with its type, its choices, whether it can be edited and its value or none, in the order the pane shows them. Commands that add a tag by id or by name, remove a tag, set a field and clear a field, each answering when the library has, with a typed reason when it fails. Whether the role may edit items and may make tags. A grid that stays where it is under an open viewer when the edit is this device's own ([core.md](core.md#editing-an-item)) |
 | `vm-formats` | For an item whose file the library converted, its original: where to fetch it, its name, its type's name and its size. For a file the library refused, which of the two reasons |
 | The GNOME app | The server's last lines of output and both versions, for Copy Details |
 
@@ -1382,6 +1709,14 @@ A slice that finds the design cannot be built as written stops and says so.
   picture and file, and the app chooser behind Open in Another App, were built and
   looked at by `gnome-item-actions`: [The tile's menu](#the-tiles-menu).)
 - Everything [Scrolling](#scrolling) lists as waiting for the real grid.
+- For [the details' editing form](#editing-the-details): how an `AdwEntryRow`, an
+  `AdwComboRow` and an `AdwActionRow` in the `property` style sit together in one
+  list, and how the Description row is drawn to match them; an `AdwEntryRow` given a
+  value that has a line break; whether `GtkCalendar`'s `day-selected` also fires when
+  only the month is changed, which must not save; telling a Backspace that is held
+  from one that is pressed; a popover hung from a row inside `AdwBottomSheet`; the
+  on-screen keyboard with the sheet open; and the `error` style on a row that is not
+  an entry row.
 
 ## Findings this rests on
 

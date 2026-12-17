@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: the details as someone who may edit sees them</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.arow.s { min-height: 40px; padding: 6px 12px; }
+.arow .t.cap small { margin-bottom: 1px; }
+.dim { color: var(--dim); }
+.chip .x { width: 10px; height: 10px; opacity: .6; margin-left: 2px; }
+.stars { letter-spacing: 3px; font-size: 16px; }
+.drop { width: 12px; height: 12px; opacity: .6; margin-left: 6px; vertical-align: -1px; }
+.bar { position: absolute; right: 3px; top: 60px; width: 4px; height: 430px; border-radius: 99px; background: rgba(255,255,255,.22); }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="48">
+<div class="stage">
+<div class="mock win dark" style="width:1200px;height:760px;background:#111;position:relative">
+  <div class="content" style="background:#111">
+    <div class="body" style="display:grid;place-items:center">
+      <div class="media" style="--h:28;width:640px;height:640px"><i data-i="image"></i></div>
+      <div class="headerbar" style="position:absolute;left:0;right:0;top:0;background:linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0));height:64px;align-items:flex-start;padding-top:6px">
+        <span class="btn"><i data-i="left"></i></span>
+        <span class="title" style="padding-top:5px">Red panda, study 3<small>12 of 1,204</small></span>
+        <span class="btn active"><i data-i="sidebar-end"></i></span>
+        <span class="btn"><i data-i="more-v"></i></span>
+      </div>
+      <span class="btn osd circular" style="position:absolute;left:18px;top:50%;width:44px;height:44px"><i data-i="left"></i></span>
+      <span class="btn osd circular" style="position:absolute;right:18px;top:50%;width:44px;height:44px"><i data-i="right"></i></span>
+    </div>
+  </div>
+  <div class="pane" style="width:320px;background:#2a2a2e;position:relative;overflow:hidden">
+    <div class="headerbar"><span class="title">Details</span><div class="winctl"><b><i data-i="close"></i></b></div></div>
+    <div style="padding:4px 14px 14px;display:flex;flex-direction:column;gap:16px;overflow:hidden">
+      <div class="boxed">
+        <div class="arow s"><span class="t cap"><small>Title</small>Red panda, study 3</span></div>
+        <div class="arow s"><span class="t cap"><small>Description</small>Gesture study from the zoo trip, ink and wash.</span></div>
+      </div>
+      <div class="group"><h5>Tags</h5><div class="boxed" style="padding:9px;min-height:44px"><div class="chips"><span class="chip"><i data-i="tag"></i>red panda<i data-i="close" class="x"></i></span><span class="chip"><i data-i="tag"></i>sketch<i data-i="close" class="x"></i></span><span class="chip"><i data-i="tag"></i>ink<i data-i="close" class="x"></i></span><span class="chip"><i data-i="tag"></i>artist: self<i data-i="close" class="x"></i></span></div></div></div>
+      <div class="group"><h5>Collections</h5><div class="chips"><span class="chip"><i data-i="collection"></i>Reference › Anatomy</span></div></div>
+      <div class="group"><h5>Fields</h5><div class="boxed">
+        <div class="arow s"><span class="t">Rating</span><span class="stars">★★★★☆</span></div>
+        <div class="arow s"><span class="t dim">Artist</span></div>
+        <div class="arow s"><span class="t cap"><small>Source</small>https://example.org/red-panda</span><i data-i="link" style="opacity:.7"></i></div>
+        <div class="arow s"><span class="t">Created</span><span>14 Mar 2026</span></div>
+        <div class="arow s"><span class="t">Acquired</span><span class="dim">Not Set</span></div>
+        <div class="arow s"><span class="t">Medium</span><span>Ink<i data-i="down" class="drop"></i></span></div>
+        <div class="arow s"><span class="t">Printed</span><span>Not Set<i data-i="down" class="drop"></i></span></div>
+        <div class="arow s"><span class="t cap"><small>Added</small>2 Dec 2026, Daniel</span></div>
+        <div class="arow s"><span class="t cap"><small>Changed</small>16 Dec 2026, Daniel</span></div>
+      </div></div>
+      <div class="group"><h5>File</h5><div class="boxed"><div class="arow s"><span class="t cap"><small>Kind</small>Image, PNG</span></div></div></div>
+    </div>
+    <div class="bar"></div>
+  </div>
+  <b class="co" style="left:868px;top:76px">1</b>
+  <b class="co" style="left:868px;top:196px">2</b>
+  <b class="co" style="left:868px;top:336px">3</b>
+  <b class="co" style="left:868px;top:372px">4</b>
+  <b class="co" style="left:868px;top:712px">5</b>
+  <b class="co" style="left:806px;top:392px">6</b>
+</div>
+</div>
+<ol class="notes">
+  <li>The title and the description are rows that are always there for someone who may edit, typed in where they stand. Enter, or leaving the row, saves; Escape puts back what the library holds.</li>
+  <li>The tag entry: each chip goes to its tag and has a button that removes it, and a tag typed after them is added at once. Ctrl+T puts the focus here from anywhere in the viewer.</li>
+  <li>Collections are as for everyone else: a click goes to the place. Filing an item is M3's.</li>
+  <li>Every field has a row on every item, set or not, in the same order: Rating, Artist, Source, Created, then the library's custom fields by name. Artist is empty here, Acquired and Printed are not set.</li>
+  <li>Added and Changed, and the File section under them, are not edited. The pane scrolls.</li>
+  <li>Previous and next, and Page Up and Page Down from inside the pane, keep it open and keep the focus in the same field.</li>
+</ol>
+</body>
+</html>

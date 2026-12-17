@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: editing in the narrow sheet</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.pcap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); position: relative; }
+.frag { width: 320px; background: #2a2a2e; flex-direction: column; gap: 16px; padding: 14px; }
+.arow.s { min-height: 40px; padding: 6px 12px; }
+.arow .t.cap small { margin-bottom: 1px; }
+.dim { color: var(--dim); }
+.chip .x { width: 10px; height: 10px; opacity: .6; margin-left: 2px; }
+.chip.focus { outline: 2px solid color-mix(in srgb, var(--accent-bg) 75%, transparent); outline-offset: 1px; }
+.stars { letter-spacing: 3px; font-size: 16px; }
+.drop { width: 12px; height: 12px; opacity: .6; margin-left: 6px; vertical-align: -1px; }
+.caret { display: inline-block; width: 1px; height: 17px; background: var(--fg); vertical-align: -3px; margin-left: 1px; }
+.field { padding: 9px; min-height: 44px; }
+.field.focus, .arow.focus { outline: 2px solid color-mix(in srgb, var(--accent-bg) 70%, transparent); outline-offset: -2px; border-radius: 12px; }
+.arow.err { outline: 2px solid color-mix(in srgb, var(--destructive) 75%, transparent); outline-offset: -2px; border-radius: 10px; }
+.arow.err .t small { color: var(--destructive); }
+.arow.note { min-height: 0; padding: 7px 12px; gap: 8px; font-size: 12.5px; color: var(--dim); align-items: flex-start; }
+.arow.note i[data-i] { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--warning-bg); }
+.arow.note .btn { height: 26px; font-size: 12.5px; padding: 0 10px; background: var(--fill); margin: -3px 0; flex: none; }
+.cal { display: grid; grid-template-columns: repeat(7, 30px); gap: 2px; text-align: center; font-size: 13px; }
+.cal span { height: 28px; line-height: 28px; border-radius: 50%; }
+.cal .h { color: var(--dim); font-size: 11.5px; font-weight: 700; }
+.cal .o { color: var(--dim); opacity: .5; }
+.cal .on { background: var(--accent-bg); color: #fff; font-weight: 700; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="48">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;gap:26px;padding:6px;overflow:visible;align-items:flex-start">
+<div class="panel"><p class="pcap">Under 700 sp: the same rows, in the sheet</p>
+<div class="win dark sm" style="width:560px;height:700px;background:#111;flex-direction:column;overflow:hidden">
+  <div style="flex:none;height:385px;position:relative;display:grid;place-items:center">
+    <div class="media" style="--h:28;width:300px;height:300px;margin-top:34px"><i data-i="image"></i></div>
+    <div class="headerbar" style="position:absolute;left:0;right:0;top:0;background:linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0));height:64px;align-items:flex-start;padding-top:6px">
+      <span class="btn"><i data-i="left"></i></span>
+      <span class="title" style="padding-top:5px">Red panda, study 3<small>12 of 1,204</small></span>
+      <span class="btn active"><i data-i="sidebar-end"></i></span>
+      <span class="btn"><i data-i="more-v"></i></span>
+      <div class="winctl"><b><i data-i="close"></i></b></div>
+    </div>
+    <span class="btn osd circular" style="position:absolute;left:14px;top:50%;width:44px;height:44px"><i data-i="left"></i></span>
+    <span class="btn osd circular" style="position:absolute;right:14px;top:50%;width:44px;height:44px"><i data-i="right"></i></span>
+  </div>
+  <div style="flex:1;background:#2a2a2e;border-radius:15px 15px 0 0;box-shadow:0 -1px 0 var(--border);padding:8px 14px 14px;display:flex;flex-direction:column;gap:14px;overflow:hidden;position:relative">
+    <div style="width:44px;height:4px;border-radius:99px;background:rgba(255,255,255,.3);align-self:center;flex:none"></div>
+    <div class="group"><h5>Tags</h5><div class="boxed field focus"><div class="chips"><span class="chip "><i data-i="tag"></i>red panda<i data-i="close" class="x"></i></span><span class="chip "><i data-i="tag"></i>sketch<i data-i="close" class="x"></i></span><span class="chip "><i data-i="tag"></i>ink<i data-i="close" class="x"></i></span><span style="padding:3px 2px">gestur<span class="caret"></span></span></div></div></div>
+    <div class="group"><h5>Fields</h5><div class="boxed">
+      <div class="arow s"><span class="t">Rating</span><span class="stars">★★★★☆</span></div>
+      <div class="arow s"><span class="t dim">Artist</span></div>
+      <div class="arow s"><span class="t cap"><small>Source</small>https://example.org/red-panda</span><i data-i="link" style="opacity:.7"></i></div>
+      <div class="arow s"><span class="t">Created</span><span>14 Mar 2026</span></div>
+    </div></div>
+  </div>
+  <div style="position:absolute;left:14px;right:14px;top:434px;height:0"><div class="popover" style="left:0;bottom:0;top:auto;width:100%"><div class="menu-item hover"><i data-i="tag"></i><span><b>gestur</b>e drawing</span><span class="accel">64</span></div><div class="menu-sep"></div><div class="menu-item"><i data-i="plus"></i><span>New tag “gestur”</span></div></div></div>
+</div></div>
+<b class="co" style="left:540px;top:366px">1</b><b class="co" style="left:0px;top:481px">2</b><b class="co" style="left:540px;top:590px">3</b>
+</div>
+</div>
+<ol class="notes">
+  <li>A popover hangs from its row and may reach over the media above the sheet: here the suggestions, opening upwards for want of room below.</li>
+  <li>The sheet keeps its height, 45% of the window at most, and scrolls; the row that has the focus is scrolled into view. Here the title and the description have scrolled out at its top.</li>
+  <li>The rows, their order and their keys are the pane's. Previous and next keep the sheet open and the focus where it is.</li>
+</ol>
+</body>
+</html>

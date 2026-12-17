@@ -14,8 +14,10 @@
 
 The GNOME details pane while it is edited, and what the core's viewer offers for an
 edit, are written down and drawn, approved by the owner, at the level from which
-`vm-item-editing`, `gnome-details-tags` and `gnome-details-fields` can each be planned
-with no design question left open.
+`vm-item-editing` and the GNOME slices that build the pane's editing (`gnome-details-tags`
+and `gnome-details-fields`, which this slice proposes to split into
+`gnome-details-text` and `gnome-details-picks`) can each be planned with no design
+question left open.
 
 ## Acceptance checks
 
@@ -38,8 +40,8 @@ with no design question left open.
 - [ ] The row for this slice is gone from the open questions of
       [README.md](../design/README.md), and nothing the three build slices depend on is
       marked Open or Proposed. Shown by `grep`.
-- [ ] The roadmap lines of `vm-item-editing`, `gnome-details-tags` and
-      `gnome-details-fields` name the sections each builds, and the reviewer, given
+- [ ] The roadmap lines of `vm-item-editing`, `gnome-details-tags` and the slices
+      that build the fields name the sections each builds, and the reviewer, given
       those lines and the design, finds no question a plan of each would have to put to
       the owner.
 - [ ] A decision record holds what the owner chose where it changes a design approved
@@ -111,11 +113,51 @@ with no design question left open.
 
 ## Decisions made here
 
-None yet.
+The owner chose on 2026-12-16, by the question tool, the recommended option of each
+([decision 0074](../decisions/0074-the-gnome-details-pane-while-it-is-edited.md)):
+
+- Someone who may edit sees every field as a row on every item, set or not.
+- The title and the description are rows like the fields.
+- Page Up and Page Down step from anywhere on the viewer's page, the details included,
+  the focus staying on the same control.
+- Typed text saves on Enter and on leaving its row.
+- A save that fails: typed text stays, marked, with Try Again; a pick goes back, with a
+  toast.
+- Text being typed stays when another device changes its field, with a note.
+- A date is edited as its day, typed or picked; the time of day is kept, and a new
+  value is at noon.
+
+Settled by the session in writing the design, and put to the owner with the design for
+approval:
+
+- Artist is among the built-in fields a person sets, as the server's endpoint has it.
+- The order of the fields: Rating, Artist, Source, Created, the custom fields by name,
+  Added, Changed.
+- Ctrl+T, "Add tags", puts the focus in the tag entry.
+- Escape's order on the viewer's page gains two steps: put back unsaved text, then
+  move the focus from the details to the media.
+- Backspace in the empty tag entry moves the focus to the last chip and removes
+  nothing; a second press removes.
+- A tag added shows when the library has answered; a tag removed and a field edited
+  show at once.
+- Quitting waits two seconds at most for edits on their way.
+- `gnome-details-fields` is split into `gnome-details-text` (the rows typed in) and
+  `gnome-details-picks` (the rows picked from), which makes `gnome-editing` a track of
+  four slices. A roadmap change: the owner's to agree.
 
 ## State
 
-Planned on 2026-12-16; not yet approved. Read for the track: decision 0066, the
+Planned on 2026-12-16. The owner answered the plan's design questions and left the
+question that approves the plan itself unanswered; the session went on, on the
+assumption that the plan stands, to be confirmed with the design's approval.
+
+Written on 2026-12-16: the Details sections of `gnome-screens.md`, "Editing in the
+details" and the viewer's needs in `interaction.md`, "Editing an item" in `core.md`,
+five mockups (`details-edit`, `details-tags`, `details-fields`, `details-states`,
+`details-narrow`), decision 0074, the roadmap's lines and the open question's row. Not
+yet approved by the owner; not yet reviewed.
+
+Read for the track: decision 0066, the
 roadmap, `gnome-screens.md` (the viewer, Details, Add With Options), `interaction.md`,
 `core.md` (the viewer), `data-model.md` (tags, fields), `server.md` (items, fields,
 tags, events, errors), `auth.md` (capabilities), the built pane
@@ -139,4 +181,6 @@ What the reading found that the design stands on:
 
 ## Next step
 
-Put the plan and the first of step 1's choices to the owner.
+Put the design and the rendered mockups to the owner for approval, with the plan's
+approval, the split of `gnome-details-fields` and the points the session settled. Then
+`finish-slice`.

@@ -117,12 +117,59 @@ view-models and in both apps.
 - There is one details surface for the life of both apps. It shows an item, and it is
   where the item's tags and fields are edited, each edit saving itself: on GNOME in M2
   ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)), on Android
-  from M4. Filing the item into collections from it is M3's (Android: M4).
+  from M4 ([Editing in the details](#editing-in-the-details)). Filing the item into
+  collections from it is M3's (Android: M4).
   It stays open from item to item, which is what
   [tagging](search-and-viewing.md#tagging-ergonomics) asks for.
 - A tag or a collection named in the details is a way to that place. Going back from
   there returns to the item it was followed from.
 - Both apps reopen where they were left: the same library, place and scroll position.
+
+### Editing in the details
+
+The rules both apps share (owner, 2026-12-16,
+[decision 0074](../decisions/0074-the-gnome-details-pane-while-it-is-edited.md)).
+GNOME's pane is in [gnome-screens.md](gnome-screens.md#editing-the-details); Android's
+is M4's design slice, which starts from these.
+
+- **Who.** Someone whose role may edit items. For anyone else the details only show,
+  and nothing in them suggests an edit
+  ([below](#what-a-role-cannot-do-is-not-shown)).
+- **What.** An item's tags, added with suggestions and removed, a new tag made by
+  typing its name; its title and description; the built-in fields a person sets
+  (rating, artist, source, the content date); the values of the custom fields the
+  library has. Defining fields, filing into collections, and marking an item
+  sensitive, triaged or trashed are not edits of the details in M2.
+- **Every field has its place** in the details of someone who may edit, whether the
+  item has a value for it or not, in one order on every item.
+- **Each edit saves itself.** Something picked (a rating, a date, a choice, a yes or
+  no, a tag added or removed) is saved when it is picked. Text that is typed is saved
+  when it is confirmed or left, never half typed. Nothing says that a save worked, and
+  there is no undo in M2: it comes with M3's selection
+  ([data-model.md](data-model.md#attribution)).
+- **The details show what the library holds.** The exception is text that was typed
+  and is not saved, which stays where it was typed, marked, until it is saved or put
+  back, so that typing is not lost.
+- **Text that is not valid** (a web address that is not one, a number that is not one)
+  is never sent: it is marked where it was typed, with the reason close by, as a
+  mistake in a query is.
+- **A save that fails.** Typed text stays, marked, with the reason and a way to try
+  again where that can help. A pick goes back to what the library holds, and a short
+  message says what could not be saved, with a way to try again.
+- **Nothing is tried again by itself** and nothing waits for the library to come back:
+  an edit made while the library cannot be reached fails. Leaving an item drops text
+  that was not saved, and says so.
+- **A change from another device** shows in place. Text being typed stays, with a mark
+  that the value changed elsewhere; saving it replaces the other value, because the
+  library keeps the last one written. Tags are added and removed one by one, so two
+  devices never undo each other's tags ([data-model.md](data-model.md#tags)).
+- **An edit does not move the run being viewed.** The grid under the viewer stays as
+  it is while the viewer is open, so an item edited out of the place or the search it
+  was opened from is still there to step back to. Back in the grid, a tile that only
+  changed has changed in place; where an item moved or left, the grid reloads at its
+  top and shows its pill elsewhere ([A library that changes](#a-library-that-changes)).
+- **Going through a run of items** keeps the details open and, on GNOME, the keyboard
+  where it is: enter a tag, step, and type the next item's.
 
 ### A library that changes
 
@@ -341,9 +388,10 @@ the library converted), Fullscreen.
 | Do this | With |
 |---|---|
 | Back to the grid | Escape (first leaves fullscreen), the back button, Alt+Left |
-| Previous, next | Page Up, Page Down, the buttons at the sides; also Left, Right wherever there is no seek bar; the scroll wheel, unless Preferences gives it to zoom |
+| Previous, next | Page Up, Page Down, with the focus anywhere, the details included; the buttons at the sides; also Left, Right wherever there is no seek bar; the scroll wheel, unless Preferences gives it to zoom |
 | First, last | Home, End |
 | Details | F9 |
+| Add tags | Ctrl+T: the details open and the focus is in their tag entry |
 | Fullscreen | F11; a double-click on the media; on a video also F |
 | Zoom a picture | Ctrl+scroll or pinch at the pointer, or the wheel alone when Preferences gives it to zoom; Ctrl+Plus, Ctrl+Minus; Ctrl+0 fits; Ctrl+1 shows it at full size; dragging pans |
 | Play, pause | Space, a click on the picture |
@@ -367,7 +415,13 @@ the library converted), Fullscreen.
   with title and description (2), tags and collections (3), fields and files (4). It
   stays as it was left, from item to item and from one session to the next (1, 5). In
   a narrow window it is a sheet from the bottom
-  ([gnome/viewer-narrow](mockups/gnome/viewer-narrow.png)).
+  ([gnome/viewer-narrow](mockups/gnome/viewer-narrow.png)). Someone who may edit sees
+  it as rows that take the change
+  ([gnome/details-edit](mockups/gnome/details-edit.png)): the tags in an entry with
+  suggestions ([gnome/details-tags](mockups/gnome/details-tags.png)), a row for every
+  field by its type ([gnome/details-fields](mockups/gnome/details-fields.png)), and
+  what an edit that is not saved looks like
+  ([gnome/details-states](mockups/gnome/details-states.png)).
 - States: [gnome/viewer-states](mockups/gnome/viewer-states.png).
 
 ### Adding files
@@ -575,8 +629,9 @@ the app.
 
 For the sidebar or navigation bar, and for anything that is true of the whole library.
 
-- The library's name; the user's name and role; what the role can do (add, make a
-  collection, see the Trash, administer), so that absent controls are absent.
+- The library's name; the user's name and role; what the role can do (add, edit an
+  item's tags and fields, make a tag, make a collection, see the Trash, administer), so
+  that absent controls are absent.
 - The Inbox's count. The top-level collections: id, name, regular or smart.
 - The connection: reachable, or lost and retrying. One fact, shown by every screen in
   its own way. That the bundled server has stopped is the GNOME app's to know, since
@@ -674,6 +729,28 @@ Selection is not here in M2. It is added in M3, with the
   the core, and is the platform's failure to show. An item that changes elsewhere is read again in place.
 - Playback (position, volume, speed, track, fullscreen) is the platform's. Whether the
   details pane is open is the app's, remembered by the app.
+- For [an edit](#editing-in-the-details) (GNOME M2, Android M4; built by
+  `vm-item-editing`, [core.md](core.md#editing-an-item)):
+  - The fields as a list of every field the library has, not only those with a value:
+    each with its type, whether it can be edited, a choice field's choices, and the
+    item's value or none. The built-in fields a person sets come first, then the custom
+    ones, then who added and last changed the item.
+  - Commands, each for the item shown when it is given: add a tag, one that exists or
+    by a name (the tag of that name or alias, made if there is none); remove a tag; set
+    a field's value; clear it. The title and the description are fields here.
+  - Each command answers once the library has, and says why when it failed: the value
+    is not valid, found before anything is sent; the library did not answer, which may
+    pass; the role does not allow it; the library refused it; the item is gone.
+  - What is edited shows at once, except a tag added, which shows when the library has
+    answered and it is known which tag a name was. Edits to one item are sent in the
+    order made. After each the item is read again, so what shows is what the library
+    holds. An edit that fails shows the library's value again.
+  - An edit already given is carried through when the viewer steps to another item or
+    is closed, and still answers.
+  - The suggestions for a tag's name are the query editor's, tags only, as for Add With
+    Options.
+  - The text being typed, the text that was not saved and its mark, and the mark for a
+    value changed elsewhere are the app's: they are a row's state, like focus.
 
 ### The upload list (GNOME M2)
 
@@ -746,6 +823,9 @@ The view-model slices of M1 ([roadmap](../ROADMAP.md#done)) were cut from this f
 | `vm-upload-queue` | The upload list |
 | `vm-libraries` | The paired libraries and pairing |
 | `vm-sharing` | Sharing with add-a-device |
+
+M2 adds `vm-item-editing`: the viewer's edits, cut from
+[Editing in the details](#editing-in-the-details) and [The viewer](#the-viewer).
 
 ## What this asks of other slices
 

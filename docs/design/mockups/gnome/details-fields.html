@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: a row for each type of field</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.pcap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); position: relative; }
+.frag { width: 320px; background: #2a2a2e; flex-direction: column; gap: 16px; padding: 14px; }
+.arow.s { min-height: 40px; padding: 6px 12px; }
+.arow .t.cap small { margin-bottom: 1px; }
+.dim { color: var(--dim); }
+.chip .x { width: 10px; height: 10px; opacity: .6; margin-left: 2px; }
+.chip.focus { outline: 2px solid color-mix(in srgb, var(--accent-bg) 75%, transparent); outline-offset: 1px; }
+.stars { letter-spacing: 3px; font-size: 16px; }
+.drop { width: 12px; height: 12px; opacity: .6; margin-left: 6px; vertical-align: -1px; }
+.caret { display: inline-block; width: 1px; height: 17px; background: var(--fg); vertical-align: -3px; margin-left: 1px; }
+.field { padding: 9px; min-height: 44px; }
+.field.focus, .arow.focus { outline: 2px solid color-mix(in srgb, var(--accent-bg) 70%, transparent); outline-offset: -2px; border-radius: 12px; }
+.arow.err { outline: 2px solid color-mix(in srgb, var(--destructive) 75%, transparent); outline-offset: -2px; border-radius: 10px; }
+.arow.err .t small { color: var(--destructive); }
+.arow.note { min-height: 0; padding: 7px 12px; gap: 8px; font-size: 12.5px; color: var(--dim); align-items: flex-start; }
+.arow.note i[data-i] { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--warning-bg); }
+.arow.note .btn { height: 26px; font-size: 12.5px; padding: 0 10px; background: var(--fill); margin: -3px 0; flex: none; }
+.cal { display: grid; grid-template-columns: repeat(7, 30px); gap: 2px; text-align: center; font-size: 13px; }
+.cal span { height: 28px; line-height: 28px; border-radius: 50%; }
+.cal .h { color: var(--dim); font-size: 11.5px; font-weight: 700; }
+.cal .o { color: var(--dim); opacity: .5; }
+.cal .on { background: var(--accent-bg); color: #fff; font-weight: 700; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="48">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;gap:26px;padding:6px;overflow:visible;align-items:flex-start">
+<div class="panel" style="margin-left:26px"><p class="pcap">Each type, with a value</p><div class="win dark sm frag" style="height:480px">
+  <div class="group"><h5>Fields</h5><div class="boxed">
+        <div class="arow s"><span class="t">Rating</span><span class="stars">★★★★☆</span></div>
+        <div class="arow s"><span class="t cap"><small>Artist</small>Self</span></div>
+        <div class="arow s"><span class="t cap"><small>Source</small>https://example.org/red-panda</span><i data-i="link" style="opacity:.7"></i></div>
+        <div class="arow s"><span class="t">Created</span><span>14 Mar 2026</span></div>
+        <div class="arow s"><span class="t">Medium</span><span>Ink<i data-i="down" class="drop"></i></span></div>
+        <div class="arow s"><span class="t cap"><small>Print width, cm</small>29.7</span></div>
+        <div class="arow s"><span class="t">Printed</span><span>Yes<i data-i="down" class="drop"></i></span></div>
+        <div class="arow s"><span class="t cap"><small>Added</small>2 Dec 2026, Daniel</span></div>
+  </div></div>
+</div></div>
+<div class="panel"><p class="pcap">A date, opened</p><div class="win dark sm frag" style="height:480px">
+  <div class="group" style="position:relative"><h5>Fields</h5><div class="boxed">
+        <div class="arow s"><span class="t">Rating</span><span class="stars">★★★★☆</span></div>
+        <div class="arow s focus"><span class="t">Created</span><span>14 Mar 2026</span></div>
+        <div class="arow s"><span class="t">Medium</span><span>Ink<i data-i="down" class="drop"></i></span></div>
+  </div>
+  <div style="position:absolute;left:26px;top:118px"><div class="popover" style="left:0;top:0;width:246px;padding:12px;display:flex;flex-direction:column;gap:10px;position:relative">
+    <div class="entry focus"><span style="background:color-mix(in srgb, var(--accent-bg) 55%, transparent);border-radius:3px;padding:0 2px">2026-03-14</span></div>
+    <div style="display:flex;align-items:center;font-weight:700"><i data-i="left" style="width:14px;height:14px;opacity:.7"></i><span style="flex:1;text-align:center">March 2026</span><i data-i="right" style="width:14px;height:14px;opacity:.7"></i></div>
+    <div class="cal"><span class="h">Mo</span><span class="h">Tu</span><span class="h">We</span><span class="h">Th</span><span class="h">Fr</span><span class="h">Sa</span><span class="h">Su</span><span class="o">23</span><span class="o">24</span><span class="o">25</span><span class="o">26</span><span class="o">27</span><span class="o">28</span><span class="">1</span><span class="">2</span><span class="">3</span><span class="">4</span><span class="">5</span><span class="">6</span><span class="">7</span><span class="">8</span><span class="">9</span><span class="">10</span><span class="">11</span><span class="">12</span><span class="">13</span><span class="on">14</span><span class="">15</span><span class="">16</span><span class="">17</span><span class="">18</span><span class="">19</span><span class="">20</span><span class="">21</span><span class="">22</span><span class="">23</span><span class="">24</span><span class="">25</span><span class="">26</span><span class="">27</span><span class="">28</span><span class="">29</span><span class="">30</span><span class="">31</span><span class="o">1</span><span class="o">2</span><span class="o">3</span><span class="o">4</span><span class="o">5</span></div>
+    <div style="display:flex;justify-content:flex-end"><span class="btn raised text" style="height:30px;font-weight:400">Clear</span></div>
+  </div></div></div>
+</div></div>
+<div class="panel"><p class="pcap">A choice, opened</p><div class="win dark sm frag" style="height:480px">
+  <div class="group" style="position:relative"><h5>Fields</h5><div class="boxed">
+        <div class="arow s"><span class="t">Created</span><span>14 Mar 2026</span></div>
+        <div class="arow s focus"><span class="t">Medium</span><span>Ink<i data-i="down" class="drop"></i></span></div>
+        <div class="arow s"><span class="t cap"><small>Print width, cm</small>29.7</span></div>
+  </div>
+  <div style="position:absolute;right:0;top:118px;width:190px"><div class="popover" style="left:0;top:0;width:100%"><div class="menu-item">Not Set</div><div class="menu-item hover">Ink<span style="margin-left:auto"><i data-i="check"></i></span></div><div class="menu-item">Pencil</div><div class="menu-item">Watercolour</div></div></div></div>
+</div></div>
+<b class="co" style="left:2px;top:128px">1</b><b class="co" style="left:2px;top:181px">2</b><b class="co" style="left:2px;top:314px">3</b><b class="co" style="left:2px;top:81px">4</b><b class="co" style="left:2px;top:227px">5</b><b class="co" style="left:2px;top:359px">6</b><b class="co" style="left:2px;top:267px">7</b><b class="co" style="left:690px;top:190px">8</b><b class="co" style="left:1042px;top:200px">9</b>
+</div>
+</div>
+<ol class="notes">
+  <li>Text (Artist, a custom text field): an entry row, typed in where it stands.</li>
+  <li>A web address (Source, a custom URL field): an entry row; while the saved value is a web address, the button at its end opens it.</li>
+  <li>A number: an entry row that takes a number.</li>
+  <li>Rating: five stars. A click on a star sets it, a click on the star that is the rating clears it; Left, Right and the digits do the same from the keyboard.</li>
+  <li>A date (Created, a custom date field): the day; activating the row opens its popover.</li>
+  <li>A yes or no: a list of Not Set, Yes and No.</li>
+  <li>A single choice: a list of Not Set and the field's choices.</li>
+  <li>The date popover: the day typed as year, month and day, or chosen in the calendar, which follows what is typed; Clear empties the field. Only the day is edited: a date keeps its time of day, and a new one is set at noon.</li>
+  <li>The list of a choice field. Picking saves at once; Not Set clears the value.</li>
+</ol>
+</body>
+</html>

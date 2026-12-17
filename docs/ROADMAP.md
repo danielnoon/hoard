@@ -62,7 +62,7 @@ its own session; how many run at once is the owner's call.
 | `gnome-suggestions` | `gnome-search-suggestions` | `gnome-library` |
 | `gnome-adding` | `gnome-add`, `gnome-add-progress`, `gnome-add-with-options`, `gnome-new-collection` | `gnome-viewer`, `gnome-background-and-sharing`, `items-ready` |
 | `design-gnome-editing` | `design-gnome-editing` | `gnome-viewer` |
-| `gnome-editing` | `vm-item-editing`, `gnome-details-tags`, `gnome-details-fields` | `design-gnome-editing`, `gnome-adding` |
+| `gnome-editing` | `vm-item-editing`, `gnome-details-tags`, `gnome-details-text`, `gnome-details-picks` | `design-gnome-editing`, `gnome-adding` |
 | `items-ready` | `items-ready`, `upload-waits-ready` | nothing |
 | `formats-server` | `format-set`, `refused-files`, `convert-pictures`, `convert-video-and-sound` | `backlog-server-storage` |
 | `formats-clients` | `vm-formats`, `gnome-formats`, `gnome-animations`, `android-formats` | `formats-server`, `gnome-adding`, `android-viewer`, `backlog-core` |
@@ -323,16 +323,43 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   [core.md](design/core.md), what the core's viewer offers for an edit, for both apps
   ([decision 0066](decisions/0066-gnome-details-are-edited-in-m2.md)).
 - [ ] `vm-item-editing` (large; after `design-gnome-editing`): the core's viewer edits
-  the item it shows, as the design slice settled: its tags, title, description and
-  field values change through the API, each edit saving itself, with its failure
-  reported and a change from another device read in.
+  the item it shows, as [core.md](design/core.md#editing-an-item) gives it: commands
+  that add and remove a tag and set and clear a field, each answering with a typed
+  reason when it fails; the details listing every field the library has, with its type,
+  its choices and whether it can be edited; the shell's abilities to edit and to make
+  tags; edits shown at once, sent in order, read again and carried through a step; and
+  a grid that stays where it is under an open viewer when the edit is this device's
+  own. Both apps' details go on showing only the fields that have a value. A command
+  for each in the developer client.
 - [ ] `gnome-details-tags` (medium; after `vm-item-editing`, `gnome-add-with-options`):
-  tags are added and removed in [details](design/gnome-screens.md#details), with
-  suggestions and a new tag made by typing its name, in the tag entry
-  `gnome-add-with-options` built.
-- [ ] `gnome-details-fields` (medium; after `gnome-details-tags`): the title, the
-  description, the built-in fields a person sets and the values of custom fields are
-  edited in [details](design/gnome-screens.md#details), each by its type.
+  someone who may edit sees [the form that takes edits](design/gnome-screens.md#editing-the-details),
+  its rows kept from item to item, and adds and removes tags in it
+  ([Tags in the details](design/gnome-screens.md#tags-in-the-details)), in the tag
+  entry `gnome-add-with-options` built: suggestions, a new tag made by typing its
+  name, a chip's Remove, Ctrl+T, and a pick that could not be saved
+  ([An edit that is not saved](design/gnome-screens.md#an-edit-that-is-not-saved)).
+  Page Up and Page Down step from inside the details with the focus kept
+  ([From item to item](design/gnome-screens.md#from-item-to-item)), and Escape takes
+  its new order ([Keys in the details](design/gnome-screens.md#keys-in-the-details)).
+  The title, the description and the fields show as they did until the next two
+  slices.
+- [ ] `gnome-details-text` (medium; after `gnome-details-tags`): the rows that are
+  typed in: [Title and Description](design/gnome-screens.md#title-and-description),
+  and a text, a web address and a number among
+  [the fields](design/gnome-screens.md#a-row-for-each-type-of-field), every field of
+  those types having its row. [Saving](design/gnome-screens.md#saving) on Enter and on
+  leaving, Escape putting back, text that is not valid or not saved with its note and
+  Try Again, text dropped when its item is left, and
+  [a change from another device](design/gnome-screens.md#a-change-from-another-device)
+  while typing.
+- [ ] `gnome-details-picks` (medium; after `gnome-details-text`): the rows that are
+  picked from: the rating's stars, [a date](design/gnome-screens.md#a-date) with its
+  popover, a yes or no and a single choice
+  ([A row for each type of field](design/gnome-screens.md#a-row-for-each-type-of-field)),
+  each saving when the pick is made, with its toast when it could not be saved. With
+  it every field has its row, and
+  [the narrow sheet](design/gnome-screens.md#editing-in-the-narrow-sheet) is checked
+  with all of them.
 
 ### Android
 

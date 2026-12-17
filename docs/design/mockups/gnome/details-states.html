@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: an edit that is not saved, and the details of someone who may not edit</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.pcap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); position: relative; }
+.frag { width: 320px; background: #2a2a2e; flex-direction: column; gap: 16px; padding: 14px; }
+.arow.s { min-height: 40px; padding: 6px 12px; }
+.arow .t.cap small { margin-bottom: 1px; }
+.dim { color: var(--dim); }
+.chip .x { width: 10px; height: 10px; opacity: .6; margin-left: 2px; }
+.chip.focus { outline: 2px solid color-mix(in srgb, var(--accent-bg) 75%, transparent); outline-offset: 1px; }
+.stars { letter-spacing: 3px; font-size: 16px; }
+.drop { width: 12px; height: 12px; opacity: .6; margin-left: 6px; vertical-align: -1px; }
+.caret { display: inline-block; width: 1px; height: 17px; background: var(--fg); vertical-align: -3px; margin-left: 1px; }
+.field { padding: 9px; min-height: 44px; }
+.field.focus, .arow.focus { outline: 2px solid color-mix(in srgb, var(--accent-bg) 70%, transparent); outline-offset: -2px; border-radius: 12px; }
+.arow.err { outline: 2px solid color-mix(in srgb, var(--destructive) 75%, transparent); outline-offset: -2px; border-radius: 10px; }
+.arow.err .t small { color: var(--destructive); }
+.arow.note { min-height: 0; padding: 7px 12px; gap: 8px; font-size: 12.5px; color: var(--dim); align-items: flex-start; }
+.arow.note i[data-i] { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--warning-bg); }
+.arow.note .btn { height: 26px; font-size: 12.5px; padding: 0 10px; background: var(--fill); margin: -3px 0; flex: none; }
+.cal { display: grid; grid-template-columns: repeat(7, 30px); gap: 2px; text-align: center; font-size: 13px; }
+.cal span { height: 28px; line-height: 28px; border-radius: 50%; }
+.cal .h { color: var(--dim); font-size: 11.5px; font-weight: 700; }
+.cal .o { color: var(--dim); opacity: .5; }
+.cal .on { background: var(--accent-bg); color: #fff; font-weight: 700; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="48">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;gap:22px;padding:6px;overflow:visible;align-items:flex-start;flex-wrap:wrap;width:1060px">
+<div class="panel"><p class="pcap">Not valid</p><div class="win dark sm frag" style="height:250px">
+  <div class="group"><h5>Fields</h5><div class="boxed">
+    <div class="arow s"><span class="t dim">Artist</span></div>
+    <div class="arow s err"><span class="t cap"><small>Source</small>example.org/red-panda</span></div>
+    <div class="arow note"><i data-i="warning"></i><span>A web address starts with its scheme, such as https://</span></div>
+    <div class="arow s"><span class="t">Created</span><span>14 Mar 2026</span></div>
+  </div></div>
+</div></div>
+<div class="panel"><p class="pcap">Typed, and not saved</p><div class="win dark sm frag" style="height:250px">
+  <div class="boxed">
+    <div class="arow s err"><span class="t cap"><small>Title</small>Red panda, study 4</span></div>
+    <div class="arow note"><i data-i="warning"></i><span style="flex:1">Not saved: the library did not answer</span><span class="btn">Try Again</span></div>
+    <div class="arow s"><span class="t cap"><small>Description</small>Gesture study from the zoo trip, ink and wash.</span></div>
+  </div>
+</div></div>
+<div class="panel"><p class="pcap">Changed elsewhere while typing</p><div class="win dark sm frag" style="height:250px">
+  <div class="boxed">
+    <div class="arow s"><span class="t cap"><small>Title</small>Red panda, study 3</span></div>
+    <div class="arow s focus"><span class="t cap"><small>Description</small>Gesture study from the zoo, in ink<span class="caret"></span></span></div>
+    <div class="arow note"><i data-i="warning"></i><span>Changed on another device</span></div>
+  </div>
+</div></div>
+<div class="panel"><p class="pcap">A pick that could not be saved</p><div class="win dark sm frag" style="height:290px;width:420px">
+  <div class="group"><h5>Fields</h5><div class="boxed">
+    <div class="arow s"><span class="t">Rating</span><span class="stars">★★★★☆</span></div>
+    <div class="arow s"><span class="t dim">Artist</span></div>
+  </div></div>
+  <div class="toast" style="bottom:18px">Couldn't save “Rating”<span class="btn">Try Again</span></div>
+</div></div>
+<div class="panel"><p class="pcap">Someone who may not edit</p><div class="win dark sm frag" style="height:290px;width:320px;overflow:hidden">
+  <div><div style="font-weight:800;font-size:17px">Red panda, study 3</div><div style="color:var(--dim);margin-top:2px">Gesture study from the zoo trip, ink and wash.</div></div>
+  <div class="group"><h5>Tags</h5><div class="chips"><span class="chip"><i data-i="tag"></i>red panda</span><span class="chip"><i data-i="tag"></i>sketch</span><span class="chip"><i data-i="tag"></i>ink</span></div></div>
+  <div class="group"><h5>Fields</h5><div class="boxed"><div class="arow s"><span class="t cap"><small>Rating</small>★★★★☆</span></div><div class="arow s"><span class="t cap"><small>Source</small>https://example.org/red-panda</span><i data-i="link" style="opacity:.7"></i></div></div></div>
+</div></div>
+<b class="co" style="left:296px;top:150px">1</b><b class="co" style="left:652px;top:61px">2</b><b class="co" style="left:994px;top:172px">3</b><b class="co" style="left:44px;top:565px">4</b><b class="co" style="left:756px;top:340px">5</b>
+</div>
+</div>
+<ol class="notes">
+  <li>Text that is not valid is never sent. Its row is marked and a note under it says why; the text stays to be put right, and Escape puts back what the library holds.</li>
+  <li>Typed text the library could not be given stays in its row, marked, so it is not lost. Try Again sends it again; nothing is tried again by itself. Leaving the item drops it, and a toast says so.</li>
+  <li>Another device changed the description while it was being typed. The typing stays; saving it replaces the other value, and Escape shows the other value instead.</li>
+  <li>A pick (a star, a date, a choice, a tag added or removed) that could not be saved goes back to what the library holds, and a toast says so, with Try Again.</li>
+  <li>Someone whose role may not edit sees the details as before: the title large, a row only for a field that has a value, chips without a cross, and nothing that takes a change.</li>
+</ol>
+</body>
+</html>

@@ -84,7 +84,7 @@ platform, and leaves rendering and navigation to each toolkit.
   - the paired libraries and the active one, pairing, and sharing the bundled library.
 
   Edits to the item the viewer shows (its tags, title, description and field values) are
-  added in M2 by `vm-item-editing`, after the design slice `design-gnome-editing`
+  added in M2 by `vm-item-editing`, as [Editing an item](#editing-an-item) designs them
   ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). Selection and
   slideshow sequencing and timing are added in M3. Each comes after its design slice
   ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
@@ -118,6 +118,154 @@ platform, and leaves rendering and navigation to each toolkit.
   The wait's jitter is `crate::backoff`, shared with the event stream.
 - Consumption of the server's event stream (`hoard_core::events`), turned into
   view-model updates by the view-models.
+
+### Editing an item
+
+Designed for both apps by `design-gnome-editing`
+([interaction.md](interaction.md#editing-in-the-details),
+[decision 0074](../decisions/0074-the-gnome-details-pane-while-it-is-edited.md)) and
+not built yet: `vm-item-editing` builds it and moves what it builds beside the viewer
+under [Bindings](#bindings). GNOME's details pane is its first user
+([gnome-screens.md](gnome-screens.md#editing-the-details)). Android's details, designed
+in M4, are to need nothing more of the core. The server is used as it is:
+`PATCH /api/items/{id}/tags` and `PATCH /api/items/{id}/fields`
+([server.md](server.md#fields)).
+
+**The commands** are the `ItemViewer`'s, to the pattern of the shell's
+`make_collection`: each is for the item the viewer shows when it is called, and answers
+once the library has.
+
+```rust
+#[uniffi::export]
+impl ItemViewer {
+    /// Adds a tag: one there is, or by a name, which is the tag of that name or alias
+    /// and is made when there is none.
+    pub async fn add_tag(&self, tag: TagToAdd) -> Result<(), EditError>;
+    pub async fn remove_tag(&self, id: i64) -> Result<(), EditError>;
+    /// Sets a field by its key: `title`, `description`, a built-in field a person sets
+    /// (`rating`, `artist`, `source`, `date`) or a custom field.
+    pub async fn set_field(&self, key: String, value: DetailsValue) -> Result<(), EditError>;
+    pub async fn clear_field(&self, key: String) -> Result<(), EditError>;
+}
+
+#[derive(uniffi::Error)]
+pub enum EditError {
+    NoLibrary,
+    /// The core's own check refused the value; nothing was sent.
+    NotValid { problem: ValueProblem },
+    /// A 403: the role may not edit items, or may not make the tag named.
+    NotAllowed,
+    /// A 404, or the viewer shows no item: the item is no more, or is not seen.
+    Gone,
+    /// A 400 though the check passed: a tag, a field or a choice that is no more.
+    Refused { detail: String },
+    /// May pass: no connection, a time limit, a lost connection, a 5xx.
+    NoAnswer { detail: String },
+    Failed { detail: String },
+}
+
+#[derive(uniffi::Enum)]
+pub enum ValueProblem {
+    /// A tag's name that is blank.
+    Empty,
+    /// A tag's name over 128 characters, a web address over 2048.
+    TooLong,
+    /// In a tag's name.
+    ControlCharacter,
+    NotAWebAddress,
+    /// Not finite.
+    NotANumber,
+    /// A rating outside 1 to 5.
+    OutOfRange,
+    /// Not a value of the field's type, a choice the field does not have, or a key
+    /// that is no field that can be edited.
+    WrongType,
+}
+```
+
+- `TagToAdd` is the upload list's: `Existing { id }`, or `New { name }`.
+- A value is the `DetailsValue` of the field's type: `Text`, `Url`, `Number`, `Rating`,
+  `Date`, `YesNo` or `Choice`. Text is sent without the space before and after it, and
+  text that is blank then clears the field, as `clear_field` does.
+- An app offers Try Again for `NoAnswer` and `Failed`, and for no other.
+
+**What the state gives for it.**
+
+- `ShellState::abilities` gains `edit` (change an item's tags and fields:
+  `edit_items`) and `make_tags` (`create_tags_and_collections`). They follow a
+  `me_changed` as the others do.
+- `Details::fields` lists every field, not only those the item has a value for:
+
+  ```rust
+  pub struct DetailsField {
+      pub key: String,
+      /// A custom field's name; `None` for a built-in key, which the app names.
+      pub name: Option<String>,
+      pub kind: FieldKind,
+      /// `None` when the item has no value for the field.
+      pub value: Option<DetailsValue>,
+      /// Whether `set_field` and `clear_field` take it.
+      pub editable: bool,
+      /// A choice field's choices by name, in the field's order; empty otherwise.
+      pub choices: Vec<String>,
+  }
+
+  pub enum FieldKind { Text, Url, Number, Rating, Date, YesNo, Choice, Moment }
+  ```
+
+  The order is `rating`, `artist`, `source`, `date`, then the custom fields as
+  `GET /api/fields` orders them (by name), then `added` and `changed`. `editable` is
+  true for the first four and for a custom field whose definition the viewer has read;
+  it is false for `added` and `changed`, for a custom value typed from its JSON because
+  the fields could not be read (which is listed only where the item has it), and for a
+  field of a type this build does not know. It does not say what the user's role
+  allows: the abilities do.
+- The details of both apps as they are built show a field only when it has a value.
+  `vm-item-editing` keeps them so, by leaving out a field whose `value` is `None`, in
+  the GNOME pane and in Android's.
+- The title and the description stay `Details::title` and `description`, edited by the
+  keys `title` and `description`. `ViewerItem::title` follows the title.
+- The custom fields are read once per viewer, again at a `fields_changed` and a
+  `reset`, and again when an item has a value for a key they lack.
+
+**The rules.**
+
+1. **For the item shown.** A command is for the item the viewer shows when it is
+   called. One called before that item's details are read waits for them, and answers
+   `NoAnswer` if that read fails. With no item, or one that is gone, it answers `Gone`.
+2. **Checked first.** A value the server would refuse for its form is refused here as
+   `NotValid`, by the server's own rules ([data-model.md](data-model.md#fields)), and
+   nothing is sent.
+3. **Shown at once.** A field set or cleared and a tag removed change `Details` when
+   the command is called, before anything is sent. A tag added does not: it shows with
+   the read that follows its answer, when it is known which tag a name was.
+4. **In order.** Edits to one item are sent one at a time, in the order the commands
+   were called, each as one request with one change. Edits to different items do not
+   wait for each other.
+5. **Read again.** When an edit is answered the item is read again, whatever the
+   answer, and after a `Refused` the custom fields too. While a part's edit is
+   unanswered, a read does not change that part; the answer to a read begun before an
+   edit was answered is dropped, as an earlier read's already is.
+6. **A failure puts back** what the last read gave for the part, and the command
+   answers why. Nothing is tried again by the core.
+7. **Carried through.** A step to another item, and dropping the viewer, cancel no
+   edit: it is sent, or goes on being sent, and its command answers. Its answer then
+   changes nothing in a state that shows another item.
+8. **Nothing is kept.** An edit lives in memory until it is answered. There is no
+   queue for a library that cannot be reached.
+
+**The grid under the viewer.** While a viewer is open a notice of this device's own
+change sets the grid's `may_have_changed` today (`Reaction::ReloadNow` with a viewer
+open), which would show the pill after every tag. `vm-item-editing` changes that: with
+a viewer open, a notice from this device is met as another device's is. The pages of
+the items it names are read again in place when they are all loaded, and
+`may_have_changed` is set only when an item moved or left, or one of them is not
+loaded.
+
+**What stays in the app:** the text being typed; text that was not saved, with its
+mark; the mark for a value that changed elsewhere, which the app finds by comparing the
+value a row began from with the state's; the messages; how long a save may take before
+a spinner shows.
 
 ## What stays out
 

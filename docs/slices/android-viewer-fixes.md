@@ -173,6 +173,57 @@ Back and swipe down, video shrinks. The flash of a larger size did not reproduce
 tall MPEG-4, a picture) before or after; the fix is by the source reading. Frames are under
 the scratchpad's `rec/` (before-m4.mp4, after-m4.mp4, after-vp9.mp4, after-close.mp4, pic.mp4).
 
+Checked 2026-12-16 (finish-slice): CI passed on 0c0290d (run 49937519484). Acceptance
+checks 1–3, 5 and 6 shown as the implementer reported; check 4 is replaced below.
+
+**Replan, 2026-12-16 (the owner chose to try it on their phone).** Recorded on the owner's
+Pixel 11 Pro with the build installed there before this track (2026-12-15), opening and
+closing seeded 16:9 H.264 videos (`two-languages.mp4` and its neighbours): the flash is on
+**closing**, not opening. On Back the picture jumps from fitted to filling the whole page,
+stretched, and shrinks into the tile stretched (frames under the scratchpad's
+`phone/sheetA.png` and `sheetC.png`, from `phone/rec1.mp4`). The cause: once `leaving` is
+set, `ViewerScreen` passes `player = null` to the page, `ContentFrame` loses the video's
+size, so its texture view fills the page with the last frame on it. The emulator recordings
+did not show it.
+
+The review (Opus, one pass) found the frame fitted from `ViewerFile.width`/`height` wrong
+for real files: the server stores a video's coded size, without its rotation or its pixel
+shape (`probe.rs`), so a phone's portrait video (stored 1920x1080, rotated 90°) would play
+in a 16:9 box at about a third of its size, and a film wider than the 2:1 thumbnail starts
+its grow smaller than the tile. The seeded videos have neither (checked with `ffprobe`:
+H.264 1280x720 and 720x1280, AV1 1280x720, VP9 960x540, no rotation, square pixels).
+
+So step 3 becomes:
+
+3. **The flash on closing** (`Controls.kt`, `ViewerScreen.kt`, `ViewerLogic.kt`):
+   - Take out `frameAspect` from the file's width and height, `VideoPage`'s `aspect` from
+     the file, `PlayerState.videoSized` and the extra shutter, and their test.
+   - Fit the frame to the shape **the player** last reported for the current item, and keep
+     it after the player is let go. `PlayerState` gets `videoAspect: Float?`, from
+     `player.videoSize`: `width * pixelWidthHeightRatio / height`, null while either side
+     is 0 (Media3 has applied the rotation to the width and height it reports). A pure
+     function computes it, tested with a plain size, a 0 side, and a pixel ratio other
+     than 1.
+   - `CurrentPage` remembers, keyed by the item's id, the last non-null `videoAspect` read
+     while the player holds that item (`playerState.mediaId == playRequest(view)?.id`), and
+     passes it to `VideoPage` as `aspect`. With an aspect, the `ContentFrame` is in a box of
+     that ratio, centred in the page (as built now); without one, it fills the page as before.
+     So the frame keeps its fitted shape through the shrink, when `player` is null.
+   - Keep the shutter as `ContentFrame` gives it (until the first frame).
+4. Unchanged (the fade).
+5. Docs: rewrite the flash finding in `android-screens.md` to what was seen on the phone
+   and what fixed it; drop the claim that the server's width and height fit the frame.
+
+Acceptance check 4 becomes: on the emulator, a screen recording of closing a playing 16:9
+video and a 9:16 one by Back, and by swiping down, has no frame in which the picture is
+stretched or fills the page; it stays its fitted shape while it shrinks into the tile. The
+orchestrator then installs the build on the owner's phone and records the same there.
+
+Also from the review, for the implementer: the decision record's sentence that going Back
+and returning "plays it anew" is true only for closing the viewer and opening the item from
+the grid again; swiping away and back keeps the failure. Say so.
+
 ## Next step
 
-Orchestrator: review, push, roadmap, delete this file.
+Implementer: step 3 as replanned, then the decision record's sentence, then the emulator
+recording for check 4.

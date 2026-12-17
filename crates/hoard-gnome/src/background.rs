@@ -18,6 +18,16 @@ pub enum Close {
     Quit,
 }
 
+/// What the system is taken to say before the portal has answered: nothing for the app,
+/// a refusal for the dev profile, which never asks.
+pub fn initial(profile: Profile) -> System {
+    if profile.background() {
+        System::NoPortal
+    } else {
+        System::Refused
+    }
+}
+
 /// Closing hides only when Run in Background is on and the system does not refuse it;
 /// with no portal to answer it counts as allowed.
 pub fn on_close(run: bool, system: &System) -> Close {
@@ -262,9 +272,10 @@ mod tests {
     }
 
     #[test]
-    fn the_dev_profile_always_quits_on_close() {
-        // The dev profile's system is always `Refused`.
-        assert_eq!(on_close(true, &System::Refused), Close::Quit);
-        assert_eq!(on_close(false, &System::Refused), Close::Quit);
+    fn closing_in_the_dev_profile_quits_from_the_first_close() {
+        for run in [true, false] {
+            assert_eq!(on_close(run, &initial(Profile::Devel)), Close::Quit);
+        }
+        assert_eq!(on_close(true, &initial(Profile::App)), Close::Hide);
     }
 }

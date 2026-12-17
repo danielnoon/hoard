@@ -320,8 +320,10 @@ the feature, the app is unchanged. With it:
   shows Run in Background and Start at Login off and insensitive. It has no
   `--background` option. Outside the Flatpak the code would still ask the portal, and
   an autostart entry for a cargo build is not wanted, whether or not a portal answers.
-- It has no icon or desktop file of its own: the About dialog and the shell show no
-  icon for it, as for any cargo build.
+- It has no icon or desktop file of its own. Its About dialog names the app's icon,
+  `dev.beaw.Hoard`, which shows where the app's Flatpak is installed (the session
+  container's `XDG_DATA_DIRS` includes the Flatpak exports); the shell shows no icon
+  for its window.
 
 **The seed** (`dev-seed`). `hoard-dev seed --socket <library>/server.sock` fills the
 library behind a running server with generated media: pictures of several sizes and

@@ -166,11 +166,7 @@ impl App {
             uploads: RefCell::new(None),
             status: RefCell::new(None),
             asking: Cell::new(false),
-            system: Cell::new(if Profile::current().background() {
-                System::NoPortal
-            } else {
-                System::Refused
-            }),
+            system: Cell::new(background::initial(Profile::current())),
             windowless: Cell::new(false),
             started: Cell::new(false),
             shown: Cell::new(0),
@@ -537,7 +533,10 @@ impl App {
             if app.shown.get() != shown {
                 return;
             }
-            match background::on_close(app.settings.borrow().background().run, &system) {
+            // Read first: a `Ref` held through the match would still be alive when
+            // `quit` borrows the settings mutably.
+            let run = app.settings.borrow().background().run;
+            match background::on_close(run, &system) {
                 Close::Quit => app.quit(),
                 Close::Hide => app.hide_into_background(),
             }

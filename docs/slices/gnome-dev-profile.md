@@ -131,39 +131,9 @@ check), with `cargo build -p hoard-server` first so the server is beside the pro
 
 ## State
 
-Approved by the owner, 2026-12-17, with their leave to show the development copy's
-window on their desktop once at the end of the slice.
-
-Built (d2d8cb6). finish-slice: the crate's tests and clippy pass in both builds
-(implementer's run). Shown to the owner once, 2026-12-17, beside the running Flatpak:
-stripes, icons and styles look right to them; own server and library under
-`hoard-devel`; no autostart entry written. Closing the window panicked ("RefCell already
-borrowed", `application.rs` `quit_now`) and left the process running; it was stopped
-through its `quit` action. Review (Opus) found two points; both below.
+Built; the review's three fixes (close panic, `background::initial`, gnome.md icon
+bullet) are done. Tests and clippy pass with and without `--features devel`.
 
 ## Next step
 
-Implementer, three fixes, then report:
-
-1. **The panic on close.** In `App::close_window`'s spawned future,
-   `match background::on_close(app.settings.borrow().background().run, &system)` keeps
-   the `Ref` of `settings` alive for the whole `match` (a scrutinee's temporaries live
-   to its end), so `Close::Quit => app.quit()` reaches `quit_now`'s
-   `settings.borrow_mut()` and panics. It happens in the plain app too whenever the
-   portal refuses at close; the dev profile refuses every time. Read `run` into a `let`
-   before the `match`. Check every other `match` or `if let` in `application.rs` whose
-   scrutinee borrows a `RefCell` of `App` and whose arms can call back into `App`, and
-   fix each the same way.
-2. **The starting `System` as a tested function.** Add
-   `pub fn initial(profile: Profile) -> System` (in `background.rs`, beside `on_close`):
-   `NoPortal` for `App`, `Refused` for `Devel`. `App::new` uses it. Replace
-   `the_dev_profile_always_quits_on_close` with a test that closing in the dev profile
-   quits through `on_close(run, &initial(Profile::Devel))` for both `run`, and that the
-   plain profile's `initial` hides with `run` on.
-3. **gnome.md**, Development copy: the session container's `XDG_DATA_DIRS` includes the
-   Flatpak exports, so where the Flatpak is installed the dev copy's About dialog shows
-   the app's icon. Rewrite the bullet: it has no icon or desktop file of its own; its
-   About dialog names the app's icon, `dev.beaw.Hoard`, which shows where the app's
-   Flatpak is installed, and the shell shows no icon for its window.
-
-Then the crate's tests and clippy, with and without `--features devel`, one at a time.
+Orchestrator: finish-slice.

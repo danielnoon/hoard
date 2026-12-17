@@ -114,3 +114,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0071](0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md) | Hoard takes only media, in a fixed set of formats; the server converts into it and keeps the original | Accepted |
 | [0072](0072-a-decoder-that-fails-on-a-file-says-so.md) | A decoder that fails on a file says so: "Can't play", with no Try again | Accepted |
 | [0073](0073-the-android-connection-banner-sits-above-the-bar.md) | Android's connection banner sits above the bar, its colour under the status bar | Accepted |
+| [0074](0074-a-plural-may-be-a-label.md) | A plural in the strings catalog may be a label | Accepted |

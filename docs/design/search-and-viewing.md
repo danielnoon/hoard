@@ -345,16 +345,21 @@ Carried forward from wtag as requirements:
 
 ## Viewing
 
-- Full-screen viewer for every first-class kind: zoom and pan for images, a player with
+- Full-screen viewer for every kind: zoom and pan for images, a player with
   seeking for video and audio, a paged viewer for multi-page items.
 - A version switcher when a page has alternates; attachments such as subtitles are
   offered by the player.
-- Originals are played directly. If a device cannot decode a file, the viewer says so.
+- The viewer shows the default version of a page, which is always a file in the
+  [set](server.md#formats) that every client shows or plays; nothing is transcoded
+  while it plays. A page's [original](data-model.md#items-and-their-files), the file as
+  it was added before the server converted it, is not a version to switch to: the
+  item's menu hands it to another app.
 
 ## Image edits
 
 Rotate and crop. The client sends the parameters; the server produces a new version of
-the page from the original and makes it the default. The original version stays.
+the page, in a format of the set, and makes it the default. The version it was made
+from stays.
 
 ## Slideshows
 

@@ -1,4 +1,4 @@
-# 0070: A decoder that fails on a file says so
+# 0072: A decoder that fails on a file says so
 
 - Date: 2026-12-16
 - Status: Accepted
@@ -23,3 +23,5 @@ error code, including `ERROR_CODE_DECODING_RESOURCES_RECLAIMED`, stays the strea
 A file that fails to decode is not retried. The failure is kept for the item: closing the
 viewer and opening the item from the grid again plays it anew, but swiping away and back
 shows the page again. Trying another decoder for the file is #246.
+
+Under [decision 0071](0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md) the library converts a file outside the set, such as a 4:4:4 VP9, into one Android decodes, so this page is for a damaged file or one too heavy for the device, not for a format the device lacks.

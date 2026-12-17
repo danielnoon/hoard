@@ -15,6 +15,16 @@ file is the platform under them.
 
 - Android 12 or later (`minSdk` 31). Thumbnails are AVIF, which Android decodes natively
   from 12.
+- The app shows the [set](server.md#formats) with the platform's own decoders and
+  bundles none: every item's file is in a format Android's documents promise from
+  Android 12, or one of the five the set takes beyond them (H.264's High profile, FLAC
+  beyond stereo at 48 kHz, AV1 on Android 12 and 13, an AVIF with full chroma, a WAV
+  of more than 16 bits: [server.md](server.md#the-set)). What a phone has no decoder for
+  never reaches it, because the library converts it
+  ([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
+  Read on 2026-12-16: HEIC and 10-bit AVIF are "device optional", and the platform has
+  no JPEG XL, TIFF or APNG; none of Media3's software decoder modules is published as
+  a library (each is built from source with the NDK), so they are not a way round.
 - `targetSdk` 37 (Android 17). `compileSdk` is 37.2: Compose 1.13 does not compile
   against 37.0.
 - No Google Play Services anywhere, so the app can ship on F-Droid, as a direct APK, and
@@ -568,7 +578,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   is unsupported but whose sound is not is `NoPicture`; a container Media3 cannot read is
   `CannotPlay` with no name; a decoder that fails on the file, `ERROR_CODE_DECODING_FAILED`,
   is `CannotDecode(format)`, the same page with "This device couldn’t decode its…" (decision
-  0070); anything else is `Stream`, Couldn't load with Try again),
+  0072); anything else is `Stream`, Couldn't load with Try again),
   `playErrorOf` (Media3's error code to a decoder error, a file not read or the stream's) and
   `decoderMimeOf` (the MIME type from a decoder error's message, since a `MediaController`
   passes the error's message and code but not its `rendererFormat`; a label may hold commas),

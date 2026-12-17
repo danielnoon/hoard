@@ -31,6 +31,13 @@ in the error container colour that reaches up under Android's status bar.
   so if they do).
 - [ ] When the grid scrolls, the banner does what Decisions, 1 says, shown on the
   emulator.
+- [ ] While the banner shows, switching tab, or the shown grid's own request succeeding,
+  makes the core try the library at once (`retryNow`) instead of waiting out its backoff.
+  `Frame.kt` holds the rule with no Android types and `FrameTest` covers it: a nudge only
+  while the connection is `Retrying` and the banner is the page, one per event, none while
+  `Connected`, `Connecting` or on the Can't reach page (which has its own Try again). On the
+  emulator, after several drops (the wait at its 30 s cap): start the server, switch tab,
+  and the banner goes within a few seconds, with the `Connected` time from a debug log.
 - [ ] The grid's first row still starts below the bar and banner (the measured top
   padding), and pulling to refresh, the pill and the back gesture behave as before.
 - [ ] `docs/design/android-screens.md` (the state's text) and `docs/design/android.md`
@@ -83,6 +90,11 @@ in the error container colour that reaches up under Android's status bar.
    orchestrator writes the decision record.
 
 ## Decisions made here
+3. While the banner shows, the app asks the core to try at once when the owner switches tab
+   or the shown grid's own request succeeds, so recovery does not wait out the core's
+   backoff (owner, 2026-12-16, after the evidence below: the banner follows the core's
+   connection; the core's wait doubles to a 30 s cap and starts at the cap after a stream
+   that lived under 30 s).
 
 1. When the grid scrolls down, the banner slides away with the bar, as one, and the colour
    leaves the status bar until the bar returns (owner, 2026-12-16).
@@ -140,8 +152,14 @@ the frame saw, not committed). Six drop/restart cycles in one session, All tab, 
 
 ## Next step
 
-Question to the orchestrator (the fix, if one is wanted, is outside this slice's files): the long
-stays seen are failed attempts that do not reach the server, mostly an emulator tunnel artefact;
-the core's own wait is at most about 35 s. Options: (a) nothing, and file an issue to check on a
-real phone; (b) let the core reset its wait when the shown grid's requests succeed, or the app call
-`retryNow` then; (c) cap the first wait after a short-lived stream lower.
+Replanned 2026-12-16 with Decisions, 3. Implementer:
+1. Test first, in `Frame.kt` / `FrameTest`: a pure rule for when an event (a tab switch; the
+   shown grid's request succeeding) calls for `retryNow`, as the new acceptance check says.
+2. Wire it in `LibraryFrame.kt`: on `stacks.tab` changing, and on the shown grid's
+   `GridView` reaching Ready or Empty (or another signal that one of its requests
+   succeeded: find which the grid gives while the shell is `Retrying`, and say in the State
+   whether the grid makes requests at all then), call `model.retryNow()` when the rule says
+   so. No change in the core.
+3. `android.md`: a sentence where the banner and `framePage` are described.
+4. Show the new acceptance check on the emulator, and that a tab switch with the server
+   still down makes one attempt and the banner stays.

@@ -1074,9 +1074,15 @@ sees. A slice that finds the design cannot be built as written stops and says so
   size reaches the page. The frame is now in a box of the shape the player last reported for
   the item (`PlayerState.videoAspect`: width times pixel ratio over height, rotation already
   applied by Media3), which the page remembers per item so it survives the player being let
-  go; until it is known the enlarged thumbnail covers the frame. The file's stored width and
-  height are not used: the server stores the coded size, without rotation or pixel shape. The
-  emulator's MPEG-4 recordings never showed the flash, before or after.
+  go. Until it is known the texture view is a 1 dp dot under the middle of the enlarged
+  thumbnail: the decoder's first frame reaches the screen before its size reaches the page
+  (Media3 1.11.1 releases the buffer, then reports the size, which crosses the session and
+  the controller), and the thumbnail, fitted and with nothing behind its edges, hides only its
+  own band, so a page-sized surface showed that frame stretched around it for one frame. The
+  thumbnail stays until the frame is laid out at its shape and a frame has been drawn. The
+  file's stored width and height are not used: the server stores the coded size, without
+  rotation or pixel shape. Recorded on the phone after the change, five openings and their
+  closings with no stretched frame; the emulator never showed the flash.
 - **Hiding Android's bars** (`android-viewer`, emulator, API 37, 2026-12-13).
   `WindowInsetsControllerCompat` with its default behaviour hides them, and a swipe from
   the edge brings them back to stay; the viewer reads `WindowInsets.areStatusBarsVisible`

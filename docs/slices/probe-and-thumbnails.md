@@ -46,13 +46,13 @@ A video's or an animation's stored width and height are the shape it is shown in
 ## Decisions made here
 
 - **#106 (owner, 2026-12-16):** probing again is deferred until `formats-server` has settled what a probe does to a ready item. This slice does #105 and #109 only. The roadmap line is changed to match.
-- **Date order (orchestrator's plan, for the owner's approval):** QuickTime's creation date, then a `date` with a time, then `creation_time`, then a `date` that is a year or a day. A year-only `date` must not beat a precise `creation_time`.
+- **Date order (approved by the owner with the plan, 2026-12-16):** QuickTime's creation date, then a `date` with a time, then `creation_time`, then a `date` that is a year or a day. A year-only `date` must not beat a precise `creation_time`.
 - **Rotation and pixel shape only for video and animation:** photos keep EXIF, so nothing is turned twice.
 
 ## State
 
-Planned 2026-12-16, waiting for the owner's approval.
+Approved by the owner, 2026-12-16.
 
 ## Next step
 
-Owner approves the plan; then dispatch the implementer (medium model) from this file.
+Implementer (medium model): build steps 1 to 5 of the plan from this file, with the tests each names.

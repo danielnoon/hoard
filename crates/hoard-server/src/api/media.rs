@@ -240,13 +240,26 @@ pub async fn file(
 ) -> Result<Response, ApiFailure> {
     let blob = parse_blob(&blob)?;
     let media_type = referred(&state, &principal, id, blob).await?;
-    let reader = state.blobs.read(&blob).await.ok().flatten();
-    let Some(reader) = reader else {
-        tracing::error!("item {id} refers to {blob}, which the blob store cannot read");
-        return Err(ApiFailure::new(
-            ErrorCode::Internal,
-            "the server failed; its log says why",
-        ));
+    let reader = match state.blobs.read(&blob).await.ok().flatten() {
+        Some(reader) => reader,
+        None => {
+            // A purge may have deleted the rows and removed the file between the check
+            // above and the read. Under a pin no removal is running, so a purge's write and
+            // its removals have both finished, and checking again sees where things
+            // settled: rows that are gone are not found, and rows still naming a file that
+            // cannot be read are the server's failure. Once open, the file reads to its end
+            // even if it is removed, so the pin goes as soon as it is.
+            let _pin = state.blobs.pin().await;
+            referred(&state, &principal, id, blob).await?;
+            let Some(reader) = state.blobs.read(&blob).await.ok().flatten() else {
+                tracing::error!("item {id} refers to {blob}, which the blob store cannot read");
+                return Err(ApiFailure::new(
+                    ErrorCode::Internal,
+                    "the server failed; its log says why",
+                ));
+            };
+            reader
+        }
     };
     let size = reader.size();
     let selection = select(&method, &headers, size)?;

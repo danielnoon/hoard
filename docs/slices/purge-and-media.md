@@ -77,12 +77,11 @@ Follow the existing patterns in `crates/hoard-server/src/blobs.rs` (blocking fil
 
 ## State
 
-Approved by the owner, 2026-12-17. Implementation in progress: step 1 (the holding folder
+Approved by the owner, 2026-12-17. Implementation in progress: step 3 (media re-check under a pin, its two tests in `tests/media.rs`), step 1 (the holding folder
 in `blobs.rs`), step 2 (reconcile holds, puts back, expires, goes on past failures,
 reports every 16th folder) and step 4 (`tests/jobs.rs`, `tests/ingest.rs`,
 `Thumbnails::list`) are committed with their tests passing.
 
 ## Next step
 
-Implementer: step 3 (media re-check under a pin, with its two tests in `tests/media.rs`),
-then 5 (documentation), then clippy and fmt on `hoard-server`.
+Implementer: step 5 (documentation), then clippy, fmt and the tests of `hoard-server`.

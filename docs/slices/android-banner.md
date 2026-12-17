@@ -92,10 +92,12 @@ in the error container colour that reaches up under Android's status bar.
 
 ## State
 
-Approved by the owner, 2026-12-16.
-
-Planned 2026-12-16 from the owner's report of the same day.
+Approved by the owner, 2026-12-16. Implemented 2026-12-16: `PlacesArea` reads `page` and
+`results` through `rememberUpdatedState`; `Banner` draws first in `PlacePage`'s column and
+pads for the status bar itself, the bar below drops its top inset while it shows;
+`android.md` updated. Checked on the emulator (light, dark, All and a collection, scroll).
+The decision record is the orchestrator's.
 
 ## Next step
 
-Implement the plan from step 1.
+Review, then the orchestrator's close.

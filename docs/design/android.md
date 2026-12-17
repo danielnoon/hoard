@@ -259,10 +259,17 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   for each library and tab (`key(library, tab)`, so changing either moves nothing), with `pageTransition`,
   `heldForBackGesture`, the saveable-state decorator and a `BackMotion` of its own
   following the dispatcher's back events, so the gesture shrinks this area only; its
-  `onBack` is `TabStacks.back`. A `BackHandler` shows All from the top of the Inbox,
+  `onBack` is `TabStacks.back`. Navigation 3 keeps an entry's content lambda while its key
+  stays on the stack, so `PlacesArea` reads `page` and `results` through
+  `rememberUpdatedState` and the entries call the current ones: a page left under the
+  frame would otherwise keep drawing the connection state it was made with (the banner
+  stayed after the library answered, until a tab switch). A `BackHandler` shows All from the top of the Inbox,
   Collections or Tags; at All's top nothing handles back and it leaves the app. Each
-  place's page (`PlacePage`) holds its own bar and banner, which slide by its own
-  `BarScroll` (at the very top the bar is shown in full): the search bar at a top level,
+  place's page (`PlacePage`) holds its own banner and bar, which slide by its own
+  `BarScroll` (at the very top the bar is shown in full). The banner is drawn first, at the
+  very top, with its error container colour reaching under the status bar (it pads for the
+  top inset itself); while it is shown the bar below pads no more for the status bar. Both
+  slide away together, and the colour leaves the status bar with them. The bar is: the search bar at a top level,
   `PlaceBar` (a `TopAppBar`: back, the name, the parent's name beneath) in a collection or
   tag; so the bar moves with its page. `GridsViewModel` holds a `GridHolder` for each
   `Place` shown. A grid is closed only when its place is on no tab's stack (`retain`) and no
@@ -332,8 +339,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   loaded, both forgotten when the tile leaves composition (`TileSpotsTest`). The
   frame lays the grid out under the status bar and, in the rail layout, the gesture bar:
   only the horizontal insets are padded around it, its `contentPadding` puts the first
-  row under the search bar and banner (measured) and the last above the gesture bar, and
-  the search bar and banner, over it, slide up and down by `BarScroll`, a
+  row under the banner and search bar (measured) and the last above the gesture bar, and
+  the banner and search bar, over it, slide up and down by `BarScroll`, a
   `NestedScrollConnection` on the grid's area that follows what the grid consumed. The
   pull indicator and the pill ride with the bar; the pill never goes above the status
   bar's bottom, since the status bar takes the touches over it (seen on the emulator,

@@ -104,6 +104,10 @@ fun PlacesArea(
             marginPx = with(density) { BACK_MARGIN.toPx() },
             dark = isSystemInDarkTheme(),
         )
+        // Navigation 3 keeps an entry's content lambda while its key stays on the stack: read the
+        // frame's current page and results through these, or a page keeps the state it was made with.
+        val currentPage by rememberUpdatedState(page)
+        val currentResults by rememberUpdatedState(results)
         NavDisplay(
             backStack = keys,
             transitionSpec = {
@@ -118,11 +122,11 @@ fun PlacesArea(
             onBack = onBack,
             entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), backGesture),
             entryProvider = entryProvider {
-                entry<PlaceKey> { k -> placeOfToken(k.place)?.let { page(it) } }
+                entry<PlaceKey> { k -> placeOfToken(k.place)?.let { currentPage(it) } }
                 entry<SearchKey>(metadata = mapOf(NO_PAGE_MOVE to true)) { k ->
                     // Once the page has left and been disposed, what it drew is not kept.
                     DisposableEffect(k.id) { onDispose { searches.remove(k.id) } }
-                    searches[k.id]?.let { results(it) }
+                    searches[k.id]?.let { currentResults(it) }
                 }
             },
         )
@@ -131,8 +135,9 @@ fun PlacesArea(
 
 /**
  * One place's page: its grid, or a connection's page in its place, under its bar. The bar
- * (the search bar at a top level, [PlaceBar] inside a place) and the [banner] slide away as
- * the grid scrolls down and return as it scrolls up, so each page has its own.
+ * (the search bar at a top level, [PlaceBar] inside a place) and the [banner], which is drawn
+ * above it with its colour under the status bar, slide away together as the grid scrolls down
+ * and return as it scrolls up, so each page has its own.
  */
 @Composable
 fun PlacePage(
@@ -175,6 +180,7 @@ fun PlacePage(
     // Each page has its own: one leaving during a move does not follow the one arriving.
     val page = pageFor(gridView)
     val showsGrid = page == FramePage.None || page == FramePage.Banner
+    val bannerShown = page == FramePage.Banner
     val listPage = showsGrid && gridView?.page == GridPage.Grid
     LaunchedEffect(listPage) { bar.reset() }
     // At the very top the bar is shown in full, however the grid got there.
@@ -210,12 +216,15 @@ fun PlacePage(
                 .offset { IntOffset(0, -bar.hidden.roundToInt()) }
                 .onSizeChanged { topPx = it.height },
         ) {
+            if (bannerShown) banner()
+            // Under the banner the status bar is already covered.
+            val barInsets = if (bannerShown) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             if (nested && !searching) {
                 val state = gridView?.state
                 Box(
                     Modifier
                         .background(MaterialTheme.colorScheme.surface)
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+                        .then(barInsets),
                 ) {
                     PlaceBar(
                         state?.name,
@@ -226,11 +235,10 @@ fun PlacePage(
                     )
                 }
             } else {
-                Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
+                Box(barInsets) {
                     searchBar(optionsButton, controls)
                 }
             }
-            if (page == FramePage.Banner) banner()
         }
         val optionsState = gridView?.state
         if (optionsOpen && hasViewOptions && holder != null && optionsState != null) {

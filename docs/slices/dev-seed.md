@@ -122,8 +122,9 @@ The orchestrator, not the implementer, runs the seed against a bare server in
 
 ## State
 
-Approved by the owner, 2026-12-17.
+Built, 2026-12-17: seed.rs, the `seed` command, tests, gnome.md and core.md. `cargo test
+-p hoard-dev` and clippy pass. Not run against a server (the orchestrator's check).
 
 ## Next step
 
-When approved: dispatch the implementer (Sonnet) with this file.
+The orchestrator runs the fifth acceptance check, reviews, and pushes.

@@ -325,15 +325,21 @@ the feature, the app is unchanged. With it:
   container's `XDG_DATA_DIRS` includes the Flatpak exports); the shell shows no icon
   for its window.
 
-**The seed** (`dev-seed`). `hoard-dev seed --socket <library>/server.sock` fills the
-library behind a running server with generated media: pictures of several sizes and
-shapes, short videos, tags on them and collections holding them, made with `ffmpeg` and
-added through the server's API as any client adds them, the same for the same seed
-number. `--reset` first empties the library through the API: every item to the Trash
-and the Trash emptied, every tag and collection deleted. So that it cannot touch the
+**The seed** (`crates/hoard-dev/src/seed.rs`). `hoard-dev seed --socket
+<library>/server.sock` fills the library behind a running server with generated media:
+36 pictures (PNG and JPEG, eight sizes and shapes from a 64 × 64 one to a 4000 × 3000
+one and a 3000 × 1000 panorama) and 6 videos (three H.264 in MP4, three VP9 in WebM),
+made with `ffmpeg`, each with tags by what it is (`Landscape`, `Portrait`, `Square`,
+`Panorama`, `Tiny`, `Large`, `Video`, `Favourite`, `Café au lait`, `Night sky`) and in
+the collections `Trips` (with `Summer` in it), `Studies` and `Videos`, plus an empty one,
+`Empty`. They are added through the server's API as any client adds them. The seed is
+always the same set: no seed number, no counts. A library that is not empty is refused;
+`--reset` first empties it through the API: every item to the Trash and the Trash
+emptied (waited for), every collection and tag deleted. So that it cannot touch the
 owner's own library, `seed` takes only `--socket`, never `--server`, and refuses a
 socket whose resolved path (symbolic links and `..` followed) has no `hoard-devel`
-folder in it.
+folder in it. It prints `{"items", "tags", "collections"}` when done and does not wait
+for thumbnails.
 
 **The run command** (`gnome-dev-run`). `cargo xtask gnome-dev` builds `hoard-gnome`
 with `devel` and `hoard-server`, asks the running development copy to quit through its

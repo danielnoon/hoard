@@ -52,7 +52,10 @@ platform, and leaves rendering and navigation to each toolkit.
   printing `i/n` to stderr every 100, to fill a library for measuring a grid (issue
   #18);
   `upload <file> [--resume <id>]`, `upload-options`, `upload-state <id>` and
-  `upload-cancel <id>` are the tus calls and the uploader.
+  `upload-cancel <id>` are the tus calls and the uploader. `hoard-dev seed [--reset]`
+  fills a development copy's library with generated media, tags and collections through
+  these calls, and only over `--socket` inside a `hoard-devel` folder
+  ([gnome.md](gnome.md#development-copy)).
   `empty_trash` (`POST /api/trash/empty`) answers the `purge` job's ID, and `hoard-dev
   empty-trash` prints it. The two media operations are not calls: `file_request` and
   `thumbnail_request` (`ThumbnailSize::Small` or `Large`, 256 or 512 pixels) build the

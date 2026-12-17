@@ -1,6 +1,7 @@
 //! `hoard-dev`, the developer command-line client: each command is one call of the
 //! core's API client, printed as JSON. Never shipped.
 
+mod seed;
 mod store;
 
 use std::future::Future;
@@ -260,6 +261,12 @@ enum Command {
     /// 100. The first failure stops it.
     Fill {
         count: u32,
+    },
+    /// Fills a library inside a hoard-devel folder with generated pictures, videos, tags
+    /// and collections; --reset empties it first. Takes --socket only.
+    Seed {
+        #[arg(long)]
+        reset: bool,
     },
     /// A range of the top-level collections, or of one collection's children.
     Collections {
@@ -528,6 +535,12 @@ async fn run(command: Command, context: Context) -> Result<Value, Failure> {
                 "device": paired.device,
                 "library_name": paired.library_name,
             }))
+        }
+        Command::Seed { reset } => {
+            let socket = seed::check_socket(context.socket.as_deref(), context.server.as_deref())
+                .map_err(Failure::Usage)?;
+            let http: Arc<dyn HttpClient> = Arc::new(ReqwestHttpClient::unix_socket(&socket));
+            seed::seed(&ApiClient::local(http), reset).await
         }
         command => call(command, &context.client()?).await,
     }
@@ -855,7 +868,11 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                 })
                 .await?,
         ),
-        Command::Look { .. } | Command::Pair { .. } | Command::Events | Command::File { .. } => {
+        Command::Look { .. }
+        | Command::Pair { .. }
+        | Command::Seed { .. }
+        | Command::Events
+        | Command::File { .. } => {
             unreachable!("handled before `call`")
         }
     }

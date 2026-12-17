@@ -234,7 +234,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   held, else Can't reach; `Ended(DeviceRevoked)` is No longer paired and any other
   `Ended` Couldn't open. `shownSomething` is whether the grid of the place shown, whichever it is, has shown
   anything (`GridView.shownSomething`: Ready or Empty at least once since the grid was
-  made). `LibraryFrameLogic` (over
+  made). While the banner is the page, a tab switch, or the shown grid's status reaching Ready
+  or Empty from something else (a request that succeeded), calls `retryNow` once
+  (`retryOnActivity`, `gridRequestSucceeded`), so the banner does not wait out the core's
+  backoff, which doubles to 30 s and starts at that cap after a stream that lived under 30 s
+  (owner, 2026-12-16). `LibraryFrameLogic` (over
   the core, and the same `LocalNetworkGate` as pairing) combines `ShellModel.states()` and
   `HoardCore.libraries()` into `FrameState`, asks the gate while the connection is failing,
   logs a refusal that ended the connection once under the tag `Library`, and does

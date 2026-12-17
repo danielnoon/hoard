@@ -150,16 +150,15 @@ the frame saw, not committed). Six drop/restart cycles in one session, All tab, 
   `BarScroll`'s KDoc says the column holds the banner. Mockup `grid-states` state 2 redrawn and
   rendered.
 
+**Retry on activity, 2026-12-16** (implementer): `retryOnActivity` and `gridRequestSucceeded` in
+`Frame.kt`, `FrameTest`; wired in `LibraryFrame.kt` (a `LaunchedEffect` on `stacks.tab`, skipping
+the first composition, and one on the shown grid's status). Emulator, after 100 s down (wait at its
+cap, 33.8 s): tab switch with the server down at 20:21:55.87 made one attempt at once (a new
+`Retrying(29707)` at 20:21:55.95) and the banner stayed; server started 20:21:59, tab switch at
+20:22:02.19, `Connected` at 20:22:02.51, banner gone. Not shown: the grid-request signal. Whether the
+grid makes requests while the shell is `Retrying` was not found; the signal is a status change, so it
+fires only if one does (opening a place, or a reload that moves Failed or Loading to Ready).
+
 ## Next step
 
-Replanned 2026-12-16 with Decisions, 3. Implementer:
-1. Test first, in `Frame.kt` / `FrameTest`: a pure rule for when an event (a tab switch; the
-   shown grid's request succeeding) calls for `retryNow`, as the new acceptance check says.
-2. Wire it in `LibraryFrame.kt`: on `stacks.tab` changing, and on the shown grid's
-   `GridView` reaching Ready or Empty (or another signal that one of its requests
-   succeeded: find which the grid gives while the shell is `Retrying`, and say in the State
-   whether the grid makes requests at all then), call `model.retryNow()` when the rule says
-   so. No change in the core.
-3. `android.md`: a sentence where the banner and `framePage` are described.
-4. Show the new acceptance check on the emulator, and that a tab switch with the server
-   still down makes one attempt and the banner stays.
+Review, then the orchestrator's close.

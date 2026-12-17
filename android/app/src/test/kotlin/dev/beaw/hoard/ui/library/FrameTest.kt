@@ -9,6 +9,8 @@ import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.core.ShellState
 import dev.beaw.hoard.core.GridState
+import dev.beaw.hoard.core.EmptyKind
+import dev.beaw.hoard.core.GridFailure
 import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.ui.grid.GridPage
 import dev.beaw.hoard.ui.grid.GridView
@@ -226,5 +228,28 @@ class FrameTest {
         assertEquals(0, edge.x)
         assertEquals(0, edge.maxHeight)
         assertEquals(0, cardPlace(0, 100, 300, 2400, 1000, 945, 10, 60, ltr = false).x)
+    }
+
+    @Test
+    fun activity_asks_for_a_retry_only_while_retrying_with_the_banner_as_the_page() {
+        assertEquals(true, retryOnActivity(retrying, shownSomething = true))
+        // Can't reach has its own Try again.
+        assertEquals(false, retryOnActivity(retrying, shownSomething = false))
+        for (c in listOf(ShellConnection.NoLibrary, ShellConnection.Connecting, ShellConnection.Connected, revoked, refused)) {
+            assertEquals("$c", false, retryOnActivity(c, shownSomething = true))
+        }
+    }
+
+    @Test
+    fun a_grid_request_succeeded_when_it_reaches_ready_or_empty_from_something_else() {
+        val empty = GridStatus.Empty(EmptyKind.Place)
+        val failed = GridStatus.Failed(GridFailure.NoAnswer, true)
+        assertEquals(true, gridRequestSucceeded(GridStatus.Loading, GridStatus.Ready))
+        assertEquals(true, gridRequestSucceeded(failed, GridStatus.Ready))
+        assertEquals(true, gridRequestSucceeded(failed, empty))
+        assertEquals(false, gridRequestSucceeded(GridStatus.Ready, GridStatus.Ready))
+        assertEquals(false, gridRequestSucceeded(GridStatus.Ready, empty))
+        assertEquals(false, gridRequestSucceeded(GridStatus.Ready, failed))
+        assertEquals(false, gridRequestSucceeded(null, GridStatus.Ready))
     }
 }

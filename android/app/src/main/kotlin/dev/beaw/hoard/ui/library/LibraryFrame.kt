@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -231,6 +232,23 @@ fun LibraryFrame(
     val shownGrid = shownHolder?.view
     val local by produceState(false, state.shell.connection, shownGrid?.shownSomething, state.address, state.recheck) {
         value = model.localWithoutPermission(state.shell.connection, shownGrid?.shownSomething == true, state.address)
+    }
+    // While the banner shows, a tab switch or a request of the shown grid that succeeded asks the core
+    // to try at once, so the banner does not wait out the core's backoff (`retryOnActivity`).
+    val nudge by rememberUpdatedState {
+        if (retryOnActivity(state.shell.connection, shownGrid?.shownSomething == true)) model.retryNow()
+    }
+    var firstTab by remember { mutableStateOf(true) }
+    LaunchedEffect(stacks.tab) {
+        if (firstTab) firstTab = false else nudge()
+    }
+    val gridStatus = shownGrid?.state?.status
+    var previousStatus by remember { mutableStateOf<GridStatus?>(null) }
+    LaunchedEffect(gridStatus) {
+        if (gridStatus != null) {
+            if (gridRequestSucceeded(previousStatus, gridStatus)) nudge()
+            previousStatus = gridStatus
+        }
     }
     var listOpen by rememberSaveable { mutableStateOf(false) }
     // A row's action closes the list at once as far as the saved state goes, and the sheet

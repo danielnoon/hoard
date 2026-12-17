@@ -493,9 +493,10 @@ and the navigation stay.
 | The library refuses this device otherwise | `warning` | Couldn’t open Home library | The library answered in a way Hoard didn’t understand | |
 
 - **The connection drops with a grid on screen** (2): the grid stays, and a banner sits
-  between the bar and the grid until the library answers again: a custom row in the
-  error container colour with `cloud_off` and "Can’t reach Home library. Trying
-  again…". It has no button; the app keeps trying by itself. Tiles not yet loaded stay
+  at the top of the page, above the bar, until the library answers again: a custom row in
+  the error container colour, which reaches up under the status bar, with `cloud_off` and
+  "Can’t reach Home library. Trying again…". It slides away with the bar as the grid
+  scrolls down and returns with it (owner, 2026-12-16). It has no button; the app keeps trying by itself. Tiles not yet loaded stay
   empty wells.
 - **Can’t reach** (3) is shown on opening the app, or a library, that does not answer.
   The app keeps trying behind it, and Try again tries at once. The avatar still leads

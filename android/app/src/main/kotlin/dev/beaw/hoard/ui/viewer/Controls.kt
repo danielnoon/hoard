@@ -358,9 +358,13 @@ fun VideoPage(
     ) {
         // Fitted to the shape the player last reported for the item, which the page keeps when the
         // player is let go (a closing viewer), so the surface never fills the page with a frame.
+        // Until the shape is known the surface is a dot under the middle of the shutter: the
+        // first frame reaches the screen before its size reaches the page, and the shutter (the
+        // thumbnail, fitted) hides only its own band, so a surface the page's size would show
+        // that frame stretched around it.
         ContentFrame(
             player = player,
-            modifier = (if (aspect != null) Modifier.align(Alignment.Center).aspectRatio(aspect) else Modifier.fillMaxSize())
+            modifier = (if (aspect != null) Modifier.align(Alignment.Center).aspectRatio(aspect) else Modifier.align(Alignment.Center).size(1.dp))
                 .onSizeChanged { frameSize = it },
             surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
             contentScale = ContentScale.Fit,

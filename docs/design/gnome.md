@@ -1,7 +1,8 @@
 # GNOME app
 
 Written in Rust with GTK4 and libadwaita, linking `hoard-core` directly. Follows the
-GNOME Human Interface Guidelines. Application ID `dev.beaw.Hoard`.
+GNOME Human Interface Guidelines. Application ID `dev.beaw.Hoard`; the
+[development copy](#development-copy) is `dev.beaw.Hoard.Devel`.
 Its text comes from the `strings` module, generated from the strings catalog
 ([strings.md](strings.md)).
 
@@ -282,12 +283,67 @@ the other groups hold. Writing one group keeps the others.
 
 ## Resources
 
-What the app bundles (icons, for now) is one GResource, compiled by `build.rs` with
+What the app bundles (its icons and `style.css`, which libadwaita loads by itself from
+the base path) is one GResource, compiled by `build.rs` with
 glib-build-tools from `crates/hoard-gnome/resources/resources.gresource.xml` and
 registered at start. Its base path is the application's, `/dev/beaw/Hoard`, so the
 icons under `/dev/beaw/Hoard/icons/scalable/actions/` are found by the icon theme with
 no code (owner's choice, 2026-12-10, with `gnome-window`). `glib-compile-resources` is
 in the dev container, CI's image and the GNOME SDK.
+
+## Development copy
+
+A second build of the app that runs beside the owner's installed Flatpak, holds only
+test libraries, and shows a session's change on the owner's desktop within about a
+minute ([decision 0078](../decisions/0078-a-development-copy-of-the-gnome-app.md)). It
+is for quick iterations and the owner's feedback. **It is never evidence that something
+works: CI's Flatpak is the check.** How a session runs it is in
+[tooling.md](tooling.md#the-development-copy). Each part below is built by the slice
+named until it is ([roadmap](../ROADMAP.md#development-copy)).
+
+**The dev profile** (`gnome-dev-profile`). A cargo feature `devel` on `hoard-gnome`
+chooses it at build time (owner's choice, 2026-12-17). The code reads it with
+`cfg!(feature = "devel")`, not `#[cfg]`, so CI compiles both profiles. Built without
+the feature, the app is unchanged. With it:
+
+- The app id is `dev.beaw.Hoard.Devel`, so it runs beside the Flatpak instead of raising
+  the Flatpak's window.
+- Its folders are `hoard-devel` where the app's are `hoard`: the library, the store, the
+  settings and the originals' cache, in the same GLib user directories.
+- The resource base path stays `/dev/beaw/Hoard`, set by hand: libadwaita derives it
+  from the app id, and under `/dev/beaw/Hoard/Devel` it would find neither the icons nor
+  `style.css`.
+- The window has libadwaita's `devel` style class, the striped header bar GNOME uses for
+  development builds.
+- It never runs in the background (owner's choice, 2026-12-17): it never calls the
+  Background portal, closing its window stops its server and quits, and Preferences
+  shows Run in Background and Start at Login off and insensitive. Outside Flatpak the
+  portal's Start at Login would write an autostart entry for a cargo build.
+
+**The seed** (`dev-seed`). `hoard-dev seed --socket <library>/server.sock` fills the
+library behind a running server with generated media: pictures of several sizes and
+shapes, short videos, tags on them and collections holding them, made with `ffmpeg` and
+added through the server's API as any client adds them, the same for the same seed
+number. `--reset` first empties the library through the API: every item to the Trash
+and the Trash emptied, every tag and collection deleted. It refuses a socket outside a
+`hoard-devel` folder, so it cannot touch the owner's own library.
+
+**The run command** (`gnome-dev-run`). `cargo xtask gnome-dev` builds `hoard-gnome`
+with `devel` and `hoard-server`, asks the running development copy to quit through its
+`quit` action, so it stops its server cleanly and saves where it was, and starts the
+new build detached from the session, its output going to a log file in its state
+folder. A session runs it after each change it wants the owner to see; nothing watches
+the source for changes. The build's cargo profile is the one that keeps the loop within
+about a minute, which that slice measures.
+
+- It reopens where it was: on the library, the place in the sidebar and the item open
+  in the viewer, at the window's size. The app built without `devel` keeps its own
+  starting page.
+- It loads `style.css` from the source folder (`crates/hoard-gnome/resources/`, a path
+  compiled in) over the bundled one, and loads it again when a file monitor says it
+  changed, so a style change shows without a rebuild. Nothing else reloads: the
+  interface is built in Rust, and moving it into layout files is a rewrite nobody asked
+  for.
 
 ## Images
 

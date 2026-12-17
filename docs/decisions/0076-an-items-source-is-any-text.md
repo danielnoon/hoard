@@ -1,4 +1,4 @@
-# 0075: An item's source is any text, a link when it is a web address
+# 0076: An item's source is any text, a link when it is a web address
 
 - Date: 2026-12-16
 - Status: Accepted
@@ -9,7 +9,7 @@ The built-in fields, chosen on 2026-12-09, had a "source URL", and the server ta
 it only an absolute URL: a scheme, a colon and more, with no whitespace
 ([data-model.md](../design/data-model.md#fields)). Nothing edited it until the design
 of the GNOME details pane while it is edited
-([decision 0074](0074-the-gnome-details-pane-while-it-is-edited.md)), whose first
+([decision 0075](0075-the-gnome-details-pane-while-it-is-edited.md)), whose first
 version marked "example.org/red-panda" as not valid for want of its scheme.
 
 Approving that design on 2026-12-16, the owner asked for less rigid input: "maybe for

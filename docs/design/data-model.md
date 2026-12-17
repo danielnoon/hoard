@@ -195,7 +195,7 @@ is not empty, does not start with `-`, and holds no whitespace, `(`, `)`, `"` or
 
 **Built-in fields** (owner's choice, 2026-12-09): title, description, artist (one text
 value), source (one text value: where the item came from, a web address or anything
-else, [decision 0075](../decisions/0075-an-items-source-is-any-text.md)), rating (1 to 5), content date (extracted from the file or set by
+else, [decision 0076](../decisions/0076-an-items-source-is-any-text.md)), rating (1 to 5), content date (extracted from the file or set by
 hand), added date, added by, changed date, changed by, kind, media type, size, width,
 height, duration, page count. Media type, width, height and duration belong to each
 version, and an item's are those of the default version of its first page, which for a

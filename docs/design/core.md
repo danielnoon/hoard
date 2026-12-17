@@ -123,7 +123,7 @@ platform, and leaves rendering and navigation to each toolkit.
 
 Designed for both apps by `design-gnome-editing`
 ([interaction.md](interaction.md#editing-in-the-details),
-[decision 0074](../decisions/0074-the-gnome-details-pane-while-it-is-edited.md)) and
+[decision 0075](../decisions/0075-the-gnome-details-pane-while-it-is-edited.md)) and
 not built yet: `vm-item-editing` builds it and moves what it builds beside the viewer
 under [Bindings](#bindings). GNOME's details pane is its first user
 ([gnome-screens.md](gnome-screens.md#editing-the-details)). Android's details, designed
@@ -197,7 +197,7 @@ pub enum ValueProblem {
   more after its last dot), is that address with `https://` before it. A `Url` set so
   is sent with the scheme added; any other `Url` must be absolute by the server's rule
   ([data-model.md](data-model.md#fields)) or is `NotAWebAddress`.
-- **The source is text** ([decision 0075](../decisions/0075-an-items-source-is-any-text.md)): its
+- **The source is text** ([decision 0076](../decisions/0076-an-items-source-is-any-text.md)): its
   kind is `Text`, and `set_field` takes any text for it.
 - An app offers Try Again for `NoAnswer` and `Failed`, and for no other.
 

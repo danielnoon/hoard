@@ -108,7 +108,7 @@ its own session; how many run at once is the owner's call.
   for `gnome-adding` as well, whose `gnome-add-with-options` builds the tag entry it
   reuses ([decision 0066](decisions/0066-gnome-details-are-edited-in-m2.md)), and for
   `source-text`, which renames the item's source under the core's viewer
-  ([decision 0075](decisions/0075-an-items-source-is-any-text.md)). `source-text`
+  ([decision 0076](decisions/0076-an-items-source-is-any-text.md)). `source-text`
   changes the server's fields and items and the records the core reads them into: it
   is small, and waits for `backlog-server-storage`, which is in the same files of the
   API.
@@ -194,7 +194,7 @@ its own session; how many run at once is the owner's call.
   conversion keeps of further sound and subtitle streams, of tags and cover art, and
   of high dynamic range.
 - [ ] `source-text` (medium; after `purge-and-media`): an item's source is any text
-  ([decision 0075](decisions/0075-an-items-source-is-any-text.md),
+  ([decision 0076](decisions/0076-an-items-source-is-any-text.md),
   [data-model.md](design/data-model.md#fields)): `PATCH /api/items/{id}/fields` sets
   `source` by a string, as it sets `artist`, the empty string clearing it; the item's
   `source_url` becomes `source` in the API and, by a migration, in the database, and

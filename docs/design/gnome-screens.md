@@ -911,7 +911,7 @@ takes the change. In M2 that is the title, the description, the tags, the built-
 fields a person sets and the values of the custom fields the library has
 ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). The choices
 marked "owner" in this section are of 2026-12-16
-([decision 0074](../decisions/0074-the-gnome-details-pane-while-it-is-edited.md)).
+([decision 0075](../decisions/0075-the-gnome-details-pane-while-it-is-edited.md)).
 `gnome-details-tags` builds this form and its tags, `gnome-details-text` the rows that
 are typed in, and `gnome-details-picks` the rows that are picked from, all on the
 core's edits ([core.md](core.md#editing-an-item)). Until its slice is built, a part
@@ -1037,7 +1037,7 @@ change is saved as it is made:
   What is typed is saved without the space before and after it.
 - **A number** is written as the other form shows it, and the entry reads that back.
   It also reads a comma as the decimal mark. Anything else is not a number.
-- **Source takes any text** (owner; [decision 0075](../decisions/0075-an-items-source-is-any-text.md)):
+- **Source takes any text** (owner; [decision 0076](../decisions/0076-an-items-source-is-any-text.md)):
   "Scanned artwork", "Sketchbook 3" or an address, saved as it is typed. Its button
   shows while the core gives the saved value a link ([core.md](core.md#editing-an-item)):
   an `http` or `https` address, or one with its scheme left off, such as

@@ -1,4 +1,4 @@
-# 0074: In the GNOME details pane every field is a row, typed text saves on Enter or on leaving, and Page Up and Page Down step from inside it
+# 0075: In the GNOME details pane every field is a row, typed text saves on Enter or on leaving, and Page Up and Page Down step from inside it
 
 - Date: 2026-12-16
 - Status: Accepted

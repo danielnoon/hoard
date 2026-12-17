@@ -165,9 +165,8 @@ collection being shown.
 
 ## State
 
-Planned; waiting for the owner's approval.
+Approved by the owner, 2026-12-16.
 
 ## Next step
 
-The owner approves the plan; then an implementer on the medium model builds it from
-step 1.
+An implementer on the medium model builds it from step 1.

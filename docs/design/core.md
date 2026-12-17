@@ -681,16 +681,17 @@ before any request) and `HoardCore`:
   `Gone` (a 404, or the item in the Trash where the grid is not the Trash). `details`
   are `Details { title, description, tags, collections, fields, files }` read with the
   item: tags and collections with their id, name and path (`PathStep`s), `fields` the
-  built-in ones that have a value (`artist` text, `source` text, or url when it is an `http` or `https` address (case and surrounding space ignored), `rating`, `date`, then
-  `added` and `changed` as `Moment { ms, by }` with the user's name) and then the custom
-  ones with their `name`, each a `DetailsValue` typed by the field's type (`Text`,
-  `Url`, `Number`, `Rating`, `Date`, `YesNo`, `Choice { name }`, `Moment`); the custom
-  fields are read once per viewer and again when an item has a value for a key they
-  lack. If they cannot be read, for any reason, the viewer is still `Ready`: each custom
-  value is typed from its JSON (`Text`, `Number`, `YesNo`) with no `name`, and they are
-  asked for again with the next read of the item. `files` is kind, type name, size,
-  dimensions and length of that file, and how many pages, versions (all pages') and
-  attachments the item has.
+  built-in ones that have a value (`artist` text; `source` a url when it is an `http`
+  or `https` address, case and the space around it ignored, and text otherwise;
+  `rating`, `date`, then `added` and `changed` as `Moment { ms, by }` with the user's
+  name) and then the custom ones with their `name`, each a `DetailsValue` typed by the
+  field's type (`Text`, `Url`, `Number`, `Rating`, `Date`, `YesNo`, `Choice { name }`,
+  `Moment`); the custom fields are read once per viewer and again when an item has a
+  value for a key they lack. If they cannot be read, for any reason, the viewer is
+  still `Ready`: each custom value is typed from its JSON (`Text`, `Number`, `YesNo`)
+  with no `name`, and they are asked for again with the next read of the item.
+  `files` is kind, type name, size, dimensions and length of that file, and how many
+  pages, versions (all pages') and attachments the item has.
   - **Following the grid.** The viewer holds the grid's inner state, not its
     `GridModel`: the app keeps the model while it uses the viewer, since a dropped model
     stops the grid's reads. It reads the tile at its position; while that is `Waiting` it

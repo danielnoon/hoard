@@ -235,6 +235,22 @@ box and `videoSized` removed; decision 0070 sentence and the android-screens fin
 Emulator check 4 (`rec/fin.mp4`: 16:9 and 9:16 MPEG-4, open, swipe, Back and swipe down on
 each): no stretched or page-filling frame; the picture keeps its shape while shrinking.
 
+**On the owner's phone, 2026-12-16** (profile build of 672939e, installed over theirs with
+`adb install -r`, data kept): closing is fixed, as the owner saw and the recording
+(`phone/rec2.mp4`) shows. Opening still shows **one** stretched frame (`phone/o2a.png`,
+frame 24). Frames 18–23 are the thumbnail shutter (it looks like the video at 0:00); in the
+frame the shape arrives, the shutter is taken off and the `ContentFrame` goes from
+`fillMaxSize` to the 16:9 box in the same frame. The texture view is an Android view
+inside Compose and its new size lands a frame after Compose's, so for one frame it draws
+the picture at the page's size.
+
 ## Next step
 
-Orchestrator: review, push, install on the owner's phone and record there, roadmap, delete this file.
+Implementer: keep the shutter (`Enlarged(item)`) over the frame until the surface has been
+drawn at its fitted size, not only until the shape is known. When the page's aspect
+becomes known, the box takes that shape; take the shutter off only once the frame's laid
+out size has that ratio (`onSizeChanged`) and one more frame has been drawn after it
+(`withFrameNanos` in a `LaunchedEffect`, keyed by the item and the aspect). This is UI timing, not a
+test, so a frame wait is right here. Keep it per item, so swiping to another item covers
+it again until its own shape is laid out. The emulator recording for check 4 again; the
+orchestrator records the owner's phone.

@@ -174,6 +174,7 @@ impl Dialog {
         self.working.set(true);
         self.reason.set_visible(false);
         self.create.set_child(Some(&self.spinner));
+        self.entry.set_sensitive(false);
         let this = self.clone();
         glib::spawn_future_local(async move {
             let answer = this
@@ -182,6 +183,8 @@ impl Dialog {
                 .await;
             this.working.set(false);
             this.create.set_child(Some(&this.create_label));
+            this.entry.set_sensitive(true);
+            this.entry.grab_focus();
             match answer {
                 Ok(made) => {
                     // Closed while it was asked: the collection is made, and the person

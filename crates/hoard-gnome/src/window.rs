@@ -165,6 +165,8 @@ struct Content {
     /// while the role can make a collection.
     new_collection: gio::SimpleAction,
     new_collection_top: gio::SimpleAction,
+    /// Whether the role can make a collection.
+    can_make: Cell<bool>,
     /// How wide the window is.
     width: Cell<Width>,
     /// Whether the place shown is the one kept from the last run and the person has not
@@ -779,9 +781,18 @@ impl Content {
         self.smaller
             .set_enabled(library && self.tile_size.get().smaller().is_some());
         self.size_action.set_enabled(library);
+        self.update_new_collection();
         if let Some(set) = &*self.window_actions.borrow() {
             set(library);
         }
+    }
+
+    /// Turns New Collection on while the role can make a collection and the viewer is not
+    /// open: the grid under the viewer does not change place.
+    fn update_new_collection(&self) {
+        let on = self.can_make.get() && self.viewer.borrow().is_none();
+        self.new_collection.set_enabled(on);
+        self.new_collection_top.set_enabled(on);
     }
 
     /// How wide the window is: moves the search entry and its switch to where that width
@@ -889,7 +900,13 @@ impl Content {
             .search
             .as_ref()
             .is_some_and(|search| search.everywhere);
-        new_collection::where_from(&self.location.borrow(), state.collection_kind, everywhere)
+        new_collection::where_from(
+            &state.place,
+            &state.path,
+            state.name.as_deref(),
+            state.collection_kind,
+            everywhere,
+        )
     }
 
     /// Opens New Collection over `window`, unless another dialog is open.
@@ -1560,6 +1577,7 @@ impl Window {
             can_add: Cell::new(None),
             new_collection: gio::SimpleAction::new("new-collection", None),
             new_collection_top: gio::SimpleAction::new("new-collection-top", None),
+            can_make: Cell::new(false),
             width: Cell::new(Width::Wide),
             restored: Cell::new(false),
             sidebar: RefCell::new(None),
@@ -2217,8 +2235,8 @@ impl Window {
         self.content.can_add.set(can_add);
         self.add_button.set_visible(can_add == Some(true));
         let can_make = state.abilities.make_collection;
-        self.content.new_collection.set_enabled(can_make);
-        self.content.new_collection_top.set_enabled(can_make);
+        self.content.can_make.set(can_make);
+        self.content.update_new_collection();
         if let Some(adding) = &*self.content.adding.borrow() {
             adding.set_can_add(can_add);
             adding.set_can_make(state.abilities.make_collection);

@@ -2,10 +2,10 @@
 //! line that says so, when Create is available and the reason for a refusal
 //! (docs/design/gnome-screens.md, Making a collection).
 
-use hoard_core::shell::{MakeCollectionError, NameProblem, ShellCollectionKind};
+use hoard_core::grid::PathStep;
+use hoard_core::shell::{MakeCollectionError, NameProblem, Place, ShellCollectionKind};
 
 use crate::adding;
-use crate::navigation::Location;
 use crate::strings;
 
 /// Where the collection goes.
@@ -49,20 +49,21 @@ pub fn can_create(name: &str) -> bool {
 /// Where a collection made from the place shown goes: inside the regular collection
 /// shown (the one an add joins), at the top level anywhere else.
 pub fn where_from(
-    location: &Location,
+    place: &Place,
+    path: &[PathStep],
+    name: Option<&str>,
     kind: Option<ShellCollectionKind>,
     search_everywhere: bool,
 ) -> Where {
-    let joined = adding::joined_collections(&location.place, kind, search_everywhere);
+    let joined = adding::joined_collections(place, kind, search_everywhere);
     let Some(id) = joined.first().copied() else {
         return Where::Top;
     };
-    let path = match &location.name {
-        Some(name) => location
-            .path
+    let path = match name {
+        Some(name) => path
             .iter()
             .map(|step| step.name.clone())
-            .chain([name.clone()])
+            .chain([name.to_owned()])
             .collect(),
         // The names above without its own would read as another collection.
         None => Vec::new(),
@@ -92,9 +93,6 @@ pub fn reason(error: &MakeCollectionError, name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use hoard_core::grid::PathStep;
-    use hoard_core::shell::Place;
-
     use super::*;
 
     fn inside(path: &[&str]) -> Where {
@@ -133,28 +131,34 @@ mod tests {
     #[test]
     fn it_goes_inside_the_regular_collection_shown_and_at_the_top_elsewhere() {
         let regular = Some(ShellCollectionKind::Regular);
-        let shown = Location::new(
-            Place::Collection { id: 7 },
-            Some("Anatomy".to_owned()),
-            vec![step(2, "Reference")],
-        );
+        let place = Place::Collection { id: 7 };
+        let above = [step(2, "Reference")];
+        let at = |place: &Place, name, kind, everywhere| {
+            where_from(place, &above, name, kind, everywhere)
+        };
         assert_eq!(
-            where_from(&shown, regular, false),
+            at(&place, Some("Anatomy"), regular, false),
             inside(&["Reference", "Anatomy"])
         );
         // A search everywhere, a smart collection, one of unknown kind.
-        assert_eq!(where_from(&shown, regular, true), Where::Top);
+        assert_eq!(at(&place, Some("Anatomy"), regular, true), Where::Top);
         assert_eq!(
-            where_from(&shown, Some(ShellCollectionKind::Smart), false),
+            at(
+                &place,
+                Some("Anatomy"),
+                Some(ShellCollectionKind::Smart),
+                false
+            ),
             Where::Top
         );
-        assert_eq!(where_from(&shown, None, false), Where::Top);
-        let all = Location::new(Place::All, None, Vec::new());
-        assert_eq!(where_from(&all, regular, false), Where::Top);
+        assert_eq!(at(&place, Some("Anatomy"), None, false), Where::Top);
+        assert_eq!(at(&Place::All, None, regular, false), Where::Top);
         // Its own name not read: the names above would read as another collection.
-        let unread = Location::new(Place::Collection { id: 7 }, None, Vec::new());
-        assert_eq!(where_from(&unread, regular, false), inside(&[]));
-        assert_eq!(where_from(&shown, regular, false).parent(), Some(7));
+        assert_eq!(at(&place, None, regular, false), inside(&[]));
+        assert_eq!(
+            at(&place, Some("Anatomy"), regular, false).parent(),
+            Some(7)
+        );
         assert_eq!(Where::Top.parent(), None);
     }
 
@@ -172,7 +176,7 @@ mod tests {
             (invalid(NameProblem::Slash), "A name can't contain a slash"),
             (
                 MakeCollectionError::NameTaken,
-                "There is already a collection called Hands here",
+                "There is already a collection called “Hands” here",
             ),
             (
                 MakeCollectionError::ParentGone,

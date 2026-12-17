@@ -114,6 +114,20 @@ pub fn rows(state: &ShellState) -> Rows {
     }
 }
 
+/// The place of each item of the sidebar, by its index: the fixed places, the placeholder
+/// (no place) when there is one, then the collections.
+pub fn places(rows: &Rows) -> Vec<Option<Place>> {
+    let mut places: Vec<Option<Place>> = FIXED.iter().cloned().map(Some).collect();
+    places.extend(rows.placeholder.then_some(None));
+    places.extend(rows.collections.iter().map(|row| {
+        Some(Place::Collection {
+            id: row.id,
+            name: row.name.clone(),
+        })
+    }));
+    places
+}
+
 /// The place that stays chosen when the rows change: the same place, a collection by its
 /// id under its present name, or All when the collection is gone, as it is while the
 /// collections are unread (after the active library changes).
@@ -175,6 +189,9 @@ pub struct Sidebar {
     chosen: RefCell<Place>,
     /// Whether the collections have been read.
     read: Cell<bool>,
+    /// A collection just made and chosen before the state lists it: it stays chosen
+    /// until it is listed.
+    awaiting: Cell<Option<i64>>,
     /// A collection to choose once the collections are read.
     pending: RefCell<Option<i64>>,
     /// Whether the person has chosen a place: the place kept from the last run is then
@@ -236,7 +253,13 @@ impl Sidebar {
             .css_classes(["flat"])
             .visible(false)
             .build();
-        collections.set_property("suffix", &plus);
+        if collections.find_property("suffix").is_some() {
+            collections.set_property("suffix", &plus);
+        } else {
+            eprintln!(
+                "hoard-gnome: this libadwaita has no section suffix, so no plus in the heading"
+            );
+        }
 
         let sidebar = adw::Sidebar::new();
         sidebar.append(first);
@@ -255,6 +278,7 @@ impl Sidebar {
             places: RefCell::new(FIXED.iter().cloned().map(Some).collect()),
             chosen: RefCell::new(Place::All),
             read: Cell::new(false),
+            awaiting: Cell::new(None),
             pending: RefCell::new(None),
             person_chose: Cell::new(false),
             shown: RefCell::new(Vec::new()),
@@ -286,7 +310,13 @@ impl Sidebar {
     pub fn choose(&self, place: Place) {
         self.person_chose.set(true);
         self.pending.borrow_mut().take();
+        self.awaiting.set(None);
         self.select(&place);
+        if let Place::Collection { id, .. } = &place
+            && !self.places.borrow().contains(&Some(place.clone()))
+        {
+            self.awaiting.set(Some(*id));
+        }
         (self.chosen_changed)(&place, true);
     }
 
@@ -367,7 +397,16 @@ impl Sidebar {
         if state.collections.is_some() {
             self.pending.borrow_mut().take();
         }
-        let chosen = keep(&wanted, &rows);
+        let listed = |id: i64| rows.collections.iter().any(|row| row.id == id);
+        let chosen = match (&wanted, self.awaiting.get()) {
+            (Place::Collection { id, .. }, Some(awaited)) if *id == awaited && !listed(awaited) => {
+                wanted.clone()
+            }
+            _ => {
+                self.awaiting.set(None);
+                keep(&wanted, &rows)
+            }
+        };
         self.plus.set_visible(rows.can_make);
         // Rebuilt only when the collections differ, so that a row keeps its focus and
         // tooltip while the Inbox's count changes.
@@ -390,14 +429,7 @@ impl Sidebar {
             }
             *self.shown.borrow_mut() = rows.collections.clone();
         }
-        let mut places: Vec<Option<Place>> = FIXED.iter().cloned().map(Some).collect();
-        places.extend(rows.placeholder.then_some(None));
-        places.extend(rows.collections.iter().map(|row| {
-            Some(Place::Collection {
-                id: row.id,
-                name: row.name.clone(),
-            })
-        }));
+        let places = places(&rows);
         let index = places
             .iter()
             .position(|place| place.as_ref() == Some(&chosen));
@@ -539,6 +571,29 @@ mod tests {
         // It goes when the first collection exists.
         let first = vec![collection(7, "Trips", ShellCollectionKind::Regular)];
         assert!(!rows(&can_make(state(None, Some(first)))).placeholder);
+    }
+
+    #[test]
+    fn the_items_places_follow_the_placeholder() {
+        let none = rows(&can_make(state(None, Some(vec![]))));
+        assert_eq!(
+            places(&none),
+            [
+                Some(Place::All),
+                Some(Place::Inbox),
+                Some(Place::Tags),
+                None
+            ]
+        );
+        let some = rows(&can_make(state(
+            None,
+            Some(vec![collection(7, "Trips", ShellCollectionKind::Regular)]),
+        )));
+        // No placeholder: the first collection is the fourth item.
+        assert_eq!(places(&some).len(), 4);
+        assert_eq!(places(&some)[3], Some(named(7, "Trips")));
+        // With none to show and none to make, only the fixed places.
+        assert_eq!(places(&rows(&state(None, Some(vec![])))).len(), 3);
     }
 
     #[test]

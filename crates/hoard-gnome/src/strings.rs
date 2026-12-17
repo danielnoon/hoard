@@ -715,7 +715,7 @@ pub fn forget_body() -> &'static str {
     "This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code."
 }
 
-/// Android dialog's text button that gives up what the dialog asks; GNOME toast's button that stops fetching an item's original; GNOME's list of files being added, the tooltip of a row's button that cancels adding that file
+/// Android dialog's text button that gives up what the dialog asks; GNOME New Collection, the button that closes it; GNOME toast's button that stops fetching an item's original; GNOME's list of files being added, the tooltip of a row's button that cancels adding that file
 pub fn cancel() -> &'static str {
     "Cancel"
 }
@@ -2495,7 +2495,7 @@ pub fn collection_reason_slash() -> &'static str {
 
 /// Why a collection was not made: its parent already has one with that name. One sentence, no full stop; under the name in GNOME's New Collection
 pub fn collection_reason_taken(name: &str) -> String {
-    format!("There is already a collection called {name} here")
+    format!("There is already a collection called “{name}” here")
 }
 
 /// Why a collection was not made: the collection it was to go in is gone. One sentence, no full stop; under the name in GNOME's New Collection

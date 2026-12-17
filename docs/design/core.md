@@ -56,6 +56,8 @@ platform, and leaves rendering and navigation to each toolkit.
   fills a development copy's library with generated media, tags and collections through
   these calls, and only over `--socket` inside a `hoard-devel` folder
   ([gnome.md](gnome.md#development-copy)).
+  `processing_items` (`GET /api/items/processing`) answers how many items are still
+  processing, hidden or not, and `hoard-dev processing` prints it.
   `empty_trash` (`POST /api/trash/empty`) answers the `purge` job's ID, and `hoard-dev
   empty-trash` prints it. The two media operations are not calls: `file_request` and
   `thumbnail_request` (`ThumbnailSize::Small` or `Large`, 256 or 512 pixels) build the

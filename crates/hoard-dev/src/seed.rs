@@ -8,10 +8,11 @@ use std::process::Command as Process;
 use std::time::Duration;
 
 use hoard_api::{
-    CollectionId, CommitRequest, GridQuery, ItemStateChange, NewCollection, TagChoice, TagId,
-    TagsQuery,
+    CollectionId, CommitOutcome, CommitRequest, DeviceChange, GridQuery, ItemStateChange,
+    JobHappened, NewCollection, ServerEvent, TagChoice, TagId, TagsQuery, UserChange,
 };
-use hoard_core::api::{ApiClient, GridPlace};
+use hoard_core::api::{ApiClient, ClientError, GridPlace};
+use hoard_core::events::{Connection, EventStream, Subscription, Update};
 use hoard_core::uploads::{FileSource, UploadMetadata, Uploader};
 use serde_json::{Value, json};
 
@@ -20,29 +21,29 @@ use crate::Failure;
 /// The folder a seeded library must be inside.
 const DEVEL_FOLDER: &str = "hoard-devel";
 
-/// The socket `seed` may call, or why it may not: only `--socket`, never `--server`, and
-/// only one whose resolved path (symbolic links and `..` followed) has a `hoard-devel`
-/// folder in it. The socket file itself need not exist: its folder is resolved.
+/// The socket `seed` may call, or why it may not: only `--socket`, never `--server`, a
+/// socket that exists (a server is running), and one whose resolved path (symbolic
+/// links and `..` followed, the file's own name included) has a `hoard-devel` folder
+/// among the folders above the file; the file's own name never counts. This stops
+/// mistakes, not a link or hard link made to fool it.
 pub fn check_socket(socket: Option<&Path>, server: Option<&str>) -> Result<PathBuf, String> {
     if server.is_some() {
         return Err("seed takes --socket, never --server: it empties libraries".into());
     }
     let socket = socket
         .ok_or("seed needs --socket <hoard-devel library>/server.sock: it empties libraries")?;
-    let name = socket
-        .file_name()
-        .ok_or_else(|| format!("{} names no socket file", socket.display()))?;
-    let parent = match socket.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
-    };
-    let parent = std::fs::canonicalize(parent)
-        .map_err(|error| format!("cannot resolve {}: {error}", parent.display()))?;
-    let resolved = parent.join(name);
-    if resolved
-        .components()
-        .any(|part| part.as_os_str() == DEVEL_FOLDER)
-    {
+    let resolved = std::fs::canonicalize(socket).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            format!("no server is running at {}", socket.display())
+        } else {
+            format!("cannot resolve {}: {error}", socket.display())
+        }
+    })?;
+    if resolved.parent().is_some_and(|parent| {
+        parent
+            .components()
+            .any(|part| part.as_os_str() == DEVEL_FOLDER)
+    }) {
         Ok(resolved)
     } else {
         Err(format!(
@@ -308,14 +309,29 @@ fn make_file(file: &SeedFile, index: usize, out: &Path) -> Result<(), Failure> {
     }
 }
 
-/// Fills the library behind `client`, emptying it first when `reset`.
-pub async fn seed(client: &ApiClient, reset: bool) -> Result<Value, Failure> {
-    if reset {
-        empty(client).await?;
-    } else if !is_empty(client).await? {
-        return Err(Failure::Usage(
-            "the library is not empty; use --reset".into(),
-        ));
+/// The most a wait for the server's work may last.
+const WAIT: Duration = Duration::from_secs(600);
+
+/// Fills the library behind `client`, emptying it first when `reset`, which needs the
+/// event `stream`.
+pub async fn seed(
+    client: ApiClient,
+    reset: bool,
+    stream: Option<EventStream>,
+) -> Result<Value, Failure> {
+    let client = &client;
+    match (reset, &stream) {
+        (true, Some(stream)) => reset_library(client, stream).await?,
+        (true, None) => {
+            return Err(Failure::Usage("--reset needs the event stream".into()));
+        }
+        (false, _) => {
+            if !is_empty(client).await? {
+                return Err(Failure::Usage(
+                    "the library is not empty; use --reset".into(),
+                ));
+            }
+        }
     }
     let seed = plan();
     let scratch = Scratch::new()?;
@@ -332,6 +348,7 @@ pub async fn seed(client: &ApiClient, reset: bool) -> Result<Value, Failure> {
     }
     let uploader = Uploader::new(client.clone());
     let total = seed.files.len();
+    let mut items = 0;
     for (index, file) in seed.files.iter().enumerate() {
         let path = scratch.0.join(&file.name);
         make_file(file, index, &path)?;
@@ -345,7 +362,7 @@ pub async fn seed(client: &ApiClient, reset: bool) -> Result<Value, Failure> {
         uploader.send(&id, &source, &|_| {}).await?;
         drop(source);
         let _ = std::fs::remove_file(&path);
-        client
+        let committed = client
             .commit(CommitRequest {
                 uploads: vec![id.to_string()],
                 tags: file
@@ -361,13 +378,29 @@ pub async fn seed(client: &ApiClient, reset: bool) -> Result<Value, Failure> {
                 time_zone: None,
             })
             .await?;
+        if counts(committed.outcome) {
+            items += 1;
+        } else {
+            eprintln!(
+                "{}: an item you cannot see holds this file; not counted",
+                file.name
+            );
+        }
         eprintln!("{}/{total}: {}", index + 1, file.name);
     }
     Ok(json!({
-        "items": total,
+        "items": items,
         "tags": seed.tag_names().len(),
         "collections": seed.collections.len(),
     }))
+}
+
+/// Whether a commit's item is one the seed made or matched in view, and so may claim.
+fn counts(outcome: CommitOutcome) -> bool {
+    matches!(
+        outcome,
+        CommitOutcome::Added | CommitOutcome::Existing | CommitOutcome::Restored
+    )
 }
 
 const RANGE: u32 = 500;
@@ -381,7 +414,8 @@ fn first_range() -> GridQuery {
     }
 }
 
-/// Whether the library holds no item (in the grid or the Trash), tag or collection.
+/// Whether the library holds no item the caller sees (in the grid or the Trash) and none
+/// still processing, and no tag or collection.
 async fn is_empty(client: &ApiClient) -> Result<bool, Failure> {
     let query = GridQuery {
         limit: 1,
@@ -389,9 +423,14 @@ async fn is_empty(client: &ApiClient) -> Result<bool, Failure> {
     };
     let all = client.grid(GridPlace::All, query.clone()).await?;
     let trash = client.grid(GridPlace::Trash, query).await?;
+    let processing = client.processing_items().await?.count;
     let tags = client.tags(tags_query()).await?;
     let collections = client.collections(collections_query()).await?;
-    Ok(all.total == 0 && trash.total == 0 && tags.total == 0 && collections.total == 0)
+    Ok(all.total == 0
+        && trash.total == 0
+        && processing == 0
+        && tags.total == 0
+        && collections.total == 0)
 }
 
 fn tags_query() -> TagsQuery {
@@ -412,13 +451,190 @@ fn collections_query() -> hoard_api::CollectionsQuery {
     }
 }
 
-/// Every item to the Trash, the Trash emptied (and waited for, so that files seeded next
-/// are not found in it), every collection and tag deleted. Uploads are left alone.
-async fn empty(client: &ApiClient) -> Result<(), Failure> {
+/// The owner's two switches for seeing sensitive items.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Switches {
+    /// The owner's right to see them.
+    granted: bool,
+    /// This device's opt-in.
+    shows: bool,
+}
+
+/// What to send to take the switches from `from` to `to`: the owner's grant and the
+/// device's opt-in, each only if it differs.
+fn changes_to(from: Switches, to: Switches) -> (Option<bool>, Option<bool>) {
+    (
+        (from.granted != to.granted).then_some(to.granted),
+        (from.shows != to.shows).then_some(to.shows),
+    )
+}
+
+async fn set_switches(
+    client: &ApiClient,
+    user: i64,
+    from: Switches,
+    to: Switches,
+) -> Result<(), ClientError> {
+    let (granted, shows) = changes_to(from, to);
+    if let Some(sensitive_granted) = granted {
+        let change = UserChange {
+            sensitive_granted: Some(sensitive_granted),
+            ..UserChange::default()
+        };
+        client.change_user(user, change).await?;
+    }
+    if let Some(shows_sensitive) = shows {
+        let change = DeviceChange {
+            shows_sensitive: Some(shows_sensitive),
+            ..DeviceChange::default()
+        };
+        client.change_this_device(change).await?;
+    }
+    Ok(())
+}
+
+/// Empties the library with the sensitive items shown, and puts the switches back as
+/// they were, whatever happened.
+async fn reset_library(client: &ApiClient, stream: &EventStream) -> Result<(), Failure> {
+    let me = client.me().await?;
+    let before = Switches {
+        granted: me.user.sensitive_granted,
+        shows: me.device.shows_sensitive,
+    };
+    let shown = Switches {
+        granted: true,
+        shows: true,
+    };
+    let result = match set_switches(client, me.user.id, before, shown).await {
+        Ok(()) => empty(client, stream).await,
+        Err(error) => Err(error.into()),
+    };
+    if let Err(error) = set_switches(client, me.user.id, shown, before).await {
+        eprintln!(
+            "hoard-dev: could not put the sensitive switches back (the owner's right: {}, \
+             this device's opt-in: {}): {error}",
+            before.granted, before.shows
+        );
+    }
+    result
+}
+
+/// What the waits read: the number of items still processing.
+trait Source: Send + Sync {
+    fn processing(&self) -> impl Future<Output = Result<u64, ClientError>> + Send;
+}
+
+impl Source for ApiClient {
+    async fn processing(&self) -> Result<u64, ClientError> {
+        Ok(self.processing_items().await?.count)
+    }
+}
+
+/// What the waits listen to: the updates of the event stream.
+trait Updates: Send {
+    fn update(&mut self) -> impl Future<Output = Option<Update>> + Send;
+}
+
+impl Updates for Subscription {
+    fn update(&mut self) -> impl Future<Output = Option<Update>> + Send {
+        self.next()
+    }
+}
+
+/// Waits until no item is processing, reading the count again after each change the
+/// stream announces (or a reconnect, or a gap in the stream), for up to `limit`.
+async fn wait_for_processing(
+    source: &impl Source,
+    updates: &mut impl Updates,
+    limit: Duration,
+) -> Result<(), Failure> {
+    let mut last = 0;
+    let waiting = async {
+        loop {
+            last = source.processing().await?;
+            if last == 0 {
+                return Ok(());
+            }
+            eprintln!("waiting for {last} items to finish processing");
+            loop {
+                match updates.update().await {
+                    Some(Update::Event(ServerEvent::ItemsChanged { .. } | ServerEvent::Reset))
+                    | Some(Update::Connection(Connection::Connected)) => break,
+                    Some(Update::Connection(Connection::Ended { error })) => {
+                        return Err(Failure::Client(error));
+                    }
+                    Some(_) => {}
+                    None => return Err(Failure::Usage("the event stream ended".into())),
+                }
+            }
+        }
+    };
+    match tokio::time::timeout(limit, waiting).await {
+        Ok(result) => result,
+        Err(_) => Err(Failure::Usage(format!(
+            "{last} items were still processing after {} seconds",
+            limit.as_secs()
+        ))),
+    }
+}
+
+/// Waits for the `Succeeded` event of `job`; `Failed` is an error and `Retrying` waits on.
+async fn wait_for_job(
+    job: i64,
+    updates: &mut impl Updates,
+    limit: Duration,
+) -> Result<(), Failure> {
+    let waiting = async {
+        loop {
+            match updates.update().await {
+                Some(Update::Event(ServerEvent::Job {
+                    job: named,
+                    happened,
+                    ..
+                })) if named == job => match happened {
+                    JobHappened::Succeeded => return Ok(()),
+                    JobHappened::Failed { error } => {
+                        return Err(Failure::Usage(format!(
+                            "emptying the Trash failed: {error}"
+                        )));
+                    }
+                    _ => {}
+                },
+                Some(Update::Event(ServerEvent::Reset)) => {
+                    return Err(Failure::Usage(
+                        "lost track of the Trash's emptying (the stream fell behind); run --reset again"
+                            .into(),
+                    ));
+                }
+                Some(Update::Connection(Connection::Ended { error })) => {
+                    return Err(Failure::Client(error));
+                }
+                Some(_) => {}
+                None => return Err(Failure::Usage("the event stream ended".into())),
+            }
+        }
+    };
+    match tokio::time::timeout(limit, waiting).await {
+        Ok(result) => result,
+        Err(_) => Err(Failure::Usage(format!(
+            "the Trash was not emptied within {} seconds",
+            limit.as_secs()
+        ))),
+    }
+}
+
+/// Waits for every item to be ready, then moves every item to the Trash, empties it
+/// (waiting for the job), and deletes every collection and tag. Uploads are left alone.
+/// The caller has the sensitive items shown.
+async fn empty(client: &ApiClient, stream: &EventStream) -> Result<(), Failure> {
+    // Subscribed before the count is read, so that no change between is missed.
+    let mut updates = stream.subscribe();
+    wait_for_processing(client, &mut updates, WAIT).await?;
+    drop(updates);
     loop {
         // Trashed items leave the grid, so the first range is always the next.
         let range = client.grid(GridPlace::All, first_range()).await?;
-        if range.items.is_empty() {
+        if range.total == 0 || range.items.is_empty() {
             break;
         }
         for item in range.items {
@@ -433,30 +649,10 @@ async fn empty(client: &ApiClient) -> Result<(), Failure> {
                 .await?;
         }
     }
-    client.empty_trash().await?;
-    let mut waited = 0;
-    while client
-        .grid(
-            GridPlace::Trash,
-            GridQuery {
-                limit: 1,
-                ..first_range()
-            },
-        )
-        .await?
-        .total
-        > 0
-    {
-        waited += 1;
-        if waited > 600 {
-            return Err(Failure::Usage("the Trash did not empty in a minute".into()));
-        }
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "a poll of the Trash, which nothing announces to a command-line client, inside a deadline"
-        )]
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    // Subscribed before the job exists, so its end cannot come first.
+    let mut updates = stream.subscribe();
+    let job = client.empty_trash().await?.job;
+    wait_for_job(job, &mut updates, WAIT).await?;
     // Deleting a collection deletes those beneath it.
     loop {
         let range = client.collections(collections_query()).await?;
@@ -508,12 +704,17 @@ mod tests {
         }
     }
 
+    /// A file at `path`, its folders made.
+    fn touch(path: &Path) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, b"").unwrap();
+    }
+
     #[test]
     fn a_socket_inside_hoard_devel_passes() {
         let dir = Directory::new();
-        let library = dir.0.join("hoard-devel/library");
-        fs::create_dir_all(&library).unwrap();
-        let socket = library.join("server.sock");
+        let socket = dir.0.join("hoard-devel/library/server.sock");
+        touch(&socket);
         let checked = check_socket(Some(&socket), None).unwrap();
         assert!(checked.ends_with("hoard-devel/library/server.sock"));
     }
@@ -521,16 +722,16 @@ mod tests {
     #[test]
     fn a_socket_in_the_owners_library_fails() {
         let dir = Directory::new();
-        let library = dir.0.join("hoard/library");
-        fs::create_dir_all(&library).unwrap();
-        assert!(check_socket(Some(&library.join("server.sock")), None).is_err());
+        let socket = dir.0.join("hoard/library/server.sock");
+        touch(&socket);
+        assert!(check_socket(Some(&socket), None).is_err());
     }
 
     #[test]
     fn hoard_devel_named_only_through_dot_dot_fails() {
         let dir = Directory::new();
         fs::create_dir_all(dir.0.join("hoard-devel")).unwrap();
-        fs::create_dir_all(dir.0.join("hoard/library")).unwrap();
+        touch(&dir.0.join("hoard/library/server.sock"));
         let socket = dir.0.join("hoard-devel/../hoard/library/server.sock");
         let error = check_socket(Some(&socket), None).unwrap_err();
         assert!(error.contains("hoard/library/server.sock"), "{error}");
@@ -539,22 +740,190 @@ mod tests {
     #[test]
     fn a_link_named_hoard_devel_to_a_hoard_folder_fails() {
         let dir = Directory::new();
-        fs::create_dir_all(dir.0.join("hoard/library")).unwrap();
+        touch(&dir.0.join("hoard/library/server.sock"));
         std::os::unix::fs::symlink(dir.0.join("hoard"), dir.0.join("hoard-devel")).unwrap();
         let socket = dir.0.join("hoard-devel/library/server.sock");
         assert!(check_socket(Some(&socket), None).is_err());
     }
 
     #[test]
+    fn a_link_in_the_sockets_own_name_to_the_owners_socket_fails() {
+        let dir = Directory::new();
+        let real = dir.0.join("hoard/library/server.sock");
+        touch(&real);
+        let link = dir.0.join("hoard-devel/library/server.sock");
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(check_socket(Some(&link), None).is_err());
+    }
+
+    #[test]
+    fn a_file_named_hoard_devel_does_not_count() {
+        let dir = Directory::new();
+        let socket = dir.0.join("hoard/library/hoard-devel");
+        touch(&socket);
+        assert!(check_socket(Some(&socket), None).is_err());
+    }
+
+    #[test]
+    fn a_missing_socket_is_no_server_running() {
+        let dir = Directory::new();
+        let socket = dir.0.join("hoard-devel/library/server.sock");
+        let error = check_socket(Some(&socket), None).unwrap_err();
+        assert!(error.starts_with("no server is running at "), "{error}");
+    }
+
+    #[test]
     fn a_missing_socket_option_and_a_server_option_fail() {
         assert!(check_socket(None, None).is_err());
         let dir = Directory::new();
-        let library = dir.0.join("hoard-devel");
-        fs::create_dir_all(&library).unwrap();
-        let socket = library.join("server.sock");
+        let socket = dir.0.join("hoard-devel/server.sock");
+        touch(&socket);
         let error = check_socket(Some(&socket), Some("http://x:1")).unwrap_err();
         assert!(error.contains("never --server"), "{error}");
         assert!(check_socket(None, Some("http://x:1")).is_err());
+    }
+
+    #[test]
+    fn only_the_switches_that_differ_are_sent() {
+        let off = Switches {
+            granted: false,
+            shows: false,
+        };
+        let on = Switches {
+            granted: true,
+            shows: true,
+        };
+        let granted = Switches {
+            granted: true,
+            shows: false,
+        };
+        assert_eq!(changes_to(off, on), (Some(true), Some(true)));
+        assert_eq!(changes_to(on, off), (Some(false), Some(false)));
+        // Already granted: only the device's switch is turned on, and only it put back.
+        assert_eq!(changes_to(granted, on), (None, Some(true)));
+        assert_eq!(changes_to(on, granted), (None, Some(false)));
+        assert_eq!(changes_to(on, on), (None, None));
+    }
+
+    #[test]
+    fn a_hidden_match_is_not_counted_and_the_rest_are() {
+        assert!(counts(CommitOutcome::Added));
+        assert!(counts(CommitOutcome::Existing));
+        assert!(counts(CommitOutcome::Restored));
+        assert!(!counts(CommitOutcome::Hidden));
+    }
+
+    /// Updates from a channel, so a test sends exactly what it wants read.
+    struct Fed(tokio::sync::mpsc::UnboundedReceiver<Update>);
+
+    impl Updates for Fed {
+        async fn update(&mut self) -> Option<Update> {
+            self.0.recv().await
+        }
+    }
+
+    fn changed() -> Update {
+        Update::Event(ServerEvent::ItemsChanged {
+            items: Vec::new(),
+            places: Vec::new(),
+            device: None,
+        })
+    }
+
+    fn job(job: i64, happened: JobHappened) -> Update {
+        Update::Event(ServerEvent::Job {
+            job,
+            kind: "purge".into(),
+            happened,
+        })
+    }
+
+    /// Counts read in turn, the last repeating; and how many were read.
+    struct Counts(std::sync::Mutex<(Vec<u64>, usize)>);
+
+    impl Source for Counts {
+        async fn processing(&self) -> Result<u64, ClientError> {
+            let mut state = self.0.lock().unwrap();
+            let at = state.1.min(state.0.len() - 1);
+            state.1 += 1;
+            Ok(state.0[at])
+        }
+    }
+
+    #[tokio::test]
+    async fn the_count_is_read_again_after_each_change_until_it_is_zero() {
+        let (send, receive) = tokio::sync::mpsc::unbounded_channel();
+        // Only changes are queued, and one that says nothing about items.
+        send.send(Update::Event(ServerEvent::TagsChanged { device: None }))
+            .unwrap();
+        send.send(changed()).unwrap();
+        send.send(changed()).unwrap();
+        let source = Counts(std::sync::Mutex::new((vec![3, 1, 0], 0)));
+        wait_for_processing(&source, &mut Fed(receive), WAIT)
+            .await
+            .unwrap();
+        assert_eq!(source.0.lock().unwrap().1, 3);
+    }
+
+    #[tokio::test]
+    async fn a_wait_for_processing_that_is_out_of_time_says_how_many_are_left() {
+        let (_send, receive) = tokio::sync::mpsc::unbounded_channel();
+        let source = Counts(std::sync::Mutex::new((vec![2], 0)));
+        let error = wait_for_processing(&source, &mut Fed(receive), Duration::ZERO)
+            .await
+            .unwrap_err();
+        let Failure::Usage(message) = error else {
+            panic!("a usage failure")
+        };
+        assert!(
+            message.starts_with("2 items were still processing"),
+            "{message}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_wait_for_the_job_ends_on_its_own_success_only() {
+        let (send, receive) = tokio::sync::mpsc::unbounded_channel();
+        for update in [
+            job(8, JobHappened::Succeeded),
+            job(9, JobHappened::Started { attempt: 1 }),
+            job(
+                9,
+                JobHappened::Retrying {
+                    at: 1,
+                    error: "busy".into(),
+                },
+            ),
+            changed(),
+            job(9, JobHappened::Succeeded),
+        ] {
+            send.send(update).unwrap();
+        }
+        let mut updates = Fed(receive);
+        wait_for_job(9, &mut updates, WAIT).await.unwrap();
+        // Nothing after the success was read.
+        assert!(updates.0.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_failed_job_and_a_ended_stream_are_errors() {
+        let (send, receive) = tokio::sync::mpsc::unbounded_channel();
+        send.send(job(
+            9,
+            JobHappened::Failed {
+                error: "disk".into(),
+            },
+        ))
+        .unwrap();
+        let error = wait_for_job(9, &mut Fed(receive), WAIT).await.unwrap_err();
+        let Failure::Usage(message) = error else {
+            panic!("a usage failure")
+        };
+        assert!(message.contains("disk"), "{message}");
+        let (send, receive) = tokio::sync::mpsc::unbounded_channel();
+        drop(send);
+        assert!(wait_for_job(9, &mut Fed(receive), WAIT).await.is_err());
     }
 
     #[test]

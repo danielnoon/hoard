@@ -139,6 +139,8 @@ enum Command {
         #[arg(long)]
         trashed: Option<bool>,
     },
+    /// How many items are still processing, in every place, hidden or not.
+    Processing,
     /// Empties the Trash; prints the `purge` job that does it, whose progress `events`
     /// shows.
     EmptyTrash,
@@ -472,6 +474,7 @@ impl Context {
     }
 }
 
+#[derive(Debug)]
 enum Failure {
     Usage(String),
     Client(ClientError),
@@ -535,12 +538,6 @@ async fn run(command: Command, context: Context) -> Result<Value, Failure> {
                 "device": paired.device,
                 "library_name": paired.library_name,
             }))
-        }
-        Command::Seed { reset } => {
-            let socket = seed::check_socket(context.socket.as_deref(), context.server.as_deref())
-                .map_err(Failure::Usage)?;
-            let http: Arc<dyn HttpClient> = Arc::new(ReqwestHttpClient::unix_socket(&socket));
-            seed::seed(&ApiClient::local(http), reset).await
         }
         command => call(command, &context.client()?).await,
     }
@@ -620,6 +617,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                 )
                 .await?,
         ),
+        Command::Processing => value(&client.processing_items().await?),
         Command::EmptyTrash => value(&client.empty_trash().await?),
         Command::Item { id } => value(&client.item(id).await?),
         Command::ItemChange {
@@ -1277,6 +1275,17 @@ fn execute(cli: Cli) -> Result<Value, String> {
     if matches!(cli.command, Command::Events) {
         let client = context.client().map_err(failure_message)?;
         return events(&core, client, ctrl_c(), |line| println!("{line}"));
+    }
+    if let Command::Seed { reset } = cli.command {
+        let socket = seed::check_socket(context.socket.as_deref(), context.server.as_deref())?;
+        let http: Arc<dyn HttpClient> = Arc::new(ReqwestHttpClient::unix_socket(&socket));
+        let client = ApiClient::local(http);
+        // Started before any request, so that a reset misses no event.
+        let stream = reset.then(|| EventStream::start(&core, client.clone()));
+        let result = core
+            .block_on(seed::seed(client, reset, stream))
+            .map_err(|e| ClientError::from(e).to_string())?;
+        return result.map_err(failure_message);
     }
     if let Command::File {
         item,

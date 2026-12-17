@@ -333,13 +333,19 @@ made with `ffmpeg`, each with tags by what it is (`Landscape`, `Portrait`, `Squa
 `Panorama`, `Tiny`, `Large`, `Video`, `Favourite`, `Café au lait`, `Night sky`) and in
 the collections `Trips` (with `Summer` in it), `Studies` and `Videos`, plus an empty one,
 `Empty`. They are added through the server's API as any client adds them. The seed is
-always the same set: no seed number, no counts. A library that is not empty is refused;
-`--reset` first empties it through the API: every item to the Trash and the Trash
-emptied (waited for), every collection and tag deleted. So that it cannot touch the
-owner's own library, `seed` takes only `--socket`, never `--server`, and refuses a
-socket whose resolved path (symbolic links and `..` followed) has no `hoard-devel`
-folder in it. It prints `{"items", "tags", "collections"}` when done and does not wait
-for thumbnails.
+always the same set: no seed number, no counts. A library that is not empty (an item
+seen or in the Trash or still processing, a tag, a collection) is refused; `--reset`
+first empties it through the API. It turns on the owner's right to see sensitive items
+and this device's opt-in, and puts both back as they were when it ends, errors
+included. It waits for every item still processing to be ready, following the event
+stream and `GET /api/items/processing`, moves every item to the Trash, empties it and
+waits for the `purge` job's `Succeeded` event, then deletes every collection and tag.
+So that it cannot touch the owner's own library, `seed` takes only `--socket`, never
+`--server`, and refuses a socket that does not exist (no server is running) and one
+whose resolved path (symbolic links and `..` followed, the file's name included) has no
+`hoard-devel` folder above the file. That guard stops mistakes, not a link or hard link
+made to fool it. The seed prints `{"items", "tags", "collections"}` when done, counting
+only the items its commits made or matched in view, and does not wait for thumbnails.
 
 **The run command** (`gnome-dev-run`). `cargo xtask gnome-dev` builds `hoard-gnome`
 with `devel` and `hoard-server`, asks the running development copy to quit through its

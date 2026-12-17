@@ -195,9 +195,10 @@ items, none left over, and the owner's two switches as they were.
 
 ## State
 
-Approved by the owner, 2026-12-17. Built once (26760e1); replanned as above after the
-review.
+Approved by the owner, 2026-12-17. Built once (26760e1); replanned; the replan's steps 1
+to 8 built (server endpoint, core call, `hoard-dev processing`, guard, reset, check,
+tests, docs). Tests and clippy of the four crates changed pass; not run against a server.
 
 ## Next step
 
-Implementer: build the replan's steps 1 to 8, then report.
+Orchestrator: rerun the fifth acceptance check as the replan adds to it, review, push.

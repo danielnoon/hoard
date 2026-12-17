@@ -1038,6 +1038,44 @@
         ]
       }
     },
+    "/api/items/processing": {
+      "get": {
+        "tags": [
+          "items"
+        ],
+        "summary": "How many items are processing, in every place, trashed or not, sensitive or not: a\ncount and nothing else, so it shows no hidden item. It is what a client waits on\nbefore it empties the library, as no place lists a processing item.",
+        "operationId": "processing_items",
+        "responses": {
+          "200": {
+            "description": "The number of items still processing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItems"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "empty_trash"
+            ]
+          }
+        ]
+      }
+    },
     "/api/items/{id}": {
       "get": {
         "tags": [
@@ -4638,6 +4676,21 @@
           "inbox",
           "trash"
         ]
+      },
+      "ProcessingItems": {
+        "type": "object",
+        "description": "How many items are still processing, as `GET /api/items/processing` answers: all of\nthem, trashed or not, sensitive or not. A count only, so that it shows no item the\ncaller may not see.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The items whose files are still being read, whichever place they are in.",
+            "minimum": 0
+          }
+        }
       },
       "QueryMistake": {
         "type": "object",

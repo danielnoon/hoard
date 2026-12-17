@@ -323,3 +323,17 @@ async fn emptying_the_trash_posts_with_no_body_and_decodes_the_job() {
     assert!(request.body.is_empty());
     assert!(request.header_values("content-type").next().is_none());
 }
+
+#[tokio::test]
+async fn the_processing_count_is_read_with_a_get() {
+    let (server, client) = client_for(vec![json_route(
+        "/api/items/processing",
+        200,
+        r#"{"count":3}"#,
+    )])
+    .await;
+    assert_eq!(client.processing_items().await.unwrap().count, 3);
+    let request = &server.requests()[0];
+    assert_eq!(request.method, "GET");
+    assert!(request.body.is_empty());
+}

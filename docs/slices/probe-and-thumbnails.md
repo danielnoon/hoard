@@ -51,8 +51,8 @@ A video's or an animation's stored width and height are the shape it is shown in
 
 ## State
 
-Approved by the owner, 2026-12-16.
+Approved by the owner, 2026-12-16. Implemented steps 1 to 5 (probe rotation, pixel shape, date order, AVIF alpha, server.md); tests pass locally. Awaiting the orchestrator's review and CI.
 
 ## Next step
 
-Implementer (medium model): build steps 1 to 5 of the plan from this file, with the tests each names.
+Orchestrator: review the diff, push, read CI.

@@ -305,6 +305,7 @@ struct Stream {
     height: Option<i64>,
     /// As text.
     nb_frames: Option<String>,
+    pix_fmt: Option<String>,
     /// As text, `num:den`.
     sample_aspect_ratio: Option<String>,
     #[serde(default)]
@@ -385,6 +386,26 @@ fn displayed(stream: &Stream, width: u32, height: u32) -> (u32, u32) {
         (height, width)
     } else {
         (width, height)
+    }
+}
+
+impl Report {
+    /// Whether the file's picture has its alpha plane as a second video stream: a
+    /// picture stream, not a cover, in a gray pixel format and the first one's size.
+    pub fn has_alpha_stream(&self) -> bool {
+        let mut pictures = self
+            .streams
+            .iter()
+            .filter(|stream| stream.is("video") && stream.disposition.attached_pic == 0);
+        let (Some(colour), Some(alpha)) = (pictures.next(), pictures.next()) else {
+            return false;
+        };
+        alpha
+            .pix_fmt
+            .as_deref()
+            .is_some_and(|format| format.starts_with("gray"))
+            && alpha.width == colour.width
+            && alpha.height == colour.height
     }
 }
 

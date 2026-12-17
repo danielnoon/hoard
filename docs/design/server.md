@@ -641,7 +641,13 @@ refused, and a version has no original. Each
   -print_format json -show_format -show_streams` on each version's file (60 seconds at
   most, then a retry); a non-zero exit means the file is not media, which is not a
   failure: the version stays as committed. From the report:
-  - The first video stream that is not an attached picture gives width and height; with
+  - The first video stream that is not an attached picture gives width and height, as
+    they are shown: for a `video` or an `animation` the width is stretched by a stream's
+    `sample_aspect_ratio` when it is not 1:1 (both parts above 0; rounded, at least 1),
+    then the two trade places when the display matrix (`side_data_list`, "Display
+    Matrix", `rotation`; else the older `rotate` tag) turns it 90 or 270 degrees (the
+    rotation rounded to the nearest 90). An `image` keeps its size, apart from a photo's
+    EXIF orientation below, so nothing is turned twice. With
     none and an audio stream the file is `audio`; with neither the commit's guess stays.
     A gif of more than one frame, or an apng (ffprobe's apng demuxer is used only for
     an animated PNG, and gives no frame count), is `animation`; the format `image2`, one
@@ -663,9 +669,12 @@ refused, and a version has no original. Each
     0045](../decisions/0045-a-zoneless-date-is-read-in-the-clients-zone.md)); an
     orientation of 5 to 8 swaps the width and height read. Anything else comes from
     ffprobe's tags, the format's then the first audio stream's, ignoring case: `title`,
-    `artist`, and a date from `creation_time` (RFC 3339) or `date` (`YYYY`, `YYYY-MM-DD`
-    or RFC 3339; without a time it is midnight in the zone). XMP is not read; nor are a
-    photo's title or description, an album, cover art or a video's rotation.
+    `artist`, and a date, the first of these that parses: QuickTime's
+    `com.apple.quicktime.creationdate` (when the video was shot), a `date` that holds a
+    moment, `creation_time` (when it was muxed), a `date` that is a year or a day. A
+    moment is RFC 3339, or ISO 8601 with a `+hhmm` offset as Apple writes it; a year or a
+    day is midnight in the zone. XMP is not read; nor are a photo's title or
+    description, an album or cover art.
   - Item-level fields come from the default version of the first page only, and only
     where empty: a value set by hand, before or after, is never overwritten. The probe
     does not touch the item's changed date or changed by. Running it again changes
@@ -699,7 +708,12 @@ refused, and a version has no original. Each
     that squares the pixels (an anamorphic video is shown in its shape), cuts to 2:1 from
     the middle when longer, and only then scales down to at most 1024 px; the frame is a
     PNG on stdout (at most 64 MiB, 120 seconds, then a retry). When that gives no frame
-    the same is run without `-ss`. (A video shorter than a second has no frame at 1 s;
+    the same is run without `-ss`. An AVIF keeps its alpha as a second video stream: when
+    the file's first bytes are an `ftyp` box with `avif` or `avis` among its brands and
+    `ffprobe` shows a second picture stream in a `gray` format of the first's size,
+    ffmpeg runs `-filter_complex "[0:v:0][0:v:1]alphamerge,<filter>,format=rgba"` in
+    place of `-map 0:v:0 -vf <filter>`, so the frame is an RGBA PNG; a failed `ffprobe` is
+    no alpha. (A video shorter than a second has no frame at 1 s;
     cover art has none after any seek.) A non-zero exit or no output at the second try
     is no picture. ffmpeg missing is a permanent failure, saying so, and only when the
     file needed it. ffmpeg applies a video's rotation itself.

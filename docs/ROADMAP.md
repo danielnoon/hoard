@@ -76,6 +76,7 @@ its own session; how many run at once is the owner's call.
 | `backlog-flaky` | `flaky-tests`, `waits-core-models`, `waits-core-runtime`, `waits-server` | nothing |
 | `backlog-waits-lint` | `waits-lint` | `backlog-flaky` |
 | `backlog-tooling` | `tooling-pins` | `android-pairing` |
+| `ci-off-docker-hub` | `ci-off-docker-hub` | nothing |
 | `backlog-server-organising` | `server-organising`, `names-and-values`, `search-cost` | nothing |
 | `backlog-server-storage` | `server-storage`, `purge-and-media`, `probe-and-thumbnails` | `items-ready` |
 | `backlog-events` | `server-connections`, `change-notices`, `core-streams`, `stream-hardening` | `backlog-flaky`, `backlog-server-organising`, `items-ready` |
@@ -467,10 +468,14 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   production sleep, each poll and each fake's sleep on a paused clock allowed by name
   ([tooling.md](design/tooling.md#tests-and-time),
   [decision 0058](decisions/0058-the-no-fixed-waits-lint-is-a-track-of-its-own.md)).
-- [ ] `tooling-pins` (medium; after `android-scanner`): the Android SDK packages and
-  cargo-deny's version are each pinned in one place; the strings catalog takes labels
-  on plurals and handles its title-case edge cases; `core_version` is used or removed.
-  Takes issues #26, #27, #154 and #158.
+- [ ] `tooling-pins` (medium; after `android-scanner`): the Android SDK packages are
+  pinned in one place; the strings catalog takes labels on plurals and handles its
+  title-case edge cases; `core_version` is used or removed. Takes issues #26, #154 and
+  #158 (#27, cargo-deny's version, went to `ci-off-docker-hub`).
+- [x] `ci-off-docker-hub` (medium): no CI job pulls from Docker Hub without
+  credentials. The check job's Ubuntu image comes from `mirror.gcr.io` by the same
+  digest, and the deny job installs cargo-deny's release binary at the version
+  `CARGO_DENY_VERSION` names, in place of cargo-deny's action. Takes issues #257 and #27.
 - [x] `server-organising` (medium): the hardening the reviews of items, tags,
   collections and custom fields found; a saved sort that survives a field key's rename;
   `hoard-api`'s doc comments matching the behaviour. Takes issues #50, #55, #74, #78,

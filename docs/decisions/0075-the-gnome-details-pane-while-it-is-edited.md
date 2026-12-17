@@ -50,6 +50,13 @@ in the empty tag entry moves the focus to the last chip and removes nothing; qui
 waits two seconds at most for an edit on its way; and the roadmap's
 `gnome-details-fields` is two slices, `gnome-details-text` and `gnome-details-picks`.
 
+On 2026-12-17 the owner approved five points the review of the design had added: the
+core's edit commands name their item by id, and an edit runs to its end once it is
+begun; the editing form stays while the next item's details are read; text typed in
+the tag entry and not entered is dropped at a step to another item; a toast's Try
+Again goes when its row is edited again or its item is left; and Ctrl+T does nothing
+for someone who may not edit.
+
 Someone who may not edit keeps the pane as it was built, but for Page Up and Page
 Down. The design that follows from these is [gnome-screens.md](../design/gnome-screens.md#editing-the-details),
 [interaction.md](../design/interaction.md#editing-in-the-details) and

@@ -122,7 +122,7 @@ pub struct Item {
     pub title: Option<String>,
     pub description: Option<String>,
     pub artist: Option<String>,
-    pub source_url: Option<String>,
+    pub source: Option<String>,
     /// 1 to 5.
     pub rating: Option<u8>,
     pub content_at: Option<i64>,
@@ -367,7 +367,7 @@ pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Resu
     let key = id.as_bytes().as_slice();
     let row = connection
         .query_row(
-            "SELECT title, description, artist, source_url, rating, content_at, inbox, \
+            "SELECT title, description, artist, source, rating, content_at, inbox, \
                     sensitive, trashed_at, added_at, added_by, changed_at, changed_by, \
                     processing \
              FROM items WHERE id = ?1 AND (?2 OR NOT sensitive)",
@@ -380,7 +380,7 @@ pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Resu
                     title: row.get(0)?,
                     description: row.get(1)?,
                     artist: row.get(2)?,
-                    source_url: row.get(3)?,
+                    source: row.get(3)?,
                     rating: optional_unsigned(row, 4)?,
                     content_at: row.get(5)?,
                     inbox: row.get(6)?,
@@ -792,7 +792,7 @@ mod tests {
         assert_eq!(item.attachments[0].size, 103);
         assert_eq!(item.attachments[0].media_type.as_deref(), Some("image/png"));
         assert_eq!(
-            (item.title, item.description, item.artist, item.source_url),
+            (item.title, item.description, item.artist, item.source),
             (None, None, None, None)
         );
         assert_eq!((item.rating, item.content_at), (None, None));

@@ -102,8 +102,8 @@ no app build.
 
 ## State
 
-Approved by the owner, 2026-12-17, with a medium (Sonnet) implementer.
+Built and tested locally (server, core, hoard-dev, openapi, docs); CI checks Android and Flatpak.
 
 ## Next step
 
-Implementer starts at Plan step 1, the migration.
+Orchestrator pushes and reads CI.

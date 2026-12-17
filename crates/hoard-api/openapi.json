@@ -4068,7 +4068,7 @@
           "sensitive": {
             "type": "boolean"
           },
-          "source_url": {
+          "source": {
             "type": [
               "string",
               "null"

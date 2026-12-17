@@ -385,11 +385,16 @@ fn fields_of(item: &Item, fields: &[Field]) -> Vec<DetailsField> {
             },
         ));
     }
-    if let Some(source) = &item.source_url {
+    if let Some(source) = &item.source {
+        let lowered = source.trim().to_lowercase();
+        let value = source.clone();
+        let link = lowered.starts_with("http://") || lowered.starts_with("https://");
         out.push(built_in(
             "source",
-            DetailsValue::Url {
-                value: source.clone(),
+            if link {
+                DetailsValue::Url { value }
+            } else {
+                DetailsValue::Text { value }
             },
         ));
     }

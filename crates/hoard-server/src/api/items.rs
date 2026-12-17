@@ -703,7 +703,7 @@ impl From<items::Item> for Item {
             title: item.title,
             description: item.description,
             artist: item.artist,
-            source_url: item.source_url,
+            source: item.source,
             rating: item.rating,
             content_at: item.content_at,
             inbox: item.inbox,

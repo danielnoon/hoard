@@ -44,6 +44,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0013-names-normalized"),
     migration!("0014-item-text-key"),
     migration!("0015-uploads-blob"),
+    migration!("0016-item-source"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own
@@ -447,6 +448,29 @@ mod tests {
             .query_row("SELECT processing FROM items", [], |row| row.get(0))
             .unwrap();
         assert_eq!(processing, 0);
+    }
+
+    /// Migration 0016 renames `source_url` to `source`, keeping each item's value.
+    #[test]
+    fn an_items_source_url_is_kept_as_its_source() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|migration| migration.name == "0016-item-source")
+            .unwrap();
+        migrate(&mut connection, &MIGRATIONS[..before]).unwrap();
+        connection
+            .execute(
+                "INSERT INTO items (id, source_url, added_at, changed_at) \
+                 VALUES (zeroblob(16), 'https://example.org/a', 1, 1)",
+                [],
+            )
+            .unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        let source: String = connection
+            .query_row("SELECT source FROM items", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(source, "https://example.org/a");
     }
 
     /// The items whose `text:` search finds `word`, as their titles, sorted.

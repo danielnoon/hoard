@@ -430,6 +430,7 @@ async fn the_orders_offered_are_every_key_and_custom_field_and_own_and_trashed_i
     assert_eq!(keys, expected);
     let kind = |key: &str| state.sortable.iter().find(|f| f.key == key).unwrap().kind;
     assert_eq!(kind("title"), SortKind::Text);
+    assert_eq!(kind("source"), SortKind::Text);
     assert_eq!(kind("added"), SortKind::Date);
     assert_eq!(kind("size"), SortKind::Size);
     assert_eq!(kind("mood"), SortKind::Choice);

@@ -31,7 +31,8 @@ its mode.
 - `hoard.db`, the [database](#database-access), with SQLite's `hoard.db-wal` and
   `hoard.db-shm` beside it while the server runs.
 - `blobs/`, the [blob store](#blob-store): files, byte-exact, addressed by
-  `b3:<hash>` (BLAKE3, with the algorithm in the ID so another can be added).
+  `b3:<hash>` (BLAKE3, with the algorithm in the ID so another can be added), and
+  `blobs/held/`, where [reconcile](#jobs) keeps for 30 days a file that no row names.
 - `derivatives/`, mode 0700, made when the library opens (`hoard_server::thumbnails`):
   `thumbnails/<2 hex>/<64 hex>-256.avif` and `-512.avif`, named by the blob they were made
   from, in 256 folders as the blob store's, and `tmp/`, where a write is staged and which
@@ -191,12 +192,21 @@ store; it needs the library's lock and no database.
   that must see one parked waits for the count instead of a time. The count rises just
   before the waiter queues on the lock, so a counted waiter is about to be, or is, parked.
 - **Removing.** `BlobStore::remove(id, &Removal)` deletes the file and says whether it
-  was there; it cannot be called without the exclusive guard. A reader that had the
-  blob open reads it to the end. The store never removes anything by itself, and it
-  does not know what refers to a blob.
+  was there; it cannot be called without the exclusive guard, and it asserts that the
+  guard is this store's. A reader that had the blob open reads it to the end. The store
+  never removes anything by itself, and it does not know what refers to a blob.
+- **Holding** ([decision 0074](../decisions/0074-reconcile-holds-what-no-row-names.md)).
+  `BlobStore::open` makes `blobs/held/` (mode 0700) and, unlike `tmp/`, does not empty
+  it. `hold(id, &Removal)` moves a blob's file to `blobs/held/<64 hex digits>`, sets its
+  modified time to the moment of the move and syncs both folders; the blob no longer
+  reads. `put_back(id, &Removal)` moves it back into its folder. `held()` lists the held
+  blobs with their modified times, and `expire_held(id, &Removal)` deletes one. Each says
+  whether there was a file to act on and asserts its guard as `remove` does. For the
+  [reconcile](#jobs) job.
 - **Listing.** `BlobStore::list(folder)` gives the blobs stored in
   `blobs/b3/<folder as two hex digits>/`; a name that is not a blob of that folder is
-  skipped and logged. For the [reconcile](#jobs) job.
+  skipped and logged, as `Thumbnails::list` does for a name that is not a thumbnail. For
+  the [reconcile](#jobs) job.
 - Every operation is async and runs its file work on tokio's blocking threads, except
   creating a writer's staging file and deleting it when the writer is dropped unfinished:
   one system call each, on the calling thread, so that a dropped future cannot leave a
@@ -322,9 +332,18 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   turn, under the store's `Removal`: list the folder's blobs (`BlobStore::list`) and
   thumbnails (`Thumbnails::list`), read in one read the `blobs` rows and any adopted
   `uploads.blob_id` of that folder (a range of the key, `id >= 'b3:xx' AND id < 'b3:xxg'`),
-  remove each stored file and each thumbnail no row names, and log an error naming each
-  `blobs` row whose file is missing, which does not fail the job; then `progress(folder + 1, 256)`, and give up between folders
-  when the server is stopping. Each folder runs in a task of its own, as each of
+  move each stored file no row names to `blobs/held/` (`BlobStore::hold`) and delete each
+  thumbnail no row names; for each row whose file is missing, move the file back if it is
+  held (`put_back`) and otherwise log an error naming it, which does not fail the job. It
+  reports `progress(folder + 1, 256)` after every 16th folder, and gives up between
+  folders when the server is stopping. After the last folder, under one `Removal`, it
+  deletes the held files whose modified time is more than 30 days old
+  (`blobs::HELD_FOR`; [decision
+  0074](../decisions/0074-reconcile-holds-what-no-row-names.md)), so a database restored
+  from an older backup loses no file for 30 days, and putting the newer one back restores
+  them. A file it cannot hold, put back or expire, or a thumbnail it cannot delete, is
+  logged and counted, and the run goes on; at the end a count above 0 fails the run as
+  retryable. A folder it cannot list, or rows it cannot read, fail it at once. Each folder runs in a task of its own, as each of
   `purge`'s batches does, so that a job dropped at the stop deadline holds the gate until
   the removals of the folder it began have finished. It does not hash files against their names (verifying
   them is an issue). `Server::open` enqueues it after recovering the jobs, and
@@ -1504,9 +1523,12 @@ bytes do not pass through the core, which only builds the requests
   only, so it is never 206 or 416 (owner, 2026-12-09, after review). Several
   ranges are not served as `multipart/byteranges`, which RFC 9110 allows.
 - The body streams the file in chunks of 64 KiB (`futures_util::stream::unfold` into
-  `Body::from_stream`), never holding the file in memory. A blob the database refers to
-  but the store cannot read is `internal`, logged; a thumbnail whose file has gone since
-  the check is `not_found`.
+  `Body::from_stream`), never holding the file in memory. When the store cannot read a
+  blob the item referred to, the request takes the store's `Pin` and checks the
+  reference again: under a pin no removal runs, so a [purge](#jobs) that deleted the item
+  in between has finished both its write and its removals. A reference that is gone is
+  `not_found` (issue #120); a blob still referred to that the store cannot read is
+  `internal`, logged. A thumbnail whose file has gone since the check is `not_found`.
 - `If-None-Match`, `If-Range` and `If-Modified-Since` are not read: the URLs are
   content-addressed, so a cached copy is never stale. Nor is a download name sent
   (`Content-Disposition`): the client knows the file name from the item.

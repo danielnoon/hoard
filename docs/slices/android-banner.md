@@ -92,8 +92,10 @@ in the error container colour that reaches up under Android's status bar.
 
 ## State
 
+Approved by the owner, 2026-12-16.
+
 Planned 2026-12-16 from the owner's report of the same day.
 
 ## Next step
 
-Get the owner's answer to Decisions, 1 and their approval of this plan.
+Implement the plan from step 1.

@@ -196,6 +196,56 @@ CI twice; fixed on this branch before this slice starts (the disk thread of a ca
 fetch removes its temporary file after its queued jobs; the test polls for that within
 its limit). Carry into this slice's close-out commit.
 
+Built in 19bb5a3 and 80bd345. Finish-slice: scope matches the plan; the independent
+review (Opus) ran once and its findings below are being fixed (not reviewed again).
+Dropped: a folder and a file inside it both gathered add that file twice (the person
+chose both; rare); a chip name pasted with commas in it; the popover's width on a
+resize while open.
+
 ## Next step
 
-Review (`finish-slice`) and the owner's look at the dialog.
+The implementer fixes these, in this slice's files, and returns a report.
+
+1. **Nothing keeps the dialog alive.** `add_dialog::present` drops the only `Rc<Dialog>`;
+   every handler holds a weak one, so Files…, Folder…, Add, the drop, the paste, Remove,
+   the collections and the whole `TagEntry` stop working once the first future ends.
+   Give the dialog one strong owner that lives until the `AdwDialog`'s `closed` signal
+   and is released there (e.g. an `Rc<Dialog>` moved into the `closed` handler, taken
+   out of an `Option` cell when it runs), with no cycle; futures it starts hold it weakly.
+2. **Cancel's handler captures the `adw::Dialog` strongly**, a cycle that leaks every
+   dialog: capture it weakly. Check every other closure in `add_dialog.rs` and
+   `tag_entry.rs` for a strong capture of a widget that owns it.
+3. **Late suggestions** open the popover only while the text has the focus; losing the
+   focus closes it.
+4. **Stale rows.** A change of the text clears the shown rows, the suggestions and the
+   selection at once (before the new answer); Escape and losing the focus clear the
+   selection; Enter or comma commits a selected row only while the popover is shown.
+   With no fresh answer for the text, `enter_text` treats it as unknown to the list
+   (so a name may still become a new tag; the core resolves an existing name).
+5. **Aliases.** `enter_text` and `offers_new` also match a suggestion whose `shown` is
+   an alias (`SuggestionKind::Tag { alias: true }`) equal to the text: it is that tag, and
+   no "New tag" row is offered for it. Tests for both.
+6. **Tab stuck.** Tab commits only when a row is selected or the text makes a chip;
+   otherwise it closes the popover and lets the focus move (`Proceed`).
+7. **Thumbnails in a short sheet.** Hide them whenever the dialog is presented as a
+   bottom sheet, not only under 450 px wide: also under 360 px high (a second
+   breakpoint condition, `max-height: 360px`, or `adw::Dialog`'s presentation mode if
+   the binding exposes it).
+8. **Role while open.** `Adding::add_with` checks `can_add` as the other adds do; the
+   tag entry's `may_make` follows the shell's abilities while the dialog is open (a
+   setter the window calls from `shell_changed` through `Adding`), not only at opening.
+9. **The starting chip while the grid loads.** When the shown regular collection's name
+   is not read yet, the chip still starts with its id (labelled by the sidebar's row
+   name, or by the collection tree's entry once loaded); never an empty start where a
+   plain add would join.
+10. **Strings.** Use `search_tag_parent` and `search_tag_alias` (extend their notes) in
+    place of the duplicate `tag_in_parent` and `tag_also_called`, removed. Escape the
+    template text too when building markup (format the plain string, then escape the
+    pieces, or build the bold run with Pango attributes). Notes: `try_again` and
+    `place_tags` name their new uses; `files_gathered` counts files.
+11. **The second page** keeps a row per path across measure answers (update its
+    subtitle in place), so focus on a Remove button survives; thumbnails are re-read
+    only when the first three paths change.
+12. **Tests:** the commit rule that the text stays unless it makes a chip; alias
+    matches; a symlinked folder in the measure test (not followed) — skip on a system
+    where a symlink cannot be made; `shown_collection`.

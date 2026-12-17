@@ -329,6 +329,7 @@ async fn opening_a_library_enqueues_one_reconcile() {
         socket: None,
         local_only: true,
         port: 0,
+        fixed_addresses: None,
     };
     let queued = |server: &Server| {
         let database = server.state().database;

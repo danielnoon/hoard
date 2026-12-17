@@ -12,6 +12,8 @@ use crate::auth::{Capability, Code, Token, capabilities};
 pub const INVITE_LIFETIME_MS: i64 = 24 * 60 * 60 * 1000;
 /// How long an add-a-device code lasts: 10 minutes.
 pub const DEVICE_CODE_LIFETIME_MS: i64 = 10 * 60 * 1000;
+/// How long after `expires_at` a pairing code row is kept before pruning: 24 hours.
+pub const PRUNE_AFTER_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// A code just made, without the code itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -270,6 +272,13 @@ pub fn withdraw(tx: &Transaction<'_>, maker: i64, id: i64) -> Result<(), Error> 
     Ok(())
 }
 
+/// Deletes pairing codes whose `expires_at` is at least [`PRUNE_AFTER_MS`] before `now`,
+/// returning how many rows were removed.
+pub fn prune(tx: &Transaction<'_>, now: i64) -> Result<usize, Error> {
+    let cutoff = now.saturating_sub(PRUNE_AFTER_MS);
+    Ok(tx.execute("DELETE FROM pairing_codes WHERE expires_at <= ?1", [cutoff])?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -514,5 +523,73 @@ mod tests {
         let sam = users::create(&tx, "Sam", Role::Viewer).unwrap();
         let (_, code) = make_for_device(&tx, sam.id, NOW).unwrap();
         use_code(&tx, &code, "Tablet", NOW).unwrap();
+    }
+
+    #[test]
+    fn pruning_removes_only_codes_past_the_retention_cutoff() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let admin = owner(&tx);
+
+        let now = 10 * PRUNE_AFTER_MS;
+        let cutoff = now - PRUNE_AFTER_MS;
+
+        // Codes that should be pruned: expired and used at or before the cutoff.
+        let (old_expired, _) = make_for_device(&tx, admin, NOW).unwrap();
+        tx.execute(
+            "UPDATE pairing_codes SET expires_at = ?1 WHERE id = ?2",
+            params![cutoff, old_expired.id],
+        )
+        .unwrap();
+
+        let (older_used, older_used_code) = make_for_device(&tx, admin, NOW).unwrap();
+        use_code(&tx, &older_used_code, "Old Phone", NOW).unwrap();
+        tx.execute(
+            "UPDATE pairing_codes SET expires_at = ?1 WHERE id = ?2",
+            params![cutoff - 1, older_used.id],
+        )
+        .unwrap();
+
+        // Codes that should stay: 1 ms newer than cutoff (expired, used, and waiting).
+        let (recent_expired, _) = make_for_device(&tx, admin, NOW).unwrap();
+        tx.execute(
+            "UPDATE pairing_codes SET expires_at = ?1 WHERE id = ?2",
+            params![cutoff + 1, recent_expired.id],
+        )
+        .unwrap();
+
+        let (recent_used, recent_used_code) = make_for_device(&tx, admin, NOW).unwrap();
+        use_code(&tx, &recent_used_code, "Recent Phone", NOW).unwrap();
+        tx.execute(
+            "UPDATE pairing_codes SET expires_at = ?1 WHERE id = ?2",
+            params![cutoff + 1, recent_used.id],
+        )
+        .unwrap();
+
+        let (waiting, _) = make_for_device(&tx, admin, now).unwrap();
+
+        let pruned = prune(&tx, now).unwrap();
+        assert_eq!(pruned, 2);
+
+        assert!(matches!(
+            state(&tx, admin, old_expired.id, now),
+            Err(Error::NotFound)
+        ));
+        assert!(matches!(
+            state(&tx, admin, older_used.id, now),
+            Err(Error::NotFound)
+        ));
+        assert_eq!(
+            state(&tx, admin, recent_expired.id, now).unwrap().state,
+            CodeStatus::Expired
+        );
+        assert_eq!(
+            state(&tx, admin, recent_used.id, now).unwrap().state,
+            CodeStatus::Used
+        );
+        assert_eq!(
+            state(&tx, admin, waiting.id, now).unwrap().state,
+            CodeStatus::Waiting
+        );
     }
 }

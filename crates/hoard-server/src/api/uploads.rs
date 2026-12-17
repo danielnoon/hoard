@@ -9,10 +9,11 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use hoard_api::{ApiError, ErrorCode};
+use http_body_util::BodyExt;
 
 use super::extract::Params;
 use super::tus;
-use super::{ApiFailure, AppState, PREFIX};
+use super::{ApiFailure, AppState, Binary, PREFIX};
 use crate::accounts;
 use crate::auth::Principal;
 use crate::uploads::rows::{self, Row};
@@ -160,8 +161,8 @@ async fn find(state: &AppState, principal: &Principal, id: &UploadId) -> Result<
 }
 
 /// Starts an upload of `Upload-Length` bytes, with `Upload-Metadata` kept as sent. It
-/// expires 24 hours later, until bytes arrive. A length over the library disk's free
-/// space is `upload_too_large`.
+/// expires 24 hours later, until bytes arrive. A length over the maximum (`i64::MAX`) or
+/// the library disk's free space is `upload_too_large`.
 #[utoipa::path(
     post,
     path = "/uploads",
@@ -175,7 +176,7 @@ async fn find(state: &AppState, principal: &Principal, id: &UploadId) -> Result<
     ),
     responses(
         (status = 201, description = "The upload is made; `Location` is its path and `Upload-Expires` when it is deleted if nothing arrives"),
-        (status = "default", description = "The request failed; `upload_too_large` when the length exceeds the free space, `unsupported_version` without `Tus-Resumable: 1.0.0`", body = ApiError),
+        (status = "default", description = "The request failed; `upload_too_large` when the length exceeds the maximum or the free space, `unsupported_version` without `Tus-Resumable: 1.0.0`", body = ApiError),
     ),
 )]
 pub async fn create(
@@ -195,15 +196,23 @@ pub async fn create(
             "Upload-Metadata is comma-separated pairs of a unique key and a base64 value",
         ));
     }
+    let Ok(stored) = i64::try_from(length) else {
+        return Err(ApiFailure::new(
+            ErrorCode::UploadTooLarge,
+            format!(
+                "{length} bytes exceeds the maximum upload length of {} bytes",
+                i64::MAX
+            ),
+        ));
+    };
     let uploads = state.uploads.clone();
     let free = uploads.free_space().map_err(uploads::Error::from)?;
-    let stored = i64::try_from(length).ok().filter(|_| length <= free);
-    let Some(stored) = stored else {
+    if length > free {
         return Err(ApiFailure::new(
             ErrorCode::UploadTooLarge,
             format!("{length} bytes is more than the {free} the library's disk has room for"),
         ));
-    };
+    }
     let id = UploadId::generate().map_err(|error| {
         tracing::error!("no random bytes for an upload's id: {error}");
         ApiFailure::new(ErrorCode::Internal, "the server failed; its log says why")
@@ -255,7 +264,11 @@ pub async fn head(
 ) -> Result<Response, ApiFailure> {
     let id = id_of(&id)?;
     let row = find(&state, &principal, &id).await?;
-    let offset = state.uploads.offset(&id).map_err(file_failed)?;
+    let offset = if row.blob_id.is_some() {
+        u64::try_from(row.length).expect("a length is never negative")
+    } else {
+        state.uploads.offset(&id).map_err(file_failed)?
+    };
     let mut response = (
         StatusCode::OK,
         [
@@ -290,7 +303,7 @@ pub async fn head(
         ("Upload-Offset" = u64, Header, description = "The upload's current offset"),
         ("Content-Type" = String, Header, description = "Must be `application/offset+octet-stream`"),
     ),
-    request_body(content = Vec<u8>, content_type = "application/offset+octet-stream", description = "The bytes, with no size limit"),
+    request_body(content = inline(Binary), content_type = "application/offset+octet-stream", description = "The bytes, with no size limit"),
     responses(
         (status = 204, description = "The bytes are kept; `Upload-Offset` is the new offset and `Upload-Expires` the new expiry"),
         (status = "default", description = "The request failed; `offset_mismatch`, `unsupported_media_type`, `upload_expired`, and `invalid_request` for a body past the length", body = ApiError),
@@ -322,12 +335,16 @@ pub async fn patch(
     let from = number(&headers, &UPLOAD_OFFSET)?;
     // The request's work goes on in a task of its own, so that a connection that drops
     // cannot stop it half-way: what arrived is written, synced and counted.
-    let patched = tokio::spawn(write(state, row, from, body))
-        .await
-        .map_err(|error| {
-            tracing::error!("an upload's task failed: {error}");
-            ApiFailure::new(ErrorCode::Internal, "the server failed; its log says why")
-        })??;
+    let guard = state.in_flight.enter();
+    let patched = tokio::spawn(async move {
+        let _guard = guard;
+        write(state, row, from, body).await
+    })
+    .await
+    .map_err(|error| {
+        tracing::error!("an upload's task failed: {error}");
+        ApiFailure::new(ErrorCode::Internal, "the server failed; its log says why")
+    })??;
     Ok((
         StatusCode::NO_CONTENT,
         [
@@ -346,8 +363,62 @@ struct Patched {
 /// A PATCH's work: takes the upload from any earlier PATCH, checks the offset, writes.
 async fn write(state: AppState, row: Row, from: u64, body: Body) -> Result<Patched, ApiFailure> {
     let id = row.id.clone();
-    let length = u64::try_from(row.length).expect("a length is never negative");
+    let user = row.user_id;
     let claim = state.uploads.claim(&id).await;
+    if claim.was_deleted() {
+        return Err(not_found());
+    }
+    let row = {
+        let wanted = id.clone();
+        state
+            .database
+            .read(move |connection| rows::find(connection, user, &wanted))
+            .await?
+            .ok_or_else(not_found)?
+    };
+    let length = u64::try_from(row.length).expect("a length is never negative");
+    if row.blob_id.is_some() {
+        if from != length {
+            return Err(ApiFailure::new(
+                ErrorCode::OffsetMismatch,
+                format!("the upload is at offset {length}, not {from}"),
+            ));
+        }
+        let mut body = body;
+        let mut stop = claim.stop();
+        let overflowed = loop {
+            let frame = tokio::select! {
+                biased;
+                () = async {
+                    if stop.wait_for(|stop| *stop).await.is_err() {
+                        std::future::pending::<()>().await;
+                    }
+                } => break false,
+                frame = body.frame() => frame,
+            };
+            let Some(Ok(frame)) = frame else {
+                break false;
+            };
+            if let Ok(data) = frame.into_data()
+                && !data.is_empty()
+            {
+                break true;
+            }
+        };
+        if claim.was_deleted() {
+            return Err(not_found());
+        }
+        drop(claim);
+        if overflowed {
+            return Err(invalid(format!(
+                "the body goes past the upload's length of {length}; nothing past it was kept"
+            )));
+        }
+        return Ok(Patched {
+            offset: length,
+            expires_at: row.expires_at,
+        });
+    }
     let offset = state.uploads.offset(&id).map_err(file_failed)?;
     if offset != from {
         return Err(ApiFailure::new(

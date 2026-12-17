@@ -440,3 +440,68 @@ async fn every_grid_item_names_the_blob_its_thumbnail_is_made_from() {
         );
     }
 }
+
+/// Requests `item`'s file `blob` while the blob store's removal is held and the file is
+/// already gone, as when a purge has removed it but the request read the rows before the
+/// purge deleted them. Once the request has parked for its re-check under a pin, the
+/// item's rows are deleted if `purged`, and the removal is dropped.
+async fn request_during_a_removal(
+    server: &TestServer,
+    item: ItemId,
+    blob: BlobId,
+    purged: bool,
+) -> Reply {
+    let blobs = &server.state().blobs;
+    let removal = blobs.removal().await;
+    assert!(blobs.remove(&blob, &removal).await.unwrap());
+    let mut waiting = blobs.waiting();
+    let release = async {
+        // A bound that turns a request that never re-checks into a failure.
+        tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            waiting.wait_for(|waiting| waiting.pins == 1),
+        )
+        .await
+        .expect("the request waited for a pin to check again")
+        .unwrap();
+        if purged {
+            server
+                .state()
+                .database
+                .write(move |tx| {
+                    tx.execute(
+                        "DELETE FROM items WHERE id = ?1",
+                        [item.as_bytes().as_slice()],
+                    )
+                })
+                .await
+                .unwrap();
+        }
+        drop(removal);
+    };
+    let path = file_path(item, &blob);
+    let (reply, ()) = tokio::join!(server.get(&path), release);
+    reply
+}
+
+#[tokio::test]
+async fn a_file_purged_under_the_request_is_not_found() {
+    let server = TestServer::start().await;
+    let data = bytes();
+    let item = server
+        .add_item(ItemSpec::default().bytes(&data, None))
+        .await;
+    let reply = request_during_a_removal(&server, item, BlobId::of(&data), true).await;
+    assert_error(&reply, 404, "not_found");
+}
+
+#[tokio::test]
+async fn a_file_missing_while_its_rows_remain_is_a_failure_of_the_server() {
+    let server = TestServer::start().await;
+    let data = bytes();
+    let item = server
+        .add_item(ItemSpec::default().bytes(&data, None))
+        .await;
+    let reply = request_during_a_removal(&server, item, BlobId::of(&data), false).await;
+    assert_error(&reply, 500, "internal");
+}

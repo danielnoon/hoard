@@ -140,11 +140,12 @@ impl Thumbnails {
     }
 
     /// The blobs with at least one thumbnail in folder `folder`, each once. A name that is
-    /// no thumbnail of that folder is skipped.
+    /// no thumbnail of that folder is skipped, and logged.
     pub fn list(&self, folder: u8) -> io::Result<Vec<BlobId>> {
         let prefix = format!("{folder:02x}");
+        let dir = self.inner.root.join(THUMBNAILS_DIR).join(&prefix);
         let mut blobs = Vec::new();
-        for entry in fs::read_dir(self.inner.root.join(THUMBNAILS_DIR).join(&prefix))? {
+        for entry in fs::read_dir(&dir)? {
             let name = entry?.file_name();
             let blob = name
                 .to_str()
@@ -155,8 +156,12 @@ impl Thumbnails {
                         .find_map(|size| name.strip_suffix(&format!("-{}.avif", size.pixels())))
                 })
                 .and_then(|hex| format!("b3:{hex}").parse::<BlobId>().ok());
-            if let Some(blob) = blob {
-                blobs.push(blob);
+            match blob {
+                Some(blob) => blobs.push(blob),
+                None => tracing::warn!(
+                    "{} is not a thumbnail and is left alone",
+                    dir.join(&name).display()
+                ),
             }
         }
         blobs.sort();
@@ -346,6 +351,48 @@ mod tests {
         let mut listed = store.list(folder).unwrap();
         listed.sort();
         assert_eq!(listed, expected);
+    }
+
+    #[test]
+    fn a_name_that_is_not_a_thumbnail_is_skipped_and_logged() {
+        /// A writer for the log that the test reads back.
+        #[derive(Clone, Default)]
+        struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl Write for Log {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let scratch = Scratch::new();
+        let store = Thumbnails::open(scratch.path()).unwrap();
+        let blob = BlobId::of(b"a picture");
+        store.write(&blob, Size::Small, b"x").unwrap();
+        let shard = scratch
+            .path()
+            .join("derivatives/thumbnails")
+            .join(&blob.hex()[..2]);
+        fs::write(shard.join("stray.avif"), b"x").unwrap();
+        let folder = u8::from_str_radix(&blob.hex()[..2], 16).unwrap();
+
+        let log = Log::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer({
+                let log = log.clone();
+                move || log.clone()
+            })
+            .with_ansi(false)
+            .finish();
+        let listed = tracing::subscriber::with_default(subscriber, || store.list(folder));
+        assert_eq!(listed.unwrap(), vec![blob]);
+        let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        let warnings: Vec<&str> = log.lines().filter(|line| line.contains("WARN")).collect();
+        assert_eq!(warnings.len(), 1, "{log}");
+        assert!(warnings[0].contains("stray.avif"), "{log}");
     }
 
     /// A library with one item whose only page's blob is not stored, and a job context.

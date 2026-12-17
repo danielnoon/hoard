@@ -36,7 +36,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use api::AppState;
+use api::{AppState, InFlight};
 use blobs::BlobStore;
 use connections::Limits;
 use db::{Database, OpenError};
@@ -59,13 +59,16 @@ pub struct ServeOptions {
     pub local_only: bool,
     /// The network listener's port; 0 binds any free port.
     pub port: u16,
+    /// Base URLs to advertise in place of probing the host's routes; for tests.
+    pub fixed_addresses: Option<Vec<String>>,
 }
 
 /// How long requests still in progress when the server is told to stop may take to
 /// finish. Any still open after it are dropped.
 pub const DRAIN_DEADLINE: Duration = Duration::from_secs(10);
 
-/// How often the expired uploads are swept while the server runs.
+/// How often expired uploads are swept and old pairing codes are pruned while the server
+/// runs.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// How often the blob store is reconciled with the database while the server runs
@@ -84,6 +87,7 @@ pub struct Server {
     thumbnails: Thumbnails,
     events: Events,
     uploads: Uploads,
+    in_flight: InFlight,
     jobs: Runner,
     database: Database,
     identity: Identity,
@@ -140,15 +144,16 @@ impl Server {
             .map_err(in_database)?;
         enqueue_reconcile(&database).await.map_err(in_database)?;
         let uploads = Uploads::open(library.root()).map_err(StartError::Uploads)?;
-        if let Err(error) = uploads.sweep(&database, accounts::now()).await {
-            tracing::warn!("could not sweep the expired uploads: {error}");
-        }
+        sweep_and_prune(&uploads, &database, accounts::now()).await;
         let socket = match &options.socket {
             Some(socket) => socket.clone(),
             None => library.default_socket(),
         };
         let listener = LocalListener::bind(&socket).map_err(StartError::Endpoint)?;
         let sharing = Sharing::new(options.port);
+        if let Some(addresses) = &options.fixed_addresses {
+            sharing.fix_addresses(addresses.clone());
+        }
         if !options.local_only {
             sharing.open().await.map_err(StartError::Network)?;
         }
@@ -159,6 +164,7 @@ impl Server {
             thumbnails,
             events,
             uploads,
+            in_flight: InFlight::new(),
             jobs,
             database,
             identity,
@@ -212,6 +218,7 @@ impl Server {
             uploads: self.uploads.clone(),
             sharing: self.sharing.clone(),
             library_name: self.library_name.clone(),
+            in_flight: self.in_flight.clone(),
         }
     }
 
@@ -236,6 +243,7 @@ impl Server {
             thumbnails,
             events,
             uploads,
+            in_flight,
             jobs,
             database,
             identity: _,
@@ -253,18 +261,26 @@ impl Server {
             uploads: uploads.clone(),
             sharing: sharing.clone(),
             library_name,
+            in_flight: in_flight.clone(),
         });
         sharing
             .serve(router.clone(), Limits::default(), deadline)
             .await;
-        let (stopping, stopped) = tokio::sync::watch::channel(false);
+        let (stopping, stopped) = tokio::sync::watch::channel(None::<tokio::time::Instant>);
         let stopping = std::sync::Arc::new(stopping);
         let told = {
             let stopping = stopping.clone();
             let events = events.clone();
             async move {
                 shutdown.await;
-                stopping.send_replace(true);
+                stopping.send_if_modified(|at| {
+                    if at.is_none() {
+                        *at = Some(tokio::time::Instant::now());
+                        true
+                    } else {
+                        false
+                    }
+                });
                 // Open event streams served in process end now too.
                 events.stop();
             }
@@ -284,7 +300,7 @@ impl Server {
         let jobs_stopped = tokio::spawn({
             let mut stopped = stopped.clone();
             async move {
-                let _ = stopped.wait_for(|stopping| *stopping).await;
+                let _ = stopped.wait_for(|at| at.is_some()).await;
                 jobs.stop(deadline).await
             }
         });
@@ -292,11 +308,12 @@ impl Server {
         let network_stopped = tokio::spawn({
             let mut stopped = stopped.clone();
             async move {
-                let _ = stopped.wait_for(|stopping| *stopping).await;
+                let _ = stopped.wait_for(|at| at.is_some()).await;
                 sharing.stop().await
             }
         });
-        // The expired uploads are swept every hour, until the server stops.
+        // The expired uploads are swept and old pairing codes pruned every hour, until
+        // the server stops.
         let sweeping = tokio::spawn({
             let (uploads, database) = (uploads, database.clone());
             let mut stopped = stopped.clone();
@@ -307,11 +324,9 @@ impl Server {
                 loop {
                     tokio::select! {
                         _ = hourly.tick() => {}
-                        _ = stopped.wait_for(|stopping| *stopping) => break,
+                        _ = stopped.wait_for(|at| at.is_some()) => break,
                     }
-                    if let Err(error) = uploads.sweep(&database, accounts::now()).await {
-                        tracing::warn!("could not sweep the expired uploads: {error}");
-                    }
+                    sweep_and_prune(&uploads, &database, accounts::now()).await;
                 }
             }
         });
@@ -326,7 +341,7 @@ impl Server {
                 loop {
                     tokio::select! {
                         _ = daily.tick() => {}
-                        _ = stopped.wait_for(|stopping| *stopping) => break,
+                        _ = stopped.wait_for(|at| at.is_some()) => break,
                     }
                     if let Err(error) = enqueue_reconcile(&database).await {
                         tracing::warn!("could not enqueue reconciling the blob store: {error}");
@@ -355,6 +370,23 @@ impl Server {
         if let Err(error) = network_stopped.await {
             std::panic::resume_unwind(error.into_panic());
         }
+        // Detached handler tasks (commits, upload writes, write-and-publish) are waited
+        // for within what is left of the deadline before the database closes.
+        in_flight.begin_drain();
+        let started_stopping = stopping.borrow().unwrap_or_else(tokio::time::Instant::now);
+        let remaining = deadline.saturating_sub(started_stopping.elapsed());
+        if tokio::time::timeout(remaining, in_flight.wait_empty())
+            .await
+            .is_err()
+        {
+            let still = in_flight.count();
+            if still > 0 {
+                tracing::warn!(
+                    "{still} in-flight task(s) still running {}s after stopping; closing database",
+                    deadline.as_secs_f32()
+                );
+            }
+        }
         // The socket, and every connection to it, is gone by here, and the network
         // listener is closed with its connections. Work a request dropped at the deadline
         // started, on either, may still hold the database, so it is closed for every
@@ -362,6 +394,19 @@ impl Server {
         database.close().await;
         drop(library);
         Ok(())
+    }
+}
+
+/// Sweeps expired uploads and prunes old pairing codes, logging a warning on failure.
+async fn sweep_and_prune(uploads: &Uploads, database: &Database, now: i64) {
+    if let Err(error) = uploads.sweep(database, now).await {
+        tracing::warn!("could not sweep the expired uploads: {error}");
+    }
+    if let Err(error) = database
+        .write(move |tx| accounts::codes::prune(tx, now))
+        .await
+    {
+        tracing::warn!("could not prune the old pairing codes: {error}");
     }
 }
 

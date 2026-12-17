@@ -13,6 +13,7 @@ fn options(library: std::path::PathBuf) -> ServeOptions {
         socket: None,
         local_only: true,
         port: 0,
+        fixed_addresses: None,
     }
 }
 
@@ -66,6 +67,7 @@ async fn the_store_is_open_before_the_socket_is() {
         socket: Some(scratch.path().join("no-such-folder").join("s.sock")),
         local_only: true,
         port: 0,
+        fixed_addresses: None,
     })
     .await
     .unwrap_err();

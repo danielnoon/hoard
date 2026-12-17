@@ -305,10 +305,22 @@ struct Stream {
     height: Option<i64>,
     /// As text.
     nb_frames: Option<String>,
+    pix_fmt: Option<String>,
+    /// As text, `num:den`.
+    sample_aspect_ratio: Option<String>,
+    #[serde(default)]
+    side_data_list: Vec<SideData>,
     #[serde(default)]
     disposition: Disposition,
     #[serde(default)]
     tags: HashMap<String, String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct SideData {
+    side_data_type: Option<String>,
+    /// Degrees, a whole or a fractional number depending on the ffprobe version.
+    rotation: Option<f64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -324,6 +336,80 @@ impl Stream {
 
     fn frames(&self) -> Option<u64> {
         self.nb_frames.as_deref()?.parse().ok()
+    }
+
+    /// The turn the file asks the player to apply, in degrees: the display matrix, else
+    /// the older `rotate` tag.
+    fn rotation(&self) -> Option<f64> {
+        self.side_data_list
+            .iter()
+            .filter(|data| data.side_data_type.as_deref() == Some("Display Matrix"))
+            .find_map(|data| data.rotation)
+            .or_else(|| {
+                self.tags
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case("rotate"))?
+                    .1
+                    .trim()
+                    .parse()
+                    .ok()
+            })
+            .filter(|degrees| degrees.is_finite())
+    }
+}
+
+/// The size a picture stream of `width` by `height` is shown in: its width stretched
+/// by a pixel shape that is not square, then the sides traded when it is turned a
+/// quarter.
+fn displayed(stream: &Stream, width: u32, height: u32, stretch: bool) -> (u32, u32) {
+    let ratio = stream
+        .sample_aspect_ratio
+        .as_deref()
+        .filter(|_| stretch)
+        .and_then(|text| {
+            let (num, den) = text.split_once(':')?;
+            let (num, den) = (
+                num.trim().parse::<u64>().ok()?,
+                den.trim().parse::<u64>().ok()?,
+            );
+            (num > 0 && den > 0 && num != den).then_some((num, den))
+        });
+    let width = match ratio {
+        Some((num, den)) => {
+            let stretched = (u64::from(width) * num + den / 2) / den;
+            u32::try_from(stretched).unwrap_or(u32::MAX).max(1)
+        }
+        None => width,
+    };
+    let quarters = stream
+        .rotation()
+        .map(|degrees| (degrees / 90.0).round() as i64)
+        .unwrap_or(0)
+        .rem_euclid(4);
+    if quarters % 2 == 1 {
+        (height, width)
+    } else {
+        (width, height)
+    }
+}
+
+impl Report {
+    /// Whether the file's picture has its alpha plane as a second video stream: a
+    /// picture stream, not a cover, in a gray pixel format and the first one's size.
+    pub fn has_alpha_stream(&self) -> bool {
+        let mut pictures = self
+            .streams
+            .iter()
+            .filter(|stream| stream.is("video") && stream.disposition.attached_pic == 0);
+        let (Some(colour), Some(alpha)) = (pictures.next(), pictures.next()) else {
+            return false;
+        };
+        alpha
+            .pix_fmt
+            .as_deref()
+            .is_some_and(|format| format.starts_with("gray"))
+            && alpha.width == colour.width
+            && alpha.height == colour.height
     }
 }
 
@@ -393,11 +479,20 @@ pub fn facts(report: &Report) -> Facts {
         .and_then(|seconds| seconds.parse::<f64>().ok())
         .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
         .map(|seconds| (seconds * 1000.0).round() as u64);
+    let mut width = video.and_then(|stream| positive(stream.width));
+    let mut height = video.and_then(|stream| positive(stream.height));
+    if let (Some(stream), Some(w), Some(h)) = (video, width, height)
+        && matches!(kind, Kind::Video | Kind::Animation)
+    {
+        // Only a video's pixel shape is shown: players and `image` ignore a GIF's.
+        let shown = displayed(stream, w, h, kind == Kind::Video);
+        (width, height) = (Some(shown.0), Some(shown.1));
+    }
     Facts {
         kind: Some(kind),
         media_type: media_type(report, kind),
-        width: video.and_then(|stream| positive(stream.width)),
-        height: video.and_then(|stream| positive(stream.height)),
+        width,
+        height,
         duration_ms: if kind == Kind::Image {
             None
         } else {
@@ -533,10 +628,32 @@ pub fn tags<'a>(report: &'a Report, zone: &TimeZone) -> Tags {
     Tags {
         title: find("title").map(str::to_owned),
         artist: find("artist").map(str::to_owned),
-        date: ["creation_time", "date"]
-            .into_iter()
-            .find_map(|key| find(key).and_then(|text| parse_date(text, zone))),
+        date: content_date(&find, zone),
     }
+}
+
+/// The time the content was made: QuickTime's creation date, then a `date` that holds
+/// a moment, then `creation_time` (when the file was muxed), then a `date` that is a
+/// year or a day.
+fn content_date<'a>(find: &impl Fn(&str) -> Option<&'a str>, zone: &TimeZone) -> Option<i64> {
+    let moment = |key: &str| find(key).and_then(parse_moment);
+    moment("com.apple.quicktime.creationdate")
+        .or_else(|| moment("date"))
+        .or_else(|| moment("creation_time"))
+        .or_else(|| find("date").and_then(|text| parse_date(text, zone)))
+}
+
+/// An RFC 3339 moment, or ISO 8601 with a `+hhmm` offset as Apple writes it, as
+/// milliseconds since the epoch.
+fn parse_moment(text: &str) -> Option<i64> {
+    if let Ok(moment) = text.parse::<jiff::Timestamp>() {
+        return Some(moment.as_millisecond());
+    }
+    jiff::fmt::strtime::parse("%Y-%m-%dT%H:%M:%S%z", text)
+        .ok()?
+        .to_timestamp()
+        .ok()
+        .map(|moment| moment.as_millisecond())
 }
 
 /// `YYYY`, `YYYY-MM-DD` or an RFC 3339 moment, as milliseconds since the epoch; a date
@@ -552,7 +669,7 @@ fn parse_date(text: &str, zone: &TimeZone) -> Option<i64> {
     };
     match day {
         Some(day) => Some(zone.to_timestamp(day.at(0, 0, 0, 0)).ok()?.as_millisecond()),
-        None => Some(text.parse::<jiff::Timestamp>().ok()?.as_millisecond()),
+        None => parse_moment(text),
     }
 }
 
@@ -864,6 +981,177 @@ mod tests {
             "format": {"format_name": "ogg", "tags": {"title": "   ", "artist": ""}},
         }));
         assert_eq!(tags(&blank, &TimeZone::UTC), Tags::default());
+    }
+
+    fn turned(kind_format: (&str, &str), extra: serde_json::Value) -> Facts {
+        let mut stream = picture(kind_format.0, Some("5"));
+        for (key, value) in extra.as_object().unwrap() {
+            stream[key] = value.clone();
+        }
+        facts(&report(json!({
+            "streams": [stream],
+            "format": {"format_name": kind_format.1},
+        })))
+    }
+
+    fn matrix(rotation: f64) -> serde_json::Value {
+        json!({"side_data_list": [{"side_data_type": "Display Matrix", "rotation": rotation}]})
+    }
+
+    #[test]
+    fn a_video_turned_a_quarter_trades_its_width_and_height() {
+        let mp4 = ("h264", "mov,mp4,m4a,3gp,3g2,mj2");
+        for (degrees, swapped) in [
+            (90.0, true),
+            (-90.0, true),
+            (270.0, true),
+            (-270.0, true),
+            (89.6, true),
+            (180.0, false),
+            (0.0, false),
+        ] {
+            let found = turned(mp4, matrix(degrees));
+            let size = (found.width, found.height);
+            assert_eq!(
+                size,
+                if swapped {
+                    (Some(48), Some(64))
+                } else {
+                    (Some(64), Some(48))
+                },
+                "{degrees}"
+            );
+        }
+        // The older tag, when there is no display matrix.
+        let found = turned(mp4, json!({"tags": {"rotate": "90"}}));
+        assert_eq!((found.width, found.height), (Some(48), Some(64)));
+        // An animation is turned too.
+        let found = turned(("gif", "gif"), matrix(90.0));
+        assert_eq!(found.kind, Some(Kind::Animation));
+        assert_eq!((found.width, found.height), (Some(48), Some(64)));
+    }
+
+    #[test]
+    fn a_pixel_shape_stretches_the_width_before_any_turn() {
+        let mp4 = ("h264", "mov,mp4,m4a,3gp,3g2,mj2");
+        let shown = |ratio: &str, turn: serde_json::Value| {
+            let mut stream = json!({"width": 720, "height": 480, "sample_aspect_ratio": ratio});
+            for (key, value) in turn.as_object().unwrap() {
+                stream[key] = value.clone();
+            }
+            let found = turned(mp4, stream);
+            (found.width, found.height)
+        };
+        assert_eq!(shown("32:27", json!({})), (Some(853), Some(480)));
+        assert_eq!(shown("32:27", matrix(90.0)), (Some(480), Some(853)));
+        for square in ["1:1", "0:1", "0:0", "nonsense", "16:0"] {
+            assert_eq!(shown(square, json!({})), (Some(720), Some(480)), "{square}");
+        }
+    }
+
+    #[test]
+    fn an_animation_is_turned_but_not_stretched() {
+        let found = turned(
+            ("gif", "gif"),
+            json!({"sample_aspect_ratio": "2:1", "side_data_list": [
+                {"side_data_type": "Display Matrix", "rotation": 90}]}),
+        );
+        assert_eq!(found.kind, Some(Kind::Animation));
+        assert_eq!((found.width, found.height), (Some(48), Some(64)));
+        let found = turned(("gif", "gif"), json!({"sample_aspect_ratio": "2:1"}));
+        assert_eq!((found.width, found.height), (Some(64), Some(48)));
+    }
+
+    #[test]
+    fn the_alpha_plane_is_a_second_gray_picture_stream_of_the_first_ones_size() {
+        let alpha = |extra: serde_json::Value| {
+            let mut stream = json!({"codec_type": "video", "codec_name": "av1", "width": 64,
+                                    "height": 48, "pix_fmt": "gray"});
+            for (key, value) in extra.as_object().unwrap() {
+                stream[key] = value.clone();
+            }
+            let colour = json!({"codec_type": "video", "codec_name": "av1", "width": 64,
+                                "height": 48, "pix_fmt": "yuv420p"});
+            report(json!({"streams": [colour, stream]})).has_alpha_stream()
+        };
+        assert!(alpha(json!({})));
+        assert!(alpha(json!({"pix_fmt": "gray10le"})));
+        assert!(!alpha(json!({"disposition": {"attached_pic": 1}})));
+        assert!(!alpha(json!({"pix_fmt": "yuv420p"})));
+        assert!(!alpha(json!({"width": 32})));
+        assert!(!alpha(json!({"height": 24})));
+        let single = report(json!({"streams": [picture("av1", None)]}));
+        assert!(!single.has_alpha_stream());
+    }
+
+    #[test]
+    fn an_image_keeps_its_size_whatever_the_report_says() {
+        let found = turned(("mjpeg", "jpeg_pipe"), {
+            let mut extra = matrix(90.0);
+            extra["sample_aspect_ratio"] = json!("2:1");
+            extra
+        });
+        assert_eq!(found.kind, Some(Kind::Image));
+        assert_eq!((found.width, found.height), (Some(64), Some(48)));
+    }
+
+    fn dated(tags: serde_json::Value) -> Option<i64> {
+        tags_of(tags).date
+    }
+
+    fn tags_of(tags: serde_json::Value) -> Tags {
+        super::tags(
+            &report(json!({"format": {"tags": tags}, "streams": []})),
+            &TimeZone::UTC,
+        )
+    }
+
+    #[test]
+    fn a_content_date_prefers_the_time_it_was_shot_over_the_time_it_was_muxed() {
+        let shot = 1_685_606_400_000; // 2023-06-01T08:00:00Z
+        let muxed = "2024-01-01T00:00:00Z";
+        let apple = "2023-06-01T10:00:00+0200";
+        let keys = [
+            ("com.apple.quicktime.creationdate", apple),
+            ("date", "2022-03-04T05:06:07Z"),
+            ("creation_time", muxed),
+        ];
+        // Apple's key beats each of the others.
+        assert_eq!(
+            dated(json!({keys[0].0: apple, keys[1].0: keys[1].1})),
+            Some(shot)
+        );
+        // A negative offset: 02:00 at -0600 is 08:00 UTC.
+        assert_eq!(
+            dated(json!({keys[0].0: "2023-06-01T02:00:00-0600", "date": keys[1].1})),
+            Some(shot)
+        );
+        assert_eq!(
+            dated(json!({keys[0].0: apple, keys[2].0: muxed})),
+            Some(shot)
+        );
+        // A `date` with a time beats creation_time.
+        assert_eq!(
+            dated(json!({keys[1].0: keys[1].1, keys[2].0: muxed})),
+            Some(1_646_370_367_000)
+        );
+        // creation_time beats a `date` that is a year or a day.
+        assert_eq!(
+            dated(json!({"creation_time": muxed, "date": "2023-06-01"})),
+            Some(1_704_067_200_000)
+        );
+        assert_eq!(
+            dated(json!({"date": "2023-06-01"})),
+            Some(1_685_577_600_000)
+        );
+        assert_eq!(
+            dated(json!({apple_key(): "garbage", "creation_time": muxed})),
+            Some(1_704_067_200_000)
+        );
+    }
+
+    fn apple_key() -> &'static str {
+        "com.apple.quicktime.creationdate"
     }
 
     #[test]

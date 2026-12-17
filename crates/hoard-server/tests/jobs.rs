@@ -35,6 +35,7 @@ async fn opening_a_library_recovers_its_jobs() {
         socket: None,
         local_only: true,
         port: 0,
+        fixed_addresses: None,
     })
     .await
     .unwrap();
@@ -43,9 +44,11 @@ async fn opening_a_library_recovers_its_jobs() {
     let database = Database::open(&library.join(db::FILE)).unwrap();
     let (state, error): (String, String) = database
         .read(|connection| {
-            connection.query_row("SELECT state, last_error FROM jobs", [], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
+            connection.query_row(
+                "SELECT state, last_error FROM jobs WHERE kind = 'gone'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
         })
         .await
         .unwrap();
@@ -62,6 +65,7 @@ async fn every_event_of_a_job_that_runs_at_the_start_reaches_the_hub() {
         socket: None,
         local_only: true,
         port: 0,
+        fixed_addresses: None,
     })
     .await
     .unwrap();
@@ -137,6 +141,7 @@ async fn opening_a_library_makes_ready_the_processing_items_whose_jobs_have_all_
         socket: None,
         local_only: true,
         port: 0,
+        fixed_addresses: None,
     })
     .await
     .unwrap();

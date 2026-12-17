@@ -37,6 +37,9 @@ enum Command {
         /// The network listener's port, on every IPv4 interface
         #[arg(long, value_name = "PORT", default_value_t = DEFAULT_PORT)]
         port: u16,
+        /// Base URLs to report in place of probing the host's routes; hidden, for tests
+        #[arg(long = "advertise-address", hide = true, value_name = "URL")]
+        advertise_address: Vec<String>,
     },
     /// Make an invite for a new user on a running server and print its link. The first
     /// admin of a library is made this way
@@ -82,11 +85,13 @@ fn main() -> ExitCode {
             socket,
             local_only,
             port,
+            advertise_address,
         } => serve(ServeOptions {
             library,
             socket,
             local_only,
             port,
+            fixed_addresses: (!advertise_address.is_empty()).then_some(advertise_address),
         }),
         Command::Invite {
             library,

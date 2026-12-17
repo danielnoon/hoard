@@ -8,8 +8,8 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired, and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, or SQLite unable to open or write the database); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
-| `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket it says so and exits non-zero; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired and pruning old [pairing codes](auth.md#pairing), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests, in-flight commits and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, or SQLite unable to open or write the database); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
+| `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket (`NotFound` or `ConnectionRefused`) it says so and exits non-zero; any other socket error (such as permission denied or a path too long) or a server that does not answer within ten seconds (`invite::TIMEOUT`) prints that error; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
 The log goes to standard error, one line per event, which the app that supervises the
@@ -31,7 +31,8 @@ its mode.
 - `hoard.db`, the [database](#database-access), with SQLite's `hoard.db-wal` and
   `hoard.db-shm` beside it while the server runs.
 - `blobs/`, the [blob store](#blob-store): files, byte-exact, addressed by
-  `b3:<hash>` (BLAKE3, with the algorithm in the ID so another can be added).
+  `b3:<hash>` (BLAKE3, with the algorithm in the ID so another can be added), and
+  `blobs/held/`, where [reconcile](#jobs) keeps for 30 days a file that no row names.
 - `derivatives/`, mode 0700, made when the library opens (`hoard_server::thumbnails`):
   `thumbnails/<2 hex>/<64 hex>-256.avif` and `-512.avif`, named by the blob they were made
   from, in 256 folders as the blob store's, and `tmp/`, where a write is staged and which
@@ -191,12 +192,24 @@ store; it needs the library's lock and no database.
   that must see one parked waits for the count instead of a time. The count rises just
   before the waiter queues on the lock, so a counted waiter is about to be, or is, parked.
 - **Removing.** `BlobStore::remove(id, &Removal)` deletes the file and says whether it
-  was there; it cannot be called without the exclusive guard. A reader that had the
-  blob open reads it to the end. The store never removes anything by itself, and it
-  does not know what refers to a blob.
+  was there; it cannot be called without the exclusive guard, and it asserts that the
+  guard is this store's. A reader that had the blob open reads it to the end. The store
+  never removes anything by itself, and it does not know what refers to a blob.
+- **Holding** ([decision 0074](../decisions/0074-reconcile-holds-what-no-row-names.md)).
+  `BlobStore::open` makes `blobs/held/` (mode 0700) and, unlike `tmp/`, does not empty
+  it. `hold(id, &Removal)` sets the modified time of a blob's file to now and makes it
+  durable while the file is still in its folder, then moves it to
+  `blobs/held/<64 hex digits>` and syncs both folders, so no file is ever held with an
+  older time; the blob no longer reads. `put_back(id, &Removal)` moves it back into its
+  folder. `held()` lists the held blobs with their modified times, skipping and logging a
+  name that is not a blob or an entry that is not a regular file, and
+  `expire_held(id, &Removal)` deletes one. Each of the three that take a `Removal` says
+  whether there was a file to act on and asserts its guard as `remove` does. For the
+  [reconcile](#jobs) job.
 - **Listing.** `BlobStore::list(folder)` gives the blobs stored in
   `blobs/b3/<folder as two hex digits>/`; a name that is not a blob of that folder is
-  skipped and logged. For the [reconcile](#jobs) job.
+  skipped and logged, as `Thumbnails::list` does for a name that is not a thumbnail. For
+  the [reconcile](#jobs) job.
 - Every operation is async and runs its file work on tokio's blocking threads, except
   creating a writer's staging file and deleting it when the writer is dropped unfinished:
   one system call each, on the calling thread, so that a dropped future cannot leave a
@@ -304,7 +317,7 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   the ready ones run short, the batch is filled with processing ones, read from their
   own partial index), which cascades to their pages,
   versions, attachments, tags, collection memberships and field values, then deletes
-  each `blobs` row they referred to that no version or attachment of any remaining item
+  each `blobs` row they referred to that no version, attachment or [upload](#uploads)
   refers to; remove those blobs' files and both thumbnails; drop the guard; publish
   `items_changed` with the batch's ready items, places `trash` and the asking device, the
   sensitive ones in a notice of their own with `hidden`; no notice names a processing
@@ -316,17 +329,30 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   `trashed_at` and is kept, but one trashed later in that same millisecond, or under a
   wall clock stepped back, is purged. Running it again deletes what is left. A file that cannot be removed is logged and the job
   retried; a crash between a batch's write and its removals leaves files no row names,
-  which reconcile removes. Each request enqueues its own job; a second finds less to do.
+  which reconcile moves to `held/` and deletes 30 days later. Each request enqueues its own job; a second finds less to do.
 - **`reconcile`** (`hoard_server::reconcile::Reconcile`, `trash-purge`): payload `null`;
   concurrency 1, the other settings the defaults. For each of the store's 256 folders in
   turn, under the store's `Removal`: list the folder's blobs (`BlobStore::list`) and
-  thumbnails (`Thumbnails::list`), read in one read the `blobs` rows of that folder (a
-  range of the key, `id >= 'b3:xx' AND id < 'b3:xxg'`), remove each stored file and each
-  thumbnail no row names, and log an error naming each row whose file is missing, which
-  does not fail the job; then `progress(folder + 1, 256)`, and give up between folders
-  when the server is stopping. Each folder runs in a task of its own, as each of
+  thumbnails (`Thumbnails::list`), read in one read the `blobs` rows and any adopted
+  `uploads.blob_id` of that folder (a range of the key, `id >= 'b3:xx' AND id < 'b3:xxg'`),
+  move each stored file no row names to `blobs/held/` (`BlobStore::hold`), and delete each
+  thumbnail whose blob has no row and is neither stored nor held (`held()`, listed once
+  when the run begins): the thumbnails of a held blob stay with it. For each row whose
+  file is missing, move the file back if it is held (`put_back`) and otherwise log an
+  error naming it, which does not fail the job. It reports `progress(folder + 1, 256)`
+  after every 16th folder, and gives up between folders, and before the last step, when
+  the server is stopping. After the last folder, under one `Removal`, it deletes the held
+  files whose modified time is more than 30 days old (`blobs::HELD_FOR`; [decision
+  0074](../decisions/0074-reconcile-holds-what-no-row-names.md)) with their thumbnails,
+  except a file a row names whose `put_back` failed in this run; rows are not read again
+  for this step. So a database restored from an older backup loses no file for 30 days,
+  and putting the newer one back restores them with their thumbnails. A file it cannot
+  hold, put back or expire, or a thumbnail it cannot delete, is
+  logged and counted, and the run goes on; at the end a count above 0 fails the run as
+  retryable. A folder (or `held/`) it cannot list, or rows it cannot read, fail it at
+  once. Each folder, and the deleting of held files, runs in a task of its own, as each of
   `purge`'s batches does, so that a job dropped at the stop deadline holds the gate until
-  the removals of the folder it began have finished. It does not hash files against their names (verifying
+  the moves and removals of the step it began have finished. It does not hash files against their names (verifying
   them is an issue). `Server::open` enqueues it after recovering the jobs, and
   `Server::run` every 24 hours (`RECONCILE_EVERY`), both with
   `jobs::enqueue_unless_pending`, so never while one is queued or running; it has no
@@ -405,7 +431,7 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   between steps. Nor is a task a job spawns: `purge` finishes the batch, and `reconcile`
   the folder, it began in a task of its own, which may land after the job is written
   down as requeued. That is safe because running either again does the same (a purged
-  batch is not found again) and reconcile removes whatever a cut-off batch left.
+  batch is not found again) and reconcile holds, and later deletes, whatever a cut-off batch left.
 
 Not built yet: listing, retrying, dismissing or pruning failed jobs (issue #41);
 priorities and a cap across kinds (issue #42).
@@ -615,7 +641,14 @@ refused, and a version has no original. Each
   -print_format json -show_format -show_streams` on each version's file (60 seconds at
   most, then a retry); a non-zero exit means the file is not media, which is not a
   failure: the version stays as committed. From the report:
-  - The first video stream that is not an attached picture gives width and height; with
+  - The first video stream that is not an attached picture gives width and height, as
+    they are shown: for a `video` the width is stretched by a stream's `sample_aspect_ratio`
+    when it is not 1:1 (both parts above 0; rounded, at least 1; an animation's is not,
+    since players and `image` ignore it); then, for a `video` or an `animation`, the two
+    trade places when the display matrix (`side_data_list`, "Display
+    Matrix", `rotation`; else the older `rotate` tag) turns it 90 or 270 degrees (the
+    rotation rounded to the nearest 90). An `image` keeps its size, apart from a photo's
+    EXIF orientation below, so nothing is turned twice. With
     none and an audio stream the file is `audio`; with neither the commit's guess stays.
     A gif of more than one frame, or an apng (ffprobe's apng demuxer is used only for
     an animated PNG, and gives no frame count), is `animation`; the format `image2`, one
@@ -637,9 +670,12 @@ refused, and a version has no original. Each
     0045](../decisions/0045-a-zoneless-date-is-read-in-the-clients-zone.md)); an
     orientation of 5 to 8 swaps the width and height read. Anything else comes from
     ffprobe's tags, the format's then the first audio stream's, ignoring case: `title`,
-    `artist`, and a date from `creation_time` (RFC 3339) or `date` (`YYYY`, `YYYY-MM-DD`
-    or RFC 3339; without a time it is midnight in the zone). XMP is not read; nor are a
-    photo's title or description, an album, cover art or a video's rotation.
+    `artist`, and a date, the first of these that parses: QuickTime's
+    `com.apple.quicktime.creationdate` (when the video was shot), a `date` that holds a
+    moment, `creation_time` (when it was muxed), a `date` that is a year or a day. A
+    moment is RFC 3339, or ISO 8601 with a `+hhmm` offset as Apple writes it; a year or a
+    day is midnight in the zone. XMP is not read; nor are a photo's title or
+    description, an album or cover art.
   - Item-level fields come from the default version of the first page only, and only
     where empty: a value set by hand, before or after, is never overwritten. The probe
     does not touch the item's changed date or changed by. Running it again changes
@@ -654,7 +690,7 @@ refused, and a version has no original. Each
     [`api::media`](#media) reads); `write` stages the bytes in `derivatives/tmp/` and renames
     them into place, with no fsync. `remove(&BlobId)` removes both sizes (one absent is
     fine), for `purge` and `reconcile`; `list(folder)` gives the blobs with at least one
-    thumbnail in that folder, for `reconcile`. There is no table: a file that exists is
+    thumbnail in that folder, for `reconcile`, and skips and logs a name that is not one. There is no table: a file that exists is
     a thumbnail made, and duplicate items share it.
   - *The job* reads the first page's default version. An item gone (purged while
     processing included) is success with nothing to set or announce. An item with no
@@ -673,7 +709,13 @@ refused, and a version has no original. Each
     that squares the pixels (an anamorphic video is shown in its shape), cuts to 2:1 from
     the middle when longer, and only then scales down to at most 1024 px; the frame is a
     PNG on stdout (at most 64 MiB, 120 seconds, then a retry). When that gives no frame
-    the same is run without `-ss`. (A video shorter than a second has no frame at 1 s;
+    the same is run without `-ss`. An AVIF keeps its alpha as a second video stream: when
+    the file's first bytes are an `ftyp` box with `avif` or `avis` among its brands and
+    `ffprobe` shows a second picture stream in a `gray` format of the first's size,
+    ffmpeg runs `-filter_complex "[0:v:0][0:v:1]alphamerge,<filter>,format=rgba"` in
+    place of `-map 0:v:0 -vf <filter>`, so the frame is an RGBA PNG; a failed `ffprobe` is
+    no alpha, and when the alpha command gives no frame the plain command runs as for
+    any file. The `ftyp` box's 64-bit size and its size 0 (to the end) are read. (A video shorter than a second has no frame at 1 s;
     cover art has none after any seek.) A non-zero exit or no output at the second try
     is no picture. ffmpeg missing is a permanent failure, saying so, and only when the
     file needed it. ffmpeg applies a video's rotation itself.
@@ -1431,7 +1473,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `offset_mismatch` | 409 | A PATCH's `Upload-Offset` is not where the upload is; the message says where it is |
 | `upload_expired` | 410 | The upload is past its time and is being deleted |
 | `upload_incomplete` | 409 | A commit names an upload whose offset is short of its length |
-| `upload_too_large` | 413 | The upload's length is more than the free space on the library's disk |
+| `upload_too_large` | 413 | The upload's length exceeds the maximum (`i64::MAX`) or the free space on the library's disk |
 | `unsupported_media_type` | 415 | A PATCH's `Content-Type` is not `application/offset+octet-stream` |
 | `unsupported_version` | 412 | A request to the upload routes does not carry `Tus-Resumable: 1.0.0`; the response has `Tus-Version` |
 | `range_not_satisfiable` | 416 | A file's `Range` starts at or past its end, is a suffix of 0, or asks a range of an empty file that is not a suffix, for `GET`; the response has `Content-Range: bytes */size` ([Media](#media)). `ApiFailure::with_header` attaches it |
@@ -1504,9 +1546,12 @@ bytes do not pass through the core, which only builds the requests
   only, so it is never 206 or 416 (owner, 2026-12-09, after review). Several
   ranges are not served as `multipart/byteranges`, which RFC 9110 allows.
 - The body streams the file in chunks of 64 KiB (`futures_util::stream::unfold` into
-  `Body::from_stream`), never holding the file in memory. A blob the database refers to
-  but the store cannot read is `internal`, logged; a thumbnail whose file has gone since
-  the check is `not_found`.
+  `Body::from_stream`), never holding the file in memory. When the store cannot read a
+  blob the item referred to, the request takes the store's `Pin` and checks the
+  reference again: under a pin no removal runs, so a [purge](#jobs) that deleted the item
+  in between has finished both its write and its removals. A reference that is gone is
+  `not_found` (issue #120); a blob still referred to that the store cannot read is
+  `internal`, logged. A thumbnail whose file has gone since the check is `not_found`.
 - `If-None-Match`, `If-Range` and `If-Modified-Since` are not read: the URLs are
   content-addressed, so a cached copy is never stale. Nor is a download name sent
   (`Content-Disposition`): the client knows the file name from the item.
@@ -1678,32 +1723,40 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
 (the protocol), in [auth.md](auth.md#the-api)'s rows:
 
 - An upload is a row in `uploads` (a 32-character lowercase hex ID, its user, its
-  length, the `Upload-Metadata` header exactly as received, its times) and a file of
-  the same name in `uploads/`. It belongs to the user who made it; another user's is
-  `not_found`, as is an ID that is not 32 lowercase hex characters. Every operation
-  but `OPTIONS` needs `edit_items`; `OPTIONS /api/uploads` needs no credential.
-- **The offset is the file's length**, written and synced (`sync_data`) at the end of
-  each PATCH, so a crash cannot make the row and the file disagree. It is not a column.
+  length, the `Upload-Metadata` header exactly as received, its times, and a nullable
+  `blob_id` added by migration `0015-uploads-blob` once a commit has adopted its file) and
+  a file of the same name in `uploads/` until adoption. It belongs to the user who made
+  it; another user's is `not_found`, as is an ID that is not 32 lowercase hex characters.
+  Every operation but `OPTIONS` needs `edit_items`; `OPTIONS /api/uploads` needs no
+  credential.
+- **The offset is the file's length** (or `length` once `blob_id` is set and the file has
+  moved into the blob store), written and synced (`sync_data`) at the end of each PATCH,
+  so a crash cannot make the row and the file disagree. It is not a column. Creating a
+  new upload fsyncs `uploads/`.
 - **A PATCH** is read as a stream and written chunk by chunk on tokio's blocking
   threads, with no size limit on the route. A body that stops part-way, as when the
   connection drops, keeps what arrived. A body past `Upload-Length` keeps what fits and
   is answered 400 `invalid_request`. The request's work runs in a task of its own, so a
   dropped connection cannot cut the write, the sync or the expiry update short.
-- **One PATCH at a time per upload.** A newer PATCH tells the one running to stop, waits
-  for it to end, reads the offset afresh and compares it with its `Upload-Offset`: 409
-  `offset_mismatch` if they differ, otherwise it appends. The stopped PATCH answers 204
-  with the offset it reached. DELETE takes the same claim, stopping a running PATCH
-  first; that PATCH then answers 404, not 204, for an upload that is gone.
+- **One PATCH at a time per upload.** Claims queue in arrival order per upload. A newer
+  PATCH tells every earlier active or waiting PATCH to stop, waits for them to finish in
+  order, reads the row and offset afresh and compares it with its `Upload-Offset`: 409
+  `offset_mismatch` if they differ, otherwise it appends. An older waiting PATCH can never
+  stop a newer one. The stopped PATCH answers 204 with the offset it reached. DELETE takes
+  the same claim, stopping earlier PATCHes first; a PATCH stopped by a DELETE answers 404,
+  not 204, for an upload that is gone.
 - **Expiry.** A new upload expires 24 hours on; each PATCH that brings bytes moves it
   to 24 hours after them. `Upload-Expires` is in the HTTP date format. HEAD and PATCH
   on an expired upload answer 410, unless a PATCH is writing it: an upload with a
   running PATCH is live, and the sweep skips it. The sweep deletes the rows past their time, their
-  files, and any file in `uploads/` that no row names (an upload whose row was never
-  written, or whose user was removed). It runs as one database write, so an upload
-  being made is never taken for one without a row. `Server::open` runs it once and
-  `Server::run` every hour until it stops.
-- **Creation** reads the free space with `rustix::fs::statvfs` on `uploads/`
-  (`f_bavail * f_frsize`) and refuses a larger length with 413. It refuses a missing
+  files, any unreferenced `blobs` row held only by a deleted adopted upload, and any file
+  in `uploads/` that no row names (an upload whose row was never written, or whose user
+  was removed). It runs as one database write, so an upload being made is never taken for
+  one without a row. `Server::open` runs it once and `Server::run` every hour until it
+  stops, pruning old [pairing codes](auth.md#pairing) alongside it.
+- **Creation** checks that `Upload-Length` fits in `i64` (refusing larger with 413 naming
+  the maximum length), then reads the free space with `rustix::fs::statvfs` on `uploads/`
+  (`f_bavail * f_frsize`) and refuses a larger length with 413 naming the free space. It refuses a missing
   or non-numeric `Upload-Length`, `Upload-Defer-Length`, and an `Upload-Metadata` that
   is not comma-separated `key base64value` pairs with unique, non-empty, visible-ASCII
   keys (a key may have no value, or an empty one after its space) with 400. The response is 201 with `Location:
@@ -1776,17 +1829,22 @@ The steps, in this order:
    `create_tags_and_collections` (`forbidden`), every collection exists and is regular
    (`invalid_request`). A refusal in steps 1 and 2 takes no claim, so it leaves every
    upload as it was, one being written by a PATCH included.
-3. From here the work runs in a task of its own, so that a request dropped meanwhile
-   (its client gone, or the drain's deadline passed) still finishes, or forgets what it
-   moved, as an upload's PATCH does. **Claim** every upload (`Uploads::claim`), in the
-   order of their IDs, so that two commits naming the same uploads cannot each wait for
-   the other, and hold the claims to the end. Read the rows and offsets again, now that
-   nothing is writing them, and refuse as in step 2.
+3. From here the work runs in a tracked task of its own, so that a request dropped
+   meanwhile still finishes, and `Server::run` waits for in-flight commits within
+   `DRAIN_DEADLINE` before closing the database (owner's choice, 2026-12-14, issue #218).
+   **Claim** every upload (`Uploads::claim`), in the order of their IDs, so that two
+   commits naming the same uploads cannot each wait for the other, and hold the claims to
+   the end. Read the rows and offsets again, now that nothing is writing them, and refuse
+   as in step 2.
 4. **Pin** the blob store (`BlobStore::pin`), so that no blob is removed until the write
-   in step 5 has returned, then **adopt** each upload's file into the blob store
-   (`BlobStore::adopt`), in order. From here the files are gone from `uploads/`. If an adopt fails, the rows of the uploads
-   adopted before it are deleted, and the failing upload's too when its file is no longer
-   in `uploads/` (the move can fail after the rename); `internal` is answered.
+   in step 5 has returned, then for each upload in order: if its row already carries
+   `blob_id` from an earlier failed commit, reuse that stored blob (checking its file is
+   still in the store); otherwise **adopt** its file into the blob store
+   (`BlobStore::adopt`) and immediately record `blob_id` on the upload row (`rows::set_blob`)
+   while the pin is held (owner's choice, 2026-12-14, issue #96). If an adopt fails before
+   `blob_id` is recorded (or `set_blob` fails), delete only that upload's row when its
+   file is no longer in `uploads/` (`forget`); uploads whose `blob_id` was already
+   recorded stay recoverable, and `internal` is answered.
 5. **One write** (`ingest::commit`, through `write_and_publish`): look for a match when
    there is one page; `hidden` ends it; a match is restored if trashed and given the tags
    and collections; otherwise `items::create`, the tags and collections, and
@@ -1794,10 +1852,12 @@ The steps, in this order:
    transaction. The match is looked for inside the write, and writes are one at a time,
    so two commits of the same bytes at once make one item: the second finds the first's.
    The pin is dropped when the write has returned, with the claims.
-6. If the write fails, the rows are deleted in a write of their own (their files are
-   gone) and the write's error is answered. The bytes remain in the blob store, harmless
-   leftover for the `reconcile` job; the client uploads again. The file is stored
-   before the row that names it commits ([above](#what-the-code-around-the-store-must-hold-to)).
+6. If the write fails, the upload rows stay intact with their recorded `blob_id` and the
+   write's error is answered, so the client can retry `POST /api/items` without
+   re-uploading the bytes (owner's choice, 2026-12-14, issue #96). `reconcile` and
+   `purge` keep blobs named by live `uploads.blob_id` rows until those uploads are
+   committed, deleted, or swept as expired. The file is stored before the row that names
+   it commits ([above](#what-the-code-around-the-store-must-hold-to)).
 
 `added` makes the item [processing](#items): it is in no list until its `probe` and
 `thumbnails` jobs have ended, and the one that ends second announces it
@@ -1964,7 +2024,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::thumbnails` | The [thumbnails](#derivatives): `Thumbnails` (the files in `derivatives/`: `open`, `path`, `write`, `remove`, `list`; `AppState` and the jobs' `Context` hold one), `Size`, and the `MakeThumbnails` job with its pipeline in `thumbnails::make` and its sources in `thumbnails::decode` |
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `enqueue_unless_pending`, `kinds()` (every kind the server works) and the runner, `Jobs` |
 | `hoard_server::purge` | Emptying the Trash: the `Purge` job and `batch`, one batch's write ([Jobs](#jobs)). `api::trash` has `POST /api/trash/empty` |
-| `hoard_server::reconcile` | The `Reconcile` job, which removes stored files and thumbnails no row names, folder by folder ([Jobs](#jobs)) |
+| `hoard_server::reconcile` | The `Reconcile` job, which holds stored files and deletes thumbnails no row names, puts back held files a row names, folder by folder, and deletes files held for 30 days ([Jobs](#jobs)) |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |

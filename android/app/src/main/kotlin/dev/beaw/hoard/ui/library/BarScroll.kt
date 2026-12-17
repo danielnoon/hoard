@@ -8,16 +8,28 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 
 /**
- * How far the search bar has slid up, in pixels, from the grid's scrolling: up by what the
- * grid scrolls down, down at once by what it scrolls up, between 0 and [max], the bar
- * with its margins and the status bar (docs/design/android-screens.md, "The top level").
+ * How far the top of the page (the banner when it shows, and the bar under it) has slid up,
+ * in pixels, from the grid's scrolling: up by what the grid scrolls down, down at once by what
+ * it scrolls up, between 0 and [max], the whole column with the bar's margins and the status
+ * bar (docs/design/android-screens.md, "The top level").
  */
 class BarScroll : NestedScrollConnection {
     var hidden by mutableFloatStateOf(0f)
         private set
 
-    /** The furthest the bar slides: its full height. */
+    /** The furthest the column slides: its full height, the banner's too while it shows. */
     var max = 0f
+        private set
+
+    /**
+     * The column is now [newMax] tall (the banner came or went). A column that was hidden in
+     * full stays so, or the part of it that grew would slide back on screen under the status bar.
+     */
+    fun resize(newMax: Float) {
+        val hiddenInFull = max > 0f && hidden >= max
+        max = newMax
+        hidden = if (hiddenInFull) newMax else hidden.coerceIn(0f, newMax)
+    }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         hidden = (hidden - consumed.y).coerceIn(0f, max)

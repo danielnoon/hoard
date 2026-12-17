@@ -114,23 +114,34 @@ The decision record is the orchestrator's.
    under the bar.
 Hardening: `BarScroll`'s KDoc for `max` should say it holds the banner too.
 
+**Evidence, 2026-12-16** (implementer, emulator, temporary `Log.d` of each `ShellConnection`
+the frame saw, not committed). Six drop/restart cycles in one session, All tab, light theme:
+- The banner follows `ShellConnection` exactly: in every run it was gone within one 4 s poll
+  of the `Connected` log line, and a tab switch while the core was `Retrying` changed
+  nothing (`Retrying(nextAttemptInMs=27507)` logged unchanged on Collections, then All; banner
+  stayed). So the UI does not lag; the `rememberUpdatedState` lines were inert and are removed.
+- The core's backoff (`events/mod.rs::run`): first wait 1 s, doubled each failure up to
+  30 s (`EventSettings::default`), with jitter (waits seen 25 to 35 s); it starts over only after
+  a stream that stayed open at least 30 s. First drop of a session: waits 0.9, 1.9, 4.2, 7.4,
+  13.4 s, `Connected` 13 s after the server started (19:25:54 drop, 19:26:22 Connected). Next drops
+  begin at the cap (a stream open 4 s does not reset it): 32, 30, 33, 28, 24 s.
+- Recovery after the server started again: 13 s (run 1), 132 s (run 2, server up 19:26:42,
+  Connected 19:28:54), 133 s (run 4, up 19:31:27, Connected 19:33:38), 19 s (run 5), 13 s+ (run 6).
+  In the long runs the attempts made while the server listened **failed at once** (each
+  `Retrying` came exactly one wait after the last) and **no connection reached the server**
+  (`ss` on the host showed only the old TIME-WAITs until `Connected`). The path is the
+  emulator's `adb reverse`; removing and adding it again did not change the outcome. Whether the
+  failure is that tunnel or something in the core's client was not found. The backoff alone
+  (30 s cap) explains at most one extra 30 s wait, not 130 s.
+- Bar strip fixed: `BarScroll.resize` keeps a fully hidden column fully hidden when it grows
+  (`BarScrollTest`); emulator, scrolled down, drop: no strip under the status bar (`m2-s.png`).
+  `BarScroll`'s KDoc says the column holds the banner. Mockup `grid-states` state 2 redrawn and
+  rendered.
+
 ## Next step
 
-Implementer:
-1. **Evidence for the stuck banner, before any fix for it.** On the emulator, log each
-   `ShellConnection` the frame sees (state and time) in a debug log line of your own, not
-   committed. With a grid on screen: stop the server, wait for the banner, start the server,
-   and record: when `Connected` arrives; whether the banner goes at that moment; and, in a
-   second run, whether switching tab clears the banner earlier, and what `ShellConnection` is
-   at that moment. Repeat after several drops in one session (the backoff grows). Read the
-   core's backoff (`events/mod.rs`, `backoff.rs`: its start, its growth, its cap). Write what
-   you saw into the State with times.
-2. If the banner follows `ShellConnection` and the long stay is the core's backoff, remove the
-   inert `rememberUpdatedState` lines and `android.md`'s claimed cause, and **return with the
-   question**: the fix is then outside this slice's files (the core, or the app nudging
-   `retryNow` when the shown grid's requests succeed), with the options you see. If the UI does
-   lag behind `ShellConnection`, find where, fix it, and say so.
-3. Fix review point 2 (`BarScroll` / `PlacePage`) and the KDoc.
-4. Update the mockup `grid-states.html` (state 2: banner above the bar, its colour under the
-   status bar) and render it with `docs/design/mockups/render.py` as its README says, in a
-   container or the Flatpak SDK if it needs a browser; if it cannot be rendered here, say so.
+Question to the orchestrator (the fix, if one is wanted, is outside this slice's files): the long
+stays seen are failed attempts that do not reach the server, mostly an emulator tunnel artefact;
+the core's own wait is at most about 35 s. Options: (a) nothing, and file an issue to check on a
+real phone; (b) let the core reset its wait when the shown grid's requests succeed, or the app call
+`retryNow` then; (c) cap the first wait after a short-lived stream lower.

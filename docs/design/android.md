@@ -269,11 +269,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   for each library and tab (`key(library, tab)`, so changing either moves nothing), with `pageTransition`,
   `heldForBackGesture`, the saveable-state decorator and a `BackMotion` of its own
   following the dispatcher's back events, so the gesture shrinks this area only; its
-  `onBack` is `TabStacks.back`. Navigation 3 keeps an entry's content lambda while its key
-  stays on the stack, so `PlacesArea` reads `page` and `results` through
-  `rememberUpdatedState` and the entries call the current ones: a page left under the
-  frame would otherwise keep drawing the connection state it was made with (the banner
-  stayed after the library answered, until a tab switch). A `BackHandler` shows All from the top of the Inbox,
+  `onBack` is `TabStacks.back`. A `BackHandler` shows All from the top of the Inbox,
   Collections or Tags; at All's top nothing handles back and it leaves the app. Each
   place's page (`PlacePage`) holds its own banner and bar, which slide by its own
   `BarScroll` (at the very top the bar is shown in full). The banner is drawn first, at the

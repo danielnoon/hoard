@@ -104,10 +104,6 @@ fun PlacesArea(
             marginPx = with(density) { BACK_MARGIN.toPx() },
             dark = isSystemInDarkTheme(),
         )
-        // Navigation 3 keeps an entry's content lambda while its key stays on the stack: read the
-        // frame's current page and results through these, or a page keeps the state it was made with.
-        val currentPage by rememberUpdatedState(page)
-        val currentResults by rememberUpdatedState(results)
         NavDisplay(
             backStack = keys,
             transitionSpec = {
@@ -122,11 +118,11 @@ fun PlacesArea(
             onBack = onBack,
             entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), backGesture),
             entryProvider = entryProvider {
-                entry<PlaceKey> { k -> placeOfToken(k.place)?.let { currentPage(it) } }
+                entry<PlaceKey> { k -> placeOfToken(k.place)?.let { page(it) } }
                 entry<SearchKey>(metadata = mapOf(NO_PAGE_MOVE to true)) { k ->
                     // Once the page has left and been disposed, what it drew is not kept.
                     DisposableEffect(k.id) { onDispose { searches.remove(k.id) } }
-                    searches[k.id]?.let { currentResults(it) }
+                    searches[k.id]?.let { results(it) }
                 }
             },
         )
@@ -167,7 +163,6 @@ fun PlacePage(
     val density = LocalDensity.current
     val bar = remember { BarScroll() }
     var topPx by remember { mutableIntStateOf(0) }
-    bar.max = topPx.toFloat()
     val topDp = with(density) { topPx.toDp() }
     val barBottom = { (topPx - bar.hidden).coerceAtLeast(0f).roundToInt() }
     val gridView = holder?.view
@@ -214,7 +209,10 @@ fun PlacePage(
         Column(
             Modifier
                 .offset { IntOffset(0, -bar.hidden.roundToInt()) }
-                .onSizeChanged { topPx = it.height },
+                .onSizeChanged {
+                    topPx = it.height
+                    bar.resize(it.height.toFloat())
+                },
         ) {
             if (bannerShown) banner()
             // Under the banner the status bar is already covered.

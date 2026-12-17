@@ -2,7 +2,7 @@
 
 Which library fills which slot, and why. Versions were checked against crates.io,
 Maven and upstream repositories on **2026-12-06**, and those the Android build,
-`hoard-core`, the server skeleton, the database, the blob store and auth use on **2026-12-08**; re-check
+`hoard-core`, the server skeleton, the database, the blob store and auth use on **2026-12-08**, and the encoders the conversions use on **2026-12-16**; re-check
 before adding each one, since this is a record of a decision and not a lock file.
 
 The project is MIT/Apache-2.0. A dependency under GPL or AGPL is not acceptable. LGPL is
@@ -29,9 +29,13 @@ before it is added.
 | Migrations | Own runner on `PRAGMA user_version` | | Owner's choice, 2026-12-08 ([decision 0028](../decisions/0028-own-pool-and-migration-runner.md)), over rusqlite_migration, named here on 2026-12-06 |
 | Jobs | Own table and runner, `hoard_server::jobs` | | Enqueue in the same transaction as the change; the one mature crate needs sqlx. Built in `jobs` ([server.md](server.md#jobs)); payloads are JSON through serde, already in the tree |
 | Still images | image, default features off, with `jpeg`, `png`, `gif`, `webp`, `tiff`, `bmp`, `avif` (encoding) and `nasm`; fast_image_resize with its `image` feature | 0.25.10, 6.2.0 | Owner's choice, 2026-12-09, with `derivatives`: the stack the AVIF spike measured. image is MIT OR Apache-2.0, released 2026-03-10 (0.25.7 and 0.25.3 yanked; no 0.26). fast_image_resize is MIT OR Apache-2.0, released 2026-11-20, Lanczos3. `rayon` off: one thread per encode. Checked against crates.io 2026-12-09 |
-| AVIF, HEIC, JPEG XL decode | The `ffmpeg` program, when `image` cannot decode a file | | Owner's choice, 2026-12-09 ([decision 0046](../decisions/0046-ffmpeg-decodes-what-image-cannot-and-no-video-previews.md)): no dav1d, libheif or jxl-oxide linked; ffmpeg is already needed for poster frames |
+| AVIF, HEIC, JPEG XL decode | The `ffmpeg` program, when `image` cannot decode a file | | Owner's choice, 2026-12-09 ([decision 0046](../decisions/0046-ffmpeg-decodes-what-image-cannot-and-no-video-previews.md)): no dav1d, libheif or jxl-oxide linked; ffmpeg is already needed for poster frames. It decodes a conversion's source too |
+| Conversion: pictures | image's PNG encoder and its AVIF encoder (ravif), in-process | 0.25.10 | Owner's choice, 2026-12-16 ([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)): a lossless picture outside the [set](server.md#formats) becomes PNG and a lossy one AVIF, with the crate that already makes thumbnails. No new dependency; the `png` and `avif` features are on. 8-bit AVIF only, which is what the set holds |
+| Conversion: video | SVT-AV1, as the `ffmpeg` program's `libsvtav1` encoder, into MP4 | 4.2.0 in ffmpeg 8.1.4 (GNOME 51 runtime, read in the installed Flatpak 2026-12-16) | Owner's choice, 2026-12-16 (decision 0071), over VP9 by libvpx 1.17.0 (larger files at equal quality, a far slower encoder, and 10-bit that Android does not promise) and H.264 by x264 (GPL; only in the runtime's `codecs-extra` extension). BSD-3-Clause-Clear, with the Alliance for Open Media Patent License 1.0, royalty-free; in the base runtime. Run inside the separate ffmpeg program, never linked. Its documents put presets 4 to 6 for quality and 7 up for speed; `convert-video-and-sound` measures and chooses |
+| Conversion: sound | The `ffmpeg` program's own `flac` encoder; libopus, as its `libopus` encoder, into Ogg | part of ffmpeg 8.1.4; libopus 1.6.1 (same runtime, same day) | Owner's choice, 2026-12-16 (decision 0071): lossless sound becomes FLAC and lossy sound Opus, at about 160 kbit/s for stereo, over FLAC for everything (a 5 MB WMA would become a 30 MB FLAC) and over ffmpeg's own AAC encoder (weaker, and AAC's patents run to 2028 and beyond). libopus is BSD-3-Clause and royalty-free. The same Opus is a converted video's sound |
+| Conversion: animations | libwebp, as the `ffmpeg` program's `libwebp_anim` encoder | 1.6.0 (same runtime, same day) | Owner's choice, 2026-12-16 (decision 0071), over turning an animation into a video (no transparency, and it would stop being a picture) and over refusing what is not GIF or animated WebP. BSD-3-Clause |
 | Thumbnail format | AVIF through image (ravif, rav1e) | 0.25.10 (0.13.0, 0.8.1) | Owner's choice: smallest files. Measured 2026-12-06: 12 % smaller than WebP at equal quality over a photo-heavy mix (about the same on opaque photos), about 2.4× the CPU per item ([server.md](server.md#measured-thumbnail-cost)) |
-| Video and audio | Spawn ffmpeg and ffprobe | | No licence entanglement; present in the GNOME 51 Flatpak runtime; distro package in a container |
+| Video and audio | Spawn ffmpeg and ffprobe | 8.1.4 in the GNOME 51 runtime (2026-12-16) | No licence entanglement; present in the GNOME 51 Flatpak runtime; distro package in a container. Probing, poster frames and [conversions](server.md#converting) all go through them |
 | Metadata | kamadak-exif for photos' EXIF; ffprobe's JSON for everything else | 0.6.2 | Owner's choice, 2026-12-09, with `probe-and-metadata`: ffprobe already reports dimensions, duration, a video's creation time and audio tags, so the only thing left in-process is a photo's EXIF date. kamadak-exif (library name `exif`) reads EXIF from JPEG, TIFF, HEIF, PNG and WebP, is pure Rust with no dependencies of its own, released 2026-11-05; BSD-2-Clause, which joins the licence allow-list. Checked against crates.io 2026-12-09 |
 | Time zones | jiff, reading the system's zone database | 1.1.1 | Owner's choice, 2026-12-09, with `probe-and-metadata`: a photo's EXIF date without an offset is read in the uploading client's zone, named by IANA name in the commit, as of the photo's own date ([decision 0045](../decisions/0045-a-zoneless-date-is-read-in-the-clients-zone.md)). Unlicense OR MIT, taken under MIT. 1.1.1 released 2026-12-09, 1.1.0 before it. Checked against crates.io 2026-12-09 |
 | Uploads | tus protocol, own implementation | | Owner's choice of an open standard. No Rust server or client crate is mature |
@@ -153,6 +157,10 @@ the hygiene pass checks against upstream:
 | Clapper Rust bindings | GPL-3.0 |
 | libvips | Not in the GNOME runtime; would need bundling |
 | Linking ffmpeg libraries | Binding crate is maintenance-only; makes the binary LGPL or GPL |
+| x264, x265 (ffmpeg's `libx264`, `libx265`) for conversions | GPL. They reach the Flatpak's ffmpeg only through the runtime's `codecs-extra` extension; Hoard asks for neither (2026-12-16, decision 0071) |
+| libvpx's VP9, ffmpeg's own AAC encoder, for conversions | Not the best the runtime has: see the conversion rows above (2026-12-16) |
+| Media3's software decoder modules (`decoder_ffmpeg`, `decoder_av1`, `decoder_vp9`), to decode more on Android | None is published on Google's Maven; each is built from source with the NDK, and would help one client only. The server converts instead (read in Media3's documents, 2026-12-16; decision 0071) |
+| `djxl`, to turn a JPEG XL that was made from a JPEG back into that JPEG | Exact, but a second program beside ffmpeg, which the runtime does not carry as a command. Such a file is converted as any lossy JPEG XL is (2026-12-16) |
 | GTK's built-in video widget | No way to add request headers; meant for previews |
 | Turso (Rust SQLite rewrite) | Pre-1.0; no FTS5 |
 | sqlx 0.9.1 for SQLite | Many more crates; its checked-query macros need a database or saved query data at build time, and Hoard's queries are mostly built at runtime (2026-12-08) |
@@ -193,7 +201,7 @@ the hygiene pass checks against upstream:
 | interprocess 2.4.11 for the local socket | Unix sockets and Windows named pipes behind one API, but Windows is not a target and would be untested; the local socket sits behind a seam instead (2026-12-08, issue #33) |
 | lexopt, hand-written arguments for the server | A second parser in the repository, help text by hand (2026-12-08) |
 | log with env_logger | No spans (2026-12-08) |
-| image's `avif-native` (dav1d), libheif-rs 3.0.0, jxl-oxide 0.12.6 | For decoding AVIF, HEIC and JPEG XL originals. ffmpeg, needed anyway for poster frames, decodes them with no C library linked into the server and no LGPL feature (2026-12-09, decision 0046) |
+| image's `avif-native` (dav1d), libheif-rs 3.0.0, jxl-oxide 0.12.6 | For decoding AVIF, HEIC and JPEG XL files. ffmpeg, needed anyway for poster frames, decodes them with no C library linked into the server and no LGPL feature (2026-12-09, decision 0046) |
 | image's own resize (`imageops::resize`) | Several times slower than fast_image_resize on large photos (2026-12-09) |
 | nom-exif 3.8.0; lofty 0.26.0 | For embedded metadata. ffprobe already reads video and audio tags; nom-exif brings nom, chrono and regex and declares its licence by file; lofty reads audio only and was four days old (2026-12-09) |
 | chrono-tz 0.10.4; a UTC offset in the commit | For a photo's zone. chrono-tz would bring chrono too; an offset taken at upload is an hour off for photos from the other side of a daylight-saving change (2026-12-09) |
@@ -229,6 +237,10 @@ the hygiene pass checks against upstream:
   the server is built (dev container, CI, the Flatpak build); without it AVIF encoding
   is 2.5× slower. The dev container and CI's check job have it since `derivatives`
   (2026-12-09); the Flatpak build's is for M2 packaging. Seen 2026-12-06.
+- An ffmpeg built with GPL parts (the runtime's `codecs-extra` extension adds x264 and
+  x265) is a separate program the server runs with arguments and pipes, which the GPL
+  FAQ's "mere aggregation" answer treats as two programs (read 2026-12-16). Hoard
+  neither ships that extension nor asks ffmpeg for a GPL encoder.
 - ravif always encodes 4:4:4 chroma. `image` 0.25.10's AVIF encoder fixes 8-bit output
   and sets alpha quality equal to colour quality, with no setting for either; ravif's
   own default would be 10-bit.

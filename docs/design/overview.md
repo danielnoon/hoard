@@ -30,9 +30,14 @@ A handful of trusted users share one library. Sized for 100k to 1M items on one 
 
 ## In v1
 
-- Images, animated images, video and audio as first-class kinds; any other file is stored
-  as an opaque item with a generic icon.
-- Direct play of originals. Thumbnails and previews are generated ahead of time.
+- Images, animated images, video and audio, and nothing else: Hoard is a media tool, not
+  a file manager. A file that is none of them is refused as an item, and may still be
+  attached to one.
+- A fixed set of formats that the server and every client show or play. A file the
+  server can read but that is outside the set is converted into it when it is added, and
+  the original is kept beside the conversion ([server.md](server.md#formats),
+  [decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
+  Thumbnails are generated ahead of time too.
 - Adding media graphically: desktop file picker, drag and drop, paste; Android share
   target and picker; add by direct URL.
 - Tags in a tree, nestable ordered collections, smart collections, typed fields.
@@ -61,7 +66,9 @@ Each of these has a seam but no implementation in v1.
 
 - Metadata scraping from external databases.
 - Automatic phone backup, timelines, faces, places.
-- Live transcoding.
+- Live transcoding. A file is converted once, when it is added, never while it plays.
+- Documents: PDF, comic archives, e-books. A later decision may turn them into the pages
+  of an item.
 - Watched folders. The server owns its store; files enter through the app.
 - Offline editing with later sync.
 
@@ -85,16 +92,20 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Library** | Everything one server holds: database, stored files, users and devices. |
 | **Item** | The unit you browse, tag and search. One tile in a grid. Holds one or more files. |
 | **Page** | One step in an item's ordered content. Most items have exactly one. |
-| **Version** | One rendition of a page. A page has one default version and may have alternates. |
-| **Attachment** | A supporting file on an item: subtitles, cover art, lyrics, notes. |
+| **Version** | One rendition of a page. A page has one default version and may have alternates, and an original. |
+| **Format** | What a file is encoded as: its container and what is inside it (codec, profile, bit depth). |
+| **Set** | The formats the server and every client show or play ([server.md](server.md#formats)). A format is **in the set**, **convertible** (the server reads it and converts it into the set), or neither (refused as an item). |
+| **Conversion** | The file the server makes, in a format of the set, from a file outside it. It becomes the page's default version. |
+| **Original** | A file as it was added, kept as a version of its own once the server has converted it. The viewer never shows it; the item's menu hands it to another app, and an export writes it. |
+| **Attachment** | A supporting file on an item: subtitles, cover art, lyrics, notes, or any other file. |
 | **Blob** | Stored bytes, identified by their hash. Pages, versions and attachments point at blobs. |
-| **Kind** | What an item fundamentally is: image, animation, video, audio or other. |
+| **Kind** | What an item fundamentally is: image, animation, video or audio. |
 | **Tag** | A named label in a tree. A tag implies all of its ancestors. |
 | **Alias** | An alternate name that resolves to a tag. |
 | **Collection** | A named, nestable group of items. A **regular** collection is hand-curated and ordered; a **smart** collection is a saved query. |
 | **Field** | A typed piece of metadata on an item, built in or user-defined. |
 | **Inbox** | The state of an item nobody has triaged yet. |
-| **Processing** | The state of a newly made item whose metadata and thumbnails the server has not finished with: it is in no place, search or count. |
+| **Processing** | The state of a newly made item whose metadata, conversion and thumbnails the server has not finished with: it is in no place, search or count. |
 | **Ready** | The state of every item that is not processing: it is in every place it belongs to. |
 | **Place** | Somewhere in a library that has a grid of its own: All, the Inbox, the Trash, a collection, a tag. |
 | **Scope** | Where a search looks: one place and everything beneath it, or the whole library. |
@@ -112,7 +123,7 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Pairing code** | A single-use code, shown as a QR code or a link, that pairs a device. An **invite** is one kind; the other pairs another device to the user who made the code. |
 | **Invite** | A pairing code that creates a user and pairs their first device. |
 | **Sharing** | The switch that opens the server's network listener, so paired devices can reach the library. Not the public share links, which come later. |
-| **Derivative** | Anything generated from a blob: thumbnails, previews, extracted metadata. Always disposable. |
+| **Derivative** | Anything generated from a blob: thumbnails, previews, extracted metadata. Always disposable. A conversion is not one: it is a version, stored as a blob. |
 | **Job** | A unit of background work on the server. |
 | **Slice** | A unit of development work: one plan, one implementation, one review. See [`../../AGENTS.md`](../../AGENTS.md). |
 | **Track** | Up to four slices worked in order by one session on one branch, landing as one pull request. |

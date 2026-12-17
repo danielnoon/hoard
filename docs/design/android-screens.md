@@ -398,7 +398,7 @@ Pictures: [library](mockups/android/library.png),
 - **A tile whose thumbnail is loading** is the empty well. Every item a grid shows has
   its thumbnail made, or has none ([server.md](server.md#media)), so a thumbnail the
   library does not have (a 404) is never asked for again: the tile shows its kind's
-  icon in the well (`image`, `videocam`, `music_note`, `draft` for any other file), or
+  icon in the well (`image`, `videocam` or `music_note`), or
   `broken_image` when the thumbnail could not be loaded (any other failure).
 - A tap opens the item in the viewer; the thumbnail grows into place
   ([The viewer](#the-viewer)). A long press does nothing in M2.
@@ -751,8 +751,12 @@ video or a sound:
 ### Open in another app
 
 For any item, from the title bar's menu and from the pages of [the viewer's states](#the-viewers-states).
+It hands over the file Hoard shows. An item whose file the library converted
+([server.md](server.md#formats)) has a second entry under it, Open original in another
+app, which hands over the file as it was added and works the same way
+([viewer-states](mockups/android/viewer-states.png) (3); built by `android-formats`).
 
-- The original file is fetched into the app's cache, under a dialog with a progress
+- The file is fetched into the app's cache, under a dialog with a progress
   bar, the file's name and a Cancel button, and then offered to Android with a view
   intent: Android shows its own chooser. A file already in the cache is offered at
   once.
@@ -830,11 +834,15 @@ The title bar, swiping and the details stay in every one.
 | State | Icon | Title | Body | Button |
 |---|---|---|---|---|
 | Waiting more than a second (1) | A progress ring over the enlarged thumbnail | | | |
-| A format this phone cannot decode (2) | The kind's icon | Can’t play this video; Can’t show this image; Can’t play this sound | It uses AV1, which this device has no decoder for | Open in another app |
-| A file of no kind Hoard shows (3) | `draft` | The file's name | Its kind and size | Open in another app |
+| A file this phone cannot decode (2) | The kind's icon | Can’t play this video; Can’t show this image; Can’t play this sound | It uses AV1, which this device has no decoder for | Open in another app |
 | Failed to load (4) | `warning` | Couldn’t load this item | The reason in a sentence | Try again |
 | Deleted elsewhere while open (5) | `delete` | This item is gone | It was deleted from the library | Next item, or Back to the grid when there is none |
 
+- Every item's file is in the [set](server.md#formats), which Android decodes, so the
+  page for a file the phone cannot decode is a failure and not an expected state: a
+  damaged file, or a video too heavy for the phone. There is no page for a file that is
+  not media: the library takes none
+  ([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
 - When the format's name is not known the body is "This device has no decoder for it".
 - A video whose picture cannot be decoded but whose sound can plays as a sound, with
   `videocam_off` on the tinted square and "This device can’t show the picture" under
@@ -944,7 +952,7 @@ that first draws it:
 
 `arrow_back`, `arrow_upward`, `broken_image`, `bug_report`, `check`, `chevron_left`,
 `chevron_right`, `close`, `cloud_off`, `content_copy`, `content_paste`, `delete`,
-`description`, `devices`, `dns`, `draft`, `filter_alt`, `flashlight_off`, `flashlight_on`,
+`description`, `devices`, `dns`, `filter_alt`, `flashlight_off`, `flashlight_on`,
 `folder`, `forward_10`, `gif`, `history`, `image`, `inbox`, `info`, `link`,
 `more_vert`, `music_note`, `pause`, `person`, `photo_camera`, `photo_library`,
 `play_arrow`, `qr_code_scanner`, `refresh`, `replay`, `replay_10`, `screen_rotation`,
@@ -976,7 +984,8 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 |---|---|
 | `vm-shell` | The connection tells apart a library that does not answer from one that answers and refuses this device's token, so the app can say "This device is no longer paired". The version of the library being shown, for About. The user's role in each paired library, kept with its entry and refreshed when the library is shown, so Settings can say it of a library that is not being shown; until one is known the line is "You are Daniel". Renaming this device says when the library refused the name, apart from not answering |
 | `vm-search` | The recent searches it already keeps are the last ten submitted in each library, each with its scope, the same text listed once, with a command that forgets them |
-| `vm-item` | For a file the viewer cannot show, its kind's name ([the desktop asks the same](gnome-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)) |
+| `vm-item` | A file's type's name ([the desktop asks the same](gnome-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)) |
+| `vm-formats` | For an item whose file the library converted, its original: where to fetch it, its name, its type's name and its size |
 | `vm-libraries` | Nothing new for pairing: looking at a code gives its address, which the app compares with the paired libraries to say "already paired". What Settings needs beyond it is `vm-shell`'s row, since this slice is built |
 | The strings catalog | A text in sentence case, GNOME's capitals derived from it, with an override where the rule is wrong ([strings.md](strings.md#capitals); settled in `android-foundation`) |
 | The Android app | Tile size, whether the details are open and Repeat belong to the app and are kept in Android's own preferences, which need no library. A slice that wants one for it asks, as for any dependency |

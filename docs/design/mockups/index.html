@@ -170,7 +170,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <ol><li>Back to the grid, which is scrolled to this item. Escape does the same.</li>
   <li>The item's title, or its file name when it has none, and its position in the place or search it was opened from.</li>
   <li>Details: a side pane with the item's fields, tags and files (F9).</li>
-  <li>Item menu. In M2 it holds little: Copy, Open the original in another app, Fullscreen.</li>
+  <li>Item menu. In M2 it holds little: Copy, Open in Another App, Fullscreen.</li>
   <li>Previous and next, through the whole grid the item was opened from (Page Up and Page Down, and on a picture also Left and Right). The controls and the header fade away after three seconds of stillness and return when the pointer moves.</li>
   <li>Zoom out, the zoom level, zoom in, and fullscreen (F11). A click on the level fits the picture to the window again. Ctrl+scroll or pinch zooms at the pointer, dragging pans, a double-click switches between fit and full size.</li></ol>
 </section>
@@ -198,12 +198,12 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <section><h3>GNOME: the viewer while loading, or when it cannot show an item<small>gnome/viewer-states.html</small></h3>
 <div class="pic"><img src="gnome/viewer-states.png" alt="GNOME: the viewer while loading, or when it cannot show an item" loading="lazy"></div>
 <ol><li>Opening: the grid's thumbnail is shown at once, enlarged, and the full picture or the first video frame replaces it. A spinner appears over it only after a second of waiting.</li>
-  <li>A file this computer cannot decode. The viewer says which format, and offers the original to another app. Previous and next still work. </li>
+  <li>A file this computer cannot decode, though every item's file is in a format the app shows: a damaged file, or a system without its codecs. The viewer says which format, and offers the file to another app. Previous and next still work. </li>
   <li>A file that failed to load. </li></ol>
 </section>
-<section><h3>GNOME: more of the viewer&#x27;s states, and two of its popovers<small>gnome/viewer-more.html</small></h3>
-<div class="pic"><img src="gnome/viewer-more.png" alt="GNOME: more of the viewer&#x27;s states, and two of its popovers" loading="lazy"></div>
-<ol><li>A file of no kind the viewer shows: its icon, its name, its kind and size, and the way to another app. Previous and next still work.</li>
+<section><h3>GNOME: more of the viewer: a converted item&#x27;s menu, a state, and two popovers<small>gnome/viewer-more.html</small></h3>
+<div class="pic"><img src="gnome/viewer-more.png" alt="GNOME: more of the viewer: a converted item&#x27;s menu, a state, and two popovers" loading="lazy"></div>
+<ol><li>The item menu of an item whose file the library converted, here a JPEG XL picture shown as its conversion. Open in Another App hands over the file Hoard shows; Open Original in Another App, which other items do not have, hands over the file as it was added.</li>
   <li>An item deleted from another device while it was open. The button goes to the next item, or back to the grid when there is none.</li>
   <li>Volume: a popover with a mute toggle and a slider. Up, Down and M do the same from the keyboard. This frame and the next are cut from a wide window, where the bar holds every control.</li>
   <li>Subtitles, when the item has any: Off, then each track by its language or name.</li></ol>
@@ -472,11 +472,11 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>Turning the phone turns the video too: nothing is locked either way until Turn is used.</li>
   <li>The controls keep their places. The title bar and controls hide as upright.</li></ol>
 </section>
-<section class="phone"><h3>Android: the viewer while waiting, or when it cannot show an item<small>android/viewer-states.html</small></h3>
-<div class="pic"><img src="android/viewer-states.png" alt="Android: the viewer while waiting, or when it cannot show an item" loading="lazy"></div>
+<section class="phone"><h3>Android: the viewer while waiting, when it cannot show an item, and a converted item&#x27;s menu<small>android/viewer-states.html</small></h3>
+<div class="pic"><img src="android/viewer-states.png" alt="Android: the viewer while waiting, when it cannot show an item, and a converted item&#x27;s menu" loading="lazy"></div>
 <ol><li>Opening: the grid's thumbnail grows into place at once and the full picture or the first frame replaces it. A progress ring appears over it only after a second of waiting, and again whenever a playing video has to wait for the library.</li>
-  <li>A file this phone cannot decode: the page names the format. “Can’t show this image” and “Can’t play this sound” are the other two. Swiping to the next item still works, as in every state here.</li>
-  <li>A file of no kind Hoard shows: its name, its kind and size.</li>
+  <li>A file this phone cannot decode, though every item's file is in a format the app shows: a damaged file, or a video too heavy for the phone. The page names the format. “Can’t show this image” and “Can’t play this sound” are the other two. Swiping to the next item still works, as in every state here.</li>
+  <li>The bar's menu for an item whose file the library converted, here a JPEG XL picture shown as its conversion. Open in another app hands over the file Hoard shows; Open original in another app, which other items do not have, hands over the file as it was added.</li>
   <li>A file that failed to load, with the reason in a sentence and one button to try again.</li>
   <li>An item deleted from another device while it was open. Next item, or Back to the grid when there is none.</li></ol>
 </section>

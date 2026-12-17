@@ -177,8 +177,8 @@ before its job ends (server.md, "Refusing"); the commit's guess falls back to `i
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-17, with the large model for the implementer.
 
 ## Next step
 
-The owner approves the plan and the large model for the implementer.
+The implementer builds the plan from step 1.

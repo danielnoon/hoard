@@ -291,7 +291,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   foot or in the narrow header, the list with each file's state, Cancel, Try Again and
   Show; the toast or notification when a batch has finished; the question before a quit
   that would stop uploads, and "Adding 5 files" in Background Apps.
-- [ ] `gnome-add-with-options` (medium; after `gnome-add`):
+- [x] `gnome-add-with-options` (medium; after `gnome-add`):
   [Add With Options](design/gnome-screens.md#add-with-options): the dialog gathers
   files and folders, takes tags, new ones included, and regular collections, and adds
   with them.

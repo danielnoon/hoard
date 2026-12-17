@@ -11,8 +11,9 @@ use std::sync::Arc;
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
+use hoard_core::query::QueryEditor;
 use hoard_core::shell::{Place, ShellCollectionKind};
-use hoard_core::upload_queue::{AddOptions, UploadQueue};
+use hoard_core::upload_queue::{AddOptions, TagToAdd, UploadQueue};
 
 use crate::strings;
 
@@ -69,11 +70,19 @@ pub fn joined_collections(
 /// The collections an add joins, from the grid shown.
 pub type Collections = Box<dyn Fn() -> Vec<i64>>;
 
+/// The regular collection shown, for Add With Options to start with: its id and its
+/// names from the top, its own last; none anywhere else.
+pub type Shown = Box<dyn Fn() -> Option<(i64, Vec<String>)>>;
+
 /// Adding files from the window.
 pub struct Adding {
     window: adw::ApplicationWindow,
     uploads: RefCell<Option<Arc<UploadQueue>>>,
     collections: Collections,
+    shown: Shown,
+    editor: RefCell<Option<Arc<QueryEditor>>>,
+    /// Whether the role may make tags.
+    can_make: Cell<bool>,
     /// Unknown until the user's role is read.
     can_add: Cell<Option<bool>>,
     /// The folder last added from with a chooser, in this run.
@@ -85,13 +94,18 @@ pub struct Adding {
     drag: Cell<u64>,
     add_files: gio::SimpleAction,
     add_folder: gio::SimpleAction,
+    add_with_options: gio::SimpleAction,
 }
 
 impl Adding {
     /// Puts the drop's overlay over the window's content, a drop target and Ctrl+V on
     /// the window, and its actions `add-files` and `add-folder` (both off until the role
     /// can add).
-    pub fn new(window: &adw::ApplicationWindow, collections: Collections) -> Rc<Adding> {
+    pub fn new(
+        window: &adw::ApplicationWindow,
+        collections: Collections,
+        shown: Shown,
+    ) -> Rc<Adding> {
         let icon = gtk::Image::builder()
             .icon_name("upload-symbolic")
             .pixel_size(64)
@@ -128,6 +142,9 @@ impl Adding {
             window: window.clone(),
             uploads: RefCell::new(None),
             collections,
+            shown,
+            editor: RefCell::new(None),
+            can_make: Cell::new(false),
             can_add: Cell::new(None),
             last_folder: RefCell::new(None),
             cover,
@@ -135,6 +152,7 @@ impl Adding {
             drag: Cell::new(0),
             add_files: gio::SimpleAction::new("add-files", None),
             add_folder: gio::SimpleAction::new("add-folder", None),
+            add_with_options: gio::SimpleAction::new("add-with-options", None),
         });
         adding.set_can_add(None);
         adding.add_files.connect_activate({
@@ -153,8 +171,17 @@ impl Adding {
                 }
             }
         });
+        adding.add_with_options.connect_activate({
+            let adding = Rc::downgrade(&adding);
+            move |_, _| {
+                if let Some(adding) = adding.upgrade() {
+                    adding.add_with_options();
+                }
+            }
+        });
         window.add_action(&adding.add_files);
         window.add_action(&adding.add_folder);
+        window.add_action(&adding.add_with_options);
         adding.connect_drop();
         adding.connect_paste();
         adding
@@ -165,12 +192,23 @@ impl Adding {
         *self.uploads.borrow_mut() = Some(uploads);
     }
 
+    /// The core's query editor (made with `TextUnits::Chars`), once the core is made.
+    pub fn set_editor(&self, editor: Arc<QueryEditor>) {
+        *self.editor.borrow_mut() = Some(editor);
+    }
+
+    /// Whether the user's role may make tags and collections.
+    pub fn set_can_make(&self, can_make: bool) {
+        self.can_make.set(can_make);
+    }
+
     /// Whether the user's role can add; unknown before it is read.
     pub fn set_can_add(&self, can_add: Option<bool>) {
         self.can_add.set(can_add);
         let enabled = can_add == Some(true);
         self.add_files.set_enabled(enabled);
         self.add_folder.set_enabled(enabled);
+        self.add_with_options.set_enabled(enabled);
         if !enabled {
             self.cover.set_visible(false);
         }
@@ -186,6 +224,33 @@ impl Adding {
         if !self.open() {
             return;
         }
+        let (adding, window) = (self.clone(), self.window.clone());
+        glib::spawn_future_local(async move {
+            let files = adding.choose_files(&window).await;
+            // The role may have changed while the chooser was open.
+            if adding.can_add.get() == Some(true) {
+                adding.add_paths(files);
+            }
+        });
+    }
+
+    /// The folder chooser, then the folders chosen.
+    pub fn add_folders(self: &Rc<Self>) {
+        if !self.open() {
+            return;
+        }
+        let (adding, window) = (self.clone(), self.window.clone());
+        glib::spawn_future_local(async move {
+            let files = adding.choose_folders(&window).await;
+            if adding.can_add.get() == Some(true) {
+                adding.add_paths(files);
+            }
+        });
+    }
+
+    /// The file chooser over `parent`'s window: the files chosen, none when it is
+    /// dismissed.
+    pub async fn choose_files(&self, parent: &impl IsA<gtk::Widget>) -> Vec<gio::File> {
         let pictures = gtk::FileFilter::new();
         pictures.set_name(Some(strings::pictures_video_and_sound()));
         for kind in ["image/*", "video/*", "audio/*"] {
@@ -200,24 +265,16 @@ impl Adding {
         let dialog = self.dialog(strings::add_files());
         dialog.set_filters(Some(&filters));
         dialog.set_default_filter(Some(&pictures));
-        let (adding, window) = (self.clone(), self.window.clone());
-        glib::spawn_future_local(async move {
-            let chosen = dialog.open_multiple_future(Some(&window)).await;
-            adding.chosen(chosen);
-        });
+        let window = window_of(parent);
+        self.chosen(dialog.open_multiple_future(window.as_ref()).await)
     }
 
-    /// The folder chooser, then the folders chosen.
-    pub fn add_folders(self: &Rc<Self>) {
-        if !self.open() {
-            return;
-        }
+    /// The folder chooser over `parent`'s window: the folders chosen, none when it is
+    /// dismissed.
+    pub async fn choose_folders(&self, parent: &impl IsA<gtk::Widget>) -> Vec<gio::File> {
         let dialog = self.dialog(strings::add_folder());
-        let (adding, window) = (self.clone(), self.window.clone());
-        glib::spawn_future_local(async move {
-            let chosen = dialog.select_multiple_folders_future(Some(&window)).await;
-            adding.chosen(chosen);
-        });
+        let window = window_of(parent);
+        self.chosen(dialog.select_multiple_folders_future(window.as_ref()).await)
     }
 
     /// A chooser titled `title`, opening at the folder last added from.
@@ -233,21 +290,64 @@ impl Adding {
         dialog
     }
 
-    /// What a chooser answered: a dismissed one adds nothing.
-    fn chosen(&self, chosen: Result<gio::ListModel, glib::Error>) {
+    /// What a chooser answered: a dismissed one gives nothing. The folder the files are
+    /// in is where the next chooser opens.
+    fn chosen(&self, chosen: Result<gio::ListModel, glib::Error>) -> Vec<gio::File> {
         match chosen {
-            // The role may have changed while the chooser was open; the chooser's own
-            // modal is not an `AdwDialog`, so only the role is looked at.
-            Ok(_) if self.can_add.get() != Some(true) => {}
             Ok(list) => {
                 let files: Vec<gio::File> = list.iter::<gio::File>().flatten().collect();
                 if let Some(parent) = files.first().and_then(|file| file.parent()) {
                     *self.last_folder.borrow_mut() = Some(parent);
                 }
-                self.add_paths(files);
+                files
             }
-            Err(error) if error.matches(gtk::DialogError::Dismissed) => {}
-            Err(error) => eprintln!("hoard-gnome: the chooser failed: {error}"),
+            Err(error) if error.matches(gtk::DialogError::Dismissed) => Vec::new(),
+            Err(error) => {
+                eprintln!("hoard-gnome: the chooser failed: {error}");
+                Vec::new()
+            }
+        }
+    }
+
+    /// Opens Add With Options over the window.
+    fn add_with_options(self: &Rc<Self>) {
+        if !self.open() {
+            return;
+        }
+        let (Some(editor), Some(uploads)) =
+            (self.editor.borrow().clone(), self.uploads.borrow().clone())
+        else {
+            eprintln!("hoard-gnome: no dialog yet, there is no core");
+            return;
+        };
+        crate::add_dialog::present(
+            self,
+            &self.window,
+            crate::add_dialog::Setup {
+                editor,
+                uploads,
+                can_make: self.can_make.get(),
+                shown: (self.shown)(),
+            },
+        );
+    }
+
+    /// Adds `paths` with the tags and collections chosen.
+    pub fn add_with(&self, paths: Vec<String>, tags: Vec<TagToAdd>, collections: Vec<i64>) {
+        let Some(uploads) = self.uploads.borrow().clone() else {
+            eprintln!("hoard-gnome: not added, there is no upload list yet");
+            return;
+        };
+        if paths.is_empty() {
+            return;
+        }
+        let options = AddOptions {
+            collections,
+            tags,
+            ..self.options()
+        };
+        if let Err(error) = uploads.add(paths, options) {
+            eprintln!("hoard-gnome: could not add files: {error}");
         }
     }
 
@@ -477,6 +577,13 @@ impl Adding {
             }
         });
     }
+}
+
+/// The window a widget is in, for a chooser to be over.
+fn window_of(widget: &impl IsA<gtk::Widget>) -> Option<gtk::Window> {
+    widget
+        .root()
+        .and_then(|root| root.downcast::<gtk::Window>().ok())
 }
 
 /// What the file at `path` is, read from the file itself; one with no path is unknown.

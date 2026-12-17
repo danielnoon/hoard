@@ -2287,6 +2287,107 @@ note = "GNOME Keyboard Shortcuts dialog, what Ctrl+V does outside a text field: 
 text = "Add from the clipboard"
 label = true
 
+# Add With Options (GNOME; docs/design/gnome-screens.md, Add With Options).
+
+[add_with_options_item]
+note = "GNOME add button's menu, the item that opens Add With Options (Shift+Ctrl+O)"
+text = "Add with options"
+label = true
+dialog = true
+
+[add_with_options]
+note = "GNOME Add With Options, the dialog's title"
+text = "Add with options"
+label = true
+
+[shortcut_add_with_options]
+note = "GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+O does: open Add With Options"
+text = "Add with options"
+label = true
+
+[no_files_chosen]
+note = "GNOME Add With Options, the title of the row that gathers the files while none is gathered"
+text = "No files chosen"
+label = true
+
+[no_files_chosen_hint]
+note = "GNOME Add With Options, the subtitle of the row that gathers the files while none is gathered"
+text = "Choose them, or drop or paste them here"
+
+[files_gathered]
+note = "GNOME Add With Options, the title of the row that gathers the files once something is gathered: how many files and folders are chosen"
+args = { count = "number" }
+one = "1 file"
+other = "{count} files"
+
+[choose_files_button]
+note = "GNOME Add With Options, the button of the gathering row that opens the file chooser"
+text = "Files"
+label = true
+dialog = true
+
+[choose_folder_button]
+note = "GNOME Add With Options, the button of the gathering row that opens the folder chooser"
+text = "Folder"
+label = true
+dialog = true
+
+[files_to_add]
+note = "GNOME Add With Options, the title of the second page, the list of what is gathered"
+text = "Files to add"
+label = true
+
+[gathered_folder]
+note = "GNOME Add With Options, the subtitle of a gathered folder's row: how many files it holds"
+args = { count = "number" }
+one = "Folder, 1 file"
+other = "Folder, {count} files"
+
+[counting]
+note = "GNOME Add With Options, the subtitle of a gathered row, and the size under the gathering row's title, while the files are being counted"
+text = "Counting…"
+
+[remove]
+note = "GNOME Add With Options, the tooltip of the button that takes a gathered file, a tag's chip or a collection's chip out"
+text = "Remove"
+label = true
+
+[add_tags_placeholder]
+note = "GNOME tag entry, the placeholder while there is no chip"
+text = "Add tags"
+
+[new_tag_row]
+note = "GNOME tag entry's suggestions, the last row, which offers the typed name as a tag that does not exist yet"
+args = { name = "text" }
+text = "New tag “{name}”"
+
+[tag_in_parent]
+note = "GNOME tag entry's suggestions, the dimmed words after a tag that is under another: the other's name"
+args = { parent = "text" }
+text = "in {parent}"
+
+[tag_also_called]
+note = "GNOME tag entry's suggestions, the dimmed words after a tag found by an alias: the alias"
+args = { alias = "text" }
+text = "also called {alias}"
+
+[choose_collections]
+note = "GNOME Add With Options, the tooltip of the button that opens the list of collections to file into"
+text = "Choose collections"
+label = true
+
+[search_collections]
+note = "GNOME Add With Options, the placeholder of the field that narrows the collections"
+text = "Search collections"
+
+[collections_load_failed]
+note = "GNOME Add With Options, the collections popover's title when the tree could not be read; Try Again is under it"
+text = "Couldn't load the collections"
+
+[new_items_arrive_in_inbox]
+note = "GNOME Add With Options, the dimmed line under the tags and collections"
+text = "New items arrive in the Inbox"
+
 # Progress of adding: the sidebar's foot, the header's button, the list, the toast, the
 # notification, the question before quitting and Background Apps' line (GNOME;
 # docs/design/gnome-screens.md, Progress, When a batch has finished, Closing while files

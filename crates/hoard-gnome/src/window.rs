@@ -873,6 +873,16 @@ impl Content {
         adding::joined_collections(&state.place, state.collection_kind, everywhere)
     }
 
+    /// The regular collection an add joins, with its names from the top, for Add With
+    /// Options to start with.
+    fn shown_collection(&self) -> Option<(i64, Vec<String>)> {
+        let state = self.shown_state()?;
+        let id = *self.add_collections().first()?;
+        let mut names: Vec<String> = state.path.iter().map(|step| step.name.clone()).collect();
+        names.push(state.name.clone()?);
+        Some((id, names))
+    }
+
     /// The state the search's widgets follow: that of the grid of a search just begun,
     /// else of the one shown.
     fn front_state(&self) -> Option<GridState> {
@@ -1434,6 +1444,10 @@ impl Window {
         let add_menu = gio::Menu::new();
         add_menu.append(Some(strings::add_files_item()), Some("win.add-files"));
         add_menu.append(Some(strings::add_folder_item()), Some("win.add-folder"));
+        add_menu.append(
+            Some(strings::add_with_options_item()),
+            Some("win.add-with-options"),
+        );
         // Shown once the user's role can add.
         let add_button = adw::SplitButton::builder()
             .icon_name("list-add-symbolic")
@@ -1583,15 +1597,26 @@ impl Window {
             .content(&toasts)
             .build();
 
-        let adding = Adding::new(&window, {
-            let content = Rc::downgrade(&content);
-            Box::new(move || {
-                content
-                    .upgrade()
-                    .map(|content| content.add_collections())
-                    .unwrap_or_default()
-            })
-        });
+        let adding = Adding::new(
+            &window,
+            {
+                let content = Rc::downgrade(&content);
+                Box::new(move || {
+                    content
+                        .upgrade()
+                        .map(|content| content.add_collections())
+                        .unwrap_or_default()
+                })
+            },
+            {
+                let content = Rc::downgrade(&content);
+                Box::new(move || {
+                    content
+                        .upgrade()
+                        .and_then(|content| content.shown_collection())
+                })
+            },
+        );
         *content.adding.borrow_mut() = Some(adding);
 
         // The foot of the sidebar over 700 sp, the header's button under it, and the list
@@ -2019,6 +2044,7 @@ impl Window {
         }
         if let Some(adding) = &*self.content.adding.borrow() {
             adding.set_uploads(core.uploads());
+            adding.set_editor(core.query_editor(TextUnits::Chars));
         }
         self.progress.set_uploads(core.uploads());
         let loader = match Thumbnails::new(socket) {
@@ -2104,6 +2130,7 @@ impl Window {
         self.add_button.set_visible(can_add == Some(true));
         if let Some(adding) = &*self.content.adding.borrow() {
             adding.set_can_add(can_add);
+            adding.set_can_make(state.abilities.make_collection);
         }
         if let Some(grid) = &*self.content.grid.borrow() {
             grid.set_can_add(can_add);

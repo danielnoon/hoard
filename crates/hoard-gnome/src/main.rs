@@ -22,6 +22,12 @@ mod grid;
 /// Adding files: the choosers, the drop and the paste.
 mod adding;
 
+/// The tag entry: chips and a text field that suggests tags.
+mod tag_entry;
+
+/// Add With Options.
+mod add_dialog;
+
 /// The words of the progress of adding, without GTK.
 mod progress;
 

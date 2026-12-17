@@ -1066,6 +1066,9 @@ the files itself. The numbers below are [add-dialog](mockups/gnome/add-dialog.pn
   a second, and "Couldn't load the collections" with "Try Again" if it fails. Opened
   while a regular collection is shown, that collection is already there, and can be
   taken out.
+- The gathered row counts a folder by the walk an add reads folders with (`measure_paths`,
+  run off the main thread as paths arrive): "…" and "Counting…" show until it answers.
+  A path already gathered is not gathered twice.
 - Under them, dimmed: "New items arrive in the Inbox"
 - Focus starts on "Files…". Adding several files as one item joins this dialog in M3.
 
@@ -1378,7 +1381,9 @@ A slice that finds the design cannot be built as written stops and says so.
 - What GNOME Shell does when Hoard is asked to quit from Background Apps and asks its
   question instead of exiting; the Shell's side was read only as far as its spinner.
   If the Shell does not wait, quitting from there stops the uploads without asking.
-- An `AdwNavigationView` inside an `AdwDialog`, for Add With Options's second page.
+- An `AdwNavigationView` inside an `AdwDialog`, for Add With Options's second page:
+  built (`add_dialog.rs`) as the plan reads, a page tagged "main" and one tagged "files",
+  each an `AdwToolbarView`; the owner's look confirms it, the sheet included.
 - Not confirmed at a source, and written here as what the app does, whoever has to do
   it: arrow keys moving through the sidebar; a sidebar section's heading staying when
   the section is empty; Escape putting the overlaid sidebar away; the focus ring on a

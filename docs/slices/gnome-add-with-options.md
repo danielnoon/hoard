@@ -188,7 +188,7 @@ and a paste, takes tags (new ones included) and regular collections, and adds wi
 
 ## State
 
-Approved by the owner, 2026-12-17.
+Approved by the owner, 2026-12-17. Built by the implementer, 2026-12-17: every step of the plan, with the tests and lints of step 8 passing; waits for the orchestrator's review and the owner's eyes.
 
 Detour (2026-12-17, owner's request): the flaky test
 `originals::tests::a_cancelled_fetch_leaves_no_file_and_closes_the_stream` (#266) failed
@@ -198,4 +198,4 @@ its limit). Carry into this slice's close-out commit.
 
 ## Next step
 
-An implementer on the medium model builds it from step 1.
+Review (`finish-slice`) and the owner's look at the dialog.

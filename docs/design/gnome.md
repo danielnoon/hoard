@@ -733,6 +733,21 @@ hidden). Each add carries the local time zone's GLib identifier, and the id of t
 regular collection shown (its grid, or a search scoped to it); from any other place the
 collections are empty. A failed add (`AddError`) is written to standard error only.
 
+Add With Options (`add_dialog.rs`; its action `add-with-options` is Shift+Ctrl+O and a
+menu item after Add Folder…) presents an `AdwDialog` of an `AdwNavigationView` of two
+pages over the window. `Adding` gives it the core's `QueryEditor` (`TextUnits::Chars`),
+the upload list, whether the role may make tags (`abilities.make_collection`) and the
+regular collection shown (id and names from the top); the same choosers as the add menu
+(`Adding::choose_files`, `choose_folders`) feed it, as do a `GtkDropTarget` on the dialog
+and Ctrl+V in the bubble phase, and Add calls `Adding::add_with`. The thumbnails are what
+GIO's `thumbnail::path` has for the first three paths, else the kind's icon, read on a
+blocking thread, and an `AdwBreakpoint` (max width 450 px) hides them in the sheet. The tag
+entry (`tag_entry.rs`: `TagChips` is the model, `TagEntry` the widget, for the details
+pane to reuse) keeps focus in its `GtkText`: a capture-phase key controller handles Up,
+Down, Enter, comma, Tab, Backspace and Escape, and the suggestions' popover (autohide
+off, its rows not focusable) is only shown. The collections popover reads
+`UploadQueue::collection_tree()` each time it opens.
+
 The progress (`progress.rs`, the words, without GTK; `progress_widgets.rs`, the
 widgets): the application watches `UploadQueue` as it watches the shell, a listener on a
 core thread sending each state and each batch's end, in order, over an unbounded channel

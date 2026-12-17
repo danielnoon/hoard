@@ -30,6 +30,7 @@ pub fn shortcuts() -> adw::ShortcutsDialog {
         (strings::shortcut_tile_menu(), "<Shift>F10 Menu"),
         (strings::shortcut_copy(), "<Control>c"),
         (strings::shortcut_add_files(), "<Control>o"),
+        (strings::shortcut_add_with_options(), "<Shift><Control>o"),
         (strings::shortcut_paste(), "<Control>v"),
         (strings::shortcut_back(), "<Alt>Left"),
         (strings::shortcut_forward(), "<Alt>Right"),

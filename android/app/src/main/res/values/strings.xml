@@ -981,6 +981,52 @@
     <string name="shortcut_add_files">Add files</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+V does outside a text field: add the files or the picture on the clipboard -->
     <string name="shortcut_paste">Add from the clipboard</string>
+    <!-- GNOME add button's menu, the item that opens Add With Options (Shift+Ctrl+O) -->
+    <string name="add_with_options_item">Add with options</string>
+    <!-- GNOME Add With Options, the dialog's title -->
+    <string name="add_with_options">Add with options</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+O does: open Add With Options -->
+    <string name="shortcut_add_with_options">Add with options</string>
+    <!-- GNOME Add With Options, the title of the row that gathers the files while none is gathered -->
+    <string name="no_files_chosen">No files chosen</string>
+    <!-- GNOME Add With Options, the subtitle of the row that gathers the files while none is gathered -->
+    <string name="no_files_chosen_hint">Choose them, or drop or paste them here</string>
+    <!-- GNOME Add With Options, the title of the row that gathers the files once something is gathered: how many files and folders are chosen -->
+    <plurals name="files_gathered">
+        <item quantity="one">1 file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <!-- GNOME Add With Options, the button of the gathering row that opens the file chooser -->
+    <string name="choose_files_button">Files</string>
+    <!-- GNOME Add With Options, the button of the gathering row that opens the folder chooser -->
+    <string name="choose_folder_button">Folder</string>
+    <!-- GNOME Add With Options, the title of the second page, the list of what is gathered -->
+    <string name="files_to_add">Files to add</string>
+    <!-- GNOME Add With Options, the subtitle of a gathered folder's row: how many files it holds -->
+    <plurals name="gathered_folder">
+        <item quantity="one">Folder, 1 file</item>
+        <item quantity="other">Folder, %1$d files</item>
+    </plurals>
+    <!-- GNOME Add With Options, the subtitle of a gathered row, and the size under the gathering row's title, while the files are being counted -->
+    <string name="counting">Counting…</string>
+    <!-- GNOME Add With Options, the tooltip of the button that takes a gathered file, a tag's chip or a collection's chip out -->
+    <string name="remove">Remove</string>
+    <!-- GNOME tag entry, the placeholder while there is no chip -->
+    <string name="add_tags_placeholder">Add tags</string>
+    <!-- GNOME tag entry's suggestions, the last row, which offers the typed name as a tag that does not exist yet -->
+    <string name="new_tag_row">New tag “%1$s”</string>
+    <!-- GNOME tag entry's suggestions, the dimmed words after a tag that is under another: the other's name -->
+    <string name="tag_in_parent">in %1$s</string>
+    <!-- GNOME tag entry's suggestions, the dimmed words after a tag found by an alias: the alias -->
+    <string name="tag_also_called">also called %1$s</string>
+    <!-- GNOME Add With Options, the tooltip of the button that opens the list of collections to file into -->
+    <string name="choose_collections">Choose collections</string>
+    <!-- GNOME Add With Options, the placeholder of the field that narrows the collections -->
+    <string name="search_collections">Search collections</string>
+    <!-- GNOME Add With Options, the collections popover's title when the tree could not be read; Try Again is under it -->
+    <string name="collections_load_failed">Couldn\'t load the collections</string>
+    <!-- GNOME Add With Options, the dimmed line under the tags and collections -->
+    <string name="new_items_arrive_in_inbox">New items arrive in the Inbox</string>
     <!-- GNOME sidebar's foot, the first line while files are being added: how many of the batch's files are added, out of how many -->
     <plurals name="adding_progress">
         <item quantity="one">Adding %1$d of 1</item>

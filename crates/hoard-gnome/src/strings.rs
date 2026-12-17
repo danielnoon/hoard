@@ -2423,6 +2423,114 @@ pub fn shortcut_paste() -> &'static str {
     "Add From the Clipboard"
 }
 
+/// GNOME add button's menu, the item that opens Add With Options (Shift+Ctrl+O)
+pub fn add_with_options_item() -> &'static str {
+    "Add With Options…"
+}
+
+/// GNOME Add With Options, the dialog's title
+pub fn add_with_options() -> &'static str {
+    "Add With Options"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+O does: open Add With Options
+pub fn shortcut_add_with_options() -> &'static str {
+    "Add With Options"
+}
+
+/// GNOME Add With Options, the title of the row that gathers the files while none is gathered
+pub fn no_files_chosen() -> &'static str {
+    "No Files Chosen"
+}
+
+/// GNOME Add With Options, the subtitle of the row that gathers the files while none is gathered
+pub fn no_files_chosen_hint() -> &'static str {
+    "Choose them, or drop or paste them here"
+}
+
+/// GNOME Add With Options, the title of the row that gathers the files once something is gathered: how many files and folders are chosen
+pub fn files_gathered(count: u64) -> String {
+    if count == 1 {
+        "1 file".to_owned()
+    } else {
+        format!("{count} files")
+    }
+}
+
+/// GNOME Add With Options, the button of the gathering row that opens the file chooser
+pub fn choose_files_button() -> &'static str {
+    "Files…"
+}
+
+/// GNOME Add With Options, the button of the gathering row that opens the folder chooser
+pub fn choose_folder_button() -> &'static str {
+    "Folder…"
+}
+
+/// GNOME Add With Options, the title of the second page, the list of what is gathered
+pub fn files_to_add() -> &'static str {
+    "Files to Add"
+}
+
+/// GNOME Add With Options, the subtitle of a gathered folder's row: how many files it holds
+pub fn gathered_folder(count: u64) -> String {
+    if count == 1 {
+        "Folder, 1 file".to_owned()
+    } else {
+        format!("Folder, {count} files")
+    }
+}
+
+/// GNOME Add With Options, the subtitle of a gathered row, and the size under the gathering row's title, while the files are being counted
+pub fn counting() -> &'static str {
+    "Counting…"
+}
+
+/// GNOME Add With Options, the tooltip of the button that takes a gathered file, a tag's chip or a collection's chip out
+pub fn remove() -> &'static str {
+    "Remove"
+}
+
+/// GNOME tag entry, the placeholder while there is no chip
+pub fn add_tags_placeholder() -> &'static str {
+    "Add tags"
+}
+
+/// GNOME tag entry's suggestions, the last row, which offers the typed name as a tag that does not exist yet
+pub fn new_tag_row(name: &str) -> String {
+    format!("New tag “{name}”")
+}
+
+/// GNOME tag entry's suggestions, the dimmed words after a tag that is under another: the other's name
+pub fn tag_in_parent(parent: &str) -> String {
+    format!("in {parent}")
+}
+
+/// GNOME tag entry's suggestions, the dimmed words after a tag found by an alias: the alias
+pub fn tag_also_called(alias: &str) -> String {
+    format!("also called {alias}")
+}
+
+/// GNOME Add With Options, the tooltip of the button that opens the list of collections to file into
+pub fn choose_collections() -> &'static str {
+    "Choose Collections"
+}
+
+/// GNOME Add With Options, the placeholder of the field that narrows the collections
+pub fn search_collections() -> &'static str {
+    "Search collections"
+}
+
+/// GNOME Add With Options, the collections popover's title when the tree could not be read; Try Again is under it
+pub fn collections_load_failed() -> &'static str {
+    "Couldn't load the collections"
+}
+
+/// GNOME Add With Options, the dimmed line under the tags and collections
+pub fn new_items_arrive_in_inbox() -> &'static str {
+    "New items arrive in the Inbox"
+}
+
 /// GNOME sidebar's foot, the first line while files are being added: how many of the batch's files are added, out of how many
 pub fn adding_progress(done: u64, count: u64) -> String {
     if count == 1 {

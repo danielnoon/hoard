@@ -2235,7 +2235,7 @@ text = "More ways to add"
 label = true
 
 [add_folder]
-note = "GNOME add button's menu, the item that opens the folder chooser; the folder chooser's title"
+note = "GNOME folder chooser, its title"
 text = "Add folder"
 label = true
 
@@ -2261,10 +2261,11 @@ text = "All files"
 label = true
 
 [drop_to_add_files]
-note = "GNOME overlay covering the window while files are dragged over it, under the upload icon, when the number is known. Title case, as a heading"
+note = "GNOME overlay covering the window while files are dragged over it, under the upload icon, when the number is known"
 args = { count = "number" }
-one = "Drop to Add 1 File"
-other = "Drop to Add {count} Files"
+one = "Drop to add 1 file"
+other = "Drop to add {count} files"
+label = true
 
 [drop_to_add]
 note = "GNOME overlay covering the window while files or folders are dragged over it, under the upload icon, when the number is not known"
@@ -2272,7 +2273,7 @@ text = "Drop to add"
 label = true
 
 [pasted_image]
-note = "GNOME, the file name given to a picture pasted from the clipboard, with the local date as yyyy-mm-dd and time as hh-mm-ss, as GNOME Screenshot names its files. Keep the .png"
+note = "The file name given to a picture pasted from the clipboard, on every platform that pastes, with the local date as yyyy-mm-dd and time as hh-mm-ss, as GNOME Screenshot names its files. Kept in this title-case form by the owner's choice (2026-12-16). Keep the .png"
 args = { date = "text", time = "text" }
 text = "Pasted Image {date} {time}.png"
 

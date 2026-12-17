@@ -415,7 +415,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <section class="phone"><h3>Android: a grid while loading, empty or in trouble<small>android/grid-states.html</small></h3>
 <div class="pic"><img src="android/grid-states.png" alt="Android: a grid while loading, empty or in trouble" loading="lazy"></div>
 <ol><li>Loading: the grid takes its length from the item count as soon as that is known and shows empty tiles, which fill in as thumbnails load, the ones on screen first. A progress ring appears only when the count itself takes more than a second.</li>
-  <li>The connection dropped while browsing: what is on screen stays, under a banner until the library answers again. The app keeps trying by itself.</li>
+  <li>The connection dropped while browsing: what is on screen stays, under a banner at the very top, above the search bar, its colour reaching under the status bar, until the library answers again. It slides away with the bar as the grid scrolls down. The app keeps trying by itself.</li>
   <li>Opening the app when the library cannot be reached. The avatar still leads to the other paired libraries. When the address is local and Android's permission is missing, the page of the permissions picture is shown in place of this one.</li>
   <li>Opening the app when the library no longer accepts this phone. Pair again opens the scanner; Forget this library removes it from this phone.</li>
   <li>An empty library. In M2 the phone cannot add files, so it says where they come from.</li>

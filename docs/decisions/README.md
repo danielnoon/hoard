@@ -112,3 +112,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0068](0068-a-double-click-in-the-viewer-is-fullscreen.md) | A double-click in the GNOME viewer is fullscreen on every item; Ctrl+1 shows 100 % | Accepted |
 | [0069](0069-android-media-session-publishes-only-what-anyone-may-read.md) | Android's media session publishes only what anyone may read | Accepted |
 | [0071](0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md) | Hoard takes only media, in a fixed set of formats; the server converts into it and keeps the original | Accepted |
+| [0072](0072-a-decoder-that-fails-on-a-file-says-so.md) | A decoder that fails on a file says so: "Can't play", with no Try again | Accepted |
+| [0073](0073-the-android-connection-banner-sits-above-the-bar.md) | Android's connection banner sits above the bar, its colour under the status bar | Accepted |

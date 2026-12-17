@@ -71,7 +71,8 @@ its own session; how many run at once is the owner's call.
 | `android-library` | `android-grid`, `android-places`, `android-grid-fixes`, `android-view-options` | `android-frame`, `items-ready` |
 | `android-search` | `android-search` | `android-library` |
 | `android-viewer` | `android-viewer`, `android-details`, `android-playback`, `android-background-playback` | `android-library` |
-| `android-release` | `android-release-build` | `android-viewer`, `backlog-android` |
+| `android-viewer-fixes` | `android-viewer-fixes`, `android-banner` | `android-viewer` |
+| `android-release` | `android-release-build` | `android-viewer`, `android-viewer-fixes`, `backlog-android` |
 | `backlog-flaky` | `flaky-tests`, `waits-core-models`, `waits-core-runtime`, `waits-server` | nothing |
 | `backlog-waits-lint` | `waits-lint` | `backlog-flaky` |
 | `backlog-tooling` | `tooling-pins` | `android-pairing` |
@@ -409,6 +410,14 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   [playing with Hoard out of sight](design/android-screens.md#playing-with-hoard-out-of-sight):
   a sound, and a video's sound, play on while the viewer is the open screen; Android's
   media controls; headphones, calls and other players.
+- [x] `android-viewer-fixes` (medium; after `android-background-playback`): what the
+  owner found in the viewer on 2026-12-16. A video the device cannot decode says "Can't
+  play" with its codec named, never "The library did not answer". A video or a picture is
+  fitted from its first frame, with no flash of a larger size. A state's page fades as
+  the viewer closes, instead of resting on the shrinking thumbnail.
+- [x] `android-banner` (medium; after `android-viewer-fixes`): the connection banner goes
+  as soon as the library answers again, and sits above the search bar, its error
+  container colour under Android's status bar (owner, 2026-12-16).
 - [ ] `android-formats` (medium; after `vm-formats`, `android-details`): Open original
   in another app in [the viewer's menu](design/android-screens.md#open-in-another-app),
   for an item whose file the library converted, and the original's format and size in
@@ -416,7 +425,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   with their strings and tests. The owner adds a JPEG XL picture and a 4:4:4 WebM and
   sees both on the phone.
 - [ ] `android-release-build` (medium; after `android-background-playback`,
-  `android-search`, `android-details`, `android-settings-and-about`,
+  `android-banner`, `android-search`, `android-details`, `android-settings-and-about`,
   `android-pairing-hardening`, `android-screens`): a minified, signed release build runs
   on the owner's phone: the keep rules for JNA and the bindings, the ABIs that ship, and
   a run on a 16 KB system if one can be had ([android.md](design/android.md#open)).

@@ -1,6 +1,11 @@
 package dev.beaw.hoard.ui.library
 
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,7 +25,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import dev.beaw.hoard.R
 
-/** Under the search bar while the library does not answer with something on screen. No button: the app keeps trying. */
+/**
+ * At the very top of the page, above the search bar or the place bar, while the library does not
+ * answer with something on screen. Its colour runs under the status bar. No button: the app keeps trying.
+ */
 @Composable
 fun Banner(library: String, modifier: Modifier = Modifier) {
     Row(
@@ -28,6 +36,7 @@ fun Banner(library: String, modifier: Modifier = Modifier) {
             .semantics { liveRegion = LiveRegionMode.Polite }
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.errorContainer)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

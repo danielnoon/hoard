@@ -86,7 +86,36 @@ class ViewerLogicTest {
         assertNull(keptPlayFailure(stream, null))
         val cannot = "a" to PlayFailure.CannotPlay("AV1")
         assertEquals(cannot, keptPlayFailure(cannot, "b"))
+        val cannotDecode = "a" to PlayFailure.CannotDecode("VP9")
+        assertEquals(cannotDecode, keptPlayFailure(cannotDecode, "b"))
         assertNull(keptPlayFailure(null, "a"))
+    }
+
+    @Test
+    fun a_frames_shape_is_the_one_the_player_reports_with_its_pixel_shape() {
+        assertEquals(16f / 9f, videoAspect(1920, 1080, 1f)!!, 0.0001f)
+        assertEquals(9f / 16f, videoAspect(1080, 1920, 1f)!!, 0.0001f)
+        assertEquals(2f, videoAspect(1000, 1000, 2f)!!, 0.0001f)
+        assertEquals(16f / 9f, videoAspect(1920, 1080, 0f)!!, 0.0001f)
+        assertNull(videoAspect(0, 1080, 1f))
+        assertNull(videoAspect(1920, 0, 1f))
+    }
+
+    @Test
+    fun only_media_shrinks_into_its_tile_and_a_state_page_or_a_zoomed_picture_fades() {
+        val file = file()
+        assertTrue(shrinksIntoTile(ViewerPage.Waiting, zoomed = false))
+        assertTrue(shrinksIntoTile(ViewerPage.Picture(file, animated = false), zoomed = false))
+        assertTrue(shrinksIntoTile(ViewerPage.Video(file), zoomed = false))
+        assertTrue(shrinksIntoTile(ViewerPage.Sound(file, null), zoomed = false))
+        assertTrue(shrinksIntoTile(ViewerPage.SoundOfVideo(file), zoomed = false))
+        assertTrue(shrinksIntoTile(null, zoomed = false))
+        assertFalse(shrinksIntoTile(ViewerPage.Picture(file, animated = false), zoomed = true))
+        assertFalse(shrinksIntoTile(ViewerPage.Failed(GridReason.NoAnswer, true), zoomed = false))
+        assertFalse(shrinksIntoTile(ViewerPage.CannotPlay(video = true, format = "VP9", decodingFailed = true), zoomed = false))
+        assertFalse(shrinksIntoTile(ViewerPage.CannotDecode("AVIF"), zoomed = false))
+        assertFalse(shrinksIntoTile(ViewerPage.OtherKind("a.pdf", "PDF", 10L), zoomed = false))
+        assertFalse(shrinksIntoTile(ViewerPage.Gone(hasNext = false), zoomed = false))
     }
 
     @Test
@@ -302,5 +331,17 @@ class ViewerLogicTest {
         assertFalse(after.any { it.startsWith("/api/items/") })
         // The views end once closed.
         assertEquals(emptyList<ViewerView>(), within { viewer.views().toList() })
+    }
+
+    @Test
+    fun a_frame_has_its_shape_give_or_take_a_rounded_pixel() {
+        // A 16:9 box across a 1080-pixel page, its height rounded.
+        assertTrue(hasShape(1080, 608, 16f / 9f))
+        // A very wide film in a narrow page: 40 pixels high, where a pixel is 2.5 %.
+        assertTrue(hasShape(400, 41, 10f))
+        assertTrue(hasShape(41, 400, 0.1f))
+        // The whole page, before the frame takes the shape.
+        assertFalse(hasShape(1080, 2200, 16f / 9f))
+        assertFalse(hasShape(0, 0, 16f / 9f))
     }
 }

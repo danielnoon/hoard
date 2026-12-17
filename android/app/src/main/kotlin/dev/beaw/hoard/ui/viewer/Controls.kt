@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,12 +64,14 @@ import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
@@ -118,6 +121,10 @@ class PlayerState(val player: Player) : Player.Listener {
     var error by mutableStateOf(player.playerError)
         private set
 
+    /** The shape of the picture the player reports for what it holds ([videoAspect]); null while it reports none. */
+    var videoAspect by mutableStateOf(aspectOf(player))
+        private set
+
     /** The subtitles to show now, as text. */
     var cues by mutableStateOf(cuesOf(player))
         private set
@@ -137,6 +144,7 @@ class PlayerState(val player: Player) : Player.Listener {
         speed = player.playbackParameters.speed
         tracks = tracksOf(player.currentTracks)
         error = player.playerError
+        videoAspect = aspectOf(player)
         cues = cuesOf(player)
     }
 
@@ -144,6 +152,9 @@ class PlayerState(val player: Player) : Player.Listener {
         positionMs = player.currentPosition
     }
 }
+
+private fun aspectOf(player: Player): Float? =
+    player.videoSize.let { videoAspect(it.width, it.height, it.pixelWidthHeightRatio) }
 
 private fun cuesOf(player: Player): List<String> =
     player.currentCues.cues.mapNotNull { cue -> cue.text?.toString()?.takeIf { it.isNotBlank() } }
@@ -291,6 +302,8 @@ fun VideoPage(
     onTap: () -> Unit,
     onClick: () -> Unit,
     onSeek: (Long) -> Unit,
+    itemId: String?,
+    aspect: Float?,
     shutter: @Composable BoxScope.() -> Unit,
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -305,6 +318,19 @@ fun VideoPage(
         if (seekedAt == 0L) return@LaunchedEffect
         delay(SEEK_SHOWN_MS)
         seeked = 0L
+    }
+    // The texture view is an Android view: its new size lands a frame after Compose's. So the
+    // shutter stays until the frame's laid-out size has the aspect's shape and a frame has been
+    // drawn after it, or the one frame between would show the picture at the page's size.
+    var frameSize by remember { mutableStateOf(IntSize.Zero) }
+    var fitted by remember(itemId, aspect) { mutableStateOf(false) }
+    LaunchedEffect(itemId, aspect, frameSize) {
+        val shape = aspect ?: return@LaunchedEffect
+        if (hasShape(frameSize.width, frameSize.height, shape)) {
+            withFrameNanos { }
+            withFrameNanos { }
+            fitted = true
+        }
     }
     Box(
         Modifier
@@ -330,13 +356,22 @@ fun VideoPage(
                 )
             },
     ) {
+        // Fitted to the shape the player last reported for the item, which the page keeps when the
+        // player is let go (a closing viewer), so the surface never fills the page with a frame.
+        // Until the shape is known the surface is a dot under the middle of the shutter: the
+        // first frame reaches the screen before its size reaches the page, and the shutter (the
+        // thumbnail, fitted) hides only its own band, so a surface the page's size would show
+        // that frame stretched around it.
         ContentFrame(
             player = player,
-            modifier = Modifier.fillMaxSize(),
+            modifier = (if (aspect != null) Modifier.align(Alignment.Center).aspectRatio(aspect) else Modifier.align(Alignment.Center).size(1.dp))
+                .onSizeChanged { frameSize = it },
             surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
             contentScale = ContentScale.Fit,
             shutter = { Box(Modifier.fillMaxSize()) { shutter() } },
         )
+        // No frame is shown unfitted: until the shape is known and laid out the thumbnail covers it.
+        if (aspect == null || !fitted) Box(Modifier.fillMaxSize()) { shutter() }
         // Subtitles, as text over the lower part of the picture.
         if (cues.isNotEmpty()) {
             Text(

@@ -493,9 +493,12 @@ and the navigation stay.
 | The library refuses this device otherwise | `warning` | Couldn’t open Home library | The library answered in a way Hoard didn’t understand | |
 
 - **The connection drops with a grid on screen** (2): the grid stays, and a banner sits
-  between the bar and the grid until the library answers again: a custom row in the
-  error container colour with `cloud_off` and "Can’t reach Home library. Trying
-  again…". It has no button; the app keeps trying by itself. Tiles not yet loaded stay
+  at the top of the page, above the bar, until the library answers again: a custom row in
+  the error container colour, which reaches up under the status bar, with `cloud_off` and
+  "Can’t reach Home library. Trying again…". It slides away with the bar as the grid
+  scrolls down and returns with it (owner, 2026-12-16;
+  [decision 0073](../decisions/0073-the-android-connection-banner-sits-above-the-bar.md)).
+  It has no button; the app keeps trying by itself. Tiles not yet loaded stay
   empty wells.
 - **Can’t reach** (3) is shown on opening the app, or a library, that does not answer.
   The app keeps trying behind it, and Try again tries at once. The avatar still leads
@@ -599,7 +602,8 @@ parts:
 Opening a tile grows its thumbnail into the page (moved by hand from the tile, which
 stays drawn under the viewer; [Left to the slices](#left-to-the-slices-that-build-it)),
 and leaving shrinks the picture back into its tile, with the grid
-scrolled so that tile is in view. The thumbnail is shown at once, enlarged, and the
+scrolled so that tile is in view; a [state page](#the-viewers-states) fades in place
+instead. The thumbnail is shown at once, enlarged, and the
 file replaces it when it has loaded.
 
 ### The title bar
@@ -844,6 +848,10 @@ The title bar, swiping and the details stay in every one.
   not media: the library takes none
   ([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
 - When the format's name is not known the body is "This device has no decoder for it".
+- A decoder the device has that fails on the file is the same page, with the body
+  "This device couldn’t decode its VP9" ("This device couldn’t decode it" when the
+  format is not known) and no Try again: trying again would fail the same way (owner,
+  2026-12-16).
 - A video whose picture cannot be decoded but whose sound can plays as a sound, with
   `videocam_off` on the tinted square and "This device can’t show the picture" under
   the title.
@@ -1026,7 +1034,8 @@ sees. A slice that finds the design cannot be built as written stops and says so
   its thumbnail's shape to the fitted picture, and back into the tile once popped, after the
   grid has scrolled the tile into view. Seen growing and shrinking cleanly on the emulator;
   after a scroll the shrink waits for the grid's next layout (about 175 ms on the emulator).
-  When the tile or the shape is not known, or the picture is zoomed in, the viewer fades.
+  When the tile or the shape is not known, the picture is zoomed in, or a state page is
+  shown, the viewer fades in place: only media shrinks into its tile (owner, 2026-12-16).
   The server's thumbnail of a very wide or tall picture is cropped, so such a picture grows
   as its thumbnail and then shows whole.
 - **Swiping down to close** (`android-viewer`, 2026-12-13). Telephoto's `FlickToDismiss`
@@ -1061,10 +1070,31 @@ sees. A slice that finds the design cannot be built as written stops and says so
   can't show the picture". A listed decoder that then fails is an error (decoder init
   failed, format unsupported or exceeding capabilities); through a `MediaController` the
   error keeps its code and message but not its `rendererFormat`, so the MIME type is read
-  from the `Format(…)` in the message. A decoding error during playback is not a format
-  the device lacks, so it is Couldn't load with Try again: the emulator's H.264 decoder
-  (`c2.goldfish.h264.decoder`) fails that way under its software GPU, so the test videos
-  there are AV1 (decoded in software).
+  from the `Format(…)` in the message. A decoding error during playback
+  (`ERROR_CODE_DECODING_FAILED`) is "Can't play" with "This device couldn’t decode its…"
+  (owner, 2026-12-16; it was Couldn't load with Try again before). The emulator's H.264
+  decoder (`c2.goldfish.h264.decoder`) fails that way under its software GPU, and so does its
+  VP8 one (`c2.goldfish.vp8.decoder`, 2026-12-16): test videos there that play are the ones
+  with only a software decoder, such as AV1 and MPEG-4 part 2. VP9 Profile 1 (RGB 4:4:4) shows
+  "This device couldn’t decode its VP9" on it.
+- **A video's frame is fitted to the shape the player reports** (`android-viewer-fixes`,
+  Pixel 11 Pro and emulator, API 37, 2026-12-16). Seen on the phone, on opening and on
+  closing: the picture was drawn stretched over the whole page. Media3's `ContentFrame` sizes
+  its texture view from the video size it is given, and takes the whole page when it has none:
+  on closing the page loses the player (`player = null`) and the last frame is stretched over
+  the page and shrinks so into the tile; on opening the first frame can be drawn before the
+  size reaches the page. The frame is now in a box of the shape the player last reported for
+  the item (`PlayerState.videoAspect`: width times pixel ratio over height, rotation already
+  applied by Media3), which the page remembers per item so it survives the player being let
+  go. Until it is known the texture view is a 1 dp dot under the middle of the enlarged
+  thumbnail: the decoder's first frame reaches the screen before its size reaches the page
+  (Media3 1.11.1 releases the buffer, then reports the size, which crosses the session and
+  the controller), and the thumbnail, fitted and with nothing behind its edges, hides only its
+  own band, so a page-sized surface showed that frame stretched around it for one frame. The
+  thumbnail stays until the frame is laid out at its shape and a frame has been drawn. The
+  file's stored width and height are not used: the server stores the coded size, without
+  rotation or pixel shape. Recorded on the phone after the change, five openings and their
+  closings with no stretched frame; the emulator never showed the flash.
 - **Hiding Android's bars** (`android-viewer`, emulator, API 37, 2026-12-13).
   `WindowInsetsControllerCompat` with its default behaviour hides them, and a swipe from
   the edge brings them back to stay; the viewer reads `WindowInsets.areStatusBarsVisible`

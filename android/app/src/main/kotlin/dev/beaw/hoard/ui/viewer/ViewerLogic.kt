@@ -14,6 +14,7 @@ import dev.beaw.hoard.flows.states
 import dev.beaw.hoard.ui.grid.GridLogic
 import dev.beaw.hoard.ui.grid.GridReason
 import dev.beaw.hoard.ui.grid.reasonOf
+import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,8 +77,11 @@ sealed interface ViewerPage {
     /** A video whose picture this device cannot decode, played as a sound. */
     data class SoundOfVideo(val file: ViewerFile) : ViewerPage
 
-    /** A [video] or a sound this device cannot decode; [format] is its format's name when known. */
-    data class CannotPlay(val video: Boolean, val format: String?) : ViewerPage
+    /**
+     * A [video] or a sound this device cannot decode; [format] is its format's name when known.
+     * [decodingFailed]: it has a decoder, which failed on this file.
+     */
+    data class CannotPlay(val video: Boolean, val format: String?, val decodingFailed: Boolean = false) : ViewerPage
 
     /** A picture Android cannot decode; [typeName] is its format's name when known. */
     data class CannotDecode(val typeName: String?) : ViewerPage
@@ -90,6 +94,36 @@ sealed interface ViewerPage {
 
     /** The item was deleted while it was open; [hasNext] says whether there is an item after it. */
     data class Gone(val hasNext: Boolean) : ViewerPage
+}
+
+/**
+ * The shape (width over height) of the picture the player reports: its [width] and [height]
+ * (Media3 has applied the rotation) and [pixelRatio]; null while either side is 0.
+ */
+fun videoAspect(width: Int, height: Int, pixelRatio: Float): Float? {
+    if (width <= 0 || height <= 0) return null
+    val ratio = if (pixelRatio > 0f) pixelRatio else 1f
+    return width * ratio / height
+}
+
+/**
+ * Whether the viewer closing on [page] shrinks into the item's tile: media does, unless a
+ * picture is [zoomed]; a state page fades in place, as the viewer does when the tile or the
+ * shape is not known.
+ */
+fun shrinksIntoTile(page: ViewerPage?, zoomed: Boolean): Boolean = !zoomed && when (page) {
+    is ViewerPage.Failed, is ViewerPage.CannotPlay, is ViewerPage.CannotDecode, is ViewerPage.OtherKind, is ViewerPage.Gone -> false
+    else -> true
+}
+
+/**
+ * Whether a frame laid out [width] by [height] pixels has the [aspect]'s shape, give or take the
+ * pixel each side is rounded to: a very wide or tall frame is a few pixels on one side, where a
+ * pixel is more than a percent.
+ */
+fun hasShape(width: Int, height: Int, aspect: Float): Boolean {
+    if (width <= 0 || height <= 0 || aspect <= 0f) return false
+    return abs(width - height * aspect) <= 1f + aspect || abs(height - width / aspect) <= 1f + 1f / aspect
 }
 
 /** The title bar's title: the item's title, else its file's name, else nothing. */
@@ -132,6 +166,7 @@ fun viewerPage(state: ViewerState, imageFailed: ImageFailure?, playFailed: PlayF
             val video = item.kind == ItemKind.VIDEO
             when (playFailed) {
                 is PlayFailure.CannotPlay -> ViewerPage.CannotPlay(video, playFailed.format)
+                is PlayFailure.CannotDecode -> ViewerPage.CannotPlay(video, playFailed.format, decodingFailed = true)
                 PlayFailure.Stream -> ViewerPage.Failed(GridReason.NoAnswer, true)
                 PlayFailure.NoPicture -> if (video) ViewerPage.SoundOfVideo(file) else ViewerPage.Sound(file, item.cover)
                 null -> if (video) ViewerPage.Video(file) else ViewerPage.Sound(file, item.cover)

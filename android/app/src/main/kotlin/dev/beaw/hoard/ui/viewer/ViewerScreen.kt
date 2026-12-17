@@ -607,6 +607,8 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     // Once popped: the grid is scrolled so the item's tile is in view, and the media shrinks into it.
     val exit: suspend () -> Unit = remember {
         suspend {
+            // The page as the finger left it, before anything the close sets changes what is drawn.
+            val closing = model.view?.page
             leaving = true
             shrinkFrom = media().first
             exiting = true
@@ -615,7 +617,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
             // The grid lays the tile out where it now is.
             withFrameNanos { }
             withFrameNanos { }
-            shrinkTo = if (zoomed) null else tileXform(state?.item)
+            shrinkTo = if (shrinksIntoTile(closing, zoomed)) tileXform(state?.item) else null
             shrink.animateTo(1f, tween(MOVE_MILLIS, easing = EmphasizedEasing))
         }
     }
@@ -988,6 +990,10 @@ private fun CurrentPage(
     val pagePadding = Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 64.dp)
     // Only a picture zooms.
     if (view.page !is ViewerPage.Picture) LaunchedEffect(Unit) { onZoomed(false) }
+    // The shape the player last reported for this item, kept when the player is let go.
+    var aspect by remember(item?.id) { mutableStateOf<Float?>(null) }
+    val reported = playerState?.takeIf { it.mediaId == playRequest(view)?.id }?.videoAspect
+    if (reported != null && reported != aspect) aspect = reported
     when (val page = view.page) {
         ViewerPage.Waiting -> Box(Modifier.fillMaxSize().tapToToggle(onTap)) {
             Enlarged(item)
@@ -1001,6 +1007,8 @@ private fun CurrentPage(
             onTap = onTap,
             onClick = onPlayPause,
             onSeek = { by -> player?.let { it.seekTo((it.currentPosition + by).coerceAtLeast(0)) } },
+            itemId = item?.id,
+            aspect = aspect,
         ) { Enlarged(item) }
         is ViewerPage.Sound -> SoundPage(view.title, view.state.details?.description, page.cover, noPicture = false, onTap = onTap)
         is ViewerPage.SoundOfVideo -> SoundPage(view.title, view.state.details?.description, null, noPicture = true, onTap = onTap)
@@ -1008,8 +1016,13 @@ private fun CurrentPage(
             if (page.video) R.drawable.videocam else R.drawable.music_note,
             stringResource(if (page.video) R.string.viewer_cant_play_video else R.string.viewer_cant_play_sound),
             pagePadding.tapToToggle(onTap),
-            body = page.format?.let { stringResource(R.string.viewer_no_decoder_named, it) }
-                ?: stringResource(R.string.viewer_no_decoder),
+            body = if (page.decodingFailed) {
+                page.format?.let { stringResource(R.string.viewer_couldnt_decode_named, it) }
+                    ?: stringResource(R.string.viewer_couldnt_decode)
+            } else {
+                page.format?.let { stringResource(R.string.viewer_no_decoder_named, it) }
+                    ?: stringResource(R.string.viewer_no_decoder)
+            },
             first = StatusButton(stringResource(R.string.open_in_another_app), tonal = true, onClick = onOpenElsewhere),
         )
         is ViewerPage.CannotDecode -> StatusPage(

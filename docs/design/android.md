@@ -234,7 +234,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   held, else Can't reach; `Ended(DeviceRevoked)` is No longer paired and any other
   `Ended` Couldn't open. `shownSomething` is whether the grid of the place shown, whichever it is, has shown
   anything (`GridView.shownSomething`: Ready or Empty at least once since the grid was
-  made). `LibraryFrameLogic` (over
+  made). While the banner is the page, a tab switch, or the shown grid's status reaching Ready
+  or Empty from something else (a request that succeeded), calls `retryNow` once
+  (`retryOnActivity`, `gridRequestSucceeded`), so the banner does not wait out the core's
+  backoff, which doubles to 30 s and starts at that cap after a stream that lived under 30 s
+  (owner, 2026-12-16). `LibraryFrameLogic` (over
   the core, and the same `LocalNetworkGate` as pairing) combines `ShellModel.states()` and
   `HoardCore.libraries()` into `FrameState`, asks the gate while the connection is failing,
   logs a refusal that ended the connection once under the tag `Library`, and does
@@ -271,8 +275,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   following the dispatcher's back events, so the gesture shrinks this area only; its
   `onBack` is `TabStacks.back`. A `BackHandler` shows All from the top of the Inbox,
   Collections or Tags; at All's top nothing handles back and it leaves the app. Each
-  place's page (`PlacePage`) holds its own bar and banner, which slide by its own
-  `BarScroll` (at the very top the bar is shown in full): the search bar at a top level,
+  place's page (`PlacePage`) holds its own banner and bar, which slide by its own
+  `BarScroll` (at the very top the bar is shown in full). The banner is drawn first, at the
+  very top, with its error container colour reaching under the status bar (it pads for the
+  top inset itself); while it is shown the bar below pads no more for the status bar. Both
+  slide away together, and the colour leaves the status bar with them. The bar is: the search bar at a top level,
   `PlaceBar` (a `TopAppBar`: back, the name, the parent's name beneath) in a collection or
   tag; so the bar moves with its page. `GridsViewModel` holds a `GridHolder` for each
   `Place` shown. A grid is closed only when its place is on no tab's stack (`retain`) and no
@@ -342,8 +349,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   loaded, both forgotten when the tile leaves composition (`TileSpotsTest`). The
   frame lays the grid out under the status bar and, in the rail layout, the gesture bar:
   only the horizontal insets are padded around it, its `contentPadding` puts the first
-  row under the search bar and banner (measured) and the last above the gesture bar, and
-  the search bar and banner, over it, slide up and down by `BarScroll`, a
+  row under the banner and search bar (measured) and the last above the gesture bar, and
+  the banner and search bar, over it, slide up and down by `BarScroll`, a
   `NestedScrollConnection` on the grid's area that follows what the grid consumed. The
   pull indicator and the pill ride with the bar; the pill never goes above the status
   bar's bottom, since the status bar takes the touches over it (seen on the emulator,
@@ -569,7 +576,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   error, is `CannotPlay`
   with the format named from the track's MIME type by `formatName`; a video whose picture
   is unsupported but whose sound is not is `NoPicture`; a container Media3 cannot read is
-  `CannotPlay` with no name; anything else is `Stream`, Couldn't load with Try again),
+  `CannotPlay` with no name; a decoder that fails on the file, `ERROR_CODE_DECODING_FAILED`,
+  is `CannotDecode(format)`, the same page with "This device couldn’t decode its…" (decision
+  0072); anything else is `Stream`, Couldn't load with Try again),
   `playErrorOf` (Media3's error code to a decoder error, a file not read or the stream's) and
   `decoderMimeOf` (the MIME type from a decoder error's message, since a `MediaController`
   passes the error's message and code but not its `rendererFormat`; a label may hold commas),
@@ -580,7 +589,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   subtitles the viewer does not draw as text, `DRAWN_SUBTITLES`: PGS, VobSub and DVB are
   pictures; a track's type is read from `codecs` when Media3 has parsed it into its own cues).
   `ViewerLogic` gains the pages `Video`, `Sound(cover)`, `SoundOfVideo` and
-  `CannotPlay(video, format)` and `playFailed`; a stream failure is forgotten once another
+  `CannotPlay(video, format, decodingFailed)` and `playFailed`; a stream failure is forgotten once another
   item shows (`keptPlayFailure`), so coming back tries it again. `Controls.kt` draws them: `PlayerState`, the
   player's own `Player.Listener`, refreshed on its events and every 250 ms while playing;
   `VideoPage`, Media3's `ContentFrame` on a texture view (so the picture follows the grow,

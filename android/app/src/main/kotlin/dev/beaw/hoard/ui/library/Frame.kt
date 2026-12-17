@@ -8,6 +8,7 @@ import dev.beaw.hoard.core.LibraryEntry
 import dev.beaw.hoard.core.LastShown
 import dev.beaw.hoard.core.LibraryRole
 import dev.beaw.hoard.core.Place
+import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.ui.pairing.addressInWords
 import dev.beaw.hoard.core.ShellState
@@ -90,6 +91,24 @@ fun framePage(
  */
 fun pageForGrid(connection: ShellConnection, grid: GridView?, local: Boolean, address: String): FramePage =
     framePage(connection, grid?.shownSomething == true, local, address)
+
+/**
+ * Whether an event of the person's activity (a tab switch) or of the grid's (a request that
+ * succeeded) asks the core to try the library at once, instead of waiting out its backoff: only
+ * while the banner is the page, that is `Retrying` with something shown. Can't reach has its own
+ * Try again; nothing is retrying otherwise.
+ */
+fun retryOnActivity(connection: ShellConnection, shownSomething: Boolean): Boolean =
+    connection is ShellConnection.Retrying && shownSomething
+
+/**
+ * Whether the grid's status going from [previous] to [now] is a request that succeeded: it
+ * reached Ready or Empty from something else. Null is the first status seen, which is no event.
+ */
+fun gridRequestSucceeded(previous: GridStatus?, now: GridStatus): Boolean {
+    fun answered(s: GridStatus) = s is GridStatus.Ready || s is GridStatus.Empty
+    return previous != null && answered(now) && !answered(previous)
+}
 
 /**
  * Whether the shown library's grids are made anew: its connection left `Ended` (a refused

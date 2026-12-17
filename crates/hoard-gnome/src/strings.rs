@@ -1854,6 +1854,16 @@ pub fn viewer_no_decoder() -> &'static str {
     "This device has no decoder for it"
 }
 
+/// Android viewer, the body under a can't-play title when the device has a decoder for the format but it failed on this file ({format} is its name, such as VP9)
+pub fn viewer_couldnt_decode_named(format: &str) -> String {
+    format!("This device couldn’t decode its {format}")
+}
+
+/// Android viewer, the body under a can't-play title when the device has a decoder for the format but it failed on this file, when the format's name is not known
+pub fn viewer_couldnt_decode() -> &'static str {
+    "This device couldn’t decode it"
+}
+
 /// Android viewer, the body of the page for a file of no kind Hoard shows: its kind's name ({kind}, such as PDF) and its size ({size}, such as 2.4 MB)
 pub fn viewer_kind_and_size(kind: &str, size: &str) -> String {
     format!("{kind}, {size}")

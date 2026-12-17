@@ -78,10 +78,11 @@ Follow the existing patterns in `crates/hoard-server/src/blobs.rs` (blocking fil
 ## State
 
 Approved by the owner, 2026-12-17. Implementation in progress: step 1 (the holding folder
-in `blobs.rs`, with its tests) and step 4's `tests/jobs.rs` and `tests/ingest.rs` changes
-are committed.
+in `blobs.rs`), step 2 (reconcile holds, puts back, expires, goes on past failures,
+reports every 16th folder) and step 4 (`tests/jobs.rs`, `tests/ingest.rs`,
+`Thumbnails::list`) are committed with their tests passing.
 
 ## Next step
 
-Implementer: step 2 (reconcile), then 3 (media), the rest of 4 (`Thumbnails::list`), 5
-(documentation).
+Implementer: step 3 (media re-check under a pin, with its two tests in `tests/media.rs`),
+then 5 (documentation), then clippy and fmt on `hoard-server`.

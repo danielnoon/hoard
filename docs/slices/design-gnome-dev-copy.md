@@ -106,7 +106,7 @@ Found while planning, from the code at `3d4fd5a`:
 
 ## State
 
-Planned. Waiting for the owner's approval.
+Approved by the owner, 2026-12-17.
 
 ## Next step
 

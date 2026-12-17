@@ -788,8 +788,9 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 - **F9** opens and closes the details, in either layout, with the focus anywhere on the
   page. The keys that step or zoom are the media's: with the focus inside the details
   they are left to what is there (selecting text); Escape, F9 and F11 work everywhere on
-  the page. Where the details take edits, Page Up and Page Down step from inside them
-  too ([From item to item](#from-item-to-item)).
+  the page. Page Up and Page Down are the exception: they step from inside the
+  details too, whichever form the details have
+  ([From item to item](#from-item-to-item)).
 - **Escape**, in order: closes an open menu; leaves fullscreen; closes the details when
   they are a sheet; otherwise goes back to the grid. Where the details take edits there
   are two more steps after the first ([Keys in the details](#keys-in-the-details)).
@@ -881,7 +882,9 @@ may not sees this one, which only shows
 - A field's row is an `AdwActionRow` in the `property` style, its value the subtitle,
   selectable, with no markup. A rating is five stars with the accessible label "4 of 5".
   A web address (`http` or `https` only) is a row that opens with `GtkUriLauncher` and
-  carries the external-link icon; any other address is shown as text.
+  carries the external-link icon; any other address is shown as text. From
+  `vm-item-editing` on, a row opens what the core gives as the field's link, which a
+  source or a web address written without its scheme has too.
 - File rows: Kind, Size, Length (a video or a sound), then Pages, Versions and
   Attachments only when there are more than one (any, for attachments).
 - A section with nothing in it is left out, heading and all.
@@ -932,20 +935,26 @@ shows as the other form shows it.
   values of the rows it touches and nothing else. Rows come and go only when the
   library's fields change or the user's role does. This form never rebuilds itself as
   the other form does, so the focus stays where it is.
-- **The pane shows what the library holds.** The one exception is text that was typed
-  and is not saved, which stays in its row until it is saved or put back
+- **The pane shows what the library holds,** and an edit from the moment it is made.
+  The one exception is text that was typed and is not saved, which stays in its row until it is saved or put back
   ([Saving](#saving)).
 - While the library's custom fields cannot be read, an item's custom values show as
   the other form shows them and cannot be edited; the rest can.
-- Loading, a failed load and an item that is gone are the other form's: the title
-  shows at once, the sections give way to the spinner or to "Couldn't load the
-  details", and nothing shows for an item that is gone.
+- **Loading does not take the form away.** While an item's details are being read,
+  the rows are empty and take no change, and the focus stays where it is; if that
+  takes more than a second an `AdwSpinner` shows at the end of the Title row. A row
+  that takes no change is not editable, rather than insensitive, so that it keeps the
+  focus.
+- A load that failed is the other form's "Couldn't load the details" with "Try Again",
+  in the sections' place, and a focus that was in them goes to Try Again. For an item
+  that is gone nothing shows beneath the header, and the focus goes to the media.
 
 #### Title and description
 
 - **Title:** an `AdwEntryRow` titled "Title". An item with none has an empty row: its
   file name, which the viewer's header shows in a title's place, is not put there. The
-  header follows the row once it is saved.
+  row is filled from the details alone (`Details::title`), never from the header's
+  text. The header follows the row once it is saved.
 - **Description:** custom, a row that looks as an entry row does and holds several
   lines: an `AdwPreferencesRow` with the caption "Description" over a `GtkTextView`
   that wraps. It is as tall as its text, eight lines at most, and scrolls within itself
@@ -978,14 +987,25 @@ change is saved as it is made:
 - **Suggestions leave out the tags the item carries.** Entering the name of one of
   those empties the entry and changes nothing.
 - The entry takes 128 characters, the most a tag's name has. Its placeholder, while
-  the item has no tag, is "Add tags".
+  the item has no tag, is "Add tags". A tab or a line break in what is pasted becomes
+  a space, so a name entered is always one the library can take.
+- **Text typed and not entered is not an edit.** It stays in the entry while the item
+  does: through Tab, a click elsewhere and the details closing and opening. A step to
+  another item, and leaving the viewer, empty the entry, and no toast says so: a part
+  of a name must never become a tag by itself.
+- **For a role that may not make tags,** a name entered that is no suggestion is sent
+  all the same, since it may be a tag's alias. When the library refuses it as not
+  allowed, the toast is "You can't make new tags in this library".
+- While the viewer does not yet know the item it has stepped to (its tile is still
+  being read), Enter in the entry does nothing and the text stays.
 - **A chip** (3) is two buttons in one pill. Its name, with `tag-symbolic`, goes to the
   tag as a place, as in the other form, with the whole path as its tooltip. A small
   `window-close-symbolic`, tooltip "Remove", takes the tag off the item at once: the
   chip goes at once and comes back if the library refuses. Nothing asks first, and
   nothing undoes it in M2: the tag is added again by typing it.
-- **Backspace in the empty entry removes nothing here** (4), as it does in Add With
-  Options, where nothing is saved yet. It moves the focus to the last chip, and only a
+- **Backspace in the empty entry removes nothing here** (4). In Add With Options it
+  removes the last chip, where nothing is saved yet. Here it moves the focus to the
+  last chip, and only a
   press of its own does: a Backspace held down to empty the entry stops at the empty
   entry. On a chip, Backspace or Delete removes it, and the focus goes to the chip
   before it, or to the entry when there is none. Left and Right move from chip to chip;
@@ -1003,8 +1023,8 @@ change is saved as it is made:
 
 | Type | Fields | Row | With no value |
 |---|---|---|---|
-| Text | Artist; a custom text | An `AdwEntryRow` titled with the field's name (1) | The title alone |
-| Web address | Source; a custom URL | An `AdwEntryRow` whose input purpose is a URL, taking 2,048 characters. While the saved value is an `http` or `https` address, a flat `adw-external-link-symbolic` button at its end, tooltip "Open Link", opens it with `GtkUriLauncher` (2) | The title alone |
+| Text | Artist; Source; a custom text | An `AdwEntryRow` titled with the field's name (1). Source's has, while what is saved is a web address, a flat `adw-external-link-symbolic` button at its end, tooltip "Open Link", which opens it with `GtkUriLauncher` (2) | The title alone |
+| Web address | A custom URL | An `AdwEntryRow` whose input purpose is a URL, taking 2,048 characters, with the same button | The title alone |
 | Number | A custom number | An `AdwEntryRow` whose input purpose is a number (3) | The title alone |
 | Rating | Rating | An `AdwActionRow` with five stars at its end (4), custom | Five empty stars |
 | Date | Created; a custom date | An `AdwActionRow` with the day at its end, as "14 Mar 2026"; activating it opens [the date popover](#a-date) (5, 8) | "Not Set", dimmed |
@@ -1017,8 +1037,14 @@ change is saved as it is made:
   What is typed is saved without the space before and after it.
 - **A number** is written as the other form shows it, and the entry reads that back.
   It also reads a comma as the decimal mark. Anything else is not a number.
-- **A web address** must be whole, with its scheme, as the library requires
-  ([data-model.md](data-model.md#fields)): "example.org/x" is not one.
+- **Source takes any text** (owner; [decision 0075](../decisions/0075-an-items-source-is-any-text.md)):
+  "Scanned artwork", "Sketchbook 3" or an address, saved as it is typed. Its button
+  shows while the core gives the saved value a link ([core.md](core.md#editing-an-item)):
+  an `http` or `https` address, or one with its scheme left off, such as
+  "example.org/red-panda", which opens as `https://example.org/red-panda`.
+- **A custom web address** is forgiving of the same: typed with its scheme left off it
+  is saved with `https://` before it, and the row then shows it so. Text that is no
+  address with or without a scheme, "see the back" for one, is not valid.
 - **The stars** are one control and one stop for Tab: five flat buttons,
   `starred-symbolic` up to the rating and `non-starred-symbolic` after it. A click on a
   star sets that rating; a click on the star that is the rating clears it. With the
@@ -1029,8 +1055,10 @@ change is saved as it is made:
   choice another device renames or removes changes in the list as it happens.
 - A row that is picked from (the stars, a date, a choice, a yes/no) saves the moment
   the pick is made and shows it at once.
-- A custom field of a type this version does not know shows its value as the other
-  form does and cannot be edited.
+- A custom field of a type this version does not know has no row: the core leaves it
+  out of both forms.
+- Hiding the built-in fields a library does not use is issue #49's, with M3's Library
+  Settings.
 
 ##### A date
 
@@ -1038,7 +1066,7 @@ A date is a moment ([decision 0041](../decisions/0041-a-custom-date-is-a-moment.
 and the pane shows and edits its day, in the computer's time zone (owner).
 
 - The popover hangs from the row and holds a `GtkEntry`, a `GtkCalendar` under it and,
-  when the field has a value, a flat "Clear" ([details-fields](mockups/gnome/details-fields.png) (8)).
+  when the field has a value, a "Clear" button ([details-fields](mockups/gnome/details-fields.png) (8)).
 - **The entry** takes the day as year, month and day, "1987-06-02", the form the
   query language writes; its placeholder is "YYYY-MM-DD". The popover opens with the
   focus in it, the value's day there and selected. As soon as what is typed is a day,
@@ -1075,7 +1103,10 @@ Each edit saves itself; nothing is a form with a button
   typed to the item it was typed on before the next item shows.
 - **Quitting:** text being typed is saved as the window closes, and Hoard waits for
   edits on their way, two seconds at most, before it stops the library
-  ([Background and quitting](#background-and-quitting)).
+  ([Background and quitting](#background-and-quitting)). `gnome-details-tags`, the
+  first slice with an edit to wait for, builds the wait.
+- **The window losing the keyboard** (Alt+Tab to copy an address) is not the focus
+  leaving a row: the row keeps its text unsaved and its place.
 
 #### An edit that is not saved
 
@@ -1089,14 +1120,20 @@ click to make again.
 |---|---|---|
 | **It is not valid:** not a web address, not a number. Found before anything is sent | Stays in its row, which takes the `error` style, with the reason in a note under it (1). Nothing is sent until it is changed | Cannot happen: a pick offers only what is valid |
 | **The library did not answer,** or failed | Stays in its row, marked the same way, with "Not saved: the library did not answer" and "Try Again" in the note (2) | The row goes back to what the library holds, and a toast says "Couldn't save “Rating”", "Couldn't add the tag “ink”" or "Couldn't remove the tag “ink”", with "Try Again" (4) |
-| **The library refused it:** the role no longer allows it, or the field, the choice or the tag is no more | Stays, marked, with the reason and no Try Again | The row goes back, and a toast gives the reason, with no button |
+| **The library refused it:** the role no longer allows it, or the field, the choice or the tag is no more | Stays, marked, with the reason and no Try Again | The row goes back, and the same toast shows with no button; where it is the role, the toast is "You can no longer edit items in this library" |
 
 - **The note** is custom: a row of the same list, directly under the row it speaks of,
   not activatable, holding `dialog-warning-symbolic`, the sentence in small text and,
   where the table gives one, a flat button. It goes when the text is saved or put
   back.
 - **Try Again** sends the same edit again. In the note it sends the row's text as it
-  now is. On a toast it is there only while the item is still the one shown.
+  now is. A toast with Try Again goes when its row is edited again or its item is
+  left, so it can never put an older pick over a newer one.
+- **A pick that fails after its item was left** (a tag entered just before a step is
+  the usual one) has a toast that names the item and has no button: "Couldn't add the
+  tag “ink” to “Red panda, study 3”", "Couldn't save “Rating” of “Red panda, study 3”".
+- A pick the core finds not valid, which only a choice removed that very moment can
+  be, is met as one the library refused.
 - **Nothing is tried again by itself**, and nothing is kept to send when the library
   is back: an edit made while the library cannot be reached fails as any other.
 - **Leaving the item with text that is not saved drops it**, whether it was not valid
@@ -1107,8 +1144,8 @@ click to make again.
 - **An item that is gone** needs no words of its own: an edit to it fails, and the
   viewer shows [This Item Is Gone](#states-1).
 - The reasons, in words: "The library did not answer"; "You can no longer edit items
-  in this library"; "The library did not accept this"; "A web address starts with its
-  scheme, such as https://"; "This is not a number"
+  in this library"; "The library did not accept this"; "This is not a web address";
+  "This is not a number"
   ([Reasons in words](#reasons-in-words)).
 
 #### A change from another device
@@ -1123,7 +1160,10 @@ click to make again.
   device's value. The note goes either way. The same holds for text that could not be
   saved, whose note then carries both sentences.
 - A field that is deleted takes its row with it, and a field that is defined gets one,
-  as it happens. A change of the user's role to one that may not edit turns the pane
+  as it happens. A field renamed keeps its row, which moves to its new place with
+  whatever is in it. Text not saved in the row of a field that is deleted, or whose
+  type changes, is dropped as it is when its item is left, with the same toast. A
+  change of the user's role to one that may not edit turns the pane
   into the other form, and text not saved then is dropped as it is when its item is
   left.
 - **The grid under the viewer does not move** while the viewer is open
@@ -1140,18 +1180,18 @@ Going through a run of items with the details open is what the pane is kept open
 ([search-and-viewing.md](search-and-viewing.md#tagging-ergonomics)).
 
 - **Page Up and Page Down step from anywhere on the viewer's page** (owner), the
-  details' rows included ([details-tags](mockups/gnome/details-tags.png) (5)). The
-  side buttons and the scroll wheel over the media step as they always did, and leave
-  the focus where it is. Home, End, Left, Right, Space and the letters stay with
+  details' rows included, in either form
+  ([details-tags](mockups/gnome/details-tags.png) (5),
+  [details-edit](mockups/gnome/details-edit.png) (6)). The side buttons and the scroll
+  wheel over the media step too, and leave the focus where it is. Home, End, Left, Right, Space and the letters stay with
   whatever in the details has the focus.
 - **The focus stays on the same control** across a step: the tag entry, or the row of
   the same field. A focus on a chip goes to the tag entry. Enter a tag, Page Down, and
   type the next item's.
-- Until the new item's details have arrived, the Title row shows the title its tile
-  had and the other rows are empty and take no change. The tag entry takes typing at
-  once, and a tag entered then is added to the new item all the same.
-- If the details take more than a second, or fail, the sections give way as in the
-  other form, and a focus that was in them goes to the media.
+- Until the new item's details have arrived the rows are empty and take no change
+  ([Editing the details](#editing-the-details)). The tag entry takes typing at once,
+  and a tag entered then is added to the new item all the same: a tag needs the item
+  and not its details. However long the details take, the focus stays.
 - The pane keeps its scroll position across a step, where the other form returns to
   its top.
 - Following a chip to its place and coming back returns to the item with the pane as
@@ -1173,12 +1213,19 @@ Going through a run of items with the details open is what the pane is kept open
 
 - **Escape** on the viewer's page, in order: closes an open menu or popover (the
   suggestions, a date, a list of choices); puts back text that is typed and not saved
-  in the row that has the focus; moves the focus from the details to the media; leaves
+  in the row that has the focus, which for the tag entry is emptying it; moves the focus from the details to the media; leaves
   fullscreen; closes the details when they are a sheet; goes back to the grid. Two
   presses to abandon an edit therefore never leave the viewer.
 - F9 closes the details from inside them too: what is being typed is saved, and the
   focus goes to the media.
-- Ctrl+T is in the Viewer section of Keyboard Shortcuts, as "Add tags".
+- **While a date's popover or a list of choices is open**, every key but Escape, F9
+  and F11 is its own, as for the control bar's menus; F9 closes it with the details.
+  The suggestions are not such a popover: Page Up, Page Down and Ctrl+T work with them
+  open, and close them.
+- Ctrl+T is in the Viewer section of Keyboard Shortcuts, as "Add tags". For someone
+  who may not edit it does nothing and is not listed. While the form has given way to
+  "Couldn't load the details" or to an item that is gone, it opens the details and
+  does no more.
 - Ctrl+C and Ctrl+V with the focus in a row are the row's.
 
 #### Editing in the narrow sheet
@@ -1189,12 +1236,12 @@ Under 700 sp the form is the same rows in the same order, in
 [the sheet](#the-viewer-in-a-narrow-window), with the same keys.
 
 - The sheet keeps its height, 45% of the page at most, and scrolls. A row that takes
-  the focus is scrolled into view.
+  the focus is scrolled into view (2).
 - A popover (the suggestions, a date, a list of choices) hangs from its row and may
   reach over the media above the sheet (1).
 - Toasts are the window's, as everywhere.
 - Previous and next keep the sheet open and the focus where it is, as beside the
-  media.
+  media (3).
 
 #### Starting copy of the editing form
 
@@ -1208,7 +1255,7 @@ Under 700 sp the form is the same rows in the same order, in
 | The link button | Open Link (tooltip) |
 | The stars, to a screen reader | Rating; 4 of 5; Not rated |
 | Notes | Not saved: the library did not answer; Try Again; Changed on another device |
-| Toasts | Couldn't save “Rating”; Couldn't add the tag “ink”; Couldn't remove the tag “ink”; “Source” of “Red panda, study 3” was not saved; 3 changes to “Red panda, study 3” were not saved; You can't make new tags in this library |
+| Toasts | Couldn't save “Rating”; Couldn't add the tag “ink”; Couldn't remove the tag “ink”; Couldn't add the tag “ink” to “Red panda, study 3”; Couldn't save “Rating” of “Red panda, study 3”; You can no longer edit items in this library; “Source” of “Red panda, study 3” was not saved; 3 changes to “Red panda, study 3” were not saved; You can't make new tags in this library |
 
 ### The viewer in a narrow window
 
@@ -1629,7 +1676,8 @@ What a person sees of it:
   otherwise "Shared on the network" while sharing is on; otherwise "Library running".
 - **Quitting** is Ctrl+Q, or the close button beside Hoard in Background Apps. Both
   stop the library: the window goes at once, and the app stays alive for up to 15
-  seconds while the server drains. Opening Hoard meanwhile does nothing. The main menu
+  seconds while the server drains. An edit to an item's details that is on its way
+  is waited for first, two seconds at most ([Saving](#saving)). Opening Hoard meanwhile does nothing. The main menu
   has no Quit (owner, 2026-12-08).
 - **Opening Hoard** again from the launcher brings the window back where it was.
 
@@ -1684,7 +1732,7 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 | `vm-upload-queue`, `ingest-commit`, `tags` | An add can name a tag that does not exist yet, which is made when the add is committed |
 | `vm-sharing`, `sharing`, `pairing` | When the listener cannot be opened, the reason in a form the app can put into words. For an add-a-device code: when it runs out, and the name of the device that used it |
 | `vm-item` | Whether an item is an animated image, for its badge; a file's type's name |
-| `vm-item-editing` | For the item the viewer shows: every field the library has, with its type, its choices, whether it can be edited and its value or none, in the order the pane shows them. Commands that add a tag by id or by name, remove a tag, set a field and clear a field, each answering when the library has, with a typed reason when it fails. Whether the role may edit items and may make tags. A grid that stays where it is under an open viewer when the edit is this device's own ([core.md](core.md#editing-an-item)) |
+| `vm-item-editing` | For the item the viewer shows: every field the library has, with its type, its choices, whether it can be edited, its value or none and the address the value opens when it is a web address, in the order the pane shows them. Commands that add a tag by id or by name, remove a tag, set a field and clear a field, each answering when the library has, with a typed reason when it fails. Whether the role may edit items and may make tags. The commands name their item by id. A grid under an open viewer that meets this device's own edit as it meets another device's, in place ([core.md](core.md#editing-an-item)) |
 | `vm-formats` | For an item whose file the library converted, its original: where to fetch it, its name, its type's name and its size. For a file the library refused, which of the two reasons |
 | The GNOME app | The server's last lines of output and both versions, for Copy Details |
 
@@ -1715,8 +1763,9 @@ A slice that finds the design cannot be built as written stops and says so.
   value that has a line break; whether `GtkCalendar`'s `day-selected` also fires when
   only the month is changed, which must not save; telling a Backspace that is held
   from one that is pressed; a popover hung from a row inside `AdwBottomSheet`; the
-  on-screen keyboard with the sheet open; and the `error` style on a row that is not
-  an entry row.
+  on-screen keyboard with the sheet open; the `error` style on a row that is not
+  an entry row; and how a row tells the focus moving to another widget from the
+  window losing the keyboard.
 
 ## Findings this rests on
 

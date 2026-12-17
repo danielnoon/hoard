@@ -38,10 +38,10 @@
 <div class="mock" style="display:flex;flex-direction:row;gap:22px;padding:6px;overflow:visible;align-items:flex-start;flex-wrap:wrap;width:1060px">
 <div class="panel"><p class="pcap">Not valid</p><div class="win dark sm frag" style="height:250px">
   <div class="group"><h5>Fields</h5><div class="boxed">
-    <div class="arow s"><span class="t dim">Artist</span></div>
-    <div class="arow s err"><span class="t cap"><small>Source</small>example.org/red-panda</span></div>
-    <div class="arow note"><i data-i="warning"></i><span>A web address starts with its scheme, such as https://</span></div>
-    <div class="arow s"><span class="t">Created</span><span>14 Mar 2026</span></div>
+    <div class="arow s"><span class="t cap"><small>Source</small>Scanned artwork</span></div>
+    <div class="arow s err"><span class="t cap"><small>Print width, cm</small>about 30</span></div>
+    <div class="arow note"><i data-i="warning"></i><span>This is not a number</span></div>
+    <div class="arow s"><span class="t">Printed</span><span>Yes<i data-i="down" class="drop"></i></span></div>
   </div></div>
 </div></div>
 <div class="panel"><p class="pcap">Typed, and not saved</p><div class="win dark sm frag" style="height:250px">
@@ -74,11 +74,11 @@
 </div>
 </div>
 <ol class="notes">
-  <li>Text that is not valid is never sent. Its row is marked and a note under it says why; the text stays to be put right, and Escape puts back what the library holds.</li>
+  <li>Text that is not valid (here, a number that is not one) is never sent. A source takes any text. The row is marked and a note under it says why; the text stays to be put right, and Escape puts back what the library holds.</li>
   <li>Typed text the library could not be given stays in its row, marked, so it is not lost. Try Again sends it again; nothing is tried again by itself. Leaving the item drops it, and a toast says so.</li>
   <li>Another device changed the description while it was being typed. The typing stays; saving it replaces the other value, and Escape shows the other value instead.</li>
-  <li>A pick (a star, a date, a choice, a tag added or removed) that could not be saved goes back to what the library holds, and a toast says so, with Try Again.</li>
-  <li>Someone whose role may not edit sees the details as before: the title large, a row only for a field that has a value, chips without a cross, and nothing that takes a change.</li>
+  <li>A pick (a star, a date, a choice, a tag added or removed) that could not be saved goes back to what the library holds, and a toast says so, with Try Again where trying again can help.</li>
+  <li>Someone whose role may not edit sees the details that only show: the title large, a row only for a field that has a value, chips without a cross, and nothing that takes a change.</li>
 </ol>
 </body>
 </html>

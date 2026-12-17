@@ -41,8 +41,17 @@ The owner chose, on 2026-12-16, the recommended option of each:
   calendar. Its time of day is kept, and a value set where there was none is at noon
   ([decision 0041](0041-a-custom-date-is-a-moment.md)).
 
-Someone who may not edit keeps the pane as it was built. The design that follows from
-these is [gnome-screens.md](../design/gnome-screens.md#editing-the-details),
+With the design, on the same day, the owner approved what the session had settled in
+writing it: Artist is edited beside Rating, Source and Created, as the server's
+endpoint has it, where [decision 0066](0066-gnome-details-are-edited-in-m2.md) named
+three; the fields' order is Rating, Artist, Source, Created, the custom fields by
+name, Added, Changed; Ctrl+T, "Add tags", puts the focus in the tag entry; Backspace
+in the empty tag entry moves the focus to the last chip and removes nothing; quitting
+waits two seconds at most for an edit on its way; and the roadmap's
+`gnome-details-fields` is two slices, `gnome-details-text` and `gnome-details-picks`.
+
+Someone who may not edit keeps the pane as it was built, but for Page Up and Page
+Down. The design that follows from these is [gnome-screens.md](../design/gnome-screens.md#editing-the-details),
 [interaction.md](../design/interaction.md#editing-in-the-details) and
 [core.md](../design/core.md#editing-an-item).
 
@@ -54,11 +63,13 @@ these is [gnome-screens.md](../design/gnome-screens.md#editing-the-details),
   the focus from the details to the media, before it does what it did.
 - The core's viewer lists every field the library has, with its type and its choices,
   where it listed only the values an item has. Both apps' built details change with it.
-- A notice of this device's own edit must not reload the grid under an open viewer, or
-  an item whose tag was the search would leave the run while it is being tagged. The
-  core's grid meets such a notice as it meets another device's.
+- The grid under an open viewer does not reload, so an item whose tag was the search
+  stays in the run while it is being tagged. A notice of this device's own edit, which
+  today marks that grid as one that may have changed, is met as another device's is,
+  in place, so that going back does not find the pill after every tag.
 - Text that could not be saved is dropped when its item is left, with a toast: nothing
   is kept to send later, and nothing is retried by itself.
-- A pane in a library with many custom fields is long. If that proves a burden, hiding
-  unset fields is a later choice.
+- A pane in a library with many custom fields is long. Hiding the built-in fields a
+  library does not use is issue #49; hiding unset fields is a later choice if the
+  length proves a burden.
 - Nothing undoes an edit in M2. A tag removed by mistake is typed again.

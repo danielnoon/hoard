@@ -233,8 +233,8 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 </section>
 <section><h3>GNOME: a row for each type of field<small>gnome/details-fields.html</small></h3>
 <div class="pic"><img src="gnome/details-fields.png" alt="GNOME: a row for each type of field" loading="lazy"></div>
-<ol><li>Text (Artist, a custom text field): an entry row, typed in where it stands.</li>
-  <li>A web address (Source, a custom URL field): an entry row; while the saved value is a web address, the button at its end opens it.</li>
+<ol><li>Text (Artist, Source, a custom text field): an entry row, typed in where it stands.</li>
+  <li>Source takes any text, "Scanned artwork" as much as an address. While what is saved is a web address, with https:// or without, the button at its end opens it. A custom web address field has the same row and button, and https:// is added to an address typed without it.</li>
   <li>A number: an entry row that takes a number.</li>
   <li>Rating: five stars. A click on a star sets it, a click on the star that is the rating clears it; Left, Right and the digits do the same from the keyboard.</li>
   <li>A date (Created, a custom date field): the day; activating the row opens its popover.</li>
@@ -246,16 +246,16 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <section><h3>GNOME: editing in the narrow sheet<small>gnome/details-narrow.html</small></h3>
 <div class="pic"><img src="gnome/details-narrow.png" alt="GNOME: editing in the narrow sheet" loading="lazy"></div>
 <ol><li>A popover hangs from its row and may reach over the media above the sheet: here the suggestions, opening upwards for want of room below.</li>
-  <li>The sheet keeps its height, 45% of the window at most, and scrolls; the row that has the focus is scrolled into view. Here the title and the description have scrolled out at its top.</li>
+  <li>The sheet keeps its height, 45% of the page at most, and scrolls; the row that has the focus is scrolled into view. Here the title and the description have scrolled out at its top.</li>
   <li>The rows, their order and their keys are the pane's. Previous and next keep the sheet open and the focus where it is.</li></ol>
 </section>
 <section><h3>GNOME: an edit that is not saved, and the details of someone who may not edit<small>gnome/details-states.html</small></h3>
 <div class="pic"><img src="gnome/details-states.png" alt="GNOME: an edit that is not saved, and the details of someone who may not edit" loading="lazy"></div>
-<ol><li>Text that is not valid is never sent. Its row is marked and a note under it says why; the text stays to be put right, and Escape puts back what the library holds.</li>
+<ol><li>Text that is not valid (here, a number that is not one) is never sent. A source takes any text. The row is marked and a note under it says why; the text stays to be put right, and Escape puts back what the library holds.</li>
   <li>Typed text the library could not be given stays in its row, marked, so it is not lost. Try Again sends it again; nothing is tried again by itself. Leaving the item drops it, and a toast says so.</li>
   <li>Another device changed the description while it was being typed. The typing stays; saving it replaces the other value, and Escape shows the other value instead.</li>
-  <li>A pick (a star, a date, a choice, a tag added or removed) that could not be saved goes back to what the library holds, and a toast says so, with Try Again.</li>
-  <li>Someone whose role may not edit sees the details as before: the title large, a row only for a field that has a value, chips without a cross, and nothing that takes a change.</li></ol>
+  <li>A pick (a star, a date, a choice, a tag added or removed) that could not be saved goes back to what the library holds, and a toast says so, with Try Again where trying again can help.</li>
+  <li>Someone whose role may not edit sees the details that only show: the title large, a row only for a field that has a value, chips without a cross, and nothing that takes a change.</li></ol>
 </section>
 <section><h3>GNOME: tags in the details<small>gnome/details-tags.html</small></h3>
 <div class="pic"><img src="gnome/details-tags.png" alt="GNOME: tags in the details" loading="lazy"></div>

@@ -123,7 +123,9 @@ while sharing is on, else "Library running").
   - Quitting sends a running server SIGTERM and quits once it has exited; one still
     running after 15 seconds (it drains for up to 10) is killed and the app quits. One
     still being run is told once it runs. With no server running it quits at once. An
-    exit while quitting is not a failure.
+    exit while quitting is not a failure. Before the server is told, an edit to an
+    item's details that is on its way is waited for, two seconds at most
+    ([gnome-screens.md](gnome-screens.md#saving); built by `gnome-details-tags`).
   - Try Again while a server runs does nothing. A result for an earlier server than
     the current one, which each start numbers, is ignored.
 - **Making the core.** Once the server runs, a plain thread asks it for

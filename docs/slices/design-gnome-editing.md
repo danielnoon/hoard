@@ -127,8 +127,15 @@ The owner chose on 2026-12-16, by the question tool, the recommended option of e
 - A date is edited as its day, typed or picked; the time of day is kept, and a new
   value is at noon.
 
-Settled by the session in writing the design, and put to the owner with the design for
-approval:
+With the design, on 2026-12-16, the owner approved the plan and the design ("looks
+good"), agreed to split `gnome-details-fields` in two, and kept the points below, which
+the session had settled in writing it. Their one suggestion, less rigid input and a
+source that need not be a URL, became a pivot they confirmed the same day: an item's
+source is any text, a link when it is a web address
+([decision 0075](../decisions/0075-an-items-source-is-any-text.md)), its documents
+landing in this pull request and its server change a slice of its own, `source-text`.
+
+Settled by the session in writing the design:
 
 - Artist is among the built-in fields a person sets, as the server's endpoint has it.
 - The order of the fields: Rating, Artist, Source, Created, the custom fields by name,
@@ -143,7 +150,14 @@ approval:
 - Quitting waits two seconds at most for edits on their way.
 - `gnome-details-fields` is split into `gnome-details-text` (the rows typed in) and
   `gnome-details-picks` (the rows picked from), which makes `gnome-editing` a track of
-  four slices. A roadmap change: the owner's to agree.
+  four slices.
+
+Settled by the session after the review, and not seen by the owner before the pull
+request: the core's commands name their item by id; an edit is the core's own task
+once its future is first polled; the editing form stays while an item's details are
+read; text typed in the tag entry and not entered is dropped at a step; a toast's Try
+Again goes when its row is edited again; Ctrl+T does nothing for someone who may not
+edit.
 
 ## State
 
@@ -156,6 +170,33 @@ details" and the viewer's needs in `interaction.md`, "Editing an item" in `core.
 five mockups (`details-edit`, `details-tags`, `details-fields`, `details-states`,
 `details-narrow`), decision 0074, the roadmap's lines and the open question's row. Not
 yet approved by the owner; not yet reviewed.
+
+Approved by the owner on 2026-12-16, with the pivot of decision 0075 written the same
+day (data-model.md, server.md, core.md, interaction.md, gnome-screens.md, the roadmap's
+`source-text`).
+
+The review ran on 2026-12-16, on the extra-large model, over the diff at `6220867`
+(before the pivot). Sorted:
+
+- Fixed in the design files, and not reviewed again: an edit could land on the next
+  item (commands now name their item; an edit is the core's own task); a slow load
+  took the focus from the tag entry (the form now stays while details are read); the
+  Title row could show a file name; Page Up and Page Down for someone who may not edit
+  were stated two ways (they step in either form); text typed in the tag entry and
+  not entered; a command before the viewer knows its item; what a failed tag edit and
+  a refused pick say; the grid and a `tags_changed` of this device's own; a field of
+  an unknown type; Try Again on a stale toast; page keys while a popover is open and
+  Ctrl+T's edges; rows that take no change, a field deleted under unsaved text, the
+  window losing the keyboard; which slice builds the quit wait; what a part is, the
+  step back to an item whose edit is unanswered, the custom fields' retry, a blank web
+  address, `Failed` and `NoLibrary`; what decision 0074 holds; three callouts not
+  cited; wording.
+- Dropped: the "Reasons in words" row lacks two reasons (the table gives instances);
+  the five mockups share a `data-order` (the gallery orders them by name, the numbers
+  after 48 are taken, and the text cites each by name); the pivot adds a server change
+  and states it as the present (it is the owner's decision 0075, a slice of the
+  roadmap, and both files say what is built until then).
+- Filed: nothing.
 
 Read for the track: decision 0066, the
 roadmap, `gnome-screens.md` (the viewer, Details, Add With Options), `interaction.md`,
@@ -181,6 +222,5 @@ What the reading found that the design stands on:
 
 ## Next step
 
-Put the design and the rendered mockups to the owner for approval, with the plan's
-approval, the split of `gnome-details-fields` and the points the session settled. Then
-`finish-slice`.
+`finish-slice` from step 1: tick the acceptance checks, read CI on the pushed head,
+close the slice.

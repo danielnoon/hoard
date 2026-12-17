@@ -147,15 +147,19 @@ is M4's design slice, which starts from these.
   when it is confirmed or left, never half typed. Nothing says that a save worked, and
   there is no undo in M2: it comes with M3's selection
   ([data-model.md](data-model.md#attribution)).
-- **The details show what the library holds.** The exception is text that was typed
-  and is not saved, which stays where it was typed, marked, until it is saved or put
+- **The details show what the library holds,** and an edit from the moment it is
+  made. The exception is text that was typed and is not saved, which stays where it was typed, marked, until it is saved or put
   back, so that typing is not lost.
+- **What is typed is taken as it is meant, where that is plain** (owner, 2026-12-16).
+  The source is any text, "Scanned artwork" as much as an address, and is a link when
+  it is an address ([decision 0075](../decisions/0075-an-items-source-is-any-text.md)). A web
+  address typed without `https://` gets it. A number may be typed with a comma.
 - **Text that is not valid** (a web address that is not one, a number that is not one)
   is never sent: it is marked where it was typed, with the reason close by, as a
   mistake in a query is.
 - **A save that fails.** Typed text stays, marked, with the reason and a way to try
   again where that can help. A pick goes back to what the library holds, and a short
-  message says what could not be saved, with a way to try again.
+  message says what could not be saved, with a way to try again where that can help.
 - **Nothing is tried again by itself** and nothing waits for the library to come back:
   an edit made while the library cannot be reached fails. Leaving an item drops text
   that was not saved, and says so.
@@ -732,10 +736,10 @@ Selection is not here in M2. It is added in M3, with the
 - For [an edit](#editing-in-the-details) (GNOME M2, Android M4; built by
   `vm-item-editing`, [core.md](core.md#editing-an-item)):
   - The fields as a list of every field the library has, not only those with a value:
-    each with its type, whether it can be edited, a choice field's choices, and the
-    item's value or none. The built-in fields a person sets come first, then the custom
+    each with its type, whether it can be edited, a choice field's choices, the
+    item's value or none, and the address the value opens when it is a web address. The built-in fields a person sets come first, then the custom
     ones, then who added and last changed the item.
-  - Commands, each for the item shown when it is given: add a tag, one that exists or
+  - Commands, each naming the item it edits: add a tag, one that exists or
     by a name (the tag of that name or alias, made if there is none); remove a tag; set
     a field's value; clear it. The title and the description are fields here.
   - Each command answers once the library has, and says why when it failed: the value

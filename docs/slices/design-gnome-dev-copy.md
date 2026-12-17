@@ -108,7 +108,14 @@ Found while planning, from the code at `3d4fd5a`:
 
 Approved by the owner, 2026-12-17.
 
+Documents written (commit 595739f). finish-slice: step 1, every check but the owner's
+approval shown (the grep finds the development copy only as "never evidence"); step 3,
+the diff is the seven files the plan names, plus the gnome.md row of
+`docs/design/README.md` and the Resources paragraph of gnome.md, which named only the
+icons though `style.css` is a resource too; step 4, the documents are the slice. CI and
+the extra-large review are running on 595739f.
+
 ## Next step
 
-When approved: write the roadmap rows, decision 0078, and the gnome.md and tooling.md
-sections, commit, push, and show the owner the documents.
+Sort the review's findings, fix what is a defect, read CI on the head commit, and put
+the documents to the owner for approval.

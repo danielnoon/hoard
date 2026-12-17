@@ -725,13 +725,15 @@ impl Dialog {
         });
     }
 
-    /// Shows the chips of the collections chosen, before the button that chooses.
+    /// Shows the chips of the collections chosen, after the button that chooses, so the
+    /// button and its popover stay where they are while chips come and go.
     fn show_chosen(self: &Rc<Self>) {
         for widget in self.chip_widgets.borrow_mut().drain(..) {
             self.collection_chips.remove(&widget);
         }
         let chosen = self.chosen.borrow().clone();
-        let mut previous: Option<gtk::Widget> = None;
+        // With the chips removed, the first child is the button.
+        let mut previous: Option<gtk::Widget> = self.collection_chips.first_child();
         for (index, one) in chosen.iter().enumerate() {
             let chip = gtk::Box::builder()
                 .spacing(4)

@@ -1061,9 +1061,10 @@ the files itself. The numbers below are [add-dialog](mockups/gnome/add-dialog.pn
   no chip (owner, 2026-12-16). Each chip has a small
   `window-close-symbolic` button, tooltip "Remove"; Backspace in an empty entry removes
   the last chip.
-- **Collections** (6, 7): chips of the regular collections to file into, each with its
-  path, and a plus that opens a popover: a field, placeholder "Search collections",
-  that narrows by name over the tree of regular collections; a click ticks or unticks
+- **Collections** (6, 7): a plus, then chips of the regular collections to file into,
+  each with its path; the plus comes first so that it and its popover stay put while
+  chips are added (owner, 2026-12-17). The plus opens a popover: a field, placeholder
+  "Search collections", that narrows by name over the tree of regular collections; a click ticks or unticks
   one. The tree is loaded as the popover opens: an `AdwSpinner` if that takes more than
   a second, and "Couldn't load the collections" with "Try Again" if it fails. Opened
   while a regular collection is shown, that collection is already there, and can be

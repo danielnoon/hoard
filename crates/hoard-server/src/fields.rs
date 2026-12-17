@@ -540,18 +540,14 @@ fn wrong_type(key: &str, wants: &str) -> Error {
 /// The value to put in the column of a built-in key; null clears.
 fn built_in_value(key: &str, value: &FieldValue) -> Result<Value, Error> {
     match (key, value) {
-        ("title" | "description" | "artist", FieldValue::Text(text)) => {
+        ("title" | "description" | "artist" | "source", FieldValue::Text(text)) => {
             Ok(if text.trim().is_empty() {
                 Value::Null
             } else {
                 Value::Text(text.clone())
             })
         }
-        ("title" | "description" | "artist", _) => Err(wrong_type(key, "a string")),
-        ("source", FieldValue::Text(text)) if is_absolute_url(text) => {
-            Ok(Value::Text(text.clone()))
-        }
-        ("source", _) => Err(wrong_type(key, "an absolute URL")),
+        ("title" | "description" | "artist" | "source", _) => Err(wrong_type(key, "a string")),
         ("rating", FieldValue::Integer(rating)) if (1..=5).contains(rating) => {
             Ok(Value::Integer(*rating))
         }
@@ -565,7 +561,7 @@ fn built_in_value(key: &str, value: &FieldValue) -> Result<Value, Error> {
 /// The column of `items` a built-in key edits.
 fn built_in_column(key: &str) -> &'static str {
     match key {
-        "source" => "source_url",
+        "source" => "source",
         "date" => "content_at",
         "title" => "title",
         "description" => "description",
@@ -1203,7 +1199,7 @@ mod tests {
         assert!(edit(&mut db, x, &change).unwrap());
         let row = |db: &Connection| {
             db.query_row(
-                "SELECT title, description, artist, source_url, rating, content_at FROM items \
+                "SELECT title, description, artist, source, rating, content_at FROM items \
                  WHERE id = ?1",
                 [x.as_bytes().as_slice()],
                 |row| {
@@ -1235,8 +1231,7 @@ mod tests {
             ("rating", FieldValue::Integer(0)),
             ("rating", FieldValue::Integer(6)),
             ("rating", FieldValue::Number(3.0)),
-            ("source", text("nope")),
-            ("source", text("")),
+            ("source", FieldValue::Integer(1)),
             ("title", FieldValue::Integer(1)),
             ("date", text("x")),
         ] {
@@ -1245,6 +1240,9 @@ mod tests {
                 "{key} {value:?}"
             );
         }
+        // A source is any text, a web address or not.
+        assert!(set(&mut db, x, "source", text("nope")).unwrap());
+        assert_eq!(row(&db)[3], Value::Text("nope".into()));
         let clear = ItemFieldsChange {
             set: vec![],
             clear: ["title", "description", "artist", "source", "rating", "date"]

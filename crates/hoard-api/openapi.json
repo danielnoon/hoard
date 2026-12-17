@@ -1142,7 +1142,7 @@
         "tags": [
           "items"
         ],
-        "summary": "Sets and clears fields of an item, built-in and custom, each named by its key, all or\nnone: `clear` first, then `set`. The built-in keys that may be edited are `title`,\n`description`, `artist`, `source`, `rating` and `date`. A key may appear once. An empty\nstring clears a text, title, description or artist value. A change that changes\nsomething sets the item's changed date and is told to every event stream that may see\nthe item.",
+        "summary": "Sets and clears fields of an item, built-in and custom, each named by its key, all or\nnone: `clear` first, then `set`. The built-in keys that may be edited are `title`,\n`description`, `artist`, `source`, `rating` and `date`. A key may appear once. The\nsource is any text. An empty string clears a text, title, description, artist or source\nvalue. A change that changes something sets the item's changed date and is told to\nevery event stream that may see the item.",
         "operationId": "change_item_fields",
         "parameters": [
           {
@@ -4068,7 +4068,7 @@
           "sensitive": {
             "type": "boolean"
           },
-          "source_url": {
+          "source": {
             "type": [
               "string",
               "null"

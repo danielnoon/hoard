@@ -251,8 +251,8 @@ at most 128 characters. A value is:
 - **Editing.** An item's fields are edited by one operation on one field of one item,
   each named by its key: `set` and `clear`. The editable built-in fields (`title`,
   `description`, `artist`, `source`, `rating`, `date`) are set and cleared the same way,
-  title, description, artist and source by a string (the empty string clears; for
-  `source` the server takes only an absolute URL until `source-text` is built),
+  title, description, artist and source by a string (the empty string clears; the
+  source is any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)),
   `rating` by an integer from 1 to 5, `date` by an integer of milliseconds.
   A key no field has, a built-in key that is not editable, a key given twice, and a value
   of the wrong type are refused, and the edit applies in full or not at all. An edit that

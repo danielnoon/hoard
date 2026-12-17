@@ -68,7 +68,7 @@ fn item() -> Item {
         title: Some("A title".into()),
         description: Some("About it".into()),
         artist: Some("Ann".into()),
-        source_url: Some("https://example.org/a".into()),
+        source: Some("https://example.org/a".into()),
         rating: Some(4),
         content_at: Some(1_000),
         inbox: false,
@@ -262,11 +262,43 @@ fn each_built_in_and_custom_field_is_typed() {
 }
 
 #[test]
+fn a_source_is_a_link_when_it_is_an_http_or_https_address_and_text_otherwise() {
+    let client = crate::api::ApiClient::local(Arc::new(MemoryHttpClient::new()));
+    let source_of = |text: &str| {
+        let mut one = item();
+        one.source = Some(text.into());
+        records::read(&one, &client, &[])
+            .details
+            .fields
+            .into_iter()
+            .find(|f| f.key == "source")
+            .unwrap()
+            .value
+    };
+    let url = |value: &str| DetailsValue::Url {
+        value: value.into(),
+    };
+    let text = |value: &str| DetailsValue::Text {
+        value: value.into(),
+    };
+    assert_eq!(
+        source_of("https://example.org/a"),
+        url("https://example.org/a")
+    );
+    assert_eq!(source_of(" HTTP://Example.org "), url("HTTP://Example.org"));
+    assert_eq!(source_of("Scanned artwork"), text("Scanned artwork"));
+    assert_eq!(
+        source_of("example.org/red-panda"),
+        text("example.org/red-panda")
+    );
+}
+
+#[test]
 fn a_built_in_field_with_no_value_is_left_out_and_a_missing_custom_field_is_noticed() {
     let client = crate::api::ApiClient::local(Arc::new(MemoryHttpClient::new()));
     let mut bare = item();
     bare.artist = None;
-    bare.source_url = None;
+    bare.source = None;
     bare.rating = None;
     bare.content_at = None;
     let keys: Vec<_> = records::read(&bare, &client, &[])

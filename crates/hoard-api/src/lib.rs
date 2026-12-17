@@ -329,7 +329,7 @@ pub struct Item {
     pub title: Option<String>,
     pub description: Option<String>,
     pub artist: Option<String>,
-    pub source_url: Option<String>,
+    pub source: Option<String>,
     /// 1 to 5.
     pub rating: Option<u8>,
     /// When the content was made, milliseconds since the Unix epoch, UTC.

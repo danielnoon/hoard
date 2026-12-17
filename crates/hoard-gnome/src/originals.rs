@@ -230,14 +230,16 @@ type Job = (
 );
 
 /// A thread of its own for one fetch's writes, so that neither the main thread nor a
-/// worker of the core's runtime waits for the disk. It holds the file, and ends, closing
-/// it, when this is dropped.
+/// worker of the core's runtime waits for the disk. It holds the file, and ends when this
+/// is dropped: it runs the jobs already sent, closes the file, and removes the temporary
+/// file `part` unless a job renamed it. A fetch cancelled while a job was still queued
+/// (the file's creation, say) so leaves nothing behind, whatever the order.
 struct Disk {
     jobs: Option<std::sync::mpsc::Sender<Job>>,
 }
 
 impl Disk {
-    fn new() -> Result<Disk, FetchError> {
+    fn new(part: PathBuf) -> Result<Disk, FetchError> {
         let (jobs, work) = std::sync::mpsc::channel::<Job>();
         std::thread::Builder::new()
             .name("hoard-original".to_owned())
@@ -246,6 +248,9 @@ impl Disk {
                 for (job, reply) in work {
                     let _ = reply.send(job(&mut file));
                 }
+                drop(file);
+                // Gone already when it was renamed, or never made.
+                let _ = std::fs::remove_file(&part);
             })
             .map_err(FetchError::Io)?;
         Ok(Disk { jobs: Some(jobs) })
@@ -277,7 +282,8 @@ impl Drop for Disk {
 /// the end, once the body has the `expected` length when that is known.
 ///
 /// Dropping the future cancels it: the temporary file is removed first, and then the
-/// body is released, which stops the stream.
+/// body is released, which stops the stream. A write still queued on the disk's thread
+/// at that moment is followed by that thread's own removal of the file.
 pub async fn download(
     http: Arc<dyn HttpClient>,
     request: HttpRequest,
@@ -304,7 +310,7 @@ pub async fn download(
         path: &part,
         kept: false,
     };
-    let disk = Disk::new()?;
+    let disk = Disk::new(part.clone())?;
     disk.run({
         let (dest, part) = (dest.clone(), part.clone());
         move |file| {
@@ -729,6 +735,16 @@ mod tests {
         })
         .unwrap()
         .unwrap();
+        // The disk's thread may still be running a job that was queued when the fetch
+        // was cancelled, and removes the file once it has: nothing announces that end.
+        let deadline = std::time::Instant::now() + LIMIT;
+        while !scratch.files().is_empty() && std::time::Instant::now() < deadline {
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll inside a deadline for the disk thread's removal, which nothing announces"
+            )]
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert!(scratch.files().is_empty(), "{:?}", scratch.files());
     }
 

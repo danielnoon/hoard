@@ -108,7 +108,7 @@ its own session; how many run at once is the owner's call.
   for `gnome-adding` as well, whose `gnome-add-with-options` builds the tag entry it
   reuses ([decision 0066](decisions/0066-gnome-details-are-edited-in-m2.md)), and for
   `source-text`, which renames the item's source under the core's viewer
-  ([decision 0076](decisions/0076-an-items-source-is-any-text.md)). `source-text`
+  ([decision 0077](decisions/0077-an-items-source-is-any-text.md)). `source-text`
   changes the server's fields and items and the records the core reads them into: it
   is small, and waits for `backlog-server-storage`, which is in the same files of the
   API.
@@ -194,7 +194,7 @@ its own session; how many run at once is the owner's call.
   conversion keeps of further sound and subtitle streams, of tags and cover art, and
   of high dynamic range.
 - [ ] `source-text` (medium; after `purge-and-media`): an item's source is any text
-  ([decision 0076](decisions/0076-an-items-source-is-any-text.md),
+  ([decision 0077](decisions/0077-an-items-source-is-any-text.md),
   [data-model.md](design/data-model.md#fields)): `PATCH /api/items/{id}/fields` sets
   `source` by a string, as it sets `artist`, the empty string clearing it; the item's
   `source_url` becomes `source` in the API and, by a migration, in the database, and
@@ -296,20 +296,20 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   place of the picture's fit and 100 % toggle, and Ctrl+1 shows a picture at 100 %
   ([decision 0068](decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md); owner,
   2026-12-15).
-- [ ] `gnome-add` (medium; after `gnome-places`): files and folders are
+- [x] `gnome-add` (medium; after `gnome-places`): files and folders are
   [added](design/gnome-screens.md#adding) from the add button and its menu, by a drop on
   the window and by pasting, start uploading at once, and join the regular collection
   being shown.
-- [ ] `gnome-add-progress` (medium; after `gnome-add`, `gnome-viewer`,
+- [x] `gnome-add-progress` (medium; after `gnome-add`, `gnome-viewer`,
   `gnome-background`): [progress](design/gnome-screens.md#progress) at the sidebar's
   foot or in the narrow header, the list with each file's state, Cancel, Try Again and
   Show; the toast or notification when a batch has finished; the question before a quit
   that would stop uploads, and "Adding 5 files" in Background Apps.
-- [ ] `gnome-add-with-options` (medium; after `gnome-add`):
+- [x] `gnome-add-with-options` (medium; after `gnome-add`):
   [Add With Options](design/gnome-screens.md#add-with-options): the dialog gathers
   files and folders, takes tags, new ones included, and regular collections, and adds
   with them.
-- [ ] `gnome-new-collection` (medium; after `gnome-places`, `gnome-add`):
+- [x] `gnome-new-collection` (medium; after `gnome-places`, `gnome-add`):
   [a collection is made](design/gnome-screens.md#making-a-collection) from the
   sidebar's plus, the add menu and Shift+Ctrl+N, and shown
   ([decision 0031](decisions/0031-gnome-design-changes-three-points.md)). Takes issue

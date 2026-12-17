@@ -38,7 +38,7 @@ mod walk;
 use estimate::{Carried, Estimator};
 pub use records::{
     AddError, AddOptions, BatchProgress, BatchSummary, CollectionNode, CollectionTreeError,
-    TagToAdd, UploadFailure, UploadListState, UploadRow, UploadRowState,
+    Measured, TagToAdd, UploadFailure, UploadListState, UploadRow, UploadRowState,
 };
 use records::{
     Settle, commit_may_have_arrived, failure_of_commit, failure_of_upload, state_of_commit,
@@ -1008,6 +1008,25 @@ impl UploadQueue {
             })
             .await?
     }
+}
+
+/// Counts the files and bytes of each of `paths`, by the walk an add reads folders with
+/// (same rule for names starting with a dot and for symlinked folders). Reads the disk:
+/// call it off the main thread.
+#[uniffi::export]
+pub fn measure_paths(paths: Vec<String>) -> Vec<Measured> {
+    paths
+        .into_iter()
+        .map(|path| {
+            let found = walk::walk(std::slice::from_ref(&path));
+            Measured {
+                folder: std::fs::metadata(&path).is_ok_and(|meta| meta.is_dir()),
+                files: found.len() as u64,
+                bytes: found.iter().map(|file| file.size).sum(),
+                path,
+            }
+        })
+        .collect()
 }
 
 /// Every collection under `parent`, a page at a time on one snapshot.

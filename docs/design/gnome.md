@@ -81,9 +81,9 @@ keep running but be invisible to Background Apps and unstoppable from it. See
 
 ### Starting and watching the server
 
-What the app does today. Of the list above, "Adding 5 files" is not built yet
-(`gnome-add-progress`); the sharing line of Background Apps is ("Shared on the network"
-while sharing is on, else "Library running").
+What the app does today. The Background Apps line is "Adding 5 files" while the upload
+list is busy and the app has no window, else "Shared on the network" while sharing is on,
+else "Library running"; it is given to the portal only when it differs from the last.
 
 - **Where things are** (`paths.rs`). The library is `hoard/library` in GLib's user data
   directory; the core's store (the paired libraries and what the device keeps) is
@@ -142,17 +142,25 @@ while sharing is on, else "Library running").
   back by themselves ([core.md](core.md)). A core made after its server exited is kept;
   one that could not be made leaves the next start to try. A failure is kept for Copy
   Details only while its server is the one running.
-- **Closing and quitting** (`application.rs`, `background.rs`). The window's close
-  request, from its close button and Ctrl+W, keeps the window's size, hides the window
-  and holds the application. With Run in Background off it quits at once. Otherwise it
-  asks the portal ([below](#background-permission)) with the stored Start at Login and
-  then does what `on_close` says: hide (set the status line "Library running" through
-  `SetStatus`) when the system allows it or there is no portal, quit when it refuses.
-  A launch that shows the window while the portal is being asked cancels the quit.
-  The `app.quit` action, on Ctrl+Q and from Background Apps, hides the window, holds the
-  application and lets the supervisor stop the server; the app quits when it says so. A
-  launch while it stops does nothing: the window stays hidden. Launching while the app
-  is windowless presents the window and drops the hold.
+- **Closing and quitting** (`application.rs`, `background.rs`, `progress.rs`). The
+  window's close request, from its close button and Ctrl+W, first asks the question
+  below when closing would quit (Run in Background off, or the system last said it
+  refuses) and files are waiting or uploading; the window stays up under the question.
+  Otherwise it keeps the window's size, hides the window and holds the application.
+  With Run in Background off it quits at once. Otherwise it asks the portal
+  ([below](#background-permission)) with the stored Start at Login and then does what
+  `on_close` says: hide (set the status line through `SetStatus`) when the system allows
+  it or there is no portal, quit when it refuses. A launch that shows the window while
+  the portal is being asked cancels the quit.
+  The `app.quit` action, on Ctrl+Q and from Background Apps, is `quit`: with files
+  waiting or uploading (`progress::quit_body`) it brings the window up if it is hidden
+  and presents an `AdwAlertDialog` "Stop Adding Files?", "Keep Open" (default, and what
+  closing it does) or the destructive "Stop and Close"; while it is open, closing the
+  window does nothing and a second quit presents the window again. Stop and Close, or
+  nothing unsent, runs `quit_now`: it hides the window, holds the application and lets
+  the supervisor stop the server; the app quits when it says so. A launch while it stops
+  does nothing: the window stays hidden. Launching while the app is windowless presents
+  the window and drops the hold.
 - **Starting windowless.** `hoard-gnome --background` (the command the portal is given
   for starting at login) registers the application first. If another instance holds the
   name it exits 0 and changes nothing; otherwise it starts the library with no window,
@@ -707,6 +715,67 @@ start uploading at once. "Add With Options" opens a dialog first, which gathers 
 files and folders itself and takes tags and collections up front, and from M3 "add as
 one item" ([interaction.md](interaction.md#adding-files),
 [gnome-screens.md](gnome-screens.md#adding)).
+
+As built (`adding.rs`, which the window makes once it exists and gives the core's upload
+list, `HoardCore::uploads()`, when the core is made): the add button's plus, Add Files…
+and Ctrl+O open a `GtkFileDialog` (several files; "Pictures, Video and Sound" by default
+and "All Files"), Add Folder… another (several folders). Both open at the parent of the
+first thing chosen last, kept in memory for the run. What is chosen goes to
+`UploadQueue::add` at once, by its path; one with no path is skipped and logged. One
+`GtkDropTarget` for `gdk::FileList`, with preload, sits on the window, so the viewer is
+covered; while a drag is over it a `GtkOverlay` cover shows `upload-symbolic` and "Drop
+to Add 12 Files" when every entry is a file (each preloaded file is statted for its type)
+and "Drop to Add" when one is a folder or not yet loaded. Ctrl+V is a
+`GtkShortcutController` on the window in the bubble phase, not an application accelerator,
+so a focused text field pastes text itself; it adds the clipboard's files, else a copied
+picture as a PNG through `UploadQueue::add_image`, named "Pasted Image" with the local
+date and time. The drop target refuses, and Ctrl+V and Ctrl+O do nothing, while an
+`AdwDialog` is open or the role cannot add (or is not yet read, when the button is also
+hidden). Each add carries the local time zone's GLib identifier, and the id of the
+regular collection shown (its grid, or a search scoped to it); from any other place the
+collections are empty. A failed add (`AddError`) is written to standard error only.
+
+Add With Options (`add_dialog.rs`; its action `add-with-options` is Shift+Ctrl+O and a
+menu item after Add Folder…) presents an `AdwDialog` of an `AdwNavigationView` of two
+pages over the window. `Adding` gives it the core's `QueryEditor` (`TextUnits::Chars`),
+the upload list, whether the role may make tags (`abilities.make_collection`) and the
+regular collection shown (id and names from the top); the same choosers as the add menu
+(`Adding::choose_files`, `choose_folders`) feed it, as do a `GtkDropTarget` on the dialog
+and Ctrl+V in the bubble phase, and Add calls `Adding::add_with`. The thumbnails are what
+GIO's `thumbnail::path` has for the first three paths, else the kind's icon, read on a
+blocking thread, and an `AdwBreakpoint` (max width 450 px) hides them in the sheet. The tag
+entry (`tag_entry.rs`: `TagChips` is the model, `TagEntry` the widget, for the details
+pane to reuse) keeps focus in its `GtkText`: a capture-phase key controller handles Up,
+Down, Enter, comma, Tab, Backspace and Escape, and the suggestions' popover (autohide
+off, its rows not focusable) is only shown. The collections popover reads
+`UploadQueue::collection_tree()` each time it opens.
+
+New Collection (`new_collection.rs`, the rules and words without GTK;
+`new_collection_dialog.rs`, an `AdwDialog` with no header bar laid out as an alert) is
+reached by the window actions `new-collection` (Shift+Ctrl+N and the add menu's last
+item) and `new-collection-top` (the sidebar's plus and its placeholder row), both enabled
+while `abilities.make_collection` is true; the menu item hides with its action. The
+first goes inside the regular collection shown (the rule of `adding::joined_collections`),
+else to the top level. The dialog awaits `ShellModel::make_collection` on the main loop;
+a refusal stays under the name, and if the dialog was closed while the library was asked
+the collection is made and not shown. `Content::collection_made` then chooses the new
+top-level collection's sidebar row, or opens one made inside another as a folder tile.
+The Collections heading's plus is `AdwSidebarSection:suffix`, which gtk-rs 0.9.2 does not
+bind, so the sidebar sets it by name.
+
+The progress (`progress.rs`, the words, without GTK; `progress_widgets.rs`, the
+widgets): the application watches `UploadQueue` as it watches the shell, a listener on a
+core thread sending each state and each batch's end, in order, over an unbounded channel
+to a loop on the main loop. The last state is kept in the application and given to the
+window, the first one included. The sidebar's foot, over 700 sp, and the content
+header's button, under it, hang one `GtkPopover` between them, from whichever the width
+shows. Closing it with nothing unfinished calls `forget_finished`. A batch's end is a
+toast with the window shown and active, otherwise one `GNotification` with the id
+`batch-finished`, so a new batch's replaces the last; its default action and button are
+`app.show-inbox` or, with failures, `app.show-uploads`, and it is withdrawn when the
+window becomes active. `quit` asks the question first when files are waiting or
+uploading, bringing the window up to ask, and `quit_now` does what quitting did; closing
+the window asks before it hides when closing quits.
 
 Nothing unfinished is kept when the app quits; no upload is resumed afterwards. A file
 already committed and being processed is the server's: it finishes, the bundled server's

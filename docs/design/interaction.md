@@ -128,7 +128,7 @@ view-models and in both apps.
 ### Editing in the details
 
 The rules both apps share (owner, 2026-12-16,
-[decision 0075](../decisions/0075-the-gnome-details-pane-while-it-is-edited.md)).
+[decision 0076](../decisions/0076-the-gnome-details-pane-while-it-is-edited.md)).
 GNOME's pane is in [gnome-screens.md](gnome-screens.md#editing-the-details); Android's
 is M4's design slice, which starts from these.
 
@@ -152,7 +152,7 @@ is M4's design slice, which starts from these.
   back, so that typing is not lost.
 - **What is typed is taken as it is meant, where that is plain** (owner, 2026-12-16).
   The source is any text, "Scanned artwork" as much as an address, and is a link when
-  it is an address ([decision 0076](../decisions/0076-an-items-source-is-any-text.md)). A web
+  it is an address ([decision 0077](../decisions/0077-an-items-source-is-any-text.md)). A web
   address typed without `https://` gets it. A number may be typed with a comma.
 - **Text that is not valid** (a web address that is not one, a number that is not one)
   is never sent: it is marked where it was typed, with the reason close by, as a

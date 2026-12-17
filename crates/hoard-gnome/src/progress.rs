@@ -1,0 +1,644 @@
+//! What the progress of adding says, without GTK: the sidebar's foot, the list's head
+//! and rows, the toast and the notification at a batch's end, the question before a
+//! quit and Background Apps' line (docs/design/gnome-screens.md, Progress, When a batch
+//! has finished, Closing while files are being added).
+
+use hoard_core::upload_queue::{
+    BatchSummary, UploadFailure, UploadListState, UploadRow, UploadRowState,
+};
+
+use crate::strings;
+
+/// What the foot of the sidebar, or the header's button, shows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Indicator {
+    /// Nothing: there is no foot and no button.
+    None,
+    /// Files are waiting, uploading or being processed.
+    Progress {
+        /// "Adding 7 of 12".
+        line: String,
+        /// The time left, or "Finishing up…"; none until there is an estimate.
+        detail: Option<String>,
+        /// The bytes sent over the bytes of the batch, 0 when it has none.
+        fraction: f64,
+        /// Every byte is sent and files are still being processed: the bar pulses.
+        finishing: bool,
+    },
+    /// Nothing is unfinished and a file failed: a warning with this line.
+    Failed { line: String },
+}
+
+fn is_unfinished(row: &UploadRow) -> bool {
+    matches!(
+        row.state,
+        UploadRowState::Waiting | UploadRowState::Uploading { .. } | UploadRowState::Processing
+    )
+}
+
+fn unfinished(state: &UploadListState) -> bool {
+    state.rows.iter().any(is_unfinished)
+}
+
+/// A time in whole seconds under a minute and whole minutes above, rounded up.
+fn time_left(seconds: u64) -> String {
+    if seconds < 60 {
+        strings::seconds_left(seconds.max(1))
+    } else {
+        strings::minutes_left(seconds.div_ceil(60))
+    }
+}
+
+/// What the foot shows for `state`.
+pub fn indicator(state: &UploadListState) -> Indicator {
+    if unfinished(state) {
+        let batch = &state.batch;
+        let detail = if batch.finishing {
+            Some(strings::finishing_up().to_owned())
+        } else {
+            batch.seconds_left.map(time_left)
+        };
+        let fraction = if batch.bytes == 0 {
+            0.0
+        } else {
+            (batch.sent as f64 / batch.bytes as f64).clamp(0.0, 1.0)
+        };
+        return Indicator::Progress {
+            line: strings::adding_progress(batch.finished.into(), batch.files.into()),
+            detail,
+            fraction,
+            finishing: batch.finishing,
+        };
+    }
+    let failed = state
+        .rows
+        .iter()
+        .filter(|row| matches!(row.state, UploadRowState::Failed { .. }))
+        .count();
+    if failed > 0 {
+        Indicator::Failed {
+            line: strings::files_not_added(failed as u64),
+        }
+    } else {
+        Indicator::None
+    }
+}
+
+/// The tooltip of the header's button for `indicator`.
+pub fn tooltip(indicator: &Indicator) -> &'static str {
+    match indicator {
+        Indicator::Progress {
+            finishing: true, ..
+        } => strings::finishing_up_tooltip(),
+        _ => strings::adding_files_tooltip(),
+    }
+}
+
+/// The list's head, counting the rows the list shows.
+pub fn list_head(state: &UploadListState) -> String {
+    let count = state.rows.len() as u64;
+    if unfinished(state) {
+        strings::adding_list_head(count)
+    } else {
+        strings::added_list_head(count)
+    }
+}
+
+/// Whether the list's head has Cancel All.
+pub fn can_cancel_all(state: &UploadListState) -> bool {
+    unfinished(state)
+}
+
+/// What stands at the end of a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowEnd {
+    Cancel,
+    Spinner,
+    SpinnerAndCancel,
+    /// `object-select-symbolic`; the row shows the item if it is known.
+    Added,
+    Show,
+    TryAgain,
+    Nothing,
+}
+
+/// "86.0\u{a0}MB of 131.0\u{a0}MB": both as the system words a size.
+fn sent_of_size(sent: u64, size: u64) -> String {
+    strings::row_uploading(&glib::format_size(sent), &glib::format_size(size))
+}
+
+/// The sentence for why a file could not be added.
+pub fn reason(failure: &UploadFailure) -> &'static str {
+    match failure {
+        UploadFailure::Unreadable => strings::add_reason_unreadable(),
+        UploadFailure::NoAnswer => strings::add_reason_no_answer(),
+        UploadFailure::Interrupted => strings::add_reason_interrupted(),
+        UploadFailure::TooLarge => strings::add_reason_too_large(),
+        UploadFailure::NotAllowed => strings::add_reason_not_allowed(),
+        UploadFailure::DeviceRevoked => strings::add_reason_device_revoked(),
+        UploadFailure::Refused { .. } | UploadFailure::Failed { .. } => {
+            strings::add_reason_failed()
+        }
+    }
+}
+
+/// A row's second line and what stands at its end.
+pub fn row(row: &UploadRow) -> (String, RowEnd) {
+    match &row.state {
+        UploadRowState::Waiting => (strings::row_waiting().to_owned(), RowEnd::Cancel),
+        UploadRowState::Uploading { sent } => {
+            (sent_of_size(*sent, row.size), RowEnd::SpinnerAndCancel)
+        }
+        UploadRowState::Processing => (strings::row_processing().to_owned(), RowEnd::Spinner),
+        UploadRowState::Added { .. } => (strings::row_added().to_owned(), RowEnd::Added),
+        UploadRowState::AlreadyHeld { item } => (
+            strings::already_in_the_library().to_owned(),
+            if item.is_some() {
+                RowEnd::Show
+            } else {
+                RowEnd::Nothing
+            },
+        ),
+        UploadRowState::Failed {
+            reason: why,
+            can_retry,
+        } => (
+            strings::row_failed(reason(why)),
+            if *can_retry {
+                RowEnd::TryAgain
+            } else {
+                RowEnd::Nothing
+            },
+        ),
+    }
+}
+
+/// The toast at a batch's end with the window in front, none for a batch that was
+/// cancelled or whose files all failed.
+pub fn toast(batch: &BatchSummary) -> Option<String> {
+    if batch.added > 0 {
+        Some(strings::batch_items_added(batch.added.into()))
+    } else if batch.already_held > 0 && batch.failed == 0 && batch.cancelled == 0 {
+        Some(strings::already_in_the_library().to_owned())
+    } else {
+        None
+    }
+}
+
+/// The notification at a batch's end with no window in front: its title, its body, and
+/// whether its button is Show Details (otherwise Show).
+pub fn notification(batch: &BatchSummary) -> Option<(String, Option<String>, bool)> {
+    if batch.failed > 0 {
+        let body =
+            (batch.added > 0).then(|| strings::notification_items_were_added(batch.added.into()));
+        Some((
+            strings::notification_files_not_added(batch.failed.into()),
+            body,
+            true,
+        ))
+    } else if batch.added > 0 {
+        Some((
+            strings::notification_items_added(batch.added.into()),
+            Some(strings::notification_in_the_inbox().to_owned()),
+            false,
+        ))
+    } else if batch.already_held > 0 && batch.cancelled == 0 {
+        Some((strings::notification_already_held().to_owned(), None, false))
+    } else {
+        None
+    }
+}
+
+/// How many files are waiting or uploading: what a quit would stop.
+pub fn unsent(state: &UploadListState) -> u32 {
+    state
+        .rows
+        .iter()
+        .filter(|row| {
+            matches!(
+                row.state,
+                UploadRowState::Waiting | UploadRowState::Uploading { .. }
+            )
+        })
+        .count() as u32
+}
+
+/// The body of the question before a quit, none when nothing is waiting or uploading.
+pub fn quit_body(state: &UploadListState) -> Option<String> {
+    let unsent = unsent(state);
+    let total = state.batch.files.max(unsent);
+    (unsent > 0).then(|| {
+        if unsent == total {
+            strings::stop_adding_body_all(unsent.into())
+        } else {
+            strings::stop_adding_body(unsent.into(), total.into())
+        }
+    })
+}
+
+/// Background Apps' line while the upload list is busy: the batch's unfinished files.
+pub fn background_line(state: &UploadListState) -> Option<String> {
+    if !state.busy {
+        return None;
+    }
+    let left = state.batch.files.saturating_sub(state.batch.finished);
+    (left > 0).then(|| strings::background_adding(left.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hoard_core::upload_queue::BatchProgress;
+
+    fn file(id: u64, size: u64, state: UploadRowState) -> UploadRow {
+        UploadRow {
+            id,
+            name: format!("file{id}.png"),
+            size,
+            state,
+        }
+    }
+
+    fn list(rows: Vec<UploadRow>, batch: BatchProgress) -> UploadListState {
+        let busy = rows.iter().any(is_unfinished);
+        UploadListState { rows, batch, busy }
+    }
+
+    fn batch(files: u32, finished: u32) -> BatchProgress {
+        BatchProgress {
+            files,
+            finished,
+            bytes: 1000,
+            sent: 250,
+            ..BatchProgress::default()
+        }
+    }
+
+    fn failed(can_retry: bool, reason: UploadFailure) -> UploadRowState {
+        UploadRowState::Failed { reason, can_retry }
+    }
+
+    #[test]
+    fn the_foot_counts_files_and_bytes() {
+        let mut progress = batch(12, 7);
+        progress.seconds_left = Some(40);
+        let state = list(vec![file(1, 1000, UploadRowState::Waiting)], progress);
+        assert_eq!(
+            indicator(&state),
+            Indicator::Progress {
+                line: "Adding 7 of 12".into(),
+                detail: Some("40 seconds left".into()),
+                fraction: 0.25,
+                finishing: false,
+            }
+        );
+    }
+
+    #[test]
+    fn the_time_left_is_left_out_until_there_is_one_and_rounded_up() {
+        let state = |seconds_left| {
+            let mut progress = batch(2, 0);
+            progress.seconds_left = seconds_left;
+            list(vec![file(1, 1000, UploadRowState::Waiting)], progress)
+        };
+        let detail = |state| match indicator(&state) {
+            Indicator::Progress { detail, .. } => detail,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(detail(state(None)), None);
+        assert_eq!(detail(state(Some(1))).as_deref(), Some("1 second left"));
+        assert_eq!(detail(state(Some(59))).as_deref(), Some("59 seconds left"));
+        assert_eq!(detail(state(Some(60))).as_deref(), Some("1 minute left"));
+        assert_eq!(detail(state(Some(61))).as_deref(), Some("2 minutes left"));
+        assert_eq!(detail(state(Some(170))).as_deref(), Some("3 minutes left"));
+    }
+
+    #[test]
+    fn finishing_says_so_in_place_of_the_time_and_a_batch_of_no_bytes_is_empty() {
+        let mut progress = batch(3, 2);
+        progress.finishing = true;
+        progress.seconds_left = Some(9);
+        progress.bytes = 0;
+        progress.sent = 0;
+        let state = list(vec![file(1, 0, UploadRowState::Processing)], progress);
+        assert_eq!(
+            indicator(&state),
+            Indicator::Progress {
+                line: "Adding 2 of 3".into(),
+                detail: Some("Finishing up…".into()),
+                fraction: 0.0,
+                finishing: true,
+            }
+        );
+        assert_eq!(tooltip(&indicator(&state)), "Finishing Up…");
+    }
+
+    #[test]
+    fn failures_show_once_nothing_is_unfinished_and_nothing_shows_otherwise() {
+        let rows = vec![
+            file(1, 10, failed(true, UploadFailure::NoAnswer)),
+            file(2, 10, failed(false, UploadFailure::TooLarge)),
+            file(3, 10, UploadRowState::Added { item: None }),
+        ];
+        let state = list(rows.clone(), batch(3, 3));
+        let shown = indicator(&state);
+        assert_eq!(
+            shown,
+            Indicator::Failed {
+                line: "2 files couldn't be added".into()
+            }
+        );
+        assert_eq!(tooltip(&shown), "Adding Files");
+        let one = list(rows[..1].to_vec(), batch(1, 1));
+        assert_eq!(
+            indicator(&one),
+            Indicator::Failed {
+                line: "1 file couldn't be added".into()
+            }
+        );
+        // Something unfinished comes first.
+        let mut mixed = rows;
+        mixed.push(file(4, 10, UploadRowState::Waiting));
+        assert!(matches!(
+            indicator(&list(mixed, batch(4, 3))),
+            Indicator::Progress { .. }
+        ));
+        let done = list(
+            vec![file(1, 10, UploadRowState::Added { item: None })],
+            batch(1, 1),
+        );
+        assert_eq!(indicator(&done), Indicator::None);
+        assert_eq!(
+            indicator(&list(Vec::new(), BatchProgress::default())),
+            Indicator::None
+        );
+    }
+
+    #[test]
+    fn the_head_counts_the_batch_and_says_when_it_is_done() {
+        let rows = |count: u64, state: UploadRowState| {
+            (1..=count).map(|id| file(id, 1, state.clone())).collect()
+        };
+        let busy = list(rows(12, UploadRowState::Waiting), batch(12, 0));
+        assert_eq!(list_head(&busy), "Adding 12 Files");
+        assert!(can_cancel_all(&busy));
+        let done = list(
+            rows(12, UploadRowState::Added { item: None }),
+            batch(12, 12),
+        );
+        assert_eq!(list_head(&done), "12 Files Added");
+        assert!(!can_cancel_all(&done));
+        let one = list(
+            vec![file(1, 1, UploadRowState::Added { item: None })],
+            batch(1, 1),
+        );
+        assert_eq!(list_head(&one), "1 File Added");
+        // The rows shown are counted, whatever the batch says.
+        let cancelled = list(rows(5, UploadRowState::Waiting), batch(12, 0));
+        assert_eq!(list_head(&cancelled), "Adding 5 Files");
+        let none = list(Vec::new(), BatchProgress::default());
+        assert_eq!(list_head(&none), "0 Files Added");
+    }
+
+    #[test]
+    fn each_row_state_has_its_second_line_and_end() {
+        let item = Some("item".to_owned());
+        let large = 131_000_000;
+        let cases = [
+            (
+                file(1, large, UploadRowState::Waiting),
+                "Waiting",
+                RowEnd::Cancel,
+            ),
+            (
+                file(1, large, UploadRowState::Uploading { sent: 86_000_000 }),
+                "86.0\u{a0}MB of 131.0\u{a0}MB",
+                RowEnd::SpinnerAndCancel,
+            ),
+            (
+                file(1, 4_200_000, UploadRowState::Uploading { sent: 1_000_000 }),
+                "1.0\u{a0}MB of 4.2\u{a0}MB",
+                RowEnd::SpinnerAndCancel,
+            ),
+            (
+                file(1, 900, UploadRowState::Uploading { sent: 100 }),
+                "100 bytes of 900 bytes",
+                RowEnd::SpinnerAndCancel,
+            ),
+            (
+                file(1, 12_000, UploadRowState::Uploading { sent: 0 }),
+                "0 bytes of 12.0\u{a0}kB",
+                RowEnd::SpinnerAndCancel,
+            ),
+            (
+                file(
+                    1,
+                    3_000_000_000,
+                    UploadRowState::Uploading {
+                        sent: 1_500_000_000,
+                    },
+                ),
+                "1.5\u{a0}GB of 3.0\u{a0}GB",
+                RowEnd::SpinnerAndCancel,
+            ),
+            (
+                file(1, large, UploadRowState::Processing),
+                "Processing",
+                RowEnd::Spinner,
+            ),
+            (
+                file(1, large, UploadRowState::Added { item: item.clone() }),
+                "Added",
+                RowEnd::Added,
+            ),
+            (
+                file(1, large, UploadRowState::Added { item: None }),
+                "Added",
+                RowEnd::Added,
+            ),
+            (
+                file(1, large, UploadRowState::AlreadyHeld { item }),
+                "Already in the library",
+                RowEnd::Show,
+            ),
+            (
+                file(1, large, UploadRowState::AlreadyHeld { item: None }),
+                "Already in the library",
+                RowEnd::Nothing,
+            ),
+            (
+                file(1, large, failed(true, UploadFailure::NoAnswer)),
+                "Couldn't be added: The library did not answer",
+                RowEnd::TryAgain,
+            ),
+            (
+                file(1, large, failed(false, UploadFailure::TooLarge)),
+                "Couldn't be added: The file is too large for this library",
+                RowEnd::Nothing,
+            ),
+        ];
+        for (row_in, line, end) in cases {
+            assert_eq!(row(&row_in), (line.to_owned(), end), "{row_in:?}");
+        }
+    }
+
+    #[test]
+    fn sizes_are_worded_by_the_system_at_the_edges() {
+        let line = |size, sent| row(&file(1, size, UploadRowState::Uploading { sent })).0;
+        assert_eq!(line(0, 0), "0 bytes of 0 bytes");
+        assert_eq!(line(999_999, 999_999), "1000.0\u{a0}kB of 1000.0\u{a0}kB");
+        assert_eq!(line(999, 1), "1 byte of 999 bytes");
+    }
+
+    #[test]
+    fn every_failure_has_its_sentence() {
+        let cases = [
+            (UploadFailure::Unreadable, "The file could not be read"),
+            (UploadFailure::NoAnswer, "The library did not answer"),
+            (UploadFailure::Interrupted, "The upload was interrupted"),
+            (
+                UploadFailure::TooLarge,
+                "The file is too large for this library",
+            ),
+            (
+                UploadFailure::NotAllowed,
+                "This library does not let you add files",
+            ),
+            (
+                UploadFailure::DeviceRevoked,
+                "The library no longer knows this device",
+            ),
+            (
+                UploadFailure::Refused {
+                    status: 400,
+                    detail: "x".into(),
+                },
+                "Something went wrong in the library",
+            ),
+            (
+                UploadFailure::Failed { detail: "x".into() },
+                "Something went wrong in the library",
+            ),
+        ];
+        for (failure, sentence) in cases {
+            assert_eq!(reason(&failure), sentence);
+        }
+    }
+
+    fn summary(added: u32, already_held: u32, failed: u32, cancelled: u32) -> BatchSummary {
+        BatchSummary {
+            added,
+            already_held,
+            failed,
+            cancelled,
+        }
+    }
+
+    #[test]
+    fn the_toast_counts_what_was_added_or_says_the_library_held_it_all() {
+        assert_eq!(
+            toast(&summary(10, 0, 0, 0)).as_deref(),
+            Some("10 items added")
+        );
+        assert_eq!(toast(&summary(1, 3, 2, 1)).as_deref(), Some("1 item added"));
+        assert_eq!(
+            toast(&summary(0, 2, 0, 0)).as_deref(),
+            Some("Already in the library")
+        );
+        assert_eq!(toast(&summary(0, 2, 1, 0)), None);
+        assert_eq!(toast(&summary(0, 2, 0, 1)), None);
+        assert_eq!(toast(&summary(0, 0, 3, 0)), None);
+        assert_eq!(toast(&summary(0, 0, 0, 3)), None);
+    }
+
+    #[test]
+    fn the_notification_has_a_title_a_body_and_a_button() {
+        assert_eq!(
+            notification(&summary(12, 0, 0, 0)),
+            Some((
+                "12 Items Added".into(),
+                Some("They are in the Inbox".into()),
+                false
+            ))
+        );
+        assert_eq!(
+            notification(&summary(1, 4, 0, 2)),
+            Some((
+                "1 Item Added".into(),
+                Some("They are in the Inbox".into()),
+                false
+            ))
+        );
+        assert_eq!(
+            notification(&summary(10, 0, 2, 0)),
+            Some((
+                "2 Files Couldn't Be Added".into(),
+                Some("10 items were added".into()),
+                true
+            ))
+        );
+        assert_eq!(
+            notification(&summary(0, 0, 1, 0)),
+            Some(("1 File Couldn't Be Added".into(), None, true))
+        );
+        assert_eq!(
+            notification(&summary(0, 3, 0, 0)),
+            Some(("Already in the Library".into(), None, false))
+        );
+        assert_eq!(
+            notification(&summary(4, 1, 2, 3)),
+            Some((
+                "2 Files Couldn't Be Added".into(),
+                Some("4 items were added".into()),
+                true
+            ))
+        );
+        assert_eq!(notification(&summary(0, 0, 0, 5)), None);
+        assert_eq!(notification(&summary(0, 3, 0, 1)), None);
+    }
+
+    #[test]
+    fn the_quit_question_counts_files_waiting_or_uploading_only() {
+        let rows = vec![
+            file(1, 1, UploadRowState::Waiting),
+            file(2, 1, UploadRowState::Uploading { sent: 0 }),
+            file(3, 1, UploadRowState::Processing),
+            file(4, 1, UploadRowState::Added { item: None }),
+        ];
+        let state = list(rows, batch(12, 5));
+        assert_eq!(unsent(&state), 2);
+        assert_eq!(
+            quit_body(&state).as_deref(),
+            Some(
+                "2 of 12 files have not been added yet. Closing Hoard now stops them, and they will have to be added again."
+            )
+        );
+        let one = list(vec![file(1, 1, UploadRowState::Waiting)], batch(12, 0));
+        assert_eq!(
+            quit_body(&one).as_deref(),
+            Some(
+                "1 of 12 files has not been added yet. Closing Hoard now stops it, and it will have to be added again."
+            )
+        );
+        let processing = list(vec![file(1, 1, UploadRowState::Processing)], batch(1, 0));
+        assert_eq!(unsent(&processing), 0);
+        assert_eq!(quit_body(&processing), None);
+    }
+
+    #[test]
+    fn background_apps_counts_the_unfinished_files_while_busy() {
+        let busy = list(vec![file(1, 1, UploadRowState::Waiting)], batch(12, 7));
+        assert_eq!(background_line(&busy).as_deref(), Some("Adding 5 files"));
+        let last = list(vec![file(1, 1, UploadRowState::Processing)], batch(12, 11));
+        assert_eq!(background_line(&last).as_deref(), Some("Adding 1 file"));
+        let idle = list(
+            vec![file(1, 1, UploadRowState::Added { item: None })],
+            batch(12, 12),
+        );
+        assert_eq!(background_line(&idle), None);
+        // Busy with every file counted finished: nothing to say.
+        let nothing_left = list(vec![file(1, 1, UploadRowState::Processing)], batch(12, 12));
+        assert!(nothing_left.busy);
+        assert_eq!(background_line(&nothing_left), None);
+    }
+}

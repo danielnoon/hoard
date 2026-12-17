@@ -98,8 +98,10 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   cannot make one. The section and its heading stay when there are no collections, so
   the plus is always reachable.
   `AdwSidebar` draws no heading for a section with no items (seen in `gnome-window`,
-  2026-12-10), so today a library with no collections shows no "Collections";
-  `gnome-new-collection` keeps the plus reachable another way (owner, 2026-12-10).
+  2026-12-10). So while a library has no collections and the role can make one, the
+  section holds one item, "New Collection" with `list-add-symbolic`, which opens the
+  same dialog as the plus and is not a place; with it the heading and its plus draw
+  too, and it goes when the first collection exists (owner, 2026-12-16, issue #142).
 - Choosing the place a search is in goes to that place's top level as a visit, leaving
   the search in Back (owner, 2026-12-11).
 - The sidebar scrolls as a whole when the collections outgrow it. A name too long for
@@ -126,7 +128,7 @@ In order ([library](mockups/gnome/library.png) (4 to 6)):
 | Sidebar button, only under 700 sp | `GtkToggleButton` | `sidebar-show-symbolic`, "Show Sidebar" |
 | Add | `AdwSplitButton` | `list-add-symbolic`, "Add Files"; the arrow, "More Ways to Add" |
 | Scope switch, over 700 sp while a search in a place is shown | `AdwToggleGroup` ([Scope](#scope)), at the start to balance View Options at the end (owner, 2026-12-12) | |
-| Upload progress, only under 700 sp and while files are added | `GtkMenuButton` with a custom ring | "Adding Files" |
+| Upload progress, only under 700 sp and while files are added | `GtkMenuButton` holding a ring the app draws (`progress_widgets.rs`) | "Adding Files" |
 | Search, as the header's title widget | Custom entry ([Search](#search)); under 500 sp an `AdwWindowTitle` with the place's name | |
 | Search button, only under 500 sp | `GtkToggleButton` | `system-search-symbolic`, "Search" |
 | View options | `GtkMenuButton` | `view-sort-descending-symbolic`, "View Options" |
@@ -911,7 +913,7 @@ takes the change. In M2 that is the title, the description, the tags, the built-
 fields a person sets and the values of the custom fields the library has
 ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). The choices
 marked "owner" in this section are of 2026-12-16
-([decision 0075](../decisions/0075-the-gnome-details-pane-while-it-is-edited.md)).
+([decision 0076](../decisions/0076-the-gnome-details-pane-while-it-is-edited.md)).
 `gnome-details-tags` builds this form and its tags, `gnome-details-text` the rows that
 are typed in, and `gnome-details-picks` the rows that are picked from, all on the
 core's edits ([core.md](core.md#editing-an-item)). Until its slice is built, a part
@@ -1037,7 +1039,7 @@ change is saved as it is made:
   What is typed is saved without the space before and after it.
 - **A number** is written as the other form shows it, and the entry reads that back.
   It also reads a comma as the decimal mark. Anything else is not a number.
-- **Source takes any text** (owner; [decision 0076](../decisions/0076-an-items-source-is-any-text.md)):
+- **Source takes any text** (owner; [decision 0077](../decisions/0077-an-items-source-is-any-text.md)):
   "Scanned artwork", "Sketchbook 3" or an address, saved as it is typed. Its button
   shows while the core gives the saved value a link ([core.md](core.md#editing-an-item)):
   an `http` or `https` address, or one with its scheme left off, such as
@@ -1373,7 +1375,7 @@ An `AdwSplitButton` ([add-menu](mockups/gnome/add-menu.png)).
 
 | Part | Does |
 |---|---|
-| The plus (1), Ctrl+O | Add Files: the system's file chooser (`GtkFileDialog`, several files, titled "Add Files", accept button "Add"), offering pictures, video and sound by default with All Files as its other filter (the library judges each file: [interaction.md](interaction.md#adding-files)), opening at the folder last added from |
+| The plus (1), Ctrl+O | Add Files: the system's file chooser (`GtkFileDialog`, several files, titled "Add Files", accept button "Add"), offering pictures, video and sound by default with All Files as its other filter (the library judges each file: [interaction.md](interaction.md#adding-files)), opening at the folder last added from while Hoard runs (owner, 2026-12-16) |
 | The arrow (2) | A menu: Add Files… (Ctrl+O); Add Folder… (3); Add With Options… (Shift+Ctrl+O) (4); under a separator, New Collection… (Shift+Ctrl+N) (5). M3 adds Add From an Address… above the separator |
 | Add Folder… | The system's chooser for folders, several at once, titled "Add Folder". One chooser cannot offer files and folders together, which is why this is its own item |
 
@@ -1389,8 +1391,9 @@ makes nothing in the library.
   "Drop to Add 12 Files", or "Drop to Add" when the count is not known. Dropping adds
   them at once.
 - **Paste:** Ctrl+V with focus anywhere but a text field adds the files on the
-  clipboard, or a copied picture, which becomes a PNG named "Pasted Image" with the
-  date and time. Text on the clipboard does nothing in M2.
+  clipboard, or a copied picture, which becomes a PNG named for the local date and time as
+  GNOME's Screenshot names its files, "Pasted Image 2026-12-16 14-03-22.png" (owner,
+  2026-12-16). Text on the clipboard does nothing in M2.
 - An open dialog takes neither, except Add With Options, which gathers what is dropped
   or pasted onto it.
 
@@ -1424,16 +1427,22 @@ the files itself. The numbers below are [add-dialog](mockups/gnome/add-dialog.pn
   from the field at its start edge and width. Its placeholder, while there is no chip,
   is "Add tags". Enter or a comma makes a chip of the suggestion chosen, or of the text
   typed. A name no tag has yet is offered last, as "New tag “gestur”"; its chip carries
-  a plus until Add makes the tag, so cancelling makes nothing. Each chip has a small
+  a plus until Add makes the tag, so cancelling makes nothing. For a role that may not make
+  tags (`create_tags_and_collections`) the offer is absent, and a name no tag has makes
+  no chip (owner, 2026-12-16). Each chip has a small
   `window-close-symbolic` button, tooltip "Remove"; Backspace in an empty entry removes
   the last chip.
-- **Collections** (6, 7): chips of the regular collections to file into, each with its
-  path, and a plus that opens a popover: a field, placeholder "Search collections",
-  that narrows by name over the tree of regular collections; a click ticks or unticks
+- **Collections** (6, 7): a plus, then chips of the regular collections to file into,
+  each with its path; the plus comes first so that it and its popover stay put while
+  chips are added (owner, 2026-12-17). The plus opens a popover: a field, placeholder
+  "Search collections", that narrows by name over the tree of regular collections; a click ticks or unticks
   one. The tree is loaded as the popover opens: an `AdwSpinner` if that takes more than
   a second, and "Couldn't load the collections" with "Try Again" if it fails. Opened
   while a regular collection is shown, that collection is already there, and can be
   taken out.
+- The gathered row counts a folder by the walk an add reads folders with (`measure_paths`,
+  run off the main thread as paths arrive): "…" and "Counting…" show until it answers.
+  A path already gathered is not gathered twice.
 - Under them, dimmed: "New items arrive in the Inbox"
 - Focus starts on "Files…". Adding several files as one item joins this dialog in M3.
 
@@ -1463,8 +1472,9 @@ picture is named.
   24 sp where that is smaller
   ([add-progress-narrow](mockups/gnome/add-progress-narrow.png) (2)). Its head is
   "Adding 12 Files" ("12 Files Added" once done) and "Cancel All" while anything is
-  unfinished. Under it a scrolling list, a row per file: thumbnail or kind icon, name,
-  a second line, and what can be done.
+  unfinished. Under it a scrolling list, a row per file: its kind's icon, name,
+  a second line, and what can be done. (A thumbnail in place of the icon needs the file's
+  picture, which the core's row does not carry before the item is added.)
 
 | State | Second line | At the row's end |
 |---|---|---|
@@ -1543,6 +1553,9 @@ made and filled; renaming, moving, deleting, reordering and smart collections ar
   the sidebar, selected; one made inside another appears among its parent's folder
   tiles, and the sidebar keeps the top-level one it is under selected (5).
 - Both ways in are absent for a role that cannot make a collection.
+- If the dialog is closed while the library is asked, the collection is still made and
+  is not shown. Inside a collection whose own name is not read yet, the line under the
+  heading says "In this collection".
 
 ## Share With Other Devices
 
@@ -1749,7 +1762,9 @@ A slice that finds the design cannot be built as written stops and says so.
 - What GNOME Shell does when Hoard is asked to quit from Background Apps and asks its
   question instead of exiting; the Shell's side was read only as far as its spinner.
   If the Shell does not wait, quitting from there stops the uploads without asking.
-- An `AdwNavigationView` inside an `AdwDialog`, for Add With Options's second page.
+- An `AdwNavigationView` inside an `AdwDialog`, for Add With Options's second page:
+  built (`add_dialog.rs`) as the plan reads, a page tagged "main" and one tagged "files",
+  each an `AdwToolbarView`; the owner's look confirms it, the sheet included.
 - Not confirmed at a source, and written here as what the app does, whoever has to do
   it: arrow keys moving through the sidebar; a sidebar section's heading staying when
   the section is empty; Escape putting the overlaid sidebar away; the focus ring on a

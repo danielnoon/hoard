@@ -31,7 +31,7 @@
     <string name="library_stopped">The library stopped</string>
     <!-- GNOME window, under "The Library Stopped" -->
     <string name="library_stopped_description">Hoard\'s server closed unexpectedly</string>
-    <!-- GNOME window, the suggested button under "The Library Could Not Start" and under "Couldn't Load This Place"; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages -->
+    <!-- GNOME window, the suggested button under "The Library Could Not Start" and under "Couldn't Load This Place"; GNOME's list of files being added, the button on a row that failed and can be tried again; Android's button on the pages for a pairing that did not work and could succeed later, and on the library's Can’t reach and local-network pages; GNOME Add With Options, the button under "Couldn't load the collections" -->
     <string name="try_again">Try again</string>
     <!-- GNOME window, the suggested button under "The Library Stopped", and the button of the banner over a grid saying the library stopped -->
     <string name="start_again">Start again</string>
@@ -47,9 +47,9 @@
     <string name="place_all">All</string>
     <!-- GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away; Android's navigation bar and rail, the second of the four places -->
     <string name="place_inbox">Inbox</string>
-    <!-- GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places -->
+    <!-- GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places; GNOME Add With Options, the title of the tags' group -->
     <string name="place_tags">Tags</string>
-    <!-- GNOME sidebar, the heading above the top-level collections -->
+    <!-- GNOME sidebar, the heading above the top-level collections; GNOME Add With Options, the title of the collections' group -->
     <string name="collections_heading">Collections</string>
     <!-- GNOME sidebar header, tooltip of the main menu button -->
     <string name="main_menu">Main menu</string>
@@ -197,9 +197,9 @@
     <string name="search_clear">Clear</string>
     <!-- Android search, the accessibility description and tooltip of the results screen bar's button that ends the search -->
     <string name="search_clear_search">Clear search</string>
-    <!-- Android search, a tag suggestion's dimmed second part naming the tag it is under -->
+    <!-- Android search and GNOME search and tag entry, a tag suggestion's dimmed second part naming the tag it is under -->
     <string name="search_tag_parent">in %1$s</string>
-    <!-- Android search, a tag suggestion's dimmed second part when another name of the tag matched -->
+    <!-- Android search and GNOME search and tag entry, a tag suggestion's dimmed second part when another name of the tag matched -->
     <string name="search_tag_alias">also called %1$s</string>
     <!-- Android search, the count of results under the results screen's bar; GNOME, the row above a search's grid, at its start: how many items match -->
     <plurals name="search_results">
@@ -288,7 +288,7 @@
     <string name="forget_title">Forget %1$s?</string>
     <!-- Android dialog body under Forget <library>? -->
     <string name="forget_body">This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code.</string>
-    <!-- Android dialog's text button that gives up what the dialog asks; GNOME toast's button that stops fetching an item's original -->
+    <!-- Android dialog's text button that gives up what the dialog asks; GNOME New Collection, the button that closes it; GNOME toast's button that stops fetching an item's original; GNOME's list of files being added, the tooltip of a row's button that cancels adding that file -->
     <string name="cancel">Cancel</string>
     <!-- Android Forget dialog's confirming button, in the error colour -->
     <string name="forget">Forget</string>
@@ -354,7 +354,7 @@
     <string name="you_are">You are %1$s</string>
     <!-- Android Settings, the row that shows this device's name in a library and opens the dialog that changes it; the dialog's title -->
     <string name="this_devices_name">This device’s name</string>
-    <!-- Android This device's name dialog, the label of the field holding the name -->
+    <!-- Android This device's name dialog, the label of the field holding the name; GNOME New Collection, the label of the name row -->
     <string name="name_field">Name</string>
     <!-- Android This device's name dialog, under the field -->
     <string name="name_supporting">What %1$s calls this device</string>
@@ -952,4 +952,216 @@
     <string name="shortcut_volume_down">Volume down</string>
     <!-- GNOME Keyboard Shortcuts dialog, what M does in the viewer on a video or a sound -->
     <string name="shortcut_mute">Mute</string>
+    <!-- GNOME content header, the add button's tooltip; the file chooser's title -->
+    <string name="add_files">Add files</string>
+    <!-- GNOME add button's menu, the item that opens the file chooser (Ctrl+O) -->
+    <string name="add_files_item">Add files</string>
+    <!-- GNOME content header, the tooltip of the add button's arrow, which opens its menu -->
+    <string name="more_ways_to_add">More ways to add</string>
+    <!-- GNOME folder chooser, its title -->
+    <string name="add_folder">Add folder</string>
+    <!-- GNOME add button's menu, the item that opens the folder chooser -->
+    <string name="add_folder_item">Add folder</string>
+    <!-- GNOME file chooser and folder chooser, the accept button -->
+    <string name="add">Add</string>
+    <!-- GNOME file chooser, the default filter's name: pictures, video and sound -->
+    <string name="pictures_video_and_sound">Pictures, video and sound</string>
+    <!-- GNOME file chooser, the other filter's name -->
+    <string name="all_files">All files</string>
+    <!-- GNOME overlay covering the window while files are dragged over it, under the upload icon, when the number is known -->
+    <plurals name="drop_to_add_files">
+        <item quantity="one">Drop to add 1 file</item>
+        <item quantity="other">Drop to add %1$d files</item>
+    </plurals>
+    <!-- GNOME overlay covering the window while files or folders are dragged over it, under the upload icon, when the number is not known -->
+    <string name="drop_to_add">Drop to add</string>
+    <!-- The file name given to a picture pasted from the clipboard, on every platform that pastes, with the local date as yyyy-mm-dd and time as hh-mm-ss, as GNOME Screenshot names its files. Kept in this title-case form by the owner's choice (2026-12-16). Keep the .png -->
+    <string name="pasted_image">Pasted Image %1$s %2$s.png</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+O does: open the file chooser to add files -->
+    <string name="shortcut_add_files">Add files</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+V does outside a text field: add the files or the picture on the clipboard -->
+    <string name="shortcut_paste">Add from the clipboard</string>
+    <!-- GNOME add button's menu, the item that opens Add With Options (Shift+Ctrl+O) -->
+    <string name="add_with_options_item">Add with options</string>
+    <!-- GNOME Add With Options, the dialog's title -->
+    <string name="add_with_options">Add with options</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+O does: open Add With Options -->
+    <string name="shortcut_add_with_options">Add with options</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+N does: open New Collection -->
+    <string name="shortcut_new_collection">New collection</string>
+    <!-- GNOME New Collection, the dialog's heading; the tooltip of the plus in the sidebar's Collections heading; the sidebar's row that opens it while the library has no collections -->
+    <string name="new_collection">New collection</string>
+    <!-- GNOME add button's menu, the item that opens New Collection (Shift+Ctrl+N) -->
+    <string name="new_collection_item">New collection</string>
+    <!-- GNOME New Collection, the suggested button that makes the collection -->
+    <string name="create">Create</string>
+    <!-- GNOME New Collection, under the heading: the collection will be made at the top level -->
+    <string name="new_collection_top">At the top level</string>
+    <!-- GNOME New Collection, under the heading: the collection will be made inside the collection shown, with its path and name -->
+    <string name="new_collection_in">In %1$s</string>
+    <!-- GNOME New Collection, under the heading: the collection will be made inside the collection shown, whose name is not read yet -->
+    <string name="new_collection_in_here">In this collection</string>
+    <!-- Why a collection was not made: the name is empty. One sentence, no full stop; under the name in GNOME's New Collection -->
+    <string name="collection_reason_empty">Give the collection a name</string>
+    <!-- Why a collection was not made: the name is too long. One sentence, no full stop; under the name in GNOME's New Collection -->
+    <string name="collection_reason_too_long">The name is too long</string>
+    <!-- Why a collection was not made: the name has a control character. One sentence, no full stop; under the name in GNOME's New Collection -->
+    <string name="collection_reason_control">The name has a character that can\'t be used</string>
+    <!-- Why a collection was not made: the name has a slash. One sentence, no full stop; under the name in GNOME's New Collection -->
+    <string name="collection_reason_slash">A name can\'t contain a slash</string>
+    <!-- Why a collection was not made: its parent already has one with that name. One sentence, no full stop; under the name in GNOME's New Collection -->
+    <string name="collection_reason_taken">There is already a collection called “%1$s” here</string>
+    <!-- Why a collection was not made: the collection it was to go in is gone. One sentence, no full stop; under the name in GNOME's New Collection -->
+    <string name="collection_reason_parent_gone">The collection it was to go in is no longer in the library</string>
+    <!-- Why a collection was not made: this user's role cannot make one. One sentence, no full stop; under the name in GNOME's New Collection -->
+    <string name="collection_reason_not_allowed">This library does not let you make collections</string>
+    <!-- GNOME Add With Options, the title of the row that gathers the files while none is gathered -->
+    <string name="no_files_chosen">No files chosen</string>
+    <!-- GNOME Add With Options, the subtitle of the row that gathers the files while none is gathered -->
+    <string name="no_files_chosen_hint">Choose them, or drop or paste them here</string>
+    <!-- GNOME Add With Options, the title of the row that gathers the files once something is gathered: how many files are chosen, the files of a folder counted -->
+    <plurals name="files_gathered">
+        <item quantity="one">1 file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <!-- GNOME Add With Options, the button of the gathering row that opens the file chooser -->
+    <string name="choose_files_button">Files</string>
+    <!-- GNOME Add With Options, the button of the gathering row that opens the folder chooser -->
+    <string name="choose_folder_button">Folder</string>
+    <!-- GNOME Add With Options, the title of the second page, the list of what is gathered -->
+    <string name="files_to_add">Files to add</string>
+    <!-- GNOME Add With Options, the subtitle of a gathered folder's row: how many files it holds -->
+    <plurals name="gathered_folder">
+        <item quantity="one">Folder, 1 file</item>
+        <item quantity="other">Folder, %1$d files</item>
+    </plurals>
+    <!-- GNOME Add With Options, the subtitle of a gathered row, and the size under the gathering row's title, while the files are being counted -->
+    <string name="counting">Counting…</string>
+    <!-- GNOME Add With Options, the tooltip of the button that takes a gathered file, a tag's chip or a collection's chip out -->
+    <string name="remove">Remove</string>
+    <!-- GNOME tag entry, the placeholder while there is no chip -->
+    <string name="add_tags_placeholder">Add tags</string>
+    <!-- GNOME tag entry's suggestions, the last row, which offers the typed name as a tag that does not exist yet -->
+    <string name="new_tag_row">New tag “%1$s”</string>
+    <!-- GNOME Add With Options, the tooltip of the button that opens the list of collections to file into -->
+    <string name="choose_collections">Choose collections</string>
+    <!-- GNOME Add With Options, the placeholder of the field that narrows the collections -->
+    <string name="search_collections">Search collections</string>
+    <!-- GNOME Add With Options, the collections popover's title when the tree could not be read; Try Again is under it -->
+    <string name="collections_load_failed">Couldn\'t load the collections</string>
+    <!-- GNOME Add With Options, the dimmed line under the tags and collections -->
+    <string name="new_items_arrive_in_inbox">New items arrive in the Inbox</string>
+    <!-- GNOME sidebar's foot, the first line while files are being added: how many of the batch's files are added, out of how many -->
+    <plurals name="adding_progress">
+        <item quantity="one">Adding %1$d of 1</item>
+        <item quantity="other">Adding %1$d of %2$d</item>
+    </plurals>
+    <!-- GNOME content header's button that opens the list of files being added, its tooltip, in a window too narrow for the sidebar -->
+    <string name="adding_files_tooltip">Adding files</string>
+    <!-- GNOME sidebar's foot, in place of the time left, once every byte is sent and files are still being processed -->
+    <string name="finishing_up">Finishing up…</string>
+    <!-- GNOME content header's button that opens the list of files being added, its tooltip once every byte is sent and files are still being processed -->
+    <string name="finishing_up_tooltip">Finishing up…</string>
+    <!-- GNOME sidebar's foot, dimmed under the first line, when under a minute is left -->
+    <plurals name="seconds_left">
+        <item quantity="one">1 second left</item>
+        <item quantity="other">%1$d seconds left</item>
+    </plurals>
+    <!-- GNOME sidebar's foot, dimmed under the first line, when a minute or more is left, rounded up -->
+    <plurals name="minutes_left">
+        <item quantity="one">1 minute left</item>
+        <item quantity="other">%1$d minutes left</item>
+    </plurals>
+    <!-- GNOME sidebar's foot, beside a warning icon, once nothing is unfinished and some files failed -->
+    <plurals name="files_not_added">
+        <item quantity="one">1 file couldn\'t be added</item>
+        <item quantity="other">%1$d files couldn\'t be added</item>
+    </plurals>
+    <!-- GNOME list of files being added, its heading while anything is unfinished -->
+    <plurals name="adding_list_head">
+        <item quantity="one">Adding 1 file</item>
+        <item quantity="other">Adding %1$d files</item>
+    </plurals>
+    <!-- GNOME list of files being added, its heading once nothing is unfinished -->
+    <plurals name="added_list_head">
+        <item quantity="one">1 file added</item>
+        <item quantity="other">%1$d files added</item>
+    </plurals>
+    <!-- GNOME list of files being added, the button in its head that stops every file not yet added -->
+    <string name="cancel_all">Cancel all</string>
+    <!-- GNOME list of files being added, the button on a row whose file was already in the library; the toast's and the notification's button that opens the Inbox -->
+    <string name="show">Show</string>
+    <!-- GNOME notification of a batch with files that could not be added, its button: brings the window up with the list of files open -->
+    <string name="show_details">Show details</string>
+    <!-- GNOME list of files being added, a row's second line while the file waits its turn -->
+    <string name="row_waiting">Waiting</string>
+    <!-- GNOME list of files being added, a row's second line while the file is sent: how much of it is sent, out of its size, each as the system words a size -->
+    <string name="row_uploading">%1$s of %2$s</string>
+    <!-- GNOME list of files being added, a row's second line once the file is sent and the library is making its item -->
+    <string name="row_processing">Processing</string>
+    <!-- GNOME list of files being added, a row's second line once its item is ready -->
+    <string name="row_added">Added</string>
+    <!-- GNOME list of files being added, a row's second line for a file the library already holds; the toast for a batch of nothing but such files -->
+    <string name="already_in_the_library">Already in the library</string>
+    <!-- GNOME notification of a batch of nothing but files the library already holds, its title -->
+    <string name="notification_already_held">Already in the library</string>
+    <!-- GNOME list of files being added, a row's second line for a file that failed; the reason, one sentence, follows after a colon -->
+    <string name="row_failed">Couldn\'t be added: %1$s</string>
+    <!-- Why a file could not be added: it could not be read from this computer. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added -->
+    <string name="add_reason_unreadable">The file could not be read</string>
+    <!-- Why a file could not be added: the library did not answer, after trying again. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added; GNOME New Collection, the reason under the name when there is no library or it did not answer -->
+    <string name="add_reason_no_answer">The library did not answer</string>
+    <!-- Why a file could not be added: the library no longer has the upload. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added -->
+    <string name="add_reason_interrupted">The upload was interrupted</string>
+    <!-- Why a file could not be added: it is bigger than the library takes. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added -->
+    <string name="add_reason_too_large">The file is too large for this library</string>
+    <!-- Why a file could not be added: this user's role cannot add. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added -->
+    <string name="add_reason_not_allowed">This library does not let you add files</string>
+    <!-- Why a file could not be added: the library has removed this device. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added -->
+    <string name="add_reason_device_revoked">The library no longer knows this device</string>
+    <!-- Why a file could not be added: any other failure the library reports. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added; GNOME New Collection, the reason under the name for any other failure -->
+    <string name="add_reason_failed">Something went wrong in the library</string>
+    <!-- GNOME toast when a batch has finished and the window is in front: how many items it added -->
+    <plurals name="batch_items_added">
+        <item quantity="one">1 item added</item>
+        <item quantity="other">%1$d items added</item>
+    </plurals>
+    <!-- GNOME notification when a batch has finished and the window is hidden, closed or behind another: its title -->
+    <plurals name="notification_items_added">
+        <item quantity="one">1 item added</item>
+        <item quantity="other">%1$d items added</item>
+    </plurals>
+    <!-- GNOME notification of a batch that added items, its body -->
+    <string name="notification_in_the_inbox">They are in the Inbox</string>
+    <!-- GNOME notification of a batch with files that could not be added, its title -->
+    <plurals name="notification_files_not_added">
+        <item quantity="one">1 file couldn\'t be added</item>
+        <item quantity="other">%1$d files couldn\'t be added</item>
+    </plurals>
+    <!-- GNOME notification of a batch with files that could not be added and some that were, its body -->
+    <plurals name="notification_items_were_added">
+        <item quantity="one">1 item was added</item>
+        <item quantity="other">%1$d items were added</item>
+    </plurals>
+    <!-- GNOME dialog asking before Hoard quits while files are waiting or being sent, its heading -->
+    <string name="stop_adding_title">Stop adding files?</string>
+    <!-- GNOME dialog asking before Hoard quits while files are waiting or being sent, its body: how many of the batch's files are not added yet -->
+    <plurals name="stop_adding_body">
+        <item quantity="one">%1$d of %2$d files has not been added yet. Closing Hoard now stops it, and it will have to be added again.</item>
+        <item quantity="other">%1$d of %2$d files have not been added yet. Closing Hoard now stops them, and they will have to be added again.</item>
+    </plurals>
+    <!-- GNOME dialog asking before Hoard quits while files are waiting or being sent, its body when every file of the batch is not added yet -->
+    <plurals name="stop_adding_body_all">
+        <item quantity="one">%1$d file has not been added yet. Closing Hoard now stops it, and it will have to be added again.</item>
+        <item quantity="other">%1$d files have not been added yet. Closing Hoard now stops them, and they will have to be added again.</item>
+    </plurals>
+    <!-- GNOME dialog asking before Hoard quits while files are being added, the default button, which does nothing -->
+    <string name="keep_open">Keep open</string>
+    <!-- GNOME dialog asking before Hoard quits while files are being added, the destructive button that quits -->
+    <string name="stop_and_close">Stop and close</string>
+    <!-- Background Apps, the line shown under Hoard's name while it has no window and files are being added: how many of the batch's files are not added yet -->
+    <plurals name="background_adding">
+        <item quantity="one">Adding 1 file</item>
+        <item quantity="other">Adding %1$d files</item>
+    </plurals>
 </resources>

@@ -123,7 +123,7 @@ platform, and leaves rendering and navigation to each toolkit.
 
 Designed for both apps by `design-gnome-editing`
 ([interaction.md](interaction.md#editing-in-the-details),
-[decision 0075](../decisions/0075-the-gnome-details-pane-while-it-is-edited.md)) and
+[decision 0076](../decisions/0076-the-gnome-details-pane-while-it-is-edited.md)) and
 not built yet: `vm-item-editing` builds it and moves what it builds beside the viewer
 under [Bindings](#bindings). GNOME's details pane is its first user
 ([gnome-screens.md](gnome-screens.md#editing-the-details)). Android's details, designed
@@ -197,7 +197,7 @@ pub enum ValueProblem {
   more after its last dot), is that address with `https://` before it. A `Url` set so
   is sent with the scheme added; any other `Url` must be absolute by the server's rule
   ([data-model.md](data-model.md#fields)) or is `NotAWebAddress`.
-- **The source is text** ([decision 0076](../decisions/0076-an-items-source-is-any-text.md)): its
+- **The source is text** ([decision 0077](../decisions/0077-an-items-source-is-any-text.md)): its
   kind is `Text`, and `set_field` takes any text for it.
 - An app offers Try Again for `NoAnswer` and `Failed`, and for no other.
 
@@ -821,7 +821,12 @@ before any request) and `HoardCore`:
   collections whole, every page of each level, depth first in manual order, as
   `CollectionNode` with `id`, `name`, `parent` and `path` (the names above it); smart
   collections are left out, and their children not read (the server makes none there)
-  (`CollectionTreeError`: `NoLibrary`, `NoAnswer`, `Failed`). Rust-only,
+  (`CollectionTreeError`: `NoLibrary`, `NoAnswer`, `Failed`). The free function
+  `measure_paths(paths)` counts each path for Add With Options: a `Measured` with `path`,
+  `files`, `bytes` and `folder`, by the walk an add reads folders with (so names starting
+  with a dot and symlinked folders are passed over as an add passes them over; a file, or
+  a path that cannot be read, counts as one file). It reads the disk and blocks: a
+  platform calls it off its main thread. Rust-only,
   `set_upload_settings`, for tests. A cancel while a row's upload is
   being made lets the call finish and then deletes the upload it made.
 

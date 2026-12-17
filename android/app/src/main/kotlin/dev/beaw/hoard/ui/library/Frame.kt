@@ -8,7 +8,6 @@ import dev.beaw.hoard.core.LibraryEntry
 import dev.beaw.hoard.core.LastShown
 import dev.beaw.hoard.core.LibraryRole
 import dev.beaw.hoard.core.Place
-import dev.beaw.hoard.core.EmptyKind
 import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.ui.pairing.addressInWords

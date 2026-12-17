@@ -29,6 +29,7 @@ use crate::originals;
 use crate::paths::Paths;
 use crate::portal::{self, System};
 use crate::preferences::Preferences;
+use crate::profile::Profile;
 use crate::progress;
 use crate::server_process::{Lines, ServerProcess};
 use crate::settings::{Background, Settings};
@@ -165,7 +166,11 @@ impl App {
             uploads: RefCell::new(None),
             status: RefCell::new(None),
             asking: Cell::new(false),
-            system: Cell::new(System::NoPortal),
+            system: Cell::new(if Profile::current().background() {
+                System::NoPortal
+            } else {
+                System::Refused
+            }),
             windowless: Cell::new(false),
             started: Cell::new(false),
             shown: Cell::new(0),
@@ -567,8 +572,11 @@ impl App {
     /// Shows the stored settings and the system's answer in an open Preferences.
     fn show_switches(&self) {
         if let Some(preferences) = &*self.preferences.borrow() {
-            let shown =
-                background::switches(self.settings.borrow().background(), &self.system.get());
+            let shown = background::switches(
+                Profile::current(),
+                self.settings.borrow().background(),
+                &self.system.get(),
+            );
             preferences.show_switches(&shown);
         }
     }

@@ -301,7 +301,7 @@ works: CI's Flatpak is the check.** How a session runs it is in
 [tooling.md](tooling.md#the-development-copy). Each part below is built by the slice
 named until it is ([roadmap](../ROADMAP.md#development-copy)).
 
-**The dev profile** (`gnome-dev-profile`). A cargo feature `devel` on `hoard-gnome`
+**The dev profile** (`profile.rs`). A cargo feature `devel` on `hoard-gnome`
 chooses it at build time (owner's choice, 2026-12-17). The code reads it with
 `cfg!(feature = "devel")`, not `#[cfg]`, so CI compiles both profiles. Built without
 the feature, the app is unchanged. With it:

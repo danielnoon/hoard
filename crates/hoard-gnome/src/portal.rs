@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use gtk::glib::prelude::*;
 use gtk::{gio, glib};
 
+use crate::profile::Profile;
 use crate::strings;
 
 const DESTINATION: &str = "org.freedesktop.portal.Desktop";
@@ -55,6 +56,9 @@ pub fn read_response(code: u32, results: &glib::VariantDict) -> System {
 /// Asks the portal whether Hoard may run in the background, and to start it at login
 /// without a window when `autostart`. A request that fails is [`System::NoPortal`].
 pub async fn request_background(autostart: bool) -> System {
+    if !Profile::current().background() {
+        return System::Refused;
+    }
     request(autostart).await.unwrap_or(System::NoPortal)
 }
 
@@ -123,6 +127,9 @@ async fn request(autostart: bool) -> Result<System, glib::Error> {
 /// standard error and otherwise ignored: the portal refuses it outside a sandbox. Whether
 /// the portal took it.
 pub async fn set_status(message: &str) -> bool {
+    if !Profile::current().background() {
+        return false;
+    }
     let result = async {
         let connection = gio::bus_get_future(gio::BusType::Session).await?;
         let options = glib::VariantDict::new(None);

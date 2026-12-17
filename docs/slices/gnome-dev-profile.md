@@ -131,9 +131,9 @@ check), with `cargo build -p hoard-server` first so the server is beside the pro
 
 ## State
 
-Approved by the owner, 2026-12-17, with their leave to show the development copy's
-window on their desktop once at the end of the slice.
+Built and committed; tests and clippy pass with and without `--features devel`. Awaiting
+the orchestrator's review, push and showing the window to the owner.
 
 ## Next step
 
-When approved: dispatch the implementer (Sonnet) with this file.
+Orchestrator: finish-slice.

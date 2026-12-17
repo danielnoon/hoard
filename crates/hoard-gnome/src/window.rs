@@ -32,6 +32,7 @@ use crate::navigation::{
 use crate::new_collection::{self, Where};
 use crate::new_collection_dialog;
 use crate::originals::{self, Originals};
+use crate::profile::Profile;
 use crate::progress_widgets::Progress;
 use crate::search::{self, TextChange, Width};
 use crate::settings::WindowSize;
@@ -1686,6 +1687,9 @@ impl Window {
             .height_request(MIN_HEIGHT)
             .content(&toasts)
             .build();
+        if Profile::current() == Profile::Devel {
+            window.add_css_class("devel");
+        }
 
         let adding = Adding::new(
             &window,

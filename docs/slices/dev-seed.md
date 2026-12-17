@@ -122,7 +122,7 @@ The orchestrator, not the implementer, runs the seed against a bare server in
 
 ## State
 
-Planned. Waiting for the owner's approval.
+Approved by the owner, 2026-12-17.
 
 ## Next step
 

@@ -131,8 +131,8 @@ check), with `cargo build -p hoard-server` first so the server is beside the pro
 
 ## State
 
-Planned. Waiting for the owner's approval, and for their leave to show the development
-copy's window on their desktop once at the end of the slice.
+Approved by the owner, 2026-12-17, with their leave to show the development copy's
+window on their desktop once at the end of the slice.
 
 ## Next step
 

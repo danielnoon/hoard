@@ -250,6 +250,14 @@ shutter until the frame's laid-out size (`onSizeChanged`) has the aspect's ratio
 unit tests pass. Emulator `rec/fin2.mp4` (16:9 and 9:16, open, swipe, Back, swipe down): no
 stretched frame on opening, every frame read at 30 fps.
 
+**On the owner's phone, second build, 2026-12-16** (profile build of 161c185): the VP9
+file shows "Can't play this video / This device couldn’t decode its VP9"; logcat shows the
+phone's `c2.google.vp9.decoder` was made and failed. Closing is fitted. Opening still shows
+one stretched, page-filling frame, at the moment the shutter comes off (`phone/rec3.mp4`,
+`phone/o3a.png`, frames 66 and 580), so the one-frame-late view resize was not the cause.
+Two answers have failed at this frame; it goes to the extra-large model (AGENTS.md,
+"Harder than sized for").
+
 ## Next step
 
 Orchestrator: review, push, install on the owner's phone and record there, roadmap, delete this file.

@@ -80,6 +80,7 @@ its own session; how many run at once is the owner's call.
 | `ci-off-docker-hub` | `ci-off-docker-hub` | nothing |
 | `backlog-server-organising` | `server-organising`, `names-and-values`, `search-cost` | nothing |
 | `backlog-server-storage` | `server-storage`, `purge-and-media`, `probe-and-thumbnails` | `items-ready` |
+| `backlog-probe` | `probe-metadata` | `formats-server` |
 | `backlog-events` | `server-connections`, `change-notices`, `core-streams`, `stream-hardening` | `backlog-flaky`, `backlog-server-organising`, `items-ready` |
 | `backlog-core` | `uploads-hardening`, `core-libraries`, `grid-and-query` | `items-ready` |
 | `backlog-gnome` | `gnome-supervisor`, `gnome-background-sharing` | `gnome-adding` |
@@ -540,8 +541,14 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   safeguard; purge and reconcile hardened. Takes issues #120, #122 and #123.
 - [x] `probe-and-thumbnails` (medium; after `purge-and-media`): a video's date and
   rotation, and an AVIF's alpha. Takes issues #105 and #109 (#108 is delivered by
-  `items-ready`). Probing again (#106) waits until `formats-server` has settled what a
+  `items-ready`). Probing again (#106) waited until `formats-server` had settled what a
   probe does to a ready item (owner, 2026-12-16).
+- [ ] `probe-metadata` (large; after `formats-server`): the probe reads the metadata it
+  does not read yet, XMP, a photo's title and description from EXIF or IPTC, an audio
+  file's album, and cover art as a field; its tests read real camera and phone files
+  (HEIC, `avis` and `msf1` sequences, Matroska) as well as written ffprobe reports.
+  Takes issue #106, whose probing again is dropped: a probe runs once, on a new item
+  (owner, 2026-12-17).
 - [x] `server-connections` (large; after `waits-server`, `search-cost`): the network
   listener and the local socket bound slow clients and end their connections at the
   drain deadline, and an event stream ends when its listener closes. Takes issues #52,

@@ -483,9 +483,37 @@ code does until then is [at the end of this section](#not-built-yet).
   that a device still cannot decode (a damaged file, a 4K video on a weak phone, a
   desktop runtime without its codecs extension) is a failure the viewer reports as one
   ([interaction.md](interaction.md#waiting-nothing-and-trouble)).
-- Left to `format-set`: the exact rule for a video, written here when it is built
-  (levels, interlaced pictures, a file with several picture streams, which containers
-  hold which streams).
+- **The rule** (owner's choices, 2026-12-17, where marked), read from `ffprobe`'s
+  `-show_format -show_streams` report:
+  - The streams that count are its **picture streams**, video streams that are not an
+    attached picture, and its **sound streams**. Cover pictures, subtitle, data and
+    attachment streams decide nothing.
+  - A file with no stream that counts, one `ffprobe` cannot read, one the store has
+    no local file for, and an SVG (codec `svg`) are **neither**.
+  - The container is read from `format_name` and, for the MP4 family (`mov,mp4,...`),
+    the `major_brand` tag: `qt  ` is MOV and a brand that starts `3g` is 3GP, both
+    outside the set; the picture brands are those of the image table below (`avif`,
+    `avis`, `heic`, `mif1`, ...); any other brand, or none, is MP4. `ffprobe` names
+    WebM and Matroska alike (`matroska,webm`), and the set holds both, so they are one
+    container here.
+  - The kind is the probe's ([Derivatives](#derivatives)), and each kind is judged on
+    its own. A file of a kind that is not in the set is **convertible**.
+  - **Image**: JPEG (`jpeg_pipe`), PNG (`png_pipe`), a still WebP, a GIF of one frame,
+    and an AVIF (brand `avif`) whose picture's `pix_fmt` holds 8 bits a channel (its
+    name ends in no bit depth: `yuv420p`, `yuv444p`, `gray`, ...; not `yuv420p10le`).
+  - **Animation**: a GIF of more than one frame, and an animated WebP.
+  - **Audio**: MP3 (format `mp3`, codec `mp3`); MP4 whose sound streams are all AAC;
+    Ogg whose sound streams are all Opus or all Vorbis; FLAC (format `flac`); WAV whose
+    sound streams are all PCM (a codec named `pcm_*`).
+  - **Video**: MP4 or WebM/Matroska holding exactly one picture stream (owner's
+    choice: a second one makes the file convertible, and its conversion keeps the
+    first), which is H.264 of profile `Baseline`, `Constrained Baseline`, `Main` or
+    `High`, HEVC of profile `Main`, VP8, VP9 of profile `Profile 0`, or AV1 of profile
+    `Main`; its `pix_fmt` `yuv420p` or `yuvj420p`, or for AV1 also `yuv420p10le`; and
+    not interlaced, its `field_order` absent, `progressive` or `unknown` (owner's
+    choice: an interlaced video, `tt`, `bb`, `tb` or `bt`, is convertible and its
+    conversion deinterlaces it). Each sound stream is AAC, MP3, Opus, Vorbis or FLAC.
+    Any container holds any of these: the set promises no pairing beyond them.
 
 ### Converting
 
@@ -565,10 +593,12 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   [decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)
   says what this replaces of decision 0057). A long encode cut off by a crash five
   times is refused with the rest, and its file is added again.
-  - The item is deleted in the write that ends the job (it is processing, so it is in
-    no list), as [`purge`](#jobs) deletes one: its rows, its other jobs' work, and the
-    `blobs` rows nothing else names, whose files and thumbnails are then removed as
-    purge removes them. The [ready sweep](#jobs) refuses, where it would have made it
+  - The item is deleted (it is processing, so it is in no list), as [`purge`](#jobs)
+    deletes one: its rows, its other jobs' work, and the `blobs` rows nothing else
+    names, whose files and thumbnails are then removed as purge removes them, under
+    the store's `Removal`. A probe that finds a file that is neither deletes it in its
+    own write, before its job ends; a job that ends any other way but in success, in
+    the write that ends it. The [ready sweep](#jobs) refuses, where it would have made it
     ready, an item whose `probe` or `convert` the runner ended itself.
   - The devices of the user who added it are told on the [event stream](#events), with
     the item and the reason: not media Hoard takes, or the library could not read or
@@ -591,8 +621,12 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   measured), so a long one is processing for as long as it lasts; one whose streams are
   in the set is repackaged in seconds.
 - **No upgrade path** (owner's choice, 2026-12-16: nothing is released). A library made
-  before the set is not converted; its files are added again to a new one. What the
-  migration does with rows the new schema cannot hold is `format-set`'s to settle.
+  before the set is not converted; its files are added again to a new one. Migration
+  `0017-four-kinds` deletes each item that has a version of the fifth kind `other`,
+  with the `blobs` rows nothing else names; reconcile then holds their files and
+  deletes them 30 days later (owner's choice, 2026-12-17). Items already ready are
+  not judged again: a probe runs once, on a new item, and nothing probes an item again
+  (owner's choice, 2026-12-17).
 
 ### Not built yet
 

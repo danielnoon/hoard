@@ -13,6 +13,7 @@ use hoard_core::libraries::HoardCore;
 use hoard_core::query::QueryState;
 use hoard_core::query::TextUnits;
 use hoard_core::shell::{self, ShellState};
+use hoard_core::upload_queue::UploadListState;
 use hoard_core::viewer::ItemViewer;
 
 use crate::adding::{self, Adding};
@@ -29,6 +30,7 @@ use crate::navigation::{
     path_parts, position_to_keep, restored_by, top_of, up_location,
 };
 use crate::originals::{self, Originals};
+use crate::progress_widgets::Progress;
 use crate::search::{self, TextChange, Width};
 use crate::settings::WindowSize;
 use crate::sidebar::{self, Place, Sidebar};
@@ -153,6 +155,8 @@ struct Content {
     window_actions: RefCell<Option<LibraryActions>>,
     /// Adding files, once the window is made.
     adding: RefCell<Option<Rc<Adding>>>,
+    /// The progress of adding, once the window is made.
+    progress: RefCell<Option<Rc<Progress>>>,
     /// Unknown until the user's role is read.
     can_add: Cell<Option<bool>>,
     /// How wide the window is.
@@ -591,18 +595,21 @@ impl Content {
         self.show(visit.location, Some(visit.grid), Some(kept), focus);
         match reopen {
             Some((Reopen::At(tile), _)) => self.open_item(model.open(tile), Some(model), false),
-            Some((Reopen::ById, id)) => {
-                let by_id = self
-                    .maker
-                    .borrow()
-                    .as_ref()
-                    .map(|(core, _)| core.viewer(id));
-                match by_id {
-                    Some(Ok(viewer)) => self.open_item(viewer, None, false),
-                    Some(Err(error)) => eprintln!("hoard-gnome: no viewer of the item: {error}"),
-                    None => {}
-                }
-            }
+            Some((Reopen::ById, id)) => self.open_item_by_id(id),
+            None => {}
+        }
+    }
+
+    /// Opens the item `id` by itself in the viewer, with no grid behind it to follow.
+    fn open_item_by_id(self: &Rc<Self>, id: String) {
+        let by_id = self
+            .maker
+            .borrow()
+            .as_ref()
+            .map(|(core, _)| core.viewer(id));
+        match by_id {
+            Some(Ok(viewer)) => self.open_item(viewer, None, false),
+            Some(Err(error)) => eprintln!("hoard-gnome: no viewer of the item: {error}"),
             None => {}
         }
     }
@@ -776,6 +783,9 @@ impl Content {
     fn set_width(&self, width: Width) {
         if self.width.replace(width) == width {
             return;
+        }
+        if let Some(progress) = &*self.progress.borrow() {
+            progress.set_width(width);
         }
         let focused = self.entry_focused();
         let position = self.entry.position();
@@ -1291,6 +1301,7 @@ pub struct Window {
     sidebar: Rc<Sidebar>,
     toasts: adw::ToastOverlay,
     content: Rc<Content>,
+    progress: Rc<Progress>,
 }
 
 impl Window {
@@ -1461,6 +1472,7 @@ impl Window {
             viewer: RefCell::new(None),
             window_actions: RefCell::new(None),
             adding: RefCell::new(None),
+            progress: RefCell::new(None),
             can_add: Cell::new(None),
             width: Cell::new(Width::Wide),
             restored: Cell::new(false),
@@ -1581,6 +1593,20 @@ impl Window {
             })
         });
         *content.adding.borrow_mut() = Some(adding);
+
+        // The foot of the sidebar over 700 sp, the header's button under it, and the list
+        // of both.
+        let progress = Progress::new(&window, &content.title, {
+            let content = Rc::downgrade(&content);
+            move |item| {
+                if let Some(content) = content.upgrade() {
+                    content.open_item_by_id(item);
+                }
+            }
+        });
+        content_header.pack_start(progress.header_button());
+        sidebar.widget().add_bottom_bar(progress.foot());
+        *content.progress.borrow_mut() = Some(progress.clone());
 
         // Under 700 sp the sidebar slides over the content, from a button in the header.
         let breakpoint = adw::Breakpoint::new(
@@ -1762,6 +1788,14 @@ impl Window {
             }
         });
         window.add_action(&main_menu);
+
+        // The toast's Show: the Inbox, as a visit, as choosing its row is.
+        let show_inbox = gio::SimpleAction::new("show-inbox", None);
+        show_inbox.connect_activate({
+            let sidebar = sidebar.clone();
+            move |_, _| sidebar.choose(Place::Inbox)
+        });
+        window.add_action(&show_inbox);
 
         // F5 and Ctrl+R: the grid shown reads its place again.
         let reload = gio::SimpleAction::new("reload", None);
@@ -1964,6 +1998,7 @@ impl Window {
             sidebar,
             toasts,
             content,
+            progress,
         }
     }
 
@@ -1985,6 +2020,7 @@ impl Window {
         if let Some(adding) = &*self.content.adding.borrow() {
             adding.set_uploads(core.uploads());
         }
+        self.progress.set_uploads(core.uploads());
         let loader = match Thumbnails::new(socket) {
             Ok(loader) => loader,
             Err(error) => {
@@ -2072,6 +2108,37 @@ impl Window {
         if let Some(grid) = &*self.content.grid.borrow() {
             grid.set_can_add(can_add);
         }
+    }
+
+    /// Shows the upload list's state: the foot, the header's button and the list.
+    pub fn uploads_changed(&self, state: &UploadListState) {
+        self.progress.set_state(state);
+    }
+
+    /// Opens the list of files being added, if there is anything in it.
+    pub fn show_uploads(&self) {
+        self.progress.open();
+    }
+
+    /// Goes to the Inbox, as a visit.
+    pub fn show_inbox(&self) {
+        self.sidebar.choose(Place::Inbox);
+    }
+
+    /// Whether the window is shown and in front.
+    pub fn is_active(&self) -> bool {
+        self.window.is_visible() && self.window.is_active()
+    }
+
+    /// Says `text` in a toast whose button Show goes to the Inbox.
+    pub fn toast_with_show(&self, text: &str) {
+        self.toasts.add_toast(
+            adw::Toast::builder()
+                .title(text)
+                .button_label(strings::show())
+                .action_name("win.show-inbox")
+                .build(),
+        );
     }
 
     /// Hides the window, which stops what the viewer plays: the app may run on in the

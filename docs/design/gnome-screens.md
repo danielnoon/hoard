@@ -1093,8 +1093,9 @@ picture is named.
   24 sp where that is smaller
   ([add-progress-narrow](mockups/gnome/add-progress-narrow.png) (2)). Its head is
   "Adding 12 Files" ("12 Files Added" once done) and "Cancel All" while anything is
-  unfinished. Under it a scrolling list, a row per file: thumbnail or kind icon, name,
-  a second line, and what can be done.
+  unfinished. Under it a scrolling list, a row per file: its kind's icon, name,
+  a second line, and what can be done. (A thumbnail in place of the icon needs the file's
+  picture, which the core's row does not carry before the item is added.)
 
 | State | Second line | At the row's end |
 |---|---|---|

@@ -208,8 +208,13 @@ None yet.
 
 ## State
 
-Approved by the owner, 2026-12-16.
+Approved by the owner, 2026-12-16. Built by the implementer, steps 1 to 8: strings,
+`progress.rs` (tested), `progress_widgets.rs`, the window's wiring, the application's
+watch, toast, notification and quit question, the docs. Local checks pass: `cargo test -p
+hoard-gnome`, `cargo clippy -p hoard-gnome --all-targets`, `cargo fmt --all`, `cargo xtask
+strings`. Not run: the app itself.
 
 ## Next step
 
-An implementer on the medium model builds it from step 1.
+The orchestrator checks and reviews the diff; the owner's eyes on the GUI (last
+acceptance check).

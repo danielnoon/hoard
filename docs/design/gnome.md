@@ -81,9 +81,9 @@ keep running but be invisible to Background Apps and unstoppable from it. See
 
 ### Starting and watching the server
 
-What the app does today. Of the list above, "Adding 5 files" is not built yet
-(`gnome-add-progress`); the sharing line of Background Apps is ("Shared on the network"
-while sharing is on, else "Library running").
+What the app does today. The Background Apps line is "Adding 5 files" while the upload
+list is busy and the app has no window, else "Shared on the network" while sharing is on,
+else "Library running"; it is given to the portal only when it differs from the last.
 
 - **Where things are** (`paths.rs`). The library is `hoard/library` in GLib's user data
   directory; the core's store (the paired libraries and what the device keeps) is
@@ -724,6 +724,20 @@ date and time. The drop target refuses, and Ctrl+V and Ctrl+O do nothing, while 
 hidden). Each add carries the local time zone's GLib identifier, and the id of the
 regular collection shown (its grid, or a search scoped to it); from any other place the
 collections are empty. A failed add (`AddError`) is written to standard error only.
+
+The progress (`progress.rs`, the words, without GTK; `progress_widgets.rs`, the
+widgets): the application watches `UploadQueue` as it watches the shell, a listener on a
+core thread sending each state and each batch's end, in order, over an unbounded channel
+to a loop on the main loop. The last state is kept in the application and given to the
+window, the first one included. The sidebar's foot, over 700 sp, and the content
+header's button, under it, hang one `GtkPopover` between them, from whichever the width
+shows. Closing it with nothing unfinished calls `forget_finished`. A batch's end is a
+toast with the window shown and active, otherwise one `GNotification` with the id
+`batch-finished`, so a new batch's replaces the last; its default action and button are
+`app.show-inbox` or, with failures, `app.show-uploads`, and it is withdrawn when the
+window becomes active. `quit` asks the question first when files are waiting or
+uploading, bringing the window up to ask, and `quit_now` does what quitting did; closing
+the window asks before it hides when closing quits.
 
 Nothing unfinished is kept when the app quits; no upload is resumed afterwards. A file
 already committed and being processed is the server's: it finishes, the bundled server's

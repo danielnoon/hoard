@@ -243,13 +243,18 @@ impl Sidebar {
             let Some(this) = weak.upgrade() else { return };
             let place = this.places.borrow().get(index as usize).cloned();
             if let Some(place) = place {
-                this.person_chose.set(true);
-                this.pending.borrow_mut().take();
-                *this.chosen.borrow_mut() = place.clone();
-                (this.chosen_changed)(&place, true);
+                this.choose(place);
             }
         });
         this
+    }
+
+    /// Chooses `place` as the person does by activating its row: the content goes there.
+    pub fn choose(&self, place: Place) {
+        self.person_chose.set(true);
+        self.pending.borrow_mut().take();
+        self.select(&place);
+        (self.chosen_changed)(&place, true);
     }
 
     /// The main menu's button.

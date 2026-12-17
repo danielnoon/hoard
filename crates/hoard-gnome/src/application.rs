@@ -21,6 +21,7 @@ use hoard_core::runtime::Core;
 use hoard_core::secrets::MemorySecretStore;
 use hoard_core::sharing::SharingFailure;
 use hoard_core::shell::{ShellListener, ShellState};
+use hoard_core::upload_queue::{BatchSummary, UploadListState, UploadListener};
 
 use crate::background::{self, Close};
 use crate::dialogs;
@@ -28,6 +29,7 @@ use crate::originals;
 use crate::paths::Paths;
 use crate::portal::{self, System};
 use crate::preferences::Preferences;
+use crate::progress;
 use crate::server_process::{Lines, ServerProcess};
 use crate::settings::{Background, Settings};
 use crate::share_dialog::ShareDialog;
@@ -55,6 +57,30 @@ impl ShellListener for ShellStates {
     }
 }
 
+/// What the upload list says, in order, on its way to the main loop.
+enum UploadEvent {
+    Changed(UploadListState),
+    BatchFinished(BatchSummary),
+}
+
+/// Sends the upload list's states and batch ends to the main loop.
+struct UploadEvents(futures_channel::mpsc::UnboundedSender<UploadEvent>);
+
+impl UploadListener for UploadEvents {
+    fn on_change(&self, state: UploadListState) -> Result<(), ListenerError> {
+        let _ = self.0.unbounded_send(UploadEvent::Changed(state));
+        Ok(())
+    }
+
+    fn on_batch_finished(&self, batch: BatchSummary) -> Result<(), ListenerError> {
+        let _ = self.0.unbounded_send(UploadEvent::BatchFinished(batch));
+        Ok(())
+    }
+}
+
+/// The id of the notification of a batch's end: one stands at a time.
+const BATCH_NOTIFICATION: &str = "batch-finished";
+
 /// The app's state, on the main thread.
 pub struct App {
     application: adw::Application,
@@ -80,6 +106,12 @@ pub struct App {
     /// exited is kept.
     made: Arc<Mutex<Option<Arc<HoardCore>>>>,
     window: RefCell<Option<Window>>,
+    /// The upload list's last state, once the core is made.
+    uploads: RefCell<Option<UploadListState>>,
+    /// The line last given to Background Apps.
+    status: RefCell<Option<String>>,
+    /// Whether the question before a quit is open.
+    asking: Cell<bool>,
     /// What the system last said about background running; none has answered yet at
     /// first, which counts as no portal.
     system: Cell<System>,
@@ -130,6 +162,9 @@ impl App {
             core: RefCell::new(None),
             made: Arc::new(Mutex::new(None)),
             window: RefCell::new(None),
+            uploads: RefCell::new(None),
+            status: RefCell::new(None),
+            asking: Cell::new(false),
             system: Cell::new(System::NoPortal),
             windowless: Cell::new(false),
             started: Cell::new(false),
@@ -207,8 +242,49 @@ impl App {
                 }
             })
             .build();
-        self.application
-            .add_action_entries([quit, preferences, shortcuts, about, share]);
+        // What a notification's default action and button do: bring the window up at the
+        // Inbox, or with the list of files open.
+        let show_inbox = gio::ActionEntry::builder("show-inbox")
+            .activate({
+                let app = Rc::downgrade(self);
+                move |_: &adw::Application, _, _| {
+                    if let Some(app) = app.upgrade() {
+                        app.show_window();
+                        if let Some(window) = &*app.window.borrow() {
+                            window.show_inbox();
+                        }
+                    }
+                }
+            })
+            .build();
+        let show_uploads = gio::ActionEntry::builder("show-uploads")
+            .activate({
+                let app = Rc::downgrade(self);
+                move |_: &adw::Application, _, _| {
+                    if let Some(app) = app.upgrade() {
+                        app.show_window();
+                        // The list opens once the window is up.
+                        let app = Rc::downgrade(&app);
+                        glib::idle_add_local_once(move || {
+                            if let Some(app) = app.upgrade()
+                                && let Some(window) = &*app.window.borrow()
+                            {
+                                window.show_uploads();
+                            }
+                        });
+                    }
+                }
+            })
+            .build();
+        self.application.add_action_entries([
+            quit,
+            preferences,
+            shortcuts,
+            about,
+            share,
+            show_inbox,
+            show_uploads,
+        ]);
         // Off until the core is made and the shell says the user administers.
         self.set_share_enabled(false);
         for (action, keys) in [
@@ -373,6 +449,20 @@ impl App {
             // The shell's states so far went to no window.
             window.shell_changed(&core.shell().state());
         }
+        if let Some(state) = &*self.uploads.borrow() {
+            window.uploads_changed(state);
+        }
+        // A notification of a batch's end goes when the window comes to the front.
+        window.widget().connect_is_active_notify({
+            let app = Rc::downgrade(self);
+            move |window| {
+                if window.is_active()
+                    && let Some(app) = app.upgrade()
+                {
+                    app.application.withdraw_notification(BATCH_NOTIFICATION);
+                }
+            }
+        });
         window.present();
         *self.window.borrow_mut() = Some(window);
     }
@@ -382,14 +472,28 @@ impl App {
         self.background_hold
             .borrow_mut()
             .get_or_insert_with(|| self.application.hold());
-        glib::spawn_future_local(portal::set_status(background::status_line(
-            self.sharing.borrow().0,
-        )));
+        self.set_status();
+    }
+
+    /// Gives Background Apps the line for the library's state now, unless it has it.
+    fn set_status(&self) {
+        let line = background::status_line(self.sharing.borrow().0, self.uploads.borrow().as_ref());
+        if self.status.borrow().as_ref() == Some(&line) {
+            return;
+        }
+        *self.status.borrow_mut() = Some(line.clone());
+        glib::spawn_future_local(async move { portal::set_status(&line).await });
     }
 
     /// The window was asked to close: hides it and, unless the system or the preference
     /// says otherwise, keeps the library running; otherwise quits.
     fn close_window(self: &Rc<Self>) {
+        // Closing that quits asks first, with the window still up.
+        let run = self.settings.borrow().background().run;
+        if background::on_close(run, &self.system.get()) == Close::Quit && self.unsent() > 0 {
+            self.quit();
+            return;
+        }
         if let Some(window) = &*self.window.borrow() {
             if let Err(error) = self.settings.borrow_mut().set_window(window.size()) {
                 eprintln!("hoard-gnome: could not keep the window's size: {error}");
@@ -566,8 +670,48 @@ impl App {
         self.show_switches();
     }
 
-    /// Keeps the window's size, hides the window and stops the server, then quits.
+    /// How many files are waiting or uploading.
+    fn unsent(&self) -> u32 {
+        self.uploads.borrow().as_ref().map_or(0, progress::unsent)
+    }
+
+    /// Quits, after asking when files are waiting or uploading: the window comes up to
+    /// ask if it is hidden.
     fn quit(self: &Rc<Self>) {
+        let body = self.uploads.borrow().as_ref().and_then(progress::quit_body);
+        let Some(body) = body else {
+            self.quit_now();
+            return;
+        };
+        if self.asking.replace(true) {
+            return;
+        }
+        self.show_window();
+        let dialog = adw::AlertDialog::new(Some(strings::stop_adding_title()), Some(&body));
+        dialog.add_responses(&[
+            ("keep", strings::keep_open()),
+            ("stop", strings::stop_and_close()),
+        ]);
+        dialog.set_response_appearance("stop", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("keep"));
+        dialog.set_close_response("keep");
+        dialog.connect_response(None, {
+            let app = Rc::downgrade(self);
+            move |_, response| {
+                let Some(app) = app.upgrade() else { return };
+                app.asking.set(false);
+                if response == "stop" {
+                    app.quit_now();
+                }
+            }
+        });
+        if let Some(window) = &*self.window.borrow() {
+            dialog.present(Some(window.widget()));
+        }
+    }
+
+    /// Keeps the window's size, hides the window and stops the server, then quits.
+    fn quit_now(self: &Rc<Self>) {
         // Nothing is written after the cache is removed.
         if let Some(window) = &*self.window.borrow() {
             window.stop_fetches();
@@ -741,6 +885,7 @@ impl App {
                             let name = state.libraries.first().map_or("", |l| l.name.as_str());
                             eprintln!("hoard-gnome: the library \"{name}\" answered");
                             app.watch_shell(&core);
+                            app.watch_uploads(&core);
                             if let Some(window) = &*app.window.borrow() {
                                 window.set_core(&core, &app.paths.socket());
                             }
@@ -781,6 +926,58 @@ impl App {
         core.shell().watch(Arc::new(ShellStates(send)));
     }
 
+    /// Gives the window each state of the upload list and says what a batch's end is,
+    /// for as long as the app runs.
+    fn watch_uploads(self: &Rc<Self>, core: &HoardCore) {
+        let (send, mut events) = futures_channel::mpsc::unbounded();
+        let app = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            while let Some(event) = events.next().await {
+                let Some(app) = app.upgrade() else { return };
+                match event {
+                    UploadEvent::Changed(state) => {
+                        if let Some(window) = &*app.window.borrow() {
+                            window.uploads_changed(&state);
+                        }
+                        *app.uploads.borrow_mut() = Some(state);
+                        // Only while there is no window is the line Background Apps'.
+                        if app.background_hold.borrow().is_some() {
+                            app.set_status();
+                        }
+                    }
+                    UploadEvent::BatchFinished(batch) => app.batch_finished(&batch),
+                }
+            }
+        });
+        core.uploads().watch(Arc::new(UploadEvents(send)));
+    }
+
+    /// A batch has finished: a toast with the window in front, else a notification.
+    fn batch_finished(&self, batch: &BatchSummary) {
+        if let Some(window) = &*self.window.borrow()
+            && window.is_active()
+        {
+            if let Some(text) = progress::toast(batch) {
+                window.toast_with_show(&text);
+            }
+            return;
+        }
+        let Some((title, body, details)) = progress::notification(batch) else {
+            return;
+        };
+        let (action, button) = if details {
+            ("app.show-uploads", strings::show_details())
+        } else {
+            ("app.show-inbox", strings::show())
+        };
+        let notification = gio::Notification::new(&title);
+        notification.set_body(body.as_deref());
+        notification.set_default_action(action);
+        notification.add_button(button, action);
+        self.application
+            .send_notification(Some(BATCH_NOTIFICATION), &notification);
+    }
+
     fn share_enabled(&self) -> bool {
         self.core.borrow().is_some() && self.administer.get()
     }
@@ -814,7 +1011,7 @@ impl App {
             preferences.show_sharing(on, addresses);
         }
         if self.background_hold.borrow().is_some() {
-            glib::spawn_future_local(portal::set_status(background::status_line(on)));
+            self.set_status();
         }
     }
 

@@ -45,6 +45,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0014-item-text-key"),
     migration!("0015-uploads-blob"),
     migration!("0016-item-source"),
+    migration!("0017-four-kinds"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own
@@ -471,6 +472,127 @@ mod tests {
             .query_row("SELECT source FROM items", [], |row| row.get(0))
             .unwrap();
         assert_eq!(source, "https://example.org/a");
+    }
+
+    /// Migration 0017 deletes each item with a version of kind `other`, with the blob
+    /// rows only it named, keeps every other item and a blob it shares, and narrows the
+    /// kind's `CHECK` to the four media kinds.
+    #[test]
+    fn items_of_kind_other_are_deleted_with_the_blobs_only_they_name() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|migration| migration.name == "0017-four-kinds")
+            .unwrap();
+        migrate(&mut connection, &MIGRATIONS[..before]).unwrap();
+        let blob = |seed: &str| crate::blobs::BlobId::of(seed.as_bytes()).to_string();
+        let (only, shared, ordinary, attached) =
+            (blob("only"), blob("shared"), blob("ordinary"), blob("attached"));
+        for id in [&only, &shared, &ordinary, &attached] {
+            connection
+                .execute("INSERT INTO blobs (id, size) VALUES (?1, 1)", [id])
+                .unwrap();
+        }
+        // Item 1 has a version of kind `other` beside an image sharing a blob with item 2,
+        // an attachment, a tag, a collection membership and a field value.
+        connection
+            .execute_batch(
+                "INSERT INTO items (id, title, added_at, changed_at)
+                     VALUES (x'01000000000000000000000000000000', 'odd', 1, 1),
+                            (x'02000000000000000000000000000000', 'sharer', 1, 1),
+                            (x'03000000000000000000000000000000', 'plain', 1, 1);
+                 INSERT INTO pages (id, item_id, position)
+                     VALUES (1, x'01000000000000000000000000000000', 0),
+                            (2, x'01000000000000000000000000000000', 1),
+                            (3, x'02000000000000000000000000000000', 0),
+                            (4, x'03000000000000000000000000000000', 0);
+                 INSERT INTO tags (id, created_at) VALUES (1, 0);
+                 INSERT INTO item_tags (tag_id, item_id, added_at)
+                     VALUES (1, x'01000000000000000000000000000000', 0);
+                 INSERT INTO collections (id, name, folded, position, smart, created_at)
+                     VALUES (1, 'C', 'c', 0, 0, 0);
+                 INSERT INTO collection_items (collection_id, item_id, position, added_at)
+                     VALUES (1, x'01000000000000000000000000000000', 0, 0);
+                 INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at)
+                     VALUES (1, 'note', 'note', 'Note', 'note', 'text', 0);
+                 INSERT INTO item_fields (item_id, field_id, text_value)
+                     VALUES (x'01000000000000000000000000000000', 1, 'odd note');",
+            )
+            .unwrap();
+        for (page, blob, kind) in [
+            (1, &only, "other"),
+            (2, &shared, "image"),
+            (3, &shared, "image"),
+            (4, &ordinary, "video"),
+        ] {
+            connection
+                .execute(
+                    "INSERT INTO versions (page_id, blob_id, is_default, kind, added_at) \
+                     VALUES (?1, ?2, 1, ?3, 1)",
+                    rusqlite::params![page, blob, kind],
+                )
+                .unwrap();
+        }
+        connection
+            .execute(
+                "INSERT INTO attachments (item_id, role, blob_id, added_at) \
+                 VALUES (x'01000000000000000000000000000000', 'notes', ?1, 1)",
+                [&attached],
+            )
+            .unwrap();
+
+        migrate(&mut connection, MIGRATIONS).unwrap();
+
+        let column = |sql: &str| -> Vec<String> {
+            connection
+                .prepare(sql)
+                .unwrap()
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        assert_eq!(
+            column("SELECT title FROM items ORDER BY title"),
+            ["plain", "sharer"]
+        );
+        let mut blobs = vec![shared.clone(), ordinary.clone()];
+        blobs.sort();
+        assert_eq!(column("SELECT id FROM blobs ORDER BY id"), blobs);
+        for table in [
+            "attachments",
+            "item_tags",
+            "collection_items",
+            "item_fields",
+        ] {
+            let left: i64 = connection
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(left, 0, "{table}");
+        }
+        let pages: i64 = connection
+            .query_row("SELECT count(*) FROM pages", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(pages, 2);
+        assert_eq!(found_by_text(&connection, "odd"), Vec::<String>::new());
+        assert_eq!(found_by_text(&connection, "plain"), ["plain"]);
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO versions (page_id, blob_id, is_default, kind, added_at) \
+                     VALUES (4, ?1, 0, 'other', 1)",
+                    [&ordinary],
+                )
+                .is_err()
+        );
+        let indexes = column(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'versions' \
+             AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        );
+        assert_eq!(
+            indexes,
+            ["versions_by_blob", "versions_by_page", "versions_one_default"]
+        );
     }
 
     /// The items whose `text:` search finds `word`, as their titles, sorted.

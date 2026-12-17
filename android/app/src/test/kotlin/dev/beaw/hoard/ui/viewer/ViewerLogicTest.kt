@@ -332,4 +332,16 @@ class ViewerLogicTest {
         // The views end once closed.
         assertEquals(emptyList<ViewerView>(), within { viewer.views().toList() })
     }
+
+    @Test
+    fun a_frame_has_its_shape_give_or_take_a_rounded_pixel() {
+        // A 16:9 box across a 1080-pixel page, its height rounded.
+        assertTrue(hasShape(1080, 608, 16f / 9f))
+        // A very wide film in a narrow page: 40 pixels high, where a pixel is 2.5 %.
+        assertTrue(hasShape(400, 41, 10f))
+        assertTrue(hasShape(41, 400, 0.1f))
+        // The whole page, before the frame takes the shape.
+        assertFalse(hasShape(1080, 2200, 16f / 9f))
+        assertFalse(hasShape(0, 0, 16f / 9f))
+    }
 }

@@ -90,7 +90,6 @@ import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import dev.beaw.hoard.R
 import dev.beaw.hoard.core.ViewerAttachment
-import kotlin.math.abs
 import kotlinx.coroutines.delay
 
 /** How often the time and the slider follow a playing file, in milliseconds. */
@@ -327,7 +326,7 @@ fun VideoPage(
     var fitted by remember(itemId, aspect) { mutableStateOf(false) }
     LaunchedEffect(itemId, aspect, frameSize) {
         val shape = aspect ?: return@LaunchedEffect
-        if (frameSize.height > 0 && abs(frameSize.width.toFloat() / frameSize.height - shape) < 0.01f * shape) {
+        if (hasShape(frameSize.width, frameSize.height, shape)) {
             withFrameNanos { }
             withFrameNanos { }
             fitted = true

@@ -532,15 +532,16 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   Trash's field sorts measured at 1M items and made fast where they are not; the
   full-text table keyed on something a `VACUUM` keeps. Takes issues #85, #86, #93 and
   #102.
-- [ ] `server-storage` (medium): tus uploads, ingest's recovery of a failed commit, old
+- [x] `server-storage` (medium): tus uploads, ingest's recovery of a failed commit, old
   pairing codes pruned, the command-line invite's errors, and binary bodies in the
   OpenAPI document. Takes issues #57, #58, #64, #96 and #117.
-- [ ] `purge-and-media` (large; after `server-storage`): a file request racing a purge
+- [x] `purge-and-media` (large; after `server-storage`): a file request racing a purge
   answers 404; reconcile does not delete what a restored database lacks without a
   safeguard; purge and reconcile hardened. Takes issues #120, #122 and #123.
-- [ ] `probe-and-thumbnails` (medium; after `purge-and-media`): a video's date and
-  rotation, probing again, and an AVIF's alpha. Takes issues #105, #106 and #109
-  (#108 is delivered by `items-ready`).
+- [x] `probe-and-thumbnails` (medium; after `purge-and-media`): a video's date and
+  rotation, and an AVIF's alpha. Takes issues #105 and #109 (#108 is delivered by
+  `items-ready`). Probing again (#106) waits until `formats-server` has settled what a
+  probe does to a ready item (owner, 2026-12-16).
 - [x] `server-connections` (large; after `waits-server`, `search-cost`): the network
   listener and the local socket bound slow clients and end their connections at the
   drain deadline, and an event stream ends when its listener closes. Takes issues #52,

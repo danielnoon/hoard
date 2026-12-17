@@ -2,7 +2,9 @@
 //! library's owner, to make an invite (docs/design/auth.md, Pairing).
 
 use std::fmt;
+use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 use hoard_api::{ApiError, CodeMade, InviteRequest, Role};
 use http_body_util::{BodyExt, Full};
@@ -10,6 +12,9 @@ use hyper::body::Bytes;
 use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
 use tokio::net::UnixStream;
+
+/// How long [`make`] waits for the server to answer before giving up.
+pub const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Why an invite was not made.
 #[derive(Debug)]
@@ -34,11 +39,39 @@ impl fmt::Display for InviteError {
 
 impl std::error::Error for InviteError {}
 
-/// Asks the server listening on `socket` for an invite for a new user `name` with `role`.
+/// Asks the server listening on `socket` for an invite for a new user `name` with `role`,
+/// giving up after [`TIMEOUT`].
 pub async fn make(socket: &Path, name: &str, role: Role) -> Result<CodeMade, InviteError> {
+    make_with_timeout(socket, name, role, TIMEOUT).await
+}
+
+/// [`make`] with an explicit timeout for the socket connection and HTTP exchange.
+pub async fn make_with_timeout(
+    socket: &Path,
+    name: &str,
+    role: Role,
+    timeout: Duration,
+) -> Result<CodeMade, InviteError> {
+    tokio::time::timeout(timeout, exchange(socket, name, role))
+        .await
+        .unwrap_or_else(|_| {
+            Err(InviteError::Failed(format!(
+                "the server did not answer within {}s",
+                timeout.as_secs()
+            )))
+        })
+}
+
+async fn exchange(socket: &Path, name: &str, role: Role) -> Result<CodeMade, InviteError> {
     let stream = UnixStream::connect(socket)
         .await
-        .map_err(|_| InviteError::NotRunning)?;
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => InviteError::NotRunning,
+            _ => InviteError::Failed(format!(
+                "could not connect to {}: {error}",
+                socket.display()
+            )),
+        })?;
     let failed = |error: &dyn fmt::Display| InviteError::Failed(error.to_string());
     let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
@@ -92,7 +125,12 @@ pub fn lasts(remaining_ms: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use tokio::net::UnixListener;
+
     use super::*;
+    use crate::scratch::Scratch;
 
     #[test]
     fn time_left_is_rounded_to_the_nearest_hour_or_minute() {
@@ -103,5 +141,57 @@ mod tests {
         assert_eq!(lasts(10 * 60_000 - 5), "10 minutes");
         assert_eq!(lasts(60_000), "1 minute");
         assert_eq!(lasts(-5), "0 minutes");
+    }
+
+    #[tokio::test]
+    async fn missing_or_stale_socket_reports_not_running() {
+        let scratch = Scratch::new();
+        let missing = scratch.path().join("missing.sock");
+        assert!(matches!(
+            make(&missing, "Sam", Role::Editor).await,
+            Err(InviteError::NotRunning)
+        ));
+
+        let stale = scratch.path().join("stale.sock");
+        let listener = UnixListener::bind(&stale).unwrap();
+        drop(listener);
+        assert!(matches!(
+            make(&stale, "Sam", Role::Editor).await,
+            Err(InviteError::NotRunning)
+        ));
+    }
+
+    #[tokio::test]
+    async fn other_socket_connect_errors_report_failed() {
+        let scratch = Scratch::new();
+        let too_long = scratch.path().join("s".repeat(120));
+        let error = make(&too_long, "Sam", Role::Editor).await.unwrap_err();
+        assert!(matches!(error, InviteError::Failed(_)), "{error:?}");
+
+        let unreadable = scratch.path().join("unreadable.sock");
+        let _listener = UnixListener::bind(&unreadable).unwrap();
+        std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let error = make(&unreadable, "Sam", Role::Editor).await.unwrap_err();
+        std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(matches!(error, InviteError::Failed(_)), "{error:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_server_times_out_with_failed() {
+        let scratch = Scratch::new();
+        let socket = scratch.path().join("silent.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let _accept = tokio::spawn(async move {
+            let _stream = listener.accept().await.unwrap();
+            std::future::pending::<()>().await;
+        });
+
+        let started = tokio::time::Instant::now();
+        let error = make(&socket, "Sam", Role::Editor).await.unwrap_err();
+        assert_eq!(started.elapsed(), TIMEOUT);
+        match error {
+            InviteError::Failed(why) => assert!(why.contains("10s"), "{why}"),
+            other => panic!("expected Failed timeout, got {other:?}"),
+        }
     }
 }

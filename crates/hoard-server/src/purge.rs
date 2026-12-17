@@ -107,7 +107,8 @@ pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Er
     let mut unreferenced = tx.prepare(
         "DELETE FROM blobs WHERE id = ?1 \
          AND NOT EXISTS (SELECT 1 FROM versions WHERE blob_id = ?1) \
-         AND NOT EXISTS (SELECT 1 FROM attachments WHERE blob_id = ?1)",
+         AND NOT EXISTS (SELECT 1 FROM attachments WHERE blob_id = ?1) \
+         AND NOT EXISTS (SELECT 1 FROM uploads WHERE blob_id = ?1)",
     )?;
     for blob in referred {
         if unreferenced.execute([&blob])? == 1 {
@@ -523,6 +524,22 @@ mod tests {
         ];
         left.sort();
         assert_eq!(blob_rows(&tx), left);
+    }
+
+    #[test]
+    fn a_blob_referenced_by_an_adopted_upload_is_kept_when_purging_a_trashed_item() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let shared = stored("shared with adopted upload");
+        add(&tx, &[shared], &[], Some(10), false);
+        let upload = crate::uploads::UploadId::generate().unwrap();
+        crate::uploads::rows::insert(&tx, &upload, 1, shared.size as i64, "", 100).unwrap();
+        crate::uploads::rows::set_blob(&tx, &upload, &shared.id).unwrap();
+
+        let done = batch(&tx, 100, BATCH).unwrap();
+        assert_eq!(done.items.len(), 1);
+        assert!(done.removed.is_empty(), "{done:?}");
+        assert_eq!(blob_rows(&tx), vec![shared.id.to_string()]);
     }
 
     #[test]

@@ -17,7 +17,7 @@ use hoard_api::{ApiError, Capability, ErrorCode, ItemId};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt};
 
 use super::extract::Params;
-use super::{ApiFailure, AppState};
+use super::{ApiFailure, AppState, Binary};
 use crate::auth::Principal;
 use crate::blobs::BlobId;
 use crate::items::{self, Actor};
@@ -226,8 +226,8 @@ fn parse_blob(text: &str) -> Result<BlobId, ApiFailure> {
         ("Range" = Option<String>, Header, description = "One byte range, `bytes=a-b`, `bytes=a-` or `bytes=-n`"),
     ),
     responses(
-        (status = 200, description = "The file, with `Content-Type`, `Content-Length`, `Accept-Ranges` and `ETag`", content_type = "application/octet-stream", body = Vec<u8>),
-        (status = 206, description = "The range asked for, with `Content-Range`", content_type = "application/octet-stream", body = Vec<u8>),
+        (status = 200, description = "The file, with `Content-Type`, `Content-Length`, `Accept-Ranges` and `ETag`", content_type = "application/octet-stream", body = inline(Binary)),
+        (status = 206, description = "The range asked for, with `Content-Range`", content_type = "application/octet-stream", body = inline(Binary)),
         (status = "default", description = "The request failed; `range_not_satisfiable` carries `Content-Range: bytes */size`", body = ApiError),
     ),
 )]
@@ -240,13 +240,26 @@ pub async fn file(
 ) -> Result<Response, ApiFailure> {
     let blob = parse_blob(&blob)?;
     let media_type = referred(&state, &principal, id, blob).await?;
-    let reader = state.blobs.read(&blob).await.ok().flatten();
-    let Some(reader) = reader else {
-        tracing::error!("item {id} refers to {blob}, which the blob store cannot read");
-        return Err(ApiFailure::new(
-            ErrorCode::Internal,
-            "the server failed; its log says why",
-        ));
+    let reader = match state.blobs.read(&blob).await.ok().flatten() {
+        Some(reader) => reader,
+        None => {
+            // A purge may have deleted the rows and removed the file between the check
+            // above and the read. Under a pin no removal is running, so a purge's write and
+            // its removals have both finished, and checking again sees where things
+            // settled: rows that are gone are not found, and rows still naming a file that
+            // cannot be read are the server's failure. Once open, the file reads to its end
+            // even if it is removed, so the pin goes as soon as it is.
+            let _pin = state.blobs.pin().await;
+            referred(&state, &principal, id, blob).await?;
+            let Some(reader) = state.blobs.read(&blob).await.ok().flatten() else {
+                tracing::error!("item {id} refers to {blob}, which the blob store cannot read");
+                return Err(ApiFailure::new(
+                    ErrorCode::Internal,
+                    "the server failed; its log says why",
+                ));
+            };
+            reader
+        }
     };
     let size = reader.size();
     let selection = select(&method, &headers, size)?;
@@ -282,8 +295,8 @@ pub async fn file(
         ("Range" = Option<String>, Header, description = "One byte range, `bytes=a-b`, `bytes=a-` or `bytes=-n`"),
     ),
     responses(
-        (status = 200, description = "The thumbnail, with `Content-Type: image/avif`, `Content-Length`, `Accept-Ranges` and `ETag`", content_type = "image/avif", body = Vec<u8>),
-        (status = 206, description = "The range asked for, with `Content-Range`", content_type = "image/avif", body = Vec<u8>),
+        (status = 200, description = "The thumbnail, with `Content-Type: image/avif`, `Content-Length`, `Accept-Ranges` and `ETag`", content_type = "image/avif", body = inline(Binary)),
+        (status = 206, description = "The range asked for, with `Content-Range`", content_type = "image/avif", body = inline(Binary)),
         (status = "default", description = "The request failed; `range_not_satisfiable` carries `Content-Range: bytes */size`", body = ApiError),
     ),
 )]

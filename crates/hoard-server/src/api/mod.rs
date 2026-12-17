@@ -35,6 +35,7 @@ use crate::uploads::Uploads;
 use axum::Router;
 use axum::http::{Method, Uri};
 use hoard_api::ErrorCode;
+use tokio::sync::watch;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::openapi::{ComponentsBuilder, InfoBuilder, OpenApi, OpenApiBuilder};
 use utoipa_axum::router::OpenApiRouter;
@@ -45,6 +46,88 @@ pub use error::ApiFailure;
 
 /// Every path of the API starts with this.
 pub const PREFIX: &str = "/api";
+
+/// An OpenAPI schema marker for raw binary request and response payloads
+/// (`{"type": "string", "format": "binary"}`).
+pub(super) struct Binary;
+
+impl utoipa::PartialSchema for Binary {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{KnownFormat, ObjectBuilder, SchemaFormat, SchemaType, Type};
+        ObjectBuilder::new()
+            .schema_type(SchemaType::Type(Type::String))
+            .format(Some(SchemaFormat::KnownFormat(KnownFormat::Binary)))
+            .into()
+    }
+}
+
+impl utoipa::ToSchema for Binary {}
+
+/// Counts detached handler tasks (commits, upload writes, and `write_and_publish`) in
+/// flight so [`crate::Server::run_draining_for`] can wait for them before closing the
+/// database (docs/design/server.md).
+#[derive(Clone, Debug)]
+pub struct InFlight {
+    count: Arc<watch::Sender<usize>>,
+    draining: Arc<watch::Sender<bool>>,
+}
+
+/// Decrements [`InFlight`] when dropped.
+pub struct InFlightGuard {
+    count: Arc<watch::Sender<usize>>,
+}
+
+impl InFlight {
+    pub fn new() -> InFlight {
+        InFlight {
+            count: Arc::new(watch::Sender::new(0)),
+            draining: Arc::new(watch::Sender::new(false)),
+        }
+    }
+
+    /// Marks one detached task as in flight until the returned guard drops.
+    pub fn enter(&self) -> InFlightGuard {
+        self.count.send_modify(|count| *count += 1);
+        InFlightGuard {
+            count: self.count.clone(),
+        }
+    }
+
+    /// How many detached tasks are currently in flight.
+    pub fn count(&self) -> usize {
+        *self.count.borrow()
+    }
+
+    /// Marks that shutdown has entered the in-flight drain phase.
+    pub(crate) fn begin_drain(&self) {
+        self.draining.send_replace(true);
+    }
+
+    /// Becomes true once shutdown has finished serving and entered the in-flight drain
+    /// phase. For tests.
+    #[doc(hidden)]
+    pub fn draining(&self) -> watch::Receiver<bool> {
+        self.draining.subscribe()
+    }
+
+    /// Waits until no detached task is in flight.
+    pub async fn wait_empty(&self) {
+        let mut rx = self.count.subscribe();
+        let _ = rx.wait_for(|count| *count == 0).await;
+    }
+}
+
+impl Default for InFlight {
+    fn default() -> Self {
+        InFlight::new()
+    }
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.count.send_modify(|count| *count -= 1);
+    }
+}
 
 /// What every handler shares, taken with axum's `State<AppState>`.
 #[derive(Clone, Debug)]
@@ -61,6 +144,8 @@ pub struct AppState {
     pub library_name: Arc<str>,
     /// The event hub, which handlers that change something publish to.
     pub events: Events,
+    /// Detached tasks still running, drained before the database closes.
+    pub in_flight: InFlight,
 }
 
 impl AppState {
@@ -76,7 +161,9 @@ impl AppState {
         P: FnOnce(&Events, &T) + Send + 'static,
     {
         let (database, events) = (self.database.clone(), self.events.clone());
+        let guard = self.in_flight.enter();
         let task = tokio::spawn(async move {
+            let _guard = guard;
             let value = database.write(write).await?;
             publish(&events, &value);
             Ok(value)
@@ -291,6 +378,7 @@ mod tests {
                 sharing: Sharing::new(0),
                 library_name: "Test".into(),
                 events: Events::new(),
+                in_flight: InFlight::new(),
             },
         );
         for peer in [Peer::Local, Peer::Network] {
@@ -320,6 +408,7 @@ mod tests {
             uploads: Uploads::open(scratch.path()).unwrap(),
             sharing: Sharing::new(0),
             library_name: "Test".into(),
+            in_flight: InFlight::new(),
         };
         let mut subscription = state.events.subscribe(None);
         let (started, has_started) = std::sync::mpsc::channel();
@@ -358,6 +447,36 @@ mod tests {
         assert!(
             !codes.as_array().unwrap().contains(&"unknown".into()),
             "{codes}"
+        );
+    }
+
+    #[test]
+    fn binary_bodies_use_string_format_binary_schema() {
+        let document = document();
+        let expected = serde_json::json!({"type": "string", "format": "binary"});
+        let file = &document["paths"]["/api/items/{id}/files/{blob}"]["get"]["responses"];
+        assert_eq!(
+            file["200"]["content"]["application/octet-stream"]["schema"],
+            expected
+        );
+        assert_eq!(
+            file["206"]["content"]["application/octet-stream"]["schema"],
+            expected
+        );
+        let thumbnail = &document["paths"]["/api/items/{id}/files/{blob}/thumbnails/{size}"]["get"]
+            ["responses"];
+        assert_eq!(
+            thumbnail["200"]["content"]["image/avif"]["schema"],
+            expected
+        );
+        assert_eq!(
+            thumbnail["206"]["content"]["image/avif"]["schema"],
+            expected
+        );
+        let upload = &document["paths"]["/api/uploads/{id}"]["patch"]["requestBody"];
+        assert_eq!(
+            upload["content"]["application/offset+octet-stream"]["schema"],
+            expected
         );
     }
 }

@@ -1027,6 +1027,256 @@ async fn no_notice_names_a_processing_item() {
 }
 
 #[tokio::test]
+async fn a_failed_post_adopt_commit_keeps_the_upload_and_reuses_the_blob_on_retry() {
+    let server = TestServer::start().await;
+    let owner = Client::owner(&server);
+    let shelf = owner
+        .json(Method::POST, "/api/collections", json!({"name": "Temp"}))
+        .await
+        .json()["id"]
+        .as_i64()
+        .unwrap();
+    let bytes = b"recoverable bytes";
+    let upload = owner
+        .upload(
+            bytes,
+            &[("filename", "keep.png"), ("filetype", "image/png")],
+        )
+        .await;
+
+    // Hold the blob store's removal gate so the commit passes step 2 (`check_choices`)
+    // and parks right before adopting. Seeing it wait for `pins == 1` under the removal
+    // is also what shows that a commit takes its pin before it adopts (#123.1).
+    let removal = server.state().blobs.removal().await;
+    let mut waiting = server.state().blobs.waiting();
+    let failed_commit = tokio::spawn({
+        let owner = owner.clone();
+        let upload = upload.clone();
+        async move {
+            owner
+                .commit(json!({"uploads": [upload], "collections": [shelf]}))
+                .await
+        }
+    });
+    waiting.wait_for(|waiting| waiting.pins == 1).await.unwrap();
+
+    // Delete the collection after `check_choices` passed, so `ingest::commit` fails after
+    // adopting the file and recording `blob_id`.
+    let deleted = owner
+        .http(
+            Method::DELETE,
+            &format!("/api/collections/{shelf}"),
+            &[],
+            Vec::new(),
+        )
+        .await;
+    assert_eq!(deleted.status, 204, "{deleted:?}");
+    drop(removal);
+
+    let reply = failed_commit.await.unwrap();
+    error(&reply, 400, "invalid_request");
+
+    // The file moved into the blob store, `blob_id` is recorded on the upload row, and
+    // HEAD/PATCH treat the adopted upload as complete at its length.
+    assert!(!server.upload_file(&upload).exists());
+    let expected_blob = BlobId::of(bytes);
+    assert!(server.state().blobs.local_path(&expected_blob).is_some());
+    let head = owner.head(&upload).await;
+    assert_eq!(head.status, 200, "{head:?}");
+    assert_eq!(
+        head.header("upload-offset"),
+        Some(bytes.len().to_string().as_str())
+    );
+    assert_eq!(owner.patch(&upload, 0, b"").await.status, 409);
+    assert_eq!(
+        owner.patch(&upload, bytes.len() as u64, b"").await.status,
+        204
+    );
+    assert_eq!(
+        owner.patch(&upload, bytes.len() as u64, b"x").await.status,
+        400
+    );
+
+    // Retrying the commit without the deleted collection reuses the stored blob without
+    // re-uploading.
+    let retry = owner.commit(json!({"uploads": [upload]})).await;
+    assert_eq!(retry.status, 201, "{retry:?}");
+    assert_eq!(outcome(&retry), "added");
+    let item = owner.item(&id_of(&retry)).await;
+    assert_eq!(
+        item["pages"][0]["versions"][0]["blob"],
+        expected_blob.to_string()
+    );
+    assert_eq!(owner.head(&upload).await.status, 404);
+}
+
+#[tokio::test]
+async fn a_post_rename_adopt_failure_forgets_only_that_upload_and_keeps_earlier_ones() {
+    let server = TestServer::start().await;
+    let owner = Client::owner(&server);
+    let first = owner.upload(b"first page", &[("filename", "1.png")]).await;
+    let second = owner.upload(b"second page", &[("filename", "2.png")]).await;
+
+    // First upload adopts and saves `blob_id`; second upload fails right after rename.
+    server.state().blobs.fail_sync_after_rename_after(1);
+    let reply = owner.commit(json!({"uploads": [first, second]})).await;
+    error(&reply, 500, "internal");
+
+    // Second upload moved before `blob_id` could be saved, so it was forgotten.
+    assert_eq!(owner.head(&second).await.status, 404);
+    assert!(!server.upload_file(&second).exists());
+
+    // First upload already recorded `blob_id`, stays recoverable, and commits cleanly.
+    let head = owner.head(&first).await;
+    assert_eq!(head.status, 200, "{head:?}");
+    assert_eq!(head.header("upload-offset"), Some("10"));
+    let retry = owner.commit(json!({"uploads": [first]})).await;
+    assert_eq!(retry.status, 201, "{retry:?}");
+    let item = owner.item(&id_of(&retry)).await;
+    assert_eq!(
+        item["pages"][0]["versions"][0]["blob"],
+        BlobId::of(b"first page").to_string()
+    );
+}
+
+#[tokio::test]
+async fn shutdown_waits_for_an_in_flight_commit_before_closing_the_database() {
+    let scratch = support::Scratch::new();
+    let library = scratch.path().join("library");
+    let server = hoard_server::Server::open(&hoard_server::ServeOptions {
+        library: library.clone(),
+        socket: None,
+        local_only: true,
+        port: 0,
+        fixed_addresses: None,
+    })
+    .await
+    .unwrap();
+    let socket = server.socket().to_owned();
+    let state = server.state();
+    let mut hub = state.events.subscribe(None);
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server_task = tokio::spawn(server.run_draining_for(
+        async {
+            let _ = stopped.await;
+        },
+        Duration::from_secs(5),
+    ));
+    // Let the initial reconcile finish so it is not waiting on the blob gate.
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let Some(Next::Event(published)) = hub.next().await
+                && let ServerEvent::Job { kind, happened, .. } = published.event
+                && kind == "reconcile"
+                && matches!(
+                    happened,
+                    hoard_api::JobHappened::Succeeded | hoard_api::JobHappened::Failed { .. }
+                )
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("initial reconcile finished");
+
+    let owner = Client::Owner(socket.clone());
+    let upload = owner.upload(b"in flight", &[("filename", "f.png")]).await;
+
+    // Hold the blob gate so the detached commit task stays in flight after its request
+    // future is dropped, with zero connections open on `axum::serve`.
+    let removal = state.blobs.removal().await;
+    let mut waiting = state.blobs.waiting();
+    let mut draining = state.in_flight.draining();
+    let mut commit_request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/items")
+        .header("host", "localhost")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(
+            json!({"uploads": [upload]}).to_string(),
+        ))
+        .unwrap();
+    commit_request
+        .extensions_mut()
+        .insert(axum::extract::ConnectInfo(hoard_server::auth::Peer::Local));
+    let mut in_process = Box::pin(tower::ServiceExt::oneshot(
+        hoard_server::api::router(state.clone()),
+        commit_request,
+    ));
+    tokio::select! {
+        _ = &mut in_process => panic!("the commit finished while the blob gate was held"),
+        waited = waiting.wait_for(|waiting| waiting.pins == 1) => {
+            waited.unwrap();
+        }
+    }
+    // Cancel the request future itself: only the detached commit task remains in flight.
+    drop(in_process);
+
+    stop.send(()).unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        draining.wait_for(|draining| *draining),
+    )
+    .await
+    .expect("shutdown exited serve and entered in-flight drain")
+    .unwrap();
+    assert!(
+        !server_task.is_finished(),
+        "shutdown did not wait for the in-flight commit"
+    );
+
+    // Release the gate so the commit finishes before the database closes.
+    drop(removal);
+    drop(state);
+    tokio::time::timeout(Duration::from_secs(5), server_task)
+        .await
+        .expect("server stopped once the commit finished")
+        .unwrap()
+        .unwrap();
+
+    assert!(
+        !library.join("hoard.db-wal").exists(),
+        "database was not closed cleanly"
+    );
+    let database = hoard_server::db::Database::open(&library.join(hoard_server::db::FILE)).unwrap();
+    let (items, uploads): (i64, i64) = database
+        .read(|connection| {
+            let items = connection.query_row("SELECT count(*) FROM items", [], |row| row.get(0))?;
+            let uploads =
+                connection.query_row("SELECT count(*) FROM uploads", [], |row| row.get(0))?;
+            Ok::<_, rusqlite::Error>((items, uploads))
+        })
+        .await
+        .unwrap();
+    assert_eq!(items, 1, "the in-flight commit finished before DB close");
+    assert_eq!(uploads, 0, "no orphaned upload row remains");
+    database.close().await;
+}
+
+#[tokio::test]
+async fn retrying_an_adopted_upload_whose_blob_file_is_missing_returns_500() {
+    let server = TestServer::start().await;
+    let owner = Client::owner(&server);
+    let bytes = b"missing adopted file";
+    let upload = owner.upload(bytes, &[("filename", "gone.png")]).await;
+    let id = hoard_server::uploads::UploadId::parse(&upload).unwrap();
+    let blob = BlobId::of(bytes);
+
+    // Record `blob_id` on the upload row without storing the blob file in `BlobStore`.
+    server
+        .state()
+        .database
+        .write(move |tx| hoard_server::uploads::rows::set_blob(tx, &id, &blob))
+        .await
+        .unwrap();
+    assert!(server.state().blobs.local_path(&blob).is_none());
+
+    let reply = owner.commit(json!({"uploads": [upload]})).await;
+    error(&reply, 500, "internal");
+}
+
+#[tokio::test]
 async fn a_commit_that_makes_a_tag_tells_the_tag_tree_changed_and_one_that_does_not_does_not() {
     let server = TestServer::start().await;
     let owner = Client::owner(&server);

@@ -114,5 +114,6 @@ What this makes easy, what it makes hard, what must be watched.
 | [0071](0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md) | Hoard takes only media, in a fixed set of formats; the server converts into it and keeps the original | Accepted |
 | [0072](0072-a-decoder-that-fails-on-a-file-says-so.md) | A decoder that fails on a file says so: "Can't play", with no Try again | Accepted |
 | [0073](0073-the-android-connection-banner-sits-above-the-bar.md) | Android's connection banner sits above the bar, its colour under the status bar | Accepted |
+| [0074](0074-reconcile-holds-what-no-row-names.md) | Reconcile holds a file no row names for 30 days instead of deleting it, and puts it back if a row names it again | Accepted |
 | [0075](0075-the-gnome-details-pane-while-it-is-edited.md) | In the GNOME details pane every field is a row, typed text saves on Enter or on leaving, and Page Up and Page Down step from inside it | Accepted |
 | [0076](0076-an-items-source-is-any-text.md) | An item's source is any text, a link when it is a web address | Accepted |

@@ -8,6 +8,9 @@
 //! to `blobs/b3/<first two hex digits>/<hex>` with one rename, so a blob is either
 //! absent or whole. Two writers of the same bytes make the same file, so whichever
 //! finishes last replaces the first with identical bytes, atomically.
+//!
+//! A blob no row names can be held: moved to `blobs/held/<hex>`, where it no longer reads,
+//! and moved back or deleted later (decision 0074).
 
 use std::fmt;
 use std::fs::{self, DirBuilder, File, Permissions};
@@ -17,8 +20,9 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::task::{Context, Poll};
+use std::time::{Duration, SystemTime};
 
 use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, watch};
@@ -31,6 +35,11 @@ const ALGORITHM: &str = "b3";
 /// Where writes are staged, inside `blobs/` so that moving a staged file into place never
 /// crosses a filesystem, even if `blobs/` is a mount of its own.
 const TMP_DIR: &str = "tmp";
+/// Where a blob that no row names is kept until it is put back or expires; inside
+/// `blobs/` for the same reason as `tmp/`.
+const HELD: &str = "held";
+/// How long a held blob is kept, from the moment it was moved to `held/`.
+pub const HELD_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// A stored blob is never written again.
 const BLOB_MODE: u32 = 0o400;
 /// Folders are for this user only, like the library directory.
@@ -198,6 +207,13 @@ struct Inner {
     gate: Arc<RwLock<()>>,
     /// How many pins and removals wait at the gate, for [`BlobStore::waiting`].
     waiting: watch::Sender<Waiting>,
+    /// Test hook: countdown (0 = off, 1 = fail this call, >1 = decrement and succeed) to
+    /// fail right after moving a file into place, before syncing the folder.
+    fail_sync_after_rename: AtomicUsize,
+    /// Test hook: the next [`BlobStore::hold`] fails before it moves anything.
+    fail_next_hold: AtomicBool,
+    /// Test hook: the next [`BlobStore::put_back`] fails before it moves anything.
+    fail_next_put_back: AtomicBool,
 }
 
 /// How many [`Pin`]s and [`Removal`]s have asked for the gate and not yet got it.
@@ -248,6 +264,94 @@ impl Inner {
         self.shard(id).join(id.hex())
     }
 
+    fn held_dir(&self) -> PathBuf {
+        self.root.join(HELD)
+    }
+
+    fn held_path(&self, id: &BlobId) -> PathBuf {
+        self.held_dir().join(id.hex())
+    }
+
+    /// Moves the stored file of `id` to `held/`, stamped with the moment of the move.
+    fn hold(&self, id: &BlobId) -> io::Result<bool> {
+        if self.fail_next_hold.swap(false, Ordering::SeqCst) {
+            return Err(io::Error::other("injected hold failure"));
+        }
+        let stored = self.blob_path(id);
+        // Stamped, durably, while still in its folder, so that no file is ever in `held/`
+        // with the old time a failure between moving and stamping would leave, which the
+        // expiry would take at once. Its owner may set the time of a read-only file
+        // through a read-only handle.
+        let file = match File::open(&stored) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        file.set_modified(SystemTime::now())?;
+        file.sync_all()?;
+        drop(file);
+        // A held file of that name holds the same bytes, and is replaced.
+        fs::rename(&stored, self.held_path(id))?;
+        // In `held/` before it is gone from its folder, after a power cut too.
+        sync_dir(&self.held_dir())?;
+        sync_dir(&self.shard(id)).map(|()| true)
+    }
+
+    /// Moves the held file of `id` back into its folder.
+    fn put_back(&self, id: &BlobId) -> io::Result<bool> {
+        if self.fail_next_put_back.swap(false, Ordering::SeqCst) {
+            return Err(io::Error::other("injected put-back failure"));
+        }
+        match fs::rename(self.held_path(id), self.blob_path(id)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        }
+        sync_dir(&self.shard(id))?;
+        sync_dir(&self.held_dir()).map(|()| true)
+    }
+
+    /// The held blobs with their modified times.
+    fn held(&self) -> io::Result<Vec<(BlobId, SystemTime)>> {
+        let dir = self.held_dir();
+        let mut held = Vec::new();
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let id = name
+                .to_str()
+                .and_then(|name| format!("{ALGORITHM}:{name}").parse::<BlobId>().ok());
+            match id {
+                Some(id) => {
+                    // Not followed: a link or a folder is no held blob.
+                    let metadata = entry.metadata()?;
+                    if metadata.is_file() {
+                        held.push((id, metadata.modified()?));
+                    } else {
+                        tracing::warn!(
+                            "{} is not a file and is left alone",
+                            dir.join(&name).display()
+                        );
+                    }
+                }
+                None => tracing::warn!(
+                    "{} is not a held blob and is left alone",
+                    dir.join(&name).display()
+                ),
+            }
+        }
+        Ok(held)
+    }
+
+    /// Deletes the held file of `id`.
+    fn expire_held(&self, id: &BlobId) -> io::Result<bool> {
+        match fs::remove_file(self.held_path(id)) {
+            Ok(()) => sync_dir(&self.held_dir()).map(|()| true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     /// A path for a new temporary file.
     fn new_temp(&self) -> PathBuf {
         let n = self.next_temp.fetch_add(1, Ordering::Relaxed);
@@ -273,6 +377,13 @@ impl Inner {
             fs::remove_file(source)?;
         } else {
             fs::rename(source, &destination)?;
+        }
+        let should_fail =
+            self.fail_sync_after_rename
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                == Ok(1);
+        if should_fail {
+            return Err(io::Error::other("injected post-rename failure"));
         }
         // The rename (or, when another writer's rename is still unrecorded, theirs) is
         // durable only once its folder is.
@@ -387,6 +498,9 @@ impl BlobStore {
             next_temp: AtomicU64::new(0),
             gate: Arc::new(RwLock::new(())),
             waiting: watch::Sender::new(Waiting::default()),
+            fail_sync_after_rename: AtomicUsize::new(0),
+            fail_next_hold: AtomicBool::new(false),
+            fail_next_put_back: AtomicBool::new(false),
         };
         open_folders(library, &inner).map_err(|(path, source)| OpenError { path, source })?;
         Ok(BlobStore {
@@ -421,6 +535,22 @@ impl BlobStore {
         let inner = self.inner.clone();
         let path = path.to_owned();
         blocking(move || inner.adopt(&path)).await
+    }
+
+    /// Causes the next [`BlobStore::adopt`] (or finish) to fail right after renaming the
+    /// file into place, before syncing its folder. For tests.
+    #[doc(hidden)]
+    pub fn fail_sync_after_rename_once(&self) {
+        self.fail_sync_after_rename_after(0);
+    }
+
+    /// Causes the `(skip + 1)`-th [`BlobStore::adopt`] (or finish) to fail right after
+    /// renaming the file into place, before syncing its folder. For tests.
+    #[doc(hidden)]
+    pub fn fail_sync_after_rename_after(&self, skip: usize) {
+        self.inner
+            .fail_sync_after_rename
+            .store(skip + 1, Ordering::SeqCst);
     }
 
     /// Opens a blob for reading. `None` when no such blob is stored.
@@ -474,10 +604,7 @@ impl BlobStore {
     /// Removes a blob; whether it was there. A reader that had it open keeps reading it.
     /// Only under the store's [`Removal`].
     pub async fn remove(&self, id: &BlobId, removal: &Removal) -> Result<bool, Error> {
-        debug_assert!(
-            Arc::ptr_eq(OwnedRwLockWriteGuard::rwlock(&removal.0), &self.inner.gate),
-            "a removal is held on the store it removes from"
-        );
+        self.check(removal);
         let inner = self.inner.clone();
         let id = *id;
         blocking(move || match fs::remove_file(inner.blob_path(&id)) {
@@ -486,6 +613,67 @@ impl BlobStore {
             Err(error) => Err(error),
         })
         .await
+    }
+
+    /// Panics unless `removal` is this store's: one of another store would let a commit
+    /// to this one run beside the removal.
+    fn check(&self, removal: &Removal) {
+        assert!(
+            Arc::ptr_eq(OwnedRwLockWriteGuard::rwlock(&removal.0), &self.inner.gate),
+            "a removal is held on the store it removes from"
+        );
+    }
+
+    /// Moves a stored blob to `blobs/held/` and sets its modified time to now; whether it
+    /// was stored. It no longer reads. A reader that had it open keeps reading it. Only
+    /// under the store's [`Removal`].
+    pub async fn hold(&self, id: &BlobId, removal: &Removal) -> Result<bool, Error> {
+        self.check(removal);
+        let inner = self.inner.clone();
+        let id = *id;
+        blocking(move || inner.hold(&id)).await
+    }
+
+    /// Moves a held blob back to where it is stored, so that it reads again; whether one
+    /// was held. Only under the store's [`Removal`].
+    pub async fn put_back(&self, id: &BlobId, removal: &Removal) -> Result<bool, Error> {
+        self.check(removal);
+        let inner = self.inner.clone();
+        let id = *id;
+        blocking(move || inner.put_back(&id)).await
+    }
+
+    /// The held blobs, each with the modified time it was given when it was held. A name
+    /// in `blobs/held/` that is not a blob, or not a file, is skipped and logged.
+    pub async fn held(&self) -> Result<Vec<(BlobId, SystemTime)>, Error> {
+        let inner = self.inner.clone();
+        blocking(move || inner.held()).await
+    }
+
+    /// Deletes a held blob; whether one was held. Only under the store's [`Removal`].
+    pub async fn expire_held(&self, id: &BlobId, removal: &Removal) -> Result<bool, Error> {
+        self.check(removal);
+        let inner = self.inner.clone();
+        let id = *id;
+        blocking(move || inner.expire_held(&id)).await
+    }
+
+    /// Where the held file of `id` is, held or not. For tests, which backdate it.
+    #[doc(hidden)]
+    pub fn held_path(&self, id: &BlobId) -> PathBuf {
+        self.inner.held_path(id)
+    }
+
+    /// Causes the next [`BlobStore::hold`] to fail before it moves anything. For tests.
+    #[doc(hidden)]
+    pub fn fail_next_hold(&self) {
+        self.inner.fail_next_hold.store(true, Ordering::SeqCst);
+    }
+
+    /// Causes the next [`BlobStore::put_back`] to fail before it moves anything. For tests.
+    #[doc(hidden)]
+    pub fn fail_next_put_back(&self) {
+        self.inner.fail_next_put_back.store(true, Ordering::SeqCst);
     }
 
     /// The blobs stored in folder `folder` (`blobs/b3/<folder as two hex digits>/`). A
@@ -528,7 +716,8 @@ pub struct Pin(#[allow(dead_code)] OwnedRwLockReadGuard<()>);
 #[derive(Debug)]
 pub struct Removal(OwnedRwLockWriteGuard<()>);
 
-/// Creates the store's folders, makes them durable and empties `blobs/tmp/`. On failure
+/// Creates the store's folders, makes them durable and empties `blobs/tmp/`, but not
+/// `blobs/held/`. On failure
 /// says which path it failed on.
 fn open_folders(library: &Path, inner: &Inner) -> Result<(), (PathBuf, io::Error)> {
     fn at<T>(path: &Path, result: io::Result<T>) -> Result<T, (PathBuf, io::Error)> {
@@ -545,7 +734,9 @@ fn open_folders(library: &Path, inner: &Inner) -> Result<(), (PathBuf, io::Error
     };
     let temp = inner.temp_dir();
     let algorithm = inner.root.join(ALGORITHM);
+    let held = inner.held_dir();
     make(&temp)?;
+    make(&held)?;
     for shard in 0..=255u8 {
         make(&algorithm.join(format!("{shard:02x}")))?;
     }
@@ -565,7 +756,7 @@ fn open_folders(library: &Path, inner: &Inner) -> Result<(), (PathBuf, io::Error
         let path = algorithm.join(format!("{shard:02x}"));
         at(&path, sync_dir(&path))?;
     }
-    for path in [&algorithm, &temp, &inner.root] {
+    for path in [&algorithm, &temp, &held, &inner.root] {
         at(path, sync_dir(path))?;
     }
     at(library, sync_dir(library))
@@ -1384,7 +1575,7 @@ mod tests {
         }
         // Nothing was moved or changed.
         assert_eq!(fs::read(&target).unwrap(), b"the bytes");
-        assert_eq!(mode(&target), 0o644 & !umask());
+        assert_eq!(mode(&target), 0o666 & !umask());
         assert!(link.is_symlink() && second_name.exists());
         assert_eq!(stored_files(&scratch), Vec::<PathBuf>::new());
     }
@@ -1490,6 +1681,176 @@ mod tests {
             Poll::Ready(_) => Ok(()),
             Poll::Pending => Err(()),
         }
+    }
+
+    // Holding
+
+    fn held_files(scratch: &Scratch) -> Vec<PathBuf> {
+        files(&scratch.path().join("blobs").join("held"))
+    }
+
+    #[test]
+    fn opening_makes_the_holding_folder_for_this_user_only() {
+        let (scratch, _store) = store();
+        let held = scratch.path().join("blobs/held");
+        assert!(held.is_dir());
+        assert_eq!(mode(&held), 0o700);
+    }
+
+    #[tokio::test]
+    async fn a_held_blob_does_not_read_and_reads_again_once_put_back() {
+        let (scratch, store) = store();
+        let data = bytes(5000);
+        let id = store_chunks(&store, &data, 1000).await.id;
+        let removal = store.removal().await;
+        assert!(store.hold(&id, &removal).await.unwrap());
+        assert!(store.read(&id).await.unwrap().is_none());
+        assert_eq!(store.local_path(&id), None);
+        assert_eq!(stored_files(&scratch), Vec::<PathBuf>::new());
+        let held = held_files(&scratch);
+        assert_eq!(held, vec![store.held_path(&id)]);
+        assert!(held[0].ends_with(format!("blobs/held/{}", id.hex())));
+        assert_eq!(fs::read(&held[0]).unwrap(), data);
+
+        assert!(store.put_back(&id, &removal).await.unwrap());
+        drop(removal);
+        assert_eq!(read_all(&store, &id).await, data);
+        assert_eq!(held_files(&scratch), Vec::<PathBuf>::new());
+    }
+
+    #[tokio::test]
+    async fn holding_or_putting_back_what_is_not_there_says_so() {
+        let (_scratch, store) = store();
+        let removal = store.removal().await;
+        let never = BlobId::of(b"never stored");
+        assert!(!store.hold(&never, &removal).await.unwrap());
+        assert!(!store.put_back(&never, &removal).await.unwrap());
+        assert!(!store.expire_held(&never, &removal).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn holding_stamps_the_file_with_the_moment_of_the_move() {
+        let (_scratch, store) = store();
+        let id = store_chunks(&store, b"stamped", 7).await.id;
+        // An old file, as a blob stored long ago is.
+        let long_ago = std::time::SystemTime::now() - Duration::from_secs(90 * 24 * 60 * 60);
+        File::open(store.local_path(&id).unwrap())
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
+        let before = std::time::SystemTime::now() - Duration::from_secs(1);
+        let removal = store.removal().await;
+        assert!(store.hold(&id, &removal).await.unwrap());
+        let held = store.held().await.unwrap();
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].0, id);
+        assert!(held[0].1 >= before, "{:?} is before {before:?}", held[0].1);
+    }
+
+    #[tokio::test]
+    async fn the_held_blobs_are_listed_with_their_times_and_a_stray_name_is_skipped() {
+        let (scratch, store) = store();
+        let removal = store.removal().await;
+        let mut ids = Vec::new();
+        for n in 0..3u32 {
+            let id = store_chunks(&store, &n.to_le_bytes(), 4).await.id;
+            assert!(store.hold(&id, &removal).await.unwrap());
+            ids.push(id);
+        }
+        fs::write(scratch.path().join("blobs/held/not-a-blob"), b"x").unwrap();
+        let mut listed: Vec<BlobId> = store
+            .held()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        listed.sort();
+        ids.sort();
+        assert_eq!(listed, ids);
+    }
+
+    #[tokio::test]
+    async fn expiring_deletes_the_held_file() {
+        let (scratch, store) = store();
+        let id = store_chunks(&store, b"expiring", 8).await.id;
+        let removal = store.removal().await;
+        store.hold(&id, &removal).await.unwrap();
+        assert!(store.expire_held(&id, &removal).await.unwrap());
+        assert_eq!(held_files(&scratch), Vec::<PathBuf>::new());
+        assert!(!store.put_back(&id, &removal).await.unwrap());
+        assert!(store.held().await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn opening_again_keeps_what_is_held() {
+        let (scratch, first) = store();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let id = rt.block_on(async {
+            let id = store_chunks(&first, b"held across a restart", 7).await.id;
+            first.hold(&id, &first.removal().await).await.unwrap();
+            id
+        });
+        drop(first);
+        let second = BlobStore::open(scratch.path()).unwrap();
+        let held = rt.block_on(second.held()).unwrap();
+        assert_eq!(held.iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![id]);
+        assert!(rt.block_on(second.read(&id)).unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_failure_injected_into_holding_leaves_the_blob_stored() {
+        let (_scratch, store) = store();
+        let id = store_chunks(&store, b"stays", 5).await.id;
+        let removal = store.removal().await;
+        store.fail_next_hold();
+        assert!(store.hold(&id, &removal).await.is_err());
+        assert!(store.local_path(&id).is_some());
+        // Once only.
+        assert!(store.hold(&id, &removal).await.unwrap());
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "a removal is held on the store it removes from")]
+    async fn a_removal_of_another_store_is_refused() {
+        let (_other_scratch, other) = store();
+        let (_scratch, store) = store();
+        let foreign = other.removal().await;
+        let _ = store.hold(&BlobId::of(b"x"), &foreign).await;
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "a removal is held on the store it removes from")]
+    async fn removing_under_a_removal_of_another_store_is_refused() {
+        let (_other_scratch, other) = store();
+        let (_scratch, store) = store();
+        let foreign = other.removal().await;
+        let _ = store.remove(&BlobId::of(b"x"), &foreign).await;
+    }
+
+    #[tokio::test]
+    async fn a_failure_injected_into_putting_back_leaves_the_blob_held() {
+        let (_scratch, store) = store();
+        let id = store_chunks(&store, b"stays held", 10).await.id;
+        let removal = store.removal().await;
+        store.hold(&id, &removal).await.unwrap();
+        store.fail_next_put_back();
+        assert!(store.put_back(&id, &removal).await.is_err());
+        assert!(store.held_path(&id).is_file());
+        assert!(store.local_path(&id).is_none());
+        // Once only.
+        assert!(store.put_back(&id, &removal).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_folder_in_held_is_not_listed_as_a_held_blob() {
+        let (scratch, store) = store();
+        let named = BlobId::of(b"a folder's name");
+        fs::create_dir(scratch.path().join("blobs/held").join(named.hex())).unwrap();
+        assert!(store.held().await.unwrap().is_empty());
     }
 
     #[test]

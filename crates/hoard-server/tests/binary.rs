@@ -378,11 +378,14 @@ async fn an_invite_from_the_command_line_pairs_a_device() {
     let library = scratch.path().join("library");
     let socket = library.join("server.sock");
     let port = free_port();
+    let advertised = format!("http://127.0.0.1:{port}");
     let mut child = serve(&[
         "--library".as_ref(),
         library.as_ref(),
         "--port".as_ref(),
         port.to_string().as_ref(),
+        "--advertise-address".as_ref(),
+        advertised.as_ref(),
     ]);
     wait_until_listening(&mut child, &socket);
     wait_until_sharing(&mut child, port);
@@ -398,9 +401,7 @@ async fn an_invite_from_the_command_line_pairs_a_device() {
     let rest = link.strip_prefix("hoard://pair?at=").expect(link);
     let (at, code) = rest.split_once("&code=").expect(link);
     assert_eq!(code.len(), 32, "{link}");
-    // The address is one of this machine's, on the port served; follow it as a device
-    // would, over loopback.
-    assert!(at.ends_with(&format!("%3A{port}")), "{link}");
+    assert_eq!(at, format!("http%3A%2F%2F127.0.0.1%3A{port}"), "{link}");
 
     let tcp = support::Tcp {
         port,

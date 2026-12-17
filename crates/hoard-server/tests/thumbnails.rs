@@ -587,6 +587,76 @@ async fn transparency_is_kept() {
     );
 }
 
+/// The alpha of the pixel at (`x`, `y`) in the AVIF at `path`, whose alpha plane is a
+/// stream of its own.
+fn avif_alpha(dir: &Scratch, path: &Path, x: u32, y: u32) -> u8 {
+    let out = dir.path().join("thumbnail-rgba.png");
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-i"])
+        .arg(path)
+        .args(["-filter_complex", "[0:v:0][0:v:1]alphamerge,format=rgba"])
+        .args(["-frames:v", "1"])
+        .arg(&out)
+        .status()
+        .expect("ffmpeg is installed: these tests need it");
+    assert!(status.success());
+    image::open(out).unwrap().to_rgba8().get_pixel(x, y).0[3]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_thumbnail_of_an_avif_with_an_alpha_plane_keeps_its_transparency() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let rgba = dir.path().join("rgba.png");
+    image::RgbaImage::from_pixel(512, 512, image::Rgba([200, 40, 40, 128]))
+        .save(&rgba)
+        .unwrap();
+    let with_alpha = make(
+        &dir,
+        "alpha.avif",
+        &[
+            "-i",
+            rgba.to_str().unwrap(),
+            "-filter_complex",
+            "[0:v]format=rgba,split[c][a];[c]format=yuv420p[cy];\
+             [a]alphaextract,format=gray,setparams=colorspace=bt709[al]",
+            "-map",
+            "[cy]",
+            "-map",
+            "[al]",
+            "-c:v",
+            "libaom-av1",
+            "-still-picture",
+            "1",
+        ],
+    );
+    let (_, blob) = committed(&server, &with_alpha).await;
+    let files = thumbnail_files(&server, &blob);
+    assert_eq!(size_of(&files[0]), (256, 256));
+    let alpha = avif_alpha(&dir, &files[0], 128, 128);
+    assert!((112..=144).contains(&alpha), "{alpha}");
+
+    // The same picture without its alpha plane still makes both thumbnails.
+    let plain = make(
+        &dir,
+        "plain.avif",
+        &[
+            "-i",
+            rgba.to_str().unwrap(),
+            "-vf",
+            "format=yuv420p",
+            "-c:v",
+            "libaom-av1",
+            "-still-picture",
+            "1",
+        ],
+    );
+    let (_, blob) = committed(&server, &plain).await;
+    for file in thumbnail_files(&server, &blob) {
+        assert!(file.is_file(), "{} exists", file.display());
+    }
+}
+
 /// Queues a `thumbnails` job for `item`, waits for it, and answers its ID.
 async fn thumbnails_again(server: &TestServer, item: &str) -> i64 {
     server

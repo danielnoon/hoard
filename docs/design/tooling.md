@@ -237,6 +237,11 @@ unchanged. A pull request's screenshots and "Not verified" are written as before
 - It differs from the Flatpak in what the container provides: `ffmpeg`, GStreamer's
   plugins, no sandbox. What it shows of formats and playback is checked in CI's
   Flatpak.
+- Seen on 2026-12-17 (`gnome-dev-profile`): it runs beside the running Flatpak on its
+  own server and library; an incremental build of `hoard-gnome` alone took about 10
+  seconds; Mesa in the container cannot open the owner's NVIDIA card ("failed to create
+  dri2 screen"), so GTK draws with llvmpipe, in software, and may feel slower than the
+  Flatpak.
 
 ## The check command
 

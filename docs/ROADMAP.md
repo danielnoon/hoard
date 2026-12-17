@@ -401,7 +401,7 @@ owner's feedback, never evidence: CI's Flatpak is the check
   the rule that CI's Flatpak stays the check, written into this roadmap, decision 0078,
   [gnome.md](design/gnome.md#development-copy) and
   [tooling.md](design/tooling.md#the-development-copy).
-- [ ] `gnome-dev-profile` (medium; after `design-gnome-dev-copy`): a cargo feature
+- [x] `gnome-dev-profile` (medium; after `design-gnome-dev-copy`): a cargo feature
   `devel` on `hoard-gnome` gives the app id `dev.beaw.Hoard.Devel`, the `hoard-devel`
   folders for the library, the store, the settings and the originals, the resource base
   path kept at `/dev/beaw/Hoard`, libadwaita's striped `devel` header bar, and no

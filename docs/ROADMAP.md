@@ -487,7 +487,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   Trash's field sorts measured at 1M items and made fast where they are not; the
   full-text table keyed on something a `VACUUM` keeps. Takes issues #85, #86, #93 and
   #102.
-- [ ] `server-storage` (medium): tus uploads, ingest's recovery of a failed commit, old
+- [x] `server-storage` (medium): tus uploads, ingest's recovery of a failed commit, old
   pairing codes pruned, the command-line invite's errors, and binary bodies in the
   OpenAPI document. Takes issues #57, #58, #64, #96 and #117.
 - [ ] `purge-and-media` (large; after `server-storage`): a file request racing a purge

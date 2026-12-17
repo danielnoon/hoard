@@ -1045,7 +1045,8 @@ async fn a_failed_post_adopt_commit_keeps_the_upload_and_reuses_the_blob_on_retr
         .await;
 
     // Hold the blob store's removal gate so the commit passes step 2 (`check_choices`)
-    // and parks right before adopting.
+    // and parks right before adopting. Seeing it wait for `pins == 1` under the removal
+    // is also what shows that a commit takes its pin before it adopts (#123.1).
     let removal = server.state().blobs.removal().await;
     let mut waiting = server.state().blobs.waiting();
     let failed_commit = tokio::spawn({

@@ -77,8 +77,11 @@ Follow the existing patterns in `crates/hoard-server/src/blobs.rs` (blocking fil
 
 ## State
 
-Approved by the owner, 2026-12-17.
+Approved by the owner, 2026-12-17. Implementation in progress: step 1 (the holding folder
+in `blobs.rs`, with its tests) and step 4's `tests/jobs.rs` and `tests/ingest.rs` changes
+are committed.
 
 ## Next step
 
-Implementer (large model): build steps 1 to 5 of the plan from this file, with the tests each names.
+Implementer: step 2 (reconcile), then 3 (media), the rest of 4 (`Thumbnails::list`), 5
+(documentation).

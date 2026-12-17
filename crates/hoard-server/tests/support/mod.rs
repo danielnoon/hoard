@@ -133,6 +133,7 @@ impl TestServer {
             socket: None,
             local_only,
             port,
+            fixed_addresses: None,
         })
         .await
         .expect("the server starts on a fresh library");

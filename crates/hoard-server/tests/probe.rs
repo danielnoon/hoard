@@ -531,6 +531,63 @@ async fn a_file_ffprobe_cannot_read_stays_as_committed() {
     assert_eq!(item["content_at"], Value::Null);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_video_is_stored_in_the_shape_it_is_shown_in() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let source = |filter: &str| {
+        let mut args = vec!["-f", "lavfi", "-i", "testsrc=size=64x48:rate=5:duration=1"];
+        if !filter.is_empty() {
+            args.extend(["-vf", filter]);
+        }
+        args.extend(["-c:v", "mpeg4", "-frames:v", "5"]);
+        args.iter().map(ToString::to_string).collect::<Vec<_>>()
+    };
+    let made = |name: &str, filter: &str| {
+        let args = source(filter);
+        make(
+            &dir,
+            name,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+        dir.path().join(name)
+    };
+
+    // A display matrix of 90 degrees, copied onto a plain video.
+    let plain = made("plain.mp4", "");
+    let turned = dir.path().join("turned.mp4");
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-display_rotation", "90", "-i"])
+        .arg(&plain)
+        .args(["-c", "copy"])
+        .arg(&turned)
+        .status()
+        .expect("ffmpeg is installed: these tests need it");
+    assert!(status.success());
+    let id = commit(&server, &std::fs::read(&turned).unwrap(), None).await;
+    let turned_item = item(&server, &id).await;
+    assert_eq!(version(&turned_item)["kind"], "video");
+    assert_eq!(
+        (
+            version(&turned_item)["width"].as_u64(),
+            version(&turned_item)["height"].as_u64()
+        ),
+        (Some(48), Some(64))
+    );
+
+    // A pixel shape of 2:1 doubles the width.
+    let wide = made("wide.mp4", "setsar=2/1");
+    let id = commit(&server, &std::fs::read(&wide).unwrap(), None).await;
+    let item_wide = item(&server, &id).await;
+    assert_eq!(
+        (
+            version(&item_wide)["width"].as_u64(),
+            version(&item_wide)["height"].as_u64()
+        ),
+        (Some(128), Some(48))
+    );
+}
+
 /// The notices `events` carries until the job `job` has succeeded.
 async fn notices_until_job(events: &mut support::EventStream, job: i64) -> Vec<Value> {
     let mut notices = Vec::new();

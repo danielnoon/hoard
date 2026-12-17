@@ -1,4 +1,4 @@
-# 0074: A plural in the strings catalog may be a label
+# 0075: A plural in the strings catalog may be a label
 
 - Date: 2026-12-16
 - Status: Accepted

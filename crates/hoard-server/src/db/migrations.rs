@@ -43,6 +43,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0012-items-processing"),
     migration!("0013-names-normalized"),
     migration!("0014-item-text-key"),
+    migration!("0015-uploads-blob"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own
@@ -881,5 +882,65 @@ mod tests {
             })
             .unwrap();
         assert_eq!(hits, 1);
+    }
+
+    /// Migration 0015 leaves existing upload rows with `blob_id = NULL`, enforces the
+    /// `b3:` format on non-null values, and indexes them via `uploads_by_blob`.
+    #[test]
+    fn uploads_made_before_blob_id_keep_null_and_valid_ids_are_enforced() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|migration| migration.name == "0015-uploads-blob")
+            .unwrap();
+        migrate(&mut connection, &MIGRATIONS[..before]).unwrap();
+        connection
+            .execute(
+                "INSERT INTO uploads (id, user_id, length, metadata, created_at, expires_at) \
+                 VALUES ('0123456789abcdef0123456789abcdef', 1, 10, '', 1, 2)",
+                [],
+            )
+            .unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+
+        let existing: Option<String> = connection
+            .query_row(
+                "SELECT blob_id FROM uploads WHERE id = '0123456789abcdef0123456789abcdef'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(existing, None);
+
+        let valid = crate::blobs::BlobId::of(b"adopted").to_string();
+        connection
+            .execute(
+                "UPDATE uploads SET blob_id = ?1 WHERE id = '0123456789abcdef0123456789abcdef'",
+                [&valid],
+            )
+            .unwrap();
+        for bad in ["not-a-blob", "b3:1234", &valid.to_uppercase()] {
+            assert!(
+                connection
+                    .execute(
+                        "UPDATE uploads SET blob_id = ?1 WHERE id = '0123456789abcdef0123456789abcdef'",
+                        [bad],
+                    )
+                    .is_err(),
+                "{bad}"
+            );
+        }
+        let plan: Vec<String> = connection
+            .prepare(
+                "EXPLAIN QUERY PLAN SELECT blob_id FROM uploads \
+                 WHERE blob_id IS NOT NULL AND blob_id >= 'b3:00' AND blob_id < 'b3:00g'",
+            )
+            .unwrap()
+            .query_map([], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let plan = plan.join("; ");
+        assert!(plan.contains("uploads_by_blob"), "{plan}");
     }
 }

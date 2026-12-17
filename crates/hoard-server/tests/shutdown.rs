@@ -25,6 +25,7 @@ async fn a_stalled_request_does_not_hold_shutdown_past_the_deadline() {
         socket: None,
         local_only: true,
         port: 0,
+        fixed_addresses: None,
     })
     .await
     .unwrap();
@@ -87,6 +88,7 @@ async fn the_database_is_closed_before_the_library_is_released() {
         socket: None,
         local_only: true,
         port: 0,
+        fixed_addresses: None,
     })
     .await
     .unwrap();
@@ -110,6 +112,7 @@ async fn an_idle_network_connection_does_not_hold_shutdown() {
         socket: None,
         local_only: false,
         port: 0,
+        fixed_addresses: None,
     })
     .await
     .unwrap();
@@ -165,6 +168,53 @@ async fn an_idle_network_connection_does_not_hold_shutdown() {
     std::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, port))
         .expect("the port is free again");
     Library::open(&library).expect("the library was released");
+}
+
+#[tokio::test]
+async fn an_in_flight_task_does_not_hold_shutdown_past_the_deadline() {
+    let scratch = Scratch::new();
+    let library = scratch.path().join("library");
+    let server = Server::open(&ServeOptions {
+        library: library.clone(),
+        socket: None,
+        local_only: true,
+        port: 0,
+        fixed_addresses: None,
+    })
+    .await
+    .unwrap();
+    let socket = server.socket().to_owned();
+    let state = server.state();
+    let guard = state.in_flight.enter();
+    let mut draining = state.in_flight.draining();
+    let (stop, stopped) = oneshot::channel::<()>();
+    // A test of the drain deadline itself: the stuck in-flight task gets 50 ms, and
+    // shutdown must finish promptly and close the database cleanly.
+    let task = tokio::spawn(server.run_draining_for(
+        async {
+            let _ = stopped.await;
+        },
+        Duration::from_millis(50),
+    ));
+
+    stop.send(()).unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        draining.wait_for(|draining| *draining),
+    )
+    .await
+    .expect("shutdown entered the in-flight drain")
+    .unwrap();
+    drop(state);
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .expect("the server stopped at the drain deadline despite an in-flight task")
+        .unwrap()
+        .unwrap();
+    assert!(!socket.exists(), "the socket outlived the server");
+    assert!(!library.join("hoard.db-wal").exists());
+    Library::open(&library).expect("the library was released");
+    drop(guard);
 }
 
 /// Opens the event stream over `stream` from `last` and never reads from it, as a client

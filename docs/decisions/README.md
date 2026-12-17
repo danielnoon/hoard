@@ -110,3 +110,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0066](0066-gnome-details-are-edited-in-m2.md) | An item's tags and fields are edited in the GNOME details pane in M2 | Accepted |
 | [0067](0067-the-gnome-viewers-wheel-steps-through-items-by-default.md) | The GNOME viewer's scroll wheel steps through items by default, with Zoom a choice in Preferences | Accepted |
 | [0068](0068-a-double-click-in-the-viewer-is-fullscreen.md) | A double-click in the GNOME viewer is fullscreen on every item; Ctrl+1 shows 100 % | Accepted |
+| [0069](0069-android-media-session-publishes-only-what-anyone-may-read.md) | Android's media session publishes only what anyone may read | Accepted |
+| [0071](0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md) | Hoard takes only media, in a fixed set of formats; the server converts into it and keeps the original | Accepted |

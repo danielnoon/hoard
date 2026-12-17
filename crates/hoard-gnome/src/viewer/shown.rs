@@ -210,7 +210,11 @@ pub fn kind_word(kind: ItemKind) -> &'static str {
 
 /// "12 of 1204", under the title; none for an item shown by itself.
 pub fn position_line(state: &ViewerState) -> Option<String> {
-    Some(strings::viewer_position(state.position? + 1, state.count?))
+    let (position, count) = (state.position? + 1, state.count?);
+    Some(strings::viewer_position(
+        &position.to_string(),
+        &count.to_string(),
+    ))
 }
 
 /// A failure of the read in a sentence.

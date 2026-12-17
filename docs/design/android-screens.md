@@ -398,7 +398,7 @@ Pictures: [library](mockups/android/library.png),
 - **A tile whose thumbnail is loading** is the empty well. Every item a grid shows has
   its thumbnail made, or has none ([server.md](server.md#media)), so a thumbnail the
   library does not have (a 404) is never asked for again: the tile shows its kind's
-  icon in the well (`image`, `videocam`, `music_note`, `draft` for any other file), or
+  icon in the well (`image`, `videocam` or `music_note`), or
   `broken_image` when the thumbnail could not be loaded (any other failure).
 - A tap opens the item in the viewer; the thumbnail grows into place
   ([The viewer](#the-viewer)). A long press does nothing in M2.
@@ -596,8 +596,9 @@ parts:
 - the [details](#details), a sheet over the lower part under 840 dp wide and a pane at
   the end from 840 dp.
 
-Opening a tile grows its thumbnail into the page (a shared element between the grid
-and the viewer), and leaving shrinks the picture back into its tile, with the grid
+Opening a tile grows its thumbnail into the page (moved by hand from the tile, which
+stays drawn under the viewer; [Left to the slices](#left-to-the-slices-that-build-it)),
+and leaving shrinks the picture back into its tile, with the grid
 scrolled so that tile is in view. The thumbnail is shown at once, enlarged, and the
 file replaces it when it has loaded.
 
@@ -629,7 +630,8 @@ the media on a gradient, under the status bar:
   shows them all again (owner, 2026-12-09). Whether they are hidden carries from item
   to item. A video's and a sound's are [below](#video).
 - **Zoom** (7): from fitting the screen up to four times the picture's full size (one
-  picture pixel on four screen pixels each way). A double tap zooms to full size at
+  picture pixel on four screen pixels each way), or twice the fit for a picture so small
+  that this is more. A double tap zooms to full size at
   that point, or to twice the fit when full size is smaller than that, and a second
   double tap fits it again. A very large picture is loaded in tiles as it is zoomed
   (Telephoto's `ZoomableAsyncImage` over Coil).
@@ -644,6 +646,9 @@ the media on a gradient, under the status bar:
     on the media closes the sheet, not the viewer.
   - A drag that starts on a video's seek bar seeks.
   - A swipe from the very edge of the screen is Android's back gesture, as everywhere.
+    On the viewer it is drawn as swiping the media down is: the media shrinks with the
+    gesture's progress; let go, it shrinks back into its tile in the grid; cancelled, it
+    returns. The page gesture of [Back](#back) is not used here (owner, 2026-12-13).
 - Moving to another item starts it fitted, stops what was playing and starts the new
   item if it is a video or a sound.
 - An animated image plays in a loop, with no controls, and is otherwise a picture.
@@ -653,8 +658,8 @@ the media on a gradient, under the status bar:
 ### Video
 
 ([viewer-media](mockups/android/viewer-media.png) (1 to 5, 14, 15)) Media3's player
-draws the picture (`PlayerSurface`); the controls are the app's, made of Material
-components over Media3's state holders.
+draws the picture (`ContentFrame` on a texture view); the controls are the app's, made of
+Material components over the player's own listener.
 
 | Part | Component | Icon, says |
 |---|---|---|
@@ -731,6 +736,14 @@ video or a sound:
 - Going from the details to a tag or collection, and Open in another app, pause what
   is playing; returning to the viewer does not start it again by itself.
 - Removing the app from the recent apps stops the sound.
+- What the media controls show is all another app can learn from them: the system's
+  session is readable by any app holding its token (Bluetooth, a car, an app allowed to
+  read notifications). It carries the title, the library's name, the cover as a picture,
+  the play state and the position, and never a file's address, the library's address or
+  the device's token; the cover is fetched by the app, never by a link handed to the
+  system. A controller coming through it may play, pause and seek, and nothing else; only
+  the app itself gets more from the session (owner, 2026-12-15;
+  [decision 0069](../decisions/0069-android-media-session-publishes-only-what-anyone-may-read.md)).
 - The player lives in a `MediaSessionService` declared for media playback, which is
   what Android 17 requires of sound in the background; it asks for no notification
   permission, since a media session's controls are exempt.
@@ -738,8 +751,12 @@ video or a sound:
 ### Open in another app
 
 For any item, from the title bar's menu and from the pages of [the viewer's states](#the-viewers-states).
+It hands over the file Hoard shows. An item whose file the library converted
+([server.md](server.md#formats)) has a second entry under it, Open original in another
+app, which hands over the file as it was added and works the same way
+([viewer-states](mockups/android/viewer-states.png) (3); built by `android-formats`).
 
-- The original file is fetched into the app's cache, under a dialog with a progress
+- The file is fetched into the app's cache, under a dialog with a progress
   bar, the file's name and a Cancel button, and then offered to Android with a view
   intent: Android shows its own chooser. A file already in the cache is offered at
   once.
@@ -764,7 +781,10 @@ The contents are one composable, scrolling as one:
 | File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or a sound. An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many |
 
 - A chip goes to that tag or collection as a place, over the viewer; back from there
-  returns to the item.
+  returns to the item. The place is a page of its own over the whole window: its bar
+  (back, the name, the parent's name beneath) with view options and no search, and its
+  grid, with no navigation bar or rail. A tile there opens another viewer over it, and a
+  folder tile the next place; back steps back through them (owner, 2026-12-15).
 - A section with nothing in it is left out, heading and all. In M2 nothing here can be
   edited. An item with nothing else still has its File section.
 - The title comes with the item from the grid and shows at once. The rest is loaded
@@ -814,11 +834,15 @@ The title bar, swiping and the details stay in every one.
 | State | Icon | Title | Body | Button |
 |---|---|---|---|---|
 | Waiting more than a second (1) | A progress ring over the enlarged thumbnail | | | |
-| A format this phone cannot decode (2) | The kind's icon | Can’t play this video; Can’t show this image; Can’t play this sound | It uses AV1, which this device has no decoder for | Open in another app |
-| A file of no kind Hoard shows (3) | `draft` | The file's name | Its kind and size | Open in another app |
+| A file this phone cannot decode (2) | The kind's icon | Can’t play this video; Can’t show this image; Can’t play this sound | It uses AV1, which this device has no decoder for | Open in another app |
 | Failed to load (4) | `warning` | Couldn’t load this item | The reason in a sentence | Try again |
 | Deleted elsewhere while open (5) | `delete` | This item is gone | It was deleted from the library | Next item, or Back to the grid when there is none |
 
+- Every item's file is in the [set](server.md#formats), which Android decodes, so the
+  page for a file the phone cannot decode is a failure and not an expected state: a
+  damaged file, or a video too heavy for the phone. There is no page for a file that is
+  not media: the library takes none
+  ([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
 - When the format's name is not known the body is "This device has no decoder for it".
 - A video whose picture cannot be decoded but whose sound can plays as a sound, with
   `videocam_off` on the tinted square and "This device can’t show the picture" under
@@ -928,7 +952,7 @@ that first draws it:
 
 `arrow_back`, `arrow_upward`, `broken_image`, `bug_report`, `check`, `chevron_left`,
 `chevron_right`, `close`, `cloud_off`, `content_copy`, `content_paste`, `delete`,
-`description`, `devices`, `dns`, `draft`, `filter_alt`, `flashlight_off`, `flashlight_on`,
+`description`, `devices`, `dns`, `filter_alt`, `flashlight_off`, `flashlight_on`,
 `folder`, `forward_10`, `gif`, `history`, `image`, `inbox`, `info`, `link`,
 `more_vert`, `music_note`, `pause`, `person`, `photo_camera`, `photo_library`,
 `play_arrow`, `qr_code_scanner`, `refresh`, `replay`, `replay_10`, `screen_rotation`,
@@ -960,7 +984,8 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 |---|---|
 | `vm-shell` | The connection tells apart a library that does not answer from one that answers and refuses this device's token, so the app can say "This device is no longer paired". The version of the library being shown, for About. The user's role in each paired library, kept with its entry and refreshed when the library is shown, so Settings can say it of a library that is not being shown; until one is known the line is "You are Daniel". Renaming this device says when the library refused the name, apart from not answering |
 | `vm-search` | The recent searches it already keeps are the last ten submitted in each library, each with its scope, the same text listed once, with a command that forgets them |
-| `vm-item` | For a file the viewer cannot show, its kind's name ([the desktop asks the same](gnome-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)) |
+| `vm-item` | A file's type's name ([the desktop asks the same](gnome-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)) |
+| `vm-formats` | For an item whose file the library converted, its original: where to fetch it, its name, its type's name and its size |
 | `vm-libraries` | Nothing new for pairing: looking at a code gives its address, which the app compares with the paired libraries to say "already paired". What Settings needs beyond it is `vm-shell`'s row, since this slice is built |
 | The strings catalog | A text in sentence case, GNOME's capitals derived from it, with an override where the rule is wrong ([strings.md](strings.md#capitals); settled in `android-foundation`) |
 | The Android app | Tile size, whether the details are open and Repeat belong to the app and are kept in Android's own preferences, which need no library. A slice that wants one for it asks, as for any dependency |
@@ -978,33 +1003,99 @@ sees. A slice that finds the design cannot be built as written stops and says so
   without `AppBarWithSearch`, a nested scroll connection moves it by hand. Material's
   adaptive pane scaffolds are experimental too and are not used: the details pane is a
   `Row`.
-- **The details sheet that is not modal.** `BottomSheetScaffold`'s standard sheet
-  leaves what is behind it usable; whether it can be closed completely, stop half way
-  and fit the media above itself is to be found. If not, the sheet is custom, made
-  with `AnchoredDraggable`.
-- **The tile growing into the viewer.** Shared elements are stable, but no official
-  sample takes a `LazyVerticalGrid` tile into a pager, and Navigation 3's notes for
-  1.3.0-alpha01 list faults with shared elements during a back gesture, mended in
-  alpha06 through Compose 1.14; whether 1.2 has them is to be seen. If it cannot be made clean, the viewer fades in and out, and swiping down
-  fades the viewer away as it shrinks.
-- **Swiping down to close.** Telephoto's `FlickToDismiss` does this around a pager's
-  page but is marked experimental in a library that is itself before 1.0. The slice
-  uses it or writes the gesture.
-- **Telephoto at a zoomed picture's edge inside a pager.** Its tests show the pager
-  scrolls when the picture cannot pan. That a drag at the edge of a zoomed picture
-  only pans, as this file says, is to be checked and enforced if needed. It does not
+- **The details sheet that is not modal** (`android-details`, emulator, 2026-12-15). Custom,
+  over `AnchoredDraggable` (`DetailsPanel.kt`): anchors `Closed`, `Half` (from 480 dp high)
+  and `Full` under the status bar; the media is laid out above the sheet's top, so it is
+  fitted into what is left; the contents' scroll and the sheet's drag are joined by a nested
+  scroll connection and `AnchoredDraggableDefaults.flingBehavior`. `BottomSheetScaffold` was
+  not tried: its half-way stop is its peek height, which also pads the content the whole
+  time, so closing it completely and fitting the media only while it is open would have
+  needed the peek height changed by hand. Seen on the phone upright, in a 700 dp and a 411 dp
+  window, in a 743 × 400 dp window (opens full, no half-way stop) and in a 1371 × 617 dp one
+  (the pane). Navigation 3 (1.2.2) draws one overlay scene only: a place opened over the
+  viewer as a second overlay was composed but never seen, so `PlaceOver` is a page of the
+  stack, which covers the viewer (its entry stays on the stack) and returns to it.
+  Each `PlaceOver` has its own grid (`GridsViewModel.overHolder`), kept while its page is on the
+  stack and made again at the position it was scrolled to after process death, so it shares no
+  scroll or order with the library's page of the same place; a viewer opened from it is over
+  that grid (`GridRef.OfOver`). The core's `DetailsCollection` does not say which collections are smart,
+  so a smart collection's chip shows `folder` until it does.
+- **The tile growing into the viewer** (`android-viewer`, emulator, 2026-12-13). Built
+  without shared elements: the viewer is drawn as an overlay over the library, which stays
+  composed under it, and the media is moved by hand from the tile's bounds in the window and
+  its thumbnail's shape to the fitted picture, and back into the tile once popped, after the
+  grid has scrolled the tile into view. Seen growing and shrinking cleanly on the emulator;
+  after a scroll the shrink waits for the grid's next layout (about 175 ms on the emulator).
+  When the tile or the shape is not known, or the picture is zoomed in, the viewer fades.
+  The server's thumbnail of a very wide or tall picture is cropped, so such a picture grows
+  as its thumbnail and then shows whole.
+- **Swiping down to close** (`android-viewer`, 2026-12-13). Telephoto's `FlickToDismiss`
+  was not used: it takes upward drags too, turns the media rather than shrinking it, and
+  judges the distance by the content's height. The viewer's own gesture follows this
+  file's rule (`Gestures.kt`), seen on the emulator.
+- **Telephoto at a zoomed picture's edge inside a pager** (`android-viewer`, emulator,
+  2026-12-13). Enforced: while the picture is zoomed in the pager does not scroll and the
+  swipe down is off, so a drag at the edge only pans, as seen on the emulator. It does not
   load GIF, SVG or AVIF in tiles, so a very large one of those is decoded at screen
   size.
-- **The player's controls.** Media3's Compose modules are `@UnstableApi`. The slice
-  builds the controls from their state holders, or from the player's own listener if
-  those change under it. How a decoder failure names the format is not confirmed.
-- **Hiding Android's bars** with `WindowInsetsControllerCompat`, and showing Hoard's
-  again when a swipe from the edge brings Android's back.
-- **Turning the screen from a button** (`requestedOrientation`), and telling where
-  Android will ignore it.
-- **A video's sound in the background.** The player keeps playing with no surface; that
-  the picture comes back at once on return is to be seen on a phone. What the media
-  controls show on a phone that refuses Hoard notifications is not confirmed.
+- **The player's controls** (`android-playback`, emulator, API 37, 2026-12-16). The picture
+  is media3-ui-compose's `ContentFrame` (1.11.1, `@UnstableApi`) on a texture view rather
+  than a surface view, so it follows the transforms of the grow, the shrink and the swipe
+  down; fitted, with the tile's thumbnail as its shutter until the first frame. The
+  controls read the player through one `Player.Listener` of the app's (`PlayerState`)
+  rather than Media3's state holders: one listener gives the play button, the seek row,
+  the ring, the menu's tracks and the failure from the same events. Text subtitles are
+  drawn by the app from the player's cues as plain text at the bottom (a styled subtitle shows
+  as its text); a bitmap one (PGS, VobSub, DVB) is not offered in the menu. Media3 parses a
+  file's subtitles as it reads it, and the track then reports Media3's own cues type, with the
+  subtitle's type in `codecs`. Dragging the `Slider` moves the time with the thumb and seeks
+  where it is let go, one network seek rather than one for each move; a drag that starts on
+  it is the slider's alone.
+- **A decoder failure's format name** (`android-playback`, emulator, API 37, 2026-12-16).
+  What Media3 1.11.1 reports depends on whether a decoder is listed: for a format the
+  device lists no decoder for (MPEG-2 and AC-3 on the emulator) it raises no error; the
+  track comes back unsupported in `Tracks` (`isTrackSupported` false) and the player plays
+  what it can, so the app reads the failure from the tracks: no picture or sound to play is
+  "Can't play" named from the track's `sampleMimeType` ("It uses MPEG-2…", "It uses AC-3…"),
+  and a picture that cannot play beside a sound that can plays as a sound with "This device
+  can't show the picture". A listed decoder that then fails is an error (decoder init
+  failed, format unsupported or exceeding capabilities); through a `MediaController` the
+  error keeps its code and message but not its `rendererFormat`, so the MIME type is read
+  from the `Format(…)` in the message. A decoding error during playback is not a format
+  the device lacks, so it is Couldn't load with Try again: the emulator's H.264 decoder
+  (`c2.goldfish.h264.decoder`) fails that way under its software GPU, so the test videos
+  there are AV1 (decoded in software).
+- **Hiding Android's bars** (`android-viewer`, emulator, API 37, 2026-12-13).
+  `WindowInsetsControllerCompat` with its default behaviour hides them, and a swipe from
+  the edge brings them back to stay; the viewer reads `WindowInsets.areStatusBarsVisible`
+  and shows its own bars with them. Android shows its "Viewing full screen" hint the first
+  time.
+- **Turning the screen from a button** (`android-playback`, emulator, API 37, 2026-12-16).
+  `Activity.requestedOrientation` set to `SCREEN_ORIENTATION_SENSOR_LANDSCAPE` from upright
+  or `SENSOR_PORTRAIT` from its side turns the window at once (the activity is recreated,
+  and the item plays on at its place); `UNSPECIFIED` gives turning back to the phone.
+  Android ignores an app's orientation in a window that shares the screen and, from Android
+  16 for apps that target it, on a display whose smallest width is 600 dp or more, so Turn
+  is not offered there (`isInMultiWindowMode`, `Configuration.smallestScreenWidthDp`); seen
+  absent at a density that makes the emulator 600 dp wide.
+- **Playing out of sight** (`android-background-playback`, emulator, API 37, 2026-12-15). A
+  sound and a video's sound play on after Home and with the screen off (`dumpsys
+  media_session` `PLAYING`, ExoPlayer's partial wake lock held), and the video's picture is
+  there again on return. The shade's and the lock screen's controls show the title, the
+  library's name, the cover or thumbnail (as a bitmap the app put in the item), play and
+  pause, ten seconds back and forward from the media button preferences (Media3 turns
+  player-command buttons into custom actions of the platform session) and the seek bar, and no
+  previous or next; a tap on them brings the viewer back. `dumpsys media_session` and
+  `dumpsys notification --noredact` showed no URL, address, port or header name.
+  `KEYCODE_MEDIA_PLAY_PAUSE` and a single `KEYCODE_HEADSETHOOK` play and pause with the screen
+  locked. Google Photos playing a video asks for transient focus, so Hoard paused and resumed
+  when it closed; a player taking focus for good was not seen there. Removing the task from
+  the recent apps while playing removed the session and the notification. Media3 starts the
+  service when something plays and does not stop it when the item is cleared; the session
+  stayed listed after the viewer closed until the service stopped itself (`PlaybackService`).
+  The emulator's H.264 decoder still fails (Codec2 `queueCSDInputBuffer` error 14), so the
+  test video was AV1. What the controls show on a phone that refuses Hoard notifications,
+  and the picture coming back at once on a phone, are to be seen there.
 - **The local-network prompt's wording** is settled: Android 17 (API 37, emulator,
   2026-12-10) shows its Nearby devices wording, "Allow Hoard to find, connect to, and
   determine the relative position of nearby devices?", with Allow and Don’t allow; the

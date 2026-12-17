@@ -64,6 +64,8 @@ its own session; how many run at once is the owner's call.
 | `design-gnome-editing` | `design-gnome-editing` | `gnome-viewer` |
 | `gnome-editing` | `vm-item-editing`, `gnome-details-tags`, `gnome-details-fields` | `design-gnome-editing`, `gnome-adding` |
 | `items-ready` | `items-ready`, `upload-waits-ready` | nothing |
+| `formats-server` | `format-set`, `refused-files`, `convert-pictures`, `convert-video-and-sound` | `backlog-server-storage` |
+| `formats-clients` | `vm-formats`, `gnome-formats`, `gnome-animations`, `android-formats` | `formats-server`, `gnome-adding`, `android-viewer`, `backlog-core` |
 | `android-pairing` | `android-foundation`, `android-pair-with-link`, `android-local-network`, `android-scanner` | nothing |
 | `android-frame` | `android-library-frame`, `android-settings-and-about` | `android-pairing` |
 | `android-library` | `android-grid`, `android-places`, `android-grid-fixes`, `android-view-options` | `android-frame`, `items-ready` |
@@ -103,6 +105,21 @@ its own session; how many run at once is the owner's call.
   ([decision 0016](decisions/0016-app-design-before-app-code.md)). `gnome-editing` waits
   for `gnome-adding` as well, whose `gnome-add-with-options` builds the tag entry it
   reuses ([decision 0066](decisions/0066-gnome-details-are-edited-in-m2.md)).
+- `formats-server` and `formats-clients` build
+  [decision 0071](decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md):
+  Hoard takes only media, in a fixed set of formats, and the server converts into it
+  ([server.md](design/server.md#formats)). `formats-server` waits for
+  `backlog-server-storage`, whose `probe-and-thumbnails` changes the probe it extends.
+  `formats-clients` holds slices of both apps, each small and all standing on
+  `vm-formats`; it waits for `gnome-adding`, whose `gnome-add` builds the file chooser
+  as [gnome-screens.md](design/gnome-screens.md#adding) now describes it and whose
+  `gnome-add-progress` builds the upload list that shows a refused file, and for
+  `backlog-core`, whose `uploads-hardening` changes the same upload list in the core.
+  It meets `gnome-editing` in the core's viewer and the GNOME details pane, and
+  `backlog-android`'s `android-screens` in the Android viewer's pages: of each such
+  pair, one runs after the other even where the table lets both start. M2 does not
+  close before both formats tracks have merged: its promise is that what a library
+  holds shows on both apps.
 - Tracks meet each other in `Cargo.lock`, `docs/design/dependencies.md`, the checked-in
   OpenAPI document, the numbered migrations, the decision index, `strings/catalog.toml`
   and the files generated from it, and each app's tracks in its manifest, its build
@@ -130,6 +147,54 @@ its own session; how many run at once is the owner's call.
   already holds included, learning it from the event stream with no timer of its own;
   a batch ends only then; `finishing` for a full bar while files are still processed
   ([core.md](design/core.md)).
+
+- [ ] `format-set` (large; after `probe-and-thumbnails`): the server judges every new
+  file ([server.md](design/server.md#formats),
+  [decision 0071](decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
+  The probe finds each version's format in the set, convertible or neither, by a rule
+  over ffprobe's report that this slice writes into
+  [the set](design/server.md#the-set). A file that is neither is refused: its
+  processing item is removed, with the blobs nothing else names. Kinds are image,
+  animation, video and audio in the schema, the API, the OpenAPI document and the query
+  language, the commit's guess follows, and the core's records follow the API's kinds
+  so that the workspace builds. The probe's ending write enqueues `thumbnails`. Its
+  plan settles what the migration does with rows the new schema cannot hold.
+- [ ] `refused-files` (large; after `format-set`): a refusal is told and is the only
+  other ending ([From a file to a ready item](design/server.md#from-a-file-to-a-ready-item)).
+  Every stream that would have been told of the item becoming ready is told of its
+  refusal, with the reason; a `probe` that fails for good, or that the runner fails
+  itself, refuses its item, and the ready sweep refuses where it would have made such
+  an item ready. Its plan settles the event's shape and how a device that missed the
+  notice learns the reason (with issue #198).
+- [ ] `convert-pictures` (large; after `refused-files`): the `convert` job and the
+  original ([From a file to a ready item](design/server.md#from-a-file-to-a-ready-item)).
+  A still picture outside the set becomes PNG or AVIF and an animation animated WebP;
+  the conversion is the page's default version and the file as added its original, a
+  marker on a version in the schema and the API; the item is ready when its last job
+  has ended, its thumbnails made of the default version; a conversion that ends any way
+  but in success refuses the file; adding a converted file again finds its original.
+  Its plan settles how a JPEG XL is read for whether it is lossless or holds a
+  recompressed JPEG, what a conversion keeps of a picture's colour profile and
+  metadata, and it measures the AVIF's quality setting.
+- [ ] `convert-video-and-sound` (large; after `convert-pictures`): a video outside the
+  set becomes AV1 by SVT-AV1 with Opus sound in MP4, its streams that are in the set
+  copied and a file with only a wrong container repackaged; sound becomes FLAC or Opus,
+  or is repackaged when only its container is outside the set. One conversion runs at
+  a time, reports its progress in a way a client can tie to its item, and starts over
+  after a stop. It measures SVT-AV1's preset and quality on the owner's desktop, as
+  [decision 0011](decisions/0011-avif-kept-after-measurement.md) did for thumbnails,
+  writes the cost into [server.md](design/server.md#converting), and settles what a
+  conversion keeps of further sound and subtitle streams, of tags and cover art, and
+  of high dynamic range.
+- [ ] `vm-formats` (large; after `convert-video-and-sound`): the core follows
+  ([core.md](design/core.md)): the viewer's item carries its original, with its type's
+  name and size in the details; the upload list fails a file the library refused with
+  which of the two reasons, learned from the event stream, a row waiting on another
+  upload's item included, and its Processing row says a file is being converted, with
+  the conversion's progress; `hoard-dev` shows an original and a refusal. Large because
+  it changes what the upload list's waiter does with the event stream, as
+  `upload-waits-ready` did. Its plan settles what a folder's walk does with files
+  whose names say they are not media.
 
 ### GNOME
 
@@ -205,7 +270,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   window stops what is playing.
 - [x] `gnome-item-actions` (medium; after `gnome-details`):
   [the tile's menu](design/gnome-screens.md#the-tiles-menu) and the viewer's item menu:
-  Open, Details, Copy and Open in Another App, with the original fetched into the app's
+  Open, Details, Copy and Open in Another App, with the file fetched into the app's
   cache first.
 - [x] `gnome-viewer-wheel` (medium; after `gnome-item-actions`): the viewer's scroll
   wheel goes to the previous or next item, or zooms a picture, as Preferences' new
@@ -234,6 +299,18 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   sidebar's plus, the add menu and Shift+Ctrl+N, and shown
   ([decision 0031](decisions/0031-gnome-design-changes-three-points.md)). Takes issue
   #142.
+- [ ] `gnome-formats` (medium; after `vm-formats`, `gnome-add-progress`,
+  `gnome-item-actions`): Open Original in Another App… in
+  [the tile's menu](design/gnome-screens.md#the-tiles-menu) and the viewer's, for an
+  item whose file the library converted; Original in the details' File group; the
+  upload list's rows for a refused file and for one being converted. The page and the
+  tile icon for a file that is not media are removed, with their strings and tests.
+- [ ] `gnome-animations` (medium; after `gnome-viewer`): GIF and animated WebP play in
+  the viewer, as the set promises of every client
+  ([gnome.md](design/gnome.md#images)). Its plan puts the library to the owner: the
+  glycin crate, deferred on 2026-12-13 for its 60 to 100 crates, or GStreamer, which
+  the app already has (whether it plays an animated WebP is not checked). Takes issue
+  #227.
 - [ ] `design-gnome-editing` (extra large; after `gnome-details`): a design slice. The
   details pane while it is edited is approved, with mockups, in
   [gnome-screens.md](design/gnome-screens.md#details): tags added with suggestions and
@@ -317,21 +394,27 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   [search](design/android-screens.md#search): typing full screen or in a panel, scope
   chips, suggestions, recent searches, a mistake underlined with its reason in words,
   and the results screen. Takes issue #88, with `gnome-search`.
-- [ ] `android-viewer` (large; after `android-grid`): [the
+- [x] `android-viewer` (large; after `android-grid`): [the
   viewer](design/android-screens.md#the-viewer) for pictures: the pager over the grid,
   the tile growing into it, zoom and pan, which gesture wins, the bars, swiping down to
   close, the mouse and keys, its states, and Open in another app.
-- [ ] `android-details` (medium; after `android-viewer`, `android-places`):
+- [x] `android-details` (medium; after `android-viewer`, `android-places`):
   [details](design/android-screens.md#details) as a sheet that is not modal and, from
   840 dp, a pane; a chip goes to its tag or collection.
-- [ ] `android-playback` (large; after `android-viewer`): a video or a sound plays in
+- [x] `android-playback` (large; after `android-viewer`): a video or a sound plays in
   the viewer from a Media3 player in a media session service:
   [the controls](design/android-screens.md#video), the menu (subtitles, speed, audio
   track, repeat), Turn, and the page for a video or a sound this device cannot decode.
-- [ ] `android-background-playback` (medium; after `android-playback`):
+- [x] `android-background-playback` (large; after `android-playback`):
   [playing with Hoard out of sight](design/android-screens.md#playing-with-hoard-out-of-sight):
   a sound, and a video's sound, play on while the viewer is the open screen; Android's
   media controls; headphones, calls and other players.
+- [ ] `android-formats` (medium; after `vm-formats`, `android-details`): Open original
+  in another app in [the viewer's menu](design/android-screens.md#open-in-another-app),
+  for an item whose file the library converted, and the original's format and size in
+  the details. The page and the tile icon for a file that is not media are removed,
+  with their strings and tests. The owner adds a JPEG XL picture and a 4:4:4 WebM and
+  sees both on the phone.
 - [ ] `android-release-build` (medium; after `android-background-playback`,
   `android-search`, `android-details`, `android-settings-and-about`,
   `android-pairing-hardening`, `android-screens`): a minified, signed release build runs
@@ -402,7 +485,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   answers 404; reconcile does not delete what a restored database lacks without a
   safeguard; purge and reconcile hardened. Takes issues #120, #122 and #123.
 - [ ] `probe-and-thumbnails` (medium; after `purge-and-media`): a video's date and
-  rotation, probing again, and AVIF originals' alpha. Takes issues #105, #106 and #109
+  rotation, probing again, and an AVIF's alpha. Takes issues #105, #106 and #109
   (#108 is delivered by `items-ready`).
 - [x] `server-connections` (large; after `waits-server`, `search-cost`): the network
   listener and the local socket bound slow clients and end their connections at the

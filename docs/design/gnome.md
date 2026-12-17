@@ -33,6 +33,15 @@ the runtime's extensions as Flatpak installed them by itself: `ffmpeg` and `ffpr
 `/usr/bin/ffmpeg` and `/usr/bin/ffprobe`, and `ffmpeg -decoders` lists `h264` and `hevc`.
 VC-1 and VVC were not checked.
 
+The server [converts](server.md#converting) with the same `ffmpeg`. Observed in the
+installed Flatpak on 2026-12-16 (ffmpeg 8.1.4): the encoders `libsvtav1` (SVT-AV1
+4.2.0), `libopus` (1.6.1), `flac`, and `libwebp_anim` (libwebp 1.6.0) are in the base
+runtime, with the `mp4`, `ogg`, `flac` and `webp` muxers; `libx264` and `libx265` are
+listed too, but only from the `codecs-extra` extension, which is GPL, and Hoard uses
+neither. The decoders `h264` and `hevc` come from that extension as well, for ffmpeg
+and for GStreamer (`avdec_h264`, `avdec_h265`): a system without it makes no poster
+frame of such a video, converts none, and plays none.
+
 ## The bundled server's lifetime
 
 The user never manages the server.
@@ -276,7 +285,10 @@ in the dev container, CI's image and the GNOME SDK.
   `gdk::Texture::from_bytes`, off the main thread (owner's choice, 2026-12-13, with
   `gnome-viewer`). Inside the GNOME 51 Flatpak, GTK decodes PNG, JPEG and TIFF itself
   and hands the other formats to gdk-pixbuf, which decodes through glycin's sandboxed
-  loaders: AVIF, WebP and HEIC show. Measured on 2026-12-10 for a 256 × 192 AVIF in
+  loaders. Every picture format of the [set](server.md#formats) shows: the runtime's
+  glycin 2.2.6 has loaders for JPEG, PNG, GIF, WebP and AVIF, and for HEIF, JPEG XL,
+  TIFF, BMP and SVG besides (listed in the installed Flatpak, 2026-12-16), which the
+  app is never sent, since the library converts them. Measured on 2026-12-10 for a 256 × 192 AVIF in
   the installed app: 167 ms for the first, which spawns the loader, 2.6 ms for each
   after it. Under cargo in the dev container, only the formats the container's
   gdk-pixbuf has loaders for show.
@@ -284,7 +296,7 @@ in the dev container, CI's image and the GNOME SDK.
   (`Thumbnails::fetch`: over the library's socket, the core's 30 s timeout, cancelled by
   dropping the task), and decodes it on `gio::spawn_blocking` (`viewer/file.rs`). An
   answer for an item no longer shown is dropped by a counter.
-- Copy and Open in Another App need the original as a file: `originals.rs` streams it
+- Copy and Open in Another App need the file itself, on disk: `originals.rs` streams it
   to `<user cache dir>/hoard/originals/<item id>/<file name>` with `HttpClient::open` on
   the same client and runtime (`Thumbnails::download`), through a `.part-<n>` name of its own, renamed
   when complete and the size the file has, once per item a session; the directory is removed when the app quits and
@@ -292,8 +304,12 @@ in the dev container, CI's image and the GNOME SDK.
   The clipboard takes a `GdkTexture` (decoded off the main thread) and a `GdkFileList`,
   and Open in Another App is `gtk::FileLauncher` with `always-ask`, which is the OpenURI
   portal's app chooser ([gnome-screens.md](gnome-screens.md#the-tiles-menu)).
-- An animated image shows its first frame. Playing it needs the glycin crate itself,
-  which costs about 60 to 100 crates and two system libraries (issue #227).
+- An animated image shows its first frame until `gnome-animations` plays it
+  ([roadmap](../ROADMAP.md#gnome), issue #227): the set's GIF and animated WebP are
+  meant to play on every client. The glycin crate itself would do it, at about 60 to
+  100 crates and two system libraries; GStreamer, which the app already has, is the
+  other candidate, and whether it plays an animated WebP was not checked. That slice's
+  plan puts the choice to the owner.
 
 ## Video and audio
 
@@ -305,7 +321,10 @@ bundled library and over TCP for a paired one), with Range requests that carry t
 device token when there is one
 ([decision 0065](../decisions/0065-gnome-playback-reads-through-the-apps-own-source.md)).
 Player controls are built in the app. Codecs come from the GNOME runtime and its
-automatically installed codecs extension. Under cargo, the dev container needs
+automatically installed codecs extension, which between them decode every video and
+sound of the [set](server.md#formats) (`dav1ddec`, `vp8dec`, `vp9dec`, `avdec_h264`,
+`avdec_h265`, `opusdec`, `vorbisdec`, `flacdec`, `avdec_aac`, `mpg123audiodec`, listed
+in the installed Flatpak with GStreamer 1.28.6, 2026-12-16). Under cargo, the dev container needs
 GStreamer's development packages and `gstreamer1.0-gtk4` for the sink.
 
 Built (`crates/hoard-gnome/src/viewer/`, with `gnome-playback`, 2026-12-15):

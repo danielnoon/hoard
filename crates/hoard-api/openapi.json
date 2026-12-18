@@ -4941,6 +4941,39 @@
           },
           {
             "type": "object",
+            "description": "A processing item's video or sound is being converted: `done` milliseconds of its\n`total`, published at most once a second while it converts. Sent to the streams\nthat will be told of it becoming ready.",
+            "required": [
+              "item",
+              "done",
+              "total",
+              "type"
+            ],
+            "properties": {
+              "done": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Milliseconds converted.",
+                "minimum": 0
+              },
+              "item": {
+                "$ref": "#/components/schemas/ItemId"
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The item's whole length in milliseconds.",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "converting"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "Events were missed, or the stream could not resume from the `Last-Event-ID`\nsent: what is shown must be fetched again. Its `id` is the latest event's, which\nthe stream may have carried already, so a client does not drop an event for an\nID it has seen.",
             "required": [
               "type"

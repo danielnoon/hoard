@@ -583,7 +583,14 @@ fn report_of(server: &TestServer, version: &Value) -> Value {
 
 fn report_of_file(path: &std::path::Path) -> Value {
     let out = Command::new("ffprobe")
-        .args(["-v", "error", "-show_streams", "-show_format", "-of", "json"])
+        .args([
+            "-v",
+            "error",
+            "-show_streams",
+            "-show_format",
+            "-of",
+            "json",
+        ])
         .arg(path)
         .output()
         .expect("ffprobe is installed");
@@ -647,8 +654,19 @@ async fn an_mpeg4_video_with_mp2_sound_in_avi_becomes_av1_and_opus_in_mp4() {
         &dir,
         "a.avi",
         &[
-            "-f", "lavfi", "-i", PICTURE, "-f", "lavfi", "-i", TONE, "-shortest", "-c:v",
-            "mpeg4", "-c:a", "mp2",
+            "-f",
+            "lavfi",
+            "-i",
+            PICTURE,
+            "-f",
+            "lavfi",
+            "-i",
+            TONE,
+            "-shortest",
+            "-c:v",
+            "mpeg4",
+            "-c:a",
+            "mp2",
         ],
     );
     let found = converted(&server, &avi, "a.avi").await;
@@ -709,8 +727,21 @@ async fn h264_with_aac_in_mov_is_repackaged_into_mp4_its_streams_copied() {
         &dir,
         "a.mov",
         &[
-            "-f", "lavfi", "-i", PICTURE, "-f", "lavfi", "-i", TONE, "-shortest", "-c:v",
-            "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+            "-f",
+            "lavfi",
+            "-i",
+            PICTURE,
+            "-f",
+            "lavfi",
+            "-i",
+            TONE,
+            "-shortest",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
         ],
     );
     let found = converted(&server, &mov, "a.mov").await;
@@ -721,7 +752,10 @@ async fn h264_with_aac_in_mov_is_repackaged_into_mp4_its_streams_copied() {
     assert_eq!(pictures(&report)[0]["codec_name"], "h264");
     assert_eq!(streams(&report, "audio")[0]["codec_name"], "aac");
     let path = |version: &Value| server.state().blobs.local_path(&blob(version)).unwrap();
-    assert_eq!(picture_summary(&path(mp4)), picture_summary(&path(original)));
+    assert_eq!(
+        picture_summary(&path(mp4)),
+        picture_summary(&path(original))
+    );
     assert_eq!(picture_summary(&path(mp4)).0, "h264");
 }
 
@@ -733,7 +767,14 @@ async fn a_10_bit_h264_becomes_10_bit_av1() {
         &dir,
         "deep.mp4",
         &[
-            "-f", "lavfi", "-i", PICTURE, "-c:v", "libx264", "-pix_fmt", "yuv420p10le",
+            "-f",
+            "lavfi",
+            "-i",
+            PICTURE,
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p10le",
         ],
     );
     let found = converted(&server, &mp4, "deep.mp4").await;
@@ -741,7 +782,10 @@ async fn a_10_bit_h264_becomes_10_bit_av1() {
     let report = report_of(&server, converted);
     assert_eq!(pictures(&report)[0]["codec_name"], "av1");
     assert_eq!(pictures(&report)[0]["pix_fmt"], "yuv420p10le");
-    assert_eq!(pictures(&report_of(&server, original))[0]["profile"], "High 10");
+    assert_eq!(
+        pictures(&report_of(&server, original))[0]["profile"],
+        "High 10"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -752,8 +796,18 @@ async fn an_interlaced_h264_becomes_progressive_av1() {
         &dir,
         "interlaced.mp4",
         &[
-            "-f", "lavfi", "-i", PICTURE, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-flags",
-            "+ildct+ilme", "-x264opts", "tff=1",
+            "-f",
+            "lavfi",
+            "-i",
+            PICTURE,
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-flags",
+            "+ildct+ilme",
+            "-x264opts",
+            "tff=1",
         ],
     );
     let found = converted(&server, &mp4, "interlaced.mp4").await;
@@ -909,7 +963,10 @@ async fn an_hdr_hevc_becomes_av1_of_10_bits_tagged_the_same() {
     );
     let found = converted(&server, &mp4, "hdr.mp4").await;
     let (converted, original) = versions(&found);
-    assert_eq!(pictures(&report_of(&server, original))[0]["profile"], "Main 10");
+    assert_eq!(
+        pictures(&report_of(&server, original))[0]["profile"],
+        "Main 10"
+    );
     let report = report_of(&server, converted);
     let picture = pictures(&report)[0];
     assert_eq!(picture["codec_name"], "av1");
@@ -917,6 +974,41 @@ async fn an_hdr_hevc_becomes_av1_of_10_bits_tagged_the_same() {
     assert_eq!(picture["color_primaries"], "bt2020");
     assert_eq!(picture["color_transfer"], "smpte2084");
     assert_eq!(picture["color_space"], "bt2020nc");
+    // The mastering display and content light level ride along on the frames.
+    let path = server.state().blobs.local_path(&blob(converted)).unwrap();
+    let out = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-read_intervals",
+            "%+#1",
+        ])
+        .args([
+            "-show_frames",
+            "-show_entries",
+            "frame=side_data_list",
+            "-of",
+            "json",
+        ])
+        .arg(&path)
+        .output()
+        .expect("ffprobe is installed");
+    let frames: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let side_data = frames["frames"][0]["side_data_list"].as_array().unwrap();
+    let of = |kind: &str| {
+        side_data
+            .iter()
+            .find(|data| data["side_data_type"] == kind)
+            .unwrap_or_else(|| panic!("{kind} in {side_data:?}"))
+    };
+    assert_eq!(
+        of("Mastering display metadata")["max_luminance"],
+        "256000/256"
+    );
+    assert_eq!(of("Content light level metadata")["max_content"], 1000);
+    assert_eq!(of("Content light level metadata")["max_average"], 400);
 }
 
 /// Makes a sound `name` from two seconds of stereo noise, with `codec_args` (which may
@@ -924,7 +1016,14 @@ async fn an_hdr_hevc_becomes_av1_of_10_bits_tagged_the_same() {
 fn sound(dir: &Scratch, name: &str, codec_args: &[&str]) -> Vec<u8> {
     let mut args = vec!["-f", "lavfi", "-i", "anoisesrc=d=2:c=pink:a=0.3"];
     args.extend(codec_args);
-    args.extend(["-ac", "2", "-metadata", "title=Song", "-metadata", "artist=Band"]);
+    args.extend([
+        "-ac",
+        "2",
+        "-metadata",
+        "title=Song",
+        "-metadata",
+        "artist=Band",
+    ]);
     make(dir, name, &args)
 }
 
@@ -949,7 +1048,10 @@ async fn sound_converted(
     );
     let report = report_of(server, converted);
     let format_name = report["format"]["format_name"].as_str().unwrap();
-    assert!(format_name.split(',').any(|part| part == format), "{format_name}");
+    assert!(
+        format_name.split(',').any(|part| part == format),
+        "{format_name}"
+    );
     let sounds = streams(&report, "audio");
     assert_eq!(sounds.len(), 1, "{name}");
     assert_eq!(sounds[0]["codec_name"], codec, "{name}");
@@ -959,15 +1061,37 @@ async fn sound_converted(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_sound_of_the_set_in_another_container_is_repackaged_with_its_tags() {
+async fn a_sound_of_the_set_in_another_container_is_repackaged_with_its_tags_flac_encoded() {
     let server = TestServer::start().await;
     let dir = Scratch::new();
-    let adts = sound(&dir, "a.aac", &["-c:a", "aac", "-write_id3v2", "1", "-f", "adts"]);
-    sound_converted(&server, &adts, "a.aac", ("aac", "mp4", "audio/mp4", "a.m4a")).await;
+    let adts = sound(
+        &dir,
+        "a.aac",
+        &["-c:a", "aac", "-write_id3v2", "1", "-f", "adts"],
+    );
+    sound_converted(
+        &server,
+        &adts,
+        "a.aac",
+        ("aac", "mp4", "audio/mp4", "a.m4a"),
+    )
+    .await;
     let webm = sound(&dir, "o.webm", &["-c:a", "libopus"]);
-    sound_converted(&server, &webm, "o.webm", ("opus", "ogg", "audio/ogg", "o.opus")).await;
+    sound_converted(
+        &server,
+        &webm,
+        "o.webm",
+        ("opus", "ogg", "audio/ogg", "o.opus"),
+    )
+    .await;
     let ogg = sound(&dir, "f.oga", &["-c:a", "flac", "-f", "ogg"]);
-    sound_converted(&server, &ogg, "f.oga", ("flac", "flac", "audio/flac", "f.flac")).await;
+    sound_converted(
+        &server,
+        &ogg,
+        "f.oga",
+        ("flac", "flac", "audio/flac", "f.flac"),
+    )
+    .await;
 }
 
 /// A PNG cover of 300 by 300 in `dir`, its path.
@@ -975,7 +1099,14 @@ fn cover(dir: &Scratch, name: &str) -> PathBuf {
     make(
         dir,
         name,
-        &["-f", "lavfi", "-i", "testsrc=size=300x300:rate=1:duration=1", "-frames:v", "1"],
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=300x300:rate=1:duration=1",
+            "-frames:v",
+            "1",
+        ],
     );
     dir.path().join(name)
 }
@@ -1005,13 +1136,24 @@ async fn alac_and_aiff_become_flac_at_their_bit_depth_alac_keeping_its_cover() {
             "attached_pic",
         ],
     );
-    let (report, _) =
-        sound_converted(&server, &alac, "a.m4a", ("flac", "flac", "audio/flac", "a.flac")).await;
+    let (report, _) = sound_converted(
+        &server,
+        &alac,
+        "a.m4a",
+        ("flac", "flac", "audio/flac", "a.flac"),
+    )
+    .await;
     assert_eq!(streams(&report, "audio")[0]["bits_per_raw_sample"], "24");
     assert_eq!(covers(&report).len(), 1, "{report}");
-    let aiff = sound(&dir, "b.aiff", &["-c:a", "pcm_s16be"]);
-    let (report, _) =
-        sound_converted(&server, &aiff, "b.aiff", ("flac", "flac", "audio/flac", "b.flac")).await;
+    // AIFF carries an artist only in ID3.
+    let aiff = sound(&dir, "b.aiff", &["-c:a", "pcm_s16be", "-write_id3v2", "1"]);
+    let (report, _) = sound_converted(
+        &server,
+        &aiff,
+        "b.aiff",
+        ("flac", "flac", "audio/flac", "b.flac"),
+    )
+    .await;
     assert_eq!(streams(&report, "audio")[0]["sample_fmt"], "s16");
 }
 
@@ -1019,10 +1161,38 @@ async fn alac_and_aiff_become_flac_at_their_bit_depth_alac_keeping_its_cover() {
 async fn wma_becomes_opus_in_ogg_at_80_kbits_a_channel() {
     let server = TestServer::start().await;
     let dir = Scratch::new();
-    let wma = sound(&dir, "a.wma", &["-c:a", "wmav2", "-b:a", "192k"]);
-    let (report, _) =
-        sound_converted(&server, &wma, "a.wma", ("opus", "ogg", "audio/ogg", "a.opus")).await;
-    let rate: u64 = report["format"]["bit_rate"].as_str().unwrap().parse().unwrap();
+    // Two channels of their own noise, which Opus cannot share bits between.
+    let wma = make(
+        &dir,
+        "a.wma",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "anoisesrc=d=2:c=pink:a=0.3:seed=1[a];anoisesrc=d=2:c=pink:a=0.3:seed=2[b];\
+             [a][b]amerge[out0]",
+            "-c:a",
+            "wmav2",
+            "-b:a",
+            "192k",
+            "-metadata",
+            "title=Song",
+            "-metadata",
+            "artist=Band",
+        ],
+    );
+    let (report, _) = sound_converted(
+        &server,
+        &wma,
+        "a.wma",
+        ("opus", "ogg", "audio/ogg", "a.opus"),
+    )
+    .await;
+    let rate: u64 = report["format"]["bit_rate"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     assert!((130_000..=190_000).contains(&rate), "{rate}");
 }
 
@@ -1049,8 +1219,13 @@ async fn an_opus_from_a_sound_with_cover_art_has_none_and_its_thumbnail_is_the_o
             "attached_pic",
         ],
     );
-    let (report, found) =
-        sound_converted(&server, &m4a, "a.m4a", ("opus", "ogg", "audio/ogg", "a.opus")).await;
+    let (report, found) = sound_converted(
+        &server,
+        &m4a,
+        "a.m4a",
+        ("opus", "ogg", "audio/ogg", "a.opus"),
+    )
+    .await;
     assert!(covers(&report).is_empty(), "{report}");
     let (opus, original) = versions(&found);
     assert_eq!(covers(&report_of(&server, original)).len(), 1);

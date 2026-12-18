@@ -307,7 +307,8 @@ fn sound_plan(report: &Report) -> Option<SoundPlan> {
         "aac" => (Sound::Copy, SoundContainer::M4a),
         "opus" => (Sound::Copy, SoundContainer::OggOpus),
         "vorbis" => (Sound::Copy, SoundContainer::OggVorbis),
-        "flac" => (Sound::Copy, SoundContainer::Flac),
+        // Encoded again, without loss: a copied stream carries no length into FLAC.
+        "flac" => (Sound::Flac, SoundContainer::Flac),
         "mp3" => (Sound::Copy, SoundContainer::Mp3),
         _ if LOSSLESS_SOUND.contains(&codec) || codec.starts_with("pcm_") => {
             (Sound::Flac, SoundContainer::Flac)
@@ -967,7 +968,6 @@ mod tests {
             (MP4, Some("qt"), "aac", SoundContainer::M4a),
             (MKV, None, "opus", SoundContainer::OggOpus),
             (MKV, None, "vorbis", SoundContainer::OggVorbis),
-            ("ogg", None, "flac", SoundContainer::Flac),
             (MKV, None, "mp3", SoundContainer::Mp3),
         ] {
             let plan = sound_planned(format, brand, vec![sound(codec)]);
@@ -987,6 +987,8 @@ mod tests {
     #[test]
     fn a_lossless_sound_becomes_flac() {
         for (format, codec) in [
+            ("ogg", "flac"),
+            (MKV, "flac"),
             (MP4, "alac"),
             ("wv", "wavpack"),
             ("ape", "ape"),

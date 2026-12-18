@@ -421,7 +421,9 @@ async fn convert_file(path: &Path, run: &Run<'_>) -> Result<Encoded, Failure> {
         .await
         .map_err(|error| Failure::retry(format!("could not read the file: {error}")))?;
     let Some(conversion) = formats::conversion(&report, &facts, &head) else {
-        return Err(Failure::permanent("the file is neither a picture nor a sound"));
+        return Err(Failure::permanent(
+            "the file is neither a picture nor a sound",
+        ));
     };
     if (run.stopping)() {
         return Err(Failure::stopped());
@@ -516,7 +518,12 @@ fn video_args(plan: &VideoPlan) -> Vec<String> {
             if av1.deinterlace {
                 push(&["-filter:v", "bwdif"]);
             }
-            let names = ["-color_primaries", "-color_trc", "-colorspace", "-color_range"];
+            let names = [
+                "-color_primaries",
+                "-color_trc",
+                "-colorspace",
+                "-color_range",
+            ];
             for (name, tag) in names.iter().zip(&av1.colour) {
                 if let Some(tag) = tag {
                     push(&[name, tag]);
@@ -550,7 +557,10 @@ fn sound_args(plan: &SoundPlan) -> Vec<String> {
     if !plan.covers.is_empty() {
         push(&["-c:v", "copy", "-disposition:v", "attached_pic"]);
     }
+    // The file's tags, and its sound stream's, which is where Ogg and Matroska keep
+    // them, into the file's.
     push(&["-map_metadata", "0"]);
+    push(&["-map_metadata:g", &format!("0:s:{}", plan.stream)]);
     if plan.into == formats::SoundContainer::M4a {
         push(&["-movflags", "+faststart"]);
     }
@@ -591,6 +601,9 @@ async fn convert_media(
         .args(args)
         .args(["-progress", "pipe:1", "-nostats", "-y"])
         .arg(staged.path())
+        // SVT-AV1 prints its settings to stderr unless told to keep to errors, which
+        // would hide ffmpeg's last line.
+        .env("SVT_LOG", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

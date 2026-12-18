@@ -207,6 +207,12 @@ other load (load average median 16), so speeds may read low.
 
 ## Next step
 
-Set `convert::AV1_PRESET = 6` and `AV1_CRF = 24`; write "Measured video conversion" in
-server.md as above; delete the spike in the next commit; run `tests/convert.rs` and fix
-what it finds; replace `HDR_NOTE`; regenerate the OpenAPI document; clippy and fmt.
+Built, 2026-12-17: preset 6 and CRF 24 set, "Measured video conversion" written, the
+spike deleted (a3727d1), `tests/convert.rs` passing (18), `HDR_NOTE` replaced (the HDR
+test reads the mastering display and content light level on the conversion's first
+frame), the OpenAPI document regenerated, clippy and fmt clean. Two fixes the
+integration tests called for: FLAC outside a FLAC file is encoded again as FLAC (a
+copied stream gave a FLAC with no length), and a sound's tags are taken from its sound
+stream as well as the file (`-map_metadata:g 0:s:<stream>`; Ogg and Matroska keep
+them there). `SVT_LOG=1` keeps SVT-AV1's banner out of ffmpeg's last error line. The
+orchestrator pushes, reads CI and reviews.

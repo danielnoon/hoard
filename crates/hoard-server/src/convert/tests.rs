@@ -537,7 +537,11 @@ async fn a_conversion_stops_before_its_decode_and_before_its_encode() {
         .unwrap_err();
     assert!(is_stopped(&failure), "{failure}");
     assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), 2);
-    assert!(convert_file(&path, &run_of(&staged, &|| false)).await.is_ok());
+    assert!(
+        convert_file(&path, &run_of(&staged, &|| false))
+            .await
+            .is_ok()
+    );
 }
 
 #[test]
@@ -589,7 +593,10 @@ fn a_videos_options_map_each_kept_stream_and_say_what_becomes_of_it() {
         subtitles: vec![],
     };
     let args = video_args(&copied).join(" ");
-    assert!(args.starts_with("-map 0:0 -c:v copy -map_metadata"), "{args}");
+    assert!(
+        args.starts_with("-map 0:0 -c:v copy -map_metadata"),
+        "{args}"
+    );
 }
 
 #[test]
@@ -603,7 +610,7 @@ fn a_sounds_options_keep_its_first_stream_its_tags_and_its_covers() {
     assert_eq!(
         sound_args(&plan).join(" "),
         "-map 0:1 -map 0:0 -c:a flac -c:v copy -disposition:v attached_pic \
-         -map_metadata 0 -f flac"
+         -map_metadata 0 -map_metadata:g 0:s:1 -f flac"
     );
     let plan = SoundPlan {
         stream: 0,
@@ -613,7 +620,7 @@ fn a_sounds_options_keep_its_first_stream_its_tags_and_its_covers() {
     };
     assert_eq!(
         sound_args(&plan).join(" "),
-        "-map 0:0 -c:a libopus -b:a 160k -map_metadata 0 -f ogg"
+        "-map 0:0 -c:a libopus -b:a 160k -map_metadata 0 -map_metadata:g 0:s:0 -f ogg"
     );
     let plan = SoundPlan {
         stream: 0,
@@ -623,7 +630,8 @@ fn a_sounds_options_keep_its_first_stream_its_tags_and_its_covers() {
     };
     assert_eq!(
         sound_args(&plan).join(" "),
-        "-map 0:0 -c:a copy -map_metadata 0 -movflags +faststart -f ipod"
+        "-map 0:0 -c:a copy -map_metadata 0 -map_metadata:g 0:s:0 -movflags +faststart \
+         -f ipod"
     );
 }
 
@@ -763,7 +771,12 @@ async fn a_convert_stopped_mid_encode_kills_ffmpeg_leaves_nothing_staged_and_run
     assert_eq!(version_count(&library).await, 1);
     // Opened again, the library has nothing staged.
     drop(Thumbnails::open(&root).unwrap());
-    assert_eq!(std::fs::read_dir(root.join("derivatives/tmp")).unwrap().count(), 0);
+    assert_eq!(
+        std::fs::read_dir(root.join("derivatives/tmp"))
+            .unwrap()
+            .count(),
+        0
+    );
 
     // Run again, it converts.
     let (context, _progress, _stop) = Context::for_test(
@@ -792,7 +805,10 @@ async fn a_convert_stopped_mid_encode_kills_ffmpeg_leaves_nothing_staged_and_run
     assert_eq!(versions[0].media_type.as_deref(), Some("video/mp4"));
     assert_eq!(versions[0].file_name.as_deref(), Some("a.mp4"));
     assert_eq!(versions[0].kind, Kind::Video);
-    assert_eq!((versions[0].width, versions[0].height), (Some(640), Some(360)));
+    assert_eq!(
+        (versions[0].width, versions[0].height),
+        (Some(640), Some(360))
+    );
     let ms = versions[0].duration_ms.unwrap();
     assert!(ms.abs_diff(60_000) <= 100, "{ms}");
     assert!(versions[1].original);

@@ -613,7 +613,7 @@ picture or a sound:
 | Any other still picture: HEIC and HEIF, AVIF of more than 8 bits, a lossy JPEG XL, JPEG 2000 | AVIF: 8 bits, full chroma, at quality 95 ([measured](#measured-conversion-quality)) |
 | An animation outside the set: APNG, animated AVIF, animated JPEG XL, animated HEIF | Animated WebP, lossless when the source is, with its transparency |
 | A video with a stream or a container outside the set | MP4. A picture stream outside the set becomes AV1 (Main profile, 4:2:0) by SVT-AV1, at 10 bits when the source has more than 8 and at 8 otherwise; a sound stream outside it becomes Opus. A stream already in the set is copied, so a file whose streams are all in it (H.264 in MOV, AVI or MPEG-TS) is only repackaged |
-| Sound whose codec is in the set, in a container that is not: AAC as ADTS, Opus in WebM or Matroska, FLAC in Ogg | Repackaged without encoding again, into the container the set names for that codec |
+| Sound whose codec is in the set, in a container that is not: AAC as ADTS, Opus in WebM or Matroska, FLAC in Ogg | Repackaged without encoding again, into the container the set names for that codec; FLAC is encoded again as FLAC, without loss |
 | Sound stored without loss: ALAC, WavPack, APE, TAK, AIFF | FLAC |
 | Any other sound: WMA, AC-3, DTS and the like | Opus in Ogg, at 80 kbit/s a channel (160 for stereo), at most 512 |
 
@@ -701,7 +701,10 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
     encoded by `libsvtav1` at `convert::AV1_PRESET` and `convert::AV1_CRF`, as
     `yuv420p10le` when its pixel format holds more than 8 bits a channel and `yuv420p`
     otherwise, through `bwdif` when it is interlaced, with its colour primaries,
-    transfer, matrix and range passed on where `ffprobe` knows them (HDR_NOTE).
+    transfer, matrix and range passed on where `ffprobe` knows them. An HDR source's
+    mastering display and content light level are passed through by ffmpeg's
+    `libsvtav1` from the decoded frames' side data, with nothing asked of it (the HDR
+    test reads them on the conversion's first frame).
     Other picture streams and attached pictures are dropped.
   - Each sound stream is kept: copied when it is AAC, MP3, Opus or FLAC, and otherwise
     encoded as Opus (`libopus`) at 80 kbit/s a channel, at most 512 kbit/s (stereo when
@@ -709,18 +712,20 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   - Text subtitles (`subrip`, `ass`, `ssa`, `webvtt`, `mov_text`, `text`) become
     `mov_text`; other subtitles, and data and attachment streams, are dropped.
 - **A sound's conversion** (`formats::SoundPlan`): its first sound stream alone, with the
-  file's tags (`-map_metadata 0`).
+  file's tags and that stream's, which is where Ogg and Matroska keep them
+  (`-map_metadata 0 -map_metadata:g 0:s:<stream>`; the file's win where both have one).
   - Repackaged (`-c:a copy`): AAC into M4A (ffmpeg's `ipod` muxer, `.m4a`,
     `audio/mp4`, `-movflags +faststart`); Opus into Ogg (`.opus`) and Vorbis into Ogg
-    (`.ogg`), both `audio/ogg`; FLAC into FLAC (`.flac`, `audio/flac`); MP3 into MP3
-    (`.mp3`, `audio/mpeg`).
-  - Stored without loss (`alac`, `wavpack`, `ape`, `tak`, `tta`, `shorten`, `mlp`,
+    (`.ogg`), both `audio/ogg`; MP3 into MP3 (`.mp3`, `audio/mpeg`).
+  - Stored without loss (`flac` not in a FLAC file, which copied would carry no length;
+    `alac`, `wavpack`, `ape`, `tak`, `tta`, `shorten`, `mlp`,
     `truehd`, any `pcm_*`, AIFF's included): FLAC, its sample format kept where FLAC
-    holds it (16 bits as 16, 24 as 24).
+    holds it (16 bits as 16, 24 as 24), `.flac`, `audio/flac`.
   - Anything else: Opus in Ogg (`.opus`) at the bit rate above.
   - Its attached pictures that are PNG or JPEG are copied into FLAC, M4A and MP3
     (`-c:v copy -disposition:v attached_pic`); Ogg gets none.
-- **Running it**: one `ffmpeg` (`-v error -nostdin`) writes the staged file and reports
+- **Running it**: one `ffmpeg` (`-v error -nostdin`, with `SVT_LOG=1` so that SVT-AV1
+  prints only its errors) writes the staged file and reports
   progress on its standard output ([Jobs](#jobs)); the conversion's size and duration
   are then read from it by `ffprobe`. A missing encoder, or a file `ffmpeg` fails on,
   fails the job for good, which refuses the item `not_convertible`.

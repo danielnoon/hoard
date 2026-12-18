@@ -2170,6 +2170,11 @@ note = "GNOME Keyboard Shortcuts dialog, what F9 does in the viewer: show or hid
 text = "Details"
 label = true
 
+[shortcut_add_tags]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+T does in the viewer for someone who may edit items: put the focus in the tag entry of the details"
+text = "Add tags"
+label = true
+
 [shortcut_copy]
 note = "GNOME Keyboard Shortcuts dialog, what Ctrl+C does on a tile and in the viewer: put the item on the clipboard"
 text = "Copy"
@@ -2635,3 +2640,33 @@ note = "Background Apps, the line shown under Hoard's name while it has no windo
 args = { count = "number" }
 one = "Adding 1 file"
 other = "Adding {count} files"
+
+# Editing the tags in the details (GNOME; docs/design/gnome-screens.md, Tags in the details and An edit that is not saved).
+
+[could_not_add_tag]
+note = "GNOME viewer, a toast: adding a tag to the item shown did not work. The name is the tag's"
+args = { name = "text" }
+text = "Couldn't add the tag “{name}”"
+
+[could_not_remove_tag]
+note = "GNOME viewer, a toast: taking a tag off the item shown did not work. The name is the tag's"
+args = { name = "text" }
+text = "Couldn't remove the tag “{name}”"
+
+[could_not_add_tag_to_item]
+note = "GNOME viewer, a toast: adding a tag did not work, said after the viewer left the item. The item is named by its title or its file name"
+args = { name = "text", item = "text" }
+text = "Couldn't add the tag “{name}” to “{item}”"
+
+[could_not_remove_tag_from_item]
+note = "GNOME viewer, a toast: taking a tag off did not work, said after the viewer left the item. The item is named by its title or its file name"
+args = { name = "text", item = "text" }
+text = "Couldn't remove the tag “{name}” from “{item}”"
+
+[cannot_make_tags]
+note = "GNOME viewer, a toast: the library did not allow a tag that does not exist yet to be made by this role"
+text = "You can't make new tags in this library"
+
+[can_no_longer_edit]
+note = "GNOME viewer, a toast: the library refused an edit because the role no longer allows editing items"
+text = "You can no longer edit items in this library"

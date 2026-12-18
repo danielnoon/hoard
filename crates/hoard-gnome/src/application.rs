@@ -742,7 +742,8 @@ impl App {
         }
     }
 
-    /// Keeps the window's size, hides the window and stops the server, then quits.
+    /// Keeps the window's size, hides the window, waits for the edits on their way and stops
+    /// the server, then quits.
     fn quit_now(self: &Rc<Self>) {
         // Nothing is written after the cache is removed.
         if let Some(window) = &*self.window.borrow() {
@@ -761,7 +762,17 @@ impl App {
             window.hide();
         }
         self.close_share();
-        self.handle(Event::Quit);
+        // The edits on their way are waited for, two seconds at most, before the library
+        // is stopped; the main loop runs meanwhile.
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            crate::pending::app()
+                .wait_idle(async {
+                    glib::timeout_future(crate::pending::QUIT_WAIT).await;
+                })
+                .await;
+            app.handle(Event::Quit);
+        });
     }
 
     /// The development copy's item to reopen; none in the app.

@@ -2309,6 +2309,11 @@ pub fn shortcut_details() -> &'static str {
     "Details"
 }
 
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+T does in the viewer for someone who may edit items: put the focus in the tag entry of the details
+pub fn shortcut_add_tags() -> &'static str {
+    "Add Tags"
+}
+
 /// GNOME Keyboard Shortcuts dialog, what Ctrl+C does on a tile and in the viewer: put the item on the clipboard
 pub fn shortcut_copy() -> &'static str {
     "Copy"
@@ -2834,4 +2839,34 @@ pub fn background_adding(count: u64) -> String {
     } else {
         format!("Adding {count} files")
     }
+}
+
+/// GNOME viewer, a toast: adding a tag to the item shown did not work. The name is the tag's
+pub fn could_not_add_tag(name: &str) -> String {
+    format!("Couldn't add the tag “{name}”")
+}
+
+/// GNOME viewer, a toast: taking a tag off the item shown did not work. The name is the tag's
+pub fn could_not_remove_tag(name: &str) -> String {
+    format!("Couldn't remove the tag “{name}”")
+}
+
+/// GNOME viewer, a toast: adding a tag did not work, said after the viewer left the item. The item is named by its title or its file name
+pub fn could_not_add_tag_to_item(name: &str, item: &str) -> String {
+    format!("Couldn't add the tag “{name}” to “{item}”")
+}
+
+/// GNOME viewer, a toast: taking a tag off did not work, said after the viewer left the item. The item is named by its title or its file name
+pub fn could_not_remove_tag_from_item(name: &str, item: &str) -> String {
+    format!("Couldn't remove the tag “{name}” from “{item}”")
+}
+
+/// GNOME viewer, a toast: the library did not allow a tag that does not exist yet to be made by this role
+pub fn cannot_make_tags() -> &'static str {
+    "You can't make new tags in this library"
+}
+
+/// GNOME viewer, a toast: the library refused an edit because the role no longer allows editing items
+pub fn can_no_longer_edit() -> &'static str {
+    "You can no longer edit items in this library"
 }

@@ -202,4 +202,41 @@ running. Not verified: Android unit tests until CI; both apps' details on screen
 
 ## Next step
 
-Read the review's findings and CI's run; send defects to the implementer.
+The review (extra-large model, 2026-12-18) found no defect in the edit engine. The
+implementer fixes these, in this slice's files, then reports (paths as of 65da5896):
+
+1. `tests/viewer.rs` `a_choice_deleted_after_the_fields_were_read_is_refused_and_the_fields_read_again`
+   passes without the `Refused` -> `fields_stale` line, because the viewer hears the
+   `fields_changed`. Keep the viewer from hearing the choice's removal (e.g. hold the
+   stream with `hold_opens`) so the test fails without that line; confirm it does.
+2. Tag-added test (~928): hold the PATCH at `At::Send`, not `At::Answer`, so the server
+   has not committed and no notice's read can show the tag; likewise the "at once"
+   checks (~950, ~1016-1080) and title/description "at once" (~1041-1061) look while
+   the request is held at `At::Send`. In code a tag added may show with any read that
+   lands after the server commits: change core.md's rule 4 to say a tag added shows
+   with the first read that has it, at the latest the one after its answer.
+3. #193 test (~1626): make the read's failure certain before `harness.resume()` (wait
+   for the viewer to have failed the read, e.g. an observable counter or the gate's
+   answer, not a fixed time), drop the vacuous immediate asserts or replace them with a
+   sentinel, and isolate `retry()` from the `Connection` path (or test both paths
+   separately). Confirm the test fails with `data.owed = true` removed.
+4. Grid test's own-`tags_changed` part (~1563) uses `Place::All`, which tags never
+   touch: use a tag grid or a smart collection so it fails without the new branch.
+5. `grid/mod.rs` ~603 with `grid/data.rs` `note_notice_during_search`: an own
+   `tags_changed` while a viewer is open still marks `after_install.reload` during a
+   search's first read. Leave it alone there too, as core.md says; add a unit test.
+6. `ViewerItem::title` after a step back to an item with a title edit out shows the
+   tile's old title until the read answers (`from_tile`): take the pending title.
+   Add a test.
+7. Missing tests: a dropped viewer with an edit out (the edit lands, the command
+   answers); a read begun before an edit's answer is dropped; a step back to an item
+   with an edit out keeps the pending part; two edits of one part where the first
+   fails (the second's value stays); a tag added then removed before the add answers.
+   `Gone` test (~1308): use an item the viewer shows, deleted, and check the put-back.
+8. `hoard-dev`: the stray `/// A call with no body to print.` above `edit` goes back to
+   `done`; print `EditError` with `Display`, not `Debug` (update the test); remove the
+   unused `impl From<TaskFailed> for EditError` in `viewer/edit.rs`.
+
+Not to fix here (filed as an issue): the core's tag-name and key/choice matching lack
+the server's NFC, invisible-character stripping and `fold`, which need the server's
+`icu_normalizer` in the core (a new dependency).

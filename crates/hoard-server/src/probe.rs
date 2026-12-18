@@ -2,11 +2,14 @@
 //! EXIF in this process, and writes what they say into the library
 //! (docs/design/server.md#derivatives).
 //!
-//! The probe sets a version's kind, media type, width, height and duration, overriding
+//! For a processing item it first judges each page's default version against the set
+//! ([`crate::formats`]): a file that is neither in it nor convertible, or that it cannot
+//! read, refuses the item, which is deleted with the blobs nothing else names. Otherwise
+//! the probe sets a version's kind, media type, width, height and duration, overriding
 //! what the commit guessed, and fills the item's content date, title and artist where
 //! they are empty, from the first page's default version. It never touches the item's
-//! changed date or changed by: a probe is the library's own work, not an edit. It can run
-//! again to the same result.
+//! changed date or changed by: a probe is the library's own work, not an edit. The write
+//! that ends it enqueues the item's `thumbnails`. It can run again to the same result.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -561,10 +564,13 @@ async fn ffprobe_with(program: &str, path: &Path) -> Result<Option<Report>, Fail
     Ok(serde_json::from_slice(&output.stdout).ok())
 }
 
-/// What a file's streams say of what it is.
+/// What a file's streams say of what it is: with the report, what
+/// [`formats::judge`] reads, after the probe's correction of an
+/// animated WebP.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Facts {
-    /// `None` when the file has no video or audio stream: the commit's guess stays.
+    /// `None` when the file has no video or audio stream: such a file is neither in the
+    /// set nor convertible, and a version that is not judged keeps the commit's guess.
     pub kind: Option<Kind>,
     /// `None` when the format is not one the probe knows: the committed one stays.
     pub media_type: Option<&'static str>,

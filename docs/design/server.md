@@ -269,36 +269,50 @@ Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)), 
 and `reconcile` (below). To come, each with its slice: `convert` ([Formats](#formats)), fetch a URL, apply an
 image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 
-- **`probe`** (`hoard_server::probe`, `probe-and-metadata`): one job per new item,
-  enqueued by the commit that makes it, payload `{item, time_zone, device}`, `device`
-  the one that committed the item (a payload without it reads as null); concurrency 2,
-  the other settings the defaults. It reads every version of every page, sets each
-  version's kind, media type, width, height and duration where they differ, and fills
-  the item's content date, title and artist where they are empty. For a ready item it
-  then publishes `items_changed` with `device: null` when it changed anything; for a
-  processing one it publishes nothing of its own (below). Details under
-  [Derivatives](#derivatives).
+- **`probe`** (`hoard_server::probe`, `probe-and-metadata`, `format-set`): one job per
+  new item, enqueued alone by the commit that makes it, payload `{item, time_zone,
+  device}`, `device` the one that committed the item (a payload without it reads as
+  null); concurrency 2, the other settings the defaults. For a processing item it first
+  judges each page's default version against [the set](#the-set) (`formats::judge`;
+  attachments are not judged): a version the store has no local file for, one `ffprobe`
+  cannot read, or one that is neither in the set nor convertible [refuses](#from-a-file-to-a-ready-item)
+  the item. A refused item is deleted in a task of its own, as one of `purge`'s batches
+  is: take the store's `Removal`; in one write `items::refuse` deletes the item, still
+  processing, and the `blobs` rows nothing else names (`purge::delete_items`); remove
+  those blobs' files and thumbnails (`purge::remove_files`); drop the guard. It
+  publishes nothing, a file that cannot be removed is logged and left to reconcile, and
+  the job succeeds. Otherwise it reads every version of every page, sets each version's
+  kind, media type, width, height and duration where they differ, and fills the item's
+  content date, title and artist where they are empty. For a ready item, which it never
+  judges, it then publishes `items_changed` with `device: null` when it changed
+  anything; for a processing one it publishes nothing of its own (below). The write
+  that ends it, on success and on failing for good alike, enqueues the item's
+  `thumbnails` when the item still exists, is processing and has no `thumbnails` job
+  queued or running (`items::ready::awaits_thumbnails`), so a refused item gets none. A
+  convertible file goes on to `thumbnails` as one in the set does until
+  `convert-pictures`. Details under [Derivatives](#derivatives).
 - **`thumbnails`** (`hoard_server::thumbnails::MakeThumbnails`, `derivatives`): one job
-  per new item, enqueued by the commit beside `probe` and independent of it, payload
-  `{item, device}` as `probe`'s; concurrency 2, the other settings the defaults. It
-  makes the thumbnails of the first page's default version. Details under
-  [Derivatives](#derivatives).
+  per new item, enqueued by the write that ends its `probe`, payload `{item, device}` as
+  `probe`'s; concurrency 2, the other settings the defaults. It makes the thumbnails of
+  the first page's default version. Details under [Derivatives](#derivatives).
 - **Ready** ([decision
   0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)). A new item
   is [processing](#items) until both its `probe` and its `thumbnails` jobs have ended:
   succeeded (a change made, nothing to do, a file that has no thumbnail) or failed after
   their attempts. Each, in the write that ends it ([Finishing](#jobs), below;
   `items::ready::end_job`), looks, through an index of the queued and running jobs by
-  the item their payload names (migration `0012-items-processing`), for the other job of the item still queued or running; when there is none it sets the item
-  ready, and once that has committed publishes `items_changed` with its payload's
-  device, the item's places and its sensitivity as `hidden`. So whichever ends second
-  makes the item ready, and its first notice carries the device that committed it: that
-  device reloads at once, others read "may have changed". No `items_changed` names a
-  processing item, so nothing about a tile changes after it appears. Each item's own
-  jobs end and announce it, so a second item sharing a blob whose thumbnails exist is
-  announced as the first was (issue #108). A job requeued by a stop or a crash leaves
-  the item processing until it ends; an item purged while processing is gone, and its
-  jobs find nothing to set.
+  the item their payload names (migration `0012-items-processing`), for a `probe` or
+  `thumbnails` job of the item still queued or running; when there is none it sets the
+  item ready, and once that has committed publishes `items_changed` with its payload's
+  device, the item's places and its sensitivity as `hidden`. The probe's ending write
+  enqueues `thumbnails` before it looks, so the probe finds that job pending and
+  `thumbnails` is the one that makes the item ready, its first notice carrying the
+  device that committed it: that device reloads at once, others read "may have
+  changed". No `items_changed` names a processing item, so nothing about a tile changes
+  after it appears. Each item's own jobs end and announce it, so a second item sharing
+  a blob whose thumbnails exist is announced as the first was (issue #108). A job
+  requeued by a stop or a crash leaves the item processing until it ends; an item
+  purged or refused while processing is gone, and its jobs find nothing to set.
 - **The ready sweep.** `Server::open`, after recovering the jobs, makes ready in one
   write (`items::ready::sweep`) every processing item that has no queued or running `probe` or `thumbnails`
   job: those whose job the runner ended itself (failed at recovery after its attempts,
@@ -630,11 +644,12 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
 
 ### Not built yet
 
-Until `formats-server`'s slices land, the code on `main` takes any file: the commit's
-guess of a kind falls back to a fifth kind for a file that is no media, the probe leaves
-such a file as it was committed, `probe` and `thumbnails` are enqueued side by side by
-the commit, a `probe` that fails ends as one that succeeded, nothing is converted or
-refused, and a version has no original. Each
+Until `formats-server`'s slices land, the code on `main` refuses an item only when its
+probe finds a file that is neither in the set nor convertible, and tells no one of it:
+a `probe` that fails ends as one that succeeded and enqueues `thumbnails`, an item whose
+`probe` the runner failed itself is made ready by the ready sweep, nothing is
+converted, a convertible file becomes ready as it was added, and a version has no
+original. Each
 [slice](../ROADMAP.md#server-and-core) removes its part of this paragraph.
 
 ## Derivatives
@@ -671,10 +686,12 @@ refused, and a version has no original. Each
   `ffmpeg`, which have to be installed beside the server and are found on the `PATH`.
   The GNOME runtime has them. A missing `ffprobe` fails a `probe` job for good, saying
   so.
-- **Probing, as built** (`probe-and-metadata`). The `probe` job runs `ffprobe -v error
-  -print_format json -show_format -show_streams` on each version's file (60 seconds at
-  most, then a retry); a non-zero exit means the file is not media, which is not a
-  failure: the version stays as committed. From the report:
+- **Probing, as built** (`probe-and-metadata`, `format-set`). The `probe` job runs
+  `ffprobe -v error -print_format json -show_format -show_streams` on each version's file
+  (60 seconds at most, then a retry); a non-zero exit means the file is not media, which
+  is not a failure: a page's default version of a processing item refuses the item
+  ([Jobs](#jobs)), any other stays as committed. The same report, with the kind read
+  below, is judged against [the set](#the-set) (`formats::judge`). From the report:
   - The first video stream that is not an attached picture gives width and height, as
     they are shown: for a `video` the width is stretched by a stream's `sample_aspect_ratio`
     when it is not 1:1 (both parts above 0; rounded, at least 1; an animation's is not,
@@ -1846,7 +1863,7 @@ comes first, then a trashed one, then the lowest (oldest) ID; a hidden one only 
 other holds the bytes. Every upload named is consumed in every outcome. A new item's
 `kind` is a guess until it is probed, from `ingest::kind_of`: the top level of the
 upload's `filetype` metadata (`image/`, `video/`, `audio/`, ignoring case), else the
-extension of its `filename` from a fixed table. Nothing reads the guess: a processing
+extension of its `filename` from a fixed table, else `image`. Nothing reads the guess: a processing
 item is in no list, and the probe sets the kind or refuses the file
 ([Formats](#formats)). File name and media type are the
 `filename` and `filetype` values of the upload's metadata (base64 of UTF-8; one that is
@@ -1894,8 +1911,8 @@ The steps, in this order:
    it commits ([above](#what-the-code-around-the-store-must-hold-to)).
 
 `added` makes the item [processing](#items): it is in no list until its `probe` and
-`thumbnails` jobs have ended, and the one that ends second announces it
-([Jobs](#jobs)). `existing` and `restored` change no item's state, a processing match
+`thumbnails` jobs have ended, and `thumbnails`, which the probe's end enqueues,
+announces it ([Jobs](#jobs)); an item whose file the probe refuses is removed instead. `existing` and `restored` change no item's state, a processing match
 included, which stays processing; the answer names it all the same, and an uploader
 waits for it to be ready as for its own ([core.md](core.md)).
 
@@ -1906,8 +1923,8 @@ is ready, with the item's places before and after; `hidden` publishes nothing.
 
 `ingest::enqueue_jobs(tx, item, time_zone, device)` is called in the write that makes an item,
 and only there: an `existing`, `restored` or `hidden` commit enqueues nothing. It
-enqueues `Probe { item, time_zone, device }`, then `MakeThumbnails { item, device }`,
-with the caller's device; a later job slice adds its kind and its line there. Every
+enqueues `Probe { item, time_zone, device }` alone, with the caller's device; the write
+that ends the probe enqueues what follows ([Jobs](#jobs)). Every
 other way of making an item (the wtag import, a fetch by URL, an import of an export)
 makes it processing and calls it the same way, with no device.
 

@@ -183,8 +183,12 @@ Approved by the owner, 2026-12-17, with the large model for the implementer. Ste
 refuses, `items::refuse`, `purge::delete_items` and `remove_files`), step 5 (the probe's
 ending write enqueues `thumbnails`) and step 6 (API tests in `tests/probe.rs`) are built.
 `tests/ingest.rs` commits PNGs made from its seed bytes (`media`), since a commit of
-bytes that are no media is now refused; `tests/thumbnails.rs` lost its noise case.
+bytes that are no media is now refused; `tests/thumbnails.rs` lost its noise case. Step 7 (server.md, `probe.rs`'s comments) is
+built.
 
 ## Next step
 
-The implementer builds step 7 (documents).
+The hoard-core tests that commit bytes which are no media (`tests/support`'s
+`commit_item` and `add_upload` callers, `tests/upload_queue.rs`'s `bytes_of`) wait for
+items the probe now refuses: they need media bytes, which the plan does not name. Then
+CI on the track's pull request.

@@ -4,7 +4,7 @@
 //! job deletes the items trashed at or before it, in batches of at most [`BATCH`], each
 //! one database write that also deletes the `blobs` rows nothing refers to any more; then
 //! it removes those blobs' files and thumbnails. Each batch holds the blob store's
-//! [`Removal`](crate::blobs::Removal) from before its write until its files are gone, so
+//! [`Removal`] from before its write until its files are gone, so
 //! that a commit adopting the same bytes, which pins the store until its own write has
 //! committed, never has its blob removed under it.
 

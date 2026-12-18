@@ -1,0 +1,9 @@
+2026-12-17T21:59:14-06:00
+7.3.6-ogc4.1.fc45.x86_64
+model name	: AMD Ryzen 5 5600X 6-Core Processor
+12
+ffmpeg version 8.1.2-2ubuntu2 Copyright (c) 2000-2026 the FFmpeg developers
+5.89 4.44 2.79 1/2826 1919072
+exit 0
+2026-12-17T22:52:43-06:00
+18.20 18.30 17.14 1/2375 1985285

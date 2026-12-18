@@ -191,8 +191,8 @@ the tooling doc gives). Never the workspace. The Android unit tests run in CI.
 
 ## State
 
-Planned 2026-12-18; awaiting the owner's approval.
+Approved by the owner, 2026-12-18.
 
 ## Next step
 
-The owner approves the plan; then dispatch the implementer (large model).
+Dispatch the implementer (large model) from this file.

@@ -193,6 +193,24 @@ link is the filled button, "Pair with a link".
   again; once Android no longer shows its prompt (after two refusals) it reads "Open
   settings" and opens Hoard's page in Android's settings. Returning with the camera
   allowed starts the scanner.
+- **The camera can't be opened** (no camera matches, or CameraX fails to open it): a
+  page in place of the picture, laid out as the refused one: `no_photography`, "The
+  camera can’t be opened", "Another app may be using it. Try again, or pair with a
+  link", a filled button "Try again", which opens the camera again, and a text button
+  "Paste a link instead" (owner, 2026-12-18, issue #177).
+- **Legible over any picture:** a black gradient, about 60% at the top to clear, lies
+  under the top bar, and a soft dark band behind the hint and the note, so Close, Torch
+  and the hint can be read over a bright picture such as a code on a white page (owner,
+  2026-12-18, issue #174).
+- **A code is acted on once:** the code last acted on is not acted on again until a
+  frame without it has been read, so returning to the scanner with a used or expired
+  code still in view does not bring its page straight back; a different code is acted
+  on at once (owner, 2026-12-18, issue #175). A rotation does not act on it again, nor
+  vibrate again. The vibration follows the system's touch feedback: with it off there
+  is none.
+- **A short window** (under about 330 dp high, as in split screen): the frame shrinks
+  to fit between the top bar and the hint, never below 160 dp, and the hint stays
+  inside the window.
 
 ### Pair with a link
 
@@ -950,6 +968,12 @@ A screen with a top bar (back, "About Hoard"):
   shows its page there.
 - Android's splash screen is the app's icon on the theme's background, with nothing
   added.
+- **Hoard couldn't start** (the core cannot be made: its runtime fails, or it cannot
+  read its files): a page in place of everything, laid out as the pairing pages, with
+  no top bar: `error`, "Hoard couldn’t start", "It couldn’t open its files on this
+  phone. Try again, or restart the phone if this keeps happening.", and a filled button
+  "Try again", which makes the core again. The core's detail is written to the log,
+  not shown (owner, 2026-12-18, issue #152).
 
 ## Icons
 
@@ -960,9 +984,9 @@ that first draws it:
 
 `arrow_back`, `arrow_upward`, `broken_image`, `bug_report`, `check`, `chevron_left`,
 `chevron_right`, `close`, `cloud_off`, `content_copy`, `content_paste`, `delete`,
-`description`, `devices`, `dns`, `filter_alt`, `flashlight_off`, `flashlight_on`,
+`description`, `devices`, `dns`, `error`, `filter_alt`, `flashlight_off`, `flashlight_on`,
 `folder`, `forward_10`, `gif`, `history`, `image`, `inbox`, `info`, `link`,
-`more_vert`, `music_note`, `pause`, `person`, `photo_camera`, `photo_library`,
+`more_vert`, `music_note`, `no_photography`, `pause`, `person`, `photo_camera`, `photo_library`,
 `play_arrow`, `qr_code_scanner`, `refresh`, `replay`, `replay_10`, `screen_rotation`,
 `search`, `sell`, `settings`, `sort`, `star`, `update`, `videocam`,
 `videocam_off`, `warning`.

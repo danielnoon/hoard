@@ -1609,6 +1609,15 @@ pub enum ServerEvent {
         /// The new device's name.
         used_by: String,
     },
+    /// A processing item was refused and deleted: it never becomes ready. Sent to the
+    /// streams that would have been told of it becoming ready; `GET /api/items/{id}`
+    /// answers 410 with the reason as its code for 30 days.
+    ItemRefused {
+        item: ItemId,
+        reason: RefusalReason,
+        /// The device that committed the item, or null when no device did.
+        device: Option<i64>,
+    },
     /// Events were missed, or the stream could not resume from the `Last-Event-ID`
     /// sent: what is shown must be fetched again. Its `id` is the latest event's, which
     /// the stream may have carried already, so a client does not drop an event for an
@@ -1616,6 +1625,20 @@ pub enum ServerEvent {
     Reset,
     /// An event this build does not know; a newer server sent it. Never sent by a
     /// server.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// Why an item was refused, in an `item_refused` event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RefusalReason {
+    /// The file is not media Hoard takes: `ffprobe` refused it, it holds no picture or
+    /// sound, or it is an SVG.
+    NotMedia,
+    /// The library could not read or convert the file.
+    NotConvertible,
+    /// A reason this build does not know; a newer server sent it. Never sent by a server.
     #[serde(other, skip_serializing)]
     Unknown,
 }
@@ -1714,6 +1737,10 @@ pub enum ErrorCode {
     RangeNotSatisfiable,
     /// The server is stopping, and does not start what the request asks for.
     Stopping,
+    /// The item was refused: its file is not media Hoard takes.
+    NotMedia,
+    /// The item was refused: the library could not read or convert its file.
+    NotConvertible,
     /// A code this build does not know; a newer server sent it. Never sent by a server,
     /// and left out of the OpenAPI document.
     #[serde(other, skip_serializing)]
@@ -1870,6 +1897,8 @@ mod tests {
             ErrorCode::CodeExpired,
             ErrorCode::NotSharing,
             ErrorCode::Stopping,
+            ErrorCode::NotMedia,
+            ErrorCode::NotConvertible,
         ] {
             let text = serde_json::to_string(&code).unwrap();
             assert_eq!(serde_json::from_str::<ErrorCode>(&text).unwrap(), code);
@@ -2147,6 +2176,44 @@ mod tests {
         let json = json!({"type": "code_used", "code": 4, "used_by": "Phone"});
         assert_eq!(serde_json::to_value(&used).unwrap(), json);
         assert_eq!(serde_json::from_value::<ServerEvent>(json).unwrap(), used);
+    }
+
+    #[test]
+    fn a_refusal_carries_its_item_reason_and_device() {
+        let id = ItemId::new_v7(1_000, [0; 10]);
+        for (reason, text) in [
+            (RefusalReason::NotMedia, "not_media"),
+            (RefusalReason::NotConvertible, "not_convertible"),
+        ] {
+            let refused = ServerEvent::ItemRefused {
+                item: id,
+                reason,
+                device: Some(3),
+            };
+            let json = json!({
+                "type": "item_refused",
+                "item": id.to_string(),
+                "reason": text,
+                "device": 3,
+            });
+            assert_eq!(serde_json::to_value(&refused).unwrap(), json);
+            assert_eq!(serde_json::from_value::<ServerEvent>(json).unwrap(), refused);
+        }
+        let newer: RefusalReason = serde_json::from_value(json!("too_large")).unwrap();
+        assert_eq!(newer, RefusalReason::Unknown);
+        assert!(serde_json::to_string(&RefusalReason::Unknown).is_err());
+        assert_eq!(
+            serde_json::from_value::<OlderEvent>(
+                serde_json::to_value(ServerEvent::ItemRefused {
+                    item: id,
+                    reason: RefusalReason::NotMedia,
+                    device: None,
+                })
+                .unwrap()
+            )
+            .unwrap(),
+            OlderEvent::Unknown
+        );
     }
 
     #[test]

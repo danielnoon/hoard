@@ -141,8 +141,9 @@ answers 410.
 
 ## State
 
-Approved by the owner, 2026-12-17, with the large model for the implementer.
+Approved by the owner, 2026-12-17, with the large model for the implementer. Built:
+steps 1 (migration) and 2 (API types, 410 codes; `hoard-core` needed no new arms).
 
 ## Next step
 
-The implementer builds the plan from step 1.
+The implementer builds the plan from step 3.

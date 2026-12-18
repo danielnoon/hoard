@@ -142,11 +142,14 @@ None yet.
 
 ## State
 
-Built and committed on track/gnome-editing: the count of edits and the quit wait
-(`pending.rs`), the tag entry's details mode, the editing form in `details_pane.rs`, the
-edits and toasts (`viewer/editing.rs`), keys (Page Up/Down, Ctrl+T, Escape order), the
-shortcuts line, strings, docs. Not seen by anyone's eyes: all GUI behaviour.
+Approved by the owner, 2026-12-18. Built by the implementer (0c7f7b65, 39e49bd8,
+92f36783); main merged in between (1d74a3af). finish-slice: step 1 (each named test
+exists and passes for the implementer; GUI checks are for the owner's eyes), step 3
+(scope: every file accounted for; `progress.rs`, decision 0079 and others came from
+main) done; step 2 CI running on the pushed head; step 5 review (large model) running.
+Known gap from the report: the editing form's "focus goes to Try Again" on a failed
+load is not built (gnome-screens.md, Editing the details) — to fix in the review round.
 
 ## Next step
 
-The orchestrator checks and reviews the diff, then closes the slice.
+Read the review's findings and CI's run; send defects to the implementer.

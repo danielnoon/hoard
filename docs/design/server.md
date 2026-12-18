@@ -582,9 +582,13 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   JPEG. A JPEG XL made from a JPEG is not XYB-encoded either, yet its picture was
   stored with loss, so it becomes AVIF and not a PNG several times its size; such a
   file has a `jbrd` box, or a frame coded with VarDCT (from the format's description;
-  no file was tried). `ffprobe` says none of this: how the server reads it is
-  `convert-pictures`'s to settle. Where the server cannot tell whether a picture was
-  stored without loss, it becomes PNG.
+  no file was tried). `ffprobe` says none of this, so the server reads the file's own
+  header with code of its own (owner's choice, 2026-12-17, over the jxl-oxide crate
+  and over taking every JPEG XL for lossless): its codestream's `xyb_encoded` bit, and
+  whether its container holds a `jbrd` box. XYB-encoded or a `jbrd` box is lossy;
+  anything else, a lossy frame that is not XYB-encoded included, is taken for lossless.
+  Where the server cannot tell whether a picture was stored without loss, it becomes
+  PNG.
 - Pictures are decoded as a thumbnail's source is ([Derivatives](#derivatives)) and
   encoded in-process by `image` (its PNG encoder; ravif for AVIF), so they need no
   encoder of ffmpeg's. Animations, video and sound are converted by the `ffmpeg`
@@ -592,11 +596,19 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   ([dependencies.md](dependencies.md#server)).
 - What is convertible therefore depends on the installed ffmpeg, its encoders as well
   as its decoders. A conversion whose encoder is missing fails for good, saying so.
-- A conversion keeps the picture's size, frame rate and orientation. What else it
-  keeps is settled by the slice that builds it, and written here: a picture's colour
-  profile, and the transfer of a picture or video of high dynamic range; embedded
-  metadata (a sound's tags, and its cover art, which its thumbnail is made from); a
-  video's further sound and subtitle streams. The fields the probe reads are read from
+- A conversion keeps the picture's size, frame rate and orientation. For a picture
+  (owner's choices, 2026-12-17): a PNG embeds the source's ICC profile; an AVIF, whose
+  encoder cannot carry one, has its pixels converted from that profile to sRGB (with
+  moxcms, [dependencies.md](dependencies.md#server)), so a wide-gamut photo's colours
+  are mapped into sRGB, over dropping the profile and over making such a picture a
+  PNG; the orientation is applied to the pixels, and the conversion carries no EXIF or
+  XMP, over copying EXIF into a PNG. An AVIF's quality is the lowest at which the
+  measured photos score at least 90 on SSIMULACRA2, visually lossless (owner's choice,
+  2026-12-17, over about 80). An animation that is not lossless becomes animated WebP
+  at libwebp's quality 90. What else a conversion keeps is settled by
+  `convert-video-and-sound`, and written here: the transfer of a video of high
+  dynamic range; embedded metadata (a sound's tags, and its cover art, which its
+  thumbnail is made from); a video's further sound and subtitle streams. The fields the probe reads are read from
   the file as it was added, before it is converted. `convert-video-and-sound` also
   sets SVT-AV1's preset and quality, measuring the cost on the owner's desktop as
   [the thumbnails' was](#measured-thumbnail-cost).

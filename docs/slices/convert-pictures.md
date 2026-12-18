@@ -192,6 +192,9 @@ lossless and lossy files), `formats::Conversion` and `formats::conversion` (step
 unit-tested), migration `0019-originals` (step 2, the migrations' tests pass). Nothing
 uses them yet. The server.md table is not written.
 
+2026-12-17, implementer: review findings 1 to 10 fixed, each with a test (see "Next
+step" for what each test shows); the narrowed checks pass locally. Not reviewed again.
+
 ## Review (extra-large, once, 2026-12-17)
 
 Sorted by the orchestrator. Fixed in one round, not reviewed again ("Not verified"):
@@ -214,9 +217,6 @@ Sorted by the orchestrator. Fixed in one round, not reviewed again ("Not verifie
 
 Filed: #276 (nclx-only colour, 10-bit precision, H.264/VVC HEIF, an animation's
 duration and memory bound, multi-page TIFF, the reader's 64 KiB). Tiled HEIF: #274.
-
-2026-12-17, implementer: review findings 1 to 10 fixed, each with a test (see "Next
-step" for what each test shows); the narrowed checks pass locally. Not reviewed again.
 
 ## Next step
 

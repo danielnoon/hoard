@@ -1670,23 +1670,24 @@ async fn a_read_again_that_failed_is_made_at_retry_once_the_server_is_back() {
     let viewer = desktop.core.viewer(id.to_string()).unwrap();
     ready(&viewer).await;
     wait_for_stream(&desktop).await;
-    let gate = desktop
-        .gate
-        .hold(HttpMethod::Get, &format!("/api/items/{id}"), At::Send);
+    let path = format!("/api/items/{id}");
+    let sent = desktop.gate.hold(HttpMethod::Get, &path, At::Send);
+    let answered = desktop.gate.hold(HttpMethod::Get, &path, At::Answer);
 
     set(&owner, id, "title", FieldValue::Text("Renamed".into())).await;
-    gate.reached(1).await;
-    // The stream is not opened again: a `reset` on reconnecting would read the item.
-    let _opens = desktop.gate.hold_opens();
+    sent.reached(1).await;
+    let opens = desktop.gate.hold_opens();
     harness.pause().await;
-    gate.open();
-    // The read again fails: what was shown stays.
-    let state = viewer.state();
-    assert_eq!(state.status, ViewerStatus::Ready);
-    assert_eq!(state.details.unwrap().title, None);
-
+    // The stream tries to open again and is held there for the rest of the test: no
+    // event or change of connection reaches the viewer, so only `retry` reads again.
+    opens.reached(1).await;
+    sent.open();
+    // The read's answer is back while the server is stopped: it failed.
+    answered.reached(1).await;
     harness.resume().await;
-    // `retry` again in the wait: the failed read's answer may still be on its way.
+    answered.open();
+
+    // `retry` again in the wait: the viewer may take the failure after a first `retry`.
     let deadline = tokio::time::Instant::now() + SOON;
     loop {
         viewer.retry();

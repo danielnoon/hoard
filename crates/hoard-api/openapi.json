@@ -1043,7 +1043,7 @@
         "tags": [
           "items"
         ],
-        "summary": "One item with its pages, versions, attachments, custom field values and state. An item that is\nsensitive, for a caller who does not see sensitive items, or trashed, for one who may\nnot triage, is not found.",
+        "summary": "One item with its pages, versions, attachments, custom field values and state. An item that is\nsensitive, for a caller who does not see sensitive items, or trashed, for one who may\nnot triage, is not found. An item refused in the last 30 days is gone (410), with the\nreason as the code, `not_media` or `not_convertible`; a sensitive one only to a caller\nwho sees sensitive items, and not found to any other.",
         "operationId": "get",
         "parameters": [
           {
@@ -1063,6 +1063,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The item was refused: `not_media` or `not_convertible`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -3679,7 +3689,9 @@
           "unsupported_version",
           "invalid_query",
           "range_not_satisfiable",
-          "stopping"
+          "stopping",
+          "not_media",
+          "not_convertible"
         ]
       },
       "Field": {
@@ -4669,6 +4681,14 @@
           }
         }
       },
+      "RefusalReason": {
+        "type": "string",
+        "description": "Why an item was refused, in an `item_refused` event.",
+        "enum": [
+          "not_media",
+          "not_convertible"
+        ]
+      },
       "Role": {
         "type": "string",
         "description": "A person's role: a bundle of [`Capability`]s. Operations check capabilities, never\nroles (docs/design/auth.md).",
@@ -4885,6 +4905,37 @@
               "used_by": {
                 "type": "string",
                 "description": "The new device's name."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A processing item was refused and deleted: it never becomes ready. Sent to the\nstreams that would have been told of it becoming ready; `GET /api/items/{id}`\nanswers 410 with the reason as its code for 30 days.",
+            "required": [
+              "item",
+              "reason",
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The device that committed the item, or null when no device did."
+              },
+              "item": {
+                "$ref": "#/components/schemas/ItemId"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/RefusalReason"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "item_refused"
+                ]
               }
             }
           },

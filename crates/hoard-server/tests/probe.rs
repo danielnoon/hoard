@@ -520,13 +520,14 @@ async fn a_field_already_set_is_kept_and_a_second_probe_changes_nothing() {
 }
 
 /// Uploads each of `pages` with a name, commits them as the pages of one item, and
-/// waits for the end of its probe, and of its thumbnails when `ready`; the item's ID.
+/// waits for the end of its probe, and of its thumbnails when `ready`; the item's ID and
+/// the notices the stream carried meanwhile.
 async fn commit_pages(
     server: &TestServer,
     events: &mut support::EventStream,
     pages: &[&[u8]],
     ready: bool,
-) -> String {
+) -> (String, Vec<Value>) {
     let mut uploads = Vec::new();
     for page in pages {
         uploads.push(upload(server, page, &[("filename", "file.png")]).await);
@@ -538,14 +539,22 @@ async fn commit_pages(
     } else {
         &["probe"]
     };
-    notices_until(events, kinds).await;
-    reply.json()["item"].as_str().unwrap().to_owned()
+    let notices = notices_until(events, kinds).await;
+    (reply.json()["item"].as_str().unwrap().to_owned(), notices)
 }
 
-/// Asserts that the item is gone, and with it the row and the file of each of `bytes`.
-async fn refused(server: &TestServer, id: &str, bytes: &[&[u8]]) {
+/// Asserts that the stream was told of the item's refusal as not media, naming this
+/// server's device, and of nothing else; that the item is gone with that reason; and
+/// that the row and the file of each of `bytes` went with it.
+async fn refused(server: &TestServer, (id, notices): (String, Vec<Value>), bytes: &[&[u8]]) {
+    let device = server.get("/api/me").await.json()["device"]["id"].clone();
+    assert_eq!(
+        notices,
+        vec![json!({"type": "item_refused", "item": id, "reason": "not_media", "device": device})]
+    );
     let reply = server.get(&format!("/api/items/{id}")).await;
-    assert_eq!(reply.status, 404, "{reply:?}");
+    assert_eq!(reply.status, 410, "{reply:?}");
+    assert_eq!(reply.json()["code"], "not_media", "{reply:?}");
     for bytes in bytes {
         let blob = BlobId::of(bytes);
         let rows = server
@@ -577,11 +586,11 @@ async fn a_file_with_no_picture_or_sound_and_one_ffprobe_cannot_read_are_refused
     let text = b"Notes to self: nothing here is a picture or a sound.\n".repeat(20);
     let noise: Vec<u8> = (0..4000u32).map(|n| (n * 7919 % 251) as u8).collect();
     for bytes in [&text[..], &noise] {
-        let id = commit_pages(&server, &mut events, &[bytes], false).await;
-        refused(&server, &id, &[bytes]).await;
+        let committed = commit_pages(&server, &mut events, &[bytes], false).await;
+        refused(&server, committed, &[bytes]).await;
     }
     let png = picture(&dir, "kept.png", 1);
-    let id = commit_pages(&server, &mut events, &[&png], true).await;
+    let (id, _) = commit_pages(&server, &mut events, &[&png], true).await;
     ready_with_thumbnails(&server, &id, &png).await;
 }
 
@@ -592,8 +601,8 @@ async fn an_item_of_a_picture_and_a_text_file_is_refused_whole() {
     let mut events = server.events(None).await;
     let png = picture(&dir, "page.png", 1);
     let text = b"The second page is no picture.\n".repeat(20);
-    let id = commit_pages(&server, &mut events, &[&png, &text], false).await;
-    refused(&server, &id, &[&png, &text]).await;
+    let committed = commit_pages(&server, &mut events, &[&png, &text], false).await;
+    refused(&server, committed, &[&png, &text]).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -613,7 +622,7 @@ async fn a_convertible_tiff_becomes_ready_with_its_thumbnails() {
             "1",
         ],
     );
-    let id = commit_pages(&server, &mut events, &[&tiff], true).await;
+    let (id, _) = commit_pages(&server, &mut events, &[&tiff], true).await;
     ready_with_thumbnails(&server, &id, &tiff).await;
     let found = item(&server, &id).await;
     assert_eq!(version(&found)["media_type"], "image/tiff");
@@ -691,14 +700,15 @@ async fn notices_until_job(events: &mut support::EventStream, job: i64) -> Vec<V
     }
 }
 
-/// The notices `events` carries until a job of each of `kinds` has succeeded.
+/// The notices `events` carries until a job of each of `kinds` has succeeded: changes to
+/// items and refusals.
 async fn notices_until(events: &mut support::EventStream, kinds: &[&str]) -> Vec<Value> {
     let mut waiting: Vec<&str> = kinds.to_vec();
     let mut notices = Vec::new();
     while !waiting.is_empty() {
         let event = events.data().await;
         match event["type"].as_str().unwrap() {
-            "items_changed" => notices.push(event),
+            "items_changed" | "item_refused" => notices.push(event),
             "job" if event["happened"]["state"] == "succeeded" => {
                 if let Some(at) = waiting.iter().position(|kind| event["kind"] == *kind) {
                     waiting.remove(at);

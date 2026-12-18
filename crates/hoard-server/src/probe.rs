@@ -4,7 +4,8 @@
 //!
 //! For a processing item it first judges each page's default version against the set
 //! ([`crate::formats`]): a file that is neither in it nor convertible, or that it cannot
-//! read, refuses the item, which is deleted with the blobs nothing else names. Otherwise
+//! read, refuses the item, which is deleted with the blobs nothing else names and
+//! announced as refused; so does the probe's own failure for good. Otherwise
 //! the probe sets a version's kind, media type, width, height and duration, overriding
 //! what the commit guessed, and fills the item's content date, title and artist where
 //! they are empty, from the first page's default version. It never touches the item's

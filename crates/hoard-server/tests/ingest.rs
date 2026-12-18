@@ -952,7 +952,7 @@ async fn a_commit_whose_request_is_dropped_leaves_no_row_without_its_file() {
 }
 
 #[tokio::test]
-async fn no_notice_names_a_processing_item() {
+async fn no_notice_but_the_purges_names_a_processing_item() {
     let server = TestServer::start().await;
     let owner = Client::owner(&server);
     let shelf = owner
@@ -1037,12 +1037,18 @@ async fn no_notice_names_a_processing_item() {
         .await;
     assert_eq!(reply.status, 202, "{reply:?}");
     let purge = reply.json()["job"].clone();
-    // The purge's notices come before its end, after the two tags made on the way.
+    // The purge's notices come before its end, after the two tags made on the way. Its
+    // notice is the only one that names a processing item (issue #198).
     let mut made = 0;
+    let mut purged = Vec::new();
     loop {
         let event = stream.data().await;
         if event["type"] == "tags_changed" {
             made += 1;
+            continue;
+        }
+        if event["type"] == "items_changed" {
+            purged.push(event);
             continue;
         }
         assert_eq!(event["type"], "job", "{event}");
@@ -1051,6 +1057,9 @@ async fn no_notice_names_a_processing_item() {
         }
     }
     assert_eq!(made, 2, "a tag made through a processing item is told");
+    assert_eq!(purged.len(), 1, "{purged:?}");
+    assert_eq!(purged[0]["items"], json!([item]));
+    assert_eq!(purged[0]["places"], json!(["trash"]));
     assert_eq!(
         server
             .sql_integer("SELECT count(*) FROM items WHERE processing = 1")

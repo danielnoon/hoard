@@ -270,6 +270,36 @@ async fn a_user_who_does_not_see_sensitive_items_gets_none() {
 // One item.
 
 #[tokio::test]
+async fn a_refused_item_is_gone_with_its_reason_to_whoever_could_have_seen_it() {
+    let server = TestServer::start().await;
+    let (plain, hidden) = (ItemId::new_v7(1, [1; 10]), ItemId::new_v7(1, [2; 10]));
+    for (item, reason, sensitive) in [(plain, "not_media", 0), (hidden, "not_convertible", 1)] {
+        server
+            .sql(
+                "INSERT INTO refused_items (item_id, reason, sensitive, refused_at) \
+                 VALUES (?1, ?2, ?3, 0)",
+                vec![
+                    rusqlite::types::Value::Blob(item.as_bytes().to_vec()),
+                    reason.to_owned().into(),
+                    sensitive.into(),
+                ],
+            )
+            .await;
+    }
+    assert_error(&server.get(&item_path(plain)).await, 410, "not_media");
+    assert_error(&server.get(&item_path(hidden)).await, 404, "not_found");
+    let never = ItemId::new_v7(1, [3; 10]);
+    assert_error(&server.get(&item_path(never)).await, 404, "not_found");
+    owner_sees_sensitive(&server).await;
+    assert_error(
+        &server.get(&item_path(hidden)).await,
+        410,
+        "not_convertible",
+    );
+    assert_error(&server.get(&item_path(never)).await, 404, "not_found");
+}
+
+#[tokio::test]
 async fn an_item_is_answered_with_everything_known_about_it() {
     let server = TestServer::start().await;
     let id = server

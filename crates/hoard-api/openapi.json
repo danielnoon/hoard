@@ -1043,7 +1043,7 @@
         "tags": [
           "items"
         ],
-        "summary": "One item with its pages, versions, attachments, custom field values and state. An item that is\nsensitive, for a caller who does not see sensitive items, or trashed, for one who may\nnot triage, is not found. An item refused in the last 30 days is gone (410), with the\nreason as the code, `not_media` or `not_convertible`; a sensitive one only to a caller\nwho sees sensitive items, and not found to any other.",
+        "summary": "One item with its pages, versions, attachments, custom field values and state. An item that is\nsensitive, for a caller who does not see sensitive items, or trashed, for one who may\nnot triage, is not found. An item refused in the last 30 days is gone (410), with the\nreason as the code, `not_media` or `not_convertible`, to a caller who could have seen\nit, by the same rules, and not found to any other.",
         "operationId": "get",
         "parameters": [
           {

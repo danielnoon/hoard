@@ -641,7 +641,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   token store, backup, the core made off the main thread, the pairing link and code
   kept safely, a local-network ask that always returns, and body reads' own threads.
   Takes issues #38, #153, #155, #156, #166, #167 and #172.
-- [ ] `android-screens` (medium; after `android-pairing-hardening`): pages for a core
+- [x] `android-screens` (medium; after `android-pairing-hardening`): pages for a core
   that cannot be made and a camera that cannot be opened; the scanner legible over a
   bright picture, not acting twice on a code, and checked on a phone; the first screen
   opening at its buttons. Takes issues #152, #157, #174, #175, #176 and #177.

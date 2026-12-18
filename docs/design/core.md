@@ -767,7 +767,8 @@ before any request) and `HoardCore`:
     read of an item lays the item's edits not yet answered back over what it read. A 403
     is `NotAllowed`, a 404 `Gone`, a 400 `Refused`, no connection, a time limit, a lost
     connection or a 5xx `NoAnswer`, anything else `Failed`. `ViewerItem::title` follows
-    `details.title`, else the file's name. `field_kind(key, fields)` is the kind
+    `details.title`, else the file's name; on a step to an item with a title edit out, the
+    tile's item takes the edit's title at once. `field_kind(key, fields)` is the kind
     `set_field` takes for a key.
   - `watch(listener)` and `unwatch(id)` take a `ViewerListener` as the grid's do. Dropping
     the viewer stops its tasks and starts no read; the edits it took are still sent.

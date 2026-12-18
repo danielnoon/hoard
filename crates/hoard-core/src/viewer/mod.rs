@@ -496,9 +496,9 @@ impl Inner {
                 Err(_) => {}
             }
             if data.shown() == Some(id) {
-                // What failed is put back; and a read begun before the answer is dropped.
+                // What failed is put back. The read again starts in this change and
+                // counts, so a read begun before the answer is dropped.
                 data.show_base(id);
-                data.reads += 1;
                 data.reread = true;
             }
         });

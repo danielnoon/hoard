@@ -205,14 +205,54 @@ files several times the sources). Owner's choice, 2026-12-17: **preset 6, CRF 24
 rule that was set, that it could not be met, the choice, and that the desktop was under
 other load (load average median 16), so speeds may read low.
 
+## Review (extra-large, once, 2026-12-17)
+
+Sorted by the orchestrator. Fixed in one round, not reviewed again:
+
+1. Defect: a sound layout libopus does not take (`5.1(side)` from AC-3, `2.1`, `3.1`,
+   `4.0`, `5.0(side)`, `7.1(wide)`) fails the encode and refuses the item.
+2. Defect: an RGB-coded source (`color_space=gbr`) passes `-colorspace gbr`, which
+   ffmpeg rejects; the matrix tag of an RGB source must not be carried onto YUV.
+3. Defect: `bwdif` defaults to one frame a field, doubling the frame rate, against
+   server.md's "keeps the frame rate".
+4. Hardening: an `ffmpeg` ended by a signal (OOM kill, Ctrl-C to the process group), or
+   failing while the server is stopping, is a permanent failure.
+5. Hardening: `converting` events, kept in the 1024-event ring at one a second with the
+   job's progress, turn the ring over in about 8.5 minutes.
+6. Hardening: a stop is seen only when a progress line arrives.
+7. Hardening: the 24-hour limit is a retry, which starts a too-slow film over each time.
+8. Hardening: stream tags carry container fields (`handler_name`, `language`,
+   `vendor_id`) into a sound's tags.
+
+Departures the owner will see in the pull request: VP8 encoded, FLAC re-encoded, PNG and
+JPEG covers only, `SVT_LOG=1`, tags read from the sound stream too. Filed: the issue
+listed at close (cancel, purge mid-conversion, speed limit, `hev1`, covers in other
+formats, multi-page progress, lossless codecs not listed, clips under 4x4, B-frames out
+of AVI).
+
 ## Next step
 
-Built, 2026-12-17: preset 6 and CRF 24 set, "Measured video conversion" written, the
-spike deleted (a3727d1), `tests/convert.rs` passing (18), `HDR_NOTE` replaced (the HDR
-test reads the mastering display and content light level on the conversion's first
-frame), the OpenAPI document regenerated, clippy and fmt clean. Two fixes the
-integration tests called for: FLAC outside a FLAC file is encoded again as FLAC (a
-copied stream gave a FLAC with no length), and a sound's tags are taken from its sound
-stream as well as the file (`-map_metadata:g 0:s:<stream>`; Ogg and Matroska keep
-them there). `SVT_LOG=1` keeps SVT-AV1's banner out of ffmpeg's last error line. The
-orchestrator pushes, reads CI and reviews.
+The implementer fixes review findings 1 to 8:
+
+1. Every Opus encode (video and sound) gets the layout libopus takes for its channel
+   count: mono, stereo, 3.0, quad, 5.0, 5.1, 6.1, 7.1 (`-filter:a:<n> aformat=
+   channel_layouts=<layout>`, or `-ac 8` then 7.1 above eight channels). Integration
+   test: AC-3 5.1 (`5.1(side)`) in a video and as a sound file becomes Opus of six
+   channels.
+2. Colour tags are passed only when the output takes them: `colorspace` is dropped for
+   `gbr`, `reserved` and any value ffmpeg's option does not name; likewise unknown
+   primaries and transfers. Integration test: a `libx264rgb` (or FFV1 `bgr0`) video
+   converts.
+3. `bwdif=mode=send_frame`; the interlaced test also checks the frame rate is kept.
+4. In `convert_media`: when `stopping()` is true, any end of `ffmpeg` answers stopped;
+   an exit by a signal (`status.code() == None`) answers retry. Unit test with a
+   killed `ffmpeg`.
+5. `converting` events are published live only and not kept in the ring (a resumed
+   stream does not replay them); the convert job's `context.progress` at most once every
+   30 s. server.md's Events says so. Unit test of the hub.
+6. The loop selects on `Context::stopping()` (or polls the stop with the line read)
+   so a stop is seen without a progress line.
+7. Past `MEDIA_TIMEOUT` (24 hours) the failure is permanent, and server.md says so.
+8. A sound conversion clears `handler_name`, `vendor_id`, `language` and `encoder`
+   copied from the stream's tags (`-metadata:g <key>=`); test that an ALAC M4A's FLAC
+   has none of them.

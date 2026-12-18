@@ -342,3 +342,84 @@ fn an_item_from_a_server_that_sends_no_paths_is_read() {
     let read: Item = serde_json::from_value(value).expect("an item without paths");
     assert!(read.tags[0].path.is_empty() && read.collections[0].path.is_empty());
 }
+
+#[test]
+fn the_convertible_formats_are_named() {
+    for (media_type, name) in [
+        ("image/jxl", "JPEG XL"),
+        ("image/heif-sequence", "HEIF"),
+        ("image/vnd.microsoft.icon", "ICO"),
+        ("image/heic", "HEIC"),
+        ("image/tiff", "TIFF"),
+        ("video/x-matroska", "Matroska"),
+    ] {
+        assert_eq!(
+            type_name(Some(media_type), None).as_deref(),
+            Some(name),
+            "{media_type}"
+        );
+    }
+}
+
+#[test]
+fn an_original_is_carried_beside_the_file_and_not_counted_as_a_version() {
+    let client = crate::api::ApiClient::local(Arc::new(MemoryHttpClient::new()));
+    let mut item = item();
+    let mut original = version("b3:original", false);
+    original.original = true;
+    original.size = 9000;
+    original.file_name = Some("a.jxl".into());
+    original.media_type = Some("image/jxl".into());
+    item.pages[0].versions.push(original);
+    let read = records::read(&item, &client, &fields());
+
+    assert_eq!(
+        read.file.expect("a file").request,
+        client.file_request(id(), "b3:first")
+    );
+    assert_eq!(
+        read.original,
+        Some(records::ViewerOriginal {
+            request: client.file_request(id(), "b3:original"),
+            file_name: Some("a.jxl".into()),
+            media_type: Some("image/jxl".into()),
+            type_name: Some("JPEG XL".into()),
+            size: 9000,
+        })
+    );
+    let files = read.details.files;
+    assert_eq!(files.versions, 3);
+    assert_eq!(
+        files.original,
+        Some(records::DetailsOriginal {
+            type_name: Some("JPEG XL".into()),
+            size: 9000,
+        })
+    );
+}
+
+#[test]
+fn an_item_with_no_original_on_its_first_page_has_none() {
+    let client = crate::api::ApiClient::local(Arc::new(MemoryHttpClient::new()));
+    let mut item = item();
+    // An original on another page is not the item's.
+    let mut original = version("b3:original", false);
+    original.original = true;
+    item.pages[1].versions.push(original);
+    let read = records::read(&item, &client, &fields());
+    assert_eq!(read.original, None);
+    assert_eq!(read.details.files.original, None);
+    assert_eq!(read.details.files.versions, 3);
+}
+
+#[test]
+fn a_convertible_format_with_no_media_type_is_named_from_its_extension() {
+    // The probe gives a JPEG XL file no media type.
+    assert_eq!(
+        type_name(None, Some("photo.jxl")).as_deref(),
+        Some("JPEG XL")
+    );
+    assert_eq!(type_name(None, Some("scan.TIF")).as_deref(), Some("TIFF"));
+    assert_eq!(type_name(None, Some("shot.hif")).as_deref(), Some("HEIF"));
+    assert_eq!(type_name(None, Some("shot.heic")).as_deref(), Some("HEIC"));
+}

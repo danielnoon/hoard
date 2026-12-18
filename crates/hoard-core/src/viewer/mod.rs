@@ -27,8 +27,9 @@ mod records;
 mod tests;
 
 pub use records::{
-    Details, DetailsCollection, DetailsField, DetailsFiles, DetailsTag, DetailsValue,
-    ViewerAttachment, ViewerError, ViewerFile, ViewerItem, ViewerState, ViewerStatus,
+    Details, DetailsCollection, DetailsField, DetailsFiles, DetailsOriginal, DetailsTag,
+    DetailsValue, ViewerAttachment, ViewerError, ViewerFile, ViewerItem, ViewerOriginal,
+    ViewerState, ViewerStatus,
 };
 
 /// Told the state when it is first watched and after each change. Called on a core
@@ -255,6 +256,7 @@ impl Inner {
                         file: read.file,
                         subtitles: read.subtitles,
                         cover: read.cover,
+                        original: read.original,
                     });
                     data.state.details = Some(read.details);
                     data.read = ReadStep::Done;
@@ -352,6 +354,7 @@ fn from_tile(item: &GridItem) -> ViewerItem {
         file: None,
         subtitles: Vec::new(),
         cover: None,
+        original: None,
     }
 }
 

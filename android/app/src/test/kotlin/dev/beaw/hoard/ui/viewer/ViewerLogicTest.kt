@@ -43,7 +43,7 @@ class ViewerLogicTest {
         ViewerFile(request, name, "image/png", type, size, 10u, 10u, null)
 
     private fun item(kind: ItemKind = ItemKind.IMAGE, title: String? = "Hands", file: ViewerFile? = file()) =
-        ViewerItem("id", kind, title, null, file, emptyList(), null)
+        ViewerItem("id", kind, title, null, file, emptyList(), null, null)
 
     private fun state(
         item: ViewerItem? = item(),

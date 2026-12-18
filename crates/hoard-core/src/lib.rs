@@ -22,7 +22,7 @@ pub mod uploads;
 pub mod viewer;
 
 /// The core's version, as built. Exported so a platform app can show which core it
-/// loaded; for now it is also the whole bindings surface.
+/// loaded; no app calls it now.
 #[uniffi::export]
 pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()

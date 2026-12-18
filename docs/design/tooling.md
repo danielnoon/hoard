@@ -242,6 +242,9 @@ unchanged. A pull request's screenshots and "Not verified" are written as before
   seconds; Mesa in the container cannot open the owner's NVIDIA card ("failed to create
   dri2 screen"), so GTK draws with llvmpipe, in software, and may feel slower than the
   Flatpak.
+- Seen on 2026-12-17 (`dev-seed`), with the debug server: `hoard-dev seed` commits its
+  42 items in about 16 s, and the server makes them ready (thumbnails) over about 100 s
+  more; `seed --reset` waits for that before it empties the library.
 
 ## The check command
 

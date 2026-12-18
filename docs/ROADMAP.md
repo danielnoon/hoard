@@ -406,10 +406,11 @@ owner's feedback, never evidence: CI's Flatpak is the check
   folders for the library, the store, the settings and the originals, the resource base
   path kept at `/dev/beaw/Hoard`, libadwaita's striped `devel` header bar, and no
   background running or `--background` option. Built without it, the app is unchanged.
-- [ ] `dev-seed` (medium; after `gnome-dev-profile`): `hoard-dev seed` fills a library
+- [x] `dev-seed` (medium; after `gnome-dev-profile`): `hoard-dev seed` fills a library
   through its running server with generated pictures, videos, tags and collections;
-  `--reset` empties the library first. It takes only a local socket inside a
-  `hoard-devel` folder.
+  `--reset` empties the library first, sensitive and still-processing items included,
+  through the server's new count of processing items (`GET /api/items/processing`). It
+  takes only a local socket inside a `hoard-devel` folder.
 - [ ] `gnome-dev-run` (medium; after `dev-seed`): one command builds `hoard-gnome` with
   `devel` and `hoard-server`, stops the running development copy cleanly, waits for it
   to leave the session bus, and starts the new one detached from the session, or says

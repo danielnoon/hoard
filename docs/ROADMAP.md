@@ -156,7 +156,7 @@ its own session; how many run at once is the owner's call.
   a batch ends only then; `finishing` for a full bar while files are still processed
   ([core.md](design/core.md)).
 
-- [ ] `format-set` (large; after `probe-and-thumbnails`): the server judges every new
+- [x] `format-set` (large; after `probe-and-thumbnails`): the server judges every new
   file ([server.md](design/server.md#formats),
   [decision 0071](decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
   The probe finds each version's format in the set, convertible or neither, by a rule

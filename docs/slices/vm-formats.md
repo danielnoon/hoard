@@ -177,11 +177,12 @@ against the real in-process server with `Tap`, `Desktop`, `announce`.
 
 Approved by the owner, 2026-12-18, with #179 taken.
 
-Steps 1 to 7 built and committed (records, waiter, walk, viewer, GNOME, Android tests,
-core tests); `cargo test -p hoard-core --test upload_queue`, `--lib` (`upload_queue`,
-`viewer`), `cargo test -p hoard-gnome --bins progress` and `viewer` pass, clippy clean
-on both crates. Docs (step 8) not yet.
+Steps 1 to 8 built and committed (records, waiter, walk, viewer, GNOME, Android tests,
+core tests, core.md); `cargo test -p hoard-core --test upload_queue`, `--lib`
+(`upload_queue`, `viewer`), `cargo test -p hoard-gnome --bins progress` and `viewer`
+pass, clippy clean on both crates. Not run here: the Android build and its Kotlin tests,
+and the full check (CI).
 
 ## Next step
 
-Step 8: core.md's `uploads()`, viewer and `hoard-dev` paragraphs in the present tense.
+The orchestrator pushes and reads CI on the slice's last commit (step 9), then reviews.

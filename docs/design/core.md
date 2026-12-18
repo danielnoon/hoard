@@ -57,7 +57,10 @@ platform, and leaves rendering and navigation to each toolkit.
   these calls, and only over `--socket` inside a `hoard-devel` folder
   ([gnome.md](gnome.md#development-copy)).
   `processing_items` (`GET /api/items/processing`) answers how many items are still
-  processing, hidden or not, and `hoard-dev processing` prints it.
+  processing, hidden or not, and `hoard-dev processing` prints it. `hoard-dev item <id>`
+  prints an item's record as the server sends it, so a converted file's original shows as
+  the version with `original: true`, and a refused item's read as `ClientError`'s words:
+  `refused with 410 (NotMedia): ...` or `(NotConvertible)`.
   `empty_trash` (`POST /api/trash/empty`) answers the `purge` job's ID, and `hoard-dev
   empty-trash` prints it. The two media operations are not calls: `file_request` and
   `thumbnail_request` (`ThumbnailSize::Small` or `Large`, 256 or 512 pixels) build the
@@ -670,18 +673,19 @@ before any request) and `HoardCore`:
   `status` and `details`. `item` is a `ViewerItem { id, kind, title, thumbnail }` at
   once from the grid's tile, then with `file` (`ViewerFile`: the `HttpRequest`
   `file_request` builds for the default version of the first page, file name, media
-  type, `type_name`, size, width, height, duration), `subtitles` and `cover`
-  (`ViewerAttachment`: request, file name, media type). For one item it is `None` until
-  read. `type_name` is from a table of the media types the probe knows (PNG, JPEG, ...),
-  else the file name's extension in capitals, else `None`. The file is always in the
-  [set](server.md#formats), so every platform shows it. To come with `vm-formats`:
-  `ViewerItem::original`, an `Option<ViewerOriginal>` with the request, file name, media
-  type, `type_name` and size of the first page's
-  [original](data-model.md#items-and-their-files) when it has one, for Open Original in
-  Another App; the original's type name and size in `Details`' `files`; the names of the
-  convertible formats (JPEG XL, HEIC, TIFF, ...) in the type-name table; and a `kind` of
-  the four kinds, with `Other` kept only as what a kind this build does not know
-  becomes (below). `ViewerStatus` is
+  type, `type_name`, size, width, height, duration), `subtitles`, `cover`
+  (`ViewerAttachment`: request, file name, media type) and `original`: a
+  `ViewerOriginal` (request, file name, media type, `type_name` and size) for the first
+  page's version with `original: true`, the
+  [original](data-model.md#items-and-their-files) kept beside its conversion, for Open
+  Original in Another App; `None` when the page has none, from a grid's tile and until
+  read. For one item it is `None` until read. `type_name` is from a table of the media
+  types the probe knows, the convertible formats' included (PNG, JPEG, JPEG XL, HEIC,
+  HEIF, TIFF, ICO, Matroska, ...), else the file name's extension in capitals, else
+  `None`. The file is always in the [set](server.md#formats), so every platform shows
+  it. `kind` is one of the four kinds (`ItemKind`: `Image`, `Animation`, `Video`,
+  `Audio`), with `Other` only what a kind this build does not know becomes.
+  `ViewerStatus` is
   `Loading`, `Ready`, `Failed { reason, can_retry }` (the grid's `GridFailure`) or
   `Gone` (a 404, or the item in the Trash where the grid is not the Trash). `details`
   are `Details { title, description, tags, collections, fields, files }` read with the
@@ -695,8 +699,9 @@ before any request) and `HoardCore`:
   value for a key they lack. If they cannot be read, for any reason, the viewer is
   still `Ready`: each custom value is typed from its JSON (`Text`, `Number`, `YesNo`)
   with no `name`, and they are asked for again with the next read of the item.
-  `files` is kind, type name, size, dimensions and length of that file, and how many
-  pages, versions (all pages') and attachments the item has.
+  `files` is kind, type name, size, dimensions and length of that file, how many
+  pages, versions (all pages', originals not counted) and attachments the item has, and
+  `original` (`DetailsOriginal`: its type name and size) when the first page has one.
   - **Following the grid.** The viewer holds the grid's inner state, not its
     `GridModel`: the app keeps the model while it uses the viewer, since a dropped model
     stops the grid's reads. It reads the tile at its position; while that is `Waiting` it
@@ -737,6 +742,15 @@ before any request) and `HoardCore`:
   their rows appear: a folder's entries by the bytes of their names, folders read where
   they stand, names starting with `.` and symlinked folders passed over, symlinked files
   taken; a path that cannot be read is a row `Failed { Unreadable, can_retry: false }`.
+  A folder's walk takes only the files whose extension, case ignored, is one of a
+  picture, a video or a sound (the set's and the convertible formats': `jpg`, `jpeg`,
+  `png`, `webp`, `avif`, `gif`, `heic`, `heif`, `jxl`, `tif`, `tiff`, `bmp`, `mp4`,
+  `m4v`, `mov`, `mkv`, `webm`, `avi`, `mpg`, `mp3`, `m4a`, `ogg`, `opus`, `flac`, `wav`,
+  ...; the list is `walk::MEDIA_EXTENSIONS`); any other file inside a folder, one with
+  no extension included, is passed over and counted in the batch's `passed_over`. A path
+  given on its own is always sent, whatever its name, and the library judges it (owner's
+  choice, 2026-12-18, over passing over a list of extensions that are never media, and
+  over sending every file).
   Calls are handled in the order made. `AddOptions` is the regular collections (ids),
   the tags (`TagToAdd::Existing { id }` or `New { name }`, which the server makes) and
   the client's time zone, sent with each commit. A row keeps the library's client it was
@@ -746,7 +760,7 @@ before any request) and `HoardCore`:
   added. `watch(listener)` and `unwatch(id)` take an `UploadListener`
   (`on_change(state)`, `on_batch_finished`). The state is an `UploadListState`: `rows`
   (`UploadRow` with `id`, `name`, `size` and a state: `Waiting`, `Uploading { sent }`,
-  `Processing`, `Added { item }` (`None`: an item purged before it was ready),
+  `Processing { conversion }`, `Added { item }` (`None`: an item purged before it was ready),
   `AlreadyHeld { item }` (`None`: an item the user cannot see) or `Failed { reason, can_retry }`), `batch` and `busy` (anything waiting,
   uploading or processing, and any call of `add` or `add_image` whose rows are not
   appended yet; such a call joins the running batch, or starts one). `busy` keeps a
@@ -770,40 +784,35 @@ before any request) and `HoardCore`:
   the row's client) once just after the commit, so a notice published before the
   subscription is not missed; when an `items_changed` names it; at a `reset` and when
   the stream connects; and, while the stream is not connected, at each `Retrying`, the
-  stream's own failed attempts to reconnect. Reads at one moment run one after another.
-  It keeps no timer of its own. A
-  record with `processing: false` settles the row as the commit's outcome says. A 404
-  (the item purged while processing, after a `PATCH` put it in the Trash) or a 410 (the
-  item refused; showing its reason is `vm-formats`') makes it `Added { item: None }`: it was added, and there is nothing to show, so the app offers
-  no Show for it. A read that fails is
+  stream's own failed attempts to reconnect; and when an `item_refused` names it. Reads
+  at one moment run one after another. It keeps no timer of its own. The read, not the
+  event's reason, decides how the row ends, so a refusal told live and one missed while
+  the stream was down end the same way. A record with `processing: false` settles the
+  row as the commit's outcome says. A 404 (the item purged while processing, after a
+  `PATCH` put it in the Trash) makes it `Added { item: None }`: it was added, and there
+  is nothing to show, so the app offers no Show for it. A 410 (the item
+  [refused](server.md#from-a-file-to-a-ready-item)) fails it with the code's reason:
+  `not_media` is `Failed { NotMedia, can_retry: false }`, `not_convertible` is
+  `Failed { NotConvertible, can_retry: false }`, and a code this build does not know is
+  `Failed { Refused { status: 410, detail }, can_retry: false }` (the body's message, or
+  the refusal in words); a row waiting on a processing item another upload made (a
+  commit's `existing`) fails the same way. A `converting` event for the item sets
+  `Processing { conversion: Some(Conversion { done_ms, total_ms }) }` on each row
+  waiting on it, with no read ([server.md](server.md#events)); any other processing row
+  has `conversion: None`. A read that fails is
   tried again at the next of those moments. An `existing` after a lost commit (shown as
   `Added`) waits the same way. A stream that ends (`Connection::Ended`, the server
   refusing it with a 4xx such as a revoked device's 401) fails each row waiting on it
   as `Failed { DeviceRevoked, can_retry: false }` (owner's choice, 2026-12-11, with
   `upload-waits-ready`). `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
   or a commit's answer was lost), `Interrupted` (the library no longer has the upload),
-  `TooLarge` (413), `NotAllowed` (403), `DeviceRevoked` (401), `Refused { status, detail
-  }` (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`, `Failed` and
-  an `Unreadable` file that failed while sending can be retried; a path that could not
-  be read at all, and the refusals, cannot. To come with `vm-formats`: `NotMedia` and
-  `NotConvertible`, for a file the library refused after its commit because it is not
-  media Hoard takes or because the library could not read or convert it
-  ([server.md](server.md#from-a-file-to-a-ready-item)); the queue learns of it from the
-  event stream, as it learns that an item is ready, and neither can be retried. A row
-  waiting on a processing item another upload made fails the same way when that item is
-  refused. A `Processing` row then says that its item's file is being converted, with
-  the conversion's progress, read from the server's `converting` events for its item
-  ([server.md](server.md#events)). With `vm-formats`, a folder's walk takes only the
-  files whose extension, case ignored, is one of a picture, a video or a sound (the
-  set's and the convertible formats': `jpg`, `jpeg`, `png`, `webp`, `avif`, `gif`,
-  `heic`, `heif`, `jxl`, `tif`, `tiff`, `bmp`, `mp4`, `m4v`, `mov`, `mkv`, `webm`,
-  `avi`, `mpg`, `mp3`, `m4a`, `ogg`, `opus`, `flac`, `wav`, ...; the list is
-  `walk::MEDIA_EXTENSIONS`); any other file inside a folder, one with no extension
-  included, is passed over and counted in the batch's `passed_over`, and
-  `measure_paths` counts it the same way. A path given on its own is always sent,
-  whatever its name, and the library judges it (owner's choice, 2026-12-18, over
-  passing over a list of extensions that are never media, and over sending every
-  file). A commit refused with a 5xx is treated as
+  `TooLarge` (413), `NotAllowed` (403), `DeviceRevoked` (401), `NotMedia` and
+  `NotConvertible` (the library refused the file after its commit because it is not
+  media Hoard takes, or because it could not read or convert it), `Refused { status,
+  detail }` (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`,
+  `Failed` and an `Unreadable` file that failed while sending can be retried; a path
+  that could not be read at all, and the refusals, a 5xx included, cannot. A commit
+  refused with a 5xx is treated as
   one whose answer was lost: `NoAnswer`, since the server may have failed after it made
   the item and a proxy's 502 or 504 may follow a commit that was made. `retry(row)` puts
   a failed row that can be tried again at the end of the queue: it resumes its upload if
@@ -821,7 +830,8 @@ before any request) and `HoardCore`:
   (cancelled rows not counted), `finished`, `failed`, `bytes`, `sent` (a processing,
   finished or failed row counts its size), `finishing` (every byte of
   the batch sent, some row still `Processing` and no `add` still being read, for the app to say so rather than sit
-  at a full bar) and `seconds_left`: the unsent bytes over the rate of the
+  at a full bar), `passed_over` (files a folder's walk passed over in this batch) and
+  `seconds_left`: the unsent bytes over the rate of the
   ten seconds before now, rounded up. The rate is of the bytes PATCHes carried, not of
   rows finishing, failing or leaving (those change the unsent bytes, not the rate; the
   first progress report of a send, the server's offset on resuming, carries none). It is
@@ -838,8 +848,9 @@ before any request) and `HoardCore`:
   (`CollectionTreeError`: `NoLibrary`, `NoAnswer`, `Failed`). The free function
   `measure_paths(paths)` counts each path for Add With Options: a `Measured` with `path`,
   `files`, `bytes` and `folder`, by the walk an add reads folders with (so names starting
-  with a dot and symlinked folders are passed over as an add passes them over; a file, or
-  a path that cannot be read, counts as one file). It reads the disk and blocks: a
+  with a dot, symlinked folders and files that are not media are passed over as an add
+  passes them over, and left out of `files` and `bytes`; a path given on its own, or one
+  that cannot be read, counts as one file). It reads the disk and blocks: a
   platform calls it off its main thread. Rust-only,
   `set_upload_settings`, for tests. A cancel while a row's upload is
   being made lets the call finish and then deletes the upload it made.
@@ -1252,7 +1263,8 @@ on a broadcast channel of 256. A subscriber that falls behind receives
 `ServerEvent::Reset` in place of what it missed, then the latest connection state,
 then the updates still held; if the stream ended meanwhile, it receives `Reset`, then
 `Ended`, and then `None`. The
-developer client shows them: `hoard-dev events` prints each as a JSON line, and on
+developer client shows them: `hoard-dev events` prints each as a JSON line (an
+`item_refused` and a `converting` among them), and on
 Ctrl-C drops the stream, prints `{"stopped":true}` and exits with status 0.
 
 The stream's tests (`events/tests.rs`) run on a paused `Core::paused()`

@@ -183,6 +183,12 @@ core tests, core.md); `cargo test -p hoard-core --test upload_queue`, `--lib`
 pass, clippy clean on both crates. Not run here: the Android build and its Kotlin tests,
 and the full check (CI).
 
+finish-slice (orchestrator, 2026-12-18): step 1 checks shown by the orchestrator's own
+runs of the same targeted tests (30/30 upload_queue, lib upload_queue+viewer 30/30,
+hoard-gnome progress 12/12); Android build left to CI. Step 3 scope: every changed file is
+in the plan. Step 4 docs: core.md matches the code. CI run 50378111182 on acffd823 and
+the review (extra large) are running.
+
 ## Next step
 
-The orchestrator pushes and reads CI on the slice's last commit (step 9), then reviews.
+Read CI run 50378111182 and the review's findings; sort them (finish-slice step 5).

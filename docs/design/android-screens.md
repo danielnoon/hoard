@@ -198,7 +198,7 @@ link is the filled button, "Pair with a link".
   camera can’t be opened", "Another app may be using it. Try again, or pair with a
   link", a filled button "Try again", which opens the camera again, and a text button
   "Paste a link instead" (owner, 2026-12-18, issue #177).
-- **Legible over any picture:** a black gradient, about 60% at the top to clear, lies
+- **Legible over any picture:** a black gradient, 60% black through the status bar and the whole top bar, clear 32 dp below it, lies
   under the top bar, and a soft dark band behind the hint and the note, so Close, Torch
   and the hint can be read over a bright picture such as a code on a white page (owner,
   2026-12-18, issue #174).
@@ -209,7 +209,7 @@ link is the filled button, "Pair with a link".
   vibrate again. The vibration follows the system's touch feedback: with it off there
   is none.
 - **A short window** (under about 330 dp high, as in split screen): the frame shrinks
-  to fit between the top bar and the hint, never below 120 dp, and the hint stays
+  to fit between the top bar and the hint, never below 96 dp, and the hint stays
   inside the window, above the navigation bar.
 
 ### Pair with a link

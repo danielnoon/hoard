@@ -59,7 +59,9 @@ class ScanState(private val now: () -> Long) {
     /** Every text decoded in one frame: a pairing link wins over the others. */
     @Synchronized
     fun readAll(texts: List<String>): ScanEvent? {
-        if (lastActed !in texts) lastActed = null
+        // A frame that holds the code last acted on is ignored whole.
+        if (lastActed != null && lastActed in texts) return null
+        lastActed = null
         val fresh = texts.filter { it != lastActed }
         val text = fresh.firstOrNull { pairingLinkAddress(it) != null } ?: fresh.firstOrNull() ?: return null
         return read(text)
@@ -67,6 +69,15 @@ class ScanState(private val now: () -> Long) {
 
     @Synchronized
     fun notHoardsShowing(): Boolean = now() < noteUntil
+
+    /** The action for [text] never ran (the screen was left first): it may act again. */
+    @Synchronized
+    fun forget(text: String) {
+        if (lastActed == text) {
+            lastActed = null
+            acting = false
+        }
+    }
 
     /** The code acted on came to nothing: scanning goes on. */
     @Synchronized

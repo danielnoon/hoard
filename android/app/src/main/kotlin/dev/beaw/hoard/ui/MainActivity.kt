@@ -71,6 +71,9 @@ class MainActivity : ComponentActivity() {
 
     private val launcher: () -> Unit = { permission.launch(ACCESS_LOCAL_NETWORK) }
 
+    /** The core is being waited for: [start] is running. */
+    private var starting = false
+
     /** Set once the first frame may be drawn: after `setContent`. */
     private var drawn = false
 
@@ -100,13 +103,19 @@ class MainActivity : ComponentActivity() {
      * whose Try again makes the core again and comes back here.
      */
     private fun start() {
+        // One wait at a time: a second Try again while the core is being made does nothing.
+        if (starting) return
+        starting = true
         val startup = (application as HoardApplication).coreStartup
         lifecycleScope.launch {
             try {
                 core = startup.await()
             } catch (e: CancellationException) {
+                starting = false
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Throwable: loading the core's native library fails with an Error.
+                starting = false
                 Log.e("Hoard", "The core could not be made", e)
                 setContent {
                     HoardTheme {
@@ -122,6 +131,7 @@ class MainActivity : ComponentActivity() {
             // Made here, not in the first composition: LinkViewModel looks again at a saved link.
             val links = link
             val forgetter = forgetting.forgetter
+            starting = false
             pendingLink?.let(links::open)
             pendingLink = null
             setContent {

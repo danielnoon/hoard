@@ -98,6 +98,29 @@ class ScannerTest {
     }
 
     @Test
+    fun a_frame_holding_the_code_acted_on_is_ignored_whole() {
+        scan.read(PAIRING_LINK)
+        scan.resume()
+        assertNull(scan.readAll(listOf("https://example.com", PAIRING_LINK)))
+        assertFalse(scan.notHoardsShowing())
+    }
+
+    @Test
+    fun a_code_whose_action_never_ran_can_act_again() {
+        scan.read(PAIRING_LINK)
+        scan.forget(PAIRING_LINK)
+        assertFalse(scan.acting)
+        assertEquals(ScanEvent.Pairing(PAIRING_LINK), scan.readAll(listOf(PAIRING_LINK)))
+    }
+
+    @Test
+    fun forgetting_another_text_changes_nothing() {
+        scan.read(PAIRING_LINK)
+        scan.forget("other")
+        assertTrue(scan.acting)
+    }
+
+    @Test
     fun acting_is_true_from_a_code_acted_on_until_resumed() {
         assertFalse(scan.acting)
         scan.read(PAIRING_LINK)

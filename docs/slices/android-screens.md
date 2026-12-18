@@ -132,57 +132,19 @@ review of `android-scanner` asked for, ready for the owner to check on a phone.
 
 ## State
 
-Approved by the owner, 2026-12-18. All six steps built, 2026-12-18; host tests
-(`ui.pairing.*`, `CoreStartupTest`) pass; the x86_64 debug APK builds.
+Approved by the owner, 2026-12-18. All steps built and the eight review fixes made,
+2026-12-18; `ScannerTest` and `CoreStartupTest` pass; the x86_64 debug APK builds.
 
-Emulator (hoard-api37), 2026-12-18: the gradient under the status bar and top bar is
-legible over the virtual scene's white wall, the hint's band over its green floor; in a
-297 dp high window (`wm size 1080x780`) the frame shrinks to fit and the hint ends above
-the navigation bar. Not seen: the core page and the camera page (neither can be caused
-on the emulator without a code change).
+Emulator (hoard-api37), 2026-12-18: the top scrim is at full strength through the status
+bar and the top bar and fades 32 dp below it (Close and Torch legible over the white
+wall); in a 297 dp high window the frame shrinks and the hint sits right under it above
+the navigation bar, with gesture navigation and with 3-button navigation. Not seen: the
+core page, the camera page, a camera reported in use (none can be caused on the emulator).
 
-Departures: the short-window floor is 120 dp, not 160 (160 dp cannot keep the hint inside
-a 297 dp window); the navigation bar's inset is subtracted too.
+Departures: the short-window floor is 96 dp, not 160 (the hint must stay inside a 297 dp
+window above a 3-button bar); the frame is centred between the top bar and the hint's
+room, which includes the note's while it shows.
 
 ## Next step
 
-Review fixes (orchestrator's look at the screenshots and the large-model review), all in
-this slice's files; then the orchestrator pushes and reruns CI:
-
-1. **Defect, scrim too weak (#174).** In `scanner-scene.png` the top gradient has nearly
-   faded at the height of Close and Torch, so they are hard to see over white. Keep the
-   black at about 60% through the status bar and the whole top bar, and fade to clear
-   only below the bar (about 32 dp past it). Take the screenshot again.
-2. **Defect, short window.** `ScannerScreen.kt` frame layout: the size rule leaves out
-   the 16 dp gap to the hint, and centring the frame at `H/2` pushes the hint into the
-   navigation bar whenever `bar < nav + hint room` (always with 3-button navigation: a
-   297 dp window puts the hint about 15 dp inside the bar). Lay it out so the frame is
-   centred in the space between the top bar and `H - nav - gap - hint room` (room for the
-   hint and, when showing, the note), and the hint sits right under the frame. Check it
-   with 3-button navigation on the emulator
-   (`adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton`) as
-   well as gestures, at the short size; screenshot.
-3. **Defect, camera in use.** `bindToLifecycle` does not throw when another app holds the
-   camera, the camera is disabled, or too many are open; CameraX reports it later in
-   `camera.cameraInfo.cameraState` (`CameraState.Type.CLOSED` with an `error`, or an
-   error of `ERROR_CAMERA_IN_USE`, `ERROR_MAX_CAMERAS_IN_USE`, `ERROR_CAMERA_DISABLED`,
-   `ERROR_CAMERA_FATAL_ERROR`, `ERROR_OTHER_RECOVERABLE_ERROR` that does not recover).
-   Observe it (removed in `finally`) and call the failure callback on an error that
-   leaves the camera closed. A recoverable error that CameraX retries is not a failure.
-4. **Defect, native library.** `MainActivity.start()` catches `Exception`; an
-   `UnsatisfiedLinkError` from loading the core's library is an `Error` and still
-   crashes. Catch `Throwable`, rethrowing `CancellationException`.
-5. **Hardening, displays.** The rotation listener takes any display's rotation, and its
-   first read uses `Display.DEFAULT_DISPLAY`. Use the activity's display
-   (`context.display`) and ignore other display ids.
-6. **Hardening, mixed frames.** `ScanState.readAll`: a frame that holds the code last
-   acted on is ignored whole (no "not Hoard's" note for another code beside it). Host
-   test in `ScannerTest`.
-7. **Hardening, Try again twice.** The core page's Try again starts one wait at a time
-   (ignore taps while one is in flight).
-8. **Hardening, rotation between read and action.** If the job that would call `onLink`
-   for a `Pairing` event is cancelled before it does (rotation), the code must not stay
-   ignored: clear `lastActed` for it (`ScanState.forget(text)` or similar, called when the
-   job completes cancelled), with a host test of that method.
-
-The frame's white border over a white picture is filed as an issue, not done here.
+Review again and close the slice; the owner checks #176's points on the phone.

@@ -9,7 +9,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.hardware.display.DisplayManager
 import android.util.Size
-import android.view.Display
 import android.util.Log
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -19,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceRequest
@@ -89,6 +89,7 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import zxingcpp.BarcodeReader
 
@@ -190,8 +191,16 @@ fun ScannerScreen(
                 scope.launch {
                     when (event) {
                         is ScanEvent.Pairing -> {
-                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                            onLink(event.text)
+                            // Cancelled before it acts (a rotation): the code must not stay ignored.
+                            var acted = false
+                            try {
+                                ensureActive()
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                acted = true
+                                onLink(event.text)
+                            } finally {
+                                if (!acted) scan.forget(event.text)
+                            }
                         }
                         ScanEvent.NotHoards -> {
                             note = true
@@ -293,28 +302,41 @@ fun ScannerScreen(
 private val TopBar = 56.dp
 
 /** What the hint and the note beneath the frame are given: two lines of the hint and the note's one. */
-private val HintRoom = 64.dp
+private val HintRoom = 48.dp
+
+/** The note's extra room beneath the hint while it shows. */
+private val NoteRoom = 32.dp
+
+/** The gap between the frame and the hint. */
+private val HintGap = 16.dp
 
 /** The frame's side while the window is tall enough, and the least it shrinks to. */
 private val FrameSide = 250.dp
-private val FrameLeast = 120.dp
+private val FrameLeast = 96.dp
 
 /**
  * Keeps the top bar's buttons and the hint legible over a bright picture: a black
- * gradient, about 60% to clear, from the window's top over the status bar and the bar.
+ * gradient, 60% through the status bar and the bar and clear 32 dp below them.
  */
 @Composable
 private fun Scrims() {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TopBar
+    // Full strength through the status bar and the whole top bar, clear 32 dp below it.
+    val fade = 32.dp
+    val solid = top / (top + fade)
     Box(
-        Modifier.fillMaxWidth().height(top).background(
-            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent)),
+        Modifier.fillMaxWidth().height(top + fade).background(
+            Brush.verticalGradient(
+                0f to Color.Black.copy(alpha = 0.6f),
+                solid to Color.Black.copy(alpha = 0.6f),
+                1f to Color.Transparent,
+            ),
         ),
     )
 }
 
 /**
- * The square frame, 250 dp wide while the window is tall enough and smaller (to 120 dp)
+ * The square frame, 250 dp wide while the window is tall enough and smaller (to 96 dp)
  * when the height left after the top bar, the hint and the navigation bar is less, with the hint and, while
  * it shows, the note beneath, inside the window.
  */
@@ -323,15 +345,18 @@ private fun Frame(note: Boolean) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TopBar
         val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val side = minOf(FrameSide, maxOf(FrameLeast, maxHeight - bar - navigation - HintRoom))
-        // Centred in the window while that leaves the top bar clear.
-        val centre = maxOf(maxHeight / 2, bar + side / 2)
+        // The frame is centred in what is left between the top bar and the hint's room above
+        // the navigation bar; the hint sits right under it.
+        val room = HintRoom + if (note) NoteRoom else 0.dp
+        val bottom = maxHeight - navigation - HintGap - room
+        val side = minOf(FrameSide, maxOf(FrameLeast, bottom - bar))
+        val centre = maxOf((bar + bottom) / 2, bar + side / 2)
         Box(
             Modifier.align(Alignment.TopCenter).padding(top = centre - side / 2).size(side)
                 .border(3.dp, Color.White, RoundedCornerShape(24.dp)),
         )
         Column(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = centre + side / 2 + 16.dp, start = 24.dp, end = 24.dp),
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = centre + side / 2 + HintGap, start = 24.dp, end = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
@@ -409,6 +434,7 @@ private fun CameraPicture(
         var provider: ProcessCameraProvider? = null
         var executor: java.util.concurrent.ExecutorService? = null
         var bound = emptyArray<androidx.camera.core.UseCase>()
+        var watched: Pair<androidx.lifecycle.LiveData<CameraState>, Observer<CameraState>>? = null
         var displays: DisplayManager? = null
         var turned: DisplayManager.DisplayListener? = null
         try {
@@ -446,12 +472,14 @@ private fun CameraPicture(
                 }
             bound = arrayOf(preview, analysis)
             // A turn of 180 degrees does not recreate the activity: the use cases are told.
+            val display = context.display
             val manager = context.getSystemService(DisplayManager::class.java)
             displays = manager
             val listener = object : DisplayManager.DisplayListener {
                 override fun onDisplayAdded(displayId: Int) {}
                 override fun onDisplayRemoved(displayId: Int) {}
                 override fun onDisplayChanged(displayId: Int) {
+                    if (displayId != display?.displayId) return
                     val rotation = manager.getDisplay(displayId)?.rotation ?: return
                     preview.targetRotation = rotation
                     analysis.targetRotation = rotation
@@ -459,11 +487,32 @@ private fun CameraPicture(
             }
             turned = listener
             manager.registerDisplayListener(listener, null)
-            manager.getDisplay(Display.DEFAULT_DISPLAY)?.rotation?.let {
+            display?.rotation?.let {
                 preview.targetRotation = it
                 analysis.targetRotation = it
             }
-            currentCamera(cameras.bindToLifecycle(lifecycleOwner, selector, preview, analysis))
+            val camera = cameras.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+            currentCamera(camera)
+            // bindToLifecycle does not throw when another app holds the camera, it is disabled
+            // or too many are open: CameraX reports it here.
+            val states = camera.cameraInfo.cameraState
+            val failure = Observer<CameraState> { state ->
+                val error = state.error ?: return@Observer
+                val lost = state.type == CameraState.Type.CLOSED ||
+                    error.code in setOf(
+                        CameraState.ERROR_CAMERA_IN_USE,
+                        CameraState.ERROR_MAX_CAMERAS_IN_USE,
+                        CameraState.ERROR_CAMERA_DISABLED,
+                        CameraState.ERROR_CAMERA_FATAL_ERROR,
+                    )
+                // A recoverable error that CameraX retries is not a failure.
+                if (lost) {
+                    Log.w("Pairing", "The camera reported an error: ${error.code}")
+                    currentFailed()
+                }
+            }
+            watched = states to failure
+            states.observeForever(failure)
             awaitCancellation()
         } catch (e: CancellationException) {
             throw e
@@ -472,6 +521,7 @@ private fun CameraPicture(
             Log.w("Pairing", "The camera could not be opened", e)
             currentFailed()
         } finally {
+            watched?.let { (states, observer) -> states.removeObserver(observer) }
             turned?.let { displays?.unregisterDisplayListener(it) }
             if (bound.isNotEmpty()) provider?.unbind(*bound)
             executor?.shutdown()

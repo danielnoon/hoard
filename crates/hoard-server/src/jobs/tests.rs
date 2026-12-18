@@ -245,7 +245,8 @@ impl Job for Ending {
     fn ended(
         &self,
         tx: &rusqlite::Transaction<'_>,
-    ) -> Result<Option<crate::events::ItemsChange>, db::Error> {
+        outcome: super::Outcome,
+    ) -> Result<Option<crate::events::Notice>, db::Error> {
         let end = ENDS
             .lock()
             .unwrap()
@@ -272,11 +273,24 @@ impl Job for Ending {
                     "INSERT INTO endings (label, state) VALUES (?1, ?2)",
                     (&self.label, state),
                 )?;
-                Ok(Some(crate::events::ItemsChange {
-                    items: vec![ENDED],
-                    places: vec![hoard_api::Place::All],
-                    device: Some(7),
-                    hidden: false,
+                // A notice of each kind: a refusal for a failure, to tell them apart.
+                Ok(Some(match outcome {
+                    super::Outcome::Succeeded => {
+                        crate::events::Notice::Items(crate::events::ItemsChange {
+                            items: vec![ENDED],
+                            places: vec![hoard_api::Place::All],
+                            device: Some(7),
+                            hidden: false,
+                        })
+                    }
+                    super::Outcome::Failed => {
+                        crate::events::Notice::Refused(crate::events::Refusal {
+                            item: ENDED,
+                            reason: hoard_api::RefusalReason::NotConvertible,
+                            device: Some(7),
+                            hidden: false,
+                        })
+                    }
                 }))
             }
         }
@@ -913,7 +927,7 @@ async fn endings(database: &Database) -> Vec<(String, Option<String>)> {
         .unwrap()
 }
 
-/// The next change to items on the hub, within five seconds.
+/// The next change to items or refusal on the hub, within five seconds.
 async fn next_change(hub: &mut crate::events::Subscription) -> hoard_api::ServerEvent {
     loop {
         let next = tokio::time::timeout(Duration::from_secs(5), hub.next())
@@ -921,7 +935,11 @@ async fn next_change(hub: &mut crate::events::Subscription) -> hoard_api::Server
             .expect("a change arrived")
             .unwrap();
         if let crate::events::Next::Event(published) = next
-            && matches!(published.event, hoard_api::ServerEvent::ItemsChanged { .. })
+            && matches!(
+                published.event,
+                hoard_api::ServerEvent::ItemsChanged { .. }
+                    | hoard_api::ServerEvent::ItemRefused { .. }
+            )
         {
             return published.event;
         }
@@ -932,6 +950,14 @@ fn ended_change() -> hoard_api::ServerEvent {
     hoard_api::ServerEvent::ItemsChanged {
         items: vec![ENDED],
         places: vec![hoard_api::Place::All],
+        device: Some(7),
+    }
+}
+
+fn ended_refusal() -> hoard_api::ServerEvent {
+    hoard_api::ServerEvent::ItemRefused {
+        item: ENDED,
+        reason: hoard_api::RefusalReason::NotConvertible,
         device: Some(7),
     }
 }
@@ -962,7 +988,8 @@ async fn a_job_that_fails_for_good_ends_in_the_write_that_fails_it() {
     let mut changes = hub.subscribe(None);
     let script = Scripted::new([Step::Permanent("broken")]);
     let id = enqueue(&database, script.job::<Ending>("fails")).await;
-    assert_eq!(next_change(&mut changes).await, ended_change());
+    // Told it failed, the ending answers a refusal, which the hub publishes.
+    assert_eq!(next_change(&mut changes).await, ended_refusal());
     assert_eq!(
         endings(&database).await,
         [("fails".into(), Some("failed".into()))]

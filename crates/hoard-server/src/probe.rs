@@ -24,10 +24,11 @@ use rusqlite::{Transaction, params};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
-use crate::events::ItemsChange;
+use crate::events::{ItemsChange, Notice, Refusal};
 use crate::formats::{self, Judgement};
+use crate::items::refuse::RefusalReason;
 use crate::items::{self, Actor};
-use crate::jobs::{self, Context, Failure, Job};
+use crate::jobs::{self, Context, Failure, Job, Outcome};
 use crate::purge;
 use crate::thumbnails::MakeThumbnails;
 
@@ -53,10 +54,27 @@ impl Job for Probe {
     const KIND: &'static str = "probe";
     const CONCURRENCY: usize = 2;
 
-    /// On success and on failing for good alike: enqueues the item's `thumbnails` when it
-    /// is still processing and has none queued or running, then ends the job as one of
-    /// those that make it ready.
-    fn ended(&self, tx: &Transaction<'_>) -> Result<Option<ItemsChange>, crate::db::Error> {
+    /// On failing for good, refuses the item if it is still processing: deletes it,
+    /// keeps its refusal as not convertible and answers the notice, enqueueing nothing;
+    /// its files are left to reconcile. Otherwise, as on success: enqueues the item's
+    /// `thumbnails` when it is still processing and has none queued or running, then
+    /// ends the job as one of those that make it ready.
+    fn ended(
+        &self,
+        tx: &Transaction<'_>,
+        outcome: Outcome,
+    ) -> Result<Option<Notice>, crate::db::Error> {
+        if outcome == Outcome::Failed
+            && let Some(refused) =
+                items::refuse::refuse(tx, self.item, RefusalReason::NotConvertible)?
+        {
+            return Ok(Some(Notice::Refused(Refusal {
+                item: self.item,
+                reason: RefusalReason::NotConvertible,
+                device: self.device,
+                hidden: refused.sensitive,
+            })));
+        }
         if items::ready::awaits_thumbnails(tx, self.item)? {
             jobs::enqueue(
                 tx,
@@ -66,7 +84,7 @@ impl Job for Probe {
                 },
             )?;
         }
-        items::ready::end_job(tx, self.item, self.device)
+        Ok(items::ready::end_job(tx, self.item, self.device)?.map(Notice::Items))
     }
 
     async fn run(self, context: Context) -> Result<(), Failure> {
@@ -88,7 +106,7 @@ impl Job for Probe {
 
         let mut updates = Vec::new();
         let mut meta = Meta::default();
-        let mut refused = false;
+        let mut refused = None;
         'pages: for (index, page) in found.pages.iter().enumerate() {
             for version in &page.versions {
                 if context.is_stopping() {
@@ -97,19 +115,22 @@ impl Job for Probe {
                 // A new item's default versions are judged against the set; a ready item
                 // is never refused.
                 let judged = found.processing && version.is_default;
-                let read = match context.blobs().local_path(&version.blob) {
-                    Some(path) => read_file(&path, &zone).await?,
-                    None => None,
-                };
-                let Some(read) = read else {
+                let Some(path) = context.blobs().local_path(&version.blob) else {
                     if judged {
-                        refused = true;
+                        refused = Some(RefusalReason::NotConvertible);
+                        break 'pages;
+                    }
+                    continue;
+                };
+                let Some(read) = read_file(&path, &zone).await? else {
+                    if judged {
+                        refused = Some(RefusalReason::NotMedia);
                         break 'pages;
                     }
                     continue;
                 };
                 if judged && read.judgement == Judgement::Neither {
-                    refused = true;
+                    refused = Some(RefusalReason::NotMedia);
                     break 'pages;
                 }
                 let Some(kind) = read.facts.kind else {
@@ -141,10 +162,10 @@ impl Job for Probe {
             }
         }
 
-        if refused {
+        if let Some(reason) = refused {
             // A task of its own, so that a job dropped at the stop deadline still removes
-            // the files of the rows it deleted.
-            let task = tokio::spawn(refuse(context, item));
+            // the files of the rows it deleted and announces it.
+            let task = tokio::spawn(refuse(context, item, reason, self.device));
             return match task.await {
                 Ok(result) => result,
                 Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
@@ -179,22 +200,36 @@ impl Job for Probe {
     }
 }
 
-/// Refuses a processing item whose file is neither in the set nor convertible: deletes it
-/// in one write, with the `blobs` rows nothing else names, then removes their files and
-/// thumbnails, holding the store's `Removal` from before the write until they are gone.
-/// Publishes nothing: a processing item is in no list. A file that cannot be removed is
-/// logged and left to reconcile.
-async fn refuse(context: Context, item: ItemId) -> Result<(), Failure> {
+/// Refuses a processing item whose file is neither in the set nor convertible, or that
+/// has no local file: deletes it in one write, with the `blobs` rows nothing else names,
+/// keeping its refusal for `reason`, then removes their files and thumbnails, holding the
+/// store's `Removal` from before the write until they are gone, and publishes
+/// `item_refused` naming `device`. A file that cannot be removed is logged and left to
+/// reconcile.
+async fn refuse(
+    context: Context,
+    item: ItemId,
+    reason: RefusalReason,
+    device: Option<i64>,
+) -> Result<(), Failure> {
     // The gate before the database's writer, never after.
     let removal = context.blobs().removal().await;
-    let removed = context
+    let refused = context
         .database()
-        .write(move |tx| items::refuse::refuse(tx, item))
+        .write(move |tx| items::refuse::refuse(tx, item, reason))
         .await?;
-    if let Some(blobs) = removed {
-        purge::remove_files(&context, &removal, &blobs).await;
+    if let Some(refused) = &refused {
+        purge::remove_files(&context, &removal, &refused.removed).await;
     }
     drop(removal);
+    if let Some(refused) = refused {
+        context.events().item_refused(Refusal {
+            item,
+            reason,
+            device,
+            hidden: refused.sensitive,
+        });
+    }
     Ok(())
 }
 

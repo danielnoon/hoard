@@ -2197,7 +2197,10 @@ mod tests {
                 "device": 3,
             });
             assert_eq!(serde_json::to_value(&refused).unwrap(), json);
-            assert_eq!(serde_json::from_value::<ServerEvent>(json).unwrap(), refused);
+            assert_eq!(
+                serde_json::from_value::<ServerEvent>(json).unwrap(),
+                refused
+            );
         }
         let newer: RefusalReason = serde_json::from_value(json!("too_large")).unwrap();
         assert_eq!(newer, RefusalReason::Unknown);

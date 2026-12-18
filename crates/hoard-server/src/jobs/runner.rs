@@ -10,7 +10,8 @@ use tokio::sync::{Notify, broadcast, watch};
 use tokio::task::{JoinError, JoinHandle, JoinSet};
 
 use super::{
-    Clock, Context, Event, Failure, Happened, JobId, Kind, Kinds, Reason, now_ms, retry_delay,
+    Clock, Context, Event, Failure, Happened, JobId, Kind, Kinds, Outcome, Reason, now_ms,
+    retry_delay,
 };
 use crate::blobs::BlobStore;
 use crate::db::{self, Database};
@@ -424,23 +425,26 @@ async fn finish(
             error: failure.message,
         },
     };
-    let ends = matches!(happened, Happened::Succeeded | Happened::Failed { .. });
+    let ends = match happened {
+        Happened::Succeeded => Some(Outcome::Succeeded),
+        Happened::Failed { .. } => Some(Outcome::Failed),
+        _ => None,
+    };
     let written = database
         .write({
             let happened = happened.clone();
             move |tx| {
                 record(tx, id, &happened, now)?;
-                if ends {
-                    (kind.ended)(&payload, tx)
-                } else {
-                    Ok(None)
+                match ends {
+                    Some(outcome) => (kind.ended)(&payload, tx, outcome),
+                    None => Ok(None),
                 }
             }
         })
         .await;
-    let (happened, change) = match written {
-        Ok(change) => (happened, change),
-        Err(error) if ends => {
+    let (happened, notice) = match written {
+        Ok(notice) => (happened, notice),
+        Err(error) if ends.is_some() => {
             // Nothing of that write is left, so the job is still running: it has not
             // ended, whatever its attempts, and goes back to the queue.
             let happened = Happened::Retrying {
@@ -488,8 +492,8 @@ async fn finish(
         }
         _ => {}
     }
-    if let Some(change) = change {
-        hub.items_changed(change);
+    if let Some(notice) = notice {
+        hub.notice(notice);
     }
     let _ = events.send(Event {
         id,

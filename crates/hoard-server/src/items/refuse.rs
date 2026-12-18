@@ -1,30 +1,95 @@
 //! Refusing a processing item whose file Hoard does not take (docs/design/server.md,
 //! "Refusing"; decision 0071): the item is deleted as `purge` deletes one, with the
-//! `blobs` rows nothing else names.
+//! `blobs` rows nothing else names, and a `refused_items` row keeps the reason for 30
+//! days, so that a device that missed the notice reads it from the item.
 
 use hoard_api::ItemId;
-use rusqlite::{OptionalExtension, Transaction};
+pub use hoard_api::RefusalReason;
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
+use super::Actor;
+use crate::accounts::now;
 use crate::blobs::BlobId;
 use crate::db;
 use crate::purge;
 
+/// What a refusal deleted.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Refused {
+    /// The blobs whose rows went with the item, which nothing else names: their files
+    /// and thumbnails are to be removed under the store's `Removal`, or left to
+    /// reconcile.
+    pub removed: Vec<BlobId>,
+    /// Whether the item was sensitive, which hides its notice from those who do not see
+    /// sensitive items.
+    pub sensitive: bool,
+}
+
 /// Deletes `item` when it is still processing, with everything that belongs to it and the
-/// rows of the blobs nothing else names, and answers those blobs, whose files and
-/// thumbnails are to be removed under the store's `Removal`. `None` when the item is gone
-/// or ready: a ready item is never refused.
-pub fn refuse(tx: &Transaction<'_>, item: ItemId) -> Result<Option<Vec<BlobId>>, db::Error> {
-    let processing: Option<bool> = tx
+/// rows of the blobs nothing else names, and keeps its refusal for `reason`. `None` when
+/// the item is gone or ready: a ready item is never refused.
+pub fn refuse(
+    tx: &Transaction<'_>,
+    item: ItemId,
+    reason: RefusalReason,
+) -> Result<Option<Refused>, db::Error> {
+    let key = item.as_bytes().as_slice();
+    let found: Option<(bool, bool)> = tx
         .query_row(
-            "SELECT processing FROM items WHERE id = ?1",
-            [item.as_bytes().as_slice()],
-            |row| row.get(0),
+            "SELECT processing, sensitive FROM items WHERE id = ?1",
+            [key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    if processing != Some(true) {
+    let Some((true, sensitive)) = found else {
         return Ok(None);
+    };
+    let removed = purge::delete_items(tx, &[item])?;
+    tx.execute(
+        "INSERT OR REPLACE INTO refused_items (item_id, reason, sensitive, refused_at) \
+         VALUES (?1, ?2, ?3, ?4)",
+        params![key, reason_column(reason), sensitive, now()],
+    )?;
+    Ok(Some(Refused { removed, sensitive }))
+}
+
+/// Why `item` was refused, when it was and `actor` could have seen it: a sensitive one
+/// only to those who see sensitive items. `None` for an item never refused, or refused
+/// more than 30 days ago.
+pub fn refused(
+    connection: &Connection,
+    item: ItemId,
+    actor: Actor,
+) -> Result<Option<RefusalReason>, db::Error> {
+    let found: Option<(String, bool)> = connection
+        .query_row(
+            "SELECT reason, sensitive FROM refused_items WHERE item_id = ?1",
+            [item.as_bytes().as_slice()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(found
+        .filter(|(_, sensitive)| !sensitive || actor.sees_sensitive)
+        .map(|(reason, _)| match reason.as_str() {
+            "not_media" => RefusalReason::NotMedia,
+            "not_convertible" => RefusalReason::NotConvertible,
+            _ => RefusalReason::Unknown,
+        }))
+}
+
+/// Deletes the refusals kept from before `before` (milliseconds since the Unix epoch);
+/// answers how many.
+pub fn prune(tx: &Transaction<'_>, before: i64) -> Result<usize, db::Error> {
+    tx.execute("DELETE FROM refused_items WHERE refused_at < ?1", [before])
+}
+
+/// The column's text for `reason`; an unknown reason is kept as not convertible, since
+/// the library could do nothing with the file.
+fn reason_column(reason: RefusalReason) -> &'static str {
+    match reason {
+        RefusalReason::NotMedia => "not_media",
+        RefusalReason::NotConvertible | RefusalReason::Unknown => "not_convertible",
     }
-    purge::delete_items(tx, &[item]).map(Some)
 }
 
 #[cfg(test)]
@@ -35,6 +100,7 @@ mod tests {
     use super::*;
     use crate::accounts::new_database;
     use crate::blobs::Stored;
+    use crate::items::Actor;
     use crate::items::{self, NewAttachment, NewItem, NewVersion};
 
     fn stored(seed: &str) -> Stored {
@@ -119,12 +185,21 @@ mod tests {
         .unwrap();
         let refused_too = add(&tx, &[upload_bytes], &[]);
 
-        let mut removed = refuse(&tx, refused).unwrap().unwrap();
+        let mut removed = refuse(&tx, refused, RefusalReason::NotMedia)
+            .unwrap()
+            .unwrap()
+            .removed;
         removed.sort();
         let mut expected = vec![stored("only").id, stored("only attached").id];
         expected.sort();
         assert_eq!(removed, expected);
-        assert_eq!(refuse(&tx, refused_too).unwrap(), Some(vec![]));
+        assert_eq!(
+            refuse(&tx, refused_too, RefusalReason::NotMedia).unwrap(),
+            Some(Refused {
+                removed: vec![],
+                sensitive: false
+            })
+        );
 
         assert_eq!(
             column(&tx, "SELECT id FROM blobs ORDER BY id"),
@@ -150,13 +225,111 @@ mod tests {
         let tx = connection.transaction().unwrap();
         let ready = add(&tx, &["ready"], &[]);
         items::make_ready(&tx, ready).unwrap();
-        assert_eq!(refuse(&tx, ready).unwrap(), None);
+        assert_eq!(refuse(&tx, ready, RefusalReason::NotMedia).unwrap(), None);
         let gone = add(&tx, &["gone"], &[]);
-        assert!(refuse(&tx, gone).unwrap().is_some());
-        assert_eq!(refuse(&tx, gone).unwrap(), None);
+        assert!(
+            refuse(&tx, gone, RefusalReason::NotMedia)
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(
+            refuse(&tx, gone, RefusalReason::NotConvertible).unwrap(),
+            None
+        );
+        // The second refusal found nothing, so the first's reason stands.
+        assert_eq!(
+            refused(&tx, gone, SEES_ALL).unwrap(),
+            Some(RefusalReason::NotMedia)
+        );
+        assert_eq!(refused(&tx, ready, SEES_ALL).unwrap(), None);
         assert_eq!(
             column(&tx, "SELECT id FROM blobs ORDER BY id"),
             ids(&["ready"])
+        );
+    }
+
+    const SEES_ALL: Actor = Actor {
+        user: 1,
+        sees_sensitive: true,
+    };
+    const SEES_PLAIN: Actor = Actor {
+        user: 1,
+        sees_sensitive: false,
+    };
+
+    #[test]
+    fn a_refusal_is_kept_with_its_reason_and_read_by_whoever_could_have_seen_the_item() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let plain = add(&tx, &["plain"], &[]);
+        let hidden = add(&tx, &["hidden"], &[]);
+        tx.execute(
+            "UPDATE items SET sensitive = 1 WHERE id = ?1",
+            [hidden.as_bytes().as_slice()],
+        )
+        .unwrap();
+        let before = crate::accounts::now();
+        assert_eq!(
+            refuse(&tx, plain, RefusalReason::NotMedia)
+                .unwrap()
+                .map(|refused| refused.sensitive),
+            Some(false)
+        );
+        assert_eq!(
+            refuse(&tx, hidden, RefusalReason::NotConvertible)
+                .unwrap()
+                .map(|refused| refused.sensitive),
+            Some(true)
+        );
+        let (refused_at, sensitive): (i64, bool) = tx
+            .query_row(
+                "SELECT refused_at, sensitive FROM refused_items WHERE item_id = ?1",
+                [hidden.as_bytes().as_slice()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert!(refused_at >= before && refused_at <= crate::accounts::now());
+        assert!(sensitive);
+
+        for actor in [SEES_ALL, SEES_PLAIN] {
+            assert_eq!(
+                refused(&tx, plain, actor).unwrap(),
+                Some(RefusalReason::NotMedia)
+            );
+        }
+        assert_eq!(
+            refused(&tx, hidden, SEES_ALL).unwrap(),
+            Some(RefusalReason::NotConvertible)
+        );
+        assert_eq!(refused(&tx, hidden, SEES_PLAIN).unwrap(), None);
+        let never = ItemId::new_v7(1, [9; 10]);
+        assert_eq!(refused(&tx, never, SEES_ALL).unwrap(), None);
+    }
+
+    #[test]
+    fn refusals_older_than_the_cutoff_are_pruned_and_newer_ones_kept() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let old = add(&tx, &["old"], &[]);
+        let new = add(&tx, &["new"], &[]);
+        for item in [old, new] {
+            refuse(&tx, item, RefusalReason::NotMedia).unwrap();
+        }
+        tx.execute(
+            "UPDATE refused_items SET refused_at = 1000 WHERE item_id = ?1",
+            [old.as_bytes().as_slice()],
+        )
+        .unwrap();
+        tx.execute(
+            "UPDATE refused_items SET refused_at = 2000 WHERE item_id = ?1",
+            [new.as_bytes().as_slice()],
+        )
+        .unwrap();
+        assert_eq!(prune(&tx, 2000).unwrap(), 1);
+        assert_eq!(refused(&tx, old, SEES_ALL).unwrap(), None);
+        assert_eq!(
+            refused(&tx, new, SEES_ALL).unwrap(),
+            Some(RefusalReason::NotMedia)
         );
     }
 }

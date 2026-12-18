@@ -5,9 +5,9 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use hoard_api::{ItemId, Place, Role};
+use hoard_api::{ItemId, Place, RefusalReason, Role};
 use hoard_server::connections::HEADER_READ_TIMEOUT;
-use hoard_server::events::{BUFFER, Events, ItemsChange};
+use hoard_server::events::{BUFFER, Events, ItemsChange, Refusal};
 use hyper::Method;
 use serde_json::{Value, json};
 use support::{EventStream, ItemSpec, Paired, TestServer};
@@ -324,6 +324,29 @@ async fn the_sensitive_switches_apply_to_the_next_notice() {
     notice(&server, hidden, true);
     notice(&server, plain, false);
     assert_eq!(stream.data().await, the_notice(plain));
+}
+
+#[tokio::test]
+async fn a_sensitive_items_refusal_reaches_only_the_streams_that_see_sensitive_items() {
+    let server = TestServer::start().await;
+    let sam = server.pair("Sam", Role::Viewer).await;
+    let kim = server.pair("Kim", Role::Viewer).await;
+    let_see_sensitive(&server, &sam).await;
+    let mut seeing = server.device(&sam).events(None).await;
+    let mut not_seeing = server.device(&kim).events(None).await;
+    let refusal = |item: ItemId, hidden: bool| Refusal {
+        item,
+        reason: RefusalReason::NotConvertible,
+        device: Some(2),
+        hidden,
+    };
+    let refused = |item: ItemId| json!({"type": "item_refused", "item": item.to_string(), "reason": "not_convertible", "device": 2});
+    let (hidden, plain) = (ItemId::new_v7(1, [1; 10]), ItemId::new_v7(1, [2; 10]));
+    server.hub().item_refused(refusal(hidden, true));
+    server.hub().item_refused(refusal(plain, false));
+    assert_eq!(seeing.data().await, refused(hidden));
+    assert_eq!(seeing.data().await, refused(plain));
+    assert_eq!(not_seeing.data().await, refused(plain));
 }
 
 #[tokio::test]

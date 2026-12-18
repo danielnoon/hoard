@@ -1,5 +1,6 @@
 //! An item becomes ready once its `probe` and `thumbnails` jobs have both ended
-//! (docs/design/server.md, "Jobs"; decisions 0057 and 0071).
+//! (docs/design/server.md, "Jobs"; decisions 0057 and 0071); a `probe` that fails for
+//! good refuses it instead.
 //!
 //! The commit enqueues `probe` alone; the write that ends it enqueues `thumbnails`
 //! ([`awaits_thumbnails`]). Each of the two jobs calls [`end_job`] in the write that ends
@@ -10,6 +11,7 @@
 use hoard_api::ItemId;
 use rusqlite::{Connection, Transaction};
 
+use super::refuse::{RefusalReason, refuse};
 use crate::db;
 use crate::events::ItemsChange;
 use crate::jobs::Job;
@@ -25,6 +27,12 @@ const PROCESSING: &str = "SELECT id FROM items WHERE processing = 1";
 const PENDING: &str = "SELECT 1 FROM jobs \
      WHERE kind IN (?2, ?3) AND state IN ('queued', 'running') \
        AND json_extract(payload, '$.item') = ?1";
+
+/// Whether a failed job of the kind `?2` names the item `?1`, its ID's text. Read at
+/// the start only, for the few items the sweep finds stranded: failed jobs are in no
+/// index.
+const THUMBNAILS_FAILED: &str = "SELECT 1 FROM jobs \
+     WHERE kind = ?2 AND state = 'failed' AND json_extract(payload, '$.item') = ?1";
 
 /// Whether the item `?1` (its ID's text as `?2`) exists, is processing and has no job of
 /// the kind `?3` queued or running: read from the pending jobs' index by item.
@@ -64,22 +72,43 @@ pub fn end_job(
     }))
 }
 
-/// Makes ready every processing item with no `probe` or `thumbnails` job queued or
-/// running, as one is after the runner failed its job itself; publishes nothing. Answers
-/// how many it made ready.
-pub fn sweep(tx: &Transaction<'_>) -> Result<usize, db::Error> {
+/// What [`sweep`] did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Swept {
+    /// How many items it made ready.
+    pub ready: usize,
+    /// How many it refused.
+    pub refused: usize,
+}
+
+/// Ends every processing item with no `probe` or `thumbnails` job queued or running, as
+/// one is after the runner failed its job itself: makes it ready when a failed
+/// `thumbnails` job names it, since only `thumbnails` may fail and leave its item to
+/// become ready, and otherwise refuses it as not convertible, leaving its files to
+/// reconcile. Publishes nothing.
+pub fn sweep(tx: &Transaction<'_>) -> Result<Swept, db::Error> {
     let processing = tx
         .prepare(PROCESSING)?
         .query_map([], |row| row.get::<_, [u8; 16]>(0))?
         .map(|id| id.map(ItemId::from_bytes))
         .collect::<Result<Vec<_>, _>>()?;
-    let mut made = 0;
+    let mut swept = Swept::default();
     for item in processing {
-        if !pending(tx, item)? && super::make_ready(tx, item)?.is_some() {
-            made += 1;
+        if pending(tx, item)? {
+            continue;
+        }
+        let thumbnails_failed = tx
+            .prepare_cached(THUMBNAILS_FAILED)?
+            .exists((item.to_string(), MakeThumbnails::KIND))?;
+        if thumbnails_failed {
+            if super::make_ready(tx, item)?.is_some() {
+                swept.ready += 1;
+            }
+        } else if refuse(tx, item, RefusalReason::NotConvertible)?.is_some() {
+            swept.refused += 1;
         }
     }
-    Ok(made)
+    Ok(swept)
 }
 
 /// Whether a `probe` or `thumbnails` job of `item` is queued or running. A payload names
@@ -97,8 +126,11 @@ mod tests {
     use super::*;
     use crate::accounts::new_database;
     use crate::blobs::{self, BlobId};
+    use crate::events::{Notice, Refusal};
     use crate::ingest;
+    use crate::items::refuse::RefusalReason;
     use crate::items::{self, NewItem, NewVersion};
+    use crate::jobs::Outcome;
 
     /// A processing item with its `probe` queued, as a commit by device 5 leaves it.
     fn committed(connection: &mut Connection, seed: u8) -> ItemId {
@@ -127,12 +159,7 @@ mod tests {
 
     /// Ends the pending job of `kind` for `item` as the runner does: its own row written
     /// (deleted on success, marked on failing for good), then its ending, in one write.
-    fn end(
-        connection: &mut Connection,
-        kind: &str,
-        item: ItemId,
-        failed: bool,
-    ) -> Option<ItemsChange> {
+    fn end(connection: &mut Connection, kind: &str, item: ItemId, failed: bool) -> Option<Notice> {
         let tx = connection.transaction().unwrap();
         let (id, payload): (i64, String) = tx
             .query_row(
@@ -151,11 +178,18 @@ mod tests {
         } else {
             tx.execute("DELETE FROM jobs WHERE id = ?1", [id]).unwrap();
         }
+        let outcome = if failed {
+            Outcome::Failed
+        } else {
+            Outcome::Succeeded
+        };
         let change = match kind {
-            Probe::KIND => serde_json::from_str::<Probe>(&payload).unwrap().ended(&tx),
+            Probe::KIND => serde_json::from_str::<Probe>(&payload)
+                .unwrap()
+                .ended(&tx, outcome),
             _ => serde_json::from_str::<MakeThumbnails>(&payload)
                 .unwrap()
-                .ended(&tx),
+                .ended(&tx, outcome),
         }
         .unwrap();
         tx.commit().unwrap();
@@ -196,12 +230,12 @@ mod tests {
         assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
         assert_eq!(
             end(&mut connection, MakeThumbnails::KIND, item, false),
-            Some(ItemsChange {
+            Some(Notice::Items(ItemsChange {
                 items: vec![item],
                 places: vec![Place::All, Place::Inbox],
                 device: Some(5),
                 hidden: false,
-            })
+            }))
         );
         assert!(!processing(&connection, item));
         assert!(queued(&connection, item).is_empty());
@@ -220,23 +254,80 @@ mod tests {
         end(&mut connection, Probe::KIND, item, false);
         assert_eq!(
             end(&mut connection, MakeThumbnails::KIND, item, false),
-            Some(ItemsChange {
+            Some(Notice::Items(ItemsChange {
                 items: vec![item],
                 places: vec![Place::All],
                 device: Some(5),
                 hidden: true,
-            })
+            }))
         );
     }
 
     #[test]
-    fn a_probe_failed_for_good_still_queues_the_thumbnails_and_a_job_failed_has_ended() {
+    fn a_probe_failed_for_good_refuses_its_processing_item_and_queues_nothing() {
         let mut connection = new_database();
         let item = committed(&mut connection, 1);
+        connection
+            .execute(
+                "UPDATE items SET sensitive = 1 WHERE id = ?1",
+                [item.as_bytes().as_slice()],
+            )
+            .unwrap();
+        assert_eq!(
+            end(&mut connection, Probe::KIND, item, true),
+            Some(Notice::Refused(Refusal {
+                item,
+                reason: RefusalReason::NotConvertible,
+                device: Some(5),
+                hidden: true,
+            }))
+        );
+        assert!(gone(&connection, item));
+        assert_eq!(
+            super::super::refuse::refused(&connection, item, crate::probe::SEES_ALL).unwrap(),
+            Some(RefusalReason::NotConvertible)
+        );
+        assert!(queued(&connection, item).is_empty());
+        // Its blob's row went with it; its file is left to reconcile.
+        let blobs: i64 = connection
+            .query_row("SELECT count(*) FROM blobs", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(blobs, 0);
+    }
+
+    #[test]
+    fn a_probe_failed_for_good_on_a_ready_item_refuses_nothing() {
+        let mut connection = new_database();
+        let item = committed(&mut connection, 1);
+        connection
+            .execute(
+                "UPDATE items SET processing = 0 WHERE id = ?1",
+                [item.as_bytes().as_slice()],
+            )
+            .unwrap();
         assert_eq!(end(&mut connection, Probe::KIND, item, true), None);
-        assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
+        assert!(!gone(&connection, item));
+        assert!(queued(&connection, item).is_empty());
+    }
+
+    #[test]
+    fn a_thumbnails_job_failed_for_good_has_ended_and_makes_its_item_ready() {
+        let mut connection = new_database();
+        let item = committed(&mut connection, 1);
+        end(&mut connection, Probe::KIND, item, false);
         assert!(end(&mut connection, MakeThumbnails::KIND, item, true).is_some());
         assert!(!processing(&connection, item));
+    }
+
+    fn gone(connection: &Connection, item: ItemId) -> bool {
+        let found: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM items WHERE id = ?1",
+                [item.as_bytes().as_slice()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        found == 0
     }
 
     #[test]
@@ -344,23 +435,51 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_sweep_makes_ready_the_processing_items_with_no_job_pending() {
-        let mut connection = new_database();
-        let stranded = committed(&mut connection, 1);
-        let waiting = committed(&mut connection, 2);
-        // The runner failed the stranded item's jobs itself, which ends nothing.
+    /// Fails the pending jobs of `item` as the runner does itself, which ends nothing.
+    fn failed_by_the_runner(connection: &Connection, item: ItemId) {
         connection
             .execute(
                 "UPDATE jobs SET state = 'failed', failed_at = 0 \
-                 WHERE json_extract(payload, '$.item') = ?1",
-                [stranded.to_string()],
+                 WHERE state IN ('queued', 'running') AND json_extract(payload, '$.item') = ?1",
+                [item.to_string()],
             )
             .unwrap();
+    }
+
+    #[test]
+    fn the_sweep_makes_ready_an_item_whose_thumbnails_failed_and_refuses_one_whose_probe_did() {
+        let mut connection = new_database();
+        let probe_failed = committed(&mut connection, 1);
+        let thumbnails_failed = committed(&mut connection, 2);
+        let waiting = committed(&mut connection, 3);
+        failed_by_the_runner(&connection, probe_failed);
+        end(&mut connection, Probe::KIND, thumbnails_failed, false);
+        failed_by_the_runner(&connection, thumbnails_failed);
         let tx = connection.transaction().unwrap();
-        assert_eq!(sweep(&tx).unwrap(), 1);
+        assert_eq!(
+            sweep(&tx).unwrap(),
+            Swept {
+                ready: 1,
+                refused: 1
+            }
+        );
         tx.commit().unwrap();
-        assert!(!processing(&connection, stranded));
+        assert!(!processing(&connection, thumbnails_failed));
         assert!(processing(&connection, waiting));
+        assert!(gone(&connection, probe_failed));
+        assert_eq!(
+            super::super::refuse::refused(&connection, probe_failed, crate::probe::SEES_ALL)
+                .unwrap(),
+            Some(RefusalReason::NotConvertible)
+        );
+        // Its blob's row went with it.
+        let blob: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM blobs WHERE id = ?1",
+                [BlobId::of(&[1]).to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(blob, 0);
     }
 }

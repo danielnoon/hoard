@@ -123,7 +123,9 @@ pub async fn trash(
 
 /// One item with its pages, versions, attachments, custom field values and state. An item that is
 /// sensitive, for a caller who does not see sensitive items, or trashed, for one who may
-/// not triage, is not found.
+/// not triage, is not found. An item refused in the last 30 days is gone (410), with the
+/// reason as the code, `not_media` or `not_convertible`; a sensitive one only to a caller
+/// who sees sensitive items, and not found to any other.
 #[utoipa::path(
     get,
     path = "/items/{id}",
@@ -132,6 +134,7 @@ pub async fn trash(
     params(("id" = ItemId, Path, description = "The item")),
     responses(
         (status = 200, description = "The item", body = Item),
+        (status = 410, description = "The item was refused: `not_media` or `not_convertible`", body = ApiError),
         (status = "default", description = "The request failed", body = ApiError),
     ),
 )]
@@ -141,15 +144,17 @@ pub async fn get(
     Params(id): Params<ItemId>,
 ) -> Result<Json<Item>, ApiFailure> {
     let actor = Actor::from(&principal);
-    let (item, tags, collections, fields, added_by_name, changed_by_name) = state
+    let found = state
         .database
         .read(move |connection| {
             let Some(item) = items::find(connection, id, actor)? else {
-                return Ok::<_, rusqlite::Error>(None);
+                return Ok::<_, rusqlite::Error>(Err(items::refuse::refused(
+                    connection, id, actor,
+                )?));
             };
             let added_by_name = user_name(connection, item.added_by)?;
             let changed_by_name = user_name(connection, item.changed_by)?;
-            Ok(Some((
+            Ok(Ok((
                 item,
                 tags::of_item_with_paths(connection, id)?,
                 collections::of_item_with_paths(connection, id)?,
@@ -158,9 +163,14 @@ pub async fn get(
                 changed_by_name,
             )))
         })
-        .await?
-        .filter(|(item, ..)| item.trashed_at.is_none() || principal.can(Capability::Triage))
-        .ok_or(Error::NotFound)?;
+        .await?;
+    let (item, tags, collections, fields, added_by_name, changed_by_name) = match found {
+        Ok(found) => Some(found),
+        Err(Some(reason)) => return Err(gone(reason)),
+        Err(None) => None,
+    }
+    .filter(|(item, ..)| item.trashed_at.is_none() || principal.can(Capability::Triage))
+    .ok_or(Error::NotFound)?;
     let mut item = Item::from(item);
     item.tags = tags;
     item.collections = collections;
@@ -168,6 +178,21 @@ pub async fn get(
     item.added_by_name = added_by_name;
     item.changed_by_name = changed_by_name;
     Ok(Json(item))
+}
+
+/// The answer for an item refused for `reason`.
+fn gone(reason: items::refuse::RefusalReason) -> ApiFailure {
+    use items::refuse::RefusalReason;
+    match reason {
+        RefusalReason::NotMedia => ApiFailure::new(
+            ErrorCode::NotMedia,
+            "the item was refused: its file is not media Hoard takes",
+        ),
+        RefusalReason::NotConvertible | RefusalReason::Unknown => ApiFailure::new(
+            ErrorCode::NotConvertible,
+            "the item was refused: the library could not read or convert its file",
+        ),
+    }
 }
 
 /// A user's name; none for no user.

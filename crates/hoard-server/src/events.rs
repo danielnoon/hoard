@@ -12,7 +12,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use hoard_api::{ItemId, JobHappened, Place, ServerEvent};
+use hoard_api::{ItemId, JobHappened, Place, RefusalReason, ServerEvent};
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -78,6 +78,26 @@ pub struct ItemsChange {
     pub hidden: bool,
 }
 
+/// A refused item, for [`Events::item_refused`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub item: ItemId,
+    pub reason: RefusalReason,
+    /// The device that committed the item.
+    pub device: Option<i64>,
+    /// Whether the item was sensitive: its notice goes only to those who see sensitive
+    /// items, as its ready notice would have.
+    pub hidden: bool,
+}
+
+/// What a job's ending publishes once its write has committed: a change to items, or an
+/// item refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Notice {
+    Items(ItemsChange),
+    Refused(Refusal),
+}
+
 /// What a stream is to do next.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Next {
@@ -130,6 +150,34 @@ impl Events {
             hidden,
             None,
         );
+    }
+
+    /// Publishes that an item was refused, to the streams its ready notice would have
+    /// reached. Called after the write that refused it has committed.
+    pub fn item_refused(&self, refusal: Refusal) {
+        let Refusal {
+            item,
+            reason,
+            device,
+            hidden,
+        } = refusal;
+        self.publish(
+            ServerEvent::ItemRefused {
+                item,
+                reason,
+                device,
+            },
+            hidden,
+            None,
+        );
+    }
+
+    /// Publishes a job's notice, of either kind.
+    pub fn notice(&self, notice: Notice) {
+        match notice {
+            Notice::Items(change) => self.items_changed(change),
+            Notice::Refused(refusal) => self.item_refused(refusal),
+        }
     }
 
     /// Publishes that a code was used, for the streams of the user who made it only.
@@ -531,6 +579,33 @@ mod tests {
                 device: None,
             }
         );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_carries_what_it_was_given_and_is_hidden_as_the_item_was() {
+        let events = Events::new();
+        let mut live = events.subscribe(None);
+        for hidden in [false, true] {
+            events.notice(Notice::Refused(Refusal {
+                item: ItemId::new_v7(1, [hidden as u8; 10]),
+                reason: RefusalReason::NotMedia,
+                device: Some(3),
+                hidden,
+            }));
+            let Some(Next::Event(published)) = live.next().await else {
+                panic!("no event");
+            };
+            assert_eq!(published.hidden, hidden);
+            assert_eq!(published.for_user, None);
+            assert_eq!(
+                published.event,
+                ServerEvent::ItemRefused {
+                    item: ItemId::new_v7(1, [hidden as u8; 10]),
+                    reason: RefusalReason::NotMedia,
+                    device: Some(3),
+                }
+            );
+        }
     }
 
     #[tokio::test]

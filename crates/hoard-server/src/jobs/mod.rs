@@ -25,7 +25,7 @@ use tokio::sync::{broadcast, watch};
 
 use crate::blobs::BlobStore;
 use crate::db::{self, Database};
-use crate::events::{Events, ItemsChange};
+use crate::events::{Events, Notice};
 use crate::thumbnails::Thumbnails;
 
 pub use runner::{Jobs, Runner};
@@ -59,13 +59,22 @@ pub trait Job: Serialize + DeserializeOwned + Send + 'static {
     fn run(self, context: Context) -> impl Future<Output = Result<(), Failure>> + Send;
 
     /// Writes in the transaction that ends this job, after its own row is written, on
-    /// success and on failing for good alike; never on a retry or a requeue. What it
-    /// answers is published on the event hub once that transaction has committed. If
-    /// the write fails, the job has not ended: it is retried.
-    fn ended(&self, tx: &Transaction<'_>) -> Result<Option<ItemsChange>, db::Error> {
-        let _ = tx;
+    /// success and on failing for good alike, which `outcome` tells; never on a retry or
+    /// a requeue. What it answers is published on the event hub once that transaction
+    /// has committed. If the write fails, the job has not ended: it is retried.
+    fn ended(&self, tx: &Transaction<'_>, outcome: Outcome) -> Result<Option<Notice>, db::Error> {
+        let _ = (tx, outcome);
         Ok(None)
     }
+}
+
+/// How a job ended, for [`Job::ended`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// It succeeded: its row is gone.
+    Succeeded,
+    /// It failed for good: its row is marked failed.
+    Failed,
 }
 
 /// Every kind of job the server works, one line each. A kind that is not here is never
@@ -307,7 +316,7 @@ pub struct Kinds {
 
 type RunFuture = Pin<Box<dyn Future<Output = Result<(), Failure>> + Send>>;
 
-type Ended = fn(&str, &Transaction<'_>) -> Result<Option<ItemsChange>, db::Error>;
+type Ended = fn(&str, &Transaction<'_>, Outcome) -> Result<Option<Notice>, db::Error>;
 
 #[derive(Clone, Copy)]
 struct Kind {
@@ -382,9 +391,10 @@ fn run_erased<J: Job>(payload: String, context: Context) -> RunFuture {
 fn ended_erased<J: Job>(
     payload: &str,
     tx: &Transaction<'_>,
-) -> Result<Option<ItemsChange>, db::Error> {
+    outcome: Outcome,
+) -> Result<Option<Notice>, db::Error> {
     match serde_json::from_str::<J>(payload) {
-        Ok(job) => job.ended(tx),
+        Ok(job) => job.ended(tx, outcome),
         Err(error) => {
             tracing::error!(
                 kind = J::KIND,

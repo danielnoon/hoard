@@ -18,9 +18,9 @@ use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
 
 use crate::blobs::BlobId;
-use crate::events::ItemsChange;
+use crate::events::Notice;
 use crate::items;
-use crate::jobs::{Context, Failure, Job};
+use crate::jobs::{Context, Failure, Job, Outcome};
 use crate::probe::SEES_ALL;
 
 /// The derivatives directory inside the library directory.
@@ -184,10 +184,10 @@ impl Job for MakeThumbnails {
     const KIND: &'static str = "thumbnails";
     const CONCURRENCY: usize = 2;
 
-    /// The item's announcement is this, once both its jobs have ended: the run itself
-    /// publishes nothing.
-    fn ended(&self, tx: &Transaction<'_>) -> Result<Option<ItemsChange>, crate::db::Error> {
-        items::ready::end_job(tx, self.item, self.device)
+    /// The item's announcement is this, once both its jobs have ended, however this one
+    /// ended: the run itself publishes nothing.
+    fn ended(&self, tx: &Transaction<'_>, _: Outcome) -> Result<Option<Notice>, crate::db::Error> {
+        Ok(items::ready::end_job(tx, self.item, self.device)?.map(Notice::Items))
     }
 
     async fn run(self, context: Context) -> Result<(), Failure> {

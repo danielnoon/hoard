@@ -142,8 +142,11 @@ answers 410.
 ## State
 
 Approved by the owner, 2026-12-17, with the large model for the implementer. Built:
-steps 1 (migration) and 2 (API types, 410 codes; `hoard-core` needed no new arms).
+steps 1 to 10 with their unit tests (`hoard-core` needed no new arms). Left: the
+integration tests in `tests/probe.rs` and `tests/events.rs`, the OpenAPI document, and
+the documents (step 11).
 
 ## Next step
 
-The implementer builds the plan from step 3.
+The implementer adds the `tests/probe.rs` checks, regenerates `openapi.json`, and brings
+server.md up to date.

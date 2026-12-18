@@ -158,7 +158,21 @@ Each is a named test passing in CI unless it says otherwise.
 
 ## State
 
-Approved by the owner, 2026-12-18. Built by the implementer: all plan steps 1-7 and their
+Approved by the owner, 2026-12-18.
+
+- Built in 9bbdf1d4..186b2ad6; the implementer reported every check passing locally.
+- Detour (in the way and small; the owner's choice, 2026-12-18, relayed by the
+  dispatcher): fix issue #283, the flaky `a_read_that_fails_after_a_refusal_is_owed_until_the_next_update_of_any_kind`
+  in `tests/upload_queue.rs`, which has turned `main` red. It failed here too, once,
+  at the `fail_reads == 0` assertion (filed as #288, closed as its duplicate). The
+  test's two checks after the refusal (`fail_reads == 0`, and the row still
+  `Processing`) assume no other update reaches the waiter between the refusal's failed
+  read and the next `announce`; any stream update (a `job` event, a connection change)
+  makes the owed read early. Acceptance: the test waits for the state it checks, as
+  `docs/design/tooling.md` "Tests and time" says, still shows that a read failing
+  after a refusal is owed and made at a later update, and passes 30 runs in a row
+  under `cargo test -j 2 -p hoard-core --test upload_queue` (the whole file, so it runs
+  beside the others). Closes #283. Built by the implementer: all plan steps 1-7 and their
 tests (unit tests in `uploads/tests.rs`, `api/calls.rs`, `upload_queue/{records,walk}.rs`,
 `hoard-dev` throttle; integration tests in `tests/uploads.rs` and `tests/upload_queue.rs`);
 `core.md` already matched the code. Local tests and clippy of `hoard-core` and `hoard-dev`

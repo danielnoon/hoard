@@ -1,6 +1,0 @@
-
-thread 'main' (1833905) panicked at src/main.rs:67:5:
-[fc#0 @ 0x55eacc3b3340] Stream specifier ':v:1' in filtergraph description [0:v:0][0:v:1]alphamerge,format=rgba matches no streams.
-Error binding filtergraph inputs/outputs: Invalid argument
-
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

@@ -380,6 +380,11 @@ pub async fn seed(
             .await?;
         if counts(committed.outcome) {
             items += 1;
+        } else if committed.outcome == CommitOutcome::Unknown {
+            eprintln!(
+                "{}: the server answered an outcome this build does not know; not counted",
+                file.name
+            );
         } else {
             eprintln!(
                 "{}: an item you cannot see holds this file; not counted",
@@ -469,33 +474,58 @@ fn changes_to(from: Switches, to: Switches) -> (Option<bool>, Option<bool>) {
     )
 }
 
-async fn set_switches(
-    client: &ApiClient,
-    user: i64,
-    from: Switches,
-    to: Switches,
-) -> Result<(), ClientError> {
+/// Sends what takes the switches from `from` to `to`, both whatever the first answers,
+/// and names each one that failed.
+async fn set_switches(client: &ApiClient, user: i64, from: Switches, to: Switches) -> Vec<String> {
     let (granted, shows) = changes_to(from, to);
+    let mut failed = Vec::new();
     if let Some(sensitive_granted) = granted {
         let change = UserChange {
             sensitive_granted: Some(sensitive_granted),
             ..UserChange::default()
         };
-        client.change_user(user, change).await?;
+        if let Err(error) = client.change_user(user, change).await {
+            failed.push(format!(
+                "the owner's right to see sensitive items (to {sensitive_granted}): {error}"
+            ));
+        }
     }
     if let Some(shows_sensitive) = shows {
         let change = DeviceChange {
             shows_sensitive: Some(shows_sensitive),
             ..DeviceChange::default()
         };
-        client.change_this_device(change).await?;
+        if let Err(error) = client.change_this_device(change).await {
+            failed.push(format!(
+                "this device's opt-in (to {shows_sensitive}): {error}"
+            ));
+        }
     }
-    Ok(())
+    failed
 }
 
 /// Empties the library with the sensitive items shown, and puts the switches back as
-/// they were, whatever happened.
+/// they were, whatever happened, a Ctrl-C included (a panic is not covered).
 async fn reset_library(client: &ApiClient, stream: &EventStream) -> Result<(), Failure> {
+    let work = async {
+        tokio::select! {
+            biased;
+            () = crate::ctrl_c() => Err(Failure::Usage(
+                "interrupted; the sensitive switches are put back, the library is part-way emptied"
+                    .into(),
+            )),
+            result = empty(client, stream) => result,
+        }
+    };
+    with_sensitive_shown(client, work).await
+}
+
+/// Runs `work` with the owner's right to see sensitive items and this device's opt-in
+/// both on, and puts them back as they were afterwards, said on stderr if that fails.
+async fn with_sensitive_shown(
+    client: &ApiClient,
+    work: impl Future<Output = Result<(), Failure>>,
+) -> Result<(), Failure> {
     let me = client.me().await?;
     let before = Switches {
         granted: me.user.sensitive_granted,
@@ -505,16 +535,17 @@ async fn reset_library(client: &ApiClient, stream: &EventStream) -> Result<(), F
         granted: true,
         shows: true,
     };
-    let result = match set_switches(client, me.user.id, before, shown).await {
-        Ok(()) => empty(client, stream).await,
-        Err(error) => Err(error.into()),
+    let failed = set_switches(client, me.user.id, before, shown).await;
+    let result = if failed.is_empty() {
+        work.await
+    } else {
+        Err(Failure::Usage(format!(
+            "could not turn sensitive items on: {}",
+            failed.join("; ")
+        )))
     };
-    if let Err(error) = set_switches(client, me.user.id, shown, before).await {
-        eprintln!(
-            "hoard-dev: could not put the sensitive switches back (the owner's right: {}, \
-             this device's opt-in: {}): {error}",
-            before.granted, before.shows
-        );
+    for failure in set_switches(client, me.user.id, shown, before).await {
+        eprintln!("hoard-dev: could not put back {failure}");
     }
     result
 }
@@ -541,8 +572,33 @@ impl Updates for Subscription {
     }
 }
 
-/// Waits until no item is processing, reading the count again after each change the
-/// stream announces (or a reconnect, or a gap in the stream), for up to `limit`.
+/// How long the event stream may take to connect.
+const CONNECT: Duration = Duration::from_secs(60);
+
+/// Waits for the stream to be connected, so that every event after it is seen.
+async fn wait_for_connected(updates: &mut impl Updates, limit: Duration) -> Result<(), Failure> {
+    let waiting = async {
+        loop {
+            match updates.update().await {
+                Some(Update::Connection(Connection::Connected)) => return Ok(()),
+                Some(Update::Connection(Connection::Ended { error })) => {
+                    return Err(Failure::Client(error));
+                }
+                Some(_) => {}
+                None => return Err(Failure::Usage("the event stream ended".into())),
+            }
+        }
+    };
+    match tokio::time::timeout(limit, waiting).await {
+        Ok(result) => result,
+        Err(_) => Err(Failure::Usage(
+            "the event stream could not be opened".into(),
+        )),
+    }
+}
+
+/// Waits until no item is processing, reading the count again after every update the
+/// stream gives, whatever it is, for up to `limit`.
 async fn wait_for_processing(
     source: &impl Source,
     updates: &mut impl Updates,
@@ -556,16 +612,14 @@ async fn wait_for_processing(
                 return Ok(());
             }
             eprintln!("waiting for {last} items to finish processing");
-            loop {
-                match updates.update().await {
-                    Some(Update::Event(ServerEvent::ItemsChanged { .. } | ServerEvent::Reset))
-                    | Some(Update::Connection(Connection::Connected)) => break,
-                    Some(Update::Connection(Connection::Ended { error })) => {
-                        return Err(Failure::Client(error));
-                    }
-                    Some(_) => {}
-                    None => return Err(Failure::Usage("the event stream ended".into())),
+            match updates.update().await {
+                Some(Update::Connection(Connection::Ended { error })) => {
+                    return Err(Failure::Client(error));
                 }
+                // Any update: a processing item purged silently announces nothing of
+                // its own, so only reading again is sure.
+                Some(_) => {}
+                None => return Err(Failure::Usage("the event stream ended".into())),
             }
         }
     };
@@ -629,6 +683,7 @@ async fn wait_for_job(
 async fn empty(client: &ApiClient, stream: &EventStream) -> Result<(), Failure> {
     // Subscribed before the count is read, so that no change between is missed.
     let mut updates = stream.subscribe();
+    wait_for_connected(&mut updates, CONNECT).await?;
     wait_for_processing(client, &mut updates, WAIT).await?;
     drop(updates);
     loop {
@@ -681,6 +736,10 @@ async fn empty(client: &ApiClient, stream: &EventStream) -> Result<(), Failure> 
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::sync::Arc;
+
+    use hoard_core::api::DeviceToken;
+    use hoard_core::http::testing::{MemoryHttpClient, Route, ScriptedServer};
 
     use super::*;
 
@@ -854,10 +913,9 @@ mod tests {
     #[tokio::test]
     async fn the_count_is_read_again_after_each_change_until_it_is_zero() {
         let (send, receive) = tokio::sync::mpsc::unbounded_channel();
-        // Only changes are queued, and one that says nothing about items.
+        // Any update wakes the wait, one that says nothing about items too.
         send.send(Update::Event(ServerEvent::TagsChanged { device: None }))
             .unwrap();
-        send.send(changed()).unwrap();
         send.send(changed()).unwrap();
         let source = Counts(std::sync::Mutex::new((vec![3, 1, 0], 0)));
         wait_for_processing(&source, &mut Fed(receive), WAIT)
@@ -1019,5 +1077,132 @@ mod tests {
         let webm = args_of("seed-video-2.webm");
         assert!(pair(&webm, "-c:v", "libvpx-vp9") && pair(&webm, "-deadline", "realtime"));
         assert!(pair(&webm, "-c:a", "libopus") && pair(&webm, "-pix_fmt", "yuv420p"));
+    }
+
+    #[tokio::test]
+    async fn the_wait_for_connected_skips_other_updates_and_fails_when_it_ends() {
+        let (send, receive) = tokio::sync::mpsc::unbounded_channel();
+        send.send(Update::Connection(Connection::Connecting))
+            .unwrap();
+        send.send(changed()).unwrap();
+        send.send(Update::Connection(Connection::Connected))
+            .unwrap();
+        send.send(changed()).unwrap();
+        let mut updates = Fed(receive);
+        wait_for_connected(&mut updates, CONNECT).await.unwrap();
+        // The change after the connection is left for the next wait.
+        assert!(updates.0.try_recv().is_ok());
+        let (_send, receive) = tokio::sync::mpsc::unbounded_channel();
+        let error = wait_for_connected(&mut Fed(receive), Duration::ZERO)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Failure::Usage(m) if m.contains("could not be opened")));
+    }
+
+    #[test]
+    fn an_unknown_outcome_is_not_counted() {
+        assert!(!counts(CommitOutcome::Unknown));
+    }
+
+    const JSON: &[(&str, &str)] = &[("content-type", "application/json")];
+
+    fn route(path: &str, status: u16, body: &str) -> Route {
+        let length = body.len().to_string();
+        Route::new(path)
+            .head(status, &[JSON[0], ("content-length", &length)])
+            .chunk(body)
+            .finish()
+    }
+
+    fn me_body(granted: bool, shows: bool) -> String {
+        json!({
+            "user": {"id": 1, "name": "Owner", "role": "admin", "sensitive_granted": granted,
+                     "owner": true, "created_at": 0},
+            "device": {"id": 2, "user_id": 1, "name": "Local", "local": true,
+                       "shows_sensitive": shows, "created_at": 0, "last_seen_at": null},
+            "capabilities": [],
+            "sees_sensitive": false,
+        })
+        .to_string()
+    }
+
+    fn user_body(granted: bool) -> String {
+        json!({"id": 1, "name": "Owner", "role": "admin", "sensitive_granted": granted,
+               "owner": true, "created_at": 0})
+        .to_string()
+    }
+
+    fn device_body(shows: bool) -> String {
+        json!({"id": 2, "user_id": 1, "name": "Local", "local": true,
+               "shows_sensitive": shows, "created_at": 0, "last_seen_at": null})
+        .to_string()
+    }
+
+    /// A client of a scripted server that answers `routes`.
+    async fn scripted(routes: Vec<Route>) -> (ScriptedServer, ApiClient) {
+        let server = ScriptedServer::start(routes).await.unwrap();
+        let client = ApiClient::with_token(
+            Arc::new(MemoryHttpClient::new()),
+            server.url("/"),
+            DeviceToken::new("t".into()),
+        );
+        (server, client)
+    }
+
+    fn routes_of(server: &ScriptedServer) -> Vec<(String, String)> {
+        server
+            .requests()
+            .iter()
+            .map(|r| {
+                (
+                    r.method.clone(),
+                    String::from_utf8_lossy(&r.body).into_owned(),
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn both_switches_are_sent_back_when_the_first_fails_and_each_failure_is_named() {
+        let error = r#"{"code":"internal","message":"no"}"#;
+        let (server, client) = scripted(vec![
+            route("/api/users/1", 500, error),
+            route("/api/me/device", 500, error),
+        ])
+        .await;
+        let off = Switches {
+            granted: false,
+            shows: false,
+        };
+        let on = Switches {
+            granted: true,
+            shows: true,
+        };
+        let failed = set_switches(&client, 1, on, off).await;
+        assert_eq!(server.requests().len(), 2, "both were sent");
+        assert_eq!(failed.len(), 2, "{failed:?}");
+        assert!(failed[0].contains("owner's right") && failed[1].contains("opt-in"));
+    }
+
+    #[tokio::test]
+    async fn the_switches_are_put_back_as_they_were_when_the_work_fails() {
+        let (server, client) = scripted(vec![
+            route("/api/me", 200, &me_body(false, true)),
+            route("/api/users/1", 200, &user_body(true)),
+            route("/api/me/device", 200, &device_body(true)),
+        ])
+        .await;
+        let result = with_sensitive_shown(&client, async {
+            Err(Failure::Usage("the wait failed".into()))
+        })
+        .await;
+        assert!(matches!(result, Err(Failure::Usage(m)) if m == "the wait failed"));
+        // The grant was off and the opt-in on: the grant is turned on and put back; the
+        // opt-in is left alone.
+        let seen = routes_of(&server);
+        assert_eq!(seen.len(), 3, "{seen:?}");
+        assert_eq!(seen[0].0, "GET");
+        assert_eq!(seen[1].1, r#"{"sensitive_granted":true}"#);
+        assert_eq!(seen[2].1, r#"{"sensitive_granted":false}"#);
     }
 }

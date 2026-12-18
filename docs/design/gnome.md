@@ -336,9 +336,11 @@ the collections `Trips` (with `Summer` in it), `Studies` and `Videos`, plus an e
 always the same set: no seed number, no counts. A library that is not empty (an item
 seen or in the Trash or still processing, a tag, a collection) is refused; `--reset`
 first empties it through the API. It turns on the owner's right to see sensitive items
-and this device's opt-in, and puts both back as they were when it ends, errors
-included. It waits for every item still processing to be ready, following the event
-stream and `GET /api/items/processing`, moves every item to the Trash, empties it and
+and this device's opt-in, and puts both back as they were when it ends, errors and Ctrl-C
+included (a panic is not covered), each put back on its own so that one failing does
+not skip the other. It waits for the event stream to connect, then for every item still
+processing to be ready, reading `GET /api/items/processing` again after every update the
+stream gives; then it moves every item to the Trash, empties it and
 waits for the `purge` job's `Succeeded` event, then deletes every collection and tag.
 So that it cannot touch the owner's own library, `seed` takes only `--socket`, never
 `--server`, and refuses a socket that does not exist (no server is running) and one

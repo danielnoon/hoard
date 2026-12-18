@@ -162,6 +162,14 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `KeystoreSecretStore` in the no-backup directory, and `files/core` as the core's
   store directory. A core that cannot be made fails as an uncaught exception. It also holds
   `openElsewhere`, the viewer's Open in another app over the same HTTP client.
+- **Backup**: Android's backup and device-to-device transfer leave out `files/core`
+  (`res/xml/backup_rules.xml` for `android:fullBackupContent`,
+  `res/xml/data_extraction_rules.xml` for `android:dataExtractionRules`), as they leave
+  out the no-backup directory the tokens are in: a restored phone holds no token, so it
+  opens on the first pairing screen rather than listing libraries that no longer accept
+  it. The app's preferences (tile size, repeat, details open) are backed up (owner's
+  choice, 2026-12-18, over no backup at all and over listing the libraries to pair
+  again; issue #153).
 - **Flows** (`dev.beaw.hoard.flows`): `HoardCore.libraries()`, `ShellModel.states()`
   and `UploadQueue.states()` wrap the core's listeners, each a `callbackFlow` that
   watches, `trySend`s, unwatches when closed and conflates
@@ -189,7 +197,12 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   pairing, not the look, and `look` is what the code said then, so a retried pairing
   has its facts (a name the library refuses on a retry returns to the confirmation, its
   key carrying `refusedName`); `origin` is where pairing was started (`PairingOrigin`: `Link`,
-  `Scanner`, `External`). `HoardNavigation` holds them on `rememberNavBackStack`,
+  `Scanner`, `External`). The pairing keys keep the whole link, code included, in the
+  activity's saved state, which goes back only to Hoard, so a pairing cut short by the
+  process dying comes back where it was; their `toString()` shows the code as `…`, as the
+  core's `Debug` does, and the entry's content key is a digest of the key, not its text
+  (owner's choice, 2026-12-18, over keeping the link out of saved state; issues #166 and
+  #167). `HoardNavigation` holds them on `rememberNavBackStack`,
   starting at `FirstPairing` when the core's state lists no library and at `Library`
   otherwise, in a `NavDisplay` with the saveable-state and ViewModel-store entry
   decorators and, for its three transitions (pushed, popped, the back gesture),
@@ -900,7 +913,11 @@ local and the permission is not held, `ask` runs before any request, and a refus
 `Problem.LocalNetwork` too (`mustAskFirst` and `problemAfterFailure` are the plain
 decisions, tested on the host). `ask` is `LocalNetworkAsker.ask`, held by the
 application so a prompt in flight survives the activity being recreated; the activity's
-`RequestPermission` launcher attaches to it and answers it. The page's Allow repeats the
+`RequestPermission` launcher attaches to it and answers it. The asker prompts only while
+an activity is started: an ask made while none is (a link opened with Hoard in the
+background) waits until one starts, then prompts, and an activity that finishes, rather
+than being recreated, while its prompt is up ends the wait as refused, so the page
+offers Allow again (owner's choice, 2026-12-18, over refusing at once; issue #172). The page's Allow repeats the
 request through the same path. Its button is Open settings only when the latest request
 was refused, `shouldShowRequestPermissionRationale` is false after it, and it was true
 at some earlier time on this install (one boolean in `SharedPreferences`):

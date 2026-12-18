@@ -273,12 +273,22 @@ impl DetailsPane {
             }
             self.section(strings::collections_heading(), &chips);
         }
-        if !details.fields.is_empty() {
-            let zone = glib::TimeZone::local();
+        // A field shows only when the item has a value for it.
+        let zone = glib::TimeZone::local();
+        let shown: Vec<_> = details
+            .fields
+            .iter()
+            .filter_map(|field| {
+                Some((
+                    details::field_name(field),
+                    details::field_shown(field, &zone)?,
+                ))
+            })
+            .collect();
+        if !shown.is_empty() {
             let group = adw::PreferencesGroup::new();
-            for field in &details.fields {
-                let name = details::field_name(field);
-                group.add(&self.field_row(&name, details::field_value(&field.value, &zone)));
+            for (name, value) in shown {
+                group.add(&self.field_row(&name, value));
             }
             self.section(strings::details_fields(), &group);
         }
@@ -340,25 +350,23 @@ impl DetailsPane {
                 ]);
                 row
             }
-            Value::Link(url) => {
-                let row = property_row(name, &url);
-                if let Some(target) = details::link_target(&url).map(str::to_owned) {
-                    row.set_subtitle_selectable(false);
-                    row.set_activatable(true);
-                    row.add_suffix(&gtk::Image::from_icon_name("adw-external-link-symbolic"));
-                    row.connect_activated(move |row| {
-                        let window = row.root().and_downcast::<gtk::Window>();
-                        gtk::UriLauncher::new(&target).launch(
-                            window.as_ref(),
-                            gio::Cancellable::NONE,
-                            |result| {
-                                if let Err(error) = result {
-                                    eprintln!("hoard-gnome: could not open the link: {error}");
-                                }
-                            },
-                        );
-                    });
-                }
+            Value::Link { text, target } => {
+                let row = property_row(name, &text);
+                row.set_subtitle_selectable(false);
+                row.set_activatable(true);
+                row.add_suffix(&gtk::Image::from_icon_name("adw-external-link-symbolic"));
+                row.connect_activated(move |row| {
+                    let window = row.root().and_downcast::<gtk::Window>();
+                    gtk::UriLauncher::new(&target).launch(
+                        window.as_ref(),
+                        gio::Cancellable::NONE,
+                        |result| {
+                            if let Err(error) = result {
+                                eprintln!("hoard-gnome: could not open the link: {error}");
+                            }
+                        },
+                    );
+                });
                 row
             }
         }

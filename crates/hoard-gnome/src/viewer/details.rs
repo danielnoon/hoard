@@ -47,8 +47,11 @@ pub fn pane_state(state: &ViewerState, waited_a_second: bool) -> PaneState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Value {
     Text(String),
-    /// A web address, opened as a link.
-    Link(String),
+    /// A value that opens `target`, the address the core gives it.
+    Link {
+        text: String,
+        target: String,
+    },
     /// A rating: this many of five stars filled.
     Stars {
         filled: u8,
@@ -72,12 +75,24 @@ pub fn field_name(field: &DetailsField) -> String {
     .to_owned()
 }
 
+/// A field as it is drawn, dates in `zone`: `None` when the item has no value for it,
+/// which the pane leaves out. A field opens by its link and by nothing else.
+pub fn field_shown(field: &DetailsField, zone: &glib::TimeZone) -> Option<Value> {
+    let value = field.value.as_ref()?;
+    Some(match (&field.link, field_value(value, zone)) {
+        (Some(target), Value::Text(text)) => Value::Link {
+            text,
+            target: target.clone(),
+        },
+        (_, shown) => shown,
+    })
+}
+
 /// A field's value as it is drawn, dates in `zone`.
 pub fn field_value(value: &DetailsValue, zone: &glib::TimeZone) -> Value {
     match value {
-        DetailsValue::Text { value } => Value::Text(value.clone()),
+        DetailsValue::Text { value } | DetailsValue::Url { value } => Value::Text(value.clone()),
         DetailsValue::Choice { name } => Value::Text(name.clone()),
-        DetailsValue::Url { value } => Value::Link(value.clone()),
         DetailsValue::Number { value } => Value::Text(number_text(*value)),
         DetailsValue::Rating { value } => Value::Stars {
             filled: (*value).min(5),
@@ -99,14 +114,6 @@ pub fn field_value(value: &DetailsValue, zone: &glib::TimeZone) -> Value {
             })
         }
     }
-}
-
-/// What a link opens: the address with the space around it left off, when it is a web
-/// address. Anything else, such as a file's, is only shown.
-pub fn link_target(url: &str) -> Option<&str> {
-    let url = url.trim();
-    let lower = url.to_ascii_lowercase();
-    (lower.starts_with("http://") || lower.starts_with("https://")).then_some(url)
 }
 
 /// A number without a trailing ".0".
@@ -222,7 +229,11 @@ mod tests {
         DetailsField {
             key: key.to_owned(),
             name: name.map(str::to_owned),
-            value,
+            kind: hoard_core::viewer::FieldKind::Text,
+            value: Some(value),
+            editable: true,
+            choices: Vec::new(),
+            link: None,
         }
     }
 
@@ -252,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn text_and_choice_are_as_given_and_a_url_is_a_link() {
+    fn text_choice_and_a_web_address_are_as_given() {
         assert_eq!(field_value(&text("Ink"), &utc()), Value::Text("Ink".into()));
         assert_eq!(
             field_value(
@@ -266,27 +277,37 @@ mod tests {
         assert_eq!(
             field_value(
                 &DetailsValue::Url {
-                    value: "https://example.org/a".into()
+                    value: "ftp://example.org/a".into()
                 },
                 &utc()
             ),
-            Value::Link("https://example.org/a".into())
+            Value::Text("ftp://example.org/a".into())
         );
     }
 
     #[test]
-    fn only_a_web_address_is_opened_and_without_the_space_around_it() {
+    fn a_field_opens_by_its_link_only_and_one_with_no_value_is_left_out() {
+        let shown = |field: &DetailsField| field_shown(field, &utc());
+        // A source that is plain text has no link.
+        let plain = field("source", None, text("Scanned artwork"));
+        assert_eq!(shown(&plain), Some(Value::Text("Scanned artwork".into())));
+        // One with its scheme left off opens with `https://`, as the core gives it.
+        let schemeless = DetailsField {
+            link: Some("https://example.org/a".into()),
+            ..field("source", None, text("example.org/a"))
+        };
         assert_eq!(
-            link_target("https://example.org/a"),
-            Some("https://example.org/a")
+            shown(&schemeless),
+            Some(Value::Link {
+                text: "example.org/a".into(),
+                target: "https://example.org/a".into()
+            })
         );
-        assert_eq!(
-            link_target("  HTTP://example.org \n"),
-            Some("HTTP://example.org")
-        );
-        assert_eq!(link_target("file:///etc/passwd"), None);
-        assert_eq!(link_target("example.org/a"), None);
-        assert_eq!(link_target(" javascript:alert(1)"), None);
+        let unset = DetailsField {
+            value: None,
+            ..field("artist", None, text("x"))
+        };
+        assert_eq!(shown(&unset), None);
     }
 
     #[test]

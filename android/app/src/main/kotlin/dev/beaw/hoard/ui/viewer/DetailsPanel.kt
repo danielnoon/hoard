@@ -272,10 +272,10 @@ private fun Rows(heading: Int, rows: List<DetailsRow>, onCopied: () -> Unit) {
     for (row in rows) {
         val text = when (val value = row.value) {
             is RowValue.Text -> value.text
-            is RowValue.Url -> value.address
+            is RowValue.Url -> value.text
             is RowValue.Stars -> null
         }
-        // A long press copies the value; a web address opens in the browser.
+        // A long press copies the value; a value with a link opens it in the browser.
         val click = if (text == null) {
             Modifier
         } else {
@@ -305,7 +305,7 @@ private fun Rows(heading: Int, rows: List<DetailsRow>, onCopied: () -> Unit) {
                         }
                     }
                     is RowValue.Text -> RowText(value.text, MaterialTheme.colorScheme.onSurfaceVariant)
-                    is RowValue.Url -> RowText(value.address, MaterialTheme.colorScheme.primary)
+                    is RowValue.Url -> RowText(value.text, MaterialTheme.colorScheme.primary)
                 }
             },
             colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),

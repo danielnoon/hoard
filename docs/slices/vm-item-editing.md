@@ -199,5 +199,5 @@ hold an item's UUID); an id that is not one answers `Gone`.
 
 ## Next step
 
-The apps' details (GNOME `viewer/details.rs`, `details_pane.rs`; Android
-`ui/viewer/Details.kt`), the developer client's `details` and `edit`, then core.md.
+The developer client's `details` and `edit`, then core.md. (The apps' details are done:
+GNOME's tests pass locally; Android's run in CI.)

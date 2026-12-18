@@ -215,7 +215,7 @@ class ViewerLogicTest {
 
     private fun itemJson(n: Int) =
         """{"id":"${id(n)}","kind":"image","page_count":1,"title":"item $n","description":null,"artist":null,""" +
-            """"source_url":null,"rating":null,"content_at":null,"inbox":false,"sensitive":false,"processing":false,""" +
+            """"source":null,"rating":null,"content_at":null,"inbox":false,"sensitive":false,"processing":false,""" +
             """"trashed_at":null,"added_at":1,"added_by":1,"added_by_name":"ann","changed_at":1,"changed_by":null,""" +
             """"changed_by_name":null,"tags":[],"collections":[],"fields":[],"pages":[{"position":0,"versions":[""" +
             """{"id":$n,"blob":"b3:${"0".repeat(64)}","size":10,"is_default":true,"file_name":"$n.png",""" +

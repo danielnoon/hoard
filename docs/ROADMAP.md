@@ -201,7 +201,7 @@ its own session; how many run at once is the owner's call.
   writes the cost into [server.md](design/server.md#converting), and settles what a
   conversion keeps of further sound and subtitle streams, of tags and cover art, and
   of high dynamic range.
-- [ ] `source-text` (medium; after `purge-and-media`): an item's source is any text
+- [x] `source-text` (medium; after `purge-and-media`): an item's source is any text
   ([decision 0077](decisions/0077-an-items-source-is-any-text.md),
   [data-model.md](design/data-model.md#fields)): `PATCH /api/items/{id}/fields` sets
   `source` by a string, as it sets `artist`, the empty string clearing it; the item's

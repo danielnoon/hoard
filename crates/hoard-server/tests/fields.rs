@@ -469,7 +469,7 @@ async fn a_value_is_checked_against_its_fields_type() {
         ("rating", json!(6)),
         ("rating", json!("3")),
         ("rating", json!(3.5)),
-        ("source", json!("not a url")),
+        ("source", json!(5)),
         ("date", json!("x")),
         ("title", json!(5)),
         ("nope", json!("x")),
@@ -539,7 +539,7 @@ async fn the_built_in_fields_are_set_and_cleared_through_the_same_operation() {
             got["title"].clone(),
             got["description"].clone(),
             got["artist"].clone(),
-            got["source_url"].clone(),
+            got["source"].clone(),
             got["rating"].clone(),
             got["content_at"].clone(),
             got["fields"].clone()
@@ -567,7 +567,7 @@ async fn the_built_in_fields_are_set_and_cleared_through_the_same_operation() {
         "title",
         "description",
         "artist",
-        "source_url",
+        "source",
         "rating",
         "content_at",
     ] {
@@ -580,7 +580,7 @@ async fn a_blank_text_value_clears_a_built_in_or_custom_field() {
     let server = TestServer::start().await;
     define(&server, "note", "text", &[]).await;
     let x = server.add_item(ItemSpec::titled("x")).await;
-    for key in ["title", "description", "artist", "note"] {
+    for key in ["title", "description", "artist", "source", "note"] {
         assert_eq!(
             set(&server, x, key, json!("kept")).await.status,
             204,
@@ -593,10 +593,25 @@ async fn a_blank_text_value_clears_a_built_in_or_custom_field() {
         );
     }
     let got = item(&server, x).await;
-    for key in ["title", "description", "artist"] {
+    for key in ["title", "description", "artist", "source"] {
         assert_eq!(got[key], Value::Null, "{key}");
     }
     assert_eq!(got["fields"], json!([]));
+}
+
+#[tokio::test]
+async fn a_source_is_any_text() {
+    let server = TestServer::start().await;
+    let x = server.add_item(ItemSpec::titled("x")).await;
+    assert_eq!(
+        set(&server, x, "source", json!("Scanned artwork"))
+            .await
+            .status,
+        204
+    );
+    assert_eq!(item(&server, x).await["source"], json!("Scanned artwork"));
+    assert_eq!(set(&server, x, "source", json!("")).await.status, 204);
+    assert_eq!(item(&server, x).await["source"], Value::Null);
 }
 
 #[tokio::test]

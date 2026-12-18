@@ -134,7 +134,7 @@ under [Bindings](#bindings). GNOME's details pane is its first user
 ([gnome-screens.md](gnome-screens.md#editing-the-details)). Android's details, designed
 in M4, are to need nothing more of the core. The server is used as it is,
 `PATCH /api/items/{id}/tags` and `PATCH /api/items/{id}/fields`
-([server.md](server.md#fields)), once `source-text` has made the source text.
+([server.md](server.md#fields)), which takes the source as any text.
 
 **The commands** are the `ItemViewer`'s, async and answering a typed error as the
 shell's `make_collection` does. Each names the item it edits and answers once the
@@ -686,16 +686,17 @@ before any request) and `HoardCore`:
   `Gone` (a 404, or the item in the Trash where the grid is not the Trash). `details`
   are `Details { title, description, tags, collections, fields, files }` read with the
   item: tags and collections with their id, name and path (`PathStep`s), `fields` the
-  built-in ones that have a value (`artist` text, `source` url, `rating`, `date`, then
-  `added` and `changed` as `Moment { ms, by }` with the user's name) and then the custom
-  ones with their `name`, each a `DetailsValue` typed by the field's type (`Text`,
-  `Url`, `Number`, `Rating`, `Date`, `YesNo`, `Choice { name }`, `Moment`); the custom
-  fields are read once per viewer and again when an item has a value for a key they
-  lack. If they cannot be read, for any reason, the viewer is still `Ready`: each custom
-  value is typed from its JSON (`Text`, `Number`, `YesNo`) with no `name`, and they are
-  asked for again with the next read of the item. `files` is kind, type name, size,
-  dimensions and length of that file, and how many pages, versions (all pages') and
-  attachments the item has.
+  built-in ones that have a value (`artist` text; `source` a url when it is an `http`
+  or `https` address, case ignored, without the space around it, and text otherwise;
+  `rating`, `date`, then `added` and `changed` as `Moment { ms, by }` with the user's
+  name) and then the custom ones with their `name`, each a `DetailsValue` typed by the
+  field's type (`Text`, `Url`, `Number`, `Rating`, `Date`, `YesNo`, `Choice { name }`,
+  `Moment`); the custom fields are read once per viewer and again when an item has a
+  value for a key they lack. If they cannot be read, for any reason, the viewer is
+  still `Ready`: each custom value is typed from its JSON (`Text`, `Number`, `YesNo`)
+  with no `name`, and they are asked for again with the next read of the item.
+  `files` is kind, type name, size, dimensions and length of that file, and how many
+  pages, versions (all pages') and attachments the item has.
   - **Following the grid.** The viewer holds the grid's inner state, not its
     `GridModel`: the app keeps the model while it uses the viewer, since a dropped model
     stops the grid's reads. It reads the tile at its position; while that is `Waiting` it

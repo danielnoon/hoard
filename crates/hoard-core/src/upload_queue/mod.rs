@@ -42,7 +42,7 @@ pub use records::{
 };
 use records::{
     Settle, commit_may_have_arrived, failure_of_commit, failure_of_upload, state_of_commit,
-    upload_not_found,
+    upload_is_gone,
 };
 use wait::{Waiters, Waiting};
 
@@ -563,6 +563,16 @@ impl Inner {
         }
     }
 
+    /// Forgets the upload a row holds and deletes it from the server, best effort, on a
+    /// task that outlives the row.
+    fn drop_upload(&self, id: u64, client: &ApiClient, upload: &UploadId) {
+        self.keep_upload(id, None);
+        let (client, upload) = (client.clone(), upload.clone());
+        self.core.spawn_detached(async move {
+            let _ = client.terminate_upload(&upload).await;
+        });
+    }
+
     /// Removes the rows among `ids` that are waiting or uploading; the worker is told to
     /// leave one it is on, and the uploads they made are deleted from the server.
     fn cancel_rows(&self, pick: impl Fn(&Row) -> bool) {
@@ -675,10 +685,21 @@ async fn make_upload(
 async fn process(inner: &Arc<Inner>, job: Job) {
     let id = job.id;
     let source: Box<dyn UploadSource> = match &job.source {
-        Source::Path(path) => match FileSource::open(path) {
-            Ok(file) => Box::new(file),
-            Err(_) => return inner.fail(id, UploadFailure::Unreadable, false),
-        },
+        Source::Path(path) => {
+            let path = path.clone();
+            let opened = tokio::task::spawn_blocking(move || FileSource::open(path)).await;
+            match opened {
+                Ok(Ok(file)) => Box::new(file),
+                // A file that cannot be opened is gone for good as far as the upload it
+                // held goes: Try Again makes a new one.
+                Ok(Err(_)) | Err(_) => {
+                    if let Some(held) = &job.upload {
+                        inner.drop_upload(id, &job.client, held);
+                    }
+                    return inner.fail(id, UploadFailure::Unreadable, false);
+                }
+            }
+        }
         Source::Image(bytes) => Box::new(ImageSource(bytes.clone())),
     };
     let metadata = UploadMetadata {
@@ -723,6 +744,10 @@ async fn process(inner: &Arc<Inner>, job: Job) {
             Err(error) => {
                 if error == UploadError::Gone {
                     inner.keep_upload(id, None);
+                } else if matches!(error, UploadError::Source { .. }) {
+                    // The file changed or cannot be read: what the server holds of it is
+                    // no use, and Try Again makes a new upload.
+                    inner.drop_upload(id, &job.client, &upload_id);
                 }
                 let (reason, can_retry) = failure_of_upload(&error);
                 return inner.fail(id, reason, can_retry);
@@ -750,7 +775,7 @@ async fn process(inner: &Arc<Inner>, job: Job) {
                     Settle::WhenReady { item, then } => inner.wait_until_ready(id, item, then),
                 };
             }
-            Err(error) if upload_not_found(&error) => {
+            Err(error) if upload_is_gone(&error) => {
                 if after_lost_commit && !restarted {
                     restarted = true;
                     reuploaded = true;
@@ -783,9 +808,12 @@ async fn adding(inner: Arc<Inner>, mut requests: mpsc::UnboundedReceiver<Request
                 paths,
                 options,
             } => {
-                let walked = tokio::task::spawn_blocking(move || walk::walk(&paths))
-                    .await
-                    .unwrap_or_default();
+                let walked = tokio::task::spawn_blocking({
+                    let paths = paths.clone();
+                    move || walk::walk(&paths)
+                })
+                .await
+                .unwrap_or_else(|_| walk::unreadable_all(&paths));
                 let rows = walked
                     .found
                     .into_iter()
@@ -1000,9 +1028,26 @@ impl UploadQueue {
         }
     }
 
-    /// Removes the rows that are added, already held or failed.
+    /// Removes the rows that are added, already held or failed; the upload a failed row
+    /// still holds is deleted from the server.
     pub fn forget_finished(&self) {
-        self.inner.change(|data| data.rows.retain(Row::unfinished));
+        let mut stale = Vec::new();
+        self.inner.change(|data| {
+            data.rows.retain(|row| {
+                if row.unfinished() {
+                    return true;
+                }
+                if let Some(upload) = &row.upload {
+                    stale.push((row.client.clone(), upload.clone()));
+                }
+                false
+            });
+        });
+        for (client, upload) in stale {
+            self.inner.core.spawn_detached(async move {
+                let _ = client.terminate_upload(&upload).await;
+            });
+        }
     }
 
     /// The active library's regular collections, read whole: depth first, each level in

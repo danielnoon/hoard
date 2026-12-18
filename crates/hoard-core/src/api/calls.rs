@@ -116,10 +116,13 @@ fn header_text<'a>(response: &'a HttpResponse, name: &'a str) -> Result<&'a str,
 
 /// The header's number, or `Protocol` when the response has none or it is not one.
 fn header_number(response: &HttpResponse, name: &str) -> Result<u64, ClientError> {
-    header_text(response, name)?
-        .trim()
-        .parse()
-        .map_err(|_| ClientError::Protocol {
+    let text = header_text(response, name)?;
+    // Digits only, as the server reads them: no sign, no spaces.
+    let digits = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    digits
+        .then(|| text.parse().ok())
+        .flatten()
+        .ok_or_else(|| ClientError::Protocol {
             detail: format!("the {name} header is not a number"),
         })
 }
@@ -624,5 +627,36 @@ impl ApiClient {
         self.tus(Delete, &format!("/api/uploads/{id}"), Vec::new(), None)
             .await
             .map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::{HttpHeader, HttpResponseHead};
+
+    fn response(value: &str) -> HttpResponse {
+        HttpResponse {
+            head: HttpResponseHead {
+                status: 200,
+                headers: vec![HttpHeader::new("upload-offset", value)],
+            },
+            body: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_header_number_is_digits_only() {
+        assert_eq!(header_number(&response("5"), "upload-offset").unwrap(), 5);
+        assert_eq!(header_number(&response("0"), "upload-offset").unwrap(), 0);
+        for bad in ["+5", " 5", "5 ", "-1", "", "5x", "99999999999999999999999"] {
+            assert!(
+                matches!(
+                    header_number(&response(bad), "upload-offset"),
+                    Err(ClientError::Protocol { .. })
+                ),
+                "{bad:?}"
+            );
+        }
     }
 }

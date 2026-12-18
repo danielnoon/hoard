@@ -5,10 +5,10 @@
 use std::fmt;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use crate::api::{ApiClient, ClientError};
-use crate::backoff::Jitter;
+use crate::backoff::{Jitter, LONGEST_WAIT, SHORTEST_FIRST_WAIT};
 use crate::http::HttpError;
 
 /// An upload's id on the server: 32 lowercase hex characters.
@@ -98,17 +98,23 @@ pub trait UploadSource: Send + Sync {
     async fn read(&self, offset: u64, max: usize) -> std::io::Result<Vec<u8>>;
 }
 
-/// A file on disk; its length is read when it is opened.
+/// A file on disk; its length and modification time are read when it is opened, and a
+/// read fails when either has changed since.
 pub struct FileSource {
     path: PathBuf,
     length: u64,
+    modified: Option<SystemTime>,
 }
 
 impl FileSource {
     pub fn open(path: impl Into<PathBuf>) -> std::io::Result<FileSource> {
         let path = path.into();
-        let length = std::fs::metadata(&path)?.len();
-        Ok(FileSource { path, length })
+        let meta = std::fs::metadata(&path)?;
+        Ok(FileSource {
+            path,
+            length: meta.len(),
+            modified: meta.modified().ok(),
+        })
     }
 
     /// The file's name, for [`UploadMetadata::filename`].
@@ -127,8 +133,15 @@ impl UploadSource for FileSource {
 
     async fn read(&self, offset: u64, max: usize) -> std::io::Result<Vec<u8>> {
         let path = self.path.clone();
+        let (length, modified) = (self.length, self.modified);
         tokio::task::spawn_blocking(move || {
             let mut file = std::fs::File::open(path)?;
+            let meta = file.metadata()?;
+            if meta.len() != length || meta.modified().ok() != modified {
+                return Err(std::io::Error::other(
+                    "the file changed while it was uploaded",
+                ));
+            }
             file.seek(SeekFrom::Start(offset))?;
             let mut bytes = Vec::new();
             file.take(max as u64).read_to_end(&mut bytes)?;
@@ -158,6 +171,21 @@ impl Default for UploadSettings {
             first_wait: Duration::from_secs(1),
             longest_wait: Duration::from_secs(30),
             tries: 5,
+        }
+    }
+}
+
+impl UploadSettings {
+    /// The settings a send runs with: a chunk and a count of tries of at least one, the
+    /// first wait within 10 ms..1 h and the longest from the first to 1 h, as
+    /// [`EventSettings::clamped`](crate::events::EventSettings).
+    pub(crate) fn clamped(self) -> UploadSettings {
+        let first_wait = self.first_wait.clamp(SHORTEST_FIRST_WAIT, LONGEST_WAIT);
+        UploadSettings {
+            chunk: self.chunk.max(1),
+            first_wait,
+            longest_wait: self.longest_wait.clamp(first_wait, LONGEST_WAIT),
+            tries: self.tries.max(1),
         }
     }
 }
@@ -212,6 +240,9 @@ pub(crate) fn classify(error: &ClientError) -> Failure {
             | HttpError::Cancelled,
         ) => Failure::Passing,
         ClientError::Refused { status, .. } if (500..600).contains(status) => Failure::Passing,
+        ClientError::Refused {
+            status: 408 | 429, ..
+        } => Failure::Passing,
         ClientError::Refused {
             status: 409,
             code: hoard_api::ErrorCode::OffsetMismatch,
@@ -289,7 +320,10 @@ impl Uploader {
     }
 
     pub fn with_settings(client: ApiClient, settings: UploadSettings) -> Uploader {
-        Uploader { client, settings }
+        Uploader {
+            client,
+            settings: settings.clamped(),
+        }
     }
 
     /// Makes the upload for `source.length()` bytes. A try that may pass is retried as

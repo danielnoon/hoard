@@ -38,18 +38,31 @@ pub(super) struct Walked {
 /// read through where they stand. Inside a folder, names starting with a dot and symlinked
 /// folders are left out, and a file (or symlinked file) whose extension is not one of
 /// [`MEDIA_EXTENSIONS`], or that has none, is passed over and counted. A path given on its
-/// own is taken whatever its name.
+/// own is taken whatever its name, if it is a file or a folder; any other kind (a FIFO,
+/// a socket, a device) is unreadable.
 pub(super) fn walk(paths: &[String]) -> Walked {
     let mut walked = Walked::default();
     for path in paths {
         let path = Path::new(path);
         match fs::metadata(path) {
             Ok(meta) if meta.is_dir() => folder(path, &mut walked),
-            Ok(meta) => walked.found.push(file(path, meta.len())),
-            Err(_) => walked.found.push(unreadable(path)),
+            Ok(meta) if meta.is_file() => walked.found.push(file(path, meta.len())),
+            // A FIFO, a socket or a device: opening it could block or never end.
+            Ok(_) | Err(_) => walked.found.push(unreadable(path)),
         }
     }
     walked
+}
+
+/// What a walk is when it could not run: every path of the add, unreadable.
+pub(super) fn unreadable_all(paths: &[String]) -> Walked {
+    Walked {
+        found: paths
+            .iter()
+            .map(|path| unreadable(Path::new(path)))
+            .collect(),
+        passed_over: 0,
+    }
 }
 
 /// Whether `path`'s extension is a picture's, a video's or a sound's.
@@ -136,7 +149,7 @@ fn folder(path: &Path, walked: &mut Walked) {
 #[cfg(test)]
 mod tests {
     use super::super::{Measured, measure_paths};
-    use super::walk;
+    use super::{unreadable_all, walk};
 
     fn write(path: &std::path::Path, bytes: usize) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -283,5 +296,32 @@ mod tests {
         // A media name it cannot read is a row that says so; any other is passed over.
         assert_eq!(found, [("a.png", true), ("photo.jpg", false)]);
         assert_eq!(walked.passed_over, 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_is_neither_a_file_nor_a_folder_is_unreadable_and_not_opened() {
+        let dir = std::env::temp_dir().join(format!("hoard-walk-socket-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("odd.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let walked = walk(&[socket.to_string_lossy().into_owned()]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(walked.found.len(), 1);
+        assert_eq!(walked.found[0].name, "odd.sock");
+        assert_eq!(walked.found[0].path, None);
+    }
+
+    #[test]
+    fn a_walk_that_could_not_run_gives_each_path_as_unreadable_by_its_file_name() {
+        let walked = unreadable_all(&["/a/b/one.png".into(), "two".into()]);
+        let found: Vec<_> = walked
+            .found
+            .iter()
+            .map(|f| (f.name.as_str(), f.size, f.path.is_none()))
+            .collect();
+        assert_eq!(found, [("one.png", 0, true), ("two", 0, true)]);
+        assert_eq!(walked.passed_over, 0);
     }
 }

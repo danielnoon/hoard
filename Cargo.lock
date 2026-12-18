@@ -1355,6 +1355,7 @@ dependencies = [
  "image",
  "jiff",
  "kamadak-exif",
+ "moxcms",
  "rusqlite",
  "rustix",
  "serde",

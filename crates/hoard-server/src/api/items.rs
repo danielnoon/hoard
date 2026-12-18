@@ -764,6 +764,7 @@ impl From<items::Item> for Item {
                             width: version.width,
                             height: version.height,
                             duration_ms: version.duration_ms,
+                            original: version.original,
                         })
                         .collect(),
                 })

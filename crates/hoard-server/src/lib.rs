@@ -7,6 +7,7 @@ pub mod auth;
 pub mod blobs;
 pub mod collections;
 pub mod connections;
+pub mod convert;
 pub mod db;
 pub mod events;
 pub mod fields;

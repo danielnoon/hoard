@@ -145,7 +145,7 @@ pub struct Item {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page {
     pub position: u32,
-    /// The default first, then the others by ID.
+    /// The default first, then the others by ID, the original last.
     pub versions: Vec<Version>,
 }
 
@@ -161,6 +161,8 @@ pub struct Version {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
+    /// The file as it was added, kept beside the conversion that is the default.
+    pub original: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -350,7 +352,7 @@ fn blob_size(blob: &blobs::Stored) -> Result<i64, Error> {
     i64::try_from(blob.size).map_err(|_| Error::Invalid("a blob is too large".into()))
 }
 
-fn record_blob(tx: &Transaction<'_>, blob: &blobs::Stored) -> Result<(), Error> {
+pub(crate) fn record_blob(tx: &Transaction<'_>, blob: &blobs::Stored) -> Result<(), Error> {
     let size = blob_size(blob)?;
     tx.execute(
         "INSERT INTO blobs (id, size) VALUES (?1, ?2) ON CONFLICT (id) DO NOTHING",
@@ -404,12 +406,12 @@ pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Resu
     let mut versions = connection.prepare(
         "SELECT pages.position, versions.id, versions.blob_id, blobs.size, versions.is_default, \
                 versions.file_name, versions.media_type, versions.kind, versions.width, \
-                versions.height, versions.duration_ms \
+                versions.height, versions.duration_ms, versions.is_original \
          FROM pages \
          JOIN versions ON versions.page_id = pages.id \
          JOIN blobs ON blobs.id = versions.blob_id \
          WHERE pages.item_id = ?1 \
-         ORDER BY pages.position, versions.is_default DESC, versions.id",
+         ORDER BY pages.position, versions.is_default DESC, versions.is_original, versions.id",
     )?;
     let mut rows = versions.query([key])?;
     while let Some(row) = rows.next()? {
@@ -426,6 +428,7 @@ pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Resu
             width: optional_unsigned(row, 8)?,
             height: optional_unsigned(row, 9)?,
             duration_ms: optional_unsigned(row, 10)?,
+            original: row.get(11)?,
         };
         match item.pages.last_mut() {
             Some(page) if page.position == position => page.versions.push(version),

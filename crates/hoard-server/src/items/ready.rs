@@ -1,17 +1,19 @@
-//! An item becomes ready once its `probe` and `thumbnails` jobs have both ended
-//! (docs/design/server.md, "Jobs"; decisions 0057 and 0071); a `probe` that fails for
-//! good refuses it instead.
+//! An item becomes ready once its `probe`, `convert` and `thumbnails` jobs have all
+//! ended (docs/design/server.md, "Jobs"; decisions 0057 and 0071); a `probe` or a
+//! `convert` that fails for good refuses it instead.
 //!
-//! The commit enqueues `probe` alone; the write that ends it enqueues `thumbnails`
-//! ([`awaits_thumbnails`]). Each of the two jobs calls [`end_job`] in the write that ends
-//! it, after its own row is written. Writes are one at a time, so whichever ends second
-//! sees the other ended, and [`super::make_ready`]'s guard on `processing` makes exactly
-//! one notice.
+//! The commit enqueues `probe` alone; the write that ends it enqueues a `convert` for
+//! each page to convert, or else `thumbnails` ([`awaits_thumbnails`]), and the write
+//! that ends the last `convert` enqueues `thumbnails`. Each job calls [`end_job`] in the
+//! write that ends it, after its own row is written. Writes are one at a time, so
+//! whichever ends last sees the others ended, and [`super::make_ready`]'s guard on
+//! `processing` makes exactly one notice.
 
 use hoard_api::ItemId;
 use rusqlite::{Connection, Transaction};
 
 use super::refuse::{RefusalReason, refuse};
+use crate::convert::Convert;
 use crate::db;
 use crate::events::ItemsChange;
 use crate::jobs::Job;
@@ -21,11 +23,17 @@ use crate::thumbnails::MakeThumbnails;
 /// The processing items: read from their partial index (migration 0012).
 const PROCESSING: &str = "SELECT id FROM items WHERE processing = 1";
 
-/// Whether a job of either kind (`?2`, `?3`) for the item `?1` is queued or running: read
-/// from the pending jobs' index by item (migration 0012), whose expression and condition
-/// it spells as the index does.
+/// Whether a job of any of the kinds `?2`, `?3`, `?4` for the item `?1` is queued or
+/// running: read from the pending jobs' index by item (migration 0012), whose expression
+/// and condition it spells as the index does.
 const PENDING: &str = "SELECT 1 FROM jobs \
-     WHERE kind IN (?2, ?3) AND state IN ('queued', 'running') \
+     WHERE kind IN (?2, ?3, ?4) AND state IN ('queued', 'running') \
+       AND json_extract(payload, '$.item') = ?1";
+
+/// Whether a job of the kind `?2` for the item `?1` is queued or running, from the same
+/// index.
+const PENDING_OF_KIND: &str = "SELECT 1 FROM jobs \
+     WHERE kind = ?2 AND state IN ('queued', 'running') \
        AND json_extract(payload, '$.item') = ?1";
 
 /// Whether a failed job of the kind `?2` names the item `?1`, its ID's text. Read at
@@ -52,10 +60,16 @@ pub fn awaits_thumbnails(connection: &Connection, item: ItemId) -> Result<bool, 
     ))
 }
 
-/// Called in the write that ends a `probe` or `thumbnails` job of `item`: makes the item
-/// ready unless a job of either kind for it is still queued or running, and answers the
-/// notice that announces it, naming `device`, the one that committed it. `None` when a
-/// job is pending, or the item is ready already or gone.
+/// Whether a `convert` job of `item` is queued or running.
+pub fn converting(connection: &Connection, item: ItemId) -> Result<bool, db::Error> {
+    let mut statement = connection.prepare_cached(PENDING_OF_KIND)?;
+    statement.exists((item.to_string(), Convert::KIND))
+}
+
+/// Called in the write that ends a `probe`, `convert` or `thumbnails` job of `item`: makes
+/// the item ready unless a job of those kinds for it is still queued or running, and
+/// answers the notice that announces it, naming `device`, the one that committed it.
+/// `None` when a job is pending, or the item is ready already or gone.
 pub fn end_job(
     tx: &Transaction<'_>,
     item: ItemId,
@@ -81,8 +95,8 @@ pub struct Swept {
     pub refused: usize,
 }
 
-/// Ends every processing item with no `probe` or `thumbnails` job queued or running, as
-/// one is after the runner failed its job itself: makes it ready when a failed
+/// Ends every processing item with no `probe`, `convert` or `thumbnails` job queued or
+/// running, as one is after the runner failed its job itself: makes it ready when a failed
 /// `thumbnails` job names it, since only `thumbnails` may fail and leave its item to
 /// become ready, and otherwise refuses it as not convertible, leaving its files to
 /// reconcile. Publishes nothing.
@@ -111,11 +125,16 @@ pub fn sweep(tx: &Transaction<'_>) -> Result<Swept, db::Error> {
     Ok(swept)
 }
 
-/// Whether a `probe` or `thumbnails` job of `item` is queued or running. A payload names
-/// the item as its ID's text.
+/// Whether a `probe`, `convert` or `thumbnails` job of `item` is queued or running. A
+/// payload names the item as its ID's text.
 fn pending(connection: &Connection, item: ItemId) -> Result<bool, db::Error> {
     let mut statement = connection.prepare_cached(PENDING)?;
-    statement.exists((item.to_string(), Probe::KIND, MakeThumbnails::KIND))
+    statement.exists((
+        item.to_string(),
+        Probe::KIND,
+        Convert::KIND,
+        MakeThumbnails::KIND,
+    ))
 }
 
 #[cfg(test)]
@@ -187,6 +206,9 @@ mod tests {
             Probe::KIND => serde_json::from_str::<Probe>(&payload)
                 .unwrap()
                 .ended(&tx, outcome),
+            Convert::KIND => serde_json::from_str::<Convert>(&payload)
+                .unwrap()
+                .ended(&tx, outcome),
             _ => serde_json::from_str::<MakeThumbnails>(&payload)
                 .unwrap()
                 .ended(&tx, outcome),
@@ -194,6 +216,117 @@ mod tests {
         .unwrap();
         tx.commit().unwrap();
         change
+    }
+
+    /// A processing item of `pages` pages with its `probe` queued, each page's default
+    /// version marked convertible when `convertible`, as the probe's write leaves it.
+    fn committed_pages(
+        connection: &mut Connection,
+        seed: u8,
+        pages: u8,
+        convertible: bool,
+    ) -> ItemId {
+        let tx = connection.transaction().unwrap();
+        let item = items::create(
+            &tx,
+            &NewItem {
+                pages: (0..pages)
+                    .map(|page| NewVersion {
+                        blob: blobs::Stored {
+                            id: BlobId::of(&[seed, page]),
+                            size: 2,
+                        },
+                        file_name: None,
+                        media_type: None,
+                        kind: Kind::Image,
+                    })
+                    .collect(),
+                attachments: vec![],
+            },
+            1,
+        )
+        .unwrap();
+        ingest::enqueue_jobs(&tx, item, None, Some(5)).unwrap();
+        tx.execute(
+            "UPDATE versions SET convertible = ?2 \
+             WHERE page_id IN (SELECT id FROM pages WHERE item_id = ?1)",
+            params![item.as_bytes().as_slice(), convertible],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        item
+    }
+
+    #[test]
+    fn the_probe_queues_a_convert_per_page_whose_last_ending_queues_the_thumbnails() {
+        let mut connection = new_database();
+        let item = committed_pages(&mut connection, 1, 2, true);
+        assert_eq!(end(&mut connection, Probe::KIND, item, false), None);
+        assert_eq!(queued(&connection, item), [Convert::KIND, Convert::KIND]);
+        assert_eq!(end(&mut connection, Convert::KIND, item, false), None);
+        assert_eq!(queued(&connection, item), [Convert::KIND]);
+        assert!(processing(&connection, item));
+        assert_eq!(end(&mut connection, Convert::KIND, item, false), None);
+        assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
+        assert!(processing(&connection, item));
+        assert!(end(&mut connection, MakeThumbnails::KIND, item, false).is_some());
+        assert!(!processing(&connection, item));
+    }
+
+    #[test]
+    fn an_item_in_the_set_gets_its_thumbnails_from_the_probe() {
+        let mut connection = new_database();
+        let item = committed_pages(&mut connection, 1, 2, false);
+        end(&mut connection, Probe::KIND, item, false);
+        assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
+    }
+
+    #[test]
+    fn a_convert_failed_for_good_refuses_its_item_as_not_convertible() {
+        let mut connection = new_database();
+        let item = committed_pages(&mut connection, 1, 2, true);
+        end(&mut connection, Probe::KIND, item, false);
+        assert_eq!(
+            end(&mut connection, Convert::KIND, item, true),
+            Some(Notice::Refused(Refusal {
+                item,
+                reason: RefusalReason::NotConvertible,
+                device: Some(5),
+                hidden: false,
+            }))
+        );
+        assert!(gone(&connection, item));
+        assert_eq!(
+            super::super::refuse::refused(&connection, item, crate::probe::SEES_ALL, true).unwrap(),
+            Some(RefusalReason::NotConvertible)
+        );
+        // Its blobs' rows went with it; the files are left to reconcile.
+        let blobs: i64 = connection
+            .query_row("SELECT count(*) FROM blobs", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(blobs, 0);
+    }
+
+    #[test]
+    fn the_sweep_refuses_an_item_whose_convert_the_runner_failed() {
+        let mut connection = new_database();
+        let item = committed_pages(&mut connection, 1, 1, true);
+        end(&mut connection, Probe::KIND, item, false);
+        assert_eq!(queued(&connection, item), [Convert::KIND]);
+        failed_by_the_runner(&connection, item);
+        let tx = connection.transaction().unwrap();
+        assert_eq!(
+            sweep(&tx).unwrap(),
+            Swept {
+                ready: 0,
+                refused: 1
+            }
+        );
+        tx.commit().unwrap();
+        assert_eq!(
+            super::super::refuse::refused(&connection, item, crate::probe::SEES_ALL, true).unwrap(),
+            Some(RefusalReason::NotConvertible)
+        );
     }
 
     fn processing(connection: &Connection, item: ItemId) -> bool {
@@ -404,10 +537,13 @@ mod tests {
         let pending = plan(
             &connection,
             PENDING,
-            ("x", Probe::KIND, MakeThumbnails::KIND),
+            ("x", Probe::KIND, Convert::KIND, MakeThumbnails::KIND),
         );
         assert!(pending.contains("jobs_pending_by_item"), "{pending}");
         assert!(!pending.contains("SCAN"), "{pending}");
+        let converting = plan(&connection, PENDING_OF_KIND, ("x", Convert::KIND));
+        assert!(converting.contains("jobs_pending_by_item"), "{converting}");
+        assert!(!converting.contains("SCAN"), "{converting}");
         let awaits = plan(
             &connection,
             AWAITS,

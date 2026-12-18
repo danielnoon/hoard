@@ -46,6 +46,7 @@ fn version(blob: &str, is_default: bool) -> Version {
         width: Some(640),
         height: Some(480),
         duration_ms: None,
+        original: false,
     }
 }
 

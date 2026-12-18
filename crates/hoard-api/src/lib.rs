@@ -387,7 +387,7 @@ pub struct ItemCollection {
 pub struct Page {
     /// From 0.
     pub position: u32,
-    /// The default first, then the others.
+    /// The default first, the original last.
     pub versions: Vec<Version>,
 }
 
@@ -406,6 +406,10 @@ pub struct Version {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
+    /// Whether it is the file as it was added, kept beside the conversion that is the
+    /// page's default. False from a server that answered before it was added.
+    #[serde(default)]
+    pub original: bool,
 }
 
 /// A file that goes with an item as a whole.

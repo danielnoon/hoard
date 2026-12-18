@@ -82,6 +82,7 @@ pub enum Outcome {
 pub fn kinds() -> Kinds {
     Kinds::new()
         .add::<crate::probe::Probe>()
+        .add::<crate::convert::Convert>()
         .add::<crate::thumbnails::MakeThumbnails>()
         .add::<crate::purge::Purge>()
         .add::<crate::reconcile::Reconcile>()

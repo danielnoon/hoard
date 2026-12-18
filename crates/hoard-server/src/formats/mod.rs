@@ -189,7 +189,7 @@ fn video_in_set(stream: &Stream) -> bool {
 
 /// Whether a pixel format's name ends in a bit depth (`yuv420p10le`), as one of more than
 /// 8 bits a channel does; `yuv420p` and `gray` do not.
-fn has_bit_depth(format: &str) -> bool {
+pub(crate) fn has_bit_depth(format: &str) -> bool {
     format
         .strip_suffix("le")
         .or_else(|| format.strip_suffix("be"))

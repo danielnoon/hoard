@@ -9,8 +9,10 @@
 //! the probe sets a version's kind, media type, width, height and duration, overriding
 //! what the commit guessed, and fills the item's content date, title and artist where
 //! they are empty, from the first page's default version. It never touches the item's
-//! changed date or changed by: a probe is the library's own work, not an edit. The write
-//! that ends it enqueues the item's `thumbnails`. It can run again to the same result.
+//! changed date or changed by: a probe is the library's own work, not an edit. It marks
+//! each judged default version that is a picture or an animation outside the set as
+//! convertible, and the write that ends it enqueues a `convert` for each such page, or
+//! the item's `thumbnails` when there is none. It can run again to the same result.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -25,6 +27,7 @@ use rusqlite::{Transaction, params};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
+use crate::convert;
 use crate::events::{ItemsChange, Notice, Refusal};
 use crate::formats::{self, Judgement};
 use crate::items::refuse::RefusalReason;
@@ -57,8 +60,9 @@ impl Job for Probe {
 
     /// On failing for good, refuses the item if it is still processing: deletes it,
     /// keeps its refusal as not convertible and answers the notice, enqueueing nothing;
-    /// its files are left to reconcile. Otherwise, as on success: enqueues the item's
-    /// `thumbnails` when it is still processing and has none queued or running, then
+    /// its files are left to reconcile. Otherwise, as on success: enqueues a `convert`
+    /// for each page whose default version it found convertible, or else the item's
+    /// `thumbnails`, when it is still processing and has none queued or running; then
     /// ends the job as one of those that make it ready.
     fn ended(
         &self,
@@ -76,7 +80,11 @@ impl Job for Probe {
                 hidden: refused.sensitive,
             })));
         }
-        if items::ready::awaits_thumbnails(tx, self.item)? {
+        // A page to convert first: the write that ends its last `convert` enqueues the
+        // thumbnails, made of the conversion.
+        if !convert::enqueue_for(tx, self.item, self.device)?
+            && items::ready::awaits_thumbnails(tx, self.item)?
+        {
             jobs::enqueue(
                 tx,
                 &MakeThumbnails {
@@ -152,6 +160,12 @@ impl Job for Probe {
                     width,
                     height,
                     duration_ms: read.facts.duration_ms,
+                    // Pictures and animations are converted here; video and sound stay
+                    // as added until `convert-video-and-sound`.
+                    convertible: judged.then_some(
+                        read.judgement == Judgement::Convertible
+                            && matches!(kind, Kind::Image | Kind::Animation),
+                    ),
                 });
                 if index == 0 && version.is_default {
                     meta = Meta {
@@ -321,6 +335,8 @@ struct Update {
     width: Option<u32>,
     height: Option<u32>,
     duration_ms: Option<u64>,
+    /// For a default version judged against the set: whether it is to be converted.
+    convertible: Option<bool>,
 }
 
 /// What fills an item's empty fields.
@@ -359,6 +375,14 @@ fn apply(
                 item.as_bytes().as_slice(),
             ],
         )?;
+        // Read by the write that ends the probe; no notice names a processing item.
+        if let Some(convertible) = update.convertible {
+            tx.execute(
+                "UPDATE versions SET convertible = ?2 \
+                 WHERE id = ?1 AND page_id IN (SELECT id FROM pages WHERE item_id = ?3)",
+                params![update.version, convertible, item.as_bytes().as_slice()],
+            )?;
+        }
     }
     changed += tx.execute(
         "UPDATE items SET title = coalesce(title, ?2), artist = coalesce(artist, ?3), \
@@ -682,8 +706,10 @@ fn video_kind(report: &Report, stream: &Stream) -> Kind {
     let more_than_one = frames.is_some_and(|frames| frames > 1);
     if (format == "gif" && more_than_one)
         || (codec == "webp" && more_than_one)
-        // ffprobe's apng demuxer is used only for an animated PNG, and gives no count.
+        // ffprobe's apng demuxer is used only for an animated PNG, and gives no count;
+        // its jpegxl_anim demuxer only for an animated JPEG XL.
         || codec == "apng"
+        || format == "jpegxl_anim"
     {
         Kind::Animation
     } else if format == "image2"
@@ -955,6 +981,29 @@ mod tests {
             "format": {"format_name": "webp_pipe"},
         })));
         assert_eq!(webp.kind, Some(Kind::Animation));
+    }
+
+    #[test]
+    fn an_animated_jpeg_xl_is_an_animation_and_judged_convertible() {
+        let report = report(json!({
+            "streams": [picture("jpegxl_anim", None)],
+            "format": {"format_name": "jpegxl_anim", "duration": "0.300000"},
+        }));
+        let facts = facts(&report);
+        assert_eq!(facts.kind, Some(Kind::Animation));
+        assert_eq!(
+            formats::judge(&report, &facts),
+            formats::Judgement::Convertible
+        );
+        let still = facts_of(json!({
+            "streams": [picture("jpegxl", None)],
+            "format": {"format_name": "jpegxl_pipe"},
+        }));
+        assert_eq!(still.kind, Some(Kind::Image));
+    }
+
+    fn facts_of(value: serde_json::Value) -> Facts {
+        facts(&report(value))
     }
 
     #[test]

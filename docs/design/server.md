@@ -602,9 +602,11 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   moxcms, [dependencies.md](dependencies.md#server)), so a wide-gamut photo's colours
   are mapped into sRGB, over dropping the profile and over making such a picture a
   PNG; the orientation is applied to the pixels, and the conversion carries no EXIF or
-  XMP, over copying EXIF into a PNG. An AVIF's quality is the lowest at which the
-  measured photos score at least 90 on SSIMULACRA2, visually lossless (owner's choice,
-  2026-12-17, over about 80). An animation that is not lossless becomes animated WebP
+  XMP, over copying EXIF into a PNG. An AVIF's quality is 95, at which the
+  measured photos score 88.7 to 90.2 on SSIMULACRA2, about visually lossless, and each
+  is smaller than its source (owner's choices, 2026-12-17: aiming at 90, over about
+  80; then 95 over 98, the lowest that reaches 90 on every photo, at which a phone
+  photo's AVIF is larger than its JPEG). An animation that is not lossless becomes animated WebP
   at libwebp's quality 90. What else a conversion keeps is settled by
   `convert-video-and-sound`, and written here: the transfer of a video of high
   dynamic range; embedded metadata (a sound's tags, and its cover art, which its

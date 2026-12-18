@@ -194,6 +194,17 @@ uses them yet. The server.md table is not written.
 
 ## Next step
 
-The owner settles the AVIF quality (the orchestrator's question). Then: write the table
-and the quality into server.md, "Measured conversion quality"; delete the spike in the
-next commit; go on from step 3.
+Replanned 2026-12-17 after the measurement (eda62a4): no quality up to 95 reached 90 on
+every photo (95 gives 88.7 to 90.2; 98 is the lowest that reaches 90, larger than the
+source JPEG). The owner chose **quality 95** (`AVIF_QUALITY = 95`, speed 8); server.md's
+Converting bullet already says so. The implementer:
+
+1. Writes the table (the main one and the 96 to 100 check), the machine and the choice
+   into server.md under "Measured conversion quality", commits, and deletes the spike in
+   the next commit.
+2. Goes on from step 3. Two settled points: the animated WebP is read from `ffmpeg`'s
+   stdout (no scratch file); a decode of an AVIF whose alpha plane ravif left out falls
+   back to the picture alone, as `thumbnails::decode` does.
+3. Also makes an animated JPEG XL (`ffprobe` format `jpegxl_anim`) an animation in the
+   probe (`video_kind`), so that it is judged convertible and converted to animated
+   WebP, with a unit test over a written report.

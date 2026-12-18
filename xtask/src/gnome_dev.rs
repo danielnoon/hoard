@@ -35,8 +35,8 @@ fn cargo_args() -> Vec<&'static str> {
 }
 
 /// The four `hoard-devel` folders, from the environment's `XDG_*` variables and `HOME`:
-/// data, state, config and cache. An unset or empty variable, or a relative one, gives
-/// the default under `HOME`.
+/// data, state, config and cache. A non-empty variable is taken as it is, as GLib does;
+/// an unset or empty one gives the default under `HOME`.
 fn folders(env: &HashMap<String, String>) -> Result<[PathBuf; 4], String> {
     let home = env
         .get("HOME")
@@ -45,8 +45,8 @@ fn folders(env: &HashMap<String, String>) -> Result<[PathBuf; 4], String> {
     let pick = |variable: &str, default: &str| -> Result<PathBuf, String> {
         match env
             .get(variable)
+            .filter(|value| !value.is_empty())
             .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
         {
             Some(base) => Ok(base.join(FOLDER)),
             None => home
@@ -92,18 +92,41 @@ pub fn run(root: &Path, fresh: bool) -> Result<(), String> {
     let began = Instant::now();
     let env: HashMap<String, String> = std::env::vars().collect();
     let folders = folders(&env)?;
+    let exe = std::env::current_exe()
+        .map_err(|error| format!("could not find this program's own path: {error}"))?;
+    let binary = sibling_binary(&exe)?;
     build(root)?;
-    stop()?;
+    stop(owner_pid()?)?;
     if fresh {
         remove_folders(&folders)?;
     }
-    let log = start(root, &folders[1])?;
+    let log = start(&binary, &folders[1])?;
     eprintln!(
         "    started in {:.1} s; its log is {}",
         began.elapsed().as_secs_f64(),
         log.display()
     );
     Ok(())
+}
+
+/// The `hoard-gnome` that cargo built beside `exe` (xtask runs from the same target
+/// directory and profile as the build).
+fn sibling_binary(exe: &Path) -> Result<PathBuf, String> {
+    exe.parent()
+        .map(|dir| dir.join("hoard-gnome"))
+        .ok_or_else(|| format!("{} has no folder", exe.display()))
+}
+
+/// The process id in gdbus's `(uint32 1234,)`.
+fn parse_pid(output: &str) -> Option<u32> {
+    output
+        .split_once("uint32")?
+        .1
+        .trim_start()
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
 }
 
 fn build(root: &Path) -> Result<(), String> {
@@ -120,22 +143,26 @@ fn build(root: &Path) -> Result<(), String> {
     }
 }
 
+/// Runs `gdbus call` on the session bus with `args`.
+fn gdbus(args: &[&str]) -> Result<std::process::Output, String> {
+    Command::new("gdbus")
+        .args(["call", "--session"])
+        .args(args)
+        .output()
+        .map_err(|error| format!("could not run gdbus: {error}"))
+}
+
 /// Whether the session bus has an owner for the copy's name.
 fn has_owner() -> Result<bool, String> {
-    let output = Command::new("gdbus")
-        .args([
-            "call",
-            "--session",
-            "--dest",
-            "org.freedesktop.DBus",
-            "--object-path",
-            "/org/freedesktop/DBus",
-            "--method",
-            "org.freedesktop.DBus.NameHasOwner",
-            APP_ID,
-        ])
-        .output()
-        .map_err(|error| format!("could not run gdbus: {error}"))?;
+    let output = gdbus(&[
+        "--dest",
+        "org.freedesktop.DBus",
+        "--object-path",
+        "/org/freedesktop/DBus",
+        "--method",
+        "org.freedesktop.DBus.NameHasOwner",
+        APP_ID,
+    ])?;
     if !output.status.success() {
         return Err(format!(
             "gdbus could not ask the session bus ({}): {}",
@@ -146,11 +173,35 @@ fn has_owner() -> Result<bool, String> {
     Ok(String::from_utf8_lossy(&output.stdout).contains("true"))
 }
 
-/// Looks every `POLL` until the name's ownership is `wanted`; false past `LIMIT`.
-fn wait_for_owner(wanted: bool) -> Result<bool, String> {
+/// The process id of the name's owner, or none when it has none.
+fn owner_pid() -> Result<Option<u32>, String> {
+    if !has_owner()? {
+        return Ok(None);
+    }
+    let output = gdbus(&[
+        "--dest",
+        "org.freedesktop.DBus",
+        "--object-path",
+        "/org/freedesktop/DBus",
+        "--method",
+        "org.freedesktop.DBus.GetConnectionUnixProcessID",
+        APP_ID,
+    ])?;
+    if !output.status.success() {
+        // The owner went between the two questions.
+        return Ok(None);
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    parse_pid(&text)
+        .map(Some)
+        .ok_or_else(|| format!("gdbus answered with no process id: {}", text.trim()))
+}
+
+/// Looks every `POLL` until `done` says so; false past `LIMIT`.
+fn wait_until(mut done: impl FnMut() -> Result<bool, String>) -> Result<bool, String> {
     let began = Instant::now();
     loop {
-        if has_owner()? == wanted {
+        if done()? {
             return Ok(true);
         }
         if began.elapsed() >= LIMIT {
@@ -158,41 +209,38 @@ fn wait_for_owner(wanted: bool) -> Result<bool, String> {
         }
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll of the session bus: nothing announces the name's change to this program"
+            reason = "a poll of the session bus and /proc: nothing announces the change to this program"
         )]
         std::thread::sleep(POLL);
     }
 }
 
-/// Asks a running copy to quit and waits until its name has left the bus.
-fn stop() -> Result<(), String> {
-    if !has_owner()? {
+/// Asks the copy running as `old` to quit and waits until its name has left the bus and
+/// its process is gone.
+fn stop(old: Option<u32>) -> Result<(), String> {
+    let Some(old) = old else {
         return Ok(());
-    }
-    eprintln!("    asking the running development copy to quit");
-    let status = Command::new("gdbus")
-        .args([
-            "call",
-            "--session",
-            "--dest",
-            APP_ID,
-            "--object-path",
-            "/dev/beaw/Hoard/Devel",
-            "--method",
-            "org.gtk.Actions.Activate",
-            "quit",
-            "[]",
-            "{}",
-        ])
-        .stdout(Stdio::null())
-        .status()
-        .map_err(|error| format!("could not run gdbus: {error}"))?;
-    if !status.success() {
+    };
+    eprintln!("    asking the running development copy (pid {old}) to quit");
+    let output = gdbus(&[
+        "--dest",
+        APP_ID,
+        "--object-path",
+        "/dev/beaw/Hoard/Devel",
+        "--method",
+        "org.gtk.Actions.Activate",
+        "quit",
+        "[]",
+        "{}",
+    ])?;
+    if !output.status.success() {
         return Err(format!(
-            "gdbus could not activate the copy's quit action ({status})"
+            "gdbus could not activate the copy's quit action ({})",
+            output.status
         ));
     }
-    if wait_for_owner(false)? {
+    let gone = wait_until(|| Ok(!has_owner()? && !Path::new(&format!("/proc/{old}")).exists()))?;
+    if gone {
         Ok(())
     } else {
         Err(
@@ -203,9 +251,9 @@ fn stop() -> Result<(), String> {
     }
 }
 
-/// Starts the copy detached, its output in `<state>/dev-copy.log`, and waits for its
-/// name. Returns the log's path.
-fn start(root: &Path, state: &Path) -> Result<PathBuf, String> {
+/// Starts the copy at `binary` detached, its output in `<state>/dev-copy.log`, and waits
+/// until the name's owner is that process. Returns the log's path.
+fn start(binary: &Path, state: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(state)
         .map_err(|error| format!("could not create {}: {error}", state.display()))?;
     let log = state.join("dev-copy.log");
@@ -214,15 +262,39 @@ fn start(root: &Path, state: &Path) -> Result<PathBuf, String> {
     let again = file
         .try_clone()
         .map_err(|error| format!("could not open {}: {error}", log.display()))?;
-    let binary = root.join("target/debug/hoard-gnome");
-    Command::new(&binary)
+    let mut child = Command::new(binary)
         .stdin(Stdio::null())
         .stdout(file)
         .stderr(again)
         .process_group(0)
         .spawn()
         .map_err(|error| format!("could not start {}: {error}", binary.display()))?;
-    if wait_for_owner(true)? {
+    let mut failure = None;
+    let appeared = wait_until(|| {
+        if let Ok(Some(status)) = child.try_wait() {
+            failure = Some(format!(
+                "the development copy exited ({status}) before it took its name; the end of \
+                 {}:\n{}",
+                log.display(),
+                tail(&log)
+            ));
+            return Ok(true);
+        }
+        match owner_pid()? {
+            Some(pid) if pid == child.id() => Ok(true),
+            Some(pid) => {
+                failure = Some(format!(
+                    "another development copy took the app id first (pid {pid}); run this again"
+                ));
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    })?;
+    if let Some(failure) = failure {
+        return Err(failure);
+    }
+    if appeared {
         Ok(log)
     } else {
         Err(format!(
@@ -288,6 +360,26 @@ mod tests {
         .map(PathBuf::from);
         assert_eq!(got, want);
         assert!(folders(&env(&[])).is_err());
+    }
+
+    #[test]
+    fn a_relative_value_is_taken_as_it_is() {
+        let got = folders(&env(&[("HOME", "/home/a"), ("XDG_DATA_HOME", "rel")])).unwrap();
+        assert_eq!(got[0], PathBuf::from("rel/hoard-devel"));
+    }
+
+    #[test]
+    fn the_copy_is_started_beside_xtasks_own_executable() {
+        assert_eq!(
+            sibling_binary(Path::new("/t/debug/xtask")).unwrap(),
+            PathBuf::from("/t/debug/hoard-gnome")
+        );
+    }
+
+    #[test]
+    fn the_pid_is_read_from_gdbus_output() {
+        assert_eq!(parse_pid("(uint32 1234,)\n"), Some(1234));
+        assert_eq!(parse_pid("(true,)"), None);
     }
 
     #[test]

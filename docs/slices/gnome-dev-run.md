@@ -139,39 +139,7 @@ command itself (the orchestrator's check).
 
 ## Next step
 
-Orchestrator's run with the owner, 2026-12-17 (feedback, not evidence): the first
-`cargo xtask gnome-dev` built (25 s: the server and core were stale) and started the copy
-on the seeded library; the owner quit it by mistake with an item open, and the next run
-(0.4 s, nothing to build) reopened that item at the same size; a rule added to
-`style.css` turned the header bars red without a rebuild, and reverting it turned them
-back; after touching a `hoard-gnome` source file the command asked the old copy to
-quit, waited and restarted it in 3.0 s, on the same item; `--fresh` removed the folders
-and started it on an empty library (0.6 s), which `hoard-dev seed` then filled; stopped
-through its `quit` action, no panic, nothing left running.
-
-Review (Opus) found six defects; the implementer fixes them:
-
-1. **The binary path ignores cargo's target directory.** Start the `hoard-gnome` beside
-   xtask's own executable (`std::env::current_exe()`'s parent: xtask runs from the same
-   target directory and profile), not `root/target/debug`.
-2. **Success reported when another copy holds the name.** Before quitting, read the old
-   owner's PID (`gdbus call … --method
-   org.freedesktop.DBus.GetConnectionUnixProcessID dev.beaw.Hoard.Devel`, answer
-   `(uint32 1234,)`); after starting, wait until the name's owner's PID is the child's;
-   if the child exits first (`try_wait`) or another PID owns the name, fail: "another
-   development copy took the app id first (pid N); run this again".
-3. **The kept item is wiped when the copy quits before its library is made.**
-   `keep_devel_item` writes nothing while there is no core (as `keep_last_shown`), and
-   leaves the key as it is while a reopen it was given has not yet shown its item in
-   the viewer.
-4. **A relative `XDG_*` value disagrees with GLib.** Take any non-empty value as it is,
-   as GLib does; only an unset or empty one falls back to the default under `HOME`.
-   Update the test.
-5. **Design says the command waits for the copy to exit; the code waits only for the
-   name.** With the PID from step 2, wait (same 30 s limit, same poll) until that
-   process is gone as well as the name.
-6. **tooling.md's `TBD`.** Replace it with the measured times: a restart with nothing to
-   build about 0.5 s; after a change to `hoard-gnome` about 3 s; a first build after
-   the server or core changed about 25 s (2026-12-17).
-
-Then the tests and clippy of both crates, fmt, commit, report.
+The implementer fixed the review's six defects, 2026-12-17 (tests and clippy of both
+crates pass locally). Orchestrator: finish-slice. One limit of defect 3: the pending
+reopen is cleared only when the viewer is seen open at a quit, so an item that no longer
+exists keeps its key until another item is open at a quit.

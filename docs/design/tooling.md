@@ -228,8 +228,10 @@ unchanged. A pull request's screenshots and "Not verified" are written as before
 - `cargo xtask gnome-dev` builds it and restarts it; `hoard-dev seed` fills its library.
   The copy runs detached, so the command returns once its window's name is on the
   session bus, printing the log's path, `~/.local/state/hoard-devel/dev-copy.log`
-  (truncated at each start), and the seconds from the command to the new window; time
-  from command to window: TBD, the orchestrator records it after the run. Both count as
+  (truncated at each start), and the seconds from the command to the new window. Measured
+  on 2026-12-17: a restart with nothing to build about 0.5 s; after a change to
+  `hoard-gnome` about 3 s; a first build after the server or the core changed about
+  25 s. Both count as
   one build: one at a time, with a time limit, and never beside another
   build of the same session.
 - Showing its window on the owner's desktop needs the owner's leave, asked in the plan

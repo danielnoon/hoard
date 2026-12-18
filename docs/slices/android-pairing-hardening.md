@@ -53,7 +53,7 @@ in `toString()`, and an ask for the local-network permission always ends.
 - [ ] `android.md` describes what this slice built: the core made off the main thread
   and the splash screen held, the directory sync, the backup rules, the keys' redaction
   and content key, `LinkViewModel`'s saved link, and the asker's rules.
-- [ ] Locally: `./gradlew :app:testDebugUnitTest --tests 'dev.beaw.hoard.secrets.*'
+- [ ] Locally: `./gradlew :app:testHttpTestingUnitTest --tests 'dev.beaw.hoard.secrets.*'
   --tests 'dev.beaw.hoard.net.*' --tests 'dev.beaw.hoard.ui.pairing.*' --tests
   'dev.beaw.hoard.CoreStartupTest'` passes. CI's `android` job passes on the pushed head.
 
@@ -183,11 +183,30 @@ followed by `./gradlew --stop`, under `timeout 1200`. CI runs the rest.
 
 ## State
 
-Built: steps 1 to 7, with host tests passing (`:app:testHttpTestingUnitTest` over the named
-classes). Departures: no `coroutines-test` dependency, so `Attempt` takes an optional scope
-for host tests; `pairingContentKey` hashes the link and the key's redacted text, since
-`kotlinx-serialization-json` is not a dependency.
+Approved by the owner, 2026-12-18. Built (2aed07f0). finish-slice: scope matches the
+plan; design file checked (one line fixed: the core's failure page is issue #152);
+review done (large model), findings below are being fixed; CI on the pushed head pending.
 
 ## Next step
 
-The orchestrator checks, reviews and closes the slice.
+Review fixes, all in this slice's files (then the orchestrator pushes and reruns CI):
+
+1. **Defect: a link arriving before the core is made is lost after a restore.**
+   `MainActivity`: hold the link to open in a `pendingLink: String?` saved in
+   `onSaveInstanceState` (the link is already allowed in saved state, as the keys hold
+   it). In `onCreate`: `pendingLink = savedInstanceState?.getString(KEY) ?:` (the link of
+   `intent` when `savedInstanceState == null`, else `null`). `onNewIntent`: `setIntent`,
+   then if the core is made `link.open(it)`, else `pendingLink = it` (the newest wins).
+   In the block after `await`: open `pendingLink` if set, then clear it. One private
+   `linkOf(intent): String?` keeps today's rules (not `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`,
+   `ACTION_VIEW`, `dataString`). Covers a restored process getting a link by
+   `onNewIntent` and a rotation during the splash on a cold start from a link. Update
+   android.md's sentence on `onNewIntent` to say this.
+2. **No blank frame:** the `OnPreDrawListener` releases on a flag set right after
+   `setContent`, not on `CoreStartup.ready`.
+3. **No look started inside composition:** touch `link` (and `forgetting`) in the block
+   before `setContent`, so `LinkViewModel.init` runs outside the first composition.
+4. **`KeystoreSecretStoreTest` truncated-line test:** also assert that no
+   `device-tokens.damaged` exists, so it proves the cipher's tag fails.
+5. **`LinkViewModelTest`:** bound `http.reached.await()` with `withTimeout`, as the
+   test's other wait is.

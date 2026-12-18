@@ -166,7 +166,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `setContent`, and creates the ViewModels that read the core, only after
   `CoreStartup.await()` returns it; a link that arrives by `onNewIntent` before then waits
   for that. A core that cannot be made fails as an uncaught exception, rethrown by
-  `await` on the main thread (its page: [android-screens.md](android-screens.md)). It also holds
+  `await` on the main thread (a page for it is issue #152). It also holds
   `openElsewhere`, the viewer's Open in another app over the same HTTP client.
 - **Backup**: Android's backup and device-to-device transfer leave out `files/core`
   (`res/xml/backup_rules.xml` for `android:fullBackupContent`,

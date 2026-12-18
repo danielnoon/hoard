@@ -2,7 +2,10 @@
 //! (docs/design/server.md, "The set"; decision 0071).
 //!
 //! [`judge`] reads what `ffprobe` reported of a file, with the probe's facts, and answers
-//! whether the file is in the set, convertible into it, or neither.
+//! whether the file is in the set, convertible into it, or neither; [`conversion`], what
+//! a convertible picture or animation becomes (docs/design/server.md, "Converting").
+
+pub mod jxl;
 
 use hoard_api::Kind;
 
@@ -86,6 +89,44 @@ pub fn judge(report: &Report, facts: &Facts) -> Judgement {
         Judgement::InSet
     } else {
         Judgement::Convertible
+    }
+}
+
+/// What a convertible picture or animation becomes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Conversion {
+    /// A still picture stored without loss, or one the server cannot tell.
+    Png,
+    /// Any other still picture.
+    Avif,
+    /// An animation, lossless when the source is.
+    AnimatedWebp { lossless: bool },
+}
+
+/// What the convertible file of `report` and `facts`, whose first bytes are `head`,
+/// becomes; `None` for a video or a sound, which this does not convert.
+pub fn conversion(report: &Report, facts: &Facts, head: &[u8]) -> Option<Conversion> {
+    let codec = report
+        .streams()
+        .iter()
+        .find(|stream| stream.is_picture())
+        .and_then(Stream::codec_name)
+        .unwrap_or_default();
+    let jxl_lossless = || jxl::lossless(head) != Some(false);
+    match facts.kind? {
+        Kind::Image => Some(match codec {
+            "hevc" | "av1" | "jpeg2000" => Conversion::Avif,
+            "jpegxl" if !jxl_lossless() => Conversion::Avif,
+            _ => Conversion::Png,
+        }),
+        Kind::Animation => Some(Conversion::AnimatedWebp {
+            lossless: match codec {
+                "jpegxl" | "jpegxl_anim" => jxl_lossless(),
+                "av1" | "hevc" => false,
+                _ => true,
+            },
+        }),
+        Kind::Video | Kind::Audio | Kind::Unknown => None,
     }
 }
 
@@ -458,6 +499,93 @@ mod tests {
             cover,
         ];
         assert_eq!(judged(file(MP4, None, streams)), InSet);
+    }
+
+    /// What the convertible file of `value` becomes, its head `head`.
+    fn converted(value: Value, head: &[u8]) -> Option<Conversion> {
+        let report = report(value);
+        conversion(&report, &probe::facts(&report), head)
+    }
+
+    /// A bare JPEG XL codestream, small, whose metadata is all default but `xyb_encoded`.
+    fn jxl(xyb: bool) -> Vec<u8> {
+        // small, 8 high, ratio 1; not all default, no extra fields; 8 bits; modular 16;
+        // no extra channels; then xyb_encoded.
+        let bits: u32 = 0b1 | 0b001 << 6 | 1 << 14 | u32::from(xyb) << 17;
+        let mut head = b"\xff\x0a".to_vec();
+        head.extend(bits.to_le_bytes());
+        head
+    }
+
+    #[test]
+    fn a_still_picture_stored_without_loss_becomes_png_and_another_avif() {
+        let still = |format: &str, brand: Option<&str>, codec: &str| {
+            file(
+                format,
+                brand,
+                vec![picture(codec, json!({"nb_frames": "1"}))],
+            )
+        };
+        assert_eq!(
+            converted(still("tiff_pipe", None, "tiff"), b""),
+            Some(Conversion::Png)
+        );
+        assert_eq!(
+            converted(still("bmp_pipe", None, "bmp"), b""),
+            Some(Conversion::Png)
+        );
+        assert_eq!(
+            converted(still(MP4, Some("heic"), "hevc"), b""),
+            Some(Conversion::Avif)
+        );
+        assert_eq!(
+            converted(still(MP4, Some("avif"), "av1"), b""),
+            Some(Conversion::Avif)
+        );
+        assert_eq!(
+            converted(still("j2k_pipe", None, "jpeg2000"), b""),
+            Some(Conversion::Avif)
+        );
+        let jpegxl = still("jpegxl_pipe", None, "jpegxl");
+        assert_eq!(
+            converted(jpegxl.clone(), &jxl(false)),
+            Some(Conversion::Png)
+        );
+        assert_eq!(
+            converted(jpegxl.clone(), &jxl(true)),
+            Some(Conversion::Avif)
+        );
+        // Where the server cannot tell, a PNG.
+        assert_eq!(converted(jpegxl, b"\xff\x0a"), Some(Conversion::Png));
+    }
+
+    #[test]
+    fn an_animation_becomes_animated_webp_lossless_when_the_source_is() {
+        let apng = file("apng", None, vec![picture("apng", json!({}))]);
+        assert_eq!(
+            converted(apng, b""),
+            Some(Conversion::AnimatedWebp { lossless: true })
+        );
+        let avis = file(MP4, Some("avis"), vec![picture("av1", json!({}))]);
+        assert_eq!(
+            converted(avis, b""),
+            Some(Conversion::AnimatedWebp { lossless: false })
+        );
+        let heif = file(MP4, Some("msf1"), vec![picture("hevc", json!({}))]);
+        assert_eq!(
+            converted(heif, b""),
+            Some(Conversion::AnimatedWebp { lossless: false })
+        );
+    }
+
+    #[test]
+    fn a_video_and_a_sound_are_not_converted_here() {
+        let mov = file(MP4, Some("qt"), vec![video("h264", "High", "yuv420p")]);
+        assert_eq!(converted(mov, b""), None);
+        assert_eq!(
+            converted(file("asf", None, vec![sound("wmav2")]), b""),
+            None
+        );
     }
 
     #[test]

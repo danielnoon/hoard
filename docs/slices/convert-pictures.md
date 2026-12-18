@@ -181,6 +181,19 @@ writes, which `Probe::ended` reads; a conversion's file name takes the new exten
 Approved by the owner, 2026-12-17, with the large model for the implementer; the
 measurement's sources approved and downloaded.
 
+2026-12-17, implementer: step 1 run (`spikes/convert-avif-quality/`, results in its
+`results/`, committed and **not yet deleted**). The rule picks a quality above 95: at
+95 the photos score phone-12mp 88.66, large-45mp 89.19, alpha-photo-31mp 89.33,
+camera-24mp 90.17, small-1280 92.19; phone-12mp first reaches 90 at 98 (6.7 MB, above
+its 5.7 MB JPEG), and at 100 scores 90.69. Per the plan the implementer returned with
+the numbers before going on. Done meanwhile, independent of the quality: the JPEG XL
+reader (`formats::jxl`, step 4, its unit tests pass and it agrees with libjxl's own
+lossless and lossy files), `formats::Conversion` and `formats::conversion` (step 5,
+unit-tested), migration `0019-originals` (step 2, the migrations' tests pass). Nothing
+uses them yet. The server.md table is not written.
+
 ## Next step
 
-The implementer builds the plan from step 1.
+The owner settles the AVIF quality (the orchestrator's question). Then: write the table
+and the quality into server.md, "Measured conversion quality"; delete the spike in the
+next commit; go on from step 3.

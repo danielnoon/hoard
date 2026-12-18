@@ -47,6 +47,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0016-item-source"),
     migration!("0017-four-kinds"),
     migration!("0018-refused-items"),
+    migration!("0019-originals"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own

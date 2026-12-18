@@ -52,6 +52,26 @@ pub fn tags_shown(pane: PaneState) -> bool {
     )
 }
 
+/// Where the focus goes when it was in the editing form's tag entry and the pane now
+/// draws `state`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FocusGoes {
+    /// The tag entry is still there.
+    Stays,
+    /// To Try Again.
+    TryAgain,
+    /// To the media.
+    Media,
+}
+
+pub fn tags_focus_goes(state: PaneState) -> FocusGoes {
+    match state {
+        PaneState::Failed { can_retry: true } => FocusGoes::TryAgain,
+        PaneState::Failed { can_retry: false } | PaneState::Gone => FocusGoes::Media,
+        _ => FocusGoes::Stays,
+    }
+}
+
 /// What the pane draws for `state`, `waited_a_second` once the details have been waited
 /// for for a second.
 pub fn pane_state(state: &ViewerState, waited_a_second: bool) -> PaneState {
@@ -245,6 +265,21 @@ pub fn file_rows(files: &DetailsFiles) -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_focus_in_the_tag_entry_goes_where_the_form_gives_way() {
+        assert_eq!(tags_focus_goes(PaneState::Ready), FocusGoes::Stays);
+        assert_eq!(tags_focus_goes(PaneState::Title), FocusGoes::Stays);
+        assert_eq!(
+            tags_focus_goes(PaneState::Failed { can_retry: true }),
+            FocusGoes::TryAgain
+        );
+        assert_eq!(
+            tags_focus_goes(PaneState::Failed { can_retry: false }),
+            FocusGoes::Media
+        );
+        assert_eq!(tags_focus_goes(PaneState::Gone), FocusGoes::Media);
+    }
+
     #[test]
     fn the_form_follows_the_right_to_edit() {
         assert_eq!(form_for(true, true), Form::Editing);

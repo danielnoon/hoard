@@ -1265,6 +1265,9 @@ impl ViewerPage {
     /// Ctrl+T: opens the details and puts the focus in the tag entry. Where the form
     /// has given way to something else, it opens the details and does no more.
     fn add_tags(self: &Rc<Self>) {
+        if let Some(entry) = self.pane.tag_entry() {
+            entry.close_suggestions();
+        }
         self.set_details(true);
         if !self.pane.focus_tags() {
             // The pane may not be on screen yet.
@@ -2109,6 +2112,10 @@ impl ViewerPage {
 impl Drop for ViewerPage {
     fn drop(&mut self) {
         self.stop_player();
+        // The item is left: an edit that fails now names it, and has no Try Again.
+        if let Some(edits) = &self.edits {
+            edits.shows(None);
+        }
         self.viewer.unwatch(self.watch);
         for timer in [self.hide.take(), self.wait.take()].into_iter().flatten() {
             timer.remove();

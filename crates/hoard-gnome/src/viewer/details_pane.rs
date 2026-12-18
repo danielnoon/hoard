@@ -45,6 +45,8 @@ struct EditForm {
     /// The sections that are not typed in: Collections, Fields, File, and what stands in
     /// their place while the details load or could not be read.
     rest: gtk::Box,
+    /// The title and description the head shows, to draw it again only when they change.
+    head_shows: RefCell<Option<(Option<String>, Option<String>)>>,
 }
 
 /// What was drawn last, to draw again only when it changes.
@@ -74,6 +76,8 @@ pub struct DetailsPane {
     waited: Cell<bool>,
     wait: RefCell<Option<glib::SourceId>>,
     drawn: RefCell<Option<Drawn>>,
+    /// Try Again of the load that failed, when it is drawn.
+    retry_button: RefCell<Option<gtk::Button>>,
 }
 
 impl DetailsPane {
@@ -123,6 +127,7 @@ impl DetailsPane {
             waited: Cell::new(false),
             wait: RefCell::new(None),
             drawn: RefCell::new(None),
+            retry_button: RefCell::new(None),
         });
         pane.choose_form();
         pane
@@ -148,6 +153,12 @@ impl DetailsPane {
         if self.form.replace(form) == form {
             return false;
         }
+        // The form the focus was in goes; it goes to the media.
+        let had_focus = self
+            .root
+            .root()
+            .and_then(|root| root.focus())
+            .is_some_and(|focus| focus.is_ancestor(&self.root));
         match form {
             Form::Editing => {
                 let root = self.edit_form();
@@ -157,6 +168,9 @@ impl DetailsPane {
         }
         // What was drawn is of the other form.
         *self.drawn.borrow_mut() = None;
+        if had_focus {
+            self.focus_target.grab_focus();
+        }
         true
     }
 
@@ -192,6 +206,7 @@ impl DetailsPane {
             tags,
             entry,
             rest,
+            head_shows: RefCell::new(None),
         });
         root
     }
@@ -206,8 +221,7 @@ impl DetailsPane {
         let edit = self.edit.borrow();
         match edit.as_ref() {
             Some(edit) if self.form.get() == Form::Editing && edit.tags.is_visible() => {
-                edit.entry.focus_text();
-                true
+                edit.entry.focus_text()
             }
             _ => false,
         }
@@ -305,14 +319,46 @@ impl DetailsPane {
         }
         // A rebuild removes what had the focus: it goes back to the media.
         let drawn_into = self.sections_box();
-        let had_focus = self
-            .root
-            .root()
-            .and_then(|root| root.focus())
+        let focus = self.root.root().and_then(|root| root.focus());
+        let had_focus = focus
+            .as_ref()
             .is_some_and(|focus| focus.is_ancestor(&drawn_into));
-        self.draw(&drawn);
-        if had_focus {
+        let in_tags = self.edit.borrow().as_ref().is_some_and(|edit| {
+            self.form.get() == Form::Editing
+                && focus
+                    .as_ref()
+                    .is_some_and(|focus| focus.is_ancestor(&edit.tags))
+        });
+        let head_changed = self.head_changed(&drawn);
+        let in_head = head_changed
+            && self.edit.borrow().as_ref().is_some_and(|edit| {
+                self.form.get() == Form::Editing
+                    && focus
+                        .as_ref()
+                        .is_some_and(|focus| focus.is_ancestor(&edit.head))
+            });
+        self.draw(&drawn, head_changed);
+        if had_focus || in_head {
             self.focus_target.grab_focus();
+        }
+        if in_tags {
+            match details::tags_focus_goes(drawn.state) {
+                details::FocusGoes::Stays => {}
+                details::FocusGoes::Media => {
+                    self.focus_target.grab_focus();
+                }
+                details::FocusGoes::TryAgain => {
+                    let retry = self.retry_button.borrow().clone();
+                    match retry {
+                        Some(retry) => {
+                            retry.grab_focus();
+                        }
+                        None => {
+                            self.focus_target.grab_focus();
+                        }
+                    }
+                }
+            }
         }
         // The editing form keeps its place from item to item.
         if new_item && self.form.get() == Form::Viewing {
@@ -321,7 +367,30 @@ impl DetailsPane {
         *self.drawn.borrow_mut() = Some(drawn);
     }
 
-    fn draw(self: &Rc<Self>, drawn: &Drawn) {
+    /// Whether the editing form's head must be drawn again for `drawn`: it is when what it
+    /// shows changed. Always for the other form, which has no head of its own.
+    fn head_changed(&self, drawn: &Drawn) -> bool {
+        let edit = self.edit.borrow();
+        let Some(edit) = edit.as_ref().filter(|_| self.form.get() == Form::Editing) else {
+            return true;
+        };
+        let shows = (drawn.state != PaneState::Gone).then(|| {
+            (
+                drawn.title.clone(),
+                drawn
+                    .details
+                    .as_ref()
+                    .and_then(|details| details.description.clone())
+                    .filter(|description| !description.is_empty()),
+            )
+        });
+        let changed = *edit.head_shows.borrow() != shows;
+        *edit.head_shows.borrow_mut() = shows;
+        changed
+    }
+
+    fn draw(self: &Rc<Self>, drawn: &Drawn, head_changed: bool) {
+        self.retry_button.borrow_mut().take();
         let into = self.sections_box();
         while let Some(child) = into.first_child() {
             into.remove(&child);
@@ -329,7 +398,7 @@ impl DetailsPane {
         // The editing form's head is its own box, and its tag entry stays.
         let head_into = match &*self.edit.borrow() {
             Some(edit) if self.form.get() == Form::Editing => {
-                while let Some(child) = edit.head.first_child() {
+                while head_changed && let Some(child) = edit.head.first_child() {
                     edit.head.remove(&child);
                 }
                 edit.tags.set_visible(details::tags_shown(drawn.state));
@@ -344,7 +413,7 @@ impl DetailsPane {
         let description = details
             .and_then(|details| details.description.clone())
             .filter(|description| !description.is_empty());
-        if drawn.title.is_some() || description.is_some() {
+        if head_changed && (drawn.title.is_some() || description.is_some()) {
             let head = gtk::Box::new(gtk::Orientation::Vertical, 6);
             if let Some(title) = &drawn.title {
                 head.append(&text_label(title, &["title-2"]));
@@ -384,6 +453,7 @@ impl DetailsPane {
                         }
                     });
                     failed.append(&retry);
+                    *self.retry_button.borrow_mut() = Some(retry);
                 }
                 into.append(&failed);
             }

@@ -363,6 +363,39 @@ pub fn pasted(text: &str) -> String {
     out
 }
 
+/// Tells a key pressed on its own from one repeating because it is held: a press of the
+/// key that is already down is a repeat. Shared by the text and the chips, so that a
+/// Backspace held while the focus moves to a chip stays a repeat there.
+pub struct Held<K> {
+    down: Cell<Option<K>>,
+}
+
+impl<K> Default for Held<K> {
+    fn default() -> Self {
+        Held {
+            down: Cell::new(None),
+        }
+    }
+}
+
+impl<K: Copy + PartialEq> Held<K> {
+    /// A press; whether it repeats a key still down.
+    pub fn press(&self, key: K) -> bool {
+        self.down.replace(Some(key)) == Some(key)
+    }
+
+    pub fn release(&self, key: K) {
+        if self.down.get() == Some(key) {
+            self.down.set(None);
+        }
+    }
+
+    /// The focus left the entry: no key is known to be down.
+    pub fn clear(&self) {
+        self.down.set(None);
+    }
+}
+
 /// The tag entry's idea of the item it adds to, which a step changes.
 #[derive(Debug, Default)]
 pub struct Target {
@@ -458,7 +491,7 @@ struct Inner {
     /// At the field's end, while an edit takes more than a second.
     spinner: adw::Spinner,
     /// Whether Backspace is down, so that a press that repeats is known.
-    backspace_down: Cell<bool>,
+    held: Held<gdk::Key>,
 }
 
 /// What the entry in the details asks of the page.
@@ -555,7 +588,7 @@ impl TagEntry {
             tags: RefCell::new(Vec::new()),
             target: RefCell::default(),
             spinner,
-            backspace_down: Cell::new(false),
+            held: Held::default(),
         });
         inner.connect();
         TagEntry { inner }
@@ -605,8 +638,8 @@ impl TagEntry {
     }
 
     /// Puts the keyboard's focus in the text.
-    pub fn focus_text(&self) {
-        self.inner.text.grab_focus();
+    pub fn focus_text(&self) -> bool {
+        self.inner.text.grab_focus_without_selecting()
     }
 
     /// Whether the focus is on a chip.
@@ -657,10 +690,8 @@ impl Inner {
         keys.connect_key_released({
             let inner = Rc::downgrade(self);
             move |_, key, _, _| {
-                if key == gdk::Key::BackSpace
-                    && let Some(inner) = inner.upgrade()
-                {
-                    inner.backspace_down.set(false);
+                if let Some(inner) = inner.upgrade() {
+                    inner.held.release(key);
                 }
             }
         });
@@ -684,6 +715,18 @@ impl Inner {
             }
         });
         self.text.add_controller(focus);
+        let within = gtk::EventControllerFocus::new();
+        within.connect_contains_focus_notify({
+            let inner = Rc::downgrade(self);
+            move |within| {
+                if !within.contains_focus()
+                    && let Some(inner) = inner.upgrade()
+                {
+                    inner.held.clear();
+                }
+            }
+        });
+        self.root.add_controller(within);
         // A click in the field's blank part goes to the text.
         let click = gtk::GestureClick::new();
         click.connect_released({
@@ -753,7 +796,9 @@ impl Inner {
             gdk::Key::Tab
                 if open && plain && (self.mode == Mode::Options || selected.is_some()) =>
             {
-                if self.commit(selected) {
+                let made = self.commit(selected);
+                // A row chosen that the item carries empties the text and keeps the focus.
+                if made || (self.mode == Mode::Details && selected.is_some()) {
                     glib::Propagation::Stop
                 } else {
                     self.popover.popdown();
@@ -767,7 +812,7 @@ impl Inner {
                 } else {
                     TextKey::Backspace
                 };
-                let repeat = key == gdk::Key::BackSpace && self.backspace_down.replace(true);
+                let repeat = self.held.press(key);
                 let at_start = self.text.selection_bounds().is_none() && self.text.position() == 0;
                 let chips = self.chips.borrow().chips().len();
                 match text_key(self.mode, which, empty_text, at_start, repeat, chips) {
@@ -1042,6 +1087,14 @@ impl Inner {
                 None => glib::Propagation::Proceed,
             }
         });
+        keys.connect_key_released({
+            let inner = Rc::downgrade(self);
+            move |_, key, _, _| {
+                if let Some(inner) = inner.upgrade() {
+                    inner.held.release(key);
+                }
+            }
+        });
         name.add_controller(keys);
         widget
     }
@@ -1084,14 +1137,17 @@ impl Inner {
                 None => return glib::Propagation::Proceed,
             }
         };
+        let repeat = self.held.press(key);
         match chip_key(pressed, index, count) {
+            // A key held down removes the one chip and no more.
+            ChipAction::Remove { .. } if repeat => {}
             ChipAction::Remove { then } => {
                 self.focus_to(then);
                 self.remove_tag(tag);
             }
             ChipAction::Move(to) => self.focus_to(to),
             ChipAction::Type => {
-                self.text.grab_focus();
+                self.text.grab_focus_without_selecting();
                 if let Some(c) = key.to_unicode() {
                     let mut at = self.text.position();
                     self.text.insert_text(&c.to_string(), &mut at);
@@ -1107,7 +1163,7 @@ impl Inner {
         match to {
             Focus::Chip(index) => self.focus_chip(index),
             Focus::Entry => {
-                self.text.grab_focus();
+                self.text.grab_focus_without_selecting();
             }
         }
     }
@@ -1143,7 +1199,7 @@ impl Inner {
         match at {
             Some(index) => self.focus_chip(index),
             None => {
-                self.text.grab_focus();
+                self.text.grab_focus_without_selecting();
             }
         }
     }
@@ -1528,6 +1584,21 @@ mod tests {
             ChipAction::Move(Focus::Entry)
         );
         assert_eq!(chip_key(ChipKey::Character, 0, 3), ChipAction::Type);
+    }
+
+    #[test]
+    fn a_press_of_a_key_still_down_is_a_repeat() {
+        let held = Held::<u32>::default();
+        assert!(!held.press(1));
+        assert!(held.press(1));
+        held.release(1);
+        assert!(!held.press(1));
+        // Another key's release leaves it down; another key's press is its own.
+        held.release(2);
+        assert!(held.press(1));
+        assert!(!held.press(2));
+        held.clear();
+        assert!(!held.press(2));
     }
 
     #[test]

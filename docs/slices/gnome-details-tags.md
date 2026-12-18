@@ -142,56 +142,12 @@ None yet.
 
 ## State
 
-Approved by the owner, 2026-12-18. Built by the implementer (0c7f7b65, 39e49bd8,
-92f36783); main merged in between (1d74a3af). finish-slice: step 1 (each named test
-exists and passes for the implementer; GUI checks are for the owner's eyes), step 3
-(scope: every file accounted for; `progress.rs`, decision 0079 and others came from
-main) done; step 2 CI running on the pushed head; step 5 review (large model) running.
-Known gap from the report: the editing form's "focus goes to Try Again" on a failed
-load is not built (gnome-screens.md, Editing the details) — to fix in the review round.
+Built and committed on track/gnome-editing, with the ten review findings of 2026-12-18
+fixed (key-repeat tracking, left-item toasts, no Try Again for `NoLibrary`, a quitting
+flag, focus on a failed or gone load and at a role change, Ctrl+T and focus without
+selecting, per-item spinner, toast lifetime, nameless items). Not seen by anyone's eyes:
+all GUI behaviour.
 
 ## Next step
 
-The review (large model, 2026-12-18) found these; the implementer fixes them all in
-this slice's files, with a test wherever the logic can be pulled into a pure function
-or a widget-free model, then reports:
-
-1. Backspace's "press of its own" (`tag_entry.rs` ~657-666, ~764-786; `chip_pressed`
-   ~1037-1084): the flag is cleared only on a release in the text, so after Backspace
-   moves to a chip the next real press counts as a repeat, and a held Backspace on a
-   chip removes every chip in turn. Clear the flag on focus leave; on a chip, a repeat
-   (GDK key repeat, or a key still down) removes nothing. Test the repeat tracking.
-2. An edit that fails after the viewer was left (`Edits::shown` changes only in
-   `take`): in `Drop for ViewerPage` tell `Edits` the item is left (`shows(None)`), so
-   the late toast names the item and has no button, and a Try Again toast already up
-   is withdrawn.
-3. `failure_toast` offers Try Again for `NoLibrary`; core.md says only `NoAnswer` and
-   `Failed`. Fix and test.
-4. Quitting (`application.rs` `quit_now` ~750-778): during the up-to-2 s wait Hoard can
-   be opened again and quit twice. Set a quitting flag before the wait, so `activate()`
-   does nothing (gnome-screens.md, "Opening Hoard meanwhile does nothing") and a second
-   `quit()` does not send `Event::Quit` again.
-5. Focus lost when the editing form hides or rebuilds what has it (`details_pane.rs`
-   `show`/`draw` ~280-340, `choose_form`): focus in the tag entry when the read fails
-   goes to Try Again, when the item is gone to the media; focus on the title or
-   description label survives a redraw (do not rebuild `edit.head` if nothing changed,
-   or move the focus as before this slice); focus in the form at a role change goes
-   to the media (or the same place in the new form). The editing form's "focus goes to
-   Try Again" on a failed load is part of this.
-6. Ctrl+T with the suggestions open closes them; focusing the text uses
-   `grab_focus_without_selecting` (Ctrl+T, the chip's "type returns to the entry", and
-   the step), so typed text is not selected and replaced.
-7. `focus_tags` returns whether `grab_focus` succeeded, so Ctrl+T's idle retry runs
-   when the pane is not yet on screen.
-8. The retry toast holds `Rc<Edits>` forever: clear `retry` on the toast's
-   `dismissed`, and do not keep the viewer alive through it.
-9. The spinner is per `Edits`, not per item: count slow edits by item, and show the
-   spinner only for the item shown.
-10. Hardening: with no title and no file name the late toast must not read "“”"; use
-    the item's title, else its file name, else the toast without the item's name.
-    Tab on a chosen suggestion the item already carries empties the text and keeps the
-    focus in the entry.
-
-Dropped: carried tags may be suggested while a stepped-to item's details load. The
-carried tags are not known until the read answers, and adding a tag the item has is a
-no-op at the server.
+The orchestrator checks the fixes, then closes the slice.

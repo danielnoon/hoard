@@ -5,6 +5,7 @@
 //! What decides is in functions without GTK: [`failure_toast`] and [`escape_step`].
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,7 +41,8 @@ pub struct ToastText {
 }
 
 /// The toast for `error` of `edit`. `make_tags` is whether the role may make tags;
-/// `left` is the name (title or file name) of the item when the viewer has left it.
+/// `left` is the name (title or file name) of the item when the viewer has left it: an
+/// empty name is an item with neither, and the toast then does not name it.
 pub fn failure_toast(
     error: &EditError,
     edit: &Edit,
@@ -56,18 +58,16 @@ pub fn failure_toast(
             _ => strings::can_no_longer_edit().to_owned(),
         });
     }
-    let text = match (edit, left) {
+    let named = left.map(|name| (!name.trim().is_empty()).then_some(name));
+    let text = match (edit, named.flatten()) {
         (Edit::Add { name, .. }, None) => strings::could_not_add_tag(name),
         (Edit::Remove { name }, None) => strings::could_not_remove_tag(name),
         (Edit::Add { name, .. }, Some(item)) => strings::could_not_add_tag_to_item(name, item),
         (Edit::Remove { name }, Some(item)) => strings::could_not_remove_tag_from_item(name, item),
     };
     // Only a failure that may pass is tried again, and not once its item is left.
-    let retry = left.is_none()
-        && matches!(
-            error,
-            EditError::NoAnswer { .. } | EditError::Failed { .. } | EditError::NoLibrary
-        );
+    let retry =
+        left.is_none() && matches!(error, EditError::NoAnswer { .. } | EditError::Failed { .. });
     ToastText { text, retry }
 }
 
@@ -118,6 +118,30 @@ pub fn escape_step(state: EscapeState) -> EscapeStep {
     }
 }
 
+/// The edits past a second without an answer, counted by item: the spinner shows for
+/// the item shown only.
+#[derive(Debug, Default)]
+struct Slow(HashMap<String, u32>);
+
+impl Slow {
+    fn begin(&mut self, item: &str) {
+        *self.0.entry(item.to_owned()).or_default() += 1;
+    }
+
+    fn end(&mut self, item: &str) {
+        if let Some(count) = self.0.get_mut(item) {
+            *count -= 1;
+            if *count == 0 {
+                self.0.remove(item);
+            }
+        }
+    }
+
+    fn busy(&self, shown: Option<&str>) -> bool {
+        shown.is_some_and(|item| self.0.contains_key(item))
+    }
+}
+
 /// The commands that edit the tags of an item, begun from the details.
 pub struct Edits {
     viewer: Arc<ItemViewer>,
@@ -127,9 +151,8 @@ pub struct Edits {
     make_tags: Cell<bool>,
     /// The toast with Try Again that is up.
     retry: RefCell<Option<adw::Toast>>,
-    /// How many commands are past a second without an answer.
-    slow: Cell<u32>,
-    /// Told whether any command is slow.
+    slow: RefCell<Slow>,
+    /// Told whether a command on the item shown is slow.
     on_slow: Box<dyn Fn(bool)>,
 }
 
@@ -145,7 +168,7 @@ impl Edits {
             shown: RefCell::new(None),
             make_tags: Cell::new(false),
             retry: RefCell::new(None),
-            slow: Cell::new(0),
+            slow: RefCell::default(),
             on_slow,
         })
     }
@@ -159,7 +182,13 @@ impl Edits {
         if *self.shown.borrow() != item {
             self.dismiss_retry();
             *self.shown.borrow_mut() = item;
+            self.refresh_busy();
         }
+    }
+
+    fn refresh_busy(&self) {
+        let busy = self.slow.borrow().busy(self.shown.borrow().as_deref());
+        (self.on_slow)(busy);
     }
 
     fn dismiss_retry(&self) {
@@ -202,10 +231,11 @@ impl Edits {
         let slow = glib::timeout_add_local_once(SPINNER_AFTER, {
             let this = self.clone();
             let is_slow = is_slow.clone();
+            let item = item.clone();
             move || {
                 is_slow.set(true);
-                this.slow.set(this.slow.get() + 1);
-                (this.on_slow)(true);
+                this.slow.borrow_mut().begin(&item);
+                this.refresh_busy();
             }
         });
         glib::spawn_future_local(async move {
@@ -216,10 +246,8 @@ impl Edits {
             };
             drop(guard);
             if is_slow.get() {
-                this.slow.set(this.slow.get().saturating_sub(1));
-                if this.slow.get() == 0 {
-                    (this.on_slow)(false);
-                }
+                this.slow.borrow_mut().end(&item);
+                this.refresh_busy();
             } else {
                 slow.remove();
             }
@@ -244,16 +272,31 @@ impl Edits {
         let toast = adw::Toast::new(&toast_text.text);
         if toast_text.retry {
             toast.set_button_label(Some(strings::try_again()));
-            let this = self.clone();
+            // Weak, so that a toast left up does not keep the edits, and through them the
+            // viewer, alive.
+            let weak = Rc::downgrade(self);
             toast.connect_button_clicked(move |_| {
-                this.retry.borrow_mut().take();
-                this.send(
-                    item.clone(),
-                    title.clone(),
-                    edit.clone(),
-                    add.clone(),
-                    remove,
-                );
+                if let Some(this) = weak.upgrade() {
+                    this.retry.borrow_mut().take();
+                    this.send(
+                        item.clone(),
+                        title.clone(),
+                        edit.clone(),
+                        add.clone(),
+                        remove,
+                    );
+                }
+            });
+            toast.connect_dismissed({
+                let weak = Rc::downgrade(self);
+                move |toast| {
+                    if let Some(this) = weak.upgrade() {
+                        let mut slot = this.retry.borrow_mut();
+                        if slot.as_ref() == Some(toast) {
+                            slot.take();
+                        }
+                    }
+                }
             });
             self.dismiss_retry();
             *self.retry.borrow_mut() = Some(toast.clone());
@@ -300,6 +343,37 @@ mod tests {
         let toast = failure_toast(&no_answer(), &remove(), true, None);
         assert_eq!(toast.text, "Couldn't remove the tag “ink”");
         assert!(toast.retry);
+    }
+
+    #[test]
+    fn no_library_is_not_tried_again() {
+        let toast = failure_toast(&EditError::NoLibrary, &add(true), true, None);
+        assert_eq!(toast.text, "Couldn't add the tag “ink”");
+        assert!(!toast.retry);
+    }
+
+    #[test]
+    fn an_item_with_no_name_is_not_named() {
+        for name in ["", "  "] {
+            let toast = failure_toast(&no_answer(), &add(true), true, Some(name));
+            assert_eq!(toast.text, "Couldn't add the tag “ink”");
+            assert!(!toast.retry);
+        }
+    }
+
+    #[test]
+    fn the_spinner_counts_slow_edits_by_item() {
+        let mut slow = Slow::default();
+        assert!(!slow.busy(Some("a")));
+        slow.begin("a");
+        slow.begin("a");
+        assert!(slow.busy(Some("a")));
+        assert!(!slow.busy(Some("b")));
+        assert!(!slow.busy(None));
+        slow.end("a");
+        assert!(slow.busy(Some("a")));
+        slow.end("a");
+        assert!(!slow.busy(Some("a")));
     }
 
     #[test]

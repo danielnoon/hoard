@@ -141,6 +141,8 @@ pub struct App {
     administer: Cell<bool>,
     /// Whether the shell says the user may edit items.
     edit: Cell<bool>,
+    /// Set once the app is quitting, while the edits on their way are waited for.
+    quitting: Cell<bool>,
     /// Keeps the app running while the server stops, with its window hidden.
     hold: RefCell<Option<gio::ApplicationHoldGuard>>,
     /// Events that arrived while others were being handled.
@@ -180,6 +182,7 @@ impl App {
             start_failure: RefCell::new(None),
             administer: Cell::new(false),
             edit: Cell::new(false),
+            quitting: Cell::new(false),
             hold: RefCell::new(None),
             queue: RefCell::new(VecDeque::new()),
             busy: Cell::new(false),
@@ -326,7 +329,7 @@ impl App {
     pub fn activate(self: &Rc<Self>) {
         // A launch while the server stops for quitting changes nothing: the window
         // stays hidden and the app quits as it was told.
-        if *self.supervisor.borrow().state() == LibraryState::Quitting {
+        if self.quitting.get() || *self.supervisor.borrow().state() == LibraryState::Quitting {
             return;
         }
         let first = !self.started.replace(true);
@@ -748,6 +751,10 @@ impl App {
     /// Keeps the window's size, hides the window, waits for the edits on their way and stops
     /// the server, then quits.
     fn quit_now(self: &Rc<Self>) {
+        // Quit twice during the wait for the edits sends one `Event::Quit`.
+        if self.quitting.replace(true) {
+            return;
+        }
         // Nothing is written after the cache is removed.
         if let Some(window) = &*self.window.borrow() {
             window.stop_fetches();

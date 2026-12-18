@@ -1472,7 +1472,10 @@ picture is named.
   24 sp where that is smaller
   ([add-progress-narrow](mockups/gnome/add-progress-narrow.png) (2)). Its head is
   "Adding 12 Files" ("12 Files Added" once done) and "Cancel All" while anything is
-  unfinished. Under it a scrolling list, a row per file: its kind's icon, name,
+  unfinished. While anything is unfinished the count is the running batch's files, the
+  figure the sidebar's foot counts out of, though rows left from an earlier batch stay
+  listed under it until cleared; once done it is the rows listed (owner's choice,
+  2026-12-18, with `vm-formats`). Under it a scrolling list, a row per file: its kind's icon, name,
   a second line, and what can be done. (A thumbnail in place of the icon needs the file's
   picture, which the core's row does not carry before the item is added.)
 

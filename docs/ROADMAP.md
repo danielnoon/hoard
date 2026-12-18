@@ -338,7 +338,8 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   `gnome-item-actions`): Open Original in Another App… in
   [the tile's menu](design/gnome-screens.md#the-tiles-menu) and the viewer's, for an
   item whose file the library converted; Original in the details' File group; the
-  upload list's rows for a refused file and for one being converted. The page and the
+  upload list's rows for a refused file and for one being converted; the sidebar's foot
+  says how many files a folder's walk passed over (`passed_over`). The page and the
   tile icon for a file that is not media are removed, with their strings and tests.
 - [ ] `gnome-animations` (medium; after `gnome-viewer`): GIF and animated WebP play in
   the viewer, as the set promises of every client

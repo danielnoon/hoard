@@ -793,9 +793,17 @@ before any request) and `HoardCore`:
   waiting on a processing item another upload made fails the same way when that item is
   refused. A `Processing` row then says that its item's file is being converted, with
   the conversion's progress, read from the server's `converting` events for its item
-  ([server.md](server.md#events)). **Open**, for that slice: what a folder's walk does with files whose
-  names say they are not media (proposed: they are passed over, and the list says how
-  many). A commit refused with a 5xx is treated as
+  ([server.md](server.md#events)). With `vm-formats`, a folder's walk takes only the
+  files whose extension, case ignored, is one of a picture, a video or a sound (the
+  set's and the convertible formats': `jpg`, `jpeg`, `png`, `webp`, `avif`, `gif`,
+  `heic`, `heif`, `jxl`, `tif`, `tiff`, `bmp`, `mp4`, `m4v`, `mov`, `mkv`, `webm`,
+  `avi`, `mpg`, `mp3`, `m4a`, `ogg`, `opus`, `flac`, `wav`, ...; the list is
+  `walk::MEDIA_EXTENSIONS`); any other file inside a folder, one with no extension
+  included, is passed over and counted in the batch's `passed_over`, and
+  `measure_paths` counts it the same way. A path given on its own is always sent,
+  whatever its name, and the library judges it (owner's choice, 2026-12-18, over
+  passing over a list of extensions that are never media, and over sending every
+  file). A commit refused with a 5xx is treated as
   one whose answer was lost: `NoAnswer`, since the server may have failed after it made
   the item and a proxy's 502 or 504 may follow a commit that was made. `retry(row)` puts
   a failed row that can be tried again at the end of the queue: it resumes its upload if

@@ -902,6 +902,12 @@ follows the system, and tile size is in view options.
 | Name (2) | `ListItem` with `devices` | "This device’s name"; under it the name |
 | Forget (3) | `ListItem` with `close`, in the error colour | Forget this library |
 
+- **A library this device no longer holds the key of** (the core's `needs_pairing`):
+  its group shows, in place of the name row, a `ListItem` with `qr_code_scanner`,
+  "Pair again", and under it "This device is no longer paired"; it opens the scanner
+  as the No longer paired page's Pair again does. Forget stays (owner, 2026-12-18,
+  with `core-libraries`).
+
 - **This device's name** (4) opens an `AlertDialog` titled "This device’s name": an
   `OutlinedTextField` labelled "Name", holding the name, with the supporting text
   "What Home library calls this device"; buttons "Cancel" and "Save". Save is
@@ -981,7 +987,7 @@ without a code and without blame.
 |---|---|
 | A query | Rating needs a number from 0 to 5; No field is called “raiting”; “2026-13” is not a date |
 | Loading a place, an item or its details | The library did not answer; The connection was lost |
-| Pairing | The library answered in a way Hoard did not understand |
+| Pairing | The library answered in a way Hoard did not understand; This device couldn’t save the pairing |
 | Fetching a file for another app | The device has no room left; The library did not answer |
 
 ## What this adds to what the core and the server are asked for

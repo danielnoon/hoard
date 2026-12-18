@@ -358,9 +358,14 @@ waits for.
   URL, its name, the user's and the device's names, the device's id and the user's role
   there (as last read; a file written before roles were kept has none, and its version
   stays 1). It is written
-  to a temporary file and renamed over the old one; a file that does not parse is
+  to a temporary file named for the process and the write, renamed over the old one,
+  and the directory is synced after; a file that does not parse is
   moved aside to `libraries.json.damaged` and the device starts with no libraries. A file
-  of another version is moved aside the same way, so nothing is lost.
+  of another version is moved aside the same way, so nothing is lost. A path that
+  cannot be read as a file (a directory, no permission), or a damaged file that cannot
+  be moved aside, starts the device with no libraries rather than failing. A base listed
+  twice is loaded once, the first. Whether each library's token is held is read from
+  the secret store when the core is made (`needs_pairing`, below).
   What the view-models keep per library is `kept.json` beside it: a version (1) and, per
   library id, an entry whose fields all default, so that a later slice adds one without a
   new version. The shell keeps there the place and scroll position last shown
@@ -396,21 +401,30 @@ names the Kotlin package. The release profile does not strip
 **The entry point is `HoardCore`** (`hoard_core::libraries`): the platform makes one
 with its `HttpClient`, its `SecretStore`, the store directory and, on the desktop, a
 client bound to the bundled server's local socket. It owns the runtime and the paired
-libraries, and the view-models that follow hang off it. The exported surface so far is
+libraries, and the view-models that follow hang off it. Making it fails with
+`LibraryError::Failed` for an empty store directory, and, with a bundled client, when
+called inside an async runtime (it reads the bundled server before it answers). The
+secret store is never called with the libraries' state locked, so a store that calls
+back into `HoardCore` does not deadlock. The exported surface so far is
 `core_version()`, which no app calls any more, `pairing_link_address(text)` (the normalized
 address a pairing link names, or `None` for text that is not one, so an app can tell a link
 before any request) and `HoardCore`:
 
 - `state()` is a `LibrariesState`: `libraries` (`LibraryEntry`: `id`, `name`, `address`,
   `user_name`, `device_name`, `bundled`, `role`: the user's role there, `None` for a
-  library kept before roles were) and the `active` id. A paired library's `id`
+  library kept before roles were, and `needs_pairing`: a paired library whose token this
+  device no longer holds, so it is to be paired again; read when the core is made, false
+  once paired, true when a client cannot be made for want of a token; owner's choice,
+  2026-12-18, with `core-libraries`) and the `active` id. A paired library's `id`
   is its base URL; the bundled one's is `"bundled"`, it is listed first, read from the
   server's information and `me` when the core is made, never stored and never
   forgotten (`LibraryError::CannotForget`). With no active library stored, the bundled
   one, or the first, is active. The role is set at pairing from the code's user, for the
   bundled library when the core is made, and refreshed whenever the shell reads `me` for
   the active library (a change is saved and announced to the listeners); a library
-  never shown since pairing keeps the role it was paired with.
+  never shown since pairing keeps the role it was paired with. The library's name and
+  the user's name follow the server the same way, when the shell reads the library's
+  information and `me` (owner's choice, 2026-12-18, with `core-libraries`).
 - `watch_libraries(listener)` and `unwatch_libraries(id)`; the listener is told the
   current state at once, then each change, as below.
 - `look(link)` gives a `CodeLook` (library name, address, user's name, role, kind,
@@ -418,14 +432,21 @@ before any request) and `HoardCore`:
   under `pairing::token_key` and makes the library active; both fail with a
   `PairingError`: `Used`, `Expired`, `NotAHoardCode` (also a withdrawn or unknown code,
   and text that is no link), `NoAnswer`, `UpdateApp`, `UpdateServer`, `NameTaken`,
-  `InvalidDeviceName`, `Failed`.
+  `InvalidDeviceName`, `Unreadable` (an answer the core could not read), `Storage`
+  (this device could not keep the token or the list of libraries) and `Failed` (an
+  internal error, or another refusal) (owner's choice, 2026-12-18, with
+  `core-libraries`). Pairing an address already listed replaces its entry and token,
+  then revokes the device the old token stood for there, best effort (owner's choice,
+  2026-12-18, with `core-libraries`).
 - `switch(id)`, `rename_this_device(id, name)` (answers the updated `LibraryEntry`) and
   `forget(id)`; they fail with a
   `LibraryError`: `NotFound`, `CannotForget`, `NameRefused` (renaming a device: the
   library answered `invalid_request` or `name_taken`; the core checks nothing before
   sending), `NoAnswer`, `Failed`. `forget` revokes the device when the library can be reached (a 401
   counts, the device being gone already) and returns whether it did; it forgets either
-  way, though a secret store that fails to remove the token ends it as `Failed` once
+  way (no connection, a time limit, a lost connection and an unexpected failure of the
+  platform's client all count as not reached; owner's choice, 2026-12-18, with
+  `core-libraries`), though a secret store that fails to remove the token ends it as `Failed` once
   the library is gone. Any other refusal forgets nothing.
 - `sharing()` is the `SharingModel` of the bundled library, the same one each time, or
   `SharingError::NotBundled` without one (`Failed` for a task that failed). Its

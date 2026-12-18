@@ -787,8 +787,8 @@ before any request) and `HoardCore`:
   event stream, as it learns that an item is ready, and neither can be retried. A row
   waiting on a processing item another upload made fails the same way when that item is
   refused. A `Processing` row then says that its item's file is being converted, with
-  the conversion's progress. **Open**, for that slice: how that progress reaches the
-  row, with the server's side of it; and what a folder's walk does with files whose
+  the conversion's progress, read from the server's `converting` events for its item
+  ([server.md](server.md#events)). **Open**, for that slice: what a folder's walk does with files whose
   names say they are not media (proposed: they are passed over, and the list says how
   many). A commit refused with a 5xx is treated as
   one whose answer was lost: `NoAnswer`, since the server may have failed after it made

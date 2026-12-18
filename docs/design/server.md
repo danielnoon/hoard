@@ -668,10 +668,16 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   is smaller than its source (owner's choices, 2026-12-17: aiming at 90, over about
   80; then 95 over 98, the lowest that reaches 90 on every photo, at which a phone
   photo's AVIF is larger than its JPEG). An animation that is not lossless becomes animated WebP
-  at libwebp's quality 90. What else a conversion keeps is settled by
-  `convert-video-and-sound`, and written here: the transfer of a video of high
-  dynamic range; embedded metadata (a sound's tags, and its cover art, which its
-  thumbnail is made from); a video's further sound and subtitle streams. The fields the probe reads are read from
+  at libwebp's quality 90. For a video and a sound (owner's choices,
+  2026-12-17): a video of high dynamic range stays so, its AV1 at 10 bits with its
+  transfer, primaries and HDR metadata passed through, over tone-mapping it to 8-bit
+  SDR; every sound stream is kept, copied or converted, text subtitles (SubRip, ASS,
+  WebVTT) become MP4's `mov_text` and picture subtitles (PGS, DVD) are dropped, and
+  chapters and tags are kept, over keeping no subtitles and over keeping the first
+  sound alone; a sound keeps its tags, and its cover art where its new container
+  carries one (FLAC, M4A, MP3), and when a page's default version has no cover art its
+  thumbnail is made from its original's ([Derivatives](#derivatives)), over making
+  lossy sound Opus in MP4, which the set does not hold. The fields the probe reads are read from
   the file as it was added, before it is converted. `convert-video-and-sound` also
   sets SVT-AV1's preset and quality, measuring the cost on the owner's desktop as
   [the thumbnails' was](#measured-thumbnail-cost).
@@ -736,9 +742,12 @@ already, scored against their own decoded pixels. **The quality is 95**
   any job does, and the upload list to show it (owner's choice, 2026-12-16), from
   `convert-video-and-sound`; a picture's reports none. A stop or a crash starts it
   over.
-  **Open**, for `convert-video-and-sound` and `vm-formats`: how that progress reaches
-  a row of the upload list, since a `job` event names its job and kind and no item
-  ([Events](#events)); and whether a conversion can be cancelled from the list.
+  A `job` event names its job and kind and no item, so a video's or a sound's
+  `convert` also publishes a `converting` event ([Events](#events)) with the item,
+  the time encoded and the whole length, to the streams a ready notice would reach,
+  which the upload list ties to its row (owner's choice, 2026-12-17, over naming the
+  item on `job` events, which go to every stream). A conversion cannot be cancelled
+  (an issue).
 - **Refusing.** An item is refused when its probe finds a file that is neither in the
   set nor convertible, when a conversion fails for good, and when its `probe` or a
   `convert` ends in any way but success: failed for good (a missing `ffprobe`, a last

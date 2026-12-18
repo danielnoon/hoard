@@ -617,11 +617,13 @@ impl Data {
     fn apply(&mut self, reaction: Reaction, holding: Option<std::collections::BTreeSet<u32>>) {
         match reaction {
             Reaction::Ignore => {}
+            // With a viewer open nothing moves: this device's change is met as another's,
+            // the loaded pages of the items it names read again in place.
+            Reaction::ReloadNow if !self.viewers.is_empty() => match holding {
+                Some(pages) => self.refresh.extend(pages),
+                None => self.state.may_have_changed = true,
+            },
             // While the first reads are out, one more reload waits for them.
-            // With a viewer open nothing moves: this device's change is another's.
-            Reaction::ReloadNow if !self.viewers.is_empty() => {
-                self.state.may_have_changed = true;
-            }
             Reaction::ReloadNow if self.learning() => self.reload_pending = true,
             Reaction::ReloadNow => self.begin_generation(true),
             Reaction::RefreshLoaded => {

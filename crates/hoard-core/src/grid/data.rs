@@ -659,7 +659,8 @@ pub(super) fn farthest(pages: impl Iterator<Item = u32>, center: u32) -> Option<
 pub(super) enum Reaction {
     /// It does not touch the place.
     Ignore,
-    /// This device made it: read the place again at once.
+    /// This device made it: read the place again at once; with a viewer open, as
+    /// another's.
     ReloadNow,
     /// Another's, and every item it names is loaded: read their pages again.
     RefreshLoaded,
@@ -707,6 +708,9 @@ impl Data {
     /// touch the tag grids and any search or smart collection (whose query may name
     /// tags); collections touch the collection grids; fields and the account touch every
     /// grid. A grid it touches answers as `react` does when not every item is loaded.
+    /// While a viewer is open this device's `tags_changed`, which a tag made by typing
+    /// sends, is left alone: a new tag changes no item but the one whose own notice says
+    /// so.
     pub(super) fn react_to_notice(
         &self,
         notice: Notice,
@@ -736,7 +740,11 @@ impl Data {
         if !touched {
             Reaction::Ignore
         } else if device == Some(mine) {
-            Reaction::ReloadNow
+            if notice == Notice::Tags && !self.viewers.is_empty() {
+                Reaction::Ignore
+            } else {
+                Reaction::ReloadNow
+            }
         } else {
             Reaction::MayHaveChanged
         }

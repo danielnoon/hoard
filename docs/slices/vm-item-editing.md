@@ -191,8 +191,13 @@ the tooling doc gives). Never the workspace. The Android unit tests run in CI.
 
 ## State
 
-Approved by the owner, 2026-12-18.
+Approved by the owner, 2026-12-18. Implementing (2026-12-18): the core is built and its
+tests pass locally (records, check, engine, abilities, grid, #193; `tests/viewer.rs`,
+`tests/shell.rs`, the `viewer` and `grid` unit tests). The item id of the commands is a
+`String`, as `ViewerItem::id` and `HoardCore::viewer` have it (core.md's `i64` cannot
+hold an item's UUID); an id that is not one answers `Gone`.
 
 ## Next step
 
-Dispatch the implementer (large model) from this file.
+The apps' details (GNOME `viewer/details.rs`, `details_pane.rs`; Android
+`ui/viewer/Details.kt`), the developer client's `details` and `edit`, then core.md.

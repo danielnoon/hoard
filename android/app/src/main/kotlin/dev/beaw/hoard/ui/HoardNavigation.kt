@@ -220,7 +220,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                         onBack = { if (backStack.lastOrNull() is PairWithLink) backStack.removeLastOrNull() },
                     )
                 }
-                entry<ConfirmPairing> { key ->
+                entry<ConfirmPairing>(clazzContentKey = ::pairingContentKey) { key ->
                     val model = viewModel { ConfirmPairingViewModel(pairingOver(core, context.applicationContext)) }
                     model.outcome?.let { paired ->
                         LaunchedEffect(paired) {
@@ -239,7 +239,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                         onBack = { if (backStack.lastOrNull() == key) backStack.removeLastOrNull() },
                     )
                 }
-                entry<PairingProblem> { key ->
+                entry<PairingProblem>(clazzContentKey = ::pairingContentKey) { key ->
                     val model = viewModel { PairingProblemViewModel(pairingOver(core, context.applicationContext)) }
                     model.outcome?.let { result ->
                         LaunchedEffect(result) {

@@ -5,11 +5,13 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.net.holdsLocalNetwork
 import dev.beaw.hoard.net.isLocal
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -25,7 +27,10 @@ fun pairingOver(core: HoardCore, context: Context) = Pairing(
  * Something done with a code, kept until the screen has acted on it: the state a
  * request in flight and its answer live in, across rotation.
  */
-open class Attempt<T : Any> : ViewModel() {
+open class Attempt<T : Any>(
+    /** The scope requests run in; the ViewModel's own unless a host test, which has no main dispatcher, gives one. */
+    private val scope: CoroutineScope? = null,
+) : ViewModel() {
     /** A request is in flight. */
     var working by mutableStateOf(false)
         protected set
@@ -34,7 +39,7 @@ open class Attempt<T : Any> : ViewModel() {
     var outcome by mutableStateOf<T?>(null)
         protected set
 
-    fun consume() {
+    open fun consume() {
         outcome = null
     }
 
@@ -48,13 +53,13 @@ open class Attempt<T : Any> : ViewModel() {
         if (working && !replace) return
         job?.cancel()
         working = true
-        val mine = viewModelScope.launch { outcome = request() }
+        val mine = (scope ?: viewModelScope).launch { outcome = request() }
         job = mine
         mine.invokeOnCompletion { if (job === mine) working = false }
     }
 
     /** Gives up the request in flight, leaving no outcome. */
-    fun cancel() {
+    open fun cancel() {
         job?.cancel()
         job = null
         working = false
@@ -107,7 +112,38 @@ class PairingProblemViewModel(private val pairing: Pairing) : Attempt<PairingPro
     }
 }
 
-/** A link opened from another app, checked for the whole activity. */
-class LinkViewModel(private val pairing: Pairing) : Attempt<Pair<String, Looked>>() {
-    fun open(link: String, ask: suspend () -> Boolean) = run(replace = true) { link to pairing.look(link, ask) }
+/**
+ * A link opened from another app, checked for the whole activity. The link is kept in
+ * [handle] from [open] until its outcome is consumed or the look cancelled, so a process
+ * killed meanwhile looks at it again when the activity is made anew; [ask] asks for the
+ * local-network permission.
+ */
+class LinkViewModel(
+    private val handle: SavedStateHandle,
+    private val pairing: Pairing,
+    private val ask: suspend () -> Boolean,
+    scope: CoroutineScope? = null,
+) : Attempt<Pair<String, Looked>>(scope) {
+    init {
+        handle.get<String>(LINK)?.let(::open)
+    }
+
+    fun open(link: String) {
+        handle[LINK] = link
+        run(replace = true) { link to pairing.look(link, ask) }
+    }
+
+    override fun consume() {
+        handle.remove<String>(LINK)
+        super.consume()
+    }
+
+    override fun cancel() {
+        handle.remove<String>(LINK)
+        super.cancel()
+    }
+
+    private companion object {
+        const val LINK = "link"
+    }
 }

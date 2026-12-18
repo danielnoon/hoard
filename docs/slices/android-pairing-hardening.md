@@ -183,8 +183,11 @@ followed by `./gradlew --stop`, under `timeout 1200`. CI runs the rest.
 
 ## State
 
-Approved by the owner, 2026-12-18.
+Built: steps 1 to 7, with host tests passing (`:app:testHttpTestingUnitTest` over the named
+classes). Departures: no `coroutines-test` dependency, so `Attempt` takes an optional scope
+for host tests; `pairingContentKey` hashes the link and the key's redacted text, since
+`kotlinx-serialization-json` is not a dependency.
 
 ## Next step
 
-The implementer starts at step 1.
+The orchestrator checks, reviews and closes the slice.

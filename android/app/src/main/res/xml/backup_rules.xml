@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. The core's files (files/core) are not backed up: the device
+     tokens never leave the device, and a restored copy would hold a library's state without
+     the token that goes with it (docs/design/android.md, "Backup"). -->
+<full-backup-content>
+    <exclude domain="file" path="core/" />
+</full-backup-content>

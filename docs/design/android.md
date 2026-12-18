@@ -158,9 +158,15 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
 
 - **`HoardApplication`** (the manifest's `android:name`) holds the app's one
   `OkHttpClient`, which the image loader and the player will share, and its one
-  `HoardCore`, made when first asked for: `OkHttpHttpClient` over that client,
-  `KeystoreSecretStore` in the no-backup directory, and `files/core` as the core's
-  store directory. A core that cannot be made fails as an uncaught exception. It also holds
+  `HoardCore`, made by `CoreStartup` (`CoreStartup.kt`) on `Dispatchers.IO`, started in
+  `onCreate`, so no code constructs it on the main thread: `OkHttpHttpClient` over that
+  client, `KeystoreSecretStore` in the no-backup directory, and `files/core` as the
+  core's store directory. `MainActivity` keeps Android's splash screen up (an
+  `OnPreDrawListener` on `android.R.id.content`, returning `CoreStartup.ready`) and calls
+  `setContent`, and creates the ViewModels that read the core, only after
+  `CoreStartup.await()` returns it; a link that arrives by `onNewIntent` before then waits
+  for that. A core that cannot be made fails as an uncaught exception, rethrown by
+  `await` on the main thread (its page: [android-screens.md](android-screens.md)). It also holds
   `openElsewhere`, the viewer's Open in another app over the same HTTP client.
 - **Backup**: Android's backup and device-to-device transfer leave out `files/core`
   (`res/xml/backup_rules.xml` for `android:fullBackupContent`,
@@ -200,7 +206,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `Scanner`, `External`). The pairing keys keep the whole link, code included, in the
   activity's saved state, which goes back only to Hoard, so a pairing cut short by the
   process dying comes back where it was; their `toString()` shows the code as `…`, as the
-  core's `Debug` does, and the entry's content key is a digest of the key, not its text
+  core's `Debug` does, and the entry's content key (`pairingContentKey`) is the class's name and a SHA-256 digest of the link and the key's text, so two links give two keys
   (owner's choice, 2026-12-18, over keeping the link out of saved state; issues #166 and
   #167). `HoardNavigation` holds them on `rememberNavBackStack`,
   starting at `FirstPairing` when the core's state lists no library and at `Library`
@@ -692,7 +698,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `hoard://pair` (DEFAULT, BROWSABLE), so a link reaches the one running instance through
   `onNewIntent`, and a cold start through `onCreate` (only when the activity is not
   restored, since a restored one was handed its link already). The activity gives the
-  link to `LinkViewModel`, scoped to the activity, which looks at the code; while it
+  link to `LinkViewModel`, scoped to the activity, which looks at the code (its `SavedStateHandle` holds the link from `open` until the outcome is consumed or the look cancelled, and a `LinkViewModel` made with a link and no outcome looks again, so a look cut short by the process dying is repeated); while it
   does, `HoardNavigation` draws a scrim with a ring and "Checking the code…" over the
   current screen, and then pushes `ConfirmPairing` or `PairingProblem` with origin
   `External`. A text that is not a pairing link is the not-Hoard's page. The newest link wins: it cancels a check in flight and replaces the entries an earlier link pushed (never two equal keys), and back during the check cancels it and leaves the screen as it was. A relaunch from Recents (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`) ignores the link it carries.
@@ -734,7 +740,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   token is the IV's length in one byte, the IV, then the ciphertext with its 128-bit
   tag. The file has one line per entry, the key and the sealed token each in Base64,
   read once when the store is made and held in memory; each change writes the whole
-  file to `device-tokens.tmp` and renames it over the old one. A file that does not
+  file to `device-tokens.tmp`, renames it over the old one and syncs the directory (`Os.fsync` on it, so the rename survives a power loss; a failure to sync is logged, not thrown). A file that does not
   parse is moved aside to `device-tokens.damaged` and the store starts empty. A token
   that cannot be decrypted, as after the key is lost, reads as none and is logged once;
   its library stays listed, so the app opens on it, not on the first pairing screen,
@@ -913,7 +919,8 @@ local and the permission is not held, `ask` runs before any request, and a refus
 `Problem.LocalNetwork` too (`mustAskFirst` and `problemAfterFailure` are the plain
 decisions, tested on the host). `ask` is `LocalNetworkAsker.ask`, held by the
 application so a prompt in flight survives the activity being recreated; the activity's
-`RequestPermission` launcher attaches to it and answers it. The asker prompts only while
+`RequestPermission` launcher attaches to it and answers it, and the activity reports
+`started`, `stopped` and, on destroy, `detach` with whether it is finishing. The asker prompts only while
 an activity is started: an ask made while none is (a link opened with Hoard in the
 background) waits until one starts, then prompts, and an activity that finishes, rather
 than being recreated, while its prompt is up ends the wait as refused, so the page

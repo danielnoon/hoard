@@ -530,8 +530,9 @@ mod tests {
             .write(move |tx| {
                 for (seed, at) in [(1u8, now - 31 * day), (2, now - 29 * day)] {
                     tx.execute(
-                        "INSERT INTO refused_items (item_id, reason, sensitive, refused_at) \
-                         VALUES (?1, 'not_media', 0, ?2)",
+                        "INSERT INTO refused_items \
+                         (item_id, reason, sensitive, trashed, refused_at) \
+                         VALUES (?1, 'not_media', 0, 0, ?2)",
                         rusqlite::params![[seed; 16].as_slice(), at],
                     )?;
                 }

@@ -269,24 +269,49 @@ async fn a_user_who_does_not_see_sensitive_items_gets_none() {
 
 // One item.
 
+/// Now, in milliseconds since the Unix epoch.
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+
 #[tokio::test]
 async fn a_refused_item_is_gone_with_its_reason_to_whoever_could_have_seen_it() {
     let server = TestServer::start().await;
-    let (plain, hidden) = (ItemId::new_v7(1, [1; 10]), ItemId::new_v7(1, [2; 10]));
-    for (item, reason, sensitive) in [(plain, "not_media", 0), (hidden, "not_convertible", 1)] {
+    let viewer = server.pair("Vic", Role::Viewer).await;
+    let (plain, hidden, trashed) = (
+        ItemId::new_v7(1, [1; 10]),
+        ItemId::new_v7(1, [2; 10]),
+        ItemId::new_v7(1, [4; 10]),
+    );
+    for (item, reason, sensitive, in_trash) in [
+        (plain, "not_media", 0, 0),
+        (hidden, "not_convertible", 1, 0),
+        (trashed, "not_media", 0, 1),
+    ] {
         server
             .sql(
-                "INSERT INTO refused_items (item_id, reason, sensitive, refused_at) \
-                 VALUES (?1, ?2, ?3, 0)",
+                "INSERT INTO refused_items (item_id, reason, sensitive, trashed, refused_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
                 vec![
                     rusqlite::types::Value::Blob(item.as_bytes().to_vec()),
                     reason.to_owned().into(),
                     sensitive.into(),
+                    in_trash.into(),
+                    now().into(),
                 ],
             )
             .await;
     }
     assert_error(&server.get(&item_path(plain)).await, 410, "not_media");
+    // A trashed item is not found to a caller who may not triage, refused or not.
+    assert_error(&server.get(&item_path(trashed)).await, 410, "not_media");
+    let as_viewer = server.device(&viewer).get(&item_path(trashed)).await;
+    assert_error(&as_viewer, 404, "not_found");
+    let as_viewer = server.device(&viewer).get(&item_path(plain)).await;
+    assert_error(&as_viewer, 410, "not_media");
     assert_error(&server.get(&item_path(hidden)).await, 404, "not_found");
     let never = ItemId::new_v7(1, [3; 10]);
     assert_error(&server.get(&item_path(never)).await, 404, "not_found");

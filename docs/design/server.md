@@ -663,7 +663,7 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
     conversion that failed).
   - **A missed notice** (owner's choice, 2026-12-17, over no record and over keeping
     it forever): the refusing write keeps a row of the item's ID, the reason, whether
-    it was sensitive and when (`refused_items`), and `GET /api/items/{id}` answers 410
+    it was sensitive, whether it was trashed and when (`refused_items`), and `GET /api/items/{id}` answers 410
     with the reason as its code ([Errors](#errors)) to whoever could have seen the
     item, a sensitive one only to those who see sensitive items. So a waiting upload
     learns the reason by the read it makes when its stream connects again, the
@@ -1200,8 +1200,10 @@ named `b3:` and 64 hex digits. The paths are those `GET /api/tags/{id}` and
 a caller who does not see them, and a trashed one for a caller without `triage`. An ID
 that is no item but was [refused](#from-a-file-to-a-ready-item) in the last 30 days
 answers 410 with the reason as its code, `not_media` or `not_convertible`
-(`items::refuse::refused`), a sensitive one only to a caller who sees sensitive items
-and `not_found` to any other. The item's other endpoints answer `not_found` for it.
+(`items::refuse::refused`), to a caller who could have seen the item by the same rules
+(a sensitive one only to a caller who sees sensitive items, one refused in the Trash
+only to a caller with `triage`), and `not_found` to any other. A row older than 30
+days answers nothing, whether or not reconcile has pruned it yet. The item's other endpoints answer `not_found` for it.
 `items::find` reads pages through their versions, so it relies on every page having a
 default version ([data-model.md](data-model.md#items-and-their-files)); M3's operations
 on versions keep that rule.

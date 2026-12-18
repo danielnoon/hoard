@@ -124,8 +124,8 @@ pub async fn trash(
 /// One item with its pages, versions, attachments, custom field values and state. An item that is
 /// sensitive, for a caller who does not see sensitive items, or trashed, for one who may
 /// not triage, is not found. An item refused in the last 30 days is gone (410), with the
-/// reason as the code, `not_media` or `not_convertible`; a sensitive one only to a caller
-/// who sees sensitive items, and not found to any other.
+/// reason as the code, `not_media` or `not_convertible`, to a caller who could have seen
+/// it, by the same rules, and not found to any other.
 #[utoipa::path(
     get,
     path = "/items/{id}",
@@ -144,12 +144,13 @@ pub async fn get(
     Params(id): Params<ItemId>,
 ) -> Result<Json<Item>, ApiFailure> {
     let actor = Actor::from(&principal);
+    let triages = principal.can(Capability::Triage);
     let found = state
         .database
         .read(move |connection| {
             let Some(item) = items::find(connection, id, actor)? else {
                 return Ok::<_, rusqlite::Error>(Err(items::refuse::refused(
-                    connection, id, actor,
+                    connection, id, actor, triages,
                 )?));
             };
             let added_by_name = user_name(connection, item.added_by)?;

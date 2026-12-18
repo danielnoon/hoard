@@ -284,7 +284,7 @@ mod tests {
         );
         assert!(gone(&connection, item));
         assert_eq!(
-            super::super::refuse::refused(&connection, item, crate::probe::SEES_ALL).unwrap(),
+            super::super::refuse::refused(&connection, item, crate::probe::SEES_ALL, true).unwrap(),
             Some(RefusalReason::NotConvertible)
         );
         assert!(queued(&connection, item).is_empty());
@@ -468,7 +468,7 @@ mod tests {
         assert!(processing(&connection, waiting));
         assert!(gone(&connection, probe_failed));
         assert_eq!(
-            super::super::refuse::refused(&connection, probe_failed, crate::probe::SEES_ALL)
+            super::super::refuse::refused(&connection, probe_failed, crate::probe::SEES_ALL, true)
                 .unwrap(),
             Some(RefusalReason::NotConvertible)
         );

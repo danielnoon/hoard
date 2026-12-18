@@ -76,7 +76,13 @@ ready, with thumbnails of the conversion, once its last job has ended.
    rule picks a quality above 95 or the spike cannot run): `spikes/convert-avif-quality/`,
    a binary outside the workspace's default members, with `ssimulacra2` 0.5.1 as its
    only added dependency (throwaway: deleted with the spike, as `spike-avif-throughput`'s
-   was). Sources: the files the owner names when approving this plan. For each, decode
+   was). Sources (owner's OK, 2026-12-17): the eight CC0 files of the thumbnails' measurement
+   (its source table is in commit `98c6c31`, `spikes/avif-throughput/README.md`),
+   already downloaded by the orchestrator to
+   `/tmp/claude-1000/s/902846554366/scratchpad/convert-photos/`; download nothing else.
+   "The photos" of the rule are the five photos (the four JPEGs and
+   `alpha-photo-31mp.png`); the small PNG, the screenshot and the logo are reported
+   beside them. For each, decode
    as the conversion will (step 4), encode with image's `AvifEncoder` at speed 8 and
    quality 80, 85, 88, 90, 92 and 95, decode the AVIF, score it against the decoded
    source with SSIMULACRA2, and record size, encode time and score. Run once on this
@@ -172,9 +178,9 @@ writes, which `Probe::ended` reads; a conversion's file name takes the new exten
 
 ## State
 
-Planned, awaiting the owner's approval and the measurement's sources.
+Approved by the owner, 2026-12-17, with the large model for the implementer; the
+measurement's sources approved and downloaded.
 
 ## Next step
 
-The owner approves the plan, the large model for the implementer, and names the photos
-the measurement uses.
+The implementer builds the plan from step 1.

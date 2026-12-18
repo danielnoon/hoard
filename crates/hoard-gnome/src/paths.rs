@@ -4,6 +4,8 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use crate::profile::Profile;
+
 /// The server's local socket's name in the library: the server's default.
 const SOCKET_FILE: &str = "server.sock";
 
@@ -25,15 +27,21 @@ impl Paths {
     /// directory, and `hoard-server` beside this program: `/app/bin` in the Flatpak,
     /// `target/<profile>` under cargo.
     pub fn find() -> Paths {
+        Paths::find_for(Profile::current())
+    }
+
+    /// [`Paths::find`] for `profile`, whose folder replaces `hoard`.
+    pub fn find_for(profile: Profile) -> Paths {
+        let folder = profile.folder();
         let server = std::env::current_exe()
             .ok()
             .and_then(|exe| Some(exe.parent()?.join("hoard-server")))
             .unwrap_or_else(|| PathBuf::from("hoard-server"));
         Paths {
-            library: glib::user_data_dir().join("hoard").join("library"),
-            store: glib::user_state_dir().join("hoard"),
+            library: glib::user_data_dir().join(folder).join("library"),
+            store: glib::user_state_dir().join(folder),
             server,
-            settings: glib::user_config_dir().join("hoard").join("settings.ini"),
+            settings: glib::user_config_dir().join(folder).join("settings.ini"),
         }
     }
 
@@ -84,13 +92,27 @@ mod tests {
 
     #[test]
     fn the_library_and_the_store_are_the_apps_own() {
-        let paths = Paths::find();
+        let paths = Paths::find_for(Profile::App);
         assert_eq!(paths.library, glib::user_data_dir().join("hoard/library"));
         assert_eq!(paths.store, glib::user_state_dir().join("hoard"));
         assert_eq!(paths.server.file_name().unwrap(), "hoard-server");
         assert_eq!(
             paths.settings,
             glib::user_config_dir().join("hoard/settings.ini")
+        );
+    }
+
+    #[test]
+    fn the_dev_profile_uses_its_own_folders() {
+        let paths = Paths::find_for(Profile::Devel);
+        assert_eq!(
+            paths.library,
+            glib::user_data_dir().join("hoard-devel/library")
+        );
+        assert_eq!(paths.store, glib::user_state_dir().join("hoard-devel"));
+        assert_eq!(
+            paths.settings,
+            glib::user_config_dir().join("hoard-devel/settings.ini")
         );
     }
 }

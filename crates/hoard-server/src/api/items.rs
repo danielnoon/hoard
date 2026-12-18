@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
     ApiError, Capability, CommitOutcome, CommitRequest, Committed, ErrorCode, GridQuery, GridRange,
-    Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Sort, TagRef,
+    Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ProcessingItems, Sort, TagRef,
 };
 use rusqlite::OptionalExtension;
 
@@ -119,6 +119,38 @@ pub async fn trash(
     Query(query): Query<GridQuery>,
 ) -> Result<Json<GridRange>, ApiFailure> {
     range(state, principal, Place::Trash, query).await
+}
+
+/// How many items are processing, in every place, trashed or not, sensitive or not: a
+/// count and nothing else, so it shows no hidden item. It is what a client waits on
+/// before it empties the library, as no place lists a processing item.
+#[utoipa::path(
+    get,
+    path = "/items/processing",
+    operation_id = "processing_items",
+    tag = "items",
+    security(("device" = ["empty_trash"])),
+    responses(
+        (status = 200, description = "The number of items still processing", body = ProcessingItems),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn processing(
+    State(state): State<AppState>,
+) -> Result<Json<ProcessingItems>, ApiFailure> {
+    let count = state
+        .database
+        .read(|connection| {
+            connection.query_row(
+                "SELECT COUNT(*) FROM items WHERE processing = 1",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+        })
+        .await?;
+    Ok(Json(ProcessingItems {
+        count: count.unsigned_abs(),
+    }))
 }
 
 /// One item with its pages, versions, attachments, custom field values and state. An item that is

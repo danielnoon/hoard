@@ -1,7 +1,8 @@
 # GNOME app
 
 Written in Rust with GTK4 and libadwaita, linking `hoard-core` directly. Follows the
-GNOME Human Interface Guidelines. Application ID `dev.beaw.Hoard`.
+GNOME Human Interface Guidelines. Application ID `dev.beaw.Hoard`; the
+[development copy](#development-copy) is `dev.beaw.Hoard.Devel`.
 Its text comes from the `strings` module, generated from the strings catalog
 ([strings.md](strings.md)).
 
@@ -275,6 +276,7 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 | `viewer` | `details` | Whether the viewer's details are open, as the pane or the sheet: off in a new install; written at each change (the header's button, F9, the sheet dragged down, Escape, Alt+Enter on a tile), read when the app starts |
 | `viewer` | `scroll-wheel` | What the scroll wheel does in the viewer, Preferences' Scroll Wheel: `items` (Previous and Next) or `zoom`; a missing or unknown value is `items`. Written at each change, read when the app starts |
 | `playback` | `repeat` | The playback menu's Repeat: off in a new install; written at each change, read when the app starts |
+| `devel` | `item` | The development copy's only: the id of the item open in the viewer when it quit, removed when none was; it reopens that item when the library is ready |
 | `sharing` | `on` | Whether Share on the Network was left on: the app opens the listener when the library is ready. Off in a new install; set to the result of each flip of the switch, so a port in use stores off; a failed reopen at start leaves it as stored |
 
 Each group is read on its own: a missing or unparsable key gives its default whatever
@@ -282,12 +284,98 @@ the other groups hold. Writing one group keeps the others.
 
 ## Resources
 
-What the app bundles (icons, for now) is one GResource, compiled by `build.rs` with
+What the app bundles (its icons and `style.css`, which libadwaita loads by itself from
+the base path) is one GResource, compiled by `build.rs` with
 glib-build-tools from `crates/hoard-gnome/resources/resources.gresource.xml` and
 registered at start. Its base path is the application's, `/dev/beaw/Hoard`, so the
 icons under `/dev/beaw/Hoard/icons/scalable/actions/` are found by the icon theme with
 no code (owner's choice, 2026-12-10, with `gnome-window`). `glib-compile-resources` is
 in the dev container, CI's image and the GNOME SDK.
+
+## Development copy
+
+A second build of the app that runs beside the owner's installed Flatpak, holds only
+test libraries, and shows a session's change on the owner's desktop within about a
+minute ([decision 0078](../decisions/0078-a-development-copy-of-the-gnome-app.md)). It
+is for quick iterations and the owner's feedback. **It is never evidence that something
+works: CI's Flatpak is the check.** How a session runs it is in
+[tooling.md](tooling.md#the-development-copy). Each part below is built by the slice
+named until it is ([roadmap](../ROADMAP.md#development-copy)).
+
+**The dev profile** (`profile.rs`). A cargo feature `devel` on `hoard-gnome`
+chooses it at build time (owner's choice, 2026-12-17). The code reads it with
+`cfg!(feature = "devel")`, not `#[cfg]`, so CI compiles both profiles. Built without
+the feature, the app is unchanged. With it:
+
+- The app id is `dev.beaw.Hoard.Devel`, so it runs beside the Flatpak instead of raising
+  the Flatpak's window.
+- Its folders are `hoard-devel` where the app's are `hoard`: the library, the store, the
+  settings and the originals' cache, in the same GLib user directories.
+- The resource base path stays `/dev/beaw/Hoard`, set by hand: libadwaita derives it
+  from the app id, and under `/dev/beaw/Hoard/Devel` it would find neither the icons nor
+  `style.css`.
+- The window has libadwaita's `devel` style class, the striped header bar GNOME uses for
+  development builds.
+- It never runs in the background (owner's choice, 2026-12-17): it never calls the
+  Background portal, closing its window stops its server and quits, and Preferences
+  shows Run in Background and Start at Login off and insensitive. It has no
+  `--background` option. Outside the Flatpak the code would still ask the portal, and
+  an autostart entry for a cargo build is not wanted, whether or not a portal answers.
+- It has no icon or desktop file of its own. Its About dialog names the app's icon,
+  `dev.beaw.Hoard`, which shows where the app's Flatpak is installed (the session
+  container's `XDG_DATA_DIRS` includes the Flatpak exports); the shell shows no icon
+  for its window.
+
+**The seed** (`crates/hoard-dev/src/seed.rs`). `hoard-dev seed --socket
+<library>/server.sock` fills the library behind a running server with generated media:
+36 pictures (PNG and JPEG, eight sizes and shapes from a 64 × 64 one to a 4000 × 3000
+one and a 3000 × 1000 panorama) and 6 videos (three H.264 in MP4, three VP9 in WebM),
+made with `ffmpeg`, each with tags by what it is (`Landscape`, `Portrait`, `Square`,
+`Panorama`, `Tiny`, `Large`, `Video`, `Favourite`, `Café au lait`, `Night sky`) and in
+the collections `Trips` (with `Summer` in it), `Studies` and `Videos`, plus an empty one,
+`Empty`. They are added through the server's API as any client adds them. The seed is
+always the same set: no seed number, no counts. A library that is not empty (an item
+seen or in the Trash or still processing, a tag, a collection) is refused; `--reset`
+first empties it through the API. It turns on the owner's right to see sensitive items
+and this device's opt-in, and puts both back as they were when it ends, errors and Ctrl-C
+included (a panic is not covered), each put back on its own so that one failing does
+not skip the other. It waits for the event stream to connect, then for every item still
+processing to be ready, reading `GET /api/items/processing` again after every update the
+stream gives; then it moves every item to the Trash, empties it and
+waits for the `purge` job's `Succeeded` event, then deletes every collection and tag.
+So that it cannot touch the owner's own library, `seed` takes only `--socket`, never
+`--server`, and refuses a socket that does not exist (no server is running) and one
+whose resolved path (symbolic links and `..` followed, the file's name included) has no
+`hoard-devel` folder above the file. That guard stops mistakes, not a link or hard link
+made to fool it. The seed prints `{"items", "tags", "collections"}` when done, counting
+only the items its commits made or matched in view, and does not wait for thumbnails.
+
+**The run command** (`xtask/src/gnome_dev.rs`). `cargo xtask gnome-dev` builds `hoard-gnome`
+with `devel` and `hoard-server`, asks the running development copy to quit through its
+`quit` action, so it stops its server cleanly and saves where it was, waits until the
+copy has exited and its app id has left the session bus, and only then starts the new
+build, detached from the session, its output going to a log file in its state folder.
+A build started earlier would find the old copy still on the bus, hand it the launch
+and exit, and the owner would see the old code. When the copy does not exit within the
+command's time limit (it asks "Stop Adding Files?" while files are on their way, and
+Keep Open is its default), the command says so and starts nothing. A session runs it
+after each change it wants the owner to see; nothing watches the source for changes.
+The build is cargo's `dev` profile: an incremental build of `hoard-gnome` took about
+10 s, inside the loop's minute.
+
+- `--fresh` removes the `hoard-devel` folders while no copy runs, before the start.
+  Worktrees differ in their migrations, so a server older than the library's database
+  cannot open it, and `seed --reset`, which needs a running server, cannot help; a
+  fresh library is the way out, seeded again.
+- It reopens where it was. Like the app, it keeps the window's size and the place and
+  first tile shown ([Last shown](#grid)); the development copy also reopens the item
+  that was open in the viewer.
+- It loads `style.css` from the source folder (`crates/hoard-gnome/resources/`, a path
+  compiled in) over the bundled one, and loads it again when a file monitor says it
+  changed, so a rule added or changed shows without a rebuild. A rule removed from the
+  file stays until the next build, because libadwaita still loads the bundled copy
+  under it (`live_style.rs`). Nothing else reloads: the interface is built in Rust, and moving it into
+  layout files is a rewrite nobody asked for.
 
 ## Images
 

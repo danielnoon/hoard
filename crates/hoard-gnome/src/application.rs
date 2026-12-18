@@ -29,6 +29,7 @@ use crate::originals;
 use crate::paths::Paths;
 use crate::portal::{self, System};
 use crate::preferences::Preferences;
+use crate::profile::Profile;
 use crate::progress;
 use crate::server_process::{Lines, ServerProcess};
 use crate::settings::{Background, Settings};
@@ -165,7 +166,7 @@ impl App {
             uploads: RefCell::new(None),
             status: RefCell::new(None),
             asking: Cell::new(false),
-            system: Cell::new(System::NoPortal),
+            system: Cell::new(background::initial(Profile::current())),
             windowless: Cell::new(false),
             started: Cell::new(false),
             shown: Cell::new(0),
@@ -447,7 +448,7 @@ impl App {
         );
         window.draw(self.supervisor.borrow().state());
         if let Some(core) = &*self.core.borrow() {
-            window.set_core(core, &self.paths.socket());
+            window.set_core(core, &self.paths.socket(), self.devel_item());
             // The shell's states so far went to no window.
             window.shell_changed(&core.shell().state());
         }
@@ -512,6 +513,7 @@ impl App {
                 eprintln!("hoard-gnome: could not keep the window's size: {error}");
             }
             self.keep_last_shown(window);
+            self.keep_devel_item(window);
             window.hide();
         }
         self.close_share();
@@ -532,7 +534,10 @@ impl App {
             if app.shown.get() != shown {
                 return;
             }
-            match background::on_close(app.settings.borrow().background().run, &system) {
+            // Read first: a `Ref` held through the match would still be alive when
+            // `quit` borrows the settings mutably.
+            let run = app.settings.borrow().background().run;
+            match background::on_close(run, &system) {
                 Close::Quit => app.quit(),
                 Close::Hide => app.hide_into_background(),
             }
@@ -567,8 +572,11 @@ impl App {
     /// Shows the stored settings and the system's answer in an open Preferences.
     fn show_switches(&self) {
         if let Some(preferences) = &*self.preferences.borrow() {
-            let shown =
-                background::switches(self.settings.borrow().background(), &self.system.get());
+            let shown = background::switches(
+                Profile::current(),
+                self.settings.borrow().background(),
+                &self.system.get(),
+            );
             preferences.show_switches(&shown);
         }
     }
@@ -749,10 +757,35 @@ impl App {
                 eprintln!("hoard-gnome: could not keep the window's size: {error}");
             }
             self.keep_last_shown(window);
+            self.keep_devel_item(window);
             window.hide();
         }
         self.close_share();
         self.handle(Event::Quit);
+    }
+
+    /// The development copy's item to reopen; none in the app.
+    fn devel_item(&self) -> Option<String> {
+        if Profile::current() != Profile::Devel {
+            return None;
+        }
+        self.settings.borrow().devel_item()
+    }
+
+    /// In the development copy, keeps the id of the item open in `window`, or clears it;
+    /// nothing without a core.
+    fn keep_devel_item(&self, window: &Window) {
+        if Profile::current() != Profile::Devel {
+            return;
+        }
+        // Before the library is made nothing was shown, and nothing is written.
+        if self.core.borrow().is_none() {
+            return;
+        }
+        let item = window.open_item();
+        if let Err(error) = self.settings.borrow_mut().set_devel_item(item.as_deref()) {
+            eprintln!("hoard-gnome: could not keep the open item: {error}");
+        }
     }
 
     /// Has the shell keep the place and the first tile shown in `window`, for the next
@@ -911,7 +944,7 @@ impl App {
                             app.watch_shell(&core);
                             app.watch_uploads(&core);
                             if let Some(window) = &*app.window.borrow() {
-                                window.set_core(&core, &app.paths.socket());
+                                window.set_core(&core, &app.paths.socket(), app.devel_item());
                             }
                             *kept = Some(core);
                             drop(kept);

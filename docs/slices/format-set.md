@@ -188,18 +188,42 @@ before its job ends (server.md, "Refusing"); the commit's guess falls back to `i
 
 ## State
 
-Approved by the owner, 2026-12-17, with the large model for the implementer; step 8
-added the same day. Steps 1 to 8 are built: migration `0017-four-kinds`, four kinds
-(`openapi.json` regenerated), `formats::judge` and its tests, the probe refusing
-(`items::refuse`, `purge::delete_items` and `remove_files`), the probe's ending write
-enqueuing `thumbnails`, the API tests in `tests/probe.rs`, the documents, and media
-fixtures. `hoard-server/tests/ingest.rs` commits PNGs made from its seeds (`media`);
-`tests/thumbnails.rs` lost its noise case; hoard-core's `tests/support` has `png` and
-`png_of_length` (a `tEXt` chunk pads to a length), used by `commit_item`,
-`api_organising.rs` and `upload_queue.rs`'s `bytes_of`, whose files of 10 to 70 bytes
-became 100 to 700. hoard-gnome, hoard-dev and the Android tests commit nothing to a
-server.
+Approved by the owner, 2026-12-17, with the large model for the implementer. Built
+(2024d31..8a2e158). Finish-slice: acceptance checks read against the tests; scope
+accounted for (every changed file is in the plan or its step 8); documents compared,
+`dependencies.md` gained the core's `image` dev-dependency. Extra-large review run
+once; its findings, sorted:
+
+1. Defect: `tests/ingest.rs` `the_kind_comes_from_the_type_then_the_extension_then_image`
+   holds a blob-store `Pin` across a commit, which takes its own pin; a probe of the
+   previous iteration asking for the `Removal` in between deadlocks the test
+   (write-preferring gate). To fix.
+2. Hardening: `probe::ffprobe_with` takes any non-zero exit or unparsable output as "not
+   media", which now deletes the item: an `ffprobe` killed by a signal, or exiting 127
+   from a broken install, refuses valid uploads. To fix.
+3. Hardening: `formats.rs` accepts only `webp_pipe` where `probe.rs` accepts `webp` too.
+   To fix.
+4. Dropped: a `thumbnails` job queued by the previous build beside a probe; "no upgrade
+   path" covers it.
+5. Doc gap: server.md's "Stopping" under Jobs names `purge` and `reconcile` as jobs whose
+   spawned task may land after the requeue; the probe's refusal task does too. To fix.
+
+Fixes 1, 2, 3 and 5 are not reviewed again: for "Not verified".
 
 ## Next step
 
-CI on the track's pull request, then the slice's review.
+The implementer fixes review findings 1, 2, 3 and 5:
+
+1. In that test, do not hold a pin across the commit: read the guessed kind another way
+   that does not depend on timing (for example commit, then wait for that item's `probe`
+   job to end before the next iteration, reading the kind from a test-only seam or from
+   the `versions` row before the probe can refuse it), and keep no fixed wait.
+2. `ffprobe_with`: a file is not media only when `ffprobe` exits normally with code 1
+   (its error exit); exiting by a signal or with any other code is a retryable failure
+   naming the status. Output that is not JSON after a zero exit stays "not media". Unit
+   test with a scripted program as the existing missing-`ffprobe` test does, and update
+   server.md's "Probing, as built" sentence on the exit status.
+3. `formats::judge` accepts a format named `webp` as it does `webp_pipe` (still and
+   animated), with a unit test.
+5. server.md, Jobs, "Stopping": name the probe's refusal task beside `purge`'s batch and
+   `reconcile`'s folder, safe because the probe run again finds the item gone.

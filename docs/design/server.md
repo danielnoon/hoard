@@ -767,6 +767,58 @@ so the 8-bit round trip, not the setting, bounds the score. The photos are JPEGs
 already, scored against their own decoded pixels. **The quality is 95**
 (`convert::AVIF_QUALITY`, owner's choice, 2026-12-17), at speed 8 (`convert::AVIF_SPEED`).
 
+### Measured video conversion
+
+Measured on 2026-12-17 by the throwaway `convert-av1` spike, on the owner's desktop (AMD
+Ryzen 5 5600X, 6 cores, 12 threads; in the dev container; ffmpeg 8.1.2 with SVT-AV1's
+library 4.1). The desktop was under other load besides the encoder: the load average
+ran from 6 to 23, median 16, so the speeds may read low. Five CC clips the owner
+approved, each 1080p VP8 or VP9 WebM of 2.4 to 27.5 Mbit/s: 20 s from the middle of
+each (the two of 15 s whole) cut into lossless FFV1 so that decoding the source is not
+timed, then encoded by `ffmpeg -c:v libsvtav1` (8-bit `yuv420p`, the encoder's default
+threads, nothing else running of the spike's own) at presets 4 to 12 and CRF 20 to 44,
+timed by wall clock, and 20 frames sampled evenly scored with SSIMULACRA2
+(ssimulacra2 0.5.1) against the FFV1. One run each. The spike and its raw results are in
+commit `3f0c6ed` (`spikes/convert-av1/`), deleted in the commit after this section.
+
+Encode speed against real time (the clip's own frame rate), lowest to highest over the
+seven CRFs:
+
+| Preset | Caminandes (24 fps) | Dustforce | Japanmakaken | Mudpot | Rio Grande |
+|---|---|---|---|---|---|
+| 4 | 1.20 to 1.30 | 0.77 to 0.92 | 0.79 to 0.83 | 0.75 to 0.90 | 0.54 to 0.70 |
+| 6 | 2.12 to 2.27 | 1.42 to 1.52 | 1.31 to 1.40 | 1.37 to 1.41 | 1.07 to 1.26 |
+| 8 | 3.35 to 3.70 | 2.60 to 2.80 | 2.29 to 2.53 | 2.25 to 2.66 | 1.70 to 1.99 |
+| 10 | 4.74 to 5.18 | 3.88 to 4.49 | 3.14 to 3.47 | 2.47 to 2.95 | 2.43 to 2.81 |
+| 12 | 5.12 to 5.39 | 4.16 to 4.66 | 3.11 to 3.69 | 2.83 to 3.01 | 2.59 to 3.02 |
+
+At preset 6, the mean SSIMULACRA2 of the sampled frames and the bit rate:
+
+| CRF | Caminandes | Dustforce | Japanmakaken | Mudpot | Rio Grande |
+|---|---|---|---|---|---|
+| Source | 2.4 Mbit/s | 3.8 Mbit/s | 5.0 Mbit/s | 7.1 Mbit/s | 27.5 Mbit/s |
+| 4 | 90.5, 17.1 Mbit/s | 88.7, 27.6 | 88.5, 36.7 | 90.5, 48.0 | 89.4, 97.0 (0.98x) |
+| 10 | 86.9, 6.8 | 83.4, 11.3 | 82.6, 12.0 | 85.8, 19.8 | 83.9, 44.0 |
+| 14 | 85.3, 4.6 | 80.3, 7.9 | 79.2, 8.0 | 83.2, 13.8 | 80.4, 30.4 |
+| 20 | 83.1, 3.0 | 76.0, 4.9 | 74.5, 4.9 | 79.2, 9.0 | 75.2, 18.3 |
+| **24** | **82.0, 2.4** | **73.2, 3.9** | **71.6, 3.7** | **76.9, 7.1** | **72.0, 13.5** |
+| 28 | 80.1, 1.7 | 68.8, 2.8 | 67.5, 2.6 | 73.2, 5.2 | 67.2, 8.5 |
+| 32 | 78.2, 1.2 | 64.4, 2.1 | 63.0, 1.9 | 70.1, 3.9 | 62.6, 5.4 |
+| 36 | 76.0, 0.9 | 59.1, 1.6 | 57.9, 1.4 | 65.7, 3.0 | 57.7, 3.7 |
+| 40 | 73.9, 0.7 | 53.4, 1.2 | 52.8, 1.1 | 61.0, 2.3 | 52.7, 2.6 |
+| 44 | 71.2, 0.5 | 47.1, 0.9 | 46.9, 0.8 | 55.3, 1.7 | 46.8, 1.9 |
+
+(CRF 4, 10 and 14 are from a second run at preset 6 only.) The rule set beforehand
+(owner's choice) was the slowest preset that encodes every 1080p clip at least as fast
+as it plays, and at it the highest CRF at which every clip's sampled frames average at
+least 85. Preset 6 is that preset; but at it no CRF from 20 to 44 reaches 85 on every
+clip, and 85 takes about CRF 5 to 9, files several times their sources. **Preset 6,
+CRF 24** (`convert::AV1_PRESET`, `convert::AV1_CRF`; owner's choice, 2026-12-17, over
+CRF 20, over keeping 85 at about CRF 8, and over CRF 28): its lowest clip mean is 71.6,
+at 2.4 to 13.5 Mbit/s, none above its source's own bit rate. The scores are against
+sources that are lossy already. The clips are VP8 and VP9: no phone HEVC or HDR clip was
+measured, and a 10-bit encode's speed is not known.
+
 ### From a file to a ready item
 
 - The commit makes the item [processing](#items) and enqueues `probe`, as now. The probe

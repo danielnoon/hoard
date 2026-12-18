@@ -54,7 +54,6 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 |---|---|
 | What the Android screens leave to be found with the real components | The M2 slice that builds each screen ([android-screens.md](android-screens.md#left-to-the-slices-that-build-it)) |
 | What the GNOME screens leave to be found with the real widgets, and the grid measurements of issue #18 | The M2 slice that builds each screen ([gnome-screens.md](gnome-screens.md#left-to-the-slices-that-build-it)) |
-| SVT-AV1's preset and quality, measured on the owner's desktop | `convert-video-and-sound` ([server.md](server.md#converting)) |
 | What a folder's walk does with files whose names say they are not media | `vm-formats` ([core.md](core.md)) |
 | Which library plays animations on GNOME: the glycin crate, or GStreamer if it plays an animated WebP at all | `gnome-animations` ([gnome.md](gnome.md#images), issue #227) |
 | What an item shows while a page or version added to it later is converted, and what a refusal of that file does | The M3 slice that adds pages and versions ([data-model.md](data-model.md#state)) |

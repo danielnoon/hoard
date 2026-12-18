@@ -44,8 +44,8 @@ pub const AVIF_QUALITY: u8 = 95;
 
 /// SVT-AV1's preset (slower to faster) and CRF (better to smaller) for a video's
 /// conversion (docs/design/server.md, "Measured video conversion").
-pub const AV1_PRESET: u8 = 8;
-pub const AV1_CRF: u8 = 32;
+pub const AV1_PRESET: u8 = 6;
+pub const AV1_CRF: u8 = 24;
 
 /// The longest a video's or a sound's `ffmpeg` may run, and the longest it may go without
 /// reporting progress, before it is killed and tried again later.

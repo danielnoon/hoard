@@ -416,6 +416,7 @@ mod tests {
             pages: 1,
             versions: 1,
             attachments: 0,
+            original: None,
         }
     }
 

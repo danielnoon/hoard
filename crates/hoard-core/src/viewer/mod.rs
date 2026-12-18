@@ -35,9 +35,9 @@ pub use edit::{
     remove_tag_change,
 };
 pub use records::{
-    Details, DetailsCollection, DetailsField, DetailsFiles, DetailsTag, DetailsValue, FieldKind,
-    ViewerAttachment, ViewerError, ViewerFile, ViewerItem, ViewerState, ViewerStatus,
-    details_fields,
+    Details, DetailsCollection, DetailsField, DetailsFiles, DetailsOriginal, DetailsTag,
+    DetailsValue, FieldKind, ViewerAttachment, ViewerError, ViewerFile, ViewerItem,
+    ViewerOriginal, ViewerState, ViewerStatus, details_fields,
 };
 
 /// Told the state when it is first watched and after each change. Called on a core
@@ -342,6 +342,7 @@ impl Inner {
                         file: read.file,
                         subtitles: read.subtitles,
                         cover: read.cover,
+                        original: read.original,
                     });
                     data.base = Some((item.id, read.details.clone()));
                     data.show_details(item.id, read.details);
@@ -540,6 +541,7 @@ fn from_tile(item: &GridItem) -> ViewerItem {
         file: None,
         subtitles: Vec::new(),
         cover: None,
+        original: None,
     }
 }
 

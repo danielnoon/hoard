@@ -257,6 +257,7 @@ mod tests {
             file: Some(file(name)),
             subtitles: Vec::new(),
             cover: None,
+            original: None,
         }
     }
 

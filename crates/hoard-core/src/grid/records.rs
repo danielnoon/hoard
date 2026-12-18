@@ -218,12 +218,14 @@ impl From<CollectionKind> for ChildKind {
     }
 }
 
+/// What an item is: one of the four kinds the library takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum ItemKind {
     Image,
     Animation,
     Video,
     Audio,
+    /// Only what a kind this build does not know becomes; a newer server sent it.
     Other,
 }
 

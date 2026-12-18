@@ -49,7 +49,7 @@ class DetailsTest {
         pages: UInt = 1u,
         versions: UInt = 1u,
         attachments: UInt = 0u,
-    ) = DetailsFiles(kind, type, 2_400_000uL, width, height, duration, pages, versions, attachments)
+    ) = DetailsFiles(kind, type, 2_400_000uL, width, height, duration, pages, versions, attachments, null)
 
     private fun details(
         title: String? = null,

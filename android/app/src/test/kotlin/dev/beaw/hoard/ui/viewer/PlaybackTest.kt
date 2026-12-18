@@ -52,7 +52,7 @@ class PlaybackTest {
         file: ViewerFile? = file(),
         subtitles: List<ViewerAttachment> = emptyList(),
         cover: ViewerAttachment? = null,
-    ) = ViewerItem(id, kind, "Clip", null, file, subtitles, cover)
+    ) = ViewerItem(id, kind, "Clip", null, file, subtitles, cover, null)
 
     private fun state(item: ViewerItem?, status: ViewerStatus = ViewerStatus.Ready) =
         ViewerState(0uL, 3uL, 0uL, false, true, item, status, null)

@@ -43,6 +43,23 @@ pub struct ViewerItem {
     pub file: Option<ViewerFile>,
     pub subtitles: Vec<ViewerAttachment>,
     pub cover: Option<ViewerAttachment>,
+    /// The first page's original, the file as it was added beside the conversion that
+    /// is its file, for Open Original in Another App. `None` when it has none, from a
+    /// grid's tile, and until the item is read.
+    pub original: Option<ViewerOriginal>,
+}
+
+/// An item's original: the file as it was added, kept beside the conversion shown.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ViewerOriginal {
+    /// Where the platform loads it from.
+    pub request: HttpRequest,
+    pub file_name: Option<String>,
+    pub media_type: Option<String>,
+    /// What the type is called, such as `JPEG XL`; `None` when it cannot be told.
+    pub type_name: Option<String>,
+    /// In bytes.
+    pub size: u64,
 }
 
 /// The item's file: the default version of its first page.
@@ -200,9 +217,19 @@ pub struct DetailsFiles {
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
     pub pages: u32,
-    /// Every page's.
+    /// Every page's, originals not counted.
     pub versions: u32,
     pub attachments: u32,
+    /// The first page's original, when it has one.
+    pub original: Option<DetailsOriginal>,
+}
+
+/// What the details pane shows of an item's original.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DetailsOriginal {
+    pub type_name: Option<String>,
+    /// In bytes.
+    pub size: u64,
 }
 
 /// Why a viewer could not be made.
@@ -249,6 +276,9 @@ const TYPE_NAMES: &[(&str, &str)] = &[
     ("image/tiff", "TIFF"),
     ("image/svg+xml", "SVG"),
     ("image/apng", "APNG"),
+    ("image/jxl", "JPEG XL"),
+    ("image/heif-sequence", "HEIF"),
+    ("image/vnd.microsoft.icon", "ICO"),
     ("video/mp4", "MP4"),
     ("video/webm", "WebM"),
     ("video/x-matroska", "Matroska"),
@@ -272,8 +302,13 @@ const TYPE_NAMES: &[(&str, &str)] = &[
     ("text/plain", "Text"),
 ];
 
-/// What a file's type is called: from its media type if the table knows it, else its
-/// file name's extension in capitals, else nothing.
+/// What the convertible formats whose extension in capitals is not their name are
+/// called, by extension: the probe gives some of them, such as JPEG XL, no media type.
+const EXTENSION_NAMES: &[(&str, &str)] = &[("jxl", "JPEG XL"), ("tif", "TIFF"), ("hif", "HEIF")];
+
+/// What a file's type is called: from its media type if the table knows it, else from its
+/// file name's extension, named if it is one of [`EXTENSION_NAMES`] and otherwise in
+/// capitals, else nothing.
 pub(super) fn type_name(media_type: Option<&str>, file_name: Option<&str>) -> Option<String> {
     if let Some(media_type) = media_type {
         let essence = media_type
@@ -288,7 +323,13 @@ pub(super) fn type_name(media_type: Option<&str>, file_name: Option<&str>) -> Op
     }
     let name = file_name?;
     let (stem, extension) = name.rsplit_once('.')?;
-    (!stem.is_empty() && !extension.is_empty()).then(|| extension.to_uppercase())
+    if stem.is_empty() || extension.is_empty() {
+        return None;
+    }
+    let named = EXTENSION_NAMES
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(extension));
+    Some(named.map_or_else(|| extension.to_uppercase(), |(_, name)| (*name).to_owned()))
 }
 
 fn attachment(
@@ -306,6 +347,7 @@ fn attachment(
 /// What a read of an item gives the viewer.
 pub(super) struct Read {
     pub file: Option<ViewerFile>,
+    pub original: Option<ViewerOriginal>,
     pub subtitles: Vec<ViewerAttachment>,
     pub cover: Option<ViewerAttachment>,
     pub details: Details,
@@ -339,6 +381,17 @@ pub(super) fn read(item: &Item, client: &ApiClient, fields: &[Field]) -> Read {
         height: version.height,
         duration_ms: version.duration_ms,
     });
+    let original = item
+        .pages
+        .first()
+        .and_then(|page| page.versions.iter().find(|version| version.original))
+        .map(|version| ViewerOriginal {
+            request: client.file_request(item.id, &version.blob),
+            file_name: version.file_name.clone(),
+            media_type: version.media_type.clone(),
+            type_name: type_name(version.media_type.as_deref(), version.file_name.as_deref()),
+            size: version.size,
+        });
     let with_role = |role: AttachmentRole| {
         item.attachments
             .iter()
@@ -383,13 +436,18 @@ pub(super) fn read(item: &Item, client: &ApiClient, fields: &[Field]) -> Read {
             versions: item
                 .pages
                 .iter()
-                .map(|page| page.versions.len() as u32)
+                .map(|page| page.versions.iter().filter(|v| !v.original).count() as u32)
                 .sum(),
             attachments: item.attachments.len() as u32,
+            original: original.as_ref().map(|original| DetailsOriginal {
+                type_name: original.type_name.clone(),
+                size: original.size,
+            }),
         },
     };
     Read {
         file,
+        original,
         subtitles,
         cover,
         details,

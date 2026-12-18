@@ -79,7 +79,11 @@ pub enum UploadRowState {
         sent: u64,
     },
     /// Sent, and being committed or waiting for its item to be ready.
-    Processing,
+    Processing {
+        /// How far the item's video or sound has been converted, from the server's
+        /// `converting` events; `None` until one names it.
+        conversion: Option<Conversion>,
+    },
     Added {
         /// `None`: an item purged before it was ready.
         item: Option<String>,
@@ -94,6 +98,15 @@ pub enum UploadRowState {
     },
 }
 
+/// How far a processing item's video or sound has been converted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct Conversion {
+    /// Milliseconds converted.
+    pub done_ms: u64,
+    /// The item's whole length in milliseconds.
+    pub total_ms: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum UploadFailure {
     /// The file cannot be read.
@@ -105,6 +118,10 @@ pub enum UploadFailure {
     TooLarge,
     NotAllowed,
     DeviceRevoked,
+    /// The library refused the file after its commit: it is not media Hoard takes.
+    NotMedia,
+    /// The library refused the file after its commit: it could not read or convert it.
+    NotConvertible,
     Refused {
         status: u16,
         detail: String,
@@ -129,6 +146,8 @@ pub struct BatchProgress {
     /// Every byte of the batch is sent and some row of it is still `Processing`.
     pub finishing: bool,
     pub seconds_left: Option<u64>,
+    /// Files a folder's walk passed over in this batch, as not pictures, video or sound.
+    pub passed_over: u32,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
@@ -137,6 +156,9 @@ pub struct BatchSummary {
     pub already_held: u32,
     pub failed: u32,
     pub cancelled: u32,
+    /// Files a folder's walk passed over in the batch, as not pictures, video or sound:
+    /// why a batch may have added nothing.
+    pub passed_over: u32,
 }
 
 /// What one path given to Add With Options holds, counted by the upload list's own walk.
@@ -223,7 +245,7 @@ pub(super) fn failure_of_client(error: &ClientError) -> (UploadFailure, bool) {
                     message.clone()
                 },
             },
-            (500..600).contains(status),
+            false,
         ),
         other => (
             UploadFailure::Failed {
@@ -342,6 +364,16 @@ mod tests {
                 UploadError::Ended(refused(400)),
                 UploadFailure::Refused {
                     status: 400,
+                    detail: "no".into(),
+                },
+                false,
+            ),
+            // A refusal cannot be retried, a 5xx included: the uploader tries one again
+            // itself and gives up as `GaveUp`.
+            (
+                UploadError::Ended(refused(500)),
+                UploadFailure::Refused {
+                    status: 500,
                     detail: "no".into(),
                 },
                 false,

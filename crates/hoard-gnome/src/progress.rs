@@ -32,7 +32,9 @@ pub enum Indicator {
 fn is_unfinished(row: &UploadRow) -> bool {
     matches!(
         row.state,
-        UploadRowState::Waiting | UploadRowState::Uploading { .. } | UploadRowState::Processing
+        UploadRowState::Waiting
+            | UploadRowState::Uploading { .. }
+            | UploadRowState::Processing { .. }
     )
 }
 
@@ -94,13 +96,13 @@ pub fn tooltip(indicator: &Indicator) -> &'static str {
     }
 }
 
-/// The list's head, counting the rows the list shows.
+/// The list's head: while anything is unfinished it counts the running batch's files,
+/// otherwise the rows the list shows.
 pub fn list_head(state: &UploadListState) -> String {
-    let count = state.rows.len() as u64;
     if unfinished(state) {
-        strings::adding_list_head(count)
+        strings::adding_list_head(state.batch.files.into())
     } else {
-        strings::added_list_head(count)
+        strings::added_list_head(state.rows.len() as u64)
     }
 }
 
@@ -136,9 +138,12 @@ pub fn reason(failure: &UploadFailure) -> &'static str {
         UploadFailure::TooLarge => strings::add_reason_too_large(),
         UploadFailure::NotAllowed => strings::add_reason_not_allowed(),
         UploadFailure::DeviceRevoked => strings::add_reason_device_revoked(),
-        UploadFailure::Refused { .. } | UploadFailure::Failed { .. } => {
-            strings::add_reason_failed()
-        }
+        // The library refused the file after its commit; its own sentence comes with
+        // `gnome-formats`.
+        UploadFailure::NotMedia
+        | UploadFailure::NotConvertible
+        | UploadFailure::Refused { .. }
+        | UploadFailure::Failed { .. } => strings::add_reason_failed(),
     }
 }
 
@@ -149,7 +154,9 @@ pub fn row(row: &UploadRow) -> (String, RowEnd) {
         UploadRowState::Uploading { sent } => {
             (sent_of_size(*sent, row.size), RowEnd::SpinnerAndCancel)
         }
-        UploadRowState::Processing => (strings::row_processing().to_owned(), RowEnd::Spinner),
+        UploadRowState::Processing { .. } => {
+            (strings::row_processing().to_owned(), RowEnd::Spinner)
+        }
         UploadRowState::Added { .. } => (strings::row_added().to_owned(), RowEnd::Added),
         UploadRowState::AlreadyHeld { item } => (
             strings::already_in_the_library().to_owned(),
@@ -248,7 +255,7 @@ pub fn background_line(state: &UploadListState) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hoard_core::upload_queue::BatchProgress;
+    use hoard_core::upload_queue::{BatchProgress, Conversion};
 
     fn file(id: u64, size: u64, state: UploadRowState) -> UploadRow {
         UploadRow {
@@ -320,7 +327,10 @@ mod tests {
         progress.seconds_left = Some(9);
         progress.bytes = 0;
         progress.sent = 0;
-        let state = list(vec![file(1, 0, UploadRowState::Processing)], progress);
+        let state = list(
+            vec![file(1, 0, UploadRowState::Processing { conversion: None })],
+            progress,
+        );
         assert_eq!(
             indicator(&state),
             Indicator::Progress {
@@ -393,9 +403,16 @@ mod tests {
             batch(1, 1),
         );
         assert_eq!(list_head(&one), "1 File Added");
-        // The rows shown are counted, whatever the batch says.
-        let cancelled = list(rows(5, UploadRowState::Waiting), batch(12, 0));
+        // While anything is unfinished the running batch's files are counted, not the
+        // rows: a row of an earlier batch stays listed beside a stuck one.
+        let mut earlier = rows(1, UploadRowState::Added { item: None });
+        earlier.push(file(2, 1, UploadRowState::Processing { conversion: None }));
+        assert_eq!(list_head(&list(earlier, batch(1, 0))), "Adding 1 File");
+        let cancelled = list(rows(5, UploadRowState::Waiting), batch(5, 0));
         assert_eq!(list_head(&cancelled), "Adding 5 Files");
+        // Once done the rows shown are counted, whatever the batch says.
+        let forgotten = list(rows(3, UploadRowState::Added { item: None }), batch(12, 12));
+        assert_eq!(list_head(&forgotten), "3 Files Added");
         let none = list(Vec::new(), BatchProgress::default());
         assert_eq!(list_head(&none), "0 Files Added");
     }
@@ -442,7 +459,22 @@ mod tests {
                 RowEnd::SpinnerAndCancel,
             ),
             (
-                file(1, large, UploadRowState::Processing),
+                file(1, large, UploadRowState::Processing { conversion: None }),
+                "Processing",
+                RowEnd::Spinner,
+            ),
+            // A conversion's progress is shown with `gnome-formats`.
+            (
+                file(
+                    1,
+                    large,
+                    UploadRowState::Processing {
+                        conversion: Some(Conversion {
+                            done_ms: 1000,
+                            total_ms: 4000,
+                        }),
+                    },
+                ),
                 "Processing",
                 RowEnd::Spinner,
             ),
@@ -474,6 +506,17 @@ mod tests {
             (
                 file(1, large, failed(false, UploadFailure::TooLarge)),
                 "Couldn't be added: The file is too large for this library",
+                RowEnd::Nothing,
+            ),
+            // A refusal cannot be tried again.
+            (
+                file(1, large, failed(false, UploadFailure::NotMedia)),
+                "Couldn't be added: Something went wrong in the library",
+                RowEnd::Nothing,
+            ),
+            (
+                file(1, large, failed(false, UploadFailure::NotConvertible)),
+                "Couldn't be added: Something went wrong in the library",
                 RowEnd::Nothing,
             ),
         ];
@@ -517,6 +560,14 @@ mod tests {
             ),
             (
                 UploadFailure::Failed { detail: "x".into() },
+                "Something went wrong in the library",
+            ),
+            (
+                UploadFailure::NotMedia,
+                "Something went wrong in the library",
+            ),
+            (
+                UploadFailure::NotConvertible,
                 "Something went wrong in the library",
             ),
         ];
@@ -602,7 +653,7 @@ mod tests {
         let rows = vec![
             file(1, 1, UploadRowState::Waiting),
             file(2, 1, UploadRowState::Uploading { sent: 0 }),
-            file(3, 1, UploadRowState::Processing),
+            file(3, 1, UploadRowState::Processing { conversion: None }),
             file(4, 1, UploadRowState::Added { item: None }),
         ];
         let state = list(rows, batch(12, 5));
@@ -620,7 +671,10 @@ mod tests {
                 "1 of 12 files has not been added yet. Closing Hoard now stops it, and it will have to be added again."
             )
         );
-        let processing = list(vec![file(1, 1, UploadRowState::Processing)], batch(1, 0));
+        let processing = list(
+            vec![file(1, 1, UploadRowState::Processing { conversion: None })],
+            batch(1, 0),
+        );
         assert_eq!(unsent(&processing), 0);
         assert_eq!(quit_body(&processing), None);
     }
@@ -629,7 +683,10 @@ mod tests {
     fn background_apps_counts_the_unfinished_files_while_busy() {
         let busy = list(vec![file(1, 1, UploadRowState::Waiting)], batch(12, 7));
         assert_eq!(background_line(&busy).as_deref(), Some("Adding 5 files"));
-        let last = list(vec![file(1, 1, UploadRowState::Processing)], batch(12, 11));
+        let last = list(
+            vec![file(1, 1, UploadRowState::Processing { conversion: None })],
+            batch(12, 11),
+        );
         assert_eq!(background_line(&last).as_deref(), Some("Adding 1 file"));
         let idle = list(
             vec![file(1, 1, UploadRowState::Added { item: None })],
@@ -637,7 +694,10 @@ mod tests {
         );
         assert_eq!(background_line(&idle), None);
         // Busy with every file counted finished: nothing to say.
-        let nothing_left = list(vec![file(1, 1, UploadRowState::Processing)], batch(12, 12));
+        let nothing_left = list(
+            vec![file(1, 1, UploadRowState::Processing { conversion: None })],
+            batch(12, 12),
+        );
         assert!(nothing_left.busy);
         assert_eq!(background_line(&nothing_left), None);
     }

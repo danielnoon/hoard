@@ -3,9 +3,11 @@
 //!
 //! One task per library with rows waiting. It holds a subscription to that library's
 //! shared event stream, opened before it reads anything, and reads a row's item when the
-//! row is handed to it, when an `items_changed` names the item, at a `reset`, when the
-//! stream connects and at each of the stream's attempts to reconnect. It keeps no timer
-//! of its own. It ends when no row of its library waits.
+//! row is handed to it, when an `items_changed` or an `item_refused` names the item, at a
+//! `reset`, when the stream connects and at each of the stream's attempts to reconnect.
+//! The read decides how the row ends: ready, purged, or refused with the 410's reason.
+//! A `converting` event sets the progress of the rows waiting on its item, with no read.
+//! It keeps no timer of its own. It ends when no row of its library waits.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -13,10 +15,10 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::task::Poll;
 
-use hoard_api::{ItemId, ServerEvent};
+use hoard_api::{ErrorCode, ItemId, ServerEvent};
 use tokio::sync::mpsc;
 
-use super::{Inner, UploadFailure, UploadRowState};
+use super::{Conversion, Inner, UploadFailure, UploadRowState};
 use crate::api::{ApiClient, ClientError};
 use crate::events::shared::Key;
 use crate::events::{Connection, EventStream, Subscription, Update};
@@ -77,9 +79,10 @@ impl Inner {
         waiters.by_library.insert(key, Waiter { rows, _task: task });
     }
 
-    /// Settles a waiting row as its commit said, or `Added { item: None }` when its item
-    /// was purged.
-    fn ready(&self, id: u64, purged: bool) {
+    /// Settles a waiting row as its read said: as its commit said once its item is
+    /// ready, `Added { item: None }` when the item was purged, or failed when it was
+    /// refused.
+    fn settle_waiting(&self, id: u64, settled: Settled) {
         self.change(|data| {
             let Some(row) = data.row_mut(id) else {
                 return;
@@ -87,12 +90,31 @@ impl Inner {
             let Some((_, then)) = row.waiting_for.take() else {
                 return;
             };
-            let state = if purged {
-                UploadRowState::Added { item: None }
-            } else {
-                then
+            let state = match settled {
+                Settled::Ready => then,
+                Settled::Purged => UploadRowState::Added { item: None },
+                Settled::Refused(reason) => UploadRowState::Failed {
+                    reason,
+                    can_retry: false,
+                },
             };
             data.settle(id, state);
+        });
+    }
+
+    /// Sets how far the conversion of the item of the rows `ids` has come, on those still
+    /// processing.
+    fn converting(&self, ids: &[u64], conversion: Conversion) {
+        self.change(|data| {
+            for &id in ids {
+                if let Some(row) = data.row_mut(id)
+                    && matches!(row.state, UploadRowState::Processing { .. })
+                {
+                    row.state = UploadRowState::Processing {
+                        conversion: Some(conversion),
+                    };
+                }
+            }
         });
     }
 
@@ -151,6 +173,27 @@ async fn wait(
             Input::Update(Some(Update::Event(ServerEvent::ItemsChanged { items, .. }))) => {
                 read(&inner, &mut rows, |id| items.contains(&id)).await;
             }
+            // The read, not the event's reason, decides: a notice missed while the stream
+            // was down is learned the same way, from the 410.
+            Input::Update(Some(Update::Event(ServerEvent::ItemRefused { item, .. }))) => {
+                read(&inner, &mut rows, |id| id == item).await;
+            }
+            Input::Update(Some(Update::Event(ServerEvent::Converting { item, done, total }))) => {
+                let ids: Vec<u64> = rows
+                    .iter()
+                    .filter(|waiting| waiting.item == item)
+                    .map(|waiting| waiting.row)
+                    .collect();
+                if !ids.is_empty() {
+                    inner.converting(
+                        &ids,
+                        Conversion {
+                            done_ms: done,
+                            total_ms: total,
+                        },
+                    );
+                }
+            }
             Input::Update(Some(
                 Update::Event(ServerEvent::Reset)
                 | Update::Connection(Connection::Connected | Connection::Retrying { .. }),
@@ -202,17 +245,121 @@ async fn read(inner: &Inner, rows: &mut Vec<Waiting>, pick: impl Fn(ItemId) -> b
             index += 1;
             continue;
         }
-        let settled = match waiting.client.item(waiting.item).await {
-            Ok(item) if !item.processing => Some(false),
-            // Purged (404) or refused (410): added, with nothing to show.
-            Err(ClientError::Refused {
-                status: 404 | 410, ..
-            }) => Some(true),
-            _ => None,
-        };
-        match settled {
-            Some(purged) => inner.ready(rows.swap_remove(index).row, purged),
+        let answer = waiting.client.item(waiting.item).await;
+        match settled(answer.map(|item| item.processing)) {
+            Some(settled) => inner.settle_waiting(rows.swap_remove(index).row, settled),
             None => index += 1,
         }
+    }
+}
+
+/// How a read ended a waiting row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Settled {
+    /// The item is ready.
+    Ready,
+    /// The item was purged while processing (404): added, with nothing to show.
+    Purged,
+    /// The item was refused (410), for this reason; it cannot be retried.
+    Refused(UploadFailure),
+}
+
+/// How a read of a waiting row's item, answering whether the item is processing, ends the
+/// row; `None` leaves it waiting.
+fn settled(read: Result<bool, ClientError>) -> Option<Settled> {
+    match read {
+        Ok(false) => Some(Settled::Ready),
+        Ok(true) => None,
+        Err(ClientError::Refused { status: 404, .. }) => Some(Settled::Purged),
+        Err(error @ ClientError::Refused { status: 410, .. }) => {
+            Some(Settled::Refused(match &error {
+                ClientError::Refused {
+                    code: ErrorCode::NotMedia,
+                    ..
+                } => UploadFailure::NotMedia,
+                ClientError::Refused {
+                    code: ErrorCode::NotConvertible,
+                    ..
+                } => UploadFailure::NotConvertible,
+                ClientError::Refused { message, .. } if !message.is_empty() => {
+                    UploadFailure::Refused {
+                        status: 410,
+                        detail: message.clone(),
+                    }
+                }
+                _ => UploadFailure::Refused {
+                    status: 410,
+                    detail: error.to_string(),
+                },
+            }))
+        }
+        Err(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::HttpError;
+
+    fn refused(status: u16, code: ErrorCode) -> Result<bool, ClientError> {
+        Err(ClientError::Refused {
+            status,
+            code,
+            message: "gone for good".into(),
+            mistakes: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn a_read_settles_a_row_ready_purged_or_refused_with_its_reason() {
+        assert_eq!(settled(Ok(false)), Some(Settled::Ready));
+        assert_eq!(settled(Ok(true)), None);
+        assert_eq!(
+            settled(refused(404, ErrorCode::NotFound)),
+            Some(Settled::Purged)
+        );
+        assert_eq!(
+            settled(refused(410, ErrorCode::NotMedia)),
+            Some(Settled::Refused(UploadFailure::NotMedia))
+        );
+        assert_eq!(
+            settled(refused(410, ErrorCode::NotConvertible)),
+            Some(Settled::Refused(UploadFailure::NotConvertible))
+        );
+        // A code this build does not know is a refusal with the server's words.
+        assert_eq!(
+            settled(refused(410, ErrorCode::Unknown)),
+            Some(Settled::Refused(UploadFailure::Refused {
+                status: 410,
+                detail: "gone for good".into()
+            }))
+        );
+        // A body that is not the server's error: the refusal in words.
+        let bare = ClientError::Refused {
+            status: 410,
+            code: ErrorCode::Unknown,
+            message: String::new(),
+            mistakes: Vec::new(),
+        };
+        assert_eq!(
+            settled(Err(bare.clone())),
+            Some(Settled::Refused(UploadFailure::Refused {
+                status: 410,
+                detail: bare.to_string()
+            }))
+        );
+    }
+
+    #[test]
+    fn a_read_that_fails_otherwise_leaves_the_row_waiting() {
+        assert_eq!(settled(refused(500, ErrorCode::Unknown)), None);
+        assert_eq!(settled(refused(401, ErrorCode::Unknown)), None);
+        assert_eq!(
+            settled(Err(ClientError::Http(HttpError::Timeout {
+                detail: "slow".into()
+            }))),
+            None
+        );
     }
 }

@@ -38,7 +38,7 @@ mod walk;
 use estimate::{Carried, Estimator};
 pub use records::{
     AddError, AddOptions, BatchProgress, BatchSummary, CollectionNode, CollectionTreeError,
-    Measured, TagToAdd, UploadFailure, UploadListState, UploadRow, UploadRowState,
+    Conversion, Measured, TagToAdd, UploadFailure, UploadListState, UploadRow, UploadRowState,
 };
 use records::{
     Settle, commit_may_have_arrived, failure_of_commit, failure_of_upload, state_of_commit,
@@ -127,7 +127,9 @@ impl Row {
     fn unfinished(&self) -> bool {
         matches!(
             self.state,
-            UploadRowState::Waiting | UploadRowState::Uploading { .. } | UploadRowState::Processing
+            UploadRowState::Waiting
+                | UploadRowState::Uploading { .. }
+                | UploadRowState::Processing { .. }
         )
     }
 }
@@ -141,6 +143,8 @@ struct Batch {
     already_held: u32,
     cancelled: u32,
     bytes: u64,
+    /// Files a folder's walk passed over.
+    passed_over: u32,
     /// The sizes of the rows finished or failed.
     done_bytes: u64,
     /// Whether `on_batch_finished` was queued for it.
@@ -203,7 +207,7 @@ impl Data {
                 .filter(|row| row.batch == self.batch_no)
                 .map(|row| match row.state {
                     UploadRowState::Uploading { sent } => sent,
-                    UploadRowState::Processing => row.size,
+                    UploadRowState::Processing { .. } => row.size,
                     _ => 0,
                 })
                 .sum::<u64>()
@@ -254,7 +258,7 @@ impl Data {
             && self.batch.bytes > 0
             && sent == self.batch.bytes
             && self.rows.iter().any(|row| {
-                row.batch == self.batch_no && matches!(row.state, UploadRowState::Processing)
+                row.batch == self.batch_no && matches!(row.state, UploadRowState::Processing { .. })
             });
         UploadListState {
             rows: self
@@ -275,6 +279,7 @@ impl Data {
                 sent,
                 finishing,
                 seconds_left: self.left(),
+                passed_over: self.batch.passed_over,
             },
             busy,
         }
@@ -375,17 +380,20 @@ impl Inner {
         }
     }
 
-    /// Appends rows for what `request` gave, in one change.
+    /// Appends rows for what `request` gave, in one change, and counts the files a
+    /// folder's walk passed over in the batch they join.
     fn append(
         &self,
         client: &ApiClient,
         library: &Key,
         options: &Arc<AddOptions>,
         new: Vec<NewRow>,
+        passed_over: u32,
     ) {
         self.change(|data| {
             data.pending_adds = data.pending_adds.saturating_sub(1);
             data.begin();
+            data.batch.passed_over += passed_over;
             for new in new {
                 let id = data.next_row;
                 data.next_row += 1;
@@ -509,7 +517,9 @@ impl Inner {
     }
 
     fn start_processing(&self, id: u64) -> bool {
-        self.on_row(id, |row| row.state = UploadRowState::Processing)
+        self.on_row(id, |row| {
+            row.state = UploadRowState::Processing { conversion: None }
+        })
     }
 
     /// A committed row waits for `item` to be ready, then settles in `then`. It stays
@@ -771,10 +781,11 @@ async fn adding(inner: Arc<Inner>, mut requests: mpsc::UnboundedReceiver<Request
                 paths,
                 options,
             } => {
-                let found = tokio::task::spawn_blocking(move || walk::walk(&paths))
+                let walked = tokio::task::spawn_blocking(move || walk::walk(&paths))
                     .await
                     .unwrap_or_default();
-                let rows = found
+                let rows = walked
+                    .found
                     .into_iter()
                     .map(|found| NewRow {
                         name: found.name,
@@ -782,7 +793,7 @@ async fn adding(inner: Arc<Inner>, mut requests: mpsc::UnboundedReceiver<Request
                         source: found.path.map(Source::Path),
                     })
                     .collect();
-                inner.append(&client, &library, &options, rows);
+                inner.append(&client, &library, &options, rows, walked.passed_over);
             }
             Request::Image {
                 client,
@@ -796,7 +807,7 @@ async fn adding(inner: Arc<Inner>, mut requests: mpsc::UnboundedReceiver<Request
                     size: png.len() as u64,
                     source: Some(Source::Image(Arc::new(png))),
                 };
-                inner.append(&client, &library, &options, vec![row]);
+                inner.append(&client, &library, &options, vec![row], 0);
             }
         }
     }
@@ -903,7 +914,9 @@ impl UploadQueue {
 
     /// Adds files and folders, in any mix; returns at once. Folders are read through on a
     /// blocking thread before their rows appear, the files of each by name, those whose
-    /// names start with a dot left out. Files go to the library active now.
+    /// names start with a dot left out, and those without a picture, video or sound
+    /// extension passed over and counted. A path given on its own is always sent. Files
+    /// go to the library active now.
     pub fn add(&self, paths: Vec<String>, options: AddOptions) -> Result<(), AddError> {
         let (client, library) = self.client()?;
         self.pend();
@@ -1011,14 +1024,14 @@ impl UploadQueue {
 }
 
 /// Counts the files and bytes of each of `paths`, by the walk an add reads folders with
-/// (same rule for names starting with a dot and for symlinked folders). Reads the disk:
-/// call it off the main thread.
+/// (same rule for names starting with a dot, for symlinked folders and for files passed
+/// over as not media). Reads the disk: call it off the main thread.
 #[uniffi::export]
 pub fn measure_paths(paths: Vec<String>) -> Vec<Measured> {
     paths
         .into_iter()
         .map(|path| {
-            let found = walk::walk(std::slice::from_ref(&path));
+            let found = walk::walk(std::slice::from_ref(&path)).found;
             Measured {
                 folder: std::fs::metadata(&path).is_ok_and(|meta| meta.is_dir()),
                 files: found.len() as u64,
@@ -1138,7 +1151,7 @@ mod tests {
             id: 1,
             name: "a.bin".into(),
             size: 100,
-            state: UploadRowState::Processing,
+            state: UploadRowState::Processing { conversion: None },
             source: Source::Path(PathBuf::new()),
             options: Arc::default(),
             client: ApiClient::anonymous(Arc::new(Unused), "http://x".into()),

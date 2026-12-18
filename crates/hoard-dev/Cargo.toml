@@ -13,7 +13,7 @@ hoard-api.workspace = true
 hoard-core = { path = "../hoard-core", features = ["reqwest"] }
 serde.workspace = true
 serde_json.workspace = true
-tokio = { version = "1.54.1", features = ["macros", "signal"] }
+tokio = { version = "1.54.1", features = ["macros", "signal", "time"] }
 
 [dev-dependencies]
 hoard-core = { path = "../hoard-core", features = ["reqwest", "http-testing"] }

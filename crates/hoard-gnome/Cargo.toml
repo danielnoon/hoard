@@ -7,6 +7,11 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# The development copy's profile: its own app id and folders, no background running
+# (docs/design/gnome.md, Development copy).
+devel = []
+
 [dependencies]
 adw = { package = "libadwaita", version = "0.9.2", features = ["v1_10"] }
 # Carries the core's results to the GLib main loop; already in the tree through glib.

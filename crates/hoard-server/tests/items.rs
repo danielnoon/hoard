@@ -837,3 +837,50 @@ async fn marking_an_item_sensitive_without_seeing_sensitive_items_hides_it_from_
     assert_eq!(reply.status, 204, "{reply:?}");
     assert_error(&server.get(&item_path(id)).await, 404, "not_found");
 }
+
+#[tokio::test]
+async fn the_processing_count_covers_every_item_still_processing_and_needs_empty_trash() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let editor = server.pair("Ed", Role::Editor).await;
+    let count = |reply: Reply| {
+        assert_eq!(reply.status, 200, "{reply:?}");
+        let answer = reply.json();
+        assert_eq!(answer.as_object().unwrap().len(), 1, "{answer}");
+        answer["count"].as_u64().unwrap()
+    };
+    assert_eq!(count(server.get("/api/items/processing").await), 0);
+
+    server.add_item(ItemSpec::titled("ready")).await;
+    let processing = server.add_item(ItemSpec::default().processing()).await;
+    let hidden = server.add_item(ItemSpec::default().processing()).await;
+    // A sensitive one, which the local device does not show, and a trashed one.
+    for (id, change) in [
+        (hidden, json!({"sensitive": true})),
+        (processing, json!({"trashed": true})),
+    ] {
+        let reply = server.send(Method::PATCH, &item_path(id), change).await;
+        assert_eq!(reply.status, 204, "{reply:?}");
+    }
+    assert_eq!(count(server.get("/api/items/processing").await), 2);
+    assert_eq!(
+        count(server.device(&admin).get("/api/items/processing").await),
+        2
+    );
+
+    server
+        .sql("UPDATE items SET processing = 0", Vec::new())
+        .await;
+    assert_eq!(count(server.get("/api/items/processing").await), 0);
+
+    assert_error(
+        &server.device(&editor).get("/api/items/processing").await,
+        403,
+        "forbidden",
+    );
+    assert_error(
+        &server.network(None).get("/api/items/processing").await,
+        401,
+        "unauthenticated",
+    );
+}

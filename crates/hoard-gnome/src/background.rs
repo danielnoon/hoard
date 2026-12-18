@@ -4,6 +4,7 @@
 use hoard_core::upload_queue::UploadListState;
 
 use crate::portal::System;
+use crate::profile::Profile;
 use crate::progress;
 use crate::settings::Background;
 use crate::strings;
@@ -15,6 +16,16 @@ pub enum Close {
     Hide,
     /// Stop the library and quit.
     Quit,
+}
+
+/// What the system is taken to say before the portal has answered: nothing for the app,
+/// a refusal for the dev profile, which never asks.
+pub fn initial(profile: Profile) -> System {
+    if profile.background() {
+        System::NoPortal
+    } else {
+        System::Refused
+    }
 }
 
 /// Closing hides only when Run in Background is on and the system does not refuse it;
@@ -50,12 +61,20 @@ pub struct Switches {
 }
 
 /// The switches for the stored `settings` and what the system `system` says. A refusal
-/// does not change what is stored.
-pub fn switches(settings: Background, system: &System) -> Switches {
+/// does not change what is stored. The dev profile never runs in the background: both
+/// are off and insensitive, with no note.
+pub fn switches(profile: Profile, settings: Background, system: &System) -> Switches {
     let off = Switch {
         active: false,
         sensitive: false,
     };
+    if !profile.background() {
+        return Switches {
+            run: off,
+            at_login: off,
+            refused_note: false,
+        };
+    }
     match system {
         System::Refused => Switches {
             run: off,
@@ -118,7 +137,7 @@ mod tests {
 
     #[test]
     fn refused_turns_both_switches_off_and_shows_the_note() {
-        let shown = switches(stored(true, true), &System::Refused);
+        let shown = switches(Profile::App, stored(true, true), &System::Refused);
         let off = Switch {
             active: false,
             sensitive: false,
@@ -131,7 +150,7 @@ mod tests {
 
     #[test]
     fn with_no_portal_start_at_login_is_unavailable() {
-        let shown = switches(stored(true, true), &System::NoPortal);
+        let shown = switches(Profile::App, stored(true, true), &System::NoPortal);
         assert_eq!(
             shown.run,
             Switch {
@@ -147,12 +166,16 @@ mod tests {
             }
         );
         assert!(!shown.refused_note);
-        assert!(!switches(stored(false, false), &System::NoPortal).run.active);
+        assert!(
+            !switches(Profile::App, stored(false, false), &System::NoPortal)
+                .run
+                .active
+        );
     }
 
     #[test]
     fn allowed_shows_both_as_set_and_login_needs_run() {
-        let shown = switches(stored(true, true), &ALLOWED);
+        let shown = switches(Profile::App, stored(true, true), &ALLOWED);
         assert_eq!(
             shown.run,
             Switch {
@@ -168,7 +191,7 @@ mod tests {
             }
         );
         assert!(!shown.refused_note);
-        let shown = switches(stored(false, false), &ALLOWED);
+        let shown = switches(Profile::App, stored(false, false), &ALLOWED);
         assert_eq!(
             shown.run,
             Switch {
@@ -229,5 +252,30 @@ mod tests {
         let idle = state(UploadRowState::Added { item: None }, 12);
         assert_eq!(status_line(true, Some(&idle)), "Shared on the network");
         assert_eq!(status_line(false, Some(&idle)), "Library running");
+    }
+
+    #[test]
+    fn the_dev_profile_has_both_switches_off_whatever_is_stored_or_said() {
+        let off = Switch {
+            active: false,
+            sensitive: false,
+        };
+        for system in [System::Refused, System::NoPortal, ALLOWED] {
+            for (run, login) in [(true, true), (true, false), (false, false)] {
+                let shown = switches(Profile::Devel, stored(run, login), &system);
+                assert_eq!(
+                    (shown.run, shown.at_login, shown.refused_note),
+                    (off, off, false)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn closing_in_the_dev_profile_quits_from_the_first_close() {
+        for run in [true, false] {
+            assert_eq!(on_close(run, &initial(Profile::Devel)), Close::Quit);
+        }
+        assert_eq!(on_close(true, &initial(Profile::App)), Close::Hide);
     }
 }

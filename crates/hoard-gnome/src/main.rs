@@ -4,6 +4,8 @@ use std::ops::ControlFlow;
 
 use adw::prelude::*;
 
+use profile::Profile;
+
 /// The app: the supervisor driven on the main loop, the core made over the socket.
 mod application;
 
@@ -12,6 +14,9 @@ mod supervisor;
 
 /// The rules of background running.
 mod background;
+
+/// Which build this is: the app, or the development copy.
+mod profile;
 
 /// The viewer of an item.
 mod viewer;
@@ -86,9 +91,12 @@ mod strings;
 /// The window.
 mod window;
 
+/// The development copy's live `style.css`.
+mod live_style;
+
 /// The application's id: the Flatpak's app id, the desktop file's name and the D-Bus name
-/// that makes a second launch present the running window.
-pub const APP_ID: &str = "dev.beaw.Hoard";
+/// that makes a second launch present the running window (the dev profile's has its own).
+pub const APP_ID: &str = Profile::current().app_id();
 
 fn main() -> gtk::glib::ExitCode {
     gtk::gio::resources_register_include!("hoard.gresource").expect("the app's resources");
@@ -100,33 +108,44 @@ fn main() -> gtk::glib::ExitCode {
         eprintln!("hoard-gnome: no playback: {error}");
     }
     let application = adw::Application::builder().application_id(APP_ID).build();
-    application.add_main_option(
-        "background",
-        gtk::glib::Char::from(0u8),
-        gtk::glib::OptionFlags::NONE,
-        gtk::glib::OptionArg::None,
-        strings::option_background(),
-        None,
-    );
+    // libadwaita derives the base path from the id; the icons and style.css stay under
+    // the app's own.
+    application.set_resource_base_path(Some(profile::RESOURCE_BASE_PATH));
     let app = application::App::new(&application);
-    // A running Hoard is left as it is; otherwise this one starts without a window.
-    application.connect_handle_local_options({
-        let app = app.clone();
-        move |application, options| {
-            if !options.contains("background") {
-                return ControlFlow::Continue(());
+    if Profile::current().background() {
+        application.add_main_option(
+            "background",
+            gtk::glib::Char::from(0u8),
+            gtk::glib::OptionFlags::NONE,
+            gtk::glib::OptionArg::None,
+            strings::option_background(),
+            None,
+        );
+        // A running Hoard is left as it is; otherwise this one starts without a window.
+        application.connect_handle_local_options({
+            let app = app.clone();
+            move |application, options| {
+                if !options.contains("background") {
+                    return ControlFlow::Continue(());
+                }
+                if application.register(gtk::gio::Cancellable::NONE).is_ok()
+                    && application.is_remote()
+                {
+                    return ControlFlow::Break(gtk::glib::ExitCode::SUCCESS);
+                }
+                app.set_windowless();
+                ControlFlow::Continue(())
             }
-            if application.register(gtk::gio::Cancellable::NONE).is_ok() && application.is_remote()
-            {
-                return ControlFlow::Break(gtk::glib::ExitCode::SUCCESS);
-            }
-            app.set_windowless();
-            ControlFlow::Continue(())
-        }
-    });
+        });
+    }
     application.connect_startup({
         let app = app.clone();
-        move |_| app.install_actions()
+        move |_| {
+            if Profile::current() == Profile::Devel {
+                live_style::start();
+            }
+            app.install_actions();
+        }
     });
     application.connect_activate(move |_| app.activate());
     application.run()

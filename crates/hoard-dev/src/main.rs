@@ -1,6 +1,7 @@
 //! `hoard-dev`, the developer command-line client: each command is one call of the
 //! core's API client, printed as JSON. Never shipped.
 
+mod seed;
 mod store;
 
 use std::future::Future;
@@ -138,6 +139,8 @@ enum Command {
         #[arg(long)]
         trashed: Option<bool>,
     },
+    /// How many items are still processing, in every place, hidden or not.
+    Processing,
     /// Empties the Trash; prints the `purge` job that does it, whose progress `events`
     /// shows.
     EmptyTrash,
@@ -260,6 +263,12 @@ enum Command {
     /// 100. The first failure stops it.
     Fill {
         count: u32,
+    },
+    /// Fills a library inside a hoard-devel folder with generated pictures, videos, tags
+    /// and collections; --reset empties it first. Takes --socket only.
+    Seed {
+        #[arg(long)]
+        reset: bool,
     },
     /// A range of the top-level collections, or of one collection's children.
     Collections {
@@ -465,6 +474,7 @@ impl Context {
     }
 }
 
+#[derive(Debug)]
 enum Failure {
     Usage(String),
     Client(ClientError),
@@ -607,6 +617,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                 )
                 .await?,
         ),
+        Command::Processing => value(&client.processing_items().await?),
         Command::EmptyTrash => value(&client.empty_trash().await?),
         Command::Item { id } => value(&client.item(id).await?),
         Command::ItemChange {
@@ -855,7 +866,11 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                 })
                 .await?,
         ),
-        Command::Look { .. } | Command::Pair { .. } | Command::Events | Command::File { .. } => {
+        Command::Look { .. }
+        | Command::Pair { .. }
+        | Command::Seed { .. }
+        | Command::Events
+        | Command::File { .. } => {
             unreachable!("handled before `call`")
         }
     }
@@ -1260,6 +1275,17 @@ fn execute(cli: Cli) -> Result<Value, String> {
     if matches!(cli.command, Command::Events) {
         let client = context.client().map_err(failure_message)?;
         return events(&core, client, ctrl_c(), |line| println!("{line}"));
+    }
+    if let Command::Seed { reset } = cli.command {
+        let socket = seed::check_socket(context.socket.as_deref(), context.server.as_deref())?;
+        let http: Arc<dyn HttpClient> = Arc::new(ReqwestHttpClient::unix_socket(&socket));
+        let client = ApiClient::local(http);
+        // Started before any request, so that a reset misses no event.
+        let stream = reset.then(|| EventStream::start(&core, client.clone()));
+        let result = core
+            .block_on(seed::seed(client, reset, stream))
+            .map_err(|e| ClientError::from(e).to_string())?;
+        return result.map_err(failure_message);
     }
     if let Command::File {
         item,

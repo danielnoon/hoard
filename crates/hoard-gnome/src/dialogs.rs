@@ -1,7 +1,7 @@
 //! Keyboard Shortcuts and About (docs/design/gnome-screens.md, Keyboard Shortcuts and
 //! About).
 
-use crate::{APP_ID, strings};
+use crate::{profile, strings};
 
 const WEBSITE: &str = "https://github.com/danielnoon/hoard";
 const ISSUES: &str = "https://github.com/danielnoon/hoard/issues";
@@ -91,7 +91,7 @@ pub fn shortcuts() -> adw::ShortcutsDialog {
 /// The About dialog; `details` is what its Troubleshooting page shows.
 pub fn about(details: &str) -> adw::AboutDialog {
     let dialog = adw::AboutDialog::new();
-    dialog.set_application_icon(APP_ID);
+    dialog.set_application_icon(profile::ICON);
     dialog.set_application_name(strings::app_name());
     dialog.set_version(env!("CARGO_PKG_VERSION"));
     dialog.set_developer_name(strings::about_developers());

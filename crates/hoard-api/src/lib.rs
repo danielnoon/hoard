@@ -688,6 +688,15 @@ pub struct TrashEmptying {
     pub job: i64,
 }
 
+/// How many items are still processing, as `GET /api/items/processing` answers: all of
+/// them, trashed or not, sensitive or not. A count only, so that it shows no item the
+/// caller may not see.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ProcessingItems {
+    /// The items whose files are still being read, whichever place they are in.
+    pub count: u64,
+}
+
 /// A collection's ID. Never given again once the collection is gone.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,

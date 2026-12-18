@@ -64,6 +64,7 @@ its own session; how many run at once is the owner's call.
 | `design-gnome-editing` | `design-gnome-editing` | `gnome-viewer` |
 | `source-text` | `source-text` | `backlog-server-storage` |
 | `gnome-editing` | `vm-item-editing`, `gnome-details-tags`, `gnome-details-text`, `gnome-details-picks` | `design-gnome-editing`, `gnome-adding`, `source-text` |
+| `gnome-dev-copy` | `design-gnome-dev-copy`, `gnome-dev-profile`, `dev-seed`, `gnome-dev-run` | `gnome-adding` |
 | `items-ready` | `items-ready`, `upload-waits-ready` | nothing |
 | `formats-server` | `format-set`, `refused-files`, `convert-pictures`, `convert-video-and-sound` | `backlog-server-storage` |
 | `formats-clients` | `vm-formats`, `gnome-formats`, `gnome-animations`, `android-formats` | `formats-server`, `gnome-adding`, `android-viewer`, `backlog-core` |
@@ -128,6 +129,13 @@ its own session; how many run at once is the owner's call.
   pair, one runs after the other even where the table lets both start. M2 does not
   close before both formats tracks have merged: its promise is that what a library
   holds shows on both apps.
+- `gnome-dev-copy` builds a development copy of the GNOME app for quick iterations and
+  the owner's feedback; CI's Flatpak stays the check
+  ([decision 0078](decisions/0078-a-development-copy-of-the-gnome-app.md)). Its slices
+  change `hoard-gnome`'s start-up, paths and settings, and add a command to the
+  developer client. It meets `gnome-editing`, `formats-clients` and `backlog-gnome` in
+  those files: of each such pair, one runs after the other even where the table lets
+  both start.
 - Tracks meet each other in `Cargo.lock`, `docs/design/dependencies.md`, the checked-in
   OpenAPI document, the numbered migrations, the decision index, `strings/catalog.toml`
   and the files generated from it, and each app's tracks in its manifest, its build
@@ -379,6 +387,37 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   it every field has its row, and
   [the narrow sheet](design/gnome-screens.md#editing-in-the-narrow-sheet) is checked
   with all of them.
+
+### Development copy
+
+A development copy of the GNOME app runs beside the owner's primary install, holds only
+test libraries, and shows a session's change on the owner's desktop within about a
+minute ([gnome.md](design/gnome.md#development-copy),
+[tooling.md](design/tooling.md#the-development-copy)). It is for prototyping and the
+owner's feedback, never evidence: CI's Flatpak is the check
+([decision 0078](decisions/0078-a-development-copy-of-the-gnome-app.md)).
+
+- [x] `design-gnome-dev-copy` (design slice, written by the track's orchestrator on the
+  large model and reviewed on the extra-large, owner's choice 2026-12-17): the development copy, and
+  the rule that CI's Flatpak stays the check, written into this roadmap, decision 0078,
+  [gnome.md](design/gnome.md#development-copy) and
+  [tooling.md](design/tooling.md#the-development-copy).
+- [x] `gnome-dev-profile` (medium; after `design-gnome-dev-copy`): a cargo feature
+  `devel` on `hoard-gnome` gives the app id `dev.beaw.Hoard.Devel`, the `hoard-devel`
+  folders for the library, the store, the settings and the originals, the resource base
+  path kept at `/dev/beaw/Hoard`, libadwaita's striped `devel` header bar, and no
+  background running or `--background` option. Built without it, the app is unchanged.
+- [x] `dev-seed` (medium; after `gnome-dev-profile`): `hoard-dev seed` fills a library
+  through its running server with generated pictures, videos, tags and collections;
+  `--reset` empties the library first, sensitive and still-processing items included,
+  through the server's new count of processing items (`GET /api/items/processing`). It
+  takes only a local socket inside a `hoard-devel` folder.
+- [x] `gnome-dev-run` (medium; after `dev-seed`): one command builds `hoard-gnome` with
+  `devel` and `hoard-server`, stops the running development copy cleanly, waits for it
+  to leave the session bus, and starts the new one detached from the session, or says
+  why it could not; `--fresh` starts it on empty folders; it reopens the item that was
+  open in the viewer as well as the place and window size the app keeps; it reloads
+  `style.css` from the source folder when the file changes.
 
 ### Android
 

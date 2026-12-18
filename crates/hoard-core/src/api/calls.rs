@@ -5,9 +5,9 @@ use hoard_api::{
     CollectionItemsChange, CollectionItemsQuery, CollectionRange, CollectionsQuery, CommitRequest,
     Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridQuery, GridRange,
     InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Me,
-    NewCollection, NewField, NewTag, PairedDevice, SearchQuery, ServerInfo, Sharing, SharingChange,
-    Tag, TagChange, TagId, TagRange, TagRef, TagSuggestion, TagSuggestionsQuery, TagsQuery,
-    TrashEmptying, UseCode, User, UserChange,
+    NewCollection, NewField, NewTag, PairedDevice, ProcessingItems, SearchQuery, ServerInfo,
+    Sharing, SharingChange, Tag, TagChange, TagId, TagRange, TagRef, TagSuggestion,
+    TagSuggestionsQuery, TagsQuery, TrashEmptying, UseCode, User, UserChange,
 };
 use serde::Serialize;
 
@@ -76,6 +76,7 @@ pub const OPERATIONS: &[&str] = &[
     "item_file",
     "item_thumbnail",
     "empty_trash",
+    "processing_items",
 ];
 
 /// The operations `ApiClient` does not call, each with the slice that owns it.
@@ -461,6 +462,12 @@ impl ApiClient {
     /// progress the event stream carries.
     pub async fn empty_trash(&self) -> Result<TrashEmptying, ClientError> {
         self.call(Post, "/api/trash/empty", None).await
+    }
+
+    /// `processing_items`: how many items are still processing, in every place and
+    /// whether the caller may see them or not; needs the capability to empty the Trash.
+    pub async fn processing_items(&self) -> Result<ProcessingItems, ClientError> {
+        self.call(Get, "/api/items/processing", None).await
     }
 
     /// `item_file`: the request for the bytes of the item's file `blob`, which sends

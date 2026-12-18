@@ -191,6 +191,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(items::inbox))
         .routes(routes!(items::trash))
         .routes(routes!(items::commit))
+        .routes(routes!(items::processing))
         .routes(routes!(items::get, items::change))
         .routes(routes!(items::change_tags))
         .routes(routes!(items::change_fields))

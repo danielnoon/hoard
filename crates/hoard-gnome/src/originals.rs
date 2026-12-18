@@ -27,6 +27,7 @@ use hoard_core::http::{Body, HttpClient, HttpError, HttpRequest, StreamTimeouts}
 use hoard_core::viewer::ViewerFile;
 
 use crate::grid::thumbnails::Thumbnails;
+use crate::profile::Profile;
 use crate::strings;
 
 /// The longest a file's name may be, in bytes, to be kept as it is: Linux's limit is 255
@@ -41,7 +42,14 @@ const PART: &str = ".part-";
 
 /// Where the originals are kept: under the user's cache directory.
 pub fn root() -> PathBuf {
-    glib::user_cache_dir().join("hoard").join("originals")
+    root_for(Profile::current())
+}
+
+/// [`root`] for `profile`.
+fn root_for(profile: Profile) -> PathBuf {
+    glib::user_cache_dir()
+        .join(profile.folder())
+        .join("originals")
 }
 
 /// Removes every original kept. Nothing is left to remove at a clean start.
@@ -480,6 +488,18 @@ mod tests {
 
     /// A bound that turns a hang into a failure.
     const LIMIT: Duration = Duration::from_secs(10);
+
+    #[test]
+    fn the_originals_are_kept_in_the_profiles_folder() {
+        assert_eq!(
+            root_for(Profile::App),
+            glib::user_cache_dir().join("hoard/originals")
+        );
+        assert_eq!(
+            root_for(Profile::Devel),
+            glib::user_cache_dir().join("hoard-devel/originals")
+        );
+    }
 
     #[test]
     fn a_name_is_made_safe_for_a_path() {

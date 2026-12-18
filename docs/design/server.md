@@ -1469,6 +1469,14 @@ fields or collections) publish nothing about it, and the notice that makes it re
 its first, or the `item_refused` that refuses it its only one. The Trash's emptying
 purges a trashed processing item too, naming it in its notice ([Jobs](#jobs)).
 
+`GET /api/items/processing` (`empty_trash`, operation `processing_items`) answers
+`{"count": n}`, `hoard_api::ProcessingItems`: how many items have `processing` set, in
+every place, trashed or not, sensitive or not. It is a count and nothing else, so it
+shows no item the caller may not see. No place lists a processing item, so this is how a
+client that empties the library (`hoard-dev seed --reset`) learns when none is left; it
+reads the count again after each `items_changed`, the first notice of an item becoming
+ready.
+
 `PATCH /api/items/{id}` (`triage`) takes `inbox`, `sensitive` and `trashed`, each a
 boolean and each optional, and applies those given in that order in one write: all or
 none, answering 204. An unknown field or a body that does not parse is `invalid_request`;

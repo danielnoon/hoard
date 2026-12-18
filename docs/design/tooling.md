@@ -212,6 +212,46 @@ Properties of the owner's setup, not of the project, as the sessions of M0 met t
 - `pkill -f <pattern>` kills the calling shell when the pattern matches its own command
   line.
 
+#### The development copy
+
+A development copy of the GNOME app lets a session show the owner a change on their
+desktop within about a minute, beside their installed Flatpak and away from their
+library ([gnome.md](gnome.md#development-copy),
+[decision 0078](../decisions/0078-a-development-copy-of-the-gnome-app.md)). It is for
+quick iterations and the owner's feedback, **never evidence**: what a slice claims works
+is shown by CI, whose Flatpak is the check, and "Done means evidence" in `AGENTS.md` is
+unchanged. A pull request's screenshots and "Not verified" are written as before.
+
+- It runs in the session container (owner's choice, 2026-12-17): cargo builds it there,
+  and its window shows on the owner's desktop through the Wayland socket the container
+  shares. It needs no `distrobox-host-exec`.
+- `cargo xtask gnome-dev` builds it and restarts it; `hoard-dev seed` fills its library.
+  The copy runs detached, so the command returns once its window's name is on the
+  session bus, printing the log's path, `~/.local/state/hoard-devel/dev-copy.log`
+  (truncated at each start), and the seconds from the command to the new window. Measured
+  on 2026-12-17: a restart with nothing to build about 0.5 s; after a change to
+  `hoard-gnome` about 3 s; a first build after the server or the core changed about
+  25 s. Both count as
+  one build: one at a time, with a time limit, and never beside another
+  build of the same session.
+- Showing its window on the owner's desktop needs the owner's leave, asked in the plan
+  of the slice that does it.
+- There is one development copy on the desktop at a time, shared by every worktree,
+  because it has one app id: the last session to restart it wins. A library left by a
+  worktree with newer migrations will not open: `cargo xtask gnome-dev --fresh`, then
+  the seed. A session stops it (its `quit` action) when it is done with it.
+- It differs from the Flatpak in what the container provides: `ffmpeg`, GStreamer's
+  plugins, no sandbox. What it shows of formats and playback is checked in CI's
+  Flatpak.
+- Seen on 2026-12-17 (`gnome-dev-profile`): it runs beside the running Flatpak on its
+  own server and library; an incremental build of `hoard-gnome` alone took about 10
+  seconds; Mesa in the container cannot open the owner's NVIDIA card ("failed to create
+  dri2 screen"), so GTK draws with llvmpipe, in software, and may feel slower than the
+  Flatpak.
+- Seen on 2026-12-17 (`dev-seed`), with the debug server: `hoard-dev seed` commits its
+  42 items in about 16 s, and the server makes them ready (thumbnails) over about 100 s
+  more; `seed --reset` waits for that before it empties the library.
+
 ## The check command
 
 `cargo xtask check` runs everything CI runs. Steps run in order and the command stops

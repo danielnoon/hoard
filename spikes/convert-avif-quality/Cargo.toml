@@ -1,0 +1,17 @@
+# Throwaway measurement for the convert-pictures slice. Deleted in the commit after it.
+[package]
+name = "convert-avif-quality"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+# At the server's versions and features; ssimulacra2 is the only crate added.
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "avif", "nasm"] }
+moxcms = "=0.8.1"
+ssimulacra2 = "=0.5.1"
+
+[profile.release]
+debug = false

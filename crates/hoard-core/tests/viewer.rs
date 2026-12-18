@@ -1704,3 +1704,50 @@ async fn a_read_again_that_failed_is_made_at_retry_once_the_server_is_back() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
+
+#[tokio::test]
+async fn a_step_back_to_an_item_with_an_edit_out_keeps_the_pending_part() {
+    let harness = Harness::local_only(0).await;
+    let [_, image, video] = three(&harness).await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 3);
+    loaded(&grid, 0, 3).await;
+    let viewer = grid.open(1);
+    ready(&viewer).await;
+    let edits = desktop.gate.hold(
+        HttpMethod::Patch,
+        &format!("/api/items/{image}/fields"),
+        At::Send,
+    );
+    let setting = spawn_edit(&viewer, move |v| async move {
+        v.set_field(image.to_string(), "title".into(), text("Pending"))
+            .await
+    });
+    edits.reached(1).await;
+    viewer.next();
+    until(&viewer, "the video ready", |s| {
+        s.item.as_ref().is_some_and(|i| i.id == video.to_string())
+            && s.status == ViewerStatus::Ready
+    })
+    .await;
+
+    let reads = desktop
+        .gate
+        .hold(HttpMethod::Get, &format!("/api/items/{image}"), At::Send);
+    viewer.previous();
+    // The tile's item at once, with the title the edit gave it.
+    let state = viewer.state();
+    let item = state.item.expect("the tile's item");
+    assert_eq!(item.id, image.to_string());
+    assert_eq!(item.title.as_deref(), Some("Pending"));
+    // The read on stepping back holds the pending part.
+    reads.reached(1).await;
+    reads.open();
+    let state = ready(&viewer).await;
+    assert_eq!(state.details.unwrap().title.as_deref(), Some("Pending"));
+    assert_eq!(state.item.unwrap().title.as_deref(), Some("Pending"));
+    edits.open();
+    assert_eq!(setting.await.unwrap(), Ok(()));
+}

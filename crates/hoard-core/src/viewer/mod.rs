@@ -253,7 +253,16 @@ impl Inner {
                     } else {
                         let peek = grid.peek(Some(position));
                         if let Some(Tile::Item { item }) = peek.tile {
-                            data.state.item = Some(from_tile(&item));
+                            let mut shown = from_tile(&item);
+                            // A title edit not yet answered holds the title.
+                            if let Ok(id) = shown.id.parse::<ItemId>() {
+                                for edit in data.pending.get(&id).into_iter().flatten() {
+                                    if let Effect::Title(title) = &edit.effect {
+                                        shown.title = title.clone();
+                                    }
+                                }
+                            }
+                            data.state.item = Some(shown);
                             data.read = ReadStep::Needed;
                         } else {
                             tile_failure = peek.tile_failure;

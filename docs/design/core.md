@@ -105,7 +105,10 @@ platform, and leaves rendering and navigation to each toolkit.
   `filetype`, each base64 of its UTF-8, left out when unknown; the developer client
   sends no `filetype`, since the server falls back on the file name's extension. The
   `Uploader` takes an `UploadSource` (`length`, `read(offset, max)`; `FileSource` is a
-  file) and has `create` and `send`; `send` starts by asking the server's offset, so it
+  file, whose length and modification time are noted when it is opened and checked on
+  the open file before each chunk, so a file rewritten during its upload, at the same
+  length or not, fails the read: owner's choice, 2026-12-18, with `uploads-hardening`,
+  over holding one open handle) and has `create` and `send`; `send` starts by asking the server's offset, so it
   starts and resumes alike, reports `Progress` and ends with `UploadError`: `Source`
   (unreadable, or not the length the upload was made for), `Gone` (404 or 410 from
   `send`; `create` ends on them as `Ended`),
@@ -114,7 +117,8 @@ platform, and leaves rendering and navigation to each toolkit.
   its last bytes; `terminate_upload` is for the caller to use. Each PATCH carries
   at most 4 MiB, under the core's usual 30-second limit (owner's choice, 2026-12-09,
   with `core-uploads`). A failure that may pass (no connection, a time limit, a lost
-  connection, a cancelled one, a 5xx, `offset_mismatch`) is followed by a wait of 1 second doubling to
+  connection, a cancelled one, a 5xx, a 408 or 429 (owner's choice, 2026-12-18, with
+  `uploads-hardening`), `offset_mismatch`) is followed by a wait of 1 second doubling to
   30, each within ±20 %, then by asking the server's offset and sending on from it
   (`hoard-dev upload` and `add` print the upload's ID to stderr when it is made, so
   `--resume` has it after a failure; `add` prints each commit as it is made); five such failures in a row give up, and a try that moved the server's offset resets
@@ -123,6 +127,12 @@ platform, and leaves rendering and navigation to each toolkit.
   starts at zero and resets whenever the server's offset is larger than at the last
   reset, an accepted PATCH or a HEAD after a fault that shows bytes arrived; the wait
   starts over with it. The offset query is itself a try. `create` retries the same way.
+  `UploadSettings` are clamped as the event stream's are: a chunk of at least one byte,
+  at least one try, a first wait of at least 10 ms, the longest at least the first and
+  neither more than one hour. `Upload-Offset` and `Upload-Length` are digits only, as
+  the server reads them; anything else is `ClientError::Protocol`. `hoard-dev upload`
+  and `add` print a file's progress at most once a second, and its last line (owner's
+  choice, 2026-12-18, with `uploads-hardening`).
   The wait's jitter is `crate::backoff`, shared with the event stream.
 - Consumption of the server's event stream (`hoard_core::events`), turned into
   view-model updates by the view-models.
@@ -743,7 +753,10 @@ before any request) and `HoardCore`:
   no active library or no token. Folders are read through on a blocking thread before
   their rows appear: a folder's entries by the bytes of their names, folders read where
   they stand, names starting with `.` and symlinked folders passed over, symlinked files
-  taken; a path that cannot be read is a row `Failed { Unreadable, can_retry: false }`.
+  taken; a path that cannot be read, a path given on its own that is neither a file nor
+  a folder (a FIFO, a socket, a device: never opened; owner's choice, 2026-12-18, with
+  `uploads-hardening`), and every path of an add whose blocking read could not run, is
+  a row `Failed { Unreadable, can_retry: false }`.
   A folder's walk takes only the files whose extension, case ignored, is one of a
   picture, a video or a sound (the set's and the convertible formats': `jpg`, `jpeg`,
   `png`, `webp`, `avif`, `gif`, `heic`, `heif`, `jxl`, `tif`, `tiff`, `bmp`, `mp4`,
@@ -818,20 +831,26 @@ before any request) and `HoardCore`:
   media Hoard takes, or because it could not read or convert it), `Refused { status,
   detail }` (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`,
   `Failed` and an `Unreadable` file that failed while sending can be retried; a path
-  that could not be read at all, and the refusals, a 5xx included, cannot. A commit
+  that could not be read at all, and the refusals, a 5xx included, cannot. A file that
+  fails while it is sent (unreadable, or changed) has its upload deleted, best effort,
+  so a retry uploads it afresh. A commit answered 408 or 429 is `NoAnswer` and can be
+  retried; it did not make the item. A commit
   refused with a 5xx is treated as
   one whose answer was lost: `NoAnswer`, since the server may have failed after it made
   the item and a proxy's 502 or 504 may follow a commit that was made. `retry(row)` puts
   a failed row that can be tried again at the end of the queue: it resumes its upload if
   the server has it. After a commit that may have arrived, the retry finds the upload
   still there (the commit never arrived: it commits again) or gone (the commit used it
-  up: `Gone` from the send, or the commit answers `not_found`; the row uploads again).
+  up: `Gone` from the send, or the commit answers `not_found` or `upload_expired`; the
+  row uploads again). Without a lost commit before it, either answer makes the row
+  `Failed { Interrupted, can_retry: true }`, its upload dropped.
   Only in the second case is the commit's `existing` shown as `Added`, the item the lost
   commit made; in the first it is `AlreadyHeld`, the item being another's. `cancel(row)`
   removes a waiting row, or one being sent, which stops the worker on it, starts the
   next and deletes the partial upload from the server, best effort; a row being
   processed has no Cancel. `cancel_all()` does so to every waiting and uploading row;
-  `forget_finished()` removes the added, already-held and failed rows. A **batch** is
+  `forget_finished()` removes the added, already-held and failed rows, deleting the
+  upload a failed row still holds from the server, best effort. A **batch** is
   everything added while anything was waiting, uploading or being processed; a row added
   or retried while nothing is busy starts a new one. `BatchProgress` is `files`
   (cancelled rows not counted), `finished`, `failed`, `bytes`, `sent` (a processing,

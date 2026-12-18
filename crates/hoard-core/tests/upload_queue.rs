@@ -51,6 +51,8 @@ struct Tap {
     unavailable_commit: AtomicBool,
     /// The next commit is lost without being sent.
     drop_commit: AtomicBool,
+    /// The next commit is answered `410 upload_expired` without being sent.
+    expire_commit: AtomicBool,
     /// While set, a read of an item answers it as processing.
     hold_ready: AtomicBool,
     /// While not 0, a read of an item answers this status: 404 for an item purged, 410
@@ -96,6 +98,7 @@ impl Tap {
             made: Mutex::default(),
             unavailable_commit: AtomicBool::new(false),
             drop_commit: AtomicBool::new(false),
+            expire_commit: AtomicBool::new(false),
             hold_ready: AtomicBool::new(false),
             gone: AtomicU16::new(0),
             gone_code: Mutex::default(),
@@ -292,6 +295,22 @@ impl HttpClient for Shared {
             {
                 return Err(HttpError::ConnectionLost {
                     detail: "lost before sending".into(),
+                });
+            }
+            HttpMethod::Post
+                if path.ends_with("/api/items")
+                    && tap.expire_commit.swap(false, Ordering::SeqCst) =>
+            {
+                return Ok(HttpResponse {
+                    head: hoard_core::http::HttpResponseHead {
+                        status: 410,
+                        headers: Vec::new(),
+                    },
+                    body: serde_json::to_vec(&serde_json::json!({
+                        "code": "upload_expired",
+                        "message": "the upload expired",
+                    }))
+                    .unwrap(),
                 });
             }
             HttpMethod::Post
@@ -1882,6 +1901,131 @@ async fn what_is_passed_over_sums_across_a_batch_and_starts_again_at_zero() {
                 ..Default::default()
             }
         ]
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn forgetting_a_failed_row_deletes_the_upload_it_holds() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    desk.tap.fail_from.store(2, Ordering::SeqCst);
+    desk.queue
+        .add(vec![desk.file("a.bin", 1, 300_000)], AddOptions::default())
+        .unwrap();
+    let state = desk.settled(1).await;
+    assert!(matches!(
+        state.rows[0].state,
+        UploadRowState::Failed {
+            reason: UploadFailure::NoAnswer,
+            ..
+        }
+    ));
+    let made = desk.tap.made.lock().unwrap().clone();
+    assert_eq!(made.len(), 1);
+    let upload = UploadId::parse(&made[0]).unwrap();
+    assert!(desk.owner.upload_state(&upload).await.is_ok());
+    desk.queue.forget_finished();
+    assert!(desk.queue.state().rows.is_empty());
+    assert!(
+        gone(&desk.owner, &upload).await,
+        "the upload is still there"
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_commit_answered_upload_expired_after_a_lost_commit_uploads_again() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    desk.tap.drop_commit.store(true, Ordering::SeqCst);
+    desk.queue
+        .add(vec![desk.file("a.bin", 1, 5000)], AddOptions::default())
+        .unwrap();
+    let state = desk.settled(1).await;
+    assert_eq!(
+        state.rows[0].state,
+        UploadRowState::Failed {
+            reason: UploadFailure::NoAnswer,
+            can_retry: true
+        }
+    );
+    desk.tap.expire_commit.store(true, Ordering::SeqCst);
+    desk.queue.retry(state.rows[0].id);
+    let state = desk.settled(1).await;
+    added(&state.rows[0].state);
+    assert_eq!(desk.tap.created.load(Ordering::SeqCst), 2);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_commit_answered_upload_expired_fails_the_row_and_a_retry_makes_a_new_upload() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    desk.tap.expire_commit.store(true, Ordering::SeqCst);
+    desk.queue
+        .add(vec![desk.file("a.bin", 1, 5000)], AddOptions::default())
+        .unwrap();
+    let state = desk.settled(1).await;
+    assert_eq!(
+        state.rows[0].state,
+        UploadRowState::Failed {
+            reason: UploadFailure::Interrupted,
+            can_retry: true
+        }
+    );
+    desk.queue.retry(state.rows[0].id);
+    let state = desk.settled(1).await;
+    added(&state.rows[0].state);
+    assert_eq!(desk.tap.created.load(Ordering::SeqCst), 2);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_file_rewritten_during_its_upload_fails_its_row_and_a_retry_sends_the_new_bytes() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    let patch = desk.hold_patches();
+    let path = desk.file("a.png", 1, 200_000);
+    desk.queue
+        .add(vec![path.clone()], AddOptions::default())
+        .unwrap();
+    // The first chunk is read and held at its PATCH: rewrite the file before the second
+    // is read, with another modification time, so the clock's resolution does not matter.
+    patch.reached(1).await;
+    std::fs::write(&path, bytes_of(2, 200_000)).unwrap();
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000))
+        .unwrap();
+    drop(file);
+    patch.open();
+    let state = desk.settled(1).await;
+    assert_eq!(
+        state.rows[0].state,
+        UploadRowState::Failed {
+            reason: UploadFailure::Unreadable,
+            can_retry: true
+        }
+    );
+    let made = desk.tap.made.lock().unwrap().clone();
+    assert_eq!(made.len(), 1);
+    assert!(
+        gone(&desk.owner, &UploadId::parse(&made[0]).unwrap()).await,
+        "the upload is still there"
+    );
+
+    desk.queue.retry(state.rows[0].id);
+    let state = desk.settled(1).await;
+    let item = added(&state.rows[0].state).to_owned();
+    assert_eq!(desk.tap.created.load(Ordering::SeqCst), 2);
+    // The item holds only the new bytes: a copy of them is that item.
+    let copy = desk.path("copy.png");
+    std::fs::write(&copy, bytes_of(2, 200_000)).unwrap();
+    desk.queue.add(vec![copy], AddOptions::default()).unwrap();
+    let state = desk.settled(2).await;
+    assert_eq!(
+        state.rows[1].state,
+        UploadRowState::AlreadyHeld { item: Some(item) }
     );
     harness.stop().await;
 }

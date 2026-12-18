@@ -556,10 +556,21 @@ fn progress_is_read_from_ffmpegs_out_time_in_microseconds() {
 #[test]
 fn progress_is_published_at_most_once_a_second() {
     let start = Instant::now();
-    assert!(due(None, start));
-    assert!(!due(Some(start), start));
-    assert!(!due(Some(start), start + Duration::from_millis(999)));
-    assert!(due(Some(start), start + Duration::from_secs(1)));
+    let second = Duration::from_secs(1);
+    assert!(due(None, start, second));
+    assert!(!due(Some(start), start, second));
+    assert!(!due(
+        Some(start),
+        start + Duration::from_millis(999),
+        second
+    ));
+    assert!(due(Some(start), start + second, second));
+    assert!(!due(Some(start), start + second, JOB_PROGRESS_EVERY));
+    assert!(due(
+        Some(start),
+        start + JOB_PROGRESS_EVERY,
+        JOB_PROGRESS_EVERY
+    ));
 }
 
 #[test]
@@ -571,7 +582,16 @@ fn a_videos_options_map_each_kept_stream_and_say_what_becomes_of_it() {
             deinterlace: true,
             colour: [Some("bt2020".into()), Some("smpte2084".into()), None, None],
         }),
-        sounds: vec![(2, Sound::Copy), (4, Sound::Opus { kbits: 480 })],
+        sounds: vec![
+            (2, Sound::Copy),
+            (
+                4,
+                Sound::Opus {
+                    kbits: 480,
+                    channels: 6,
+                },
+            ),
+        ],
         subtitles: vec![5],
     };
     let args = video_args(&plan).join(" ");
@@ -579,9 +599,10 @@ fn a_videos_options_map_each_kept_stream_and_say_what_becomes_of_it() {
     for expected in [
         "-map 0:1 -map 0:2 -map 0:4 -map 0:5 ",
         &preset,
-        "-pix_fmt yuv420p10le -filter:v bwdif",
+        "-pix_fmt yuv420p10le -filter:v bwdif=mode=send_frame",
         "-color_primaries bt2020 -color_trc smpte2084 -c:a:0",
-        "-c:a:0 copy -c:a:1 libopus -b:a:1 480k -c:s mov_text",
+        "-c:a:0 copy -c:a:1 libopus -b:a:1 480k -filter:a:1 aformat=channel_layouts=5.1 \
+         -c:s mov_text",
         "-map_metadata 0 -map_chapters 0 -movflags +faststart -f mp4",
     ] {
         assert!(args.contains(expected), "{expected:?} in {args}");
@@ -601,6 +622,10 @@ fn a_videos_options_map_each_kept_stream_and_say_what_becomes_of_it() {
 
 #[test]
 fn a_sounds_options_keep_its_first_stream_its_tags_and_its_covers() {
+    const CLEARED: &str = "-metadata:g handler_name= -metadata:g vendor_id= \
+                           -metadata:g language= -metadata:g encoder= \
+                           -metadata:g major_brand= -metadata:g minor_version= \
+                           -metadata:g compatible_brands=";
     let plan = SoundPlan {
         stream: 1,
         sound: Sound::Flac,
@@ -609,18 +634,26 @@ fn a_sounds_options_keep_its_first_stream_its_tags_and_its_covers() {
     };
     assert_eq!(
         sound_args(&plan).join(" "),
-        "-map 0:1 -map 0:0 -c:a flac -c:v copy -disposition:v attached_pic \
-         -map_metadata 0 -map_metadata:g 0:s:1 -f flac"
+        format!(
+            "-map 0:1 -map 0:0 -c:a flac -c:v copy -disposition:v attached_pic \
+         -map_metadata 0 -map_metadata:g 0:s:1 {CLEARED} -f flac"
+        )
     );
     let plan = SoundPlan {
         stream: 0,
-        sound: Sound::Opus { kbits: 160 },
+        sound: Sound::Opus {
+            kbits: 160,
+            channels: 2,
+        },
         into: formats::SoundContainer::OggOpus,
         covers: vec![],
     };
     assert_eq!(
         sound_args(&plan).join(" "),
-        "-map 0:0 -c:a libopus -b:a 160k -map_metadata 0 -map_metadata:g 0:s:0 -f ogg"
+        format!(
+            "-map 0:0 -c:a libopus -b:a 160k -filter:a aformat=channel_layouts=stereo \
+         -map_metadata 0 -map_metadata:g 0:s:0 {CLEARED} -f ogg"
+        )
     );
     let plan = SoundPlan {
         stream: 0,
@@ -630,8 +663,10 @@ fn a_sounds_options_keep_its_first_stream_its_tags_and_its_covers() {
     };
     assert_eq!(
         sound_args(&plan).join(" "),
-        "-map 0:0 -c:a copy -map_metadata 0 -map_metadata:g 0:s:0 -movflags +faststart \
-         -f ipod"
+        format!(
+            "-map 0:0 -c:a copy -map_metadata 0 -map_metadata:g 0:s:0 {CLEARED} \
+         -movflags +faststart -f ipod"
+        )
     );
 }
 
@@ -696,11 +731,114 @@ async fn library_with_a_video(scratch: Scratch, path: &Path, seconds: u32) -> Li
 
 /// Whether a process's command line names `path`, as a running `ffmpeg` writing it does.
 fn a_process_names(path: &Path) -> bool {
+    process_naming(path).is_some()
+}
+
+/// The ID of a process whose command line names `path`.
+fn process_naming(path: &Path) -> Option<String> {
     let wanted = path.as_os_str().as_encoded_bytes();
-    std::fs::read_dir("/proc").unwrap().flatten().any(|entry| {
-        std::fs::read(entry.path().join("cmdline"))
-            .is_ok_and(|line| line.split(|b| *b == 0).any(|arg| arg == wanted))
+    std::fs::read_dir("/proc")
+        .unwrap()
+        .flatten()
+        .find_map(|entry| {
+            let names = std::fs::read(entry.path().join("cmdline"))
+                .is_ok_and(|line| line.split(|b| *b == 0).any(|arg| arg == wanted));
+            names.then(|| entry.file_name().to_string_lossy().into_owned())
+        })
+}
+
+/// The ID of the `ffmpeg` writing `staged`, once it has started; a poll, as nothing
+/// announces it.
+async fn ffmpeg_writing(staged: &Path) -> String {
+    let waiting = async {
+        loop {
+            if let Some(id) = process_naming(staged) {
+                return id;
+            }
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces that ffmpeg started; the timeout bounds it"
+            )]
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(60), waiting)
+        .await
+        .expect("ffmpeg started")
+}
+
+/// Output options that encode slowly and report progress only every 100 s, so that
+/// nothing but the end of `ffmpeg` comes on its report while a test acts.
+fn quiet_encode() -> Vec<String> {
+    [
+        "-map",
+        "0:0",
+        "-c:v",
+        "libsvtav1",
+        "-preset",
+        "4",
+        "-stats_period",
+        "100",
+        "-f",
+        "mp4",
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_is_seen_without_a_progress_line_and_kills_ffmpeg() {
+    let scratch = Scratch::new();
+    let source = avi(&scratch, 60);
+    let staged = scratch.path().join("staged");
+    let stopping = std::sync::atomic::AtomicBool::new(false);
+    let is_stopping = || stopping.load(std::sync::atomic::Ordering::Relaxed);
+    let run = run_of(&staged, &is_stopping);
+    let guard = Staged(staged.clone());
+    let converting = convert_media(&source, quiet_encode(), &guard, &run);
+    let stop = async {
+        ffmpeg_writing(&staged).await;
+        stopping.store(true, std::sync::atomic::Ordering::Relaxed);
+    };
+    let (failure, ()) = tokio::time::timeout(Duration::from_secs(60), async {
+        tokio::join!(converting, stop)
     })
+    .await
+    .expect("the stop was seen");
+    let failure = failure.unwrap_err();
+    assert!(is_stopped(&failure), "{failure}");
+    assert!(!a_process_names(&staged), "ffmpeg was killed");
+    drop(guard);
+    assert!(!staged.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ffmpeg_killed_from_outside_is_retried() {
+    let scratch = Scratch::new();
+    let source = avi(&scratch, 60);
+    let staged = scratch.path().join("staged");
+    let run = run_of(&staged, &|| false);
+    let guard = Staged(staged.clone());
+    let converting = convert_media(&source, quiet_encode(), &guard, &run);
+    let kill = async {
+        let id = ffmpeg_writing(&staged).await;
+        let status = std::process::Command::new("kill")
+            .args(["-KILL", &id])
+            .status()
+            .expect("kill is installed");
+        assert!(status.success());
+    };
+    let (failure, ()) = tokio::time::timeout(Duration::from_secs(60), async {
+        tokio::join!(converting, kill)
+    })
+    .await
+    .expect("the kill was seen");
+    let failure = failure.unwrap_err();
+    assert!(!failure.is_permanent(), "{failure}");
+    assert!(!is_stopped(&failure), "{failure}");
+    assert!(failure.to_string().contains("ended by"), "{failure}");
+    drop(guard);
+    assert!(!staged.exists());
 }
 
 async fn version_count(library: &Library) -> i64 {

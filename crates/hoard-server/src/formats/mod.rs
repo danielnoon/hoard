@@ -139,8 +139,9 @@ pub enum Sound {
     Copy,
     /// Encoded as FLAC, keeping its sample format where FLAC holds it.
     Flac,
-    /// Encoded as Opus at `kbits` kbit/s.
-    Opus { kbits: u32 },
+    /// Encoded as Opus at `kbits` kbit/s, in `channels` channels (1 to 8) of the layout
+    /// libopus takes for that count ([`opus_layout`]).
+    Opus { kbits: u32, channels: u32 },
 }
 
 /// What a sound's conversion keeps of it: its first sound stream, with the file's tags,
@@ -246,6 +247,96 @@ pub fn opus_kbits(channels: Option<u32>) -> u32 {
     80u32.saturating_mul(channels.unwrap_or(2).max(1)).min(512)
 }
 
+/// Opus for a sound of `channels` channels: at [`opus_kbits`], in as many channels up to
+/// eight, which is as many as libopus lays out; stereo when the count is unknown.
+fn opus(channels: Option<u32>) -> Sound {
+    Sound::Opus {
+        kbits: opus_kbits(channels),
+        channels: channels.unwrap_or(2).clamp(1, 8),
+    }
+}
+
+/// The channel layout libopus takes for `channels` channels, by ffmpeg's name: any
+/// other layout of that count (`5.1(side)`, as AC-3 has, `2.1`, `4.0`) fails its encode.
+pub fn opus_layout(channels: u32) -> &'static str {
+    match channels {
+        0 | 1 => "mono",
+        2 => "stereo",
+        3 => "3.0",
+        4 => "quad",
+        5 => "5.0",
+        6 => "5.1",
+        7 => "6.1",
+        _ => "7.1",
+    }
+}
+
+/// ffmpeg's names of the colour primaries, transfers and matrices its encoder options
+/// take; a picture stream's tag outside them, an RGB matrix (`gbr`) among them, is not
+/// carried onto its AV1.
+const PRIMARIES: [&str; 11] = [
+    "bt709",
+    "bt470m",
+    "bt470bg",
+    "smpte170m",
+    "smpte240m",
+    "film",
+    "bt2020",
+    "smpte428",
+    "smpte431",
+    "smpte432",
+    "ebu3213",
+];
+const TRANSFERS: [&str; 16] = [
+    "bt709",
+    "gamma22",
+    "gamma28",
+    "smpte170m",
+    "smpte240m",
+    "linear",
+    "log100",
+    "log316",
+    "iec61966-2-4",
+    "bt1361e",
+    "iec61966-2-1",
+    "bt2020-10",
+    "bt2020-12",
+    "smpte2084",
+    "smpte428",
+    "arib-std-b67",
+];
+const MATRICES: [&str; 12] = [
+    "bt709",
+    "fcc",
+    "bt470bg",
+    "smpte170m",
+    "smpte240m",
+    "ycgco",
+    "bt2020nc",
+    "bt2020c",
+    "smpte2085",
+    "chroma-derived-nc",
+    "chroma-derived-c",
+    "ictcp",
+];
+
+/// The colour tags of `stream` an AV1 encode is given: its primaries, transfer, matrix
+/// and range, each where ffmpeg's options name it. An RGB source (`gbr`) gives neither
+/// its matrix nor its range, which describe RGB and not the YUV it becomes.
+fn colour_tags(stream: &Stream) -> [Option<String>; 4] {
+    let [primaries, transfer, matrix, range] = stream.colour();
+    let rgb = matrix == Some("gbr");
+    let named = |tag: Option<&str>, names: &[&str]| {
+        tag.filter(|tag| names.contains(tag)).map(str::to_owned)
+    };
+    [
+        named(primaries, &PRIMARIES),
+        named(transfer, &TRANSFERS),
+        named(matrix, &MATRICES),
+        named(range.filter(|_| !rgb), &["tv", "pc"]),
+    ]
+}
+
 fn video_plan(report: &Report) -> Option<VideoPlan> {
     let streams = report.streams();
     let (picture, stream) = streams
@@ -257,7 +348,7 @@ fn video_plan(report: &Report) -> Option<VideoPlan> {
     let encode = (!copied).then(|| Av1 {
         ten_bit: stream.pix_fmt().is_some_and(has_bit_depth),
         deinterlace: !progressive(stream),
-        colour: stream.colour().map(|tag| tag.map(str::to_owned)),
+        colour: colour_tags(stream),
     });
     let sounds = streams
         .iter()
@@ -270,9 +361,7 @@ fn video_plan(report: &Report) -> Option<VideoPlan> {
             let sound = if copied {
                 Sound::Copy
             } else {
-                Sound::Opus {
-                    kbits: opus_kbits(stream.channels()),
-                }
+                opus(stream.channels())
             };
             (index, sound)
         })
@@ -313,12 +402,7 @@ fn sound_plan(report: &Report) -> Option<SoundPlan> {
         _ if LOSSLESS_SOUND.contains(&codec) || codec.starts_with("pcm_") => {
             (Sound::Flac, SoundContainer::Flac)
         }
-        _ => (
-            Sound::Opus {
-                kbits: opus_kbits(sound.channels()),
-            },
-            SoundContainer::OggOpus,
-        ),
+        _ => (opus(sound.channels()), SoundContainer::OggOpus),
     };
     let covers = match into {
         SoundContainer::OggOpus | SoundContainer::OggVorbis => Vec::new(),
@@ -928,14 +1012,38 @@ mod tests {
             plan.sounds,
             vec![
                 (2, Sound::Copy),
-                (3, Sound::Opus { kbits: 480 }),
+                (
+                    3,
+                    Sound::Opus {
+                        kbits: 480,
+                        channels: 6
+                    }
+                ),
                 // MP4 holds no Vorbis.
-                (5, Sound::Opus { kbits: 160 }),
-                (6, Sound::Opus { kbits: 512 }),
+                (
+                    5,
+                    Sound::Opus {
+                        kbits: 160,
+                        channels: 2
+                    }
+                ),
+                (
+                    6,
+                    Sound::Opus {
+                        kbits: 512,
+                        channels: 8
+                    }
+                ),
                 (7, Sound::Copy),
                 (8, Sound::Copy),
                 (9, Sound::Copy),
-                (10, Sound::Opus { kbits: 80 }),
+                (
+                    10,
+                    Sound::Opus {
+                        kbits: 80,
+                        channels: 1
+                    }
+                ),
             ]
         );
     }
@@ -1010,12 +1118,14 @@ mod tests {
 
     #[test]
     fn any_other_sound_becomes_opus_in_ogg_at_80_kbits_a_channel_up_to_512() {
-        for (codec, count, kbits) in [
-            ("wmav2", Some(2), 160),
-            ("ac3", Some(6), 480),
-            ("dts", Some(8), 512),
-            ("mp2", Some(1), 80),
-            ("adpcm_ms", None, 160),
+        for (codec, count, kbits, kept) in [
+            ("wmav2", Some(2), 160, 2),
+            ("ac3", Some(6), 480, 6),
+            ("dts", Some(8), 512, 8),
+            ("mp2", Some(1), 80, 1),
+            ("adpcm_ms", None, 160, 2),
+            // Past eight, mixed down to eight.
+            ("eac3", Some(12), 512, 8),
         ] {
             let stream = match count {
                 Some(count) => channels(codec, count),
@@ -1024,10 +1134,62 @@ mod tests {
             let plan = sound_planned("asf", None, vec![stream]);
             assert_eq!(
                 (plan.sound, plan.into),
-                (Sound::Opus { kbits }, SoundContainer::OggOpus),
+                (
+                    Sound::Opus {
+                        kbits,
+                        channels: kept
+                    },
+                    SoundContainer::OggOpus
+                ),
                 "{codec}"
             );
         }
+    }
+
+    #[test]
+    fn opus_takes_one_layout_for_each_channel_count() {
+        let layouts: Vec<_> = (1..=9).map(opus_layout).collect();
+        assert_eq!(
+            layouts,
+            [
+                "mono", "stereo", "3.0", "quad", "5.0", "5.1", "6.1", "7.1", "7.1"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_rgb_sources_matrix_and_range_and_tags_ffmpeg_does_not_name_are_left_out() {
+        let tagged = |tags: [&str; 4]| {
+            let mut stream = video("h264", "High 4:4:4 Predictive", "gbrp");
+            for (key, value) in [
+                "color_primaries",
+                "color_transfer",
+                "color_space",
+                "color_range",
+            ]
+            .iter()
+            .zip(tags)
+            {
+                stream[key] = json!(value);
+            }
+            video_planned(MKV, None, vec![stream])
+                .encode
+                .unwrap()
+                .colour
+        };
+        let owned = |tags: [Option<&str>; 4]| tags.map(|tag| tag.map(str::to_owned));
+        assert_eq!(
+            tagged(["bt709", "bt709", "gbr", "pc"]),
+            owned([Some("bt709"), Some("bt709"), None, None])
+        );
+        assert_eq!(
+            tagged(["reserved", "reserved", "reserved", "tv"]),
+            owned([None, None, None, Some("tv")])
+        );
+        assert_eq!(
+            tagged(["bt2020", "arib-std-b67", "bt2020nc", "unspecified"]),
+            owned([Some("bt2020"), Some("arib-std-b67"), Some("bt2020nc"), None])
+        );
     }
 
     #[test]

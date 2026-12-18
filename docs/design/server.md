@@ -311,15 +311,19 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   [Converting](#converting)). A picture or an animation it converts in memory; a video
   or a sound it converts by `ffmpeg` into a staged file, `derivatives/tmp/convert-<job
   ID>` (`Thumbnails::staging`; opening the library empties `derivatives/tmp/`), with
-  `-progress pipe:1 -nostats`. From each `out_time_us` line it reports
-  `context.progress(done, total)` and publishes `converting` ([Events](#events)), both
-  in milliseconds, `total` the version's duration as the probe read it (nothing is
-  reported for a version with none), at most once a second, `hidden` the item's
-  sensitivity; between lines it checks whether the server is stopping, and if so kills
-  `ffmpeg`, waits for it, removes the staged file and gives up (`Failure::stopped`), so
-  the job is requeued and starts over. An `ffmpeg` that runs over 24 hours, or writes no
-  line for 10 minutes, is killed and the job retried; one that fails fails it for good
-  with its last line of errors. The staged file is removed on every way out, and a job
+  `-progress pipe:1 -nostats`. From its `out_time_us` lines it publishes `converting`
+  ([Events](#events)) at most once a second and reports `context.progress(done,
+  total)` at most once every 30 seconds (job events are kept in the event ring, which
+  one a second would turn over in minutes), both in milliseconds, `total` the
+  version's duration as the probe read it (nothing is reported for a version with
+  none), `hidden` the item's sensitivity. Every 200 ms, and at each line, it looks
+  whether the server is stopping, and if so kills `ffmpeg`, waits for it, removes the
+  staged file and gives up (`Failure::stopped`), so the job is requeued and starts
+  over; once the server is stopping, any end of `ffmpeg` gives up so. An `ffmpeg` that
+  writes no line for 10 minutes, or is ended by a signal (killed for memory, or a stop
+  sent to the process group), is killed if need be and the job retried; one that runs
+  over 24 hours is killed and fails it for good, since starting a film that slow over
+  would not end sooner; one that fails fails it for good with its last line of errors. The staged file is removed on every way out, and a job
   dropped at the stop deadline kills `ffmpeg` and leaves it to the next opening. It
   then stores the conversion: it takes the store's `Pin`, writes a picture's bytes
   through a `BlobWriter` or moves the staged file into the store (`BlobStore::adopt`),
@@ -700,20 +704,32 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
     format, not interlaced) and is not VP8, which MP4 does not hold. Otherwise it is
     encoded by `libsvtav1` at `convert::AV1_PRESET` and `convert::AV1_CRF`, as
     `yuv420p10le` when its pixel format holds more than 8 bits a channel and `yuv420p`
-    otherwise, through `bwdif` when it is interlaced, with its colour primaries,
-    transfer, matrix and range passed on where `ffprobe` knows them. An HDR source's
+    otherwise, through `bwdif=mode=send_frame` when it is interlaced (one frame for
+    each frame, so the frame rate is kept), with its colour primaries, transfer, matrix
+    and range passed on where `ffprobe` knows them and ffmpeg's options name them
+    (`formats::colour_tags`): not `reserved` or `unknown`, and for an RGB source
+    (`gbr`) neither its matrix nor its range, which describe RGB and not the YUV it
+    becomes. An HDR source's
     mastering display and content light level are passed through by ffmpeg's
     `libsvtav1` from the decoded frames' side data, with nothing asked of it (the HDR
     test reads them on the conversion's first frame).
     Other picture streams and attached pictures are dropped.
   - Each sound stream is kept: copied when it is AAC, MP3, Opus or FLAC, and otherwise
     encoded as Opus (`libopus`) at 80 kbit/s a channel, at most 512 kbit/s (stereo when
-    `ffprobe` gives no count). Vorbis becomes Opus: MP4 holds none.
+    `ffprobe` gives no count). Vorbis becomes Opus: MP4 holds none. Every Opus encode,
+    a sound's too, is given the layout libopus takes for its channel count
+    (`-filter:a:<n> aformat=channel_layouts=...`: mono, stereo, 3.0, quad, 5.0, 5.1, 6.1,
+    7.1; more than eight channels mixed down to 7.1), since it refuses any other, such
+    as AC-3's `5.1(side)`.
   - Text subtitles (`subrip`, `ass`, `ssa`, `webvtt`, `mov_text`, `text`) become
     `mov_text`; other subtitles, and data and attachment streams, are dropped.
 - **A sound's conversion** (`formats::SoundPlan`): its first sound stream alone, with the
   file's tags and that stream's, which is where Ogg and Matroska keep them
-  (`-map_metadata 0 -map_metadata:g 0:s:<stream>`; the file's win where both have one).
+  (`-map_metadata 0 -map_metadata:g 0:s:<stream>`; the file's win where both have one),
+  less the old container's own fields that come with them (`handler_name`,
+  `vendor_id`, `language`, `encoder`, `major_brand`, `minor_version`,
+  `compatible_brands`, each cleared with `-metadata:g <key>=`; the new muxer writes its
+  own `encoder`).
   - Repackaged (`-c:a copy`): AAC into M4A (ffmpeg's `ipod` muxer, `.m4a`,
     `audio/mp4`, `-movflags +faststart`); Opus into Ogg (`.opus`) and Vorbis into Ogg
     (`.ogg`), both `audio/ogg`; MP3 into MP3 (`.mp3`, `audio/mpeg`).
@@ -1908,7 +1924,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   |---|---|
   | `items_changed` | `items`, the IDs; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
   | `item_refused` | `item`, the ID; `reason`, `not_media` or `not_convertible`; `device`, the device that committed the item: a processing item was [refused](#from-a-file-to-a-ready-item) and deleted, and will never be ready |
-  | `converting` | `item`, the ID; `done`, the milliseconds converted; `total`, the item's whole length in milliseconds: a processing item's video or sound is being [converted](#from-a-file-to-a-ready-item), published at most once a second while it converts |
+  | `converting` | `item`, the ID; `done`, the milliseconds converted; `total`, the item's whole length in milliseconds: a processing item's video or sound is being [converted](#from-a-file-to-a-ready-item), published at most once a second while it converts, live only (below) |
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
   | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, a deleted tag leaving its items); a client reads again what it shows of tags |
@@ -1923,7 +1939,11 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
 - **IDs and resuming** (owner's choice, 2026-12-09). An event's ID is
   `<instance>-<sequence>`: the instance is 16 hex digits chosen at random at each start,
   the sequence counts every event of that start from 1. The server keeps its last 1024
-  events (`events::BUFFER`) in memory. A reconnect sends the last ID it saw as
+  events (`events::BUFFER`) in memory, all but `converting`, which is sent to the
+  streams open when it is published and kept nowhere, so a stream that resumes is not
+  sent it again and a long conversion does not turn the ring over (from the review of
+  `convert-video-and-sound`, 2026-12-17). An ID is still taken for it, and
+  resuming from one misses nothing kept after it. A reconnect sends the last ID it saw as
   `Last-Event-ID` and gets the events after it that it may see, then live ones, none
   missing or doubled. One from another start (a restart included), one older than the
   1024, one ahead of the server or one that does not parse gets `reset` first, then live

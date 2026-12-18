@@ -821,6 +821,88 @@ async fn an_interlaced_h264_becomes_progressive_av1() {
         matches!(picture["field_order"].as_str(), None | Some("progressive")),
         "{picture}"
     );
+    // One frame for each frame, not one for each field.
+    let path = |version: &Value| server.state().blobs.local_path(&blob(version)).unwrap();
+    assert_eq!(
+        picture_summary(&path(converted)).2,
+        picture_summary(&path(original)).2
+    );
+    assert_eq!(picture["avg_frame_rate"], "10/1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_rgb_video_converts_without_its_rgb_matrix() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let mkv = make(
+        &dir,
+        "rgb.mkv",
+        &["-f", "lavfi", "-i", PICTURE, "-c:v", "libx264rgb"],
+    );
+    let source = report_of_file(&dir.path().join("rgb.mkv"));
+    assert_eq!(pictures(&source)[0]["color_space"], "gbr");
+    let found = converted(&server, &mkv, "rgb.mkv").await;
+    let report = report_of(&server, versions(&found).0);
+    let picture = pictures(&report)[0];
+    assert_eq!(picture["codec_name"], "av1");
+    assert_eq!(picture["pix_fmt"], "yuv420p");
+    assert_ne!(picture["color_space"], "gbr");
+}
+
+/// Two seconds of noise in six channels laid out as AC-3 lays them out, `5.1(side)`,
+/// which libopus does not take as it is.
+const SIDE_51: &str = "anoisesrc=d=2:a=0.3,aformat=channel_layouts=5.1(side)";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ac3_of_six_channels_becomes_opus_of_six_in_a_video_and_alone() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let mkv = make(
+        &dir,
+        "surround.mkv",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            PICTURE,
+            "-f",
+            "lavfi",
+            "-i",
+            SIDE_51,
+            "-shortest",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "ac3",
+        ],
+    );
+    let found = converted(&server, &mkv, "surround.mkv").await;
+    let report = report_of(&server, versions(&found).0);
+    let sound = streams(&report, "audio");
+    assert_eq!(
+        (
+            sound[0]["codec_name"].as_str(),
+            sound[0]["channels"].as_u64()
+        ),
+        (Some("opus"), Some(6))
+    );
+    let ac3 = make(
+        &dir,
+        "surround.ac3",
+        &["-f", "lavfi", "-i", SIDE_51, "-c:a", "ac3"],
+    );
+    let found = converted(&server, &ac3, "surround.ac3").await;
+    let report = report_of(&server, versions(&found).0);
+    let sound = streams(&report, "audio");
+    assert_eq!(
+        (
+            sound[0]["codec_name"].as_str(),
+            sound[0]["channels"].as_u64()
+        ),
+        (Some("opus"), Some(6))
+    );
 }
 
 /// A PGS subtitle file of one display set that clears the screen at 0.5 s: the segments
@@ -1145,6 +1227,14 @@ async fn alac_and_aiff_become_flac_at_their_bit_depth_alac_keeping_its_cover() {
     .await;
     assert_eq!(streams(&report, "audio")[0]["bits_per_raw_sample"], "24");
     assert_eq!(covers(&report).len(), 1, "{report}");
+    // The MP4's own fields are not carried as the sound's tags.
+    for field in ["handler_name", "vendor_id", "language", "major_brand"] {
+        assert_eq!(tag(&report, field), None, "{field} in {report}");
+    }
+    assert!(
+        tag(&report, "encoder").is_none_or(|encoder| encoder.starts_with("Lavf")),
+        "{report}"
+    );
     // AIFF carries an artist only in ID3.
     let aiff = sound(&dir, "b.aiff", &["-c:a", "pcm_s16be", "-write_id3v2", "1"]);
     let (report, _) = sound_converted(

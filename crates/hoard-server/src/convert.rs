@@ -52,8 +52,13 @@ pub const AV1_CRF: u8 = 24;
 const MEDIA_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
 const SILENCE: Duration = Duration::from_secs(10 * 60);
 
-/// How often a conversion's progress is published, at most.
+/// How often a conversion's `converting` event is published, at most, and its job's
+/// progress, which the event ring keeps.
 const PROGRESS_EVERY: Duration = Duration::from_secs(1);
+const JOB_PROGRESS_EVERY: Duration = Duration::from_secs(30);
+
+/// How often a running `ffmpeg`'s job looks whether the server is stopping.
+const STOP_POLL: Duration = Duration::from_millis(200);
 
 /// libwebp's quality for an animation that is not lossless.
 const WEBP_QUALITY: &str = "90";
@@ -138,10 +143,20 @@ impl Job for Convert {
             .thumbnails()
             .staging(&format!("convert-{}", context.id()));
         let total = source.duration_ms;
+        // The job's progress, which the event ring keeps, less often than `converting`.
+        let job_progress = std::sync::Mutex::new(None);
         let progress = |done: u64| {
             let Some(total) = total else { return };
             let done = done.min(total);
-            context.progress(done, total);
+            let mut last = job_progress
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let now = Instant::now();
+            if due(*last, now, JOB_PROGRESS_EVERY) {
+                *last = Some(now);
+                context.progress(done, total);
+            }
+            drop(last);
             context.events().converting(events::Conversion {
                 item,
                 done,
@@ -516,7 +531,9 @@ fn video_args(plan: &VideoPlan) -> Vec<String> {
             push(&["-c:v", "libsvtav1", "-preset", &AV1_PRESET.to_string()]);
             push(&["-crf", &AV1_CRF.to_string(), "-pix_fmt", pixels]);
             if av1.deinterlace {
-                push(&["-filter:v", "bwdif"]);
+                // One frame for each frame, not one for each field: the frame rate is
+                // kept.
+                push(&["-filter:v", "bwdif=mode=send_frame"]);
             }
             let names = [
                 "-color_primaries",
@@ -561,6 +578,10 @@ fn sound_args(plan: &SoundPlan) -> Vec<String> {
     // them, into the file's.
     push(&["-map_metadata", "0"]);
     push(&["-map_metadata:g", &format!("0:s:{}", plan.stream)]);
+    // Less the fields of the old container that come with them.
+    for field in CONTAINER_FIELDS {
+        push(&["-metadata:g", &format!("{field}=")]);
+    }
     if plan.into == formats::SoundContainer::M4a {
         push(&["-movflags", "+faststart"]);
     }
@@ -568,26 +589,41 @@ fn sound_args(plan: &SoundPlan) -> Vec<String> {
     args
 }
 
+/// The tags a container keeps of itself, which are not the sound's: cleared from a
+/// sound's conversion, whose own muxer writes its own.
+const CONTAINER_FIELDS: [&str; 7] = [
+    "handler_name",
+    "vendor_id",
+    "language",
+    "encoder",
+    "major_brand",
+    "minor_version",
+    "compatible_brands",
+];
+
 /// The options that make the sound stream `specifier` (`:a`, `:a:1`) what `sound` says.
 fn sound_codec(sound: Sound, specifier: &str) -> Vec<String> {
     let codec = format!("-c{specifier}");
     match sound {
         Sound::Copy => vec![codec, "copy".into()],
         Sound::Flac => vec![codec, "flac".into()],
-        Sound::Opus { kbits } => vec![
+        Sound::Opus { kbits, channels } => vec![
             codec,
             "libopus".into(),
             format!("-b{specifier}"),
             format!("{kbits}k"),
+            format!("-filter{specifier}"),
+            format!("aformat=channel_layouts={}", formats::opus_layout(channels)),
         ],
     }
 }
 
 /// Runs `ffmpeg` on `path` with the output options `args`, writing `staged`. Reports
-/// progress as `run` says, and gives up between reports when the server is stopping,
-/// killing `ffmpeg`. One that runs over [`MEDIA_TIMEOUT`], or reports nothing for
-/// [`SILENCE`], is killed and retried; one that fails, fails for good with its last line
-/// of errors.
+/// progress as `run` says. Looks every [`STOP_POLL`] whether the server is stopping, and
+/// then kills `ffmpeg` and gives up; once the server is stopping, any end of `ffmpeg`
+/// gives up so. One that reports nothing for [`SILENCE`], or is ended by a signal, is
+/// retried; one that runs over [`MEDIA_TIMEOUT`] fails for good, as one that fails does,
+/// with its last line of errors.
 async fn convert_media(
     path: &Path,
     args: Vec<String>,
@@ -632,57 +668,98 @@ async fn convert_media(
         }
         kept
     });
-    let deadline = tokio::time::Instant::now() + MEDIA_TIMEOUT;
-    let mut published: Option<Instant> = None;
-    let ended = loop {
-        let line = tokio::time::timeout(SILENCE, lines.next_line());
-        match tokio::time::timeout_at(deadline, line).await {
-            Err(_) => break Err(Failure::retry("ffmpeg ran over 24 hours")),
-            Ok(Err(_)) => break Err(Failure::retry("ffmpeg reported nothing for 10 minutes")),
-            Ok(Ok(Err(error))) => {
-                break Err(Failure::retry(format!("could not read ffmpeg: {error}")));
-            }
-            Ok(Ok(Ok(None))) => break Ok(()),
-            Ok(Ok(Ok(Some(line)))) => {
-                if (run.stopping)() {
-                    break Err(Failure::stopped());
-                }
-                if let Some(done) = encoded_ms(&line) {
-                    let now = Instant::now();
-                    if due(published, now) {
-                        published = Some(now);
-                        (run.progress)(done);
-                    }
-                }
-            }
-        }
-    };
+    let ended = watch(&mut lines, run).await;
     if let Err(failure) = ended {
         // Killed and waited for, so that nothing writes the staged file once it is
         // removed.
         let _ = child.start_kill();
         let _ = child.wait().await;
-        return Err(failure);
+        return Err(stopped_or(failure, run));
     }
     let status = match tokio::time::timeout(SILENCE, child.wait()).await {
         Ok(Ok(status)) => status,
-        Ok(Err(error)) => return Err(Failure::retry(format!("could not run ffmpeg: {error}"))),
+        Ok(Err(error)) => {
+            let failure = Failure::retry(format!("could not run ffmpeg: {error}"));
+            return Err(stopped_or(failure, run));
+        }
         Err(_) => {
             let _ = child.start_kill();
             let _ = child.wait().await;
-            return Err(Failure::retry("ffmpeg did not exit"));
+            return Err(stopped_or(Failure::retry("ffmpeg did not exit"), run));
         }
     };
+    if status.code().is_none() {
+        // Killed from outside: out of memory, or a stop sent to the process group.
+        let failure = Failure::retry(format!("ffmpeg was ended by {status}"));
+        return Err(stopped_or(failure, run));
+    }
     if !status.success() {
         let errors = errors.await.unwrap_or_default();
         let stderr = String::from_utf8_lossy(&errors);
         let last = stderr.lines().rev().find(|line| !line.trim().is_empty());
-        return Err(Failure::permanent(format!(
+        let failure = Failure::permanent(format!(
             "ffmpeg could not convert the file: {}",
             last.unwrap_or("it gave no reason")
-        )));
+        ));
+        return Err(stopped_or(failure, run));
     }
     Ok(())
+}
+
+/// `failure`, or the stop when the server is stopping: an `ffmpeg` that ends then may
+/// have been ended by the stop.
+fn stopped_or(failure: Failure, run: &Run<'_>) -> Failure {
+    if (run.stopping)() {
+        Failure::stopped()
+    } else {
+        failure
+    }
+}
+
+/// Reads ffmpeg's progress report until it ends, reporting progress as `run` says; gives
+/// up when the server is stopping, when nothing comes for [`SILENCE`] and past
+/// [`MEDIA_TIMEOUT`].
+async fn watch<R: tokio::io::AsyncBufRead + Unpin>(
+    lines: &mut tokio::io::Lines<R>,
+    run: &Run<'_>,
+) -> Result<(), Failure> {
+    let begun = tokio::time::Instant::now();
+    let mut heard = begun;
+    let mut published: Option<Instant> = None;
+    let mut poll = tokio::time::interval(STOP_POLL);
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        if (run.stopping)() {
+            return Err(Failure::stopped());
+        }
+        let now = tokio::time::Instant::now();
+        if now.duration_since(begun) >= MEDIA_TIMEOUT {
+            return Err(Failure::permanent("ffmpeg ran over 24 hours"));
+        }
+        if now.duration_since(heard) >= SILENCE {
+            return Err(Failure::retry("ffmpeg reported nothing for 10 minutes"));
+        }
+        tokio::select! {
+            // Cancel-safe: a line half read is kept for the next call.
+            line = lines.next_line() => match line {
+                Err(error) => {
+                    return Err(Failure::retry(format!("could not read ffmpeg: {error}")));
+                }
+                Ok(None) => return Ok(()),
+                Ok(Some(line)) => {
+                    heard = tokio::time::Instant::now();
+                    if let Some(done) = encoded_ms(&line) {
+                        let now = Instant::now();
+                        if due(published, now, PROGRESS_EVERY) {
+                            published = Some(now);
+                            (run.progress)(done);
+                        }
+                    }
+                }
+            },
+            _ = poll.tick() => {}
+        }
+    }
 }
 
 /// The milliseconds converted, from a line of ffmpeg's `-progress` report:
@@ -693,9 +770,9 @@ fn encoded_ms(line: &str) -> Option<u64> {
 }
 
 /// Whether progress is to be published at `now`, when it was last published at `last`:
-/// at most once a [`PROGRESS_EVERY`].
-fn due(last: Option<Instant>, now: Instant) -> bool {
-    last.is_none_or(|last| now.saturating_duration_since(last) >= PROGRESS_EVERY)
+/// at most once `every`.
+fn due(last: Option<Instant>, now: Instant, every: Duration) -> bool {
+    last.is_none_or(|last| now.saturating_duration_since(last) >= every)
 }
 
 /// A still picture decoded at full size and oriented, with its ICC profile.

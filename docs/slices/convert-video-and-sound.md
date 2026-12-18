@@ -232,27 +232,13 @@ of AVI).
 
 ## Next step
 
-The implementer fixes review findings 1 to 8:
-
-1. Every Opus encode (video and sound) gets the layout libopus takes for its channel
-   count: mono, stereo, 3.0, quad, 5.0, 5.1, 6.1, 7.1 (`-filter:a:<n> aformat=
-   channel_layouts=<layout>`, or `-ac 8` then 7.1 above eight channels). Integration
-   test: AC-3 5.1 (`5.1(side)`) in a video and as a sound file becomes Opus of six
-   channels.
-2. Colour tags are passed only when the output takes them: `colorspace` is dropped for
-   `gbr`, `reserved` and any value ffmpeg's option does not name; likewise unknown
-   primaries and transfers. Integration test: a `libx264rgb` (or FFV1 `bgr0`) video
-   converts.
-3. `bwdif=mode=send_frame`; the interlaced test also checks the frame rate is kept.
-4. In `convert_media`: when `stopping()` is true, any end of `ffmpeg` answers stopped;
-   an exit by a signal (`status.code() == None`) answers retry. Unit test with a
-   killed `ffmpeg`.
-5. `converting` events are published live only and not kept in the ring (a resumed
-   stream does not replay them); the convert job's `context.progress` at most once every
-   30 s. server.md's Events says so. Unit test of the hub.
-6. The loop selects on `Context::stopping()` (or polls the stop with the line read)
-   so a stop is seen without a progress line.
-7. Past `MEDIA_TIMEOUT` (24 hours) the failure is permanent, and server.md says so.
-8. A sound conversion clears `handler_name`, `vendor_id`, `language` and `encoder`
-   copied from the stream's tags (`-metadata:g <key>=`); test that an ALAC M4A's FLAC
-   has none of them.
+Review findings 1 to 8 fixed, 2026-12-17, in the commit after 9ee1db4, each with its
+test: Opus given libopus's layout (`formats::opus_layout`, integration test of AC-3
+`5.1(side)` in a video and alone); colour tags filtered (`formats::colour_tags`, unit
+test and a `libx264rgb` integration test); `bwdif=mode=send_frame` (the interlaced test
+checks frame count and rate); a signal-ended `ffmpeg` retried and any end while
+stopping answered stopped (unit test killing `ffmpeg`); `converting` live only, not in
+the ring, and the job's progress at most every 30 s (hub unit test); the stop polled
+every 200 ms (unit test with no progress line); 24 hours permanent; container fields
+cleared from a sound's tags (in the ALAC test). server.md says each. The orchestrator
+pushes and reads CI.

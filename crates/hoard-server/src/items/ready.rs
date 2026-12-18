@@ -263,14 +263,73 @@ mod tests {
         let item = committed_pages(&mut connection, 1, 2, true);
         assert_eq!(end(&mut connection, Probe::KIND, item, false), None);
         assert_eq!(queued(&connection, item), [Convert::KIND, Convert::KIND]);
+        convert_done(&connection, item, 0);
         assert_eq!(end(&mut connection, Convert::KIND, item, false), None);
         assert_eq!(queued(&connection, item), [Convert::KIND]);
         assert!(processing(&connection, item));
+        convert_done(&connection, item, 1);
         assert_eq!(end(&mut connection, Convert::KIND, item, false), None);
         assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
         assert!(processing(&connection, item));
         assert!(end(&mut connection, MakeThumbnails::KIND, item, false).is_some());
         assert!(!processing(&connection, item));
+    }
+
+    /// Converts page `position` of `item` as the `convert` job's write does: its version
+    /// becomes the original, and a conversion that is not convertible the default.
+    fn convert_done(connection: &Connection, item: ItemId, position: i64) {
+        let page: i64 = connection
+            .query_row(
+                "SELECT id FROM pages WHERE item_id = ?1 AND position = ?2",
+                params![item.as_bytes().as_slice(), position],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let blob = BlobId::of(&[9, position as u8]).to_string();
+        connection
+            .execute(
+                "UPDATE versions SET is_default = 0, is_original = 1 WHERE page_id = ?1",
+                [page],
+            )
+            .unwrap();
+        connection
+            .execute("INSERT INTO blobs (id, size) VALUES (?1, 1)", [&blob])
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO versions (page_id, blob_id, is_default, kind, added_at) \
+                 VALUES (?1, ?2, 1, 'image', 0)",
+                params![page, blob],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn a_page_left_unconverted_when_the_last_convert_ends_refuses_the_item() {
+        let mut connection = new_database();
+        let item = committed_pages(&mut connection, 1, 2, true);
+        end(&mut connection, Probe::KIND, item, false);
+        // The first page's convert is failed by the runner at recovery, which ends
+        // nothing; the second's succeeds.
+        connection
+            .execute(
+                "UPDATE jobs SET state = 'failed', failed_at = 0 WHERE id = \
+                 (SELECT min(id) FROM jobs WHERE kind = ?1)",
+                [Convert::KIND],
+            )
+            .unwrap();
+        convert_done(&connection, item, 1);
+        assert_eq!(
+            end(&mut connection, Convert::KIND, item, false),
+            Some(Notice::Refused(Refusal {
+                item,
+                reason: RefusalReason::NotConvertible,
+                device: Some(5),
+                hidden: false,
+            }))
+        );
+        assert!(gone(&connection, item));
+        assert!(queued(&connection, item).is_empty());
     }
 
     #[test]

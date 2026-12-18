@@ -185,7 +185,7 @@ async fn a_picture_ffmpeg_cannot_decode_fails_for_good() {
             .collect::<Vec<_>>(),
     )
     .unwrap();
-    let failure = frame(FFMPEG, &path, "rgb24", false).await.unwrap_err();
+    let failure = frame(FFMPEG, &path, &[], "rgb24", false).await.unwrap_err();
     assert!(failure.is_permanent(), "{failure}");
     assert!(
         failure.to_string().contains("ffmpeg could not convert"),
@@ -207,17 +207,27 @@ fn apng(scratch: &Scratch) -> PathBuf {
     path
 }
 
+fn apng_report() -> Report {
+    report(serde_json::json!({"streams": [video("apng", "rgba", "3", 32)]}))
+}
+
 #[tokio::test]
 async fn a_missing_encoder_or_program_fails_for_good() {
     let scratch = Scratch::new();
     let path = apng(&scratch);
-    let failure = animate(&path, true, false, FFMPEG, "hoard-no-such-encoder")
+    let failure = animate(&path, &apng_report(), true, FFMPEG, "hoard-no-such-encoder")
         .await
         .unwrap_err();
     assert!(failure.is_permanent(), "{failure}");
-    let failure = animate(&path, true, false, "hoard-no-such-program", "libwebp_anim")
-        .await
-        .unwrap_err();
+    let failure = animate(
+        &path,
+        &apng_report(),
+        true,
+        "hoard-no-such-program",
+        "libwebp_anim",
+    )
+    .await
+    .unwrap_err();
     assert!(failure.is_permanent(), "{failure}");
     assert!(failure.to_string().contains("not installed"), "{failure}");
 }
@@ -370,4 +380,147 @@ async fn a_convert_of_an_item_no_longer_processing_writes_nothing() {
         .await
         .unwrap();
     assert_eq!(versions, 1);
+}
+
+fn report(value: serde_json::Value) -> Report {
+    serde_json::from_value(value).unwrap()
+}
+
+fn video(codec: &str, pix_fmt: &str, frames: &str, width: u32) -> serde_json::Value {
+    serde_json::json!({"codec_type": "video", "codec_name": codec, "pix_fmt": pix_fmt,
+                       "nb_frames": frames, "width": width, "height": 48,
+                       "disposition": {"attached_pic": 0}})
+}
+
+#[test]
+fn an_animation_is_its_stream_of_most_frames_with_the_gray_stream_after_it_as_alpha() {
+    // An animated AVIF with alpha as ffmpeg writes it: a still item and its alpha, then
+    // the sequence and its alpha.
+    let with_alpha = report(serde_json::json!({"streams": [
+        video("av1", "yuv420p", "1", 64),
+        video("av1", "gray", "1", 64),
+        video("av1", "yuv420p", "4", 64),
+        video("av1", "gray", "4", 64),
+    ]}));
+    assert_eq!(animation_streams(&with_alpha), (2, Some(3)));
+    let without = report(serde_json::json!({"streams": [
+        video("av1", "gbrp", "1", 64),
+        video("av1", "gbrp", "4", 64),
+    ]}));
+    assert_eq!(animation_streams(&without), (1, None));
+    // A gray stream of another size is no alpha plane; a cover picture counts too in
+    // ffmpeg's numbering, and the first of equals is taken.
+    let other = report(serde_json::json!({"streams": [
+        {"codec_type": "audio", "codec_name": "aac"},
+        video("apng", "rgba", "", 64),
+        video("av1", "gray", "", 32),
+    ]}));
+    assert_eq!(animation_streams(&other), (0, None));
+}
+
+#[test]
+fn the_pixels_asked_of_ffmpeg_keep_grey_alpha_and_depth() {
+    for (format, alpha_stream, pixels) in [
+        ("yuv420p", false, "rgb24"),
+        ("yuv420p", true, "rgba"),
+        ("yuva444p", false, "rgba"),
+        ("yuv420p10le", false, "rgb48be"),
+        ("yuv420p10le", true, "rgba64be"),
+        ("gbrapf32le", false, "rgba64be"),
+        ("gray", false, "gray"),
+        ("gray", true, "ya8"),
+        ("gray10le", false, "gray16be"),
+        ("gray16be", true, "ya16be"),
+        ("ya8", false, "ya8"),
+        ("ya16le", false, "ya16be"),
+        ("rgb565le", false, "rgb24"),
+        ("bgr555be", false, "rgb24"),
+        ("rgb444le", false, "rgb24"),
+        ("rgb48le", false, "rgb48be"),
+    ] {
+        assert_eq!(
+            output_pixels(format, alpha_stream),
+            pixels,
+            "{format} {alpha_stream}"
+        );
+    }
+}
+
+#[test]
+fn a_profile_not_of_the_pictures_colour_space_is_dropped() {
+    let p3 = ColorProfile::new_display_p3().encode().unwrap();
+    assert_eq!(fitting_icc(Some(p3.clone()), false), Some(p3.clone()));
+    // An RGB profile on a grey picture, a CMYK one, and bytes that are no profile.
+    assert_eq!(fitting_icc(Some(p3.clone()), true), None);
+    let mut cmyk = p3.clone();
+    cmyk[16..20].copy_from_slice(b"CMYK");
+    assert_eq!(fitting_icc(Some(cmyk.clone()), false), None);
+    assert_eq!(fitting_icc(Some(b"not a profile".to_vec()), false), None);
+    assert_eq!(fitting_icc(None, false), None);
+
+    // Carried into no PNG, and used for no conversion to sRGB.
+    let picture = Picture {
+        image: DynamicImage::ImageRgb8(halves()),
+        icc: Some(cmyk),
+    };
+    let decoded =
+        decoded(image::codecs::png::PngDecoder::new(Cursor::new(png_with_icc(&picture))).unwrap())
+            .unwrap()
+            .unwrap();
+    assert_eq!(decoded.icc, None);
+}
+
+/// A PNG of `picture` carrying its profile as it is, as a source file might.
+fn png_with_icc(picture: &Picture) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = PngEncoder::new(&mut out);
+    encoder
+        .set_icc_profile(picture.icc.clone().unwrap())
+        .unwrap();
+    picture.image.write_with_encoder(encoder).unwrap();
+    out
+}
+
+#[tokio::test]
+async fn output_past_the_bound_fails_for_good() {
+    let scratch = Scratch::new();
+    let path = file(
+        &scratch,
+        "a.png",
+        &DynamicImage::ImageRgb8(halves()),
+        ImageFormat::Png,
+    );
+    let mut command = Command::new(FFMPEG);
+    command
+        .args(["-v", "error", "-i"])
+        .arg(&path)
+        .args(["-f", "image2pipe", "-c:v", "png", "-"]);
+    let failure = run_limited(command, 16).await.unwrap_err();
+    assert!(failure.is_permanent(), "{failure}");
+    assert!(failure.to_string().contains("too large"), "{failure}");
+}
+
+/// Whether `failure` is the one a job gives up with when the server is stopping.
+fn is_stopped(failure: &Failure) -> bool {
+    !failure.is_permanent() && failure.to_string().contains("stopping")
+}
+
+#[tokio::test]
+async fn a_conversion_stops_before_its_decode_and_before_its_encode() {
+    let scratch = Scratch::new();
+    let path = file(
+        &scratch,
+        "a.tiff",
+        &DynamicImage::ImageRgb8(halves()),
+        ImageFormat::Tiff,
+    );
+    let failure = convert_file(&path, FFMPEG, &|| true).await.unwrap_err();
+    assert!(is_stopped(&failure), "{failure}");
+    // Asked once before the decode, then before the encode.
+    let asked = std::sync::atomic::AtomicU32::new(0);
+    let stopping = || asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 1;
+    let failure = convert_file(&path, FFMPEG, &stopping).await.unwrap_err();
+    assert!(is_stopped(&failure), "{failure}");
+    assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), 2);
+    assert!(convert_file(&path, FFMPEG, &|| false).await.is_ok());
 }

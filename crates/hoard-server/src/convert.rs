@@ -9,6 +9,7 @@
 //! animated WebP by `ffmpeg`. The orientation is applied to the pixels, and no EXIF or
 //! XMP is carried.
 
+use std::borrow::Cow;
 use std::io::{self, Cursor};
 use std::path::Path;
 use std::process::Stdio;
@@ -18,7 +19,7 @@ use hoard_api::{ItemId, Kind};
 use image::codecs::avif::AvifEncoder;
 use image::codecs::png::{PngDecoder, PngEncoder};
 use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageReader, Limits};
-use moxcms::{ColorProfile, Layout, TransformOptions};
+use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -69,14 +70,17 @@ impl Job for Convert {
 
     /// On failing for good, refuses the item if it is still processing, as not
     /// convertible, leaving its files to reconcile. Otherwise, once no `convert` of the
-    /// item is queued or running, enqueues its `thumbnails`; then ends the job as one of
-    /// those that make it ready.
+    /// item is queued or running: refuses it the same way when a page is still
+    /// unconverted (its `convert` failed by the runner itself), else enqueues its
+    /// `thumbnails`; then ends the job as one of those that make it ready.
     fn ended(
         &self,
         tx: &Transaction<'_>,
         outcome: Outcome,
     ) -> Result<Option<Notice>, crate::db::Error> {
-        if outcome == Outcome::Failed
+        let refuse = outcome == Outcome::Failed
+            || (!ready::converting(tx, self.item)? && unconverted(tx, self.item)?);
+        if refuse
             && let Some(refused) =
                 items::refuse::refuse(tx, self.item, RefusalReason::NotConvertible)?
         {
@@ -115,7 +119,7 @@ impl Job for Convert {
                 source.blob
             )));
         };
-        let encoded = convert_file(&path, FFMPEG).await?;
+        let encoded = convert_file(&path, FFMPEG, &|| context.is_stopping()).await?;
         if context.is_stopping() {
             return Err(Failure::stopped());
         }
@@ -168,6 +172,18 @@ pub fn enqueue_for(
         jobs::enqueue(tx, &Convert { item, page, device })?;
     }
     Ok(!pages.is_empty())
+}
+
+/// Whether a page of the processing `item` still has a convertible default version.
+fn unconverted(tx: &Transaction<'_>, item: ItemId) -> Result<bool, crate::db::Error> {
+    tx.prepare_cached(
+        "SELECT 1 FROM pages \
+         JOIN items ON items.id = pages.item_id \
+         JOIN versions ON versions.page_id = pages.id AND versions.is_default = 1 \
+         WHERE pages.item_id = ?1 AND items.processing = 1 \
+           AND versions.convertible = 1 AND versions.is_original = 0",
+    )?
+    .exists([item.as_bytes().as_slice()])
 }
 
 /// The default version to convert.
@@ -279,8 +295,13 @@ struct Encoded {
     height: Option<u32>,
 }
 
-/// Converts the file at `path`, with `ffmpeg` the program to run.
-async fn convert_file(path: &Path, ffmpeg: &str) -> Result<Encoded, Failure> {
+/// Converts the file at `path`, with `ffmpeg` the program to run, giving up before the
+/// decode and before the encode when `stopping` says the server is stopping.
+async fn convert_file(
+    path: &Path,
+    ffmpeg: &str,
+    stopping: &(dyn Fn() -> bool + Sync),
+) -> Result<Encoded, Failure> {
     let Some(report) = probe::ffprobe(path).await? else {
         return Err(Failure::permanent("ffprobe cannot read the file"));
     };
@@ -298,9 +319,15 @@ async fn convert_file(path: &Path, ffmpeg: &str) -> Result<Encoded, Failure> {
             "the file is not a picture or an animation",
         ));
     };
+    if stopping() {
+        return Err(Failure::stopped());
+    }
     match conversion {
         Conversion::Png | Conversion::Avif => {
             let picture = decode(path, &report, (facts.width, facts.height), ffmpeg).await?;
+            if stopping() {
+                return Err(Failure::stopped());
+            }
             tokio::task::spawn_blocking(move || encode(&picture, conversion))
                 .await
                 .map_err(|error| match error.try_into_panic() {
@@ -309,8 +336,7 @@ async fn convert_file(path: &Path, ffmpeg: &str) -> Result<Encoded, Failure> {
                 })?
         }
         Conversion::AnimatedWebp { lossless } => {
-            let alpha = picture_format(&report).is_some_and(has_alpha);
-            let bytes = animate(path, lossless, alpha, ffmpeg, "libwebp_anim").await?;
+            let bytes = animate(path, &report, lossless, ffmpeg, "libwebp_anim").await?;
             let (width, height) = probe::webp_canvas(&bytes)
                 .map_or((facts.width, facts.height), |(w, h)| (Some(w), Some(h)));
             Ok(Encoded {
@@ -341,6 +367,75 @@ fn picture_format(report: &Report) -> Option<&str> {
         .and_then(|stream| stream.pix_fmt())
 }
 
+/// The animation's picture stream and the gray stream of its alpha plane that follows
+/// it, if one does, as ffmpeg's `v` stream specifier numbers them: the picture stream
+/// with the most frames (an animated AVIF's sequence, not its still item), the first of
+/// equals.
+fn animation_streams(report: &Report) -> (usize, Option<usize>) {
+    let videos: Vec<_> = report.streams().iter().filter(|s| s.is_video()).collect();
+    let mut chosen: Option<(usize, u64)> = None;
+    for (at, stream) in videos.iter().enumerate() {
+        let frames = stream.frames().unwrap_or(0);
+        if stream.is_picture() && chosen.is_none_or(|(_, most)| frames > most) {
+            chosen = Some((at, frames));
+        }
+    }
+    let picture = chosen.map_or(0, |(at, _)| at);
+    let alpha = videos.get(picture + 1).filter(|alpha| {
+        alpha.is_picture()
+            && alpha
+                .pix_fmt()
+                .is_some_and(|format| format.starts_with("gray"))
+            && videos
+                .get(picture)
+                .is_some_and(|colour| colour.size() == alpha.size())
+    });
+    (picture, alpha.map(|_| picture + 1))
+}
+
+/// The pixel format to ask of ffmpeg for a still picture whose pixel format is `format`,
+/// with an alpha plane as a second stream when `alpha_stream`: grey or colour, with alpha
+/// or not, 16 bits a channel when the source has more than 8, else 8.
+fn output_pixels(format: &str, alpha_stream: bool) -> &'static str {
+    let grey = format.starts_with("gray") || format.starts_with("ya");
+    let alpha = alpha_stream || has_alpha(format);
+    match (grey, more_than_8_bits(format), alpha) {
+        (true, true, true) => "ya16be",
+        (true, true, false) => "gray16be",
+        (true, false, true) => "ya8",
+        (true, false, false) => "gray",
+        (false, true, true) => "rgba64be",
+        (false, true, false) => "rgb48be",
+        (false, false, true) => "rgba",
+        (false, false, false) => "rgb24",
+    }
+}
+
+/// Whether a pixel format holds more than 8 bits a channel: one whose name ends in a
+/// bit depth, but not RGB packed in 12, 15 or 16 bits (`rgb444le`, `rgb555le`,
+/// `rgb565le`), whose channels hold at most 6.
+fn more_than_8_bits(format: &str) -> bool {
+    let packed = (format.starts_with("rgb") || format.starts_with("bgr"))
+        && ["444", "555", "565"]
+            .iter()
+            .any(|bits| format.contains(bits));
+    formats::has_bit_depth(format) && !packed
+}
+
+/// `icc` when it is a profile of the picture's colour space, RGB or, for a grey picture,
+/// grey; `None` for any other, or bytes moxcms cannot read.
+fn fitting_icc(icc: Option<Vec<u8>>, grey: bool) -> Option<Vec<u8>> {
+    let space = ColorProfile::new_from_slice(icc.as_deref()?)
+        .ok()?
+        .color_space;
+    let wanted = if grey {
+        DataColorSpace::Gray
+    } else {
+        DataColorSpace::Rgb
+    };
+    (space == wanted).then_some(icc).flatten()
+}
+
 /// Whether an ffmpeg pixel format carries alpha.
 fn has_alpha(format: &str) -> bool {
     [
@@ -366,32 +461,45 @@ async fn decode(
         return Ok(picture);
     }
     let format = picture_format(report).unwrap_or_default();
-    let deep = formats::has_bit_depth(format);
     let alpha_stream = report.has_alpha_stream();
-    let alpha = alpha_stream || has_alpha(format);
-    let channels: u64 = if alpha { 4 } else { 3 };
-    let bytes = u64::from(size.0.unwrap_or(0))
-        * u64::from(size.1.unwrap_or(0))
-        * channels
-        * if deep { 2 } else { 1 };
+    let pixels = output_pixels(format, alpha_stream);
+    let channels: u64 = match pixels {
+        "gray" | "gray16be" => 1,
+        "ya8" | "ya16be" => 2,
+        "rgb24" | "rgb48be" => 3,
+        _ => 4,
+    };
+    let depth: u64 = if pixels.contains("16") || pixels.contains("48") || pixels.contains("64") {
+        2
+    } else {
+        1
+    };
+    let bytes = u64::from(size.0.unwrap_or(0)) * u64::from(size.1.unwrap_or(0)) * channels * depth;
     if bytes > MAX_DECODED {
         return Err(too_big());
     }
-    let pixels = match (deep, alpha) {
-        (true, true) => "rgba64be",
-        (true, false) => "rgb48be",
-        (false, true) => "rgba",
-        (false, false) => "rgb24",
+    // A linear-light EXR is handed over as sRGB-encoded samples, as a PNG holds them.
+    let codec = report
+        .streams()
+        .iter()
+        .find(|stream| stream.is_picture())
+        .and_then(|stream| stream.codec_name());
+    let input: &[&str] = if codec == Some("exr") {
+        &["-apply_trc", "iec61966_2_1"]
+    } else {
+        &[]
     };
     let png = match alpha_stream {
         // An alpha plane that is a second stream is put back on the picture; when that
         // fails, the picture alone.
-        true => match frame(ffmpeg, path, pixels, true).await {
+        true => match frame(ffmpeg, path, input, pixels, true).await {
             Ok(png) => png,
-            Err(failure) if failure.is_permanent() => frame(ffmpeg, path, pixels, false).await?,
+            Err(failure) if failure.is_permanent() => {
+                frame(ffmpeg, path, input, pixels, false).await?
+            }
             Err(failure) => return Err(failure),
         },
-        false => frame(ffmpeg, path, pixels, false).await?,
+        false => frame(ffmpeg, path, input, pixels, false).await?,
     };
     tokio::task::spawn_blocking(move || read_png(&png))
         .await
@@ -436,6 +544,8 @@ fn decoded(mut decoder: impl ImageDecoder) -> Result<Option<Picture>, Failure> {
         return Err(too_big());
     }
     let icc = decoder.icc_profile().ok().flatten();
+    let grey = !decoder.color_type().has_color();
+    let icc = fitting_icc(icc, grey);
     let Ok(orientation) = decoder.orientation() else {
         return Ok(None);
     };
@@ -457,18 +567,23 @@ fn read_png(png: &[u8]) -> Result<Picture, Failure> {
     decoded(decoder)?.ok_or_else(failed)
 }
 
-/// The PNG of the whole picture at `path` in the pixel format `pixels`, its alpha plane
-/// merged from the second stream when `merge_alpha`. ffmpeg's last line of errors fails
-/// it for good; a timeout or a failure to run it is retried; a missing program fails for
+/// The PNG of the whole picture at `path` in the pixel format `pixels`, `input` the
+/// options before it, its alpha plane merged from the second stream when `merge_alpha`.
+/// ffmpeg's last line of errors fails it for good; a timeout or a failure to run it is retried; a missing program fails for
 /// good.
 async fn frame(
     ffmpeg: &str,
     path: &Path,
+    input: &[&str],
     pixels: &str,
     merge_alpha: bool,
 ) -> Result<Vec<u8>, Failure> {
     let mut command = Command::new(ffmpeg);
-    command.args(["-v", "error", "-i"]).arg(path);
+    command
+        .args(["-v", "error"])
+        .args(input)
+        .arg("-i")
+        .arg(path);
     if merge_alpha {
         command.args([
             "-filter_complex",
@@ -481,25 +596,63 @@ async fn frame(
     run(command).await
 }
 
-/// The animated WebP of the animation at `path` by the encoder `encoder`, lossless or at
-/// libwebp's quality 90, keeping its alpha when it has one.
+/// The animated WebP of the animation at `path`, whose report is `report`, by the
+/// encoder `encoder`: lossless or at libwebp's quality 90, keeping its alpha, each frame
+/// with its own delay. Its picture stream is the one of most frames; a gray alpha plane
+/// that follows it is merged, and when that fails the picture is taken alone.
 async fn animate(
     path: &Path,
+    report: &Report,
     lossless: bool,
-    alpha: bool,
+    ffmpeg: &str,
+    encoder: &str,
+) -> Result<Vec<u8>, Failure> {
+    let (picture, alpha_stream) = animation_streams(report);
+    let format = report
+        .streams()
+        .iter()
+        .filter(|stream| stream.is_video())
+        .nth(picture)
+        .and_then(|stream| stream.pix_fmt())
+        .unwrap_or_default();
+    let has_alpha = has_alpha(format);
+    if let Some(alpha) = alpha_stream {
+        match animate_streams(path, picture, Some(alpha), lossless, true, ffmpeg, encoder).await {
+            Err(failure) if failure.is_permanent() => {}
+            done => return done,
+        }
+    }
+    animate_streams(path, picture, None, lossless, has_alpha, ffmpeg, encoder).await
+}
+
+async fn animate_streams(
+    path: &Path,
+    picture: usize,
+    alpha: Option<usize>,
+    lossless: bool,
+    has_alpha: bool,
     ffmpeg: &str,
     encoder: &str,
 ) -> Result<Vec<u8>, Failure> {
     let mut command = Command::new(ffmpeg);
-    command
-        .args(["-v", "error", "-i"])
-        .arg(path)
-        .args(["-map", "0:v:0", "-c:v", encoder]);
+    command.args(["-v", "error", "-i"]).arg(path);
+    match alpha {
+        Some(alpha) => command.args([
+            "-filter_complex",
+            &format!("[0:v:{picture}][0:v:{alpha}]alphamerge[animation]"),
+            "-map",
+            "[animation]",
+        ]),
+        None => command.args(["-map", &format!("0:v:{picture}")]),
+    };
+    // Each frame keeps its own delay, in WebP's milliseconds.
+    command.args(["-fps_mode", "passthrough", "-enc_time_base", "1/1000"]);
+    command.args(["-c:v", encoder]);
     if lossless {
         command.args(["-lossless", "1"]);
     } else {
         command.args(["-quality", WEBP_QUALITY]);
-        if alpha {
+        if has_alpha {
             command.args(["-pix_fmt", "yuva420p"]);
         }
     }
@@ -507,40 +660,72 @@ async fn animate(
     run(command).await
 }
 
+/// The most of a PNG or an animated WebP that is read from `ffmpeg`: the largest picture
+/// decoded, and room for a PNG's overhead.
+const MAX_OUTPUT: u64 = MAX_DECODED + 64 * 1024 * 1024;
+
 /// Runs `command`, answering what it wrote to its standard output.
-async fn run(mut command: Command) -> Result<Vec<u8>, Failure> {
+async fn run(command: Command) -> Result<Vec<u8>, Failure> {
+    run_limited(command, MAX_OUTPUT).await
+}
+
+/// Runs `command`, answering what it wrote to its standard output, which may be at most
+/// `limit` bytes: past that it is killed and fails for good.
+async fn run_limited(mut command: Command, limit: u64) -> Result<Vec<u8>, Failure> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let child = match command.spawn() {
+    let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Err(Failure::permanent("ffmpeg is not installed"));
         }
         Err(error) => return Err(Failure::retry(format!("could not run ffmpeg: {error}"))),
     };
-    let output = match tokio::time::timeout(TIMEOUT, child.wait_with_output()).await {
+    let mut stdout = child
+        .stdout
+        .take()
+        .expect("stdout was piped")
+        .take(limit + 1);
+    let mut stderr = child.stderr.take().expect("stderr was piped");
+    // Read apart, so that a full stdout never waits on stderr.
+    let errors = tokio::spawn(async move {
+        let mut errors = Vec::new();
+        let _ = stderr.read_to_end(&mut errors).await;
+        errors
+    });
+    let work = async {
+        let mut out = Vec::new();
+        stdout.read_to_end(&mut out).await?;
+        if out.len() as u64 > limit {
+            child.start_kill()?;
+            child.wait().await?;
+            return Ok(None);
+        }
+        let status = child.wait().await?;
+        Ok::<_, io::Error>(Some((status, out)))
+    };
+    let (status, out) = match tokio::time::timeout(TIMEOUT, work).await {
         Err(_) => return Err(Failure::retry("ffmpeg took too long")),
         Ok(Err(error)) => return Err(Failure::retry(format!("could not run ffmpeg: {error}"))),
-        Ok(Ok(output)) => output,
+        Ok(Ok(None)) => return Err(too_big()),
+        Ok(Ok(Some(done))) => done,
     };
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+    let errors = errors.await.unwrap_or_default();
+    if !status.success() {
+        let stderr = String::from_utf8_lossy(&errors);
         let last = stderr.lines().rev().find(|line| !line.trim().is_empty());
         return Err(Failure::permanent(format!(
             "ffmpeg could not convert the file: {}",
             last.unwrap_or("it gave no reason")
         )));
     }
-    if output.stdout.is_empty() {
+    if out.is_empty() {
         return Err(Failure::permanent("ffmpeg wrote nothing"));
     }
-    if output.stdout.len() as u64 > MAX_DECODED {
-        return Err(too_big());
-    }
-    Ok(output.stdout)
+    Ok(out)
 }
 
 /// Encodes a still picture as its conversion says.
@@ -562,10 +747,15 @@ fn encode(picture: &Picture, conversion: Conversion) -> Result<Encoded, Failure>
 
 /// A PNG of up to 16 bits a channel, with the picture's ICC profile.
 fn png(picture: &Picture) -> Result<Vec<u8>, Failure> {
+    // PNG holds no floats: those alone are converted, the rest written as they are.
     let image = match &picture.image {
-        DynamicImage::ImageRgb32F(_) => DynamicImage::ImageRgb16(picture.image.to_rgb16()),
-        DynamicImage::ImageRgba32F(_) => DynamicImage::ImageRgba16(picture.image.to_rgba16()),
-        _ => picture.image.clone(),
+        DynamicImage::ImageRgb32F(_) => {
+            Cow::Owned(DynamicImage::ImageRgb16(picture.image.to_rgb16()))
+        }
+        DynamicImage::ImageRgba32F(_) => {
+            Cow::Owned(DynamicImage::ImageRgba16(picture.image.to_rgba16()))
+        }
+        image => Cow::Borrowed(image),
     };
     let mut out = Vec::new();
     let mut encoder = PngEncoder::new(&mut out);

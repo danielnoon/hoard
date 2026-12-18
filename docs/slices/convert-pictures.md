@@ -215,32 +215,37 @@ Sorted by the orchestrator. Fixed in one round, not reviewed again ("Not verifie
 Filed: #276 (nclx-only colour, 10-bit precision, H.264/VVC HEIF, an animation's
 duration and memory bound, multi-page TIFF, the reader's 64 KiB). Tiled HEIF: #274.
 
+2026-12-17, implementer: review findings 1 to 10 fixed, each with a test (see "Next
+step" for what each test shows); the narrowed checks pass locally. Not reviewed again.
+
 ## Next step
 
-The implementer fixes review findings 1 to 10:
+The orchestrator pushes the review fixes, reads CI on the head commit and closes the
+slice. What the fixes did:
 
-1. and 2. `animate`: map the picture stream with the most frames (`nb_frames`; the
-   sequence, not an `avis` file's still item), and merge a gray alpha stream of the same
-   size when one follows it, as `thumbnails::decode` merges a still's (`alphamerge`),
-   falling back to the picture alone. Test with an animated AVIF made by `ffmpeg` with
-   `libaom-av1` or `libsvtav1` (frame count kept); alpha is tested if CI's ffmpeg can
-   make an animated AVIF with alpha, otherwise say so.
-3. `Convert::ended` on success, when no `convert` of the item is pending: if any page's
-   default version is still `convertible = 1` with no original on its page, refuse the
-   item with `not_convertible` (files to reconcile) instead of enqueueing `thumbnails`.
-   Unit test of the sequence above.
-4. For an EXR source (codec `exr`), pass the decoder option `-apply_trc iec61966_2_1`
-   before `-i`, so ffmpeg hands sRGB-encoded samples; drop the `gAMA` question. Test if
-   CI's ffmpeg can make an EXR, else a unit test of the arguments.
-5. `animate`: `-fps_mode passthrough`, so each frame keeps its own delay. Test with an
-   APNG of unequal delays (ffmpeg's `apng` muxer with a `setpts`-varied input, or a
-   written APNG), checked through `ffprobe -show_frames` within a few ms.
-6. `png()` borrows rather than clones where `image` allows; the ffmpeg decode stops
-   reading stdout past the 1 GiB bound plus PNG overhead and fails for good.
-7. The ffmpeg path asks for `gray`, `gray16be`, `ya8` or `ya16be` when the source's
-   `pix_fmt` is grey (with or without alpha); `has_bit_depth` (or what the decode uses)
-   takes 15 and 16-bit packed RGB formats as 8 bits.
-8. An ICC profile whose colour space is not RGB (or grey for a grey picture) is dropped
-   before the PNG is written and is not used for the sRGB conversion.
-9. Check `is_stopping` before the decode and before the encode as well as after.
-10. Give `tests/convert.rs`'s ffmpeg runs a time limit, as the slice asked.
+1. and 2. `animate` maps the picture stream of most frames and merges a following
+   gray stream of the same size (`convert::animation_streams`, unit-tested on an
+   `avis` report with and without alpha). `tests/convert.rs`
+   `an_animated_avif_keeps_its_frames_and_its_transparency` makes a 4-frame animated
+   AVIF with alpha by `libaom-av1` and checks 4 frames and the half alpha; where
+   `libaom-av1` is missing it falls back to `libsvtav1` without alpha, which is then
+   not tested.
+3. `Convert::ended` refuses the item `not_convertible` when no `convert` is pending and
+   a page is unconverted. `items::ready` test
+   `a_page_left_unconverted_when_the_last_convert_ends_refuses_the_item`.
+4. An `exr` source is decoded with `-apply_trc iec61966_2_1`.
+   `a_linear_exr_becomes_a_png_of_srgb_samples` (CI's ffmpeg has the `exr` encoder
+   here; 0x80 linear becomes about 188).
+5. `-fps_mode passthrough` alone did not change the delays (measured: 200, 400, 300 ms
+   for frames at 0, 0.1 and 0.5 s); `-enc_time_base 1/1000` is what keeps them (100,
+   400, ...). Both are passed. `an_apng_keeps_each_frames_own_delay` reads the WebP's
+   `ANMF` durations, which is what a viewer uses, rather than `ffprobe -show_frames`.
+6. `png()` borrows unless the picture is float; `run` reads stdout through a `take` of
+   1 GiB plus 64 MiB and kills ffmpeg past it (`output_past_the_bound_fails_for_good`,
+   with a 16-byte bound).
+7. `convert::output_pixels` and `more_than_8_bits`, unit-tested over a table.
+8. `convert::fitting_icc`, applied in `decoded`; unit-tested, including a PNG source
+   carrying a CMYK-tagged profile.
+9. `convert_file` takes a `stopping` check, asked before the decode and the encode
+   (`a_conversion_stops_before_its_decode_and_before_its_encode`).
+10. `tests/convert.rs`'s `try_make` polls its ffmpeg within 60 s and kills it past that.

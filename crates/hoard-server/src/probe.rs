@@ -488,7 +488,18 @@ impl Stream {
         self.field_order.as_deref()
     }
 
-    fn frames(&self) -> Option<u64> {
+    /// Whether it is a video stream, an attached picture included, as ffmpeg's `v`
+    /// stream specifier counts them.
+    pub(crate) fn is_video(&self) -> bool {
+        self.is("video")
+    }
+
+    /// Its width and height, as `ffprobe` reported them.
+    pub(crate) fn size(&self) -> (Option<i64>, Option<i64>) {
+        (self.width, self.height)
+    }
+
+    pub(crate) fn frames(&self) -> Option<u64> {
         self.nb_frames.as_deref()?.parse().ok()
     }
 

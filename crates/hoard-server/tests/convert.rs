@@ -24,15 +24,36 @@ const OFFSET_TYPE: &str = "application/offset+octet-stream";
 /// How long a test waits for the jobs.
 const JOB_WAIT: Duration = Duration::from_secs(60);
 
-/// Runs `ffmpeg` to make `name` in `dir`; its bytes, or `None` when it fails.
+/// How long one of the tests' own `ffmpeg` runs may take.
+const FFMPEG_WAIT: Duration = Duration::from_secs(60);
+
+/// Runs `ffmpeg` to make `name` in `dir`, within [`FFMPEG_WAIT`]; its bytes, or `None`
+/// when it fails.
 fn try_make(dir: &Scratch, name: &str, args: &[&str]) -> Option<Vec<u8>> {
     let path: PathBuf = dir.path().join(name);
-    let status = Command::new("ffmpeg")
+    let mut child = Command::new("ffmpeg")
         .args(["-v", "error", "-y"])
         .args(args)
         .arg(&path)
-        .status()
+        .stdin(std::process::Stdio::null())
+        .spawn()
         .expect("ffmpeg is installed: these tests need it");
+    let deadline = std::time::Instant::now() + FFMPEG_WAIT;
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("ffmpeg did not make {name} in time");
+        }
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces that ffmpeg exited; FFMPEG_WAIT bounds it"
+        )]
+        std::thread::sleep(Duration::from_millis(10));
+    };
     status.success().then(|| std::fs::read(path).unwrap())
 }
 
@@ -399,4 +420,153 @@ async fn adding_the_original_or_the_conversion_again_finds_the_item() {
         (again["outcome"].as_str(), &again["item"]),
         (Some("existing"), &id)
     );
+}
+
+/// The duration in milliseconds of each frame of the animated WebP `bytes`, from its
+/// `ANMF` chunks.
+fn webp_frames(bytes: &[u8]) -> Vec<u32> {
+    let mut durations = Vec::new();
+    let mut at = 12;
+    while at + 8 <= bytes.len() {
+        let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap()) as usize;
+        if &bytes[at..at + 4] == b"ANMF" {
+            let body = &bytes[at + 8..at + 8 + size];
+            durations.push(u32::from_le_bytes([body[12], body[13], body[14], 0]));
+        }
+        at += 8 + size + (size & 1);
+    }
+    durations
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_apng_keeps_each_frames_own_delay() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    // Frames at 0, 0.1 and 0.5 s: delays of 100 and 400 ms.
+    let apng = make(
+        &dir,
+        "delays.png",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=32x24:rate=10",
+            "-frames:v",
+            "3",
+            "-vf",
+            "setpts='if(eq(N,2),5,N)/(10*TB)'",
+            "-fps_mode",
+            "passthrough",
+            "-plays",
+            "0",
+            "-f",
+            "apng",
+        ],
+    );
+    let found = converted(&server, &apng, "delays.png").await;
+    let durations = webp_frames(&bytes_of(&server, versions(&found).0));
+    assert_eq!(durations.len(), 3, "{durations:?}");
+    assert!(durations[0].abs_diff(100) <= 5, "{durations:?}");
+    assert!(durations[1].abs_diff(400) <= 5, "{durations:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_animated_avif_keeps_its_frames_and_its_transparency() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let input = "testsrc=size=64x48:rate=5,format=rgba,colorchannelmixer=aa=0.5";
+    // With its alpha as a second sequence: only libaom-av1 makes one here.
+    let with_alpha = try_make(
+        &dir,
+        "alpha.avif",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            input,
+            "-frames:v",
+            "4",
+            "-filter_complex",
+            "[0:v]split[c][a];[c]format=yuv420p[cy];\
+             [a]alphaextract,format=gray,setparams=colorspace=bt709[al]",
+            "-map",
+            "[cy]",
+            "-map",
+            "[al]",
+            "-c:v",
+            "libaom-av1",
+            "-cpu-used",
+            "8",
+        ],
+    );
+    let plain = |encoder: &str| {
+        try_make(
+            &dir,
+            &format!("plain-{encoder}.avif"),
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=64x48:rate=5",
+                "-frames:v",
+                "4",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:v",
+                encoder,
+            ],
+        )
+    };
+    let (avif, alpha) = match with_alpha {
+        Some(avif) => (avif, true),
+        // Without libaom-av1, its transparency is not tested.
+        None => (
+            plain("libsvtav1").expect("ffmpeg has libaom-av1 or libsvtav1"),
+            false,
+        ),
+    };
+    let found = converted(&server, &avif, "a.avif").await;
+    let (webp, original) = versions(&found);
+    assert_eq!(found["kind"], "animation");
+    assert_eq!(webp["media_type"], "image/webp");
+    assert_eq!(original["original"], true);
+    let bytes = bytes_of(&server, webp);
+    assert_eq!(webp_frames(&bytes).len(), 4);
+    if alpha {
+        let first = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
+            .unwrap()
+            .to_rgba8();
+        let alpha = first.get_pixel(10, 10).0[3];
+        assert!((110..=145).contains(&alpha), "{alpha}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_linear_exr_becomes_a_png_of_srgb_samples() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    // 0x80 written as a linear sample of about 0.5, which sRGB encodes as about 188.
+    let exr = make(
+        &dir,
+        "grey.exr",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x808080:size=16x8",
+            "-frames:v",
+            "1",
+            "-pix_fmt",
+            "gbrpf32le",
+        ],
+    );
+    let found = converted(&server, &exr, "grey.exr").await;
+    let (png, _) = versions(&found);
+    assert_eq!(png["media_type"], "image/png");
+    let decoded =
+        image::load_from_memory_with_format(&bytes_of(&server, png), image::ImageFormat::Png)
+            .unwrap()
+            .to_rgb8();
+    let red = decoded.get_pixel(4, 4).0[0];
+    assert!((184..=192).contains(&red), "{red}");
 }

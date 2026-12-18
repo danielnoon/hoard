@@ -322,9 +322,14 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   good; `ffmpeg` running over 10 minutes, or failing to start, is retried. The write
   that ends it, when it fails for good and the item is still processing, refuses the
   item as the probe's does (`not_convertible`, `item_refused`, the files left to
-  reconcile); otherwise it enqueues the item's `thumbnails` once no `convert` of the
-  item is queued or running and none is (`items::ready::converting`,
-  `awaits_thumbnails`).
+  reconcile). Otherwise, once no `convert` of the item is queued or running
+  (`items::ready::converting`): when a page's default version is still convertible
+  and not an original (its `convert` failed by the runner at recovery, which ends
+  nothing), it refuses the item the same way; else it enqueues the item's `thumbnails`
+  if none is (`awaits_thumbnails`). The decode's and the encode's output read from
+  `ffmpeg` is bounded at 1 GiB and 64 MiB more: past that it is stopped and fails for
+  good. The job gives up before the decode, before the encode and before the write
+  when the server is stopping.
 - **`thumbnails`** (`hoard_server::thumbnails::MakeThumbnails`, `derivatives`): one job
   per new item, enqueued by the write that ends its `probe`, or its last `convert`, payload `{item, device}` as
   `probe`'s; concurrency 2, the other settings the defaults. It makes the thumbnails of
@@ -631,16 +636,25 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
 - Pictures are decoded at full size and encoded in-process by `image` (its PNG encoder;
   ravif for AVIF), so they need no encoder of ffmpeg's. `image` decodes what it can,
   with its ICC profile and its EXIF orientation; anything else `ffmpeg` writes as one
-  PNG of the whole picture to a pipe, in `rgba64be` or `rgb48be` when its pixel format
-  has more than 8 bits a channel, else `rgba` or `rgb24`, with alpha when its pixel
-  format has it or its alpha plane is a second stream (merged as a thumbnail's is,
-  falling back to the picture alone), and turned as its display matrix says; that PNG
-  carries the ICC profile ffmpeg found. A PNG conversion keeps 16 bits a channel. An
+  PNG of the whole picture to a pipe, grey (`gray`, `ya8`, `gray16be`, `ya16be`) for a
+  grey source and RGB (`rgb24`, `rgba`, `rgb48be`, `rgba64be`) for any other, 16 bits
+  a channel when its pixel format has more than 8 (RGB packed in 12, 15 or 16 bits,
+  such as `rgb565le`, counts as 8), with alpha when its pixel format has it or its
+  alpha plane is a second stream (merged as a thumbnail's is, falling back to the
+  picture alone), and turned as its display matrix says; that PNG carries the ICC
+  profile ffmpeg found. A linear-light EXR is decoded with `-apply_trc iec61966_2_1`,
+  so the PNG holds sRGB-encoded samples. An ICC profile whose colour space is not the
+  picture's (RGB, or grey for a grey picture), such as CMYK, is dropped: carried into
+  no PNG and used for no conversion to sRGB. A PNG conversion keeps 16 bits a channel. An
   AVIF's pixels are made 8-bit RGB or RGBA and converted to sRGB. Animations, video and
   sound are converted by the `ffmpeg` program, with its `libwebp_anim`, `libsvtav1`,
   `libopus` and `flac` encoders ([dependencies.md](dependencies.md#server)); an
   animated WebP is `ffmpeg -c:v libwebp_anim` with `-lossless 1`, or `-quality 90` and
-  `yuva420p` for one with alpha, `-loop 0`, read from its standard output.
+  `yuva420p` for one with alpha, `-loop 0`, read from its standard output. Its picture
+  stream is the one of most frames (an animated AVIF's sequence, not its still item);
+  a gray stream of the same size that follows it is its alpha plane, merged with
+  `alphamerge`, falling back to the picture alone. `-fps_mode passthrough` and
+  `-enc_time_base 1/1000` keep each frame's own delay, in WebP's milliseconds.
 - What is convertible therefore depends on the installed ffmpeg, its encoders as well
   as its decoders. A conversion whose encoder is missing fails for good, saying so.
 - A conversion keeps the picture's size, frame rate and orientation. For a picture

@@ -174,7 +174,7 @@ its own session; how many run at once is the owner's call.
   itself, refuses its item, and the ready sweep refuses where it would have made such
   an item ready. Its plan settles the event's shape and how a device that missed the
   notice learns the reason (with issue #198).
-- [ ] `convert-pictures` (large; after `refused-files`): the `convert` job and the
+- [x] `convert-pictures` (large; after `refused-files`): the `convert` job and the
   original ([From a file to a ready item](design/server.md#from-a-file-to-a-ready-item)).
   A still picture outside the set becomes PNG or AVIF and an animation animated WebP;
   the conversion is the page's default version and the file as added its original, a

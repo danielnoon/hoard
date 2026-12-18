@@ -37,7 +37,7 @@ unless it says otherwise, and passes in the pull request's CI run.
       web address that is blank after trimming clears the field.
 - [ ] Unit tests (in `viewer/`) of the core's check, one per `ValueProblem`: blank tag
       name `Empty`; 129-character tag name and 2049-character web address `TooLong`;
-      control character `ControlCharacter`; `ftp:x` or `not a url` as `Url`
+      control character `ControlCharacter`; `not a url` as `Url`
       `NotAWebAddress`; `NaN` `NotANumber`; rating 0 and 6 `OutOfRange`; a choice the
       field lacks, a value of the wrong kind and the key `added` `WrongType`. And the
       scheme rule: `example.com/a` sets `https://example.com/a`; `example` and `a b.com`
@@ -188,6 +188,9 @@ the tooling doc gives). Never the workspace. The Android unit tests run in CI.
 - Issue #193 is taken narrowly: a failed re-read stays owed and is made at the next
   event and at `retry()` (owner, 2026-12-18; core.md, the viewer's "What may have
   changed").
+
+- A web address is any absolute address by the server's rule (`ftp:x` is taken), as
+  core.md has it; the plan's `ftp:x` example was dropped (owner, 2026-12-18).
 
 ## State
 

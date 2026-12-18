@@ -201,4 +201,27 @@ tests, docs). Tests and clippy of the four crates changed pass; not run against 
 
 ## Next step
 
-Orchestrator: rerun the fifth acceptance check as the replan adds to it, review, push.
+Orchestrator's run of the replan (7b83640) against a bare server, 2026-12-17: one item
+marked sensitive, `seed --reset` (16 s; summary 42, no hidden match, so the sensitive
+item was trashed and purged); then `seed --reset` at once with 38 items processing: it
+waited ("waiting for N items to finish processing"), reset, and ended at 42 items, 10
+tags, 5 collections, an empty Trash, the owner's grant and the device's opt-in both back
+off. Review of the replan (Opus) found five defects; the implementer fixes them:
+
+1. **Ctrl-C leaves both sensitive switches on.** Run `seed --reset` under a
+   `tokio::select!` with `tokio::signal::ctrl_c()` (as the `events` command does): on
+   Ctrl-C, put the switches back, say so, and exit with an error. A panic is not
+   covered; gnome.md says so in one clause.
+2. **A failed first restore skips the second.** Putting back sends both PATCHes whatever
+   the first answers, and names on stderr each one that failed. Test `reset_library`'s
+   restore with the crate's `ScriptedServer` (main.rs): both PATCHes are sent when the
+   first fails, and the switches are put back when the wait fails.
+3. **The purge's `Succeeded` can come before the stream has connected.** Wait for the
+   stream's `Connected` before the first count read (a limit of 60 s, then an error
+   saying the event stream could not be opened), so every later event is seen.
+4. **A processing item purged silently wakes nothing.** `wait_for_processing` reads the
+   count again after every update, whatever its kind, not only `ItemsChanged`.
+5. **`CommitOutcome::Unknown` gets the Hidden message.** Give it its own: "the server
+   answered an outcome this build does not know".
+
+Then the crate's tests and clippy, fmt, commit, report.

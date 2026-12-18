@@ -356,7 +356,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   sees. It also settles, in [interaction.md](design/interaction.md) and
   [core.md](design/core.md), what the core's viewer offers for an edit, for both apps
   ([decision 0066](decisions/0066-gnome-details-are-edited-in-m2.md)).
-- [ ] `vm-item-editing` (large; after `design-gnome-editing`): the core's viewer edits
+- [x] `vm-item-editing` (large; after `design-gnome-editing`): the core's viewer edits
   the item it shows, as [core.md](design/core.md#editing-an-item) gives it: commands
   that add and remove a tag and set and clear a field, each naming its item by id and
   answering with a typed reason when it fails; the details listing every field the library has, with its type,

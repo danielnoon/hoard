@@ -175,8 +175,10 @@ against the real in-process server with `Tap`, `Desktop`, `announce`.
 
 ## State
 
-Planned, waiting for the owner's approval.
+Approved by the owner, 2026-12-18, with #179 taken.
+
+Not started.
 
 ## Next step
 
-The owner approves the plan; then an implementer on the large model builds it from step 1.
+An implementer on the large model builds it from step 1.

@@ -67,7 +67,8 @@ its own session; how many run at once is the owner's call.
 | `gnome-dev-copy` | `design-gnome-dev-copy`, `gnome-dev-profile`, `dev-seed`, `gnome-dev-run` | `gnome-adding` |
 | `items-ready` | `items-ready`, `upload-waits-ready` | nothing |
 | `formats-server` | `format-set`, `refused-files`, `convert-pictures`, `convert-video-and-sound` | `backlog-server-storage` |
-| `formats-clients` | `vm-formats`, `gnome-formats`, `gnome-animations`, `android-formats` | `formats-server`, `gnome-adding`, `android-viewer`, `backlog-core` |
+| `vm-formats` | `vm-formats` | `formats-server` |
+| `formats-clients` | `gnome-formats`, `gnome-animations`, `android-formats` | `vm-formats`, `gnome-adding`, `android-viewer` |
 | `android-pairing` | `android-foundation`, `android-pair-with-link`, `android-local-network`, `android-scanner` | nothing |
 | `android-frame` | `android-library-frame`, `android-settings-and-about` | `android-pairing` |
 | `android-library` | `android-grid`, `android-places`, `android-grid-fixes`, `android-view-options` | `android-frame`, `items-ready` |
@@ -83,7 +84,7 @@ its own session; how many run at once is the owner's call.
 | `backlog-server-storage` | `server-storage`, `purge-and-media`, `probe-and-thumbnails` | `items-ready` |
 | `backlog-probe` | `probe-metadata` | `formats-server` |
 | `backlog-events` | `server-connections`, `change-notices`, `core-streams`, `stream-hardening` | `backlog-flaky`, `backlog-server-organising`, `items-ready` |
-| `backlog-core` | `uploads-hardening`, `core-libraries`, `grid-and-query` | `items-ready` |
+| `backlog-core` | `uploads-hardening`, `core-libraries`, `grid-and-query` | `items-ready`, `vm-formats` |
 | `backlog-gnome` | `gnome-supervisor`, `gnome-background-sharing` | `gnome-adding` |
 | `backlog-android` | `android-pairing-hardening`, `android-screens` | `android-viewer` |
 
@@ -114,16 +115,21 @@ its own session; how many run at once is the owner's call.
   changes the server's fields and items and the records the core reads them into: it
   is small, and waits for `backlog-server-storage`, which is in the same files of the
   API.
-- `formats-server` and `formats-clients` build
+- `formats-server`, `vm-formats` and `formats-clients` build
   [decision 0071](decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md):
   Hoard takes only media, in a fixed set of formats, and the server converts into it
   ([server.md](design/server.md#formats)). `formats-server` waits for
   `backlog-server-storage`, whose `probe-and-thumbnails` changes the probe it extends.
-  `formats-clients` holds slices of both apps, each small and all standing on
+  `vm-formats` is a track of its own, started as soon as `formats-server` merges:
+  until it merges, an app's upload row for a file the server refuses waits at
+  Processing for good, since the core does not yet read `item_refused` (seen by the
+  owner, 2026-12-18). `backlog-core`, whose `uploads-hardening` changes the same upload
+  list in the core, waits for it (owner's choice, 2026-12-18, over holding
+  `formats-server` until `vm-formats` was built on it and over a smaller core fix
+  first). `formats-clients` holds slices of both apps, each small and all standing on
   `vm-formats`; it waits for `gnome-adding`, whose `gnome-add` builds the file chooser
   as [gnome-screens.md](design/gnome-screens.md#adding) now describes it and whose
-  `gnome-add-progress` builds the upload list that shows a refused file, and for
-  `backlog-core`, whose `uploads-hardening` changes the same upload list in the core.
+  `gnome-add-progress` builds the upload list that shows a refused file.
   It meets `gnome-editing` in the core's viewer and the GNOME details pane, and
   `backlog-android`'s `android-screens` in the Android viewer's pages: of each such
   pair, one runs after the other even where the table lets both start. M2 does not
@@ -210,12 +216,17 @@ its own session; how many run at once is the owner's call.
   the core, the developer client and both apps follow the name. Both apps' details go
   on showing a source that is an `http` or `https` address as a link and any other as
   text.
-- [ ] `vm-formats` (large; after `convert-video-and-sound`): the core follows
+- [ ] `vm-formats` (large; after `convert-video-and-sound`, its own track): the core follows
   ([core.md](design/core.md)): the viewer's item carries its original, with its type's
   name and size in the details; the upload list fails a file the library refused with
   which of the two reasons, learned from the event stream, a row waiting on another
   upload's item included, and its Processing row says a file is being converted, with
-  the conversion's progress; `hoard-dev` shows an original and a refusal. Large because
+  the conversion's progress; no row is left at Processing with nothing to end it (the
+  owner's `.txt` on 2026-12-18 sat there, and Cancel All did nothing); the GNOME and
+  Android upload lists show a refused row with the failed row they already have, so
+  neither app hangs before `formats-clients`; `hoard-dev` shows an original and a
+  refusal. Its plan also looks at the list's header saying "Adding 0 of 1" over two
+  rows in the same case. Large because
   it changes what the upload list's waiter does with the event stream, as
   `upload-waits-ready` did. Its plan settles what a folder's walk does with files
   whose names say they are not media.

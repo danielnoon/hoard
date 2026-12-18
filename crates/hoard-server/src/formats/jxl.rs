@@ -243,7 +243,7 @@ mod tests {
 
     impl Writer {
         fn bit(&mut self, bit: bool) -> &mut Self {
-            if self.at % 8 == 0 {
+            if self.at.is_multiple_of(8) {
                 self.bytes.push(0);
             }
             if bit {

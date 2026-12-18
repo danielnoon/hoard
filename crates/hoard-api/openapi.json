@@ -4611,7 +4611,7 @@
             "items": {
               "$ref": "#/components/schemas/Version"
             },
-            "description": "The default first, then the others."
+            "description": "The default first, the original last."
           }
         }
       },
@@ -5428,6 +5428,10 @@
               "string",
               "null"
             ]
+          },
+          "original": {
+            "type": "boolean",
+            "description": "Whether it is the file as it was added, kept beside the conversion that is the\npage's default. False from a server that answered before it was added."
           },
           "size": {
             "type": "integer",

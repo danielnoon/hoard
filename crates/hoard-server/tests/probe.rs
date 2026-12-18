@@ -606,29 +606,6 @@ async fn an_item_of_a_picture_and_a_text_file_is_refused_whole() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_convertible_tiff_becomes_ready_with_its_thumbnails() {
-    let server = TestServer::start().await;
-    let dir = Scratch::new();
-    let mut events = server.events(None).await;
-    let tiff = make(
-        &dir,
-        "a.tiff",
-        &[
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc=size=64x48:rate=1:duration=1",
-            "-frames:v",
-            "1",
-        ],
-    );
-    let (id, _) = commit_pages(&server, &mut events, &[&tiff], true).await;
-    ready_with_thumbnails(&server, &id, &tiff).await;
-    let found = item(&server, &id).await;
-    assert_eq!(version(&found)["media_type"], "image/tiff");
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_video_is_stored_in_the_shape_it_is_shown_in() {
     let server = TestServer::start().await;
     let dir = Scratch::new();

@@ -128,12 +128,12 @@ review of `android-scanner` asked for, ready for the owner to check on a phone.
 - The text last acted on is ignored until a frame without it is seen; the #176 fixes are
   made and the owner checks them on the phone (owner, 2026-12-18; android-screens.md
   "Scanning").
-- Implementer medium (to be approved with the plan).
+- Implementer medium (owner, 2026-12-18).
 
 ## State
 
-Planned; awaiting the owner's approval.
+Approved by the owner, 2026-12-18.
 
 ## Next step
 
-The owner approves the plan; then the implementer starts at step 1.
+The implementer starts at step 1.

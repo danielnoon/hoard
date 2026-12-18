@@ -146,4 +146,43 @@ a 297 dp window); the navigation bar's inset is subtracted too.
 
 ## Next step
 
-Review and close the slice; the owner checks #176's points on the phone.
+Review fixes (orchestrator's look at the screenshots and the large-model review), all in
+this slice's files; then the orchestrator pushes and reruns CI:
+
+1. **Defect, scrim too weak (#174).** In `scanner-scene.png` the top gradient has nearly
+   faded at the height of Close and Torch, so they are hard to see over white. Keep the
+   black at about 60% through the status bar and the whole top bar, and fade to clear
+   only below the bar (about 32 dp past it). Take the screenshot again.
+2. **Defect, short window.** `ScannerScreen.kt` frame layout: the size rule leaves out
+   the 16 dp gap to the hint, and centring the frame at `H/2` pushes the hint into the
+   navigation bar whenever `bar < nav + hint room` (always with 3-button navigation: a
+   297 dp window puts the hint about 15 dp inside the bar). Lay it out so the frame is
+   centred in the space between the top bar and `H - nav - gap - hint room` (room for the
+   hint and, when showing, the note), and the hint sits right under the frame. Check it
+   with 3-button navigation on the emulator
+   (`adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton`) as
+   well as gestures, at the short size; screenshot.
+3. **Defect, camera in use.** `bindToLifecycle` does not throw when another app holds the
+   camera, the camera is disabled, or too many are open; CameraX reports it later in
+   `camera.cameraInfo.cameraState` (`CameraState.Type.CLOSED` with an `error`, or an
+   error of `ERROR_CAMERA_IN_USE`, `ERROR_MAX_CAMERAS_IN_USE`, `ERROR_CAMERA_DISABLED`,
+   `ERROR_CAMERA_FATAL_ERROR`, `ERROR_OTHER_RECOVERABLE_ERROR` that does not recover).
+   Observe it (removed in `finally`) and call the failure callback on an error that
+   leaves the camera closed. A recoverable error that CameraX retries is not a failure.
+4. **Defect, native library.** `MainActivity.start()` catches `Exception`; an
+   `UnsatisfiedLinkError` from loading the core's library is an `Error` and still
+   crashes. Catch `Throwable`, rethrowing `CancellationException`.
+5. **Hardening, displays.** The rotation listener takes any display's rotation, and its
+   first read uses `Display.DEFAULT_DISPLAY`. Use the activity's display
+   (`context.display`) and ignore other display ids.
+6. **Hardening, mixed frames.** `ScanState.readAll`: a frame that holds the code last
+   acted on is ignored whole (no "not Hoard's" note for another code beside it). Host
+   test in `ScannerTest`.
+7. **Hardening, Try again twice.** The core page's Try again starts one wait at a time
+   (ignore taps while one is in flight).
+8. **Hardening, rotation between read and action.** If the job that would call `onLink`
+   for a `Pairing` event is cancelled before it does (rotation), the code must not stay
+   ignored: clear `lastActed` for it (`ScanState.forget(text)` or similar, called when the
+   job completes cancelled), with a host test of that method.
+
+The frame's white border over a white picture is filed as an issue, not done here.

@@ -334,8 +334,13 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   each `blobs` row they referred to that no version, attachment or [upload](#uploads)
   refers to; remove those blobs' files and both thumbnails; drop the guard; publish
   `items_changed` with the batch's ready items, places `trash` and the asking device, the
-  sensitive ones in a notice of their own with `hidden`; no notice names a processing
-  one. It reports `progress(done, total)` after each batch, counting only the ready
+  sensitive ones in a notice of their own with `hidden`. Its processing items are
+  named in those notices too, the only notice that names a processing item, so that an
+  upload waiting for one reads it at once and finds it gone (owner's choice,
+  2026-12-17, issue #198); an item hidden while processing from an uploader who does
+  not see sensitive items still leaves that upload waiting until its stream next
+  connects, which is accepted, since only another device can mark a processing item
+  sensitive. It reports `progress(done, total)` after each batch, counting only the ready
   items that are not sensitive, so that the job events every stream carries betray no sensitive item
   (owner's choice, 2026-12-09); sensitive items are purged all the same. It gives up with
   `Failure::stopped` between batches when the server is stopping. An item restored before
@@ -611,11 +616,14 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   times is refused with the rest, and its file is added again.
   - The item is deleted (it is processing, so it is in no list), as [`purge`](#jobs)
     deletes one: its rows, its other jobs' work, and the `blobs` rows nothing else
-    names, whose files and thumbnails are then removed as purge removes them, under
-    the store's `Removal`. A probe that finds a file that is neither deletes it in its
-    own write, before its job ends; a job that ends any other way but in success, in
-    the write that ends it. The [ready sweep](#jobs) refuses, where it would have made it
-    ready, an item whose `probe` or `convert` the runner ended itself.
+    names. A probe that finds a file that is neither deletes it in its own write,
+    before its job ends, and then removes those blobs' files and thumbnails as purge
+    removes them, under the store's `Removal`. A job that ends any other way but in
+    success deletes it in the write that ends it, and the [ready sweep](#jobs) refuses,
+    where it would have made it ready, an item whose `probe` or `convert` the runner
+    ended itself: both leave the files to [`reconcile`](#jobs), which holds them and
+    deletes them 30 days later (owner's choice, 2026-12-17, over the runner taking the
+    store's `Removal` around an ending write).
   - The devices of the user who added it are told on the [event stream](#events), with
     the item and the reason: not media Hoard takes, or the library could not read or
     convert it. So is every other stream that would have been told of the item
@@ -624,8 +632,23 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
     upload list shows that file as failed with the reason ([core.md](core.md)).
   - Files added as the pages of one item are refused together. A commit that matched a
     ready item made no item and is not affected.
-  - Left to `refused-files`: the event's shape, and how a device that missed the
-    notice, the sweep's refusals among them, learns the reason (with issue #198).
+  - **The notice** (owner's choice, 2026-12-17, over a field on `items_changed`): an
+    `item_refused` event ([Events](#events)) with the item, the reason and the device
+    that committed it, published once the refusing write commits, to the streams a
+    ready notice would reach: every stream, or only those that see sensitive items
+    when the item is sensitive. The reason is `not_media` (the file is not media Hoard
+    takes: `ffprobe` refused it, or it holds no stream that counts, or it is an SVG)
+    or `not_convertible` (the library could not read or convert it: no local file, a
+    `probe` or a `convert` that failed for good or that the runner failed itself, a
+    conversion that failed).
+  - **A missed notice** (owner's choice, 2026-12-17, over no record and over keeping
+    it forever): the refusing write keeps a row of the item's ID, the reason, whether
+    it was sensitive and when (`refused_items`), and `GET /api/items/{id}` answers 410
+    with the reason as its code ([Errors](#errors)) to whoever could have seen the
+    item, a sensitive one only to those who see sensitive items. So a waiting upload
+    learns the reason by the read it makes when its stream connects again, the
+    sweep's refusals included, which no stream hears. `reconcile` deletes the rows
+    older than 30 days.
 - **The API.** A version says whether it is an original; a page's versions are listed
   default first, the original last. `Kind` has four values. A conversion and an
   original are addressed, checked and cached as any version's file is

@@ -132,9 +132,12 @@ leave to show the window.
 
 ## State
 
-Approved by the owner, 2026-12-17, with their leave to show the development copy's
-window during the slice's check.
+Built by the implementer, 2026-12-17: xtask `gnome-dev` (`xtask/src/gnome_dev.rs`),
+`[devel] item` setting, reopening in `window.rs`/`application.rs`, `live_style.rs`, docs.
+Tests and clippy of xtask and hoard-gnome (both profiles) pass locally. Not run: the
+command itself (the orchestrator's check).
 
 ## Next step
 
-When approved: dispatch the implementer (Sonnet) with this file.
+Orchestrator: run the fourth acceptance check with the owner, record the time in
+tooling.md (replace "TBD"), then finish-slice.

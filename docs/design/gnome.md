@@ -276,6 +276,7 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 | `viewer` | `details` | Whether the viewer's details are open, as the pane or the sheet: off in a new install; written at each change (the header's button, F9, the sheet dragged down, Escape, Alt+Enter on a tile), read when the app starts |
 | `viewer` | `scroll-wheel` | What the scroll wheel does in the viewer, Preferences' Scroll Wheel: `items` (Previous and Next) or `zoom`; a missing or unknown value is `items`. Written at each change, read when the app starts |
 | `playback` | `repeat` | The playback menu's Repeat: off in a new install; written at each change, read when the app starts |
+| `devel` | `item` | The development copy's only: the id of the item open in the viewer when it quit, removed when none was; it reopens that item when the library is ready |
 | `sharing` | `on` | Whether Share on the Network was left on: the app opens the listener when the library is ready. Off in a new install; set to the result of each flip of the switch, so a port in use stores off; a failed reopen at start leaves it as stored |
 
 Each group is read on its own: a missing or unparsable key gives its default whatever
@@ -349,7 +350,7 @@ whose resolved path (symbolic links and `..` followed, the file's name included)
 made to fool it. The seed prints `{"items", "tags", "collections"}` when done, counting
 only the items its commits made or matched in view, and does not wait for thumbnails.
 
-**The run command** (`gnome-dev-run`). `cargo xtask gnome-dev` builds `hoard-gnome`
+**The run command** (`xtask/src/gnome_dev.rs`). `cargo xtask gnome-dev` builds `hoard-gnome`
 with `devel` and `hoard-server`, asks the running development copy to quit through its
 `quit` action, so it stops its server cleanly and saves where it was, waits until the
 copy has exited and its app id has left the session bus, and only then starts the new
@@ -359,8 +360,8 @@ and exit, and the owner would see the old code. When the copy does not exit with
 command's time limit (it asks "Stop Adding Files?" while files are on their way, and
 Keep Open is its default), the command says so and starts nothing. A session runs it
 after each change it wants the owner to see; nothing watches the source for changes.
-The build's cargo profile is the one that keeps the loop within about a minute, which
-that slice measures.
+The build is cargo's `dev` profile: an incremental build of `hoard-gnome` took about
+10 s, inside the loop's minute.
 
 - `--fresh` removes the `hoard-devel` folders while no copy runs, before the start.
   Worktrees differ in their migrations, so a server older than the library's database
@@ -373,7 +374,7 @@ that slice measures.
   compiled in) over the bundled one, and loads it again when a file monitor says it
   changed, so a rule added or changed shows without a rebuild. A rule removed from the
   file stays until the next build, because libadwaita still loads the bundled copy
-  under it. Nothing else reloads: the interface is built in Rust, and moving it into
+  under it (`live_style.rs`). Nothing else reloads: the interface is built in Rust, and moving it into
   layout files is a rewrite nobody asked for.
 
 ## Images

@@ -2148,7 +2148,7 @@ impl Window {
     /// The core is made: grids can be made, with thumbnails over `socket`. Shows the place
     /// kept from the last run, scrolled to the position kept, unless the person chose a
     /// place while the library started.
-    pub fn set_core(&self, core: &Arc<HoardCore>, socket: &Path) {
+    pub fn set_core(&self, core: &Arc<HoardCore>, socket: &Path, reopen: Option<String>) {
         if self.content.maker.borrow().is_some() {
             return;
         }
@@ -2181,11 +2181,25 @@ impl Window {
                     focused: None,
                 };
                 self.content.show(location, None, Some(kept), true);
+                self.reopen_item(reopen);
                 return;
             }
         }
         let location = self.content.location.borrow().clone();
         self.content.show(location, None, None, true);
+        self.reopen_item(reopen);
+    }
+
+    /// The development copy's reopening: opens the item that was open when it quit.
+    fn reopen_item(&self, id: Option<String>) {
+        if let Some(id) = id.filter(|_| Profile::current() == Profile::Devel) {
+            self.content.open_item_by_id(id);
+        }
+    }
+
+    /// The id of the item open in the viewer, if any.
+    pub fn open_item(&self) -> Option<String> {
+        self.content.viewer.borrow().as_ref()?.item_id()
     }
 
     /// The place shown and the first tile shown in its grid (in the core's positions,

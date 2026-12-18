@@ -226,7 +226,11 @@ unchanged. A pull request's screenshots and "Not verified" are written as before
   and its window shows on the owner's desktop through the Wayland socket the container
   shares. It needs no `distrobox-host-exec`.
 - `cargo xtask gnome-dev` builds it and restarts it; `hoard-dev seed` fills its library.
-  Both count as one build: one at a time, with a time limit, and never beside another
+  The copy runs detached, so the command returns once its window's name is on the
+  session bus, printing the log's path, `~/.local/state/hoard-devel/dev-copy.log`
+  (truncated at each start), and the seconds from the command to the new window; time
+  from command to window: TBD, the orchestrator records it after the run. Both count as
+  one build: one at a time, with a time limit, and never beside another
   build of the same session.
 - Showing its window on the owner's desktop needs the owner's leave, asked in the plan
   of the slice that does it.

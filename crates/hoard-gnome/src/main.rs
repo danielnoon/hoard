@@ -91,6 +91,9 @@ mod strings;
 /// The window.
 mod window;
 
+/// The development copy's live `style.css`.
+mod live_style;
+
 /// The application's id: the Flatpak's app id, the desktop file's name and the D-Bus name
 /// that makes a second launch present the running window (the dev profile's has its own).
 pub const APP_ID: &str = Profile::current().app_id();
@@ -137,7 +140,12 @@ fn main() -> gtk::glib::ExitCode {
     }
     application.connect_startup({
         let app = app.clone();
-        move |_| app.install_actions()
+        move |_| {
+            if Profile::current() == Profile::Devel {
+                live_style::start();
+            }
+            app.install_actions();
+        }
     });
     application.connect_activate(move |_| app.activate());
     application.run()

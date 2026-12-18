@@ -23,6 +23,8 @@ const BACKGROUND: &str = "background";
 const SHARING: &str = "sharing";
 const VIEWER: &str = "viewer";
 const PLAYBACK: &str = "playback";
+/// The development copy's own group.
+const DEVEL: &str = "devel";
 
 /// The window's size and whether it was maximised.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,6 +158,26 @@ impl Settings {
     pub fn set_viewer_details(&mut self, on: bool) -> std::io::Result<()> {
         self.viewer_details = on;
         self.keys.set_boolean(VIEWER, "details", on);
+        self.write()
+    }
+
+    /// The id of the item that was open in the viewer when the development copy quit.
+    pub fn devel_item(&self) -> Option<String> {
+        self.keys
+            .string(DEVEL, "item")
+            .ok()
+            .map(|text| text.to_string())
+            .filter(|text| !text.is_empty())
+    }
+
+    /// Keeps `item`, or removes the key for none, and writes the file.
+    pub fn set_devel_item(&mut self, item: Option<&str>) -> std::io::Result<()> {
+        match item {
+            Some(id) => self.keys.set_string(DEVEL, "item", id),
+            None => {
+                let _ = self.keys.remove_key(DEVEL, "item");
+            }
+        }
         self.write()
     }
 
@@ -510,6 +532,32 @@ mod tests {
         settings.set_playback_repeat(false).unwrap();
         let read = Settings::load(path);
         assert!(!read.playback_repeat());
+        assert_eq!(read.tile_size(), TileSize::Large);
+    }
+
+    #[test]
+    fn the_development_items_reads_back_beside_the_other_groups() {
+        let dir = dir("devel-item");
+        let path = dir.join("settings.ini");
+        assert_eq!(Settings::load(path.clone()).devel_item(), None);
+        std::fs::write(&path, "[devel]\nitem=\n").unwrap();
+        assert_eq!(Settings::load(path.clone()).devel_item(), None);
+        let mut settings = Settings::load(path.clone());
+        settings.set_viewer_details(true).unwrap();
+        settings.set_devel_item(Some("abc123")).unwrap();
+        let read = Settings::load(path.clone());
+        assert_eq!(read.devel_item().as_deref(), Some("abc123"));
+        assert!(read.viewer_details());
+        let mut settings = read;
+        settings.set_tile_size(TileSize::Large).unwrap();
+        assert_eq!(
+            Settings::load(path.clone()).devel_item().as_deref(),
+            Some("abc123")
+        );
+        settings.set_devel_item(None).unwrap();
+        let read = Settings::load(path);
+        assert_eq!(read.devel_item(), None);
+        assert!(read.viewer_details());
         assert_eq!(read.tile_size(), TileSize::Large);
     }
 

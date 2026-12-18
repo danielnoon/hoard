@@ -3,6 +3,7 @@
 mod android;
 mod check;
 mod flatpak;
+mod gnome_dev;
 mod licences;
 mod openapi;
 mod page_size;
@@ -43,6 +44,13 @@ enum Task {
     /// Write crates/hoard-api/openapi.json from the server's code
     /// (docs/design/server.md)
     Openapi,
+    /// Builds the GNOME app's development copy and the server, restarts the copy and
+    /// leaves it running (docs/design/gnome.md, Development copy)
+    GnomeDev {
+        /// Remove the copy's `hoard-devel` folders first: a fresh library
+        #[arg(long)]
+        fresh: bool,
+    },
     /// Write the AboutLibraries entries for the Rust crates the core ships, from
     /// `cargo metadata`, into android/app/aboutlibraries/ (docs/design/tooling.md)
     Licences,
@@ -68,6 +76,7 @@ fn main() -> ExitCode {
         Task::Android(args) => android::run(&check::workspace_root(), args),
         Task::Strings => strings::run(&check::workspace_root()),
         Task::Openapi => openapi::run(&check::workspace_root()),
+        Task::GnomeDev { fresh } => gnome_dev::run(&check::workspace_root(), *fresh),
         Task::Licences => licences::run(&check::workspace_root()),
         Task::FlatpakSources { output } => {
             flatpak::write_sources(&check::workspace_root(), output.as_deref())

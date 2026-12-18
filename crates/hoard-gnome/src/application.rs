@@ -448,7 +448,7 @@ impl App {
         );
         window.draw(self.supervisor.borrow().state());
         if let Some(core) = &*self.core.borrow() {
-            window.set_core(core, &self.paths.socket());
+            window.set_core(core, &self.paths.socket(), self.devel_item());
             // The shell's states so far went to no window.
             window.shell_changed(&core.shell().state());
         }
@@ -513,6 +513,7 @@ impl App {
                 eprintln!("hoard-gnome: could not keep the window's size: {error}");
             }
             self.keep_last_shown(window);
+            self.keep_devel_item(window);
             window.hide();
         }
         self.close_share();
@@ -756,10 +757,30 @@ impl App {
                 eprintln!("hoard-gnome: could not keep the window's size: {error}");
             }
             self.keep_last_shown(window);
+            self.keep_devel_item(window);
             window.hide();
         }
         self.close_share();
         self.handle(Event::Quit);
+    }
+
+    /// The development copy's item to reopen; none in the app.
+    fn devel_item(&self) -> Option<String> {
+        if Profile::current() != Profile::Devel {
+            return None;
+        }
+        self.settings.borrow().devel_item()
+    }
+
+    /// In the development copy, keeps the id of the item open in `window`, or clears it.
+    fn keep_devel_item(&self, window: &Window) {
+        if Profile::current() != Profile::Devel {
+            return;
+        }
+        let item = window.open_item();
+        if let Err(error) = self.settings.borrow_mut().set_devel_item(item.as_deref()) {
+            eprintln!("hoard-gnome: could not keep the open item: {error}");
+        }
     }
 
     /// Has the shell keep the place and the first tile shown in `window`, for the next
@@ -918,7 +939,7 @@ impl App {
                             app.watch_shell(&core);
                             app.watch_uploads(&core);
                             if let Some(window) = &*app.window.borrow() {
-                                window.set_core(&core, &app.paths.socket());
+                                window.set_core(&core, &app.paths.socket(), app.devel_item());
                             }
                             *kept = Some(core);
                             drop(kept);

@@ -533,8 +533,10 @@ impl Report {
     }
 }
 
-/// Runs `ffprobe` on the file at `path`. `None` when it is not a file `ffprobe` reads. A
-/// missing program is a permanent failure; one that takes over a minute, a retry.
+/// Runs `ffprobe` on the file at `path`. `None` when it is not a file `ffprobe` reads: it
+/// exits with 1, its error exit, or exits with 0 and prints no report. A missing program
+/// is a permanent failure; one that takes over a minute, is killed by a signal or exits
+/// with any other code, a retry.
 pub async fn ffprobe(path: &Path) -> Result<Option<Report>, Failure> {
     ffprobe_with(FFPROBE, path).await
 }
@@ -558,10 +560,16 @@ async fn ffprobe_with(program: &str, path: &Path) -> Result<Option<Report>, Fail
         Ok(Err(error)) => return Err(Failure::retry(format!("{program} did not run: {error}"))),
         Ok(Ok(output)) => output,
     };
-    if !output.status.success() {
-        return Ok(None);
+    match output.status.code() {
+        Some(0) => Ok(serde_json::from_slice(&output.stdout).ok()),
+        // ffprobe's error exit: it could not read the file.
+        Some(1) => Ok(None),
+        // Killed by a signal, or a broken install: no judgement of the file.
+        _ => Err(Failure::retry(format!(
+            "{program} ended with {}",
+            output.status
+        ))),
     }
-    Ok(serde_json::from_slice(&output.stdout).ok())
 }
 
 /// What a file's streams say of what it is: with the report, what
@@ -1374,6 +1382,45 @@ mod tests {
             ascii("2021:06:15 12:00:00"),
         )]);
         assert_eq!(exif_orientation(&undated), None);
+    }
+
+    /// A program at a path in `scratch` that runs `script` with `sh`.
+    fn scripted(scratch: &crate::scratch::Scratch, name: &str, script: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let path = scratch.path().join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        path.to_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn only_ffprobes_error_exit_says_a_file_is_not_media() {
+        let scratch = crate::scratch::Scratch::new();
+        let refuses = scripted(&scratch, "refuses", "exit 1");
+        assert!(
+            ffprobe_with(&refuses, Path::new("/dev/null"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let garbled = scripted(&scratch, "garbled", "echo not json");
+        assert!(
+            ffprobe_with(&garbled, Path::new("/dev/null"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        for (name, script, says) in [
+            ("broken", "exit 127", "127"),
+            ("killed", "kill -9 $$", "signal"),
+        ] {
+            let program = scripted(&scratch, name, script);
+            let failure = ffprobe_with(&program, Path::new("/dev/null"))
+                .await
+                .unwrap_err();
+            assert!(!failure.is_permanent(), "{name}: {failure}");
+            assert!(failure.to_string().contains(says), "{name}: {failure}");
+        }
     }
 
     #[tokio::test]

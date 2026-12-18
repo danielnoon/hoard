@@ -208,22 +208,12 @@ once; its findings, sorted:
 5. Doc gap: server.md's "Stopping" under Jobs names `purge` and `reconcile` as jobs whose
    spawned task may land after the requeue; the probe's refusal task does too. To fix.
 
-Fixes 1, 2, 3 and 5 are not reviewed again: for "Not verified".
+Fixes 1, 2, 3 and 5 are not reviewed again: for "Not verified". They are built: the
+kind test waits for each item's probe to end before the next commit, so no removal is
+waiting when its commit pins; `ffprobe_with` takes only exit 1 (or a zero exit with no
+report) as "not media" and retries a signal or any other code; `judge` takes `webp` as
+`webp_pipe`; server.md's "Stopping" and "Probing, as built" say so.
 
 ## Next step
 
-The implementer fixes review findings 1, 2, 3 and 5:
-
-1. In that test, do not hold a pin across the commit: read the guessed kind another way
-   that does not depend on timing (for example commit, then wait for that item's `probe`
-   job to end before the next iteration, reading the kind from a test-only seam or from
-   the `versions` row before the probe can refuse it), and keep no fixed wait.
-2. `ffprobe_with`: a file is not media only when `ffprobe` exits normally with code 1
-   (its error exit); exiting by a signal or with any other code is a retryable failure
-   naming the status. Output that is not JSON after a zero exit stays "not media". Unit
-   test with a scripted program as the existing missing-`ffprobe` test does, and update
-   server.md's "Probing, as built" sentence on the exit status.
-3. `formats::judge` accepts a format named `webp` as it does `webp_pipe` (still and
-   animated), with a unit test.
-5. server.md, Jobs, "Stopping": name the probe's refusal task beside `purge`'s batch and
-   `reconcile`'s folder, safe because the probe run again finds the item gone.
+The orchestrator reads the fixes and pushes; CI on the track's pull request.

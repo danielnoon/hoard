@@ -442,10 +442,12 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   Either way the job is queued again and the attempt does not count (owner's choice,
   2026-12-08). Work a job hands to a blocking thread is not
   interrupted by the drop, so a kind that blocks for long checks whether it is stopping
-  between steps. Nor is a task a job spawns: `purge` finishes the batch, and `reconcile`
-  the folder, it began in a task of its own, which may land after the job is written
-  down as requeued. That is safe because running either again does the same (a purged
-  batch is not found again) and reconcile holds, and later deletes, whatever a cut-off batch left.
+  between steps. Nor is a task a job spawns: `purge` finishes the batch, `reconcile`
+  the folder, and `probe` the refusal it began in a task of its own, which may land
+  after the job is written down as requeued. That is safe because running any of them
+  again does the same (a purged batch is not found again, and a probe run again finds
+  its refused item gone) and reconcile holds, and later deletes, whatever a cut-off
+  batch left.
 
 Not built yet: listing, retrying, dismissing or pruning failed jobs (issue #41);
 priorities and a cap across kinds (issue #42).
@@ -688,9 +690,11 @@ original. Each
   so.
 - **Probing, as built** (`probe-and-metadata`, `format-set`). The `probe` job runs
   `ffprobe -v error -print_format json -show_format -show_streams` on each version's file
-  (60 seconds at most, then a retry); a non-zero exit means the file is not media, which
-  is not a failure: a page's default version of a processing item refuses the item
-  ([Jobs](#jobs)), any other stays as committed. The same report, with the kind read
+  (60 seconds at most, then a retry). Its error exit, 1, or a zero exit with no report it
+  can parse, means the file is not media, which is not a failure: a page's default
+  version of a processing item refuses the item ([Jobs](#jobs)), any other stays as
+  committed. An `ffprobe` killed by a signal, or exiting with any other code, says
+  nothing of the file: the job is retried, naming the status. The same report, with the kind read
   below, is judged against [the set](#the-set) (`formats::judge`). From the report:
   - The first video stream that is not an attached picture gives width and height, as
     they are shown: for a `video` the width is stretched by a stream's `sample_aspect_ratio`

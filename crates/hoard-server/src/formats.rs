@@ -40,14 +40,14 @@ pub fn judge(report: &Report, facts: &Facts) -> Judgement {
     let container = container(report);
     let in_set = match kind {
         Kind::Image => match container {
-            Container::Named("jpeg_pipe" | "png_pipe" | "webp_pipe" | "gif") => true,
+            Container::Named("jpeg_pipe" | "png_pipe" | "webp_pipe" | "webp" | "gif") => true,
             Container::Avif => pictures
                 .first()
                 .and_then(|stream| stream.pix_fmt())
                 .is_some_and(|format| !has_bit_depth(format)),
             _ => false,
         },
-        Kind::Animation => matches!(container, Container::Named("gif" | "webp_pipe")),
+        Kind::Animation => matches!(container, Container::Named("gif" | "webp_pipe" | "webp")),
         Kind::Audio => {
             let all = |codecs: &[&str]| {
                 sounds.iter().all(|stream| {
@@ -268,6 +268,23 @@ mod tests {
         let mut facts = probe::facts(&webp);
         facts.kind = Some(Kind::Animation);
         assert_eq!(judge(&webp, &facts), InSet);
+    }
+
+    #[test]
+    fn a_webp_named_webp_is_in_the_set_as_one_named_webp_pipe_is() {
+        let one = json!({"nb_frames": "1"});
+        let still = file("webp", None, vec![picture("webp", one)]);
+        assert_eq!(judged(still), InSet);
+        let animated = file(
+            "webp",
+            None,
+            vec![picture("webp", json!({"nb_frames": "4"}))],
+        );
+        assert_eq!(judged(animated.clone()), InSet);
+        let animated = report(animated);
+        let mut facts = probe::facts(&animated);
+        facts.kind = Some(Kind::Animation);
+        assert_eq!(judge(&animated, &facts), InSet);
     }
 
     #[test]

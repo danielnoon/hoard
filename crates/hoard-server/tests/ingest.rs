@@ -300,8 +300,12 @@ async fn the_kind_comes_from_the_type_then_the_extension_then_image() {
         let upload = owner
             .upload(format!("{metadata:?}").as_bytes(), &metadata)
             .await;
+        let mut events = server.events(None).await;
         // The probe refuses these bytes, which are no media, once it has the store's
         // removal gate: a pin keeps the item, and its guess, until the test has read it.
+        // The commit pins too, and the gate prefers a removal that waits, so no removal
+        // may be waiting when the commit asks: the previous item's probe has ended, and
+        // this item's probe is enqueued only by the commit's write, after its pin.
         let pin = server.state().blobs.pin().await;
         let reply = owner.commit(json!({"uploads": [upload]})).await;
         assert_eq!(reply.status, 201, "{reply:?}");
@@ -311,6 +315,23 @@ async fn the_kind_comes_from_the_type_then_the_extension_then_image() {
             "{metadata:?}"
         );
         drop(pin);
+        probe_ended(&mut events).await;
+    }
+}
+
+/// Waits until a `probe` job has ended, as the only one running does.
+async fn probe_ended(events: &mut support::EventStream) {
+    loop {
+        let event = events.data().await;
+        if event["type"] == "job"
+            && event["kind"] == "probe"
+            && matches!(
+                event["happened"]["state"].as_str(),
+                Some("succeeded" | "failed")
+            )
+        {
+            return;
+        }
     }
 }
 

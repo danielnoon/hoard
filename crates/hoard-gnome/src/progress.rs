@@ -582,6 +582,7 @@ mod tests {
             already_held,
             failed,
             cancelled,
+            passed_over: 0,
         }
     }
 

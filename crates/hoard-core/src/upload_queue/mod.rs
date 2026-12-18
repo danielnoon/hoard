@@ -296,6 +296,7 @@ impl Data {
                 already_held: self.batch.already_held,
                 failed: self.batch.failed,
                 cancelled: self.batch.cancelled,
+                passed_over: self.batch.passed_over,
             });
         }
     }
@@ -540,6 +541,7 @@ impl Inner {
                     row: id,
                     item,
                     client,
+                    owed: false,
                 },
             );
         }

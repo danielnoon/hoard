@@ -58,6 +58,8 @@ struct Tap {
     gone: AtomicU16,
     /// The error code the body of a `gone` answer carries; none, an empty body.
     gone_code: Mutex<Option<&'static str>>,
+    /// While not 0, a read of an item answers 503, and counts this down.
+    fail_reads: AtomicUsize,
     /// The items read, in order, each time, with the event streams open as it began.
     reads: Mutex<Vec<(ItemId, usize)>>,
     /// Reads of items answered, or failed.
@@ -97,6 +99,7 @@ impl Tap {
             hold_ready: AtomicBool::new(false),
             gone: AtomicU16::new(0),
             gone_code: Mutex::default(),
+            fail_reads: AtomicUsize::new(0),
             reads: Mutex::default(),
             answered: AtomicUsize::new(0),
             commits: AtomicUsize::new(0),
@@ -142,6 +145,19 @@ impl Tap {
         request: HttpRequest,
         timeout: Duration,
     ) -> Result<HttpResponse, HttpError> {
+        if self
+            .fail_reads
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+        {
+            return Ok(HttpResponse {
+                head: HttpResponseHead {
+                    status: 503,
+                    headers: Vec::new(),
+                },
+                body: Vec::new(),
+            });
+        }
         let gone = self.gone.load(Ordering::SeqCst);
         if gone != 0 {
             let body = match *self.gone_code.lock().unwrap() {
@@ -580,7 +596,8 @@ async fn files_and_a_folder_are_rows_in_order_and_become_items_in_the_inbox() {
             added: 7,
             already_held: 0,
             failed: 0,
-            cancelled: 0
+            cancelled: 0,
+            passed_over: 0
         }]
     );
     let told_at = recorder.told_at.lock().unwrap()[0];
@@ -1662,6 +1679,16 @@ async fn a_conversions_progress_shows_on_each_row_waiting_on_its_item_only() {
             total_ms: 60_000,
         }),
     };
+    let reads_of_item = || {
+        desk.tap
+            .reads
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(read, _)| *read == item)
+            .count()
+    };
+    let reads = reads_of_item();
     converting(15_000);
     let state = desk
         .until("the item's rows converting", |s| {
@@ -1677,6 +1704,8 @@ async fn a_conversions_progress_shows_on_each_row_waiting_on_its_item_only() {
         s.rows[0].state == at(45_000) && s.rows[1].state == at(45_000)
     })
     .await;
+    // A conversion's progress is set with no read of the item.
+    assert_eq!(reads_of_item(), reads);
     desk.tap.release_ready();
     announce(&harness, desk.tap.items_read());
     let state = desk.settled(3).await;
@@ -1703,5 +1732,156 @@ async fn a_folders_walk_takes_its_pictures_and_counts_what_it_passed_over() {
     added(&state.rows[0].state);
     assert_eq!(state.batch.files, 1);
     assert_eq!(state.batch.passed_over, 1);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_read_that_fails_after_a_refusal_is_owed_until_the_next_update_of_any_kind() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    let item = held_until_ready(&harness, &desk, vec![desk.file("a.png", 1, 1000)]).await;
+    desk.tap.refuse_reads("not_media");
+    // The read the refusal makes fails; the server never tells it again.
+    desk.tap.fail_reads.store(1, Ordering::SeqCst);
+    refuse(&harness, item, hoard_api::RefusalReason::NotMedia);
+    desk.until("the refusal's read answered", |_| {
+        told_and_read(&desk.tap, "item_refused", item)
+    })
+    .await;
+    assert_eq!(desk.tap.fail_reads.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        desk.queue.state().rows[0].state,
+        UploadRowState::Processing { conversion: None }
+    );
+    // A notice of something else is the next update: the owed read is made.
+    announce(&harness, vec![ItemId::new_v7(2, [9; 10])]);
+    let state = desk.settled(1).await;
+    assert_eq!(
+        state.rows[0].state,
+        UploadRowState::Failed {
+            reason: UploadFailure::NotMedia,
+            can_retry: false
+        }
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_copy_joining_an_item_being_converted_shows_its_progress_at_once() {
+    use hoard_core::upload_queue::Conversion;
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    let first = desk.file("a.png", 1, 1000);
+    let item = held_until_ready(&harness, &desk, vec![first.clone()]).await;
+    let at = UploadRowState::Processing {
+        conversion: Some(Conversion {
+            done_ms: 15_000,
+            total_ms: 60_000,
+        }),
+    };
+    harness
+        .state
+        .events
+        .converting(hoard_server::events::Conversion {
+            item,
+            done: 15_000,
+            total: 60_000,
+            hidden: false,
+        });
+    desk.until("the row converting", |s| s.rows[0].state == at)
+        .await;
+    let copy = desk.path("copy.png");
+    std::fs::copy(&first, &copy).unwrap();
+    desk.queue.add(vec![copy], AddOptions::default()).unwrap();
+    desk.until("the copy converting too", |s| {
+        s.rows.len() == 2 && s.rows[1].state == at
+    })
+    .await;
+    desk.tap.release_ready();
+    announce(&harness, vec![item]);
+    let state = desk.settled(2).await;
+    assert_eq!(
+        state.rows[1].state,
+        UploadRowState::AlreadyHeld {
+            item: Some(item.to_string())
+        }
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_folder_of_nothing_but_text_ends_a_batch_that_says_what_it_passed_over() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    let recorder = Arc::new(Recorder::default());
+    desk.queue.watch(recorder.clone());
+    std::fs::create_dir_all(desk.path("notes")).unwrap();
+    std::fs::write(desk.path("notes/a.txt"), NOTES).unwrap();
+    std::fs::write(desk.path("notes/b.txt"), NOTES).unwrap();
+    desk.queue
+        .add(vec![desk.path("notes")], AddOptions::default())
+        .unwrap();
+    until_batches(&recorder, 1).await;
+    assert_eq!(
+        *recorder.batches.lock().unwrap(),
+        [BatchSummary {
+            passed_over: 2,
+            ..Default::default()
+        }]
+    );
+    let state = desk.queue.state();
+    assert!(state.rows.is_empty());
+    assert_eq!(state.batch.passed_over, 2);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn what_is_passed_over_sums_across_a_batch_and_starts_again_at_zero() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    let recorder = Arc::new(Recorder::default());
+    desk.queue.watch(recorder.clone());
+    std::fs::create_dir_all(desk.path("x")).unwrap();
+    std::fs::create_dir_all(desk.path("y")).unwrap();
+    std::fs::write(desk.path("x/a.txt"), NOTES).unwrap();
+    std::fs::write(desk.path("y/b.txt"), NOTES).unwrap();
+    std::fs::write(desk.path("y/c.txt"), NOTES).unwrap();
+    // a.png's upload is held, so the batch cannot end while the folders are added.
+    let create = desk.hold_creates();
+    desk.queue
+        .add(vec![desk.file("a.png", 1, 100)], AddOptions::default())
+        .unwrap();
+    create.reached(1).await;
+    desk.queue
+        .add(vec![desk.path("x")], AddOptions::default())
+        .unwrap();
+    desk.queue
+        .add(vec![desk.path("y")], AddOptions::default())
+        .unwrap();
+    desk.until("both folders counted", |s| s.batch.passed_over == 3)
+        .await;
+    create.open();
+    desk.settled(1).await;
+    until_batches(&recorder, 1).await;
+    desk.queue
+        .add(vec![desk.file("b.png", 2, 100)], AddOptions::default())
+        .unwrap();
+    let state = desk.settled(2).await;
+    assert_eq!(state.batch.passed_over, 0);
+    until_batches(&recorder, 2).await;
+    assert_eq!(
+        *recorder.batches.lock().unwrap(),
+        [
+            BatchSummary {
+                added: 1,
+                passed_over: 3,
+                ..Default::default()
+            },
+            BatchSummary {
+                added: 1,
+                ..Default::default()
+            }
+        ]
+    );
     harness.stop().await;
 }

@@ -261,8 +261,13 @@ const TYPE_NAMES: &[(&str, &str)] = &[
     ("text/plain", "Text"),
 ];
 
-/// What a file's type is called: from its media type if the table knows it, else its
-/// file name's extension in capitals, else nothing.
+/// What the convertible formats whose extension in capitals is not their name are
+/// called, by extension: the probe gives some of them, such as JPEG XL, no media type.
+const EXTENSION_NAMES: &[(&str, &str)] = &[("jxl", "JPEG XL"), ("tif", "TIFF"), ("hif", "HEIF")];
+
+/// What a file's type is called: from its media type if the table knows it, else from its
+/// file name's extension, named if it is one of [`EXTENSION_NAMES`] and otherwise in
+/// capitals, else nothing.
 pub(super) fn type_name(media_type: Option<&str>, file_name: Option<&str>) -> Option<String> {
     if let Some(media_type) = media_type {
         let essence = media_type
@@ -277,7 +282,13 @@ pub(super) fn type_name(media_type: Option<&str>, file_name: Option<&str>) -> Op
     }
     let name = file_name?;
     let (stem, extension) = name.rsplit_once('.')?;
-    (!stem.is_empty() && !extension.is_empty()).then(|| extension.to_uppercase())
+    if stem.is_empty() || extension.is_empty() {
+        return None;
+    }
+    let named = EXTENSION_NAMES
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(extension));
+    Some(named.map_or_else(|| extension.to_uppercase(), |(_, name)| (*name).to_owned()))
 }
 
 fn attachment(

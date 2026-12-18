@@ -156,6 +156,9 @@ pub struct BatchSummary {
     pub already_held: u32,
     pub failed: u32,
     pub cancelled: u32,
+    /// Files a folder's walk passed over in the batch, as not pictures, video or sound:
+    /// why a batch may have added nothing.
+    pub passed_over: u32,
 }
 
 /// What one path given to Add With Options holds, counted by the upload list's own walk.

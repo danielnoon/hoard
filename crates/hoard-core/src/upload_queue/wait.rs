@@ -6,8 +6,10 @@
 //! row is handed to it, when an `items_changed` or an `item_refused` names the item, at a
 //! `reset`, when the stream connects and at each of the stream's attempts to reconnect.
 //! The read decides how the row ends: ready, purged, or refused with the 410's reason.
-//! A `converting` event sets the progress of the rows waiting on its item, with no read.
-//! It keeps no timer of its own. It ends when no row of its library waits.
+//! A read that fails is owed, and made again at the next update of any kind. A
+//! `converting` event sets the progress of the rows waiting on its item, with no read,
+//! and a row handed over while its item converts takes the progress shown. It keeps no
+//! timer of its own. It ends when no row of its library waits.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -30,6 +32,8 @@ pub(super) struct Waiting {
     pub item: ItemId,
     /// The row's own client, which reads the item.
     pub client: ApiClient,
+    /// Its last read failed: it is read again at the next update of any kind.
+    pub owed: bool,
 }
 
 /// The task waiting on one library's rows, and the way to hand it more.
@@ -118,6 +122,27 @@ impl Inner {
         });
     }
 
+    /// Gives the row `id`, just handed over, the conversion one of the rows `others`,
+    /// waiting on the same item, already shows.
+    fn join_conversion(&self, id: u64, others: &[u64]) {
+        self.change(|data| {
+            let shown = data.rows.iter().find_map(|row| match row.state {
+                UploadRowState::Processing {
+                    conversion: Some(conversion),
+                } if others.contains(&row.id) => Some(conversion),
+                _ => None,
+            });
+            if let Some(conversion) = shown
+                && let Some(row) = data.row_mut(id)
+                && matches!(row.state, UploadRowState::Processing { conversion: None })
+            {
+                row.state = UploadRowState::Processing {
+                    conversion: Some(conversion),
+                };
+            }
+        });
+    }
+
     /// Takes the waiter of `key` out of the map, unless a row was handed to it meanwhile,
     /// which it answers.
     fn leave(&self, key: &Key, added: &mut mpsc::UnboundedReceiver<Waiting>) -> Option<Waiting> {
@@ -136,6 +161,25 @@ impl Inner {
 enum Input {
     Row(Option<Waiting>),
     Update(Option<Update>),
+}
+
+/// The rows an input asks to read, besides those owed a read.
+enum Pick {
+    Nothing,
+    Item(ItemId),
+    Items(Vec<ItemId>),
+    All,
+}
+
+impl Pick {
+    fn names(&self, item: ItemId) -> bool {
+        match self {
+            Pick::Nothing => false,
+            Pick::Item(one) => *one == item,
+            Pick::Items(items) => items.contains(&item),
+            Pick::All => true,
+        }
+    }
 }
 
 /// Waits on the rows of one library until none is left.
@@ -162,21 +206,29 @@ async fn wait(
             })
             .await
         };
-        match input {
+        let pick = match input {
             Input::Row(Some(waiting)) => {
                 let item = waiting.item;
+                let others: Vec<u64> = rows
+                    .iter()
+                    .filter(|other| other.item == item)
+                    .map(|other| other.row)
+                    .collect();
+                if !others.is_empty() {
+                    inner.join_conversion(waiting.row, &others);
+                }
                 rows.push(waiting);
-                read(&inner, &mut rows, |id| id == item).await;
+                Pick::Item(item)
             }
             // The model is gone.
             Input::Row(None) => return,
             Input::Update(Some(Update::Event(ServerEvent::ItemsChanged { items, .. }))) => {
-                read(&inner, &mut rows, |id| items.contains(&id)).await;
+                Pick::Items(items)
             }
             // The read, not the event's reason, decides: a notice missed while the stream
             // was down is learned the same way, from the 410.
             Input::Update(Some(Update::Event(ServerEvent::ItemRefused { item, .. }))) => {
-                read(&inner, &mut rows, |id| id == item).await;
+                Pick::Item(item)
             }
             Input::Update(Some(Update::Event(ServerEvent::Converting { item, done, total }))) => {
                 let ids: Vec<u64> = rows
@@ -193,11 +245,12 @@ async fn wait(
                         },
                     );
                 }
+                Pick::Nothing
             }
             Input::Update(Some(
                 Update::Event(ServerEvent::Reset)
                 | Update::Connection(Connection::Connected | Connection::Retrying { .. }),
-            )) => read(&inner, &mut rows, |_| true).await,
+            )) => Pick::All,
             Input::Update(Some(Update::Connection(Connection::Ended { .. })) | None) => {
                 // The server refused the stream, as it does a revoked device.
                 let mut ended: Vec<Waiting> = std::mem::take(&mut rows);
@@ -220,14 +273,16 @@ async fn wait(
                 }
                 return;
             }
-            Input::Update(Some(_)) => {}
-        }
+            // Any other update still makes the reads owed.
+            Input::Update(Some(_)) => Pick::Nothing,
+        };
+        read(&inner, &mut rows, &pick).await;
         while rows.is_empty() {
             match inner.leave(&key, &mut added) {
                 Some(waiting) => {
                     let item = waiting.item;
                     rows.push(waiting);
-                    read(&inner, &mut rows, |id| id == item).await;
+                    read(&inner, &mut rows, &Pick::Item(item)).await;
                 }
                 None => return,
             }
@@ -235,20 +290,25 @@ async fn wait(
     }
 }
 
-/// Reads the item of each row `pick` names, one after another, and settles the rows
-/// whose item is ready, purged or refused. A read that fails leaves its row waiting.
-async fn read(inner: &Inner, rows: &mut Vec<Waiting>, pick: impl Fn(ItemId) -> bool) {
+/// Reads the item of each row `pick` names, and of each row owed a read, one after
+/// another, and settles the rows whose item is ready, purged or refused. A read that
+/// fails leaves its row waiting, owed a read.
+async fn read(inner: &Inner, rows: &mut Vec<Waiting>, pick: &Pick) {
     let mut index = 0;
     while index < rows.len() {
-        let waiting = &rows[index];
-        if !pick(waiting.item) {
+        let waiting = &mut rows[index];
+        if !pick.names(waiting.item) && !waiting.owed {
             index += 1;
             continue;
         }
         let answer = waiting.client.item(waiting.item).await;
+        let failed = answer.is_err();
         match settled(answer.map(|item| item.processing)) {
             Some(settled) => inner.settle_waiting(rows.swap_remove(index).row, settled),
-            None => index += 1,
+            None => {
+                rows[index].owed = failed;
+                index += 1;
+            }
         }
     }
 }

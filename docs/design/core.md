@@ -681,8 +681,10 @@ before any request) and `HoardCore`:
   Original in Another App; `None` when the page has none, from a grid's tile and until
   read. For one item it is `None` until read. `type_name` is from a table of the media
   types the probe knows, the convertible formats' included (PNG, JPEG, JPEG XL, HEIC,
-  HEIF, TIFF, ICO, Matroska, ...), else the file name's extension in capitals, else
-  `None`. The file is always in the [set](server.md#formats), so every platform shows
+  HEIF, TIFF, ICO, Matroska, ...), else the file name's extension: named for the
+  convertible formats whose capitals are not their name (`jxl` is JPEG XL, as the probe
+  gives a JPEG XL file no media type; `tif` TIFF; `hif` HEIF), in capitals otherwise;
+  else `None`. The file is always in the [set](server.md#formats), so every platform shows
   it. `kind` is one of the four kinds (`ItemKind`: `Image`, `Animation`, `Video`,
   `Audio`), with `Other` only what a kind this build does not know becomes.
   `ViewerStatus` is
@@ -747,7 +749,9 @@ before any request) and `HoardCore`:
   `png`, `webp`, `avif`, `gif`, `heic`, `heif`, `jxl`, `tif`, `tiff`, `bmp`, `mp4`,
   `m4v`, `mov`, `mkv`, `webm`, `avi`, `mpg`, `mp3`, `m4a`, `ogg`, `opus`, `flac`, `wav`,
   ...; the list is `walk::MEDIA_EXTENSIONS`); any other file inside a folder, one with
-  no extension included, is passed over and counted in the batch's `passed_over`. A path
+  no extension included, is passed over and counted in the batch's `passed_over`, and so
+  is a dangling symlink whose name is not media (one whose name is media is an
+  `Unreadable` row). A path
   given on its own is always sent, whatever its name, and the library judges it (owner's
   choice, 2026-12-18, over passing over a list of extensions that are never media, and
   over sending every file).
@@ -798,9 +802,12 @@ before any request) and `HoardCore`:
   the refusal in words); a row waiting on a processing item another upload made (a
   commit's `existing`) fails the same way. A `converting` event for the item sets
   `Processing { conversion: Some(Conversion { done_ms, total_ms }) }` on each row
-  waiting on it, with no read ([server.md](server.md#events)); any other processing row
-  has `conversion: None`. A read that fails is
-  tried again at the next of those moments. An `existing` after a lost commit (shown as
+  waiting on it, with no read ([server.md](server.md#events)), and a row handed to the
+  waiter while another row waiting on its item shows a conversion takes it at once; any
+  other processing row has `conversion: None`. A read that fails (no answer, a 5xx) is
+  owed: the row is read again at the next update of any kind its subscription gives,
+  any event (a `job` included) or connection change, since the server tells a refusal
+  once and no `items_changed` follows a refused item. An `existing` after a lost commit (shown as
   `Added`) waits the same way. A stream that ends (`Connection::Ended`, the server
   refusing it with a 4xx such as a revoked device's 401) fails each row waiting on it
   as `Failed { DeviceRevoked, can_retry: false }` (owner's choice, 2026-12-11, with
@@ -839,9 +846,11 @@ before any request) and `HoardCore`:
   `None` when sending stalls: while busy the core recomputes it once a second and
   announces it when it changes. Its figures stay after the batch ends, until the next
   starts. When nothing is left to do, `on_batch_finished` of every `UploadListener` is
-  called once with a `BatchSummary` (`added`, `already_held`, `failed`, `cancelled`),
-  after the state that shows it; a batch in which every row was cancelled ends too, with
-  `cancelled` counted. `collection_tree()` reads the active library's regular
+  called once with a `BatchSummary` (`added`, `already_held`, `failed`, `cancelled`,
+  `passed_over`), after the state that shows it; a batch in which every row was cancelled
+  ends too, with `cancelled` counted, and so does an add whose folders held nothing but
+  files passed over, which makes no row and says so in `passed_over`. `passed_over` sums
+  every add of the batch and starts at 0 with the next. `collection_tree()` reads the active library's regular
   collections whole, every page of each level, depth first in manual order, as
   `CollectionNode` with `id`, `name`, `parent` and `path` (the names above it); smart
   collections are left out, and their children not read (the server makes none there)

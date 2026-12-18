@@ -411,3 +411,15 @@ fn an_item_with_no_original_on_its_first_page_has_none() {
     assert_eq!(read.details.files.original, None);
     assert_eq!(read.details.files.versions, 3);
 }
+
+#[test]
+fn a_convertible_format_with_no_media_type_is_named_from_its_extension() {
+    // The probe gives a JPEG XL file no media type.
+    assert_eq!(
+        type_name(None, Some("photo.jxl")).as_deref(),
+        Some("JPEG XL")
+    );
+    assert_eq!(type_name(None, Some("scan.TIF")).as_deref(), Some("TIFF"));
+    assert_eq!(type_name(None, Some("shot.hif")).as_deref(), Some("HEIF"));
+    assert_eq!(type_name(None, Some("shot.heic")).as_deref(), Some("HEIC"));
+}

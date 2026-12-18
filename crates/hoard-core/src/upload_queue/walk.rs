@@ -123,7 +123,9 @@ fn folder(path: &Path, walked: &mut Walked) {
             match fs::metadata(&path) {
                 Ok(target) if target.is_file() => take(&path, target.len(), walked),
                 Ok(_) => {}
-                Err(_) => walked.found.push(unreadable(&path)),
+                // A dangling link: by its name, a picture it cannot read, or passed over.
+                Err(_) if is_media(&path) => walked.found.push(unreadable(&path)),
+                Err(_) => walked.passed_over += 1,
             }
         } else if meta.is_file() {
             take(&path, meta.len(), walked);
@@ -256,5 +258,30 @@ mod tests {
         ] {
             assert!(list.contains(&extension), "{extension}");
         }
+    }
+
+    #[test]
+    fn a_dangling_symlink_inside_a_folder_is_passed_over_unless_its_name_is_media() {
+        let dir = std::env::temp_dir().join(format!("hoard-walk-dangling-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        write(&dir.join("pics/a.png"), 1);
+        let (notes, photo) = (dir.join("pics/notes.txt"), dir.join("pics/photo.jpg"));
+        let linked = std::os::unix::fs::symlink(dir.join("nowhere.txt"), &notes)
+            .and_then(|()| std::os::unix::fs::symlink(dir.join("nowhere.jpg"), &photo));
+        if linked.is_err() {
+            // A system that cannot make a symlink has nothing to show here.
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let walked = walk(&[dir.join("pics").to_string_lossy().into_owned()]);
+        let _ = std::fs::remove_dir_all(&dir);
+        let found: Vec<(&str, bool)> = walked
+            .found
+            .iter()
+            .map(|f| (f.name.as_str(), f.path.is_some()))
+            .collect();
+        // A media name it cannot read is a row that says so; any other is passed over.
+        assert_eq!(found, [("a.png", true), ("photo.jpg", false)]);
+        assert_eq!(walked.passed_over, 1);
     }
 }

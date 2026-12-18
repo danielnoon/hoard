@@ -142,8 +142,11 @@ None yet.
 
 ## State
 
-Approved by the owner, 2026-12-18.
+Built and committed on track/gnome-editing: the count of edits and the quit wait
+(`pending.rs`), the tag entry's details mode, the editing form in `details_pane.rs`, the
+edits and toasts (`viewer/editing.rs`), keys (Page Up/Down, Ctrl+T, Escape order), the
+shortcuts line, strings, docs. Not seen by anyone's eyes: all GUI behaviour.
 
 ## Next step
 
-Dispatch the implementer (medium model) from this file.
+The orchestrator checks and reviews the diff, then closes the slice.

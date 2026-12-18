@@ -24,6 +24,34 @@ pub enum PaneState {
     Ready,
 }
 
+/// Which of the pane's two forms is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    /// Shows only: for a role that may not edit items.
+    Viewing,
+    /// Takes edits: the rows are made once and kept from item to item.
+    Editing,
+}
+
+/// The form for a role: `edit` is `abilities.edit`, `can_edit_here` whether the pane has
+/// what editing needs (the core's tag suggestions).
+pub fn form_for(edit: bool, can_edit_here: bool) -> Form {
+    if edit && can_edit_here {
+        Form::Editing
+    } else {
+        Form::Viewing
+    }
+}
+
+/// Whether the editing form shows its tag entry: it is there while the details are read
+/// and when they are, not when the read failed or the item is gone.
+pub fn tags_shown(pane: PaneState) -> bool {
+    matches!(
+        pane,
+        PaneState::Title | PaneState::Spinner | PaneState::Ready
+    )
+}
+
 /// What the pane draws for `state`, `waited_a_second` once the details have been waited
 /// for for a second.
 pub fn pane_state(state: &ViewerState, waited_a_second: bool) -> PaneState {
@@ -217,6 +245,22 @@ pub fn file_rows(files: &DetailsFiles) -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_form_follows_the_right_to_edit() {
+        assert_eq!(form_for(true, true), Form::Editing);
+        assert_eq!(form_for(false, true), Form::Viewing);
+        assert_eq!(form_for(true, false), Form::Viewing);
+    }
+
+    #[test]
+    fn the_tag_entry_shows_unless_the_read_failed_or_the_item_is_gone() {
+        assert!(tags_shown(PaneState::Title));
+        assert!(tags_shown(PaneState::Spinner));
+        assert!(tags_shown(PaneState::Ready));
+        assert!(!tags_shown(PaneState::Gone));
+        assert!(!tags_shown(PaneState::Failed { can_retry: true }));
+    }
+
     use super::*;
     use hoard_core::grid::GridFailure;
     use hoard_core::viewer::Details;

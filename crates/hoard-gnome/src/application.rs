@@ -139,6 +139,8 @@ pub struct App {
     start_failure: RefCell<Option<SharingFailure>>,
     /// Whether the shell says the user may administer the library.
     administer: Cell<bool>,
+    /// Whether the shell says the user may edit items.
+    edit: Cell<bool>,
     /// Keeps the app running while the server stops, with its window hidden.
     hold: RefCell<Option<gio::ApplicationHoldGuard>>,
     /// Events that arrived while others were being handled.
@@ -177,6 +179,7 @@ impl App {
             sharing: RefCell::new((false, Vec::new())),
             start_failure: RefCell::new(None),
             administer: Cell::new(false),
+            edit: Cell::new(false),
             hold: RefCell::new(None),
             queue: RefCell::new(VecDeque::new()),
             busy: Cell::new(false),
@@ -988,6 +991,7 @@ impl App {
                     window.shell_changed(&state);
                 }
                 app.administer.set(state.abilities.administer);
+                app.edit.set(state.abilities.edit);
                 app.update_share_enabled();
             }
         });
@@ -1186,7 +1190,7 @@ impl App {
     /// Opens Keyboard Shortcuts over the window.
     fn show_shortcuts(self: &Rc<Self>) {
         if let Some(window) = &*self.window.borrow() {
-            dialogs::shortcuts().present(Some(window.widget()));
+            dialogs::shortcuts(self.edit.get()).present(Some(window.widget()));
         }
     }
 

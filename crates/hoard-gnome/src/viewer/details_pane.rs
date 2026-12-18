@@ -6,18 +6,21 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use adw::prelude::*;
 use gtk::accessible::AccessibleExtManual;
 use gtk::{gio, glib};
 use hoard_core::grid::PathStep;
-use hoard_core::shell::Place;
+use hoard_core::query::QueryEditor;
+use hoard_core::shell::{Abilities, Place};
 use hoard_core::viewer::{Details, ViewerState};
 
 use crate::strings;
+use crate::tag_entry::{DetailsEvents, TagEntry};
 
-use super::details::{self, PaneState, Value};
+use super::details::{self, Form, PaneState, Value};
 
 /// The wait for the details after which a spinner shows.
 const SPINNER_AFTER: Duration = Duration::from_secs(1);
@@ -29,6 +32,19 @@ pub struct PaneEvents {
     pub go_to: Box<dyn Fn(Place, String, Vec<PathStep>)>,
     /// Try Again was pressed.
     pub retry: Box<dyn Fn()>,
+    /// Makes what the tag entry of the editing form asks of the page; called once.
+    pub tag_events: Box<dyn Fn() -> DetailsEvents>,
+}
+
+/// The editing form: made once, and its values set in place.
+struct EditForm {
+    root: gtk::Box,
+    head: gtk::Box,
+    tags: gtk::Box,
+    entry: TagEntry,
+    /// The sections that are not typed in: Collections, Fields, File, and what stands in
+    /// their place while the details load or could not be read.
+    rest: gtk::Box,
 }
 
 /// What was drawn last, to draw again only when it changes.
@@ -48,6 +64,11 @@ pub struct DetailsPane {
     /// What takes the focus when the widget that had it is removed.
     focus_target: gtk::Widget,
     events: PaneEvents,
+    /// What suggests tags in the editing form; none without a core.
+    editor: Option<Arc<QueryEditor>>,
+    abilities: Cell<Abilities>,
+    form: Cell<Form>,
+    edit: RefCell<Option<EditForm>>,
     /// The last state shown, for when the spinner's wait ends.
     state: RefCell<Option<ViewerState>>,
     waited: Cell<bool>,
@@ -56,7 +77,12 @@ pub struct DetailsPane {
 }
 
 impl DetailsPane {
-    pub fn new(events: PaneEvents, focus_target: gtk::Widget) -> Rc<DetailsPane> {
+    pub fn new(
+        events: PaneEvents,
+        focus_target: gtk::Widget,
+        editor: Option<Arc<QueryEditor>>,
+        abilities: Abilities,
+    ) -> Rc<DetailsPane> {
         let header = adw::HeaderBar::builder()
             .title_widget(&adw::WindowTitle::new(strings::details(), ""))
             .show_start_title_buttons(false)
@@ -82,18 +108,117 @@ impl DetailsPane {
             .css_classes(["hoard-details"])
             .build();
         root.add_top_bar(&header);
-        Rc::new(DetailsPane {
+        let pane = Rc::new(DetailsPane {
             root,
             header,
             scrolled,
             content,
             focus_target,
             events,
+            editor,
+            abilities: Cell::new(abilities),
+            form: Cell::new(Form::Viewing),
+            edit: RefCell::new(None),
             state: RefCell::new(None),
             waited: Cell::new(false),
             wait: RefCell::new(None),
             drawn: RefCell::new(None),
-        })
+        });
+        pane.choose_form();
+        pane
+    }
+
+    /// The role changed: the form may turn into the other.
+    pub fn set_abilities(self: &Rc<Self>, abilities: Abilities) {
+        self.abilities.set(abilities);
+        if let Some(edit) = &*self.edit.borrow() {
+            edit.entry.set_may_make(abilities.make_tags);
+        }
+        if self.choose_form() {
+            let state = self.state.borrow().clone();
+            if let Some(state) = state {
+                self.show(&state);
+            }
+        }
+    }
+
+    /// Picks the form from the abilities. Whether it changed.
+    fn choose_form(self: &Rc<Self>) -> bool {
+        let form = details::form_for(self.abilities.get().edit, self.editor.is_some());
+        if self.form.replace(form) == form {
+            return false;
+        }
+        match form {
+            Form::Editing => {
+                let root = self.edit_form();
+                self.scrolled.set_child(Some(&root));
+            }
+            Form::Viewing => self.scrolled.set_child(Some(&self.content)),
+        }
+        // What was drawn is of the other form.
+        *self.drawn.borrow_mut() = None;
+        true
+    }
+
+    /// The editing form's root, made the first time it is needed.
+    fn edit_form(self: &Rc<Self>) -> gtk::Box {
+        if let Some(edit) = &*self.edit.borrow() {
+            return edit.root.clone();
+        }
+        let root = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(18)
+            .margin_top(6)
+            .margin_bottom(18)
+            .margin_start(12)
+            .margin_end(12)
+            .build();
+        let head = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let entry = TagEntry::new_details(
+            self.editor.clone().expect("the form needs the editor"),
+            self.abilities.get().make_tags,
+            (self.events.tag_events)(),
+        );
+        let tags = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        tags.append(&text_label(strings::place_tags(), &["heading"]));
+        tags.append(entry.widget());
+        let rest = gtk::Box::new(gtk::Orientation::Vertical, 18);
+        root.append(&head);
+        root.append(&tags);
+        root.append(&rest);
+        *self.edit.borrow_mut() = Some(EditForm {
+            root: root.clone(),
+            head,
+            tags,
+            entry,
+            rest,
+        });
+        root
+    }
+
+    /// The tag entry, in the editing form.
+    pub fn tag_entry(&self) -> Option<TagEntry> {
+        self.edit.borrow().as_ref().map(|edit| edit.entry.clone())
+    }
+
+    /// Puts the focus in the tag entry; whether there is one to take it.
+    pub fn focus_tags(&self) -> bool {
+        let edit = self.edit.borrow();
+        match edit.as_ref() {
+            Some(edit) if self.form.get() == Form::Editing && edit.tags.is_visible() => {
+                edit.entry.focus_text();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The box the sections go into.
+    fn sections_box(&self) -> gtk::Box {
+        match &*self.edit.borrow() {
+            Some(edit) if self.form.get() == Form::Editing => edit.rest.clone(),
+            _ => self.content.clone(),
+        }
     }
 
     pub fn widget(&self) -> &adw::ToolbarView {
@@ -164,29 +289,54 @@ impl DetailsPane {
             state: pane,
             details: state.details.clone(),
         };
+        // The tag entry is set in place and never drawn again.
+        if self.form.get() == Form::Editing
+            && let Some(edit) = &*self.edit.borrow()
+        {
+            let tags = state
+                .details
+                .as_ref()
+                .map(|details| details.tags.as_slice())
+                .unwrap_or_default();
+            edit.entry.update(drawn.item.clone(), tags);
+        }
         if self.drawn.borrow().as_ref() == Some(&drawn) {
             return;
         }
         // A rebuild removes what had the focus: it goes back to the media.
+        let drawn_into = self.sections_box();
         let had_focus = self
             .root
             .root()
             .and_then(|root| root.focus())
-            .is_some_and(|focus| focus.is_ancestor(&self.content));
+            .is_some_and(|focus| focus.is_ancestor(&drawn_into));
         self.draw(&drawn);
         if had_focus {
             self.focus_target.grab_focus();
         }
-        if new_item {
+        // The editing form keeps its place from item to item.
+        if new_item && self.form.get() == Form::Viewing {
             self.scrolled.vadjustment().set_value(0.0);
         }
         *self.drawn.borrow_mut() = Some(drawn);
     }
 
     fn draw(self: &Rc<Self>, drawn: &Drawn) {
-        while let Some(child) = self.content.first_child() {
-            self.content.remove(&child);
+        let into = self.sections_box();
+        while let Some(child) = into.first_child() {
+            into.remove(&child);
         }
+        // The editing form's head is its own box, and its tag entry stays.
+        let head_into = match &*self.edit.borrow() {
+            Some(edit) if self.form.get() == Form::Editing => {
+                while let Some(child) = edit.head.first_child() {
+                    edit.head.remove(&child);
+                }
+                edit.tags.set_visible(details::tags_shown(drawn.state));
+                edit.head.clone()
+            }
+            _ => self.content.clone(),
+        };
         if drawn.state == PaneState::Gone {
             return;
         }
@@ -202,7 +352,7 @@ impl DetailsPane {
             if let Some(description) = &description {
                 head.append(&text_label(description, &["dim-label"]));
             }
-            self.content.append(&head);
+            head_into.append(&head);
         }
         match drawn.state {
             PaneState::Title | PaneState::Gone => {}
@@ -213,7 +363,7 @@ impl DetailsPane {
                     .height_request(32)
                     .margin_top(12)
                     .build();
-                self.content.append(&spinner);
+                into.append(&spinner);
             }
             PaneState::Failed { can_retry } => {
                 let failed = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -235,7 +385,7 @@ impl DetailsPane {
                     });
                     failed.append(&retry);
                 }
-                self.content.append(&failed);
+                into.append(&failed);
             }
             PaneState::Ready => {
                 if let Some(details) = details {
@@ -247,7 +397,8 @@ impl DetailsPane {
 
     /// The sections that have something in them.
     fn sections(self: &Rc<Self>, details: &Details) {
-        if !details.tags.is_empty() {
+        // The editing form has the tags in its entry.
+        if !details.tags.is_empty() && self.form.get() == Form::Viewing {
             let chips = chips();
             for tag in &details.tags {
                 let path = details::path_text(&tag.path, &tag.name);
@@ -303,7 +454,7 @@ impl DetailsPane {
         let section = gtk::Box::new(gtk::Orientation::Vertical, 6);
         section.append(&text_label(heading, &["heading"]));
         section.append(body);
-        self.content.append(&section);
+        self.sections_box().append(&section);
     }
 
     /// A pill with an icon and a name.

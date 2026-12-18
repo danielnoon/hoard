@@ -32,6 +32,7 @@ pub struct Pending {
 }
 
 impl Pending {
+    #[cfg(test)]
     pub fn count(&self) -> u32 {
         self.count.get()
     }

@@ -10,9 +10,9 @@ use adw::prelude::*;
 use gtk::{gio, glib, pango};
 use hoard_core::grid::{ChildKind, GridChild, GridModel, GridSearch, GridState, GridStatus, Tile};
 use hoard_core::libraries::HoardCore;
-use hoard_core::query::QueryState;
 use hoard_core::query::TextUnits;
-use hoard_core::shell::{self, ShellState};
+use hoard_core::query::{QueryEditor, QueryState};
+use hoard_core::shell::{self, Abilities, ShellState};
 use hoard_core::upload_queue::UploadListState;
 use hoard_core::viewer::ItemViewer;
 
@@ -40,7 +40,7 @@ use crate::sidebar::{self, Place, Sidebar};
 use crate::strings;
 use crate::supervisor::{Failure, LibraryState};
 use crate::viewer::wheel::ScrollWheel;
-use crate::viewer::{ViewerEvents, ViewerPage};
+use crate::viewer::{EditSetup, ViewerEvents, ViewerPage};
 use hoard_api::serve::ServeFailure;
 
 /// The stack's pages.
@@ -148,6 +148,10 @@ struct Content {
     maker: RefCell<Option<(Arc<HoardCore>, Rc<Thumbnails>)>>,
     /// Copy and Open in Another App, once the core is made.
     actions: RefCell<Option<Rc<ItemActions>>>,
+    /// What editing the viewer's details needs, once the core is made.
+    editing: RefCell<Option<(Arc<QueryEditor>, adw::ToastOverlay)>>,
+    /// What the user's role lets the app offer, as the shell last said.
+    abilities: Cell<Abilities>,
     grid: RefCell<Option<Rc<GridPage>>>,
     /// The window's pages: the library, and the viewer over it.
     navigation: adw::NavigationView,
@@ -503,6 +507,11 @@ impl Content {
             self.viewer_repeat.get(),
             self.scroll_wheel.clone(),
             events,
+            self.editing
+                .borrow()
+                .clone()
+                .map(|(editor, toasts)| EditSetup { editor, toasts }),
+            self.abilities.get(),
         );
         self.navigation.push(page.widget());
         *self.viewer.borrow_mut() = Some(page);
@@ -1587,6 +1596,15 @@ impl Window {
             location: RefCell::new(Content::row_location(&Place::All)),
             history: RefCell::new(History::default()),
             maker: RefCell::new(None),
+            editing: RefCell::new(None),
+            abilities: Cell::new(Abilities {
+                add: false,
+                make_collection: false,
+                see_trash: false,
+                administer: false,
+                edit: false,
+                make_tags: false,
+            }),
             actions: RefCell::new(None),
             grid: RefCell::new(None),
             navigation: adw::NavigationView::new(),
@@ -2190,6 +2208,8 @@ impl Window {
             originals,
             self.toasts.clone(),
         ));
+        *self.content.editing.borrow_mut() =
+            Some((core.query_editor(TextUnits::Chars), self.toasts.clone()));
         *self.content.maker.borrow_mut() = Some((core.clone(), loader));
         if let Some(last) = core.shell().last_shown() {
             let (place, row) = sidebar::restore(last.place);
@@ -2269,6 +2289,10 @@ impl Window {
     /// page whether the user can add.
     pub fn shell_changed(&self, state: &ShellState) {
         self.sidebar.update(state);
+        self.content.abilities.set(state.abilities);
+        if let Some(viewer) = &*self.content.viewer.borrow() {
+            viewer.set_abilities(state.abilities);
+        }
         let can_add = can_add(state);
         self.content.can_add.set(can_add);
         self.add_button.set_visible(can_add == Some(true));

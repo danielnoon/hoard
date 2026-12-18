@@ -36,8 +36,8 @@ pub use edit::{
 };
 pub use records::{
     Details, DetailsCollection, DetailsField, DetailsFiles, DetailsOriginal, DetailsTag,
-    DetailsValue, FieldKind, ViewerAttachment, ViewerError, ViewerFile, ViewerItem,
-    ViewerOriginal, ViewerState, ViewerStatus, details_fields,
+    DetailsValue, FieldKind, ViewerAttachment, ViewerError, ViewerFile, ViewerItem, ViewerOriginal,
+    ViewerState, ViewerStatus, details_fields,
 };
 
 /// Told the state when it is first watched and after each change. Called on a core

@@ -893,8 +893,7 @@ may not sees this one, which only shows
 - Nothing in this form can be edited, and nothing in it says anything could be: a
   control a role does not allow is absent
   ([interaction.md](interaction.md#what-a-role-cannot-do-is-not-shown);
-  [details-states](mockups/gnome/details-states.png) (5)). Until
-  `gnome-details-tags` is built it is the only form, whoever looks.
+  [details-states](mockups/gnome/details-states.png) (5)).
 - An item with no title, description, tags, collections or custom fields shows Fields,
   with Added and Changed, which every item has, and File.
 - The title comes with the item from the grid and shows at once. The rest is loaded
@@ -914,10 +913,14 @@ fields a person sets and the values of the custom fields the library has
 ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). The choices
 marked "owner" in this section are of 2026-12-16
 ([decision 0076](../decisions/0076-the-gnome-details-pane-while-it-is-edited.md)).
-`gnome-details-tags` builds this form and its tags, `gnome-details-text` the rows that
-are typed in, and `gnome-details-picks` the rows that are picked from, all on the
-core's edits ([core.md](core.md#editing-an-item)). Until its slice is built, a part
-shows as the other form shows it.
+`gnome-details-tags` built this form and its tags (the tag entry in details mode,
+`crates/hoard-gnome/src/tag_entry.rs`; the form, `viewer/details_pane.rs`; the commands
+and their toasts, `viewer/editing.rs`), `gnome-details-text` builds the rows that are
+typed in, and `gnome-details-picks` the rows that are picked from, all on the core's
+edits ([core.md](core.md#editing-an-item)). Until their slices are built, a part shows
+as the other form shows it: the title and description as text, the fields that have a
+value, Collections and File as the other form has them. The form is made once, when
+the role may edit, and the pane keeps its scroll position across a step.
 
 | Section | Holds |
 |---|---|
@@ -1105,8 +1108,9 @@ Each edit saves itself; nothing is a form with a button
   typed to the item it was typed on before the next item shows.
 - **Quitting:** text being typed is saved as the window closes, and Hoard waits for
   edits on their way, two seconds at most, before it stops the library
-  ([Background and quitting](#background-and-quitting)). `gnome-details-tags`, the
-  first slice with an edit to wait for, builds the wait.
+  ([Background and quitting](#background-and-quitting)). The count of commands not yet
+  answered is the app's (`pending.rs`); the wait is a future of the main loop, so that
+  the window, already hidden, goes on drawing.
 - **The window losing the keyboard** (Alt+Tab to copy an address) is not the focus
   leaving a row: the row keeps its text unsaved and its place.
 

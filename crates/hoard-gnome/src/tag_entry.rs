@@ -315,7 +315,9 @@ pub enum Focus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChipAction {
     /// Removes this chip, the focus going to `then`.
-    Remove { then: Focus },
+    Remove {
+        then: Focus,
+    },
     Move(Focus),
     /// The character goes to the entry, which takes the focus.
     Type,
@@ -607,11 +609,6 @@ impl TagEntry {
         self.inner.text.grab_focus();
     }
 
-    /// Whether the focus is in the entry or on one of its chips.
-    pub fn has_focus(&self) -> bool {
-        self.inner.text.has_focus() || self.inner.focused_chip().is_some()
-    }
-
     /// Whether the focus is on a chip.
     pub fn chip_has_focus(&self) -> bool {
         self.inner.focused_chip().is_some()
@@ -635,16 +632,6 @@ impl TagEntry {
     /// Empties the text.
     pub fn empty_text(&self) {
         self.inner.text.set_text("");
-    }
-
-    /// A function that shows or hides the spinner, and does not keep the entry alive.
-    pub fn busy_setter(&self) -> impl Fn(bool) + 'static {
-        let spinner = self.inner.spinner.downgrade();
-        move |busy| {
-            if let Some(spinner) = spinner.upgrade() {
-                spinner.set_visible(busy);
-            }
-        }
     }
 }
 
@@ -763,7 +750,9 @@ impl Inner {
             }
             // Tab completes when it has something to complete; else focus moves on.
             // In the details Tab completes a row chosen and never enters typed text.
-            gdk::Key::Tab if open && plain && (self.mode == Mode::Options || selected.is_some()) => {
+            gdk::Key::Tab
+                if open && plain && (self.mode == Mode::Options || selected.is_some()) =>
+            {
                 if self.commit(selected) {
                     glib::Propagation::Stop
                 } else {
@@ -1017,7 +1006,11 @@ impl Inner {
                 if let Some(inner) = inner.upgrade()
                     && let Some(events) = &inner.events
                 {
-                    (events.go_to)(Place::Tag { id: tag.id }, tag.name.clone(), tag.path.clone());
+                    (events.go_to)(
+                        Place::Tag { id: tag.id },
+                        tag.name.clone(),
+                        tag.path.clone(),
+                    );
                 }
             }
         });
@@ -1479,7 +1472,8 @@ mod tests {
     #[test]
     fn a_backspace_in_the_empty_text_acts_as_the_mode_says() {
         use TextKeyAction::*;
-        let key = |mode, repeat, chips| text_key(mode, TextKey::Backspace, true, true, repeat, chips);
+        let key =
+            |mode, repeat, chips| text_key(mode, TextKey::Backspace, true, true, repeat, chips);
         assert_eq!(key(Mode::Options, false, 2), RemoveLastChip);
         assert_eq!(key(Mode::Details, false, 2), FocusLastChip);
         // A held Backspace stops at the empty text.
@@ -1520,10 +1514,19 @@ mod tests {
             chip_key(ChipKey::Delete, 0, 3),
             ChipAction::Remove { then: Focus::Entry }
         );
-        assert_eq!(chip_key(ChipKey::Left, 1, 3), ChipAction::Move(Focus::Chip(0)));
+        assert_eq!(
+            chip_key(ChipKey::Left, 1, 3),
+            ChipAction::Move(Focus::Chip(0))
+        );
         assert_eq!(chip_key(ChipKey::Left, 0, 3), ChipAction::Stay);
-        assert_eq!(chip_key(ChipKey::Right, 1, 3), ChipAction::Move(Focus::Chip(2)));
-        assert_eq!(chip_key(ChipKey::Right, 2, 3), ChipAction::Move(Focus::Entry));
+        assert_eq!(
+            chip_key(ChipKey::Right, 1, 3),
+            ChipAction::Move(Focus::Chip(2))
+        );
+        assert_eq!(
+            chip_key(ChipKey::Right, 2, 3),
+            ChipAction::Move(Focus::Entry)
+        );
         assert_eq!(chip_key(ChipKey::Character, 0, 3), ChipAction::Type);
     }
 

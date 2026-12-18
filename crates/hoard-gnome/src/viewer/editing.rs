@@ -9,7 +9,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use adw::prelude::*;
 use gtk::glib;
 use hoard_core::upload_queue::TagToAdd;
 use hoard_core::viewer::{EditError, ItemViewer};
@@ -24,8 +23,13 @@ const SPINNER_AFTER: Duration = Duration::from_secs(1);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Edit {
     /// `suggested`: the tag was chosen from the suggestions, not typed as a name.
-    Add { name: String, suggested: bool },
-    Remove { name: String },
+    Add {
+        name: String,
+        suggested: bool,
+    },
+    Remove {
+        name: String,
+    },
 }
 
 /// What a toast says, and whether it has Try Again.
@@ -56,9 +60,7 @@ pub fn failure_toast(
         (Edit::Add { name, .. }, None) => strings::could_not_add_tag(name),
         (Edit::Remove { name }, None) => strings::could_not_remove_tag(name),
         (Edit::Add { name, .. }, Some(item)) => strings::could_not_add_tag_to_item(name, item),
-        (Edit::Remove { name }, Some(item)) => {
-            strings::could_not_remove_tag_from_item(name, item)
-        }
+        (Edit::Remove { name }, Some(item)) => strings::could_not_remove_tag_from_item(name, item),
     };
     // Only a failure that may pass is tried again, and not once its item is left.
     let retry = left.is_none()
@@ -167,7 +169,14 @@ impl Edits {
     }
 
     /// Adds `tag` to the item `item`, named `title` for a toast that comes late.
-    pub fn add(self: &Rc<Self>, item: String, title: String, tag: TagToAdd, name: String, suggested: bool) {
+    pub fn add(
+        self: &Rc<Self>,
+        item: String,
+        title: String,
+        tag: TagToAdd,
+        name: String,
+        suggested: bool,
+    ) {
         let edit = Edit::Add { name, suggested };
         self.send(item, title, edit, Some(tag), None);
     }
@@ -229,7 +238,8 @@ impl Edits {
         remove: Option<i64>,
         error: &EditError,
     ) {
-        let left = (self.shown.borrow().as_deref() != Some(item.as_str())).then_some(title.as_str());
+        let left =
+            (self.shown.borrow().as_deref() != Some(item.as_str())).then_some(title.as_str());
         let toast_text = failure_toast(error, &edit, self.make_tags.get(), left);
         let toast = adw::Toast::new(&toast_text.text);
         if toast_text.retry {
@@ -237,7 +247,13 @@ impl Edits {
             let this = self.clone();
             toast.connect_button_clicked(move |_| {
                 this.retry.borrow_mut().take();
-                this.send(item.clone(), title.clone(), edit.clone(), add.clone(), remove);
+                this.send(
+                    item.clone(),
+                    title.clone(),
+                    edit.clone(),
+                    add.clone(),
+                    remove,
+                );
             });
             self.dismiss_retry();
             *self.retry.borrow_mut() = Some(toast.clone());

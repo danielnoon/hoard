@@ -189,6 +189,44 @@ hoard-gnome progress 12/12); Android build left to CI. Step 3 scope: every chang
 in the plan. Step 4 docs: core.md matches the code. CI run 50378111182 on acffd823 and
 the review (extra large) are running.
 
+Review (extra large, 2026-12-18) sorted by the orchestrator. CI run 50378111182: `deny`
+and `flatpak` failed at checkout (runner could not reach github.com), not this code.
+
 ## Next step
 
-Read CI run 50378111182 and the review's findings; sort them (finish-slice step 5).
+The implementer makes these review fixes, test-first, inside this slice's files, and
+brings core.md along; they are not reviewed again:
+
+1. **A failed read after `item_refused` is owed** (`wait.rs`). The server never repeats
+   `item_refused` and no `items_changed` follows a refused item, so a row whose read
+   after it failed (timeout, 5xx) would wait until the next reconnect. Keep a
+   "read owed" mark on a row whose read failed, and read every owed row again at the
+   next update of any kind the subscription gives (any event, `job` events included,
+   and connection changes). Test: the read answering an error once after
+   `item_refused`, then a later unrelated event, ends the row `NotMedia`. core.md: say
+   a failed read is tried again at the next update of any kind.
+2. **"JPEG XL" from the extension too** (`viewer/records.rs`). The server's probe gives
+   a JPEG XL file no media type, so `type_name` falls back to the extension and says
+   "JXL". Add an extension-to-name fallback for the convertible formats whose capitals
+   are not their name (at least `jxl` → "JPEG XL"; also `heic`/`heif`/`tif`/`tiff` stay
+   as their table names if they differ) used before the plain capitals. Test with
+   `media_type: None` and `photo.jxl`.
+3. **An add that yields no rows** (`upload_queue/mod.rs`, `records.rs`). A folder of only
+   non-media files starts and ends an empty batch, and its `on_batch_finished` cannot say
+   why nothing was added. `BatchSummary` gains `passed_over: u32` (last field), filled
+   from the batch's count. Test: adding a folder holding only `.txt` files ends a batch
+   whose summary has `passed_over` equal to their number and nothing else; and two adds
+   joining one batch sum `passed_over`, which starts at 0 in the next batch. Update the
+   GNOME and Kotlin constructors of `BatchSummary` if any.
+4. **The conversion test checks "no read"**: assert the tap's read count is unchanged
+   across the two `converting` events.
+5. **A dangling symlink with a non-media name** inside a folder is passed over (counted),
+   not an `Unreadable` row: check the name before the target (`walk.rs`). Unit test.
+6. **A row joining an item already converting** (a copy handed to the waiter) takes the
+   conversion already shown on another row waiting on that item, rather than `None`
+   until the next event. Test if cheap.
+7. Add a test that a `Reset` while a row's item is refused ends the row by the 410 read,
+   if the harness can force one cheaply; otherwise say so in the report.
+
+Dropped: `.ts` in `MEDIA_EXTENSIONS` (MPEG transport streams from recorders are video;
+the list is the owner-approved plan's).

@@ -764,6 +764,10 @@ impl Data {
         if !self.search_out || notice == Notice::Collections {
             return;
         }
+        // While a viewer is open this device's new tag is left alone, as when shown.
+        if device == Some(mine) && notice == Notice::Tags && !self.viewers.is_empty() {
+            return;
+        }
         if device == Some(mine) {
             self.after_install.reload = true;
         } else {

@@ -1520,6 +1520,30 @@ async fn the_custom_fields_are_read_again_at_a_fields_changed() {
     );
 }
 
+/// Waits until `ok` holds of the grid.
+async fn until_grid(grid: &GridModel, what: &str, ok: impl Fn(&GridModel) -> bool) {
+    let deadline = tokio::time::Instant::now() + SOON;
+    while !ok(grid) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the grid has no {what}"
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the grid's tiles here; SOON bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Whether the grid's tile `tile` is an item titled `title`.
+fn tile_titled(grid: &GridModel, tile: u64, title: &str) -> bool {
+    match &grid.tiles(tile, 1)[..] {
+        [Tile::Item { item }] => item.title.as_deref() == Some(title),
+        _ => false,
+    }
+}
+
 #[tokio::test]
 async fn a_grid_under_an_open_viewer_meets_this_devices_own_edit_in_place() {
     let harness = Harness::local_only(0).await;
@@ -1533,44 +1557,59 @@ async fn a_grid_under_an_open_viewer_meets_this_devices_own_edit_in_place() {
     ready(&viewer).await;
     wait_for_stream(&desktop).await;
 
-    let titled = |title: &'static str| {
-        move |grid: &GridModel| match &grid.tiles(1, 1)[..] {
-            [Tile::Item { item }] => item.title.as_deref() == Some(title),
-            _ => false,
-        }
-    };
-    let until_grid = async |what: &str, ok: &dyn Fn(&GridModel) -> bool| {
-        let deadline = tokio::time::Instant::now() + SOON;
-        while !ok(&grid) {
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "the grid has no {what}"
-            );
-            #[allow(
-                clippy::disallowed_methods,
-                reason = "a poll: nothing announces the grid's tiles here; SOON bounds it"
-            )]
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    };
     viewer
         .set_field(image.to_string(), "title".into(), text("Fresh"))
         .await
         .unwrap();
-    until_grid("the new title", &titled("Fresh")).await;
+    until_grid(&grid, "the new title", |g| tile_titled(g, 1, "Fresh")).await;
     assert!(!grid.state().may_have_changed, "refreshed in place");
+}
 
-    // A tag made by typing: this device's `tags_changed` is left alone.
+#[tokio::test]
+async fn a_tag_made_by_typing_under_an_open_viewer_leaves_a_tag_grid_alone() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let art = owner
+        .make_tag(NewTag {
+            name: "art".into(),
+            parent: None,
+        })
+        .await
+        .unwrap();
+    owner
+        .change_item_tags(
+            id,
+            ItemTagsChange {
+                add: vec![TagChoice::Id(art.id)],
+                remove: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    let desktop = desktop(&harness).await;
+    // A tag grid: this device's `tags_changed` touches it.
+    let grid = desktop
+        .core
+        .grid(Place::Tag { id: art.id.0 }, 0, TextUnits::Utf8)
+        .unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 1);
+    loaded(&grid, 0, 1).await;
+    let viewer = grid.open(0);
+    ready(&viewer).await;
+    wait_for_stream(&desktop).await;
+
     viewer
-        .add_tag(image.to_string(), TagToAdd::New { name: "new".into() })
+        .add_tag(id.to_string(), TagToAdd::New { name: "new".into() })
         .await
         .unwrap();
     // The notices are met in order: once a later edit shows, the tag's was met.
     viewer
-        .set_field(image.to_string(), "title".into(), text("Again"))
+        .set_field(id.to_string(), "title".into(), text("Again"))
         .await
         .unwrap();
-    until_grid("the later title", &titled("Again")).await;
+    until_grid(&grid, "the later title", |g| tile_titled(g, 0, "Again")).await;
     assert!(!grid.state().may_have_changed);
 }
 

@@ -736,6 +736,18 @@ fn this_devices_change_under_an_open_viewer_is_another_devices() {
 }
 
 #[test]
+fn this_devices_tags_changed_during_a_search_is_left_alone_while_a_viewer_is_open() {
+    let mut data = Data::new(Place::All, None);
+    data.search_out = true;
+    data.viewers.insert(1);
+    data.note_notice_during_search(Notice::Tags, Some(1), 1);
+    assert!(!data.after_install.reload && !data.after_install.changed);
+    // Another device's is noted as before.
+    data.note_notice_during_search(Notice::Tags, Some(2), 1);
+    assert!(data.after_install.changed);
+}
+
+#[test]
 fn a_notice_from_this_device_reloads_now_and_is_held_back_while_a_viewer_is_open() {
     let mut data = learned(3);
     assert_eq!(

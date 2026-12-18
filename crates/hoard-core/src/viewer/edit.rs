@@ -12,7 +12,6 @@ use hoard_api::{
 use super::records::{Details, DetailsValue, FieldKind};
 use crate::api::ClientError;
 use crate::http::HttpError;
-use crate::runtime::TaskFailed;
 use crate::upload_queue::TagToAdd;
 
 /// The longest tag name, in characters, as the server keeps it.
@@ -96,14 +95,6 @@ impl From<ClientError> for EditError {
             _ => EditError::Failed {
                 detail: error.to_string(),
             },
-        }
-    }
-}
-
-impl From<TaskFailed> for EditError {
-    fn from(failed: TaskFailed) -> Self {
-        EditError::Failed {
-            detail: failed.to_string(),
         }
     }
 }

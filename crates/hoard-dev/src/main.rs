@@ -1280,7 +1280,6 @@ fn tag_choice(text: String) -> TagChoice {
     }
 }
 
-/// A call with no body to print.
 /// Runs `action` on the item `id` as the viewer's command does: the core's check, then
 /// the one-change request.
 async fn edit(client: &ApiClient, id: ItemId, action: EditAction) -> Result<Value, Failure> {
@@ -1383,6 +1382,7 @@ fn field_json(field: &DetailsField) -> Value {
     })
 }
 
+/// A call with no body to print.
 fn done(result: Result<(), ClientError>) -> Result<Value, Failure> {
     result?;
     Ok(json!({"done": true}))
@@ -1470,7 +1470,7 @@ fn failure_message(failure: Failure) -> String {
         Failure::Usage(message) => message,
         Failure::Client(error) => error.to_string(),
         Failure::Upload(error) => error.to_string(),
-        Failure::Edit(error) => format!("{error:?}"),
+        Failure::Edit(error) => error.to_string(),
     }
 }
 
@@ -1895,7 +1895,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(done, Ok(json!({"done": true})));
-        assert_eq!(refused, Err("NotValid { problem: OutOfRange }".to_owned()));
+        assert_eq!(refused, Err("not a valid value: OutOfRange".to_owned()));
         let patches: Vec<_> = requests.iter().filter(|r| r.method == "PATCH").collect();
         assert_eq!(patches.len(), 1, "nothing sent for the refused value");
         assert_eq!(patches[0].path(), format!("/api/items/{id}/fields"));

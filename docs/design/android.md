@@ -167,8 +167,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `CoreStartup.await()` returns it; a link that arrives before then (by `onNewIntent`, or at a cold start) is
   held in `pendingLink`, saved with the activity's state so a restore keeps it, and opened
   after `await` (the newest wins); the first frame is released after `setContent`, and
-  `LinkViewModel` is made before it, not inside the first composition. A core that cannot be made fails as an uncaught exception, rethrown by
-  `await` on the main thread (a page for it is issue #152). It also holds
+  `LinkViewModel` is made before it, not inside the first composition. A core that cannot be made is caught
+  where `await` rethrows it (not `CancellationException`), logged under the tag `Hoard`, and
+  `CoreFailedPage` is set in place of the app, the splash screen let go once it is drawn;
+  its Try again calls `CoreStartup.restart()` (a new make, only when the last one
+  failed) and waits again. It also holds
   `openElsewhere`, the viewer's Open in another app over the same HTTP client.
 - **Backup**: Android's backup and device-to-device transfer leave out `files/core`
   (`res/xml/backup_rules.xml` for `android:fullBackupContent`,
@@ -684,8 +687,18 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   surface view of the default mode) and an `ImageAnalysis` with
   `STRATEGY_KEEP_ONLY_LATEST`, on one background executor, whose analyzer is zxing-cpp's
   `BarcodeReader` asked for `QR_CODE` only. `ScanState` (no Android types, `ScannerTest`)
-  decides what a read text means: a pairing link once, then nothing until `resume()`;
-  other text the not-Hoard's note for three seconds from its first showing. A pairing
+  decides what a read text means: a pairing link once, then nothing until `resume()`,
+  and the text last acted on not again until a frame without it has been read (kept
+  across `resume()`); other text the not-Hoard's note for three seconds from its first
+  showing. `ScannerViewModel` holds it, so a rotation does not act again, and the screen
+  calls `resume()` whenever no look is in flight. The analyzer reads `ScanState.acting`
+  first and decodes nothing while a code is acted on. `ImageAnalysis` asks for about
+  1280x720 (`ResolutionSelector`, `FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER`); a
+  `DisplayManager.DisplayListener`, removed when the camera is unbound, sets both use
+  cases' `targetRotation` to the display's, because a 180 degree turn does not recreate
+  the activity. `cameraPage(granted, prompting, failed)` decides between the picture,
+  the refused page and the camera-failed page (`CameraPicture` reports a failure to
+  bind; Try again binds again); the frame shrinks in a short window. A pairing
   link (one among the codes of a frame wins) vibrates (`HapticFeedbackType.Confirm`, no permission) and `ScannerViewModel` looks
   at it with the local-network ask while the picture dims; back during the look cancels
   it and scanning resumes. The camera permission is asked on entering, once per entry,

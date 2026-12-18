@@ -209,8 +209,8 @@ link is the filled button, "Pair with a link".
   vibrate again. The vibration follows the system's touch feedback: with it off there
   is none.
 - **A short window** (under about 330 dp high, as in split screen): the frame shrinks
-  to fit between the top bar and the hint, never below 160 dp, and the hint stays
-  inside the window.
+  to fit between the top bar and the hint, never below 120 dp, and the hint stays
+  inside the window, above the navigation bar.
 
 ### Pair with a link
 

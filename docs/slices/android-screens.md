@@ -132,8 +132,18 @@ review of `android-scanner` asked for, ready for the owner to check on a phone.
 
 ## State
 
-Approved by the owner, 2026-12-18.
+Approved by the owner, 2026-12-18. All six steps built, 2026-12-18; host tests
+(`ui.pairing.*`, `CoreStartupTest`) pass; the x86_64 debug APK builds.
+
+Emulator (hoard-api37), 2026-12-18: the gradient under the status bar and top bar is
+legible over the virtual scene's white wall, the hint's band over its green floor; in a
+297 dp high window (`wm size 1080x780`) the frame shrinks to fit and the hint ends above
+the navigation bar. Not seen: the core page and the camera page (neither can be caused
+on the emulator without a code change).
+
+Departures: the short-window floor is 120 dp, not 160 (160 dp cannot keep the hint inside
+a 297 dp window); the navigation bar's inset is subtracted too.
 
 ## Next step
 
-The implementer starts at step 1.
+Review and close the slice; the owner checks #176's points on the phone.

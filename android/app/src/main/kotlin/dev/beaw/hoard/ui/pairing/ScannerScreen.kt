@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -292,11 +293,11 @@ fun ScannerScreen(
 private val TopBar = 56.dp
 
 /** What the hint and the note beneath the frame are given: two lines of the hint and the note's one. */
-private val HintRoom = 72.dp
+private val HintRoom = 64.dp
 
 /** The frame's side while the window is tall enough, and the least it shrinks to. */
 private val FrameSide = 250.dp
-private val FrameLeast = 160.dp
+private val FrameLeast = 120.dp
 
 /**
  * Keeps the top bar's buttons and the hint legible over a bright picture: a black
@@ -313,15 +314,16 @@ private fun Scrims() {
 }
 
 /**
- * The square frame, 250 dp wide while the window is tall enough and smaller (to 160 dp)
- * when the height left after the top bar and the hint is less, with the hint and, while
+ * The square frame, 250 dp wide while the window is tall enough and smaller (to 120 dp)
+ * when the height left after the top bar, the hint and the navigation bar is less, with the hint and, while
  * it shows, the note beneath, inside the window.
  */
 @Composable
 private fun Frame(note: Boolean) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TopBar
-        val side = minOf(FrameSide, maxOf(FrameLeast, maxHeight - bar - HintRoom))
+        val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val side = minOf(FrameSide, maxOf(FrameLeast, maxHeight - bar - navigation - HintRoom))
         // Centred in the window while that leaves the top bar clear.
         val centre = maxOf(maxHeight / 2, bar + side / 2)
         Box(

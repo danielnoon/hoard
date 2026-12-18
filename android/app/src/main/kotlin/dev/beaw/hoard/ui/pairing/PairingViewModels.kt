@@ -71,8 +71,13 @@ class PairWithLinkViewModel(private val pairing: Pairing) : Attempt<Pair<String,
     fun look(link: String, ask: suspend () -> Boolean) = run { link to pairing.look(link, ask) }
 }
 
-/** The scanner: looks at a code the camera read. */
+/**
+ * The scanner: looks at a code the camera read. [scan], the code last acted on, is held
+ * here so that a rotation does not make the code in view act again.
+ */
 class ScannerViewModel(private val pairing: Pairing) : Attempt<Pair<String, Looked>>() {
+    val scan = ScanState { System.nanoTime() / 1_000_000 }
+
     fun look(link: String, ask: suspend () -> Boolean) = run { link to pairing.look(link, ask) }
 }
 

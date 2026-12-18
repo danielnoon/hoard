@@ -441,6 +441,26 @@ pub fn camera_refused_body() -> &'static str {
     "Allow the camera to scan a code, or pair with a link"
 }
 
+/// Android's page in place of the app when its core could not be made: the title
+pub fn core_failed_title() -> &'static str {
+    "Hoard Couldn’t Start"
+}
+
+/// Android's page when the core could not be made: the body, above Try again
+pub fn core_failed_body() -> &'static str {
+    "It couldn’t open its files on this phone. Try again, or restart the phone if this keeps happening."
+}
+
+/// Android scanner's page in place of the picture when the camera cannot be opened: the title
+pub fn camera_failed_title() -> &'static str {
+    "The Camera Can’t Be Opened"
+}
+
+/// Android scanner's page when the camera cannot be opened: the body, above Try again and Paste a link instead
+pub fn camera_failed_body() -> &'static str {
+    "Another app may be using it. Try again, or pair with a link."
+}
+
 /// Android scanner's page when the camera is refused, the filled button that asks for the camera again
 pub fn allow_camera() -> &'static str {
     "Allow Camera"

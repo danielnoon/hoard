@@ -15,20 +15,39 @@ sealed interface ScanEvent {
 
 const val NOTE_MILLIS = 3_000L
 
+/** What the scanner's window shows: the picture, a page for a camera that cannot be opened or is refused, or nothing yet. */
+enum class CameraPage { None, Picture, Failed, Refused }
+
+/** Which [CameraPage]: the permission decides first, then whether the camera opened. */
+fun cameraPage(granted: Boolean, prompting: Boolean, failed: Boolean): CameraPage = when {
+    granted -> if (failed) CameraPage.Failed else CameraPage.Picture
+    prompting -> CameraPage.None
+    else -> CameraPage.Refused
+}
+
 /**
  * Reads arrive on the camera's analysis thread, many a second. A pairing link is acted
- * on once, and nothing else is until [resume]; a text that is not one shows the note for
- * three seconds from when it first showed, however often it is read meanwhile.
+ * on once, and nothing else is until [resume]; the text last acted on is ignored until a
+ * frame without it has been read, so a code still in view does not act again. A text that
+ * is not a pairing link shows the note for three seconds from when it first showed,
+ * however often it is read meanwhile.
  */
 class ScanState(private val now: () -> Long) {
-    private var acting = false
+    private var lastActed: String? = null
     private var noteUntil = 0L
+
+    /** A code is acted on and not resumed: the analyzer skips decoding. */
+    @get:Synchronized
+    var acting = false
+        private set
 
     @Synchronized
     fun read(text: String): ScanEvent? {
         if (acting) return null
+        if (text == lastActed) return null
         if (pairingLinkAddress(text) != null) {
             acting = true
+            lastActed = text
             noteUntil = 0L
             return ScanEvent.Pairing(text)
         }
@@ -40,7 +59,9 @@ class ScanState(private val now: () -> Long) {
     /** Every text decoded in one frame: a pairing link wins over the others. */
     @Synchronized
     fun readAll(texts: List<String>): ScanEvent? {
-        val text = texts.firstOrNull { pairingLinkAddress(it) != null } ?: texts.firstOrNull() ?: return null
+        if (lastActed !in texts) lastActed = null
+        val fresh = texts.filter { it != lastActed }
+        val text = fresh.firstOrNull { pairingLinkAddress(it) != null } ?: fresh.firstOrNull() ?: return null
         return read(text)
     }
 

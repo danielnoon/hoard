@@ -67,4 +67,26 @@ class CoreStartupTest {
         go.countDown()
         assertEquals(1, startup.await())
     }
+
+    @Test
+    fun restart_after_a_failure_makes_the_core_again() = runBlocking {
+        val runs = AtomicInteger()
+        val startup = CoreStartup(scope, dispatcher) {
+            if (runs.incrementAndGet() == 1) throw IllegalStateException("no core") else "core"
+        }
+        assertTrue(runCatching { startup.await() }.isFailure)
+        startup.restart()
+        assertEquals("core", startup.await())
+        assertEquals(2, runs.get())
+    }
+
+    @Test
+    fun restart_does_nothing_unless_the_last_make_failed() = runBlocking {
+        val runs = AtomicInteger()
+        val startup = CoreStartup(scope, dispatcher) { runs.incrementAndGet() }
+        assertEquals(1, startup.await())
+        startup.restart()
+        assertEquals(1, startup.await())
+        assertEquals(1, runs.get())
+    }
 }

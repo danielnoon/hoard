@@ -198,6 +198,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                         }
                     }
                     ScannerScreen(
+                        scan = model.scan,
                         checking = model.working,
                         onLink = { model.look(it, ask) },
                         onCancelCheck = model::cancel,

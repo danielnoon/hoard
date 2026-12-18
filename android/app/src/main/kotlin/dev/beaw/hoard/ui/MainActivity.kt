@@ -2,6 +2,7 @@ package dev.beaw.hoard.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
@@ -22,6 +23,7 @@ import dev.beaw.hoard.ui.library.forgetOver
 import dev.beaw.hoard.ui.pairing.LinkViewModel
 import dev.beaw.hoard.ui.pairing.pairingOver
 import dev.beaw.hoard.ui.theme.HoardTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -81,7 +83,6 @@ class MainActivity : ComponentActivity() {
         // A restored activity was handed its link already, but not one still waiting.
         pendingLink = if (savedInstanceState == null) linkOf(intent) else savedInstanceState.getString(PENDING_LINK)
         asker.attach(launcher)
-        val startup = (application as HoardApplication).coreStartup
         // Android's splash screen stays up until the core, made off the main thread, is.
         val content = findViewById<View>(android.R.id.content)
         content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
@@ -91,9 +92,33 @@ class MainActivity : ComponentActivity() {
                 return true
             }
         })
+        start()
+    }
+
+    /**
+     * Waits for the core and shows the app, or the page that says it could not be made,
+     * whose Try again makes the core again and comes back here.
+     */
+    private fun start() {
+        val startup = (application as HoardApplication).coreStartup
         lifecycleScope.launch {
-            // A failure to make the core is thrown here, on the main thread, and ends the app.
-            core = startup.await()
+            try {
+                core = startup.await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("Hoard", "The core could not be made", e)
+                setContent {
+                    HoardTheme {
+                        CoreFailedPage(onTryAgain = {
+                            startup.restart()
+                            start()
+                        })
+                    }
+                }
+                drawn = true
+                return@launch
+            }
             // Made here, not in the first composition: LinkViewModel looks again at a saved link.
             val links = link
             val forgetter = forgetting.forgetter

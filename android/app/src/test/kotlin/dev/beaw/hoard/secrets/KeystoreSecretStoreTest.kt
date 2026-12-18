@@ -132,6 +132,8 @@ class KeystoreSecretStoreTest {
 
         val store = KeystoreSecretStore(file, cipher, syncDirectory = {})
         assertNull(store.get("device-token http://a"))
+        // Parsed as a file of the store, so the cipher's tag is what failed.
+        assertFalse(File(dir, "device-tokens.damaged").exists())
     }
 
     @Test

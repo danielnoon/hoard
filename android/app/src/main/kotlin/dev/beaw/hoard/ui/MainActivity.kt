@@ -69,16 +69,24 @@ class MainActivity : ComponentActivity() {
 
     private val launcher: () -> Unit = { permission.launch(ACCESS_LOCAL_NETWORK) }
 
+    /** Set once the first frame may be drawn: after `setContent`. */
+    private var drawn = false
+
+    /** A link to open once the core is made; the newest wins. Saved, so a restore keeps it. */
+    private var pendingLink: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // A restored activity was handed its link already, but not one still waiting.
+        pendingLink = if (savedInstanceState == null) linkOf(intent) else savedInstanceState.getString(PENDING_LINK)
         asker.attach(launcher)
         val startup = (application as HoardApplication).coreStartup
         // Android's splash screen stays up until the core, made off the main thread, is.
         val content = findViewById<View>(android.R.id.content)
         content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
-                if (!startup.ready) return false
+                if (!drawn) return false
                 content.viewTreeObserver.removeOnPreDrawListener(this)
                 return true
             }
@@ -86,12 +94,21 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             // A failure to make the core is thrown here, on the main thread, and ends the app.
             core = startup.await()
-            // A restored activity was handed its link already.
-            if (savedInstanceState == null) open(intent)
+            // Made here, not in the first composition: LinkViewModel looks again at a saved link.
+            val links = link
+            val forgetter = forgetting.forgetter
+            pendingLink?.let(links::open)
+            pendingLink = null
             setContent {
-                HoardTheme { HoardNavigation(core, link, notices, forgetting.forgetter) }
+                HoardTheme { HoardNavigation(core, links, notices, forgetter) }
             }
+            drawn = true
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingLink?.let { outState.putString(PENDING_LINK, it) }
     }
 
     override fun onStart() {
@@ -112,13 +129,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        // Before the core is made the newest intent waits: onCreate's block opens it.
-        if (::core.isInitialized) open(intent)
+        val text = linkOf(intent) ?: return
+        // Before the core is made the newest link waits: onCreate's block opens it.
+        if (::core.isInitialized) link.open(text) else pendingLink = text
     }
 
-    private fun open(intent: Intent) {
+    private fun linkOf(intent: Intent): String? {
         // A relaunch from Recents carries the link it was first opened with.
-        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let { link.open(it) }
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+        return if (intent.action == Intent.ACTION_VIEW) intent.dataString else null
+    }
+
+    private companion object {
+        const val PENDING_LINK = "pending-link"
     }
 }

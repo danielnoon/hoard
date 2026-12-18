@@ -38,12 +38,14 @@ class LinkViewModelTest {
     private fun model(handle: SavedStateHandle) =
         LinkViewModel(handle, pairing, { error("asked") }, scope)
 
+    private suspend fun reached() = withTimeout(30_000) { http.reached.await() }
+
     private suspend fun until(what: () -> Boolean) = withTimeout(30_000) { while (!what()) yield() }
 
     @Test
     fun a_link_in_the_handle_with_no_outcome_is_looked_at_again() = runBlocking {
         val model = model(SavedStateHandle(mapOf("link" to PAIRING_LINK)))
-        http.reached.await()
+        reached()
         assertTrue(model.working)
 
         http.release.complete(Unit)
@@ -72,7 +74,7 @@ class LinkViewModelTest {
         val handle = SavedStateHandle()
         val model = model(handle)
         model.open(PAIRING_LINK)
-        http.reached.await()
+        reached()
 
         model.cancel()
         assertNull(handle.get<String>("link"))

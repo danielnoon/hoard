@@ -158,8 +158,8 @@ Each is a named test passing in CI unless it says otherwise.
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-18.
 
 ## Next step
 
-The owner approves the plan; then the implementer starts at plan step 1.
+The implementer starts at plan step 1.

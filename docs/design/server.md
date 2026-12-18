@@ -618,6 +618,45 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   file ffmpeg cannot decode; SVG, which has no one size to convert to; PDF, comic
   archives and e-books, for now.
 
+### Measured conversion quality
+
+Measured on 2026-12-17 by the throwaway `convert-avif-quality` spike, on the owner's
+desktop as [the thumbnails' cost](#measured-thumbnail-cost) was (AMD Ryzen 5 5600X, 6
+cores, 12 threads; in the dev container; another build running, load average about 3),
+with the same eight CC0 sources at full size. Each source is decoded as a conversion
+decodes it (oriented, its ICC profile converted to 8-bit sRGB with moxcms 0.8.1),
+encoded by image 0.25.10's `AvifEncoder` (ravif 0.13.0, 8-bit 4:4:4) at speed 8 with
+the encoder's default threads, decoded again by ffmpeg 8.1 (dav1d), and scored with
+SSIMULACRA2 (ssimulacra2 0.5.1) against the decoded source, alpha composited over mid
+grey. One run each. The spike and its raw results are in commit `eda62a4`
+(`spikes/convert-avif-quality/`), deleted in the commit after this section.
+
+SSIMULACRA2 at each quality; for the five photos the AVIF's size and encode time at 95:
+
+| Source | 80 | 85 | 88 | 90 | 92 | 95 | At 95 |
+|---|---|---|---|---|---|---|---|
+| small-1280.jpg, 1.2 MP | 77.6 | 83.4 | 86.2 | 88.2 | 89.8 | 92.2 | 0.61 MB (JPEG 0.49 MB), 1.5 s |
+| phone-12mp.jpg | 72.5 | 79.7 | 83.0 | 84.9 | 86.5 | 88.7 | 5.1 MB (JPEG 5.7 MB), 11.8 s |
+| camera-24mp.jpg | 71.9 | 79.4 | 83.0 | 85.4 | 87.2 | 90.2 | 6.4 MB (JPEG 12.1 MB), 19.5 s |
+| large-45mp.jpg | 69.9 | 77.5 | 81.3 | 83.9 | 86.0 | 89.2 | 26.1 MB (JPEG 54.0 MB), 63.1 s |
+| alpha-photo-31mp.png | 75.5 | 81.3 | 84.1 | 85.8 | 87.4 | 89.3 | 2.3 MB (PNG 15.1 MB), 22.2 s |
+| alpha-small.png | 89.3 | 91.3 | 92.9 | 93.2 | 93.8 | 94.8 | |
+| screenshot.png | 84.3 | 86.8 | 88.3 | 88.8 | 89.4 | 89.9 | |
+| logo-alpha.png | 93.8 | 94.0 | 94.2 | 94.2 | 94.2 | 94.2 | |
+
+Above 95, for two of them:
+
+| Source | 96 | 97 | 98 | 99 | 100 |
+|---|---|---|---|---|---|
+| small-1280.jpg | 92.8 | 93.5 | 94.2 | 94.7 | 95.3 (1.6 MB) |
+| phone-12mp.jpg | 89.0 | 89.5 | 90.0 (6.7 MB) | 90.4 | 90.7 (11.1 MB) |
+
+No quality up to 95 reaches 90 on every photo, and 98, the lowest that does, makes a
+phone photo's AVIF larger than its JPEG; quality 100 itself stops near 91 on that photo,
+so the 8-bit round trip, not the setting, bounds the score. The photos are JPEGs, lossy
+already, scored against their own decoded pixels. **The quality is 95**
+(`convert::AVIF_QUALITY`, owner's choice, 2026-12-17), at speed 8 (`convert::AVIF_SPEED`).
+
 ### From a file to a ready item
 
 - The commit makes the item [processing](#items) and enqueues `probe`, as now. The probe

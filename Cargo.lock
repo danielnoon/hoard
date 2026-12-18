@@ -1284,6 +1284,7 @@ dependencies = [
  "hoard-core",
  "hoard-query",
  "hoard-server",
+ "image",
  "reqwest",
  "serde",
  "serde_json",

@@ -227,6 +227,9 @@ mod tests {
             ("yuv420p", InSet),
             ("yuv444p", InSet),
             ("gray", InSet),
+            ("rgb24", InSet),
+            ("gbrp", InSet),
+            ("gbrp10le", Convertible),
             ("yuv420p10le", Convertible),
             ("yuv444p12le", Convertible),
         ] {

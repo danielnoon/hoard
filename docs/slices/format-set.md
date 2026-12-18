@@ -188,18 +188,18 @@ before its job ends (server.md, "Refusing"); the commit's guess falls back to `i
 
 ## State
 
-Approved by the owner, 2026-12-17, with the large model for the implementer. Step 1
-(migration `0017-four-kinds` and its test in `db::migrations`) step 2 (four kinds,
-`openapi.json` regenerated), step 3 (`formats::judge` and its tests), step 4 (the probe
-refuses, `items::refuse`, `purge::delete_items` and `remove_files`), step 5 (the probe's
-ending write enqueues `thumbnails`) and step 6 (API tests in `tests/probe.rs`) are built.
-`tests/ingest.rs` commits PNGs made from its seed bytes (`media`), since a commit of
-bytes that are no media is now refused; `tests/thumbnails.rs` lost its noise case. Step 7 (server.md, `probe.rs`'s comments) is
-built.
+Approved by the owner, 2026-12-17, with the large model for the implementer; step 8
+added the same day. Steps 1 to 8 are built: migration `0017-four-kinds`, four kinds
+(`openapi.json` regenerated), `formats::judge` and its tests, the probe refusing
+(`items::refuse`, `purge::delete_items` and `remove_files`), the probe's ending write
+enqueuing `thumbnails`, the API tests in `tests/probe.rs`, the documents, and media
+fixtures. `hoard-server/tests/ingest.rs` commits PNGs made from its seeds (`media`);
+`tests/thumbnails.rs` lost its noise case; hoard-core's `tests/support` has `png` and
+`png_of_length` (a `tEXt` chunk pads to a length), used by `commit_item`,
+`api_organising.rs` and `upload_queue.rs`'s `bytes_of`, whose files of 10 to 70 bytes
+became 100 to 700. hoard-gnome, hoard-dev and the Android tests commit nothing to a
+server.
 
 ## Next step
 
-The hoard-core tests that commit bytes which are no media (`tests/support`'s
-`commit_item` and `add_upload` callers, `tests/upload_queue.rs`'s `bytes_of`) wait for
-items the probe now refuses: they need media bytes, which the plan does not name. Then
-CI on the track's pull request.
+CI on the track's pull request, then the slice's review.

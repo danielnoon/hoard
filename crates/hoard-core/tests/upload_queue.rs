@@ -390,11 +390,10 @@ async fn desktop(harness: &Harness) -> Desktop {
     }
 }
 
-/// Bytes that differ with `seed`, so that no two files are one.
+/// A PNG of `length` bytes that differs with `seed`, so that no two files are one and the
+/// server takes each as media.
 fn bytes_of(seed: u8, length: usize) -> Vec<u8> {
-    (0..length)
-        .map(|i| (i * 7 + i / 251) as u8 ^ seed.wrapping_mul(37))
-        .collect()
+    support::png_of_length(&[seed], length)
 }
 
 impl Desktop {
@@ -498,13 +497,13 @@ async fn files_and_a_folder_are_rows_in_order_and_become_items_in_the_inbox() {
     let desk = desktop(&harness).await;
     let two = desk.file("loose/two.bin", 1, 1000);
     let one = desk.file("loose/one.bin", 2, 150_000);
-    desk.file("pics/z.bin", 3, 10);
-    desk.file("pics/b.bin", 4, 20);
-    desk.file("pics/a.bin", 5, 30);
-    desk.file("pics/.hidden.bin", 6, 40);
-    desk.file("pics/.hidden/x.bin", 7, 50);
-    desk.file("pics/nested/deep/c.bin", 8, 60);
-    desk.file("pics/nested/b.bin", 9, 70);
+    desk.file("pics/z.bin", 3, 100);
+    desk.file("pics/b.bin", 4, 200);
+    desk.file("pics/a.bin", 5, 300);
+    desk.file("pics/.hidden.bin", 6, 400);
+    desk.file("pics/.hidden/x.bin", 7, 500);
+    desk.file("pics/nested/deep/c.bin", 8, 600);
+    desk.file("pics/nested/b.bin", 9, 700);
     let recorder = Arc::new(Recorder::default());
     desk.queue.watch(recorder.clone());
 
@@ -519,7 +518,7 @@ async fn files_and_a_folder_are_rows_in_order_and_become_items_in_the_inbox() {
         ]
     );
     let sizes: Vec<u64> = state.rows.iter().map(|r| r.size).collect();
-    assert_eq!(sizes, [1000, 150_000, 30, 20, 70, 60, 10]);
+    assert_eq!(sizes, [1000, 150_000, 300, 200, 700, 600, 100]);
     for row in &state.rows {
         let item = desk.item(added(&row.state)).await;
         assert!(item.inbox, "{row:?}");
@@ -848,7 +847,7 @@ async fn no_more_batches(desk: &Desktop, recorder: &Recorder, n: usize) {
     recorder_has(recorder, "no rows", |s| s.rows.is_empty()).await;
     desk.queue
         .add(
-            vec![desk.file("sentinel.bin", 99, 10)],
+            vec![desk.file("sentinel.bin", 99, 100)],
             AddOptions::default(),
         )
         .unwrap();

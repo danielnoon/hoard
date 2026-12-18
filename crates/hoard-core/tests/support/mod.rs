@@ -20,6 +20,60 @@ use tokio::task::JoinHandle;
 pub mod scratch;
 use scratch::Scratch;
 
+/// A PNG of one row whose grey pixels are `seed`'s bytes: media the server takes, which
+/// differs with `seed`, so that no two seeds are one file.
+pub fn png(seed: &[u8]) -> Vec<u8> {
+    let width = u32::try_from(seed.len()).unwrap();
+    let picture = image::GrayImage::from_raw(width, 1, seed.to_vec()).expect("a seed of bytes");
+    let mut png = std::io::Cursor::new(Vec::new());
+    picture
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("a PNG is written");
+    png.into_inner()
+}
+
+/// [`png`] of `seed`, made exactly `length` bytes long by a `tEXt` chunk of dots before
+/// its `IEND`, which readers skip.
+pub fn png_of_length(seed: &[u8], length: usize) -> Vec<u8> {
+    let mut png = png(seed);
+    if png.len() == length {
+        return png;
+    }
+    const KEYWORD: &[u8] = b"Comment\0";
+    // Length, type and CRC, around the keyword and the text.
+    let shortest = png.len() + 12 + KEYWORD.len();
+    assert!(
+        length >= shortest,
+        "a PNG of this seed is at least {shortest} bytes"
+    );
+    let mut data = KEYWORD.to_vec();
+    data.resize(length - png.len() - 12, b'.');
+    let mut chunk = u32::try_from(data.len()).unwrap().to_be_bytes().to_vec();
+    let typed = [&b"tEXt"[..], &data].concat();
+    chunk.extend(&typed);
+    chunk.extend(crc32(&typed).to_be_bytes());
+    // `IEND` is the last 12 bytes.
+    let end = png.len() - 12;
+    png.splice(end..end, chunk);
+    png
+}
+
+/// The CRC-32 a PNG chunk ends with, over its type and data.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
 /// A server on the test's runtime. [`Harness::start`] opens its network listener on a free
 /// port; [`Harness::local_only`] leaves it closed.
 pub struct Harness {
@@ -159,15 +213,15 @@ impl Harness {
         id
     }
 
-    /// Adds an item as a device does: an upload of bytes no other item holds, then a commit
+    /// Adds an item as a device does: an upload of a PNG no other item holds, then a commit
     /// through the owner's client. The server announces it on the event stream, naming
     /// the local device, once its jobs leave it ready.
     pub async fn commit_item(&self) -> ItemId {
         static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = MADE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let bytes = format!("item {n} of process {}", std::process::id());
-        // "a.bin".
-        let upload = self.add_upload(bytes.as_bytes(), "filename YS5iaW4=").await;
+        let bytes = png(format!("item {n} of process {}", std::process::id()).as_bytes());
+        // "a.png".
+        let upload = self.add_upload(&bytes, "filename YS5wbmc=").await;
         let committed = self
             .owner()
             .commit(hoard_api::CommitRequest {

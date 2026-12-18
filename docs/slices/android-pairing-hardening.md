@@ -183,8 +183,8 @@ followed by `./gradlew --stop`, under `timeout 1200`. CI runs the rest.
 
 ## State
 
-Planned; awaiting the owner's approval.
+Approved by the owner, 2026-12-18.
 
 ## Next step
 
-The owner approves the plan; then the implementer starts at step 1.
+The implementer starts at step 1.

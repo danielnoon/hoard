@@ -883,10 +883,10 @@ may not sees this one, which only shows
   [gnome.md](gnome.md#navigation)).
 - A field's row is an `AdwActionRow` in the `property` style, its value the subtitle,
   selectable, with no markup. A rating is five stars with the accessible label "4 of 5".
-  A web address (`http` or `https` only) is a row that opens with `GtkUriLauncher` and
-  carries the external-link icon; any other address is shown as text. From
-  `vm-item-editing` on, a row opens what the core gives as the field's link, which a
-  source or a web address written without its scheme has too.
+  A field the core gives a link (an `http` or `https` address, or a source or web
+  address written without its scheme, which opens with `https://`) is a row that opens
+  that link with `GtkUriLauncher` and carries the external-link icon; any other value is
+  shown as text. A field the item has no value for has no row.
 - File rows: Kind, Size, Length (a video or a sound), then Pages, Versions and
   Attachments only when there are more than one (any, for attachments).
 - A section with nothing in it is left out, heading and all.

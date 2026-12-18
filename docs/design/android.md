@@ -699,7 +699,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
 - **A link from another app.** `MainActivity` is `singleTask` and filters VIEW for
   `hoard://pair` (DEFAULT, BROWSABLE), so a link reaches the one running instance through
   `onNewIntent`, and a cold start through `onCreate` (only when the activity is not
-  restored, since a restored one was handed its link already). The activity gives the
+  restored, since a restored one was handed its link already; a link still waiting for
+  the core is kept in saved state, as above). The activity gives the
   link to `LinkViewModel`, scoped to the activity, which looks at the code (its `SavedStateHandle` holds the link from `open` until the outcome is consumed or the look cancelled, and a `LinkViewModel` made with a link and no outcome looks again, so a look cut short by the process dying is repeated); while it
   does, `HoardNavigation` draws a scrim with a ring and "Checking the code…" over the
   current screen, and then pushes `ConfirmPairing` or `PairingProblem` with origin

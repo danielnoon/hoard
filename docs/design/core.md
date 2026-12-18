@@ -307,6 +307,15 @@ loaded. A `tags_changed` of this device's own, which a tag made by typing sends 
 which names no item, is left alone while a viewer is open: a new tag at the root
 changes no item but the one whose own notice says so.
 
+**In the developer client** (owner's choice, 2026-12-18, with `vm-item-editing`):
+`hoard-dev details <item>` prints every field as the viewer lists it, with its kind,
+whether it can be edited, its choices and its link; `hoard-dev edit <item> add-tag
+<id or name> | remove-tag <id> | set <key> <value> | clear <key>` runs the core's own
+check of the value and sends the one-change request the viewer sends, printing the
+`EditError` when it fails. The listing, the check and the request are functions of
+`hoard_core::viewer` that the viewer and the developer client share; the developer
+client opens no viewer.
+
 **What stays in the app:** the text being typed; text that was not saved, with its
 mark; the mark for a value that changed elsewhere, which the app finds by comparing the
 value a row began from with the state's; the messages; how long a save may take before
@@ -722,7 +731,8 @@ before any request) and `HoardCore`:
     shared stream. An `items_changed` naming the current item, `reset`, and a
     `tags_changed`, `collections_changed`, `fields_changed` or `me_changed` read it again
     and replace its file and details in place; a failure of that read leaves what is
-    shown. A 404, or an item in the Trash, is `Gone`, and `next()` and `previous()` still
+    shown, and the read stays owed: it is made again at the stream's next event and at
+    `retry()` (owner's choice, 2026-12-18, with `vm-item-editing`, issue #193). A 404, or an item in the Trash, is `Gone`, and `next()` and `previous()` still
     move on; a notice naming a gone item reads it again, and if it is there and not
     trashed (or the grid is the Trash) the viewer is `Ready` again. Other notices are the grid's. `retry()` clears a failure, reads the item
     again and reloads the grid if its first read failed.

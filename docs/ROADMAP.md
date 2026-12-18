@@ -615,7 +615,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   hardened against a server that drops at once, a 408 or 429, odd IDs, unbounded
   buffers and settings out of range; `hoard-dev events` tested and stopped cleanly.
   Takes issue #76.
-- [ ] `uploads-hardening` (medium): the core's uploader and the upload list hardened
+- [x] `uploads-hardening` (medium): the core's uploader and the upload list hardened
   against odd settings, answers and files, with the fault tests they lack. Takes issues
   #113, #114, #115, #116, #128, #129 and #179.
 - [ ] `core-libraries` (medium; after `uploads-hardening`): the paired libraries

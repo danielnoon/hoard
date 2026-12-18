@@ -195,9 +195,18 @@ integration tests, the HDR side-data check among them), `cargo clippy`, `cargo f
 `cargo xtask openapi`. server.md is edited for all but the measured table, and a
 `HDR_NOTE` placeholder in Converting awaits the HDR test.
 
+## Replan (2026-12-17)
+
+The measurement's rule could not be met: only preset 6 reaches real time on every clip,
+and at it no CRF from 20 to 44 averages 85 on every clip (85 needs about CRF 5 to 9,
+files several times the sources). Owner's choice, 2026-12-17: **preset 6, CRF 24**
+(lowest clip mean 71.6, 2.4 to 13.5 Mbit/s, under each clip's own bit rate), over CRF
+20, over keeping 85 at about CRF 8, and over CRF 28. The table in server.md says the
+rule that was set, that it could not be met, the choice, and that the desktop was under
+other load (load average median 16), so speeds may read low.
+
 ## Next step
 
-The owner chooses the rule for preset and CRF from the numbers above; then set
-`convert::AV1_PRESET` and `AV1_CRF`, write "Measured video conversion" in server.md,
-delete the spike in the next commit, run `tests/convert.rs` and fix what it finds,
-replace `HDR_NOTE`, regenerate the OpenAPI document, clippy and fmt.
+Set `convert::AV1_PRESET = 6` and `AV1_CRF = 24`; write "Measured video conversion" in
+server.md as above; delete the spike in the next commit; run `tests/convert.rs` and fix
+what it finds; replace `HDR_NOTE`; regenerate the OpenAPI document; clippy and fmt.

@@ -186,25 +186,5 @@ pass; CI not yet run.
 
 ## Next step
 
-The implementer makes these fixes, test-first, then reports:
-
-1. **Try Again over a changed file** (`upload_queue/mod.rs`, `process`): a row that
-   gave up holds its upload, the user edits the file at the same length, Try Again
-   resumes and mixes old and new bytes. Note the source's `(length, modified)` on the
-   `Row` when its upload is made; in `process`, when the row already holds an upload
-   and the freshly opened `FileSource`'s noted pair differs, `drop_upload` it and make
-   a new one. `FileSource` gains a way to give its noted pair (e.g. `pub fn
-   fingerprint(&self) -> (u64, Option<SystemTime>)`). Test in `tests/upload_queue.rs`:
-   give up mid-send, rewrite at the same length with `set_modified`, Try Again: the old
-   upload is gone (HEAD 404) and the item holds only the new bytes.
-2. **A write during the last chunk's read** (`uploads/mod.rs`, `FileSource::read`):
-   check `file.metadata()` again after `read_to_end` as well as before, so a torn last
-   chunk is caught. Unit test if it can be made deterministic; otherwise say so.
-3. **`forget_finished`** deletes the upload only of rows that are `Failed`, as its doc
-   and core.md say, not of any finished row that holds one.
-4. **Missing test**: Try Again of a row holding an upload whose file was deleted: the row
-   is `Failed { Unreadable, can_retry: false }` and its upload is gone (HEAD 404).
-5. **Test name**: `a_request_told_to_wait_is_tried_again_after_a_wait` shows the retry,
-   not the wait (the unit test of `classify` shows that); rename it to say what it
-   shows.
-6. **#283 detour** (see State): make the flaky test wait for the state it checks.
+The review fixes 1-6 and the #283 fix are built (the implementer's second pass); the
+orchestrator checks them, pushes, and reads the CI run.

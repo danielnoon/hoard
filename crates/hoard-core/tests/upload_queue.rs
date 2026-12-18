@@ -1760,19 +1760,27 @@ async fn a_read_that_fails_after_a_refusal_is_owed_until_the_next_update_of_any_
     let desk = desktop(&harness).await;
     let item = held_until_ready(&harness, &desk, vec![desk.file("a.png", 1, 1000)]).await;
     desk.tap.refuse_reads("not_media");
-    // The read the refusal makes fails; the server never tells it again.
-    desk.tap.fail_reads.store(1, Ordering::SeqCst);
+    // Every read fails until the test says otherwise, so that a stray update (a job
+    // event, a connection change) arriving before the next notice cannot make the owed
+    // read succeed early; the server never tells the refusal again.
+    const MANY: usize = usize::MAX / 2;
+    desk.tap.fail_reads.store(MANY, Ordering::SeqCst);
     refuse(&harness, item, hoard_api::RefusalReason::NotMedia);
     desk.until("the refusal's read answered", |_| {
         told_and_read(&desk.tap, "item_refused", item)
     })
     .await;
-    assert_eq!(desk.tap.fail_reads.load(Ordering::SeqCst), 0);
+    assert!(
+        desk.tap.fail_reads.load(Ordering::SeqCst) < MANY,
+        "the refusal's read failed"
+    );
     assert_eq!(
         desk.queue.state().rows[0].state,
         UploadRowState::Processing { conversion: None }
     );
-    // A notice of something else is the next update: the owed read is made.
+    // Reads work again; a notice of something else is the next update: the owed read is
+    // made.
+    desk.tap.fail_reads.store(0, Ordering::SeqCst);
     announce(&harness, vec![ItemId::new_v7(2, [9; 10])]);
     let state = desk.settled(1).await;
     assert_eq!(
@@ -2027,5 +2035,77 @@ async fn a_file_rewritten_during_its_upload_fails_its_row_and_a_retry_sends_the_
         state.rows[1].state,
         UploadRowState::AlreadyHeld { item: Some(item) }
     );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn trying_again_over_a_file_changed_since_the_give_up_sends_the_new_bytes_afresh() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    desk.tap.fail_from.store(2, Ordering::SeqCst);
+    let path = desk.file("a.png", 1, 300_000);
+    desk.queue
+        .add(vec![path.clone()], AddOptions::default())
+        .unwrap();
+    let state = desk.settled(1).await;
+    assert!(matches!(
+        state.rows[0].state,
+        UploadRowState::Failed {
+            reason: UploadFailure::NoAnswer,
+            can_retry: true
+        }
+    ));
+    let old = UploadId::parse(&desk.tap.made.lock().unwrap()[0]).unwrap();
+    assert!(desk.owner.upload_state(&old).await.is_ok());
+
+    // The same length, other bytes, another modification time set outright.
+    std::fs::write(&path, bytes_of(2, 300_000)).unwrap();
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000))
+        .unwrap();
+    drop(file);
+    desk.tap.fail_from.store(usize::MAX, Ordering::SeqCst);
+    desk.queue.retry(state.rows[0].id);
+    let state = desk.settled(1).await;
+    let item = added(&state.rows[0].state).to_owned();
+    assert_eq!(desk.tap.created.load(Ordering::SeqCst), 2);
+    assert!(
+        gone(&desk.owner, &old).await,
+        "the old upload is still there"
+    );
+    let copy = desk.path("copy.png");
+    std::fs::write(&copy, bytes_of(2, 300_000)).unwrap();
+    desk.queue.add(vec![copy], AddOptions::default()).unwrap();
+    let state = desk.settled(2).await;
+    assert_eq!(
+        state.rows[1].state,
+        UploadRowState::AlreadyHeld { item: Some(item) }
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn trying_again_over_a_deleted_file_fails_the_row_and_deletes_its_upload() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    desk.tap.fail_from.store(2, Ordering::SeqCst);
+    let path = desk.file("a.png", 1, 300_000);
+    desk.queue
+        .add(vec![path.clone()], AddOptions::default())
+        .unwrap();
+    let state = desk.settled(1).await;
+    let old = UploadId::parse(&desk.tap.made.lock().unwrap()[0]).unwrap();
+    assert!(desk.owner.upload_state(&old).await.is_ok());
+    std::fs::remove_file(&path).unwrap();
+    desk.queue.retry(state.rows[0].id);
+    let state = desk.settled(1).await;
+    assert_eq!(
+        state.rows[0].state,
+        UploadRowState::Failed {
+            reason: UploadFailure::Unreadable,
+            can_retry: false
+        }
+    );
+    assert!(gone(&desk.owner, &old).await, "the upload is still there");
     harness.stop().await;
 }

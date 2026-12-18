@@ -631,7 +631,7 @@ async fn a_number_that_is_not_digits_only_is_a_protocol_error() {
 }
 
 #[tokio::test]
-async fn a_request_told_to_wait_is_tried_again_after_a_wait() {
+async fn a_head_a_patch_and_a_create_answered_408_or_429_are_tried_again() {
     for status in [408, 429] {
         let (harness, faulty, uploader) =
             start(move |n| (n == 2).then_some(Fault::Status(status))).await;

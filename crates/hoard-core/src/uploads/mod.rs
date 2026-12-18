@@ -117,6 +117,12 @@ impl FileSource {
         })
     }
 
+    /// The length and modification time noted when it was opened: what a later open of
+    /// the same file is compared with to tell whether it changed.
+    pub fn fingerprint(&self) -> (u64, Option<SystemTime>) {
+        (self.length, self.modified)
+    }
+
     /// The file's name, for [`UploadMetadata::filename`].
     pub fn file_name(&self) -> Option<String> {
         self.path
@@ -144,7 +150,14 @@ impl UploadSource for FileSource {
             }
             file.seek(SeekFrom::Start(offset))?;
             let mut bytes = Vec::new();
-            file.take(max as u64).read_to_end(&mut bytes)?;
+            file.by_ref().take(max as u64).read_to_end(&mut bytes)?;
+            // A write during the read tears the chunk: look again once it is read.
+            let after = file.metadata()?;
+            if after.len() != length || after.modified().ok() != modified {
+                return Err(std::io::Error::other(
+                    "the file changed while it was uploaded",
+                ));
+            }
             Ok(bytes)
         })
         .await

@@ -833,7 +833,7 @@ before any request) and `HoardCore`:
   `Failed` and an `Unreadable` file that failed while sending can be retried; a path
   that could not be read at all, and the refusals, a 5xx included, cannot. A file that
   fails while it is sent (unreadable, or changed) has its upload deleted, best effort,
-  so a retry uploads it afresh. A commit answered 408 or 429 is `NoAnswer` and can be
+  so a retry uploads it afresh. A row remembers the length and modification time of the file its upload was made from; a retry that finds the file changed since drops the held upload and makes a new one. A commit answered 408 or 429 is `NoAnswer` and can be
   retried; it did not make the item. A commit
   refused with a 5xx is treated as
   one whose answer was lost: `NoAnswer`, since the server may have failed after it made

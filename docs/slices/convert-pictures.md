@@ -192,12 +192,55 @@ lossless and lossy files), `formats::Conversion` and `formats::conversion` (step
 unit-tested), migration `0019-originals` (step 2, the migrations' tests pass). Nothing
 uses them yet. The server.md table is not written.
 
+## Review (extra-large, once, 2026-12-17)
+
+Sorted by the orchestrator. Fixed in one round, not reviewed again ("Not verified"):
+
+1. Defect: an animated AVIF (`avis`, ffmpeg's two streams: a still item, then the
+   sequence) converts to one frame, since `animate` maps `0:v:0`.
+2. Defect: an animated AVIF or HEIF's transparency, a separate gray stream, is dropped.
+3. Defect: an item of several pages becomes ready with a page unconverted when one
+   page's `convert` is failed by the runner at recovery while another's is pending.
+4. Defect: a linear-light EXR becomes a PNG that shows too dark (ffmpeg's PNG carries
+   `gAMA` 1.0 and `cICP`, which are dropped).
+5. Hardening: an APNG's frame delays are quantised to the frame rate.
+6. Hardening: `png()` clones the picture; ffmpeg's stdout is read whole before any size
+   check.
+7. Hardening: grey sources on the ffmpeg path become RGB; 15/16-bit packed formats
+   (`rgb555le`, `rgb565le`) count as more than 8 bits.
+8. Hardening: a non-RGB ICC profile (CMYK) is carried into an RGB PNG.
+9. Hardening: `is_stopping` is checked only after the encode.
+10. Missing time limits on the tests' own `ffmpeg` runs (`tests/convert.rs`).
+
+Filed: #276 (nclx-only colour, 10-bit precision, H.264/VVC HEIF, an animation's
+duration and memory bound, multi-page TIFF, the reader's 64 KiB). Tiled HEIF: #274.
+
 ## Next step
 
-Built, 2026-12-17, implementer: every step of the plan and of the replan above. The
-measured table is in server.md (8bf085c) and the spike deleted (2caf2cd); the convert
-job, the probe's marks, `Version.original`, the API tests and the documents follow.
-Local runs pass (narrowed `cargo test -p hoard-server`, `cargo test -p hoard-api`,
-`cargo clippy -p hoard-server --all-targets`, `cargo xtask openapi`). Left for the
-orchestrator: push, read CI on the head commit (the core's build, the full check), the
-review, closing the slice.
+The implementer fixes review findings 1 to 10:
+
+1. and 2. `animate`: map the picture stream with the most frames (`nb_frames`; the
+   sequence, not an `avis` file's still item), and merge a gray alpha stream of the same
+   size when one follows it, as `thumbnails::decode` merges a still's (`alphamerge`),
+   falling back to the picture alone. Test with an animated AVIF made by `ffmpeg` with
+   `libaom-av1` or `libsvtav1` (frame count kept); alpha is tested if CI's ffmpeg can
+   make an animated AVIF with alpha, otherwise say so.
+3. `Convert::ended` on success, when no `convert` of the item is pending: if any page's
+   default version is still `convertible = 1` with no original on its page, refuse the
+   item with `not_convertible` (files to reconcile) instead of enqueueing `thumbnails`.
+   Unit test of the sequence above.
+4. For an EXR source (codec `exr`), pass the decoder option `-apply_trc iec61966_2_1`
+   before `-i`, so ffmpeg hands sRGB-encoded samples; drop the `gAMA` question. Test if
+   CI's ffmpeg can make an EXR, else a unit test of the arguments.
+5. `animate`: `-fps_mode passthrough`, so each frame keeps its own delay. Test with an
+   APNG of unequal delays (ffmpeg's `apng` muxer with a `setpts`-varied input, or a
+   written APNG), checked through `ffprobe -show_frames` within a few ms.
+6. `png()` borrows rather than clones where `image` allows; the ffmpeg decode stops
+   reading stdout past the 1 GiB bound plus PNG overhead and fails for good.
+7. The ffmpeg path asks for `gray`, `gray16be`, `ya8` or `ya16be` when the source's
+   `pix_fmt` is grey (with or without alpha); `has_bit_depth` (or what the decode uses)
+   takes 15 and 16-bit packed RGB formats as 8 bits.
+8. An ICC profile whose colour space is not RGB (or grey for a grey picture) is dropped
+   before the PNG is written and is not used for the sRGB conversion.
+9. Check `is_stopping` before the decode and before the encode as well as after.
+10. Give `tests/convert.rs`'s ffmpeg runs a time limit, as the slice asked.

@@ -27,7 +27,12 @@ use hoard_core::http::{
 };
 use hoard_core::pairing;
 use hoard_core::runtime::Core;
+use hoard_core::upload_queue::TagToAdd;
 use hoard_core::uploads::{FileSource, UploadError, UploadId, UploadMetadata, Uploader};
+use hoard_core::viewer::{
+    DetailsField, DetailsValue, EditError, FieldKind, ValueProblem, add_tag_change, change_for,
+    details_fields, field_kind, remove_tag_change,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -126,6 +131,18 @@ enum Command {
     },
     Item {
         id: ItemId,
+    },
+    /// Every field of an item as the viewer lists it: its kind, its value, whether it can
+    /// be edited, its choices and its link.
+    Details {
+        id: ItemId,
+    },
+    /// Edits an item as the viewer does: the core's own check of the value, then the
+    /// one-change request; a failure prints the edit's error.
+    Edit {
+        id: ItemId,
+        #[command(subcommand)]
+        action: EditAction,
     },
     /// Prints the library's events and the connection's state, one JSON line each, until
     /// interrupted; exits 1 if the server ends the stream.
@@ -373,6 +390,29 @@ enum Command {
     },
 }
 
+#[derive(Subcommand)]
+enum EditAction {
+    /// Adds a tag by its ID, or by a name, which makes the tag when there is none.
+    AddTag {
+        /// A tag's ID, or a name.
+        tag: String,
+    },
+    RemoveTag {
+        tag: i64,
+    },
+    /// Sets a field by its key; the value is read by the field's kind: text, a web
+    /// address, a number, a rating from 1 to 5, a date in milliseconds, yes or no, or a
+    /// choice's name.
+    Set {
+        key: String,
+        #[arg(allow_hyphen_values = true)]
+        value: String,
+    },
+    Clear {
+        key: String,
+    },
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum FieldTypeArg {
     Text,
@@ -479,6 +519,7 @@ enum Failure {
     Usage(String),
     Client(ClientError),
     Upload(UploadError),
+    Edit(EditError),
 }
 
 impl From<UploadError> for Failure {
@@ -620,6 +661,13 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
         Command::Processing => value(&client.processing_items().await?),
         Command::EmptyTrash => value(&client.empty_trash().await?),
         Command::Item { id } => value(&client.item(id).await?),
+        Command::Details { id } => {
+            let item = client.item(id).await?;
+            let fields = client.fields().await?;
+            let listed = details_fields(&item, &fields);
+            Ok(Value::Array(listed.iter().map(field_json).collect()))
+        }
+        Command::Edit { id, action } => edit(client, id, action).await,
         Command::ItemChange {
             id,
             inbox,
@@ -1233,6 +1281,108 @@ fn tag_choice(text: String) -> TagChoice {
 }
 
 /// A call with no body to print.
+/// Runs `action` on the item `id` as the viewer's command does: the core's check, then
+/// the one-change request.
+async fn edit(client: &ApiClient, id: ItemId, action: EditAction) -> Result<Value, Failure> {
+    let not_valid = |problem| Failure::Edit(EditError::NotValid { problem });
+    let sent = match action {
+        EditAction::AddTag { tag } => {
+            let tag = match tag.parse() {
+                Ok(id) => TagToAdd::Existing { id },
+                Err(_) => TagToAdd::New { name: tag },
+            };
+            let change = add_tag_change(&tag).map_err(not_valid)?;
+            client.change_item_tags(id, change).await.map(|_| ())
+        }
+        EditAction::RemoveTag { tag } => client
+            .change_item_tags(id, remove_tag_change(tag))
+            .await
+            .map(|_| ()),
+        EditAction::Set { key, value } => {
+            let fields = client.fields().await?;
+            let value = typed_value(&key, &value, &fields).map_err(not_valid)?;
+            let change = change_for(&key, Some(value), &fields).map_err(not_valid)?;
+            client.change_item_fields(id, change).await
+        }
+        EditAction::Clear { key } => {
+            let fields = client.fields().await?;
+            let change = change_for(&key, None, &fields).map_err(not_valid)?;
+            client.change_item_fields(id, change).await
+        }
+    };
+    sent.map_err(|error| Failure::Edit(error.into()))?;
+    Ok(json!({"done": true}))
+}
+
+/// `text` as a value of the kind `set_field` takes for `key`.
+fn typed_value(
+    key: &str,
+    text: &str,
+    fields: &[hoard_api::Field],
+) -> Result<DetailsValue, ValueProblem> {
+    let kind = field_kind(key, fields).ok_or(ValueProblem::WrongType)?;
+    Ok(match kind {
+        FieldKind::Text => DetailsValue::Text {
+            value: text.to_owned(),
+        },
+        FieldKind::Url => DetailsValue::Url {
+            value: text.to_owned(),
+        },
+        FieldKind::Number => DetailsValue::Number {
+            value: text.trim().parse().map_err(|_| ValueProblem::NotANumber)?,
+        },
+        FieldKind::Rating => DetailsValue::Rating {
+            value: text.trim().parse().map_err(|_| ValueProblem::OutOfRange)?,
+        },
+        FieldKind::Date => DetailsValue::Date {
+            ms: text.trim().parse().map_err(|_| ValueProblem::WrongType)?,
+        },
+        FieldKind::YesNo => DetailsValue::YesNo {
+            value: match text.trim() {
+                "yes" | "true" => true,
+                "no" | "false" => false,
+                _ => return Err(ValueProblem::WrongType),
+            },
+        },
+        FieldKind::Choice => DetailsValue::Choice {
+            name: text.to_owned(),
+        },
+        FieldKind::Moment => return Err(ValueProblem::WrongType),
+    })
+}
+
+/// A field as `details` prints it.
+fn field_json(field: &DetailsField) -> Value {
+    let kind = match field.kind {
+        FieldKind::Text => "text",
+        FieldKind::Url => "url",
+        FieldKind::Number => "number",
+        FieldKind::Rating => "rating",
+        FieldKind::Date => "date",
+        FieldKind::YesNo => "yes_no",
+        FieldKind::Choice => "choice",
+        FieldKind::Moment => "moment",
+    };
+    let value = field.value.as_ref().map(|value| match value {
+        DetailsValue::Text { value } | DetailsValue::Url { value } => json!(value),
+        DetailsValue::Number { value } => json!(value),
+        DetailsValue::Rating { value } => json!(value),
+        DetailsValue::Date { ms } => json!(ms),
+        DetailsValue::YesNo { value } => json!(value),
+        DetailsValue::Choice { name } => json!(name),
+        DetailsValue::Moment { ms, by } => json!({"ms": ms, "by": by}),
+    });
+    json!({
+        "key": field.key,
+        "name": field.name,
+        "kind": kind,
+        "value": value,
+        "editable": field.editable,
+        "choices": field.choices,
+        "link": field.link,
+    })
+}
+
 fn done(result: Result<(), ClientError>) -> Result<Value, Failure> {
     result?;
     Ok(json!({"done": true}))
@@ -1320,6 +1470,7 @@ fn failure_message(failure: Failure) -> String {
         Failure::Usage(message) => message,
         Failure::Client(error) => error.to_string(),
         Failure::Upload(error) => error.to_string(),
+        Failure::Edit(error) => format!("{error:?}"),
     }
 }
 
@@ -1697,6 +1848,77 @@ mod tests {
         );
         assert!(reported.is_empty());
         assert_eq!(written, None);
+    }
+
+    #[test]
+    fn edit_sends_the_viewers_one_change_and_nothing_for_a_value_the_check_refuses() {
+        use hoard_core::api::DeviceToken;
+        use hoard_core::http::testing::{Route, ScriptedServer};
+        let id = ItemId::new_v7(1, [7; 10]);
+        let fields_path = "/api/fields";
+        let edit_path = format!("/api/items/{id}/fields");
+        let core = Core::new().unwrap();
+        let (done, refused, requests) = core
+            .block_on(async move {
+                let server = ScriptedServer::start(vec![
+                    Route::new(fields_path)
+                        .head(
+                            200,
+                            &[
+                                ("content-type", "application/json"),
+                                ("content-length", "2"),
+                            ],
+                        )
+                        .chunk("[]")
+                        .finish(),
+                    Route::new(edit_path.clone())
+                        .head(204, &[("content-length", "0")])
+                        .finish(),
+                ])
+                .await
+                .unwrap();
+                let client = ApiClient::with_token(
+                    Arc::new(ReqwestHttpClient::new()),
+                    server.url(""),
+                    DeviceToken::new("t".into()),
+                );
+                let set = |value: &str| Command::Edit {
+                    id,
+                    action: EditAction::Set {
+                        key: "rating".into(),
+                        value: value.into(),
+                    },
+                };
+                let done = call(set("4"), &client).await.map_err(failure_message);
+                let refused = call(set("9"), &client).await.map_err(failure_message);
+                (done, refused, server.requests())
+            })
+            .unwrap();
+        assert_eq!(done, Ok(json!({"done": true})));
+        assert_eq!(refused, Err("NotValid { problem: OutOfRange }".to_owned()));
+        let patches: Vec<_> = requests.iter().filter(|r| r.method == "PATCH").collect();
+        assert_eq!(patches.len(), 1, "nothing sent for the refused value");
+        assert_eq!(patches[0].path(), format!("/api/items/{id}/fields"));
+        assert_eq!(
+            String::from_utf8_lossy(&patches[0].body),
+            r#"{"set":[{"key":"rating","value":4}]}"#
+        );
+    }
+
+    #[test]
+    fn details_and_edit_take_their_arguments() {
+        let id = ItemId::new_v7(1, [7; 10]).to_string();
+        let cli = Cli::try_parse_from(["hoard-dev", "edit", &id, "set", "weight", "-2"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Edit { action: EditAction::Set { key, value }, .. } if key == "weight" && value == "-2"
+        ));
+        let cli = Cli::try_parse_from(["hoard-dev", "edit", &id, "add-tag", "Cats"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Edit { action: EditAction::AddTag { tag }, .. } if tag == "Cats"
+        ));
+        assert!(Cli::try_parse_from(["hoard-dev", "details", &id]).is_ok());
     }
 
     #[test]

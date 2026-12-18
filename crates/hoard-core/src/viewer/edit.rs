@@ -229,6 +229,16 @@ pub fn remove_tag_change(tag: i64) -> ItemTagsChange {
     }
 }
 
+/// The kind of value `set_field` takes for `key`, checked against `fields`, the custom
+/// fields read: `Text` for `title` and `description`; `None` for a key that is no field
+/// that can be edited.
+pub fn field_kind(key: &str, fields: &[Field]) -> Option<FieldKind> {
+    editable(key, fields).map(|(_, kind, _)| match kind {
+        Kind::Title | Kind::Description => FieldKind::Text,
+        Kind::Field(kind) => kind,
+    })
+}
+
 /// What a value of a field is, by its kind.
 enum Kind {
     Title,

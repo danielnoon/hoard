@@ -31,7 +31,8 @@ mod tests;
 
 use edit::{Change, Effect};
 pub use edit::{
-    EditError, ValueProblem, add_tag_change, change_for, check_tag_name, link_of, remove_tag_change,
+    EditError, ValueProblem, add_tag_change, change_for, check_tag_name, field_kind, link_of,
+    remove_tag_change,
 };
 pub use records::{
     Details, DetailsCollection, DetailsField, DetailsFiles, DetailsTag, DetailsValue, FieldKind,

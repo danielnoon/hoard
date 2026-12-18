@@ -184,7 +184,7 @@ its own session; how many run at once is the owner's call.
   Its plan settles how a JPEG XL is read for whether it is lossless or holds a
   recompressed JPEG, what a conversion keeps of a picture's colour profile and
   metadata, and it measures the AVIF's quality setting.
-- [ ] `convert-video-and-sound` (large; after `convert-pictures`): a video outside the
+- [x] `convert-video-and-sound` (large; after `convert-pictures`): a video outside the
   set becomes AV1 by SVT-AV1 with Opus sound in MP4, its streams that are in the set
   copied and a file with only a wrong container repackaged; sound becomes FLAC or Opus,
   or is repackaged when only its container is outside the set. One conversion runs at

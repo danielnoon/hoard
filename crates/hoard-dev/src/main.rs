@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use hoard_api::{
@@ -232,6 +232,7 @@ enum Command {
     /// The tus version and extensions the server speaks.
     UploadOptions,
     /// Uploads a file, or sends the rest of one with --resume; prints the upload's ID.
+    /// Progress goes to stderr, at most once a second and at 100 %.
     Upload {
         file: PathBuf,
         /// Send the rest of this upload instead of making one.
@@ -247,7 +248,8 @@ enum Command {
         id: String,
     },
     /// Uploads each file and commits it as an item of its own, with the options; prints
-    /// each outcome. The first failure stops it.
+    /// each outcome, and each upload's progress to stderr at most once a second and at
+    /// 100 %. The first failure stops it.
     Add {
         #[arg(required = true)]
         files: Vec<PathBuf>,
@@ -970,8 +972,29 @@ fn upload_id(text: &str) -> Result<UploadId, Failure> {
     UploadId::parse(text).ok_or_else(|| Failure::Usage(format!("{text:?} is not an upload ID")))
 }
 
+/// Decides which progress reports are printed: the first, one a second after the last
+/// printed, and the one that ends the upload.
+#[derive(Default)]
+struct Throttle {
+    last: Option<Instant>,
+}
+
+impl Throttle {
+    fn should_print(&mut self, now: Instant, sent: u64, length: u64) -> bool {
+        let due = self
+            .last
+            .is_none_or(|last| now.saturating_duration_since(last) >= Duration::from_secs(1));
+        if due || sent == length {
+            self.last = Some(now);
+            true
+        } else {
+            false
+        }
+    }
+}
+
 /// Makes the upload of `file` unless `resume` names one, and sends it, writing the
-/// progress to stderr.
+/// progress to stderr through a [`Throttle`].
 async fn send_file(
     client: &ApiClient,
     file: &std::path::Path,
@@ -993,14 +1016,22 @@ async fn send_file(
             id
         }
     };
+    let throttle = std::sync::Mutex::new(Throttle::default());
     uploader
         .send(&id, &source, &|progress| {
-            eprintln!(
-                "{}: {} of {} bytes",
-                file.display(),
+            let print = throttle.lock().expect("throttle lock").should_print(
+                Instant::now(),
                 progress.sent,
-                progress.length
-            )
+                progress.length,
+            );
+            if print {
+                eprintln!(
+                    "{}: {} of {} bytes",
+                    file.display(),
+                    progress.sent,
+                    progress.length
+                )
+            }
         })
         .await?;
     Ok(id)
@@ -1325,6 +1356,24 @@ fn failure_message(failure: Failure) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn progress_prints_first_then_once_a_second_and_always_at_the_end() {
+        use super::Throttle;
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut throttle = Throttle::default();
+        assert!(throttle.should_print(at(0), 0, 100));
+        assert!(!throttle.should_print(at(10), 10, 100));
+        assert!(!throttle.should_print(at(999), 20, 100));
+        assert!(throttle.should_print(at(1000), 30, 100));
+        assert!(!throttle.should_print(at(1500), 40, 100));
+        // The last one is printed whenever it comes.
+        assert!(throttle.should_print(at(1600), 100, 100));
+        assert!(!throttle.should_print(at(2000), 50, 100));
+        assert!(throttle.should_print(at(2600), 60, 100));
+    }
+
     use clap::CommandFactory;
 
     use super::*;

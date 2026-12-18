@@ -158,8 +158,12 @@ Each is a named test passing in CI unless it says otherwise.
 
 ## State
 
-Approved by the owner, 2026-12-18.
+Approved by the owner, 2026-12-18. Built by the implementer: all plan steps 1-7 and their
+tests (unit tests in `uploads/tests.rs`, `api/calls.rs`, `upload_queue/{records,walk}.rs`,
+`hoard-dev` throttle; integration tests in `tests/uploads.rs` and `tests/upload_queue.rs`);
+`core.md` already matched the code. Local tests and clippy of `hoard-core` and `hoard-dev`
+pass; CI not yet run.
 
 ## Next step
 
-The implementer starts at plan step 1.
+The orchestrator reviews the diff, pushes, and reads the CI run.

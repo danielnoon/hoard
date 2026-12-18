@@ -269,7 +269,7 @@ Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)), 
 and `reconcile` (below). To come, each with its slice: `convert` ([Formats](#formats)), fetch a URL, apply an
 image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 
-- **`probe`** (`hoard_server::probe`, `probe-and-metadata`, `format-set`): one job per
+- **`probe`** (`hoard_server::probe`, `probe-and-metadata`, `format-set`, `refused-files`): one job per
   new item, enqueued alone by the commit that makes it, payload `{item, time_zone,
   device}`, `device` the one that committed the item (a payload without it reads as
   null); concurrency 2, the other settings the defaults. For a processing item it first
@@ -278,19 +278,25 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   cannot read, or one that is neither in the set nor convertible [refuses](#from-a-file-to-a-ready-item)
   the item. A refused item is deleted in a task of its own, as one of `purge`'s batches
   is: take the store's `Removal`; in one write `items::refuse` deletes the item, still
-  processing, and the `blobs` rows nothing else names (`purge::delete_items`); remove
-  those blobs' files and thumbnails (`purge::remove_files`); drop the guard. It
-  publishes nothing, a file that cannot be removed is logged and left to reconcile, and
-  the job succeeds. Otherwise it reads every version of every page, sets each version's
+  processing, and the `blobs` rows nothing else names (`purge::delete_items`), and keeps
+  its `refused_items` row, `not_media` for a file `ffprobe` refused or that is neither
+  and `not_convertible` for a version with no local file; remove those blobs' files and
+  thumbnails (`purge::remove_files`); drop the guard; publish `item_refused` with the
+  payload's device and the item's sensitivity as `hidden`. A file that cannot be
+  removed is logged and left to reconcile, and the job succeeds. Otherwise it reads every version of every page, sets each version's
   kind, media type, width, height and duration where they differ, and fills the item's
   content date, title and artist where they are empty. For a ready item, which it never
   judges, it then publishes `items_changed` with `device: null` when it changed
   anything; for a processing one it publishes nothing of its own (below). The write
-  that ends it, on success and on failing for good alike, enqueues the item's
-  `thumbnails` when the item still exists, is processing and has no `thumbnails` job
-  queued or running (`items::ready::awaits_thumbnails`), so a refused item gets none. A
-  convertible file goes on to `thumbnails` as one in the set does until
-  `convert-pictures`. Details under [Derivatives](#derivatives).
+  that ends it, when it fails for good (a missing `ffprobe`, its last attempt) and the
+  item is still processing, [refuses](#from-a-file-to-a-ready-item) the item: `items::refuse`
+  deletes it with `not_convertible`, the job answers `item_refused` with its payload's
+  device, enqueues nothing, and leaves the files to reconcile. Otherwise, on success or
+  on failing for good on an item ready or gone, it enqueues the item's `thumbnails` when
+  the item still exists, is processing and has no `thumbnails` job queued or running
+  (`items::ready::awaits_thumbnails`), so a refused item gets none. A convertible file
+  goes on to `thumbnails` as one in the set does until `convert-pictures`. Details
+  under [Derivatives](#derivatives).
 - **`thumbnails`** (`hoard_server::thumbnails::MakeThumbnails`, `derivatives`): one job
   per new item, enqueued by the write that ends its `probe`, payload `{item, device}` as
   `probe`'s; concurrency 2, the other settings the defaults. It makes the thumbnails of
@@ -298,8 +304,10 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
 - **Ready** ([decision
   0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)). A new item
   is [processing](#items) until both its `probe` and its `thumbnails` jobs have ended:
-  succeeded (a change made, nothing to do, a file that has no thumbnail) or failed after
-  their attempts. Each, in the write that ends it ([Finishing](#jobs), below;
+  `probe` succeeded (a change made, nothing to do), and `thumbnails` succeeded (a file
+  that has no thumbnail included) or failed after its attempts; a `probe` that fails for
+  good refuses the item instead (above; [decision
+  0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)). Each, in the write that ends it ([Finishing](#jobs), below;
   `items::ready::end_job`), looks, through an index of the queued and running jobs by
   the item their payload names (migration `0012-items-processing`), for a `probe` or
   `thumbnails` job of the item still queued or running; when there is none it sets the
@@ -308,16 +316,22 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   enqueues `thumbnails` before it looks, so the probe finds that job pending and
   `thumbnails` is the one that makes the item ready, its first notice carrying the
   device that committed it: that device reloads at once, others read "may have
-  changed". No `items_changed` names a processing item, so nothing about a tile changes
-  after it appears. Each item's own jobs end and announce it, so a second item sharing
+  changed". No `items_changed` names a processing item but `purge`'s, so nothing about
+  a tile changes after it appears. Each item's own jobs end and announce it, so a second item sharing
   a blob whose thumbnails exist is announced as the first was (issue #108). A job
   requeued by a stop or a crash leaves the item processing until it ends; an item
   purged or refused while processing is gone, and its jobs find nothing to set.
-- **The ready sweep.** `Server::open`, after recovering the jobs, makes ready in one
-  write (`items::ready::sweep`) every processing item that has no queued or running `probe` or `thumbnails`
-  job: those whose job the runner ended itself (failed at recovery after its attempts,
-  or of a kind it did not know). It publishes nothing:
-  no stream is open yet, and a client reads every place again at its (re)connection.
+- **The ready sweep.** `Server::open`, after recovering the jobs, ends in one write
+  (`items::ready::sweep`) every processing item that has no queued or running `probe` or
+  `thumbnails` job: those whose job the runner ended itself (failed at recovery after
+  its attempts, or of a kind it did not know). It makes ready one that a failed
+  `thumbnails` job names (`json_extract(payload, '$.item')`, read from the jobs table,
+  since failed jobs are in no index), since only `thumbnails` may fail and leave its
+  item to become ready, and refuses any other with `not_convertible` (`items::refuse`:
+  its rows deleted, its `refused_items` row kept, its files left to reconcile). It
+  answers both counts, which `Server::open` logs when either is above 0. It publishes
+  nothing: no stream is open yet, a client reads every place again at its
+  (re)connection, and an upload waiting for a refused item reads its 410 then.
 - **`purge`** (`hoard_server::purge::Purge`, `trash-purge`): emptying the Trash, payload
   `{until, device}`; concurrency 1, the other settings the defaults. `POST
   /api/trash/empty` ([Trash](#trash)) enqueues it, with the time read inside its write as
@@ -335,7 +349,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   refers to; remove those blobs' files and both thumbnails; drop the guard; publish
   `items_changed` with the batch's ready items, places `trash` and the asking device, the
   sensitive ones in a notice of their own with `hidden`. Its processing items are
-  named in those notices too, the only notice that names a processing item, so that an
+  named in those notices too, after the ready ones (`purge::Batch::processing`, with
+  each one's sensitivity), the only `items_changed` that names a processing item, so that an
   upload waiting for one reads it at once and finds it gone (owner's choice,
   2026-12-17, issue #198); an item hidden while processing from an uploader who does
   not see sensitive items still leaves that upload waiting until its stream next
@@ -364,7 +379,9 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   files whose modified time is more than 30 days old (`blobs::HELD_FOR`; [decision
   0074](../decisions/0074-reconcile-holds-what-no-row-names.md)) with their thumbnails,
   except a file a row names whose `put_back` failed in this run; rows are not read again
-  for this step. So a database restored from an older backup loses no file for 30 days,
+  for this step. Then, in one write, it deletes the `refused_items` rows older than 30
+  days (`items::refuse::prune`; [Refusing](#from-a-file-to-a-ready-item)), a failure
+  counting as one of the step's. So a database restored from an older backup loses no file for 30 days,
   and putting the newer one back restores them with their thumbnails. A file it cannot
   hold, put back or expire, or a thumbnail it cannot delete, is
   logged and counted, and the run goes on; at the end a count above 0 fails the run as
@@ -403,12 +420,15 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   `failed` with its last error and when it failed; nothing prunes failed jobs yet
   (owner's choice, 2026-12-08). A kind may write in the transaction that ends its job,
   on success and on failing for good alike, and publish once it has committed: `probe`
-  and `thumbnails` set their item [ready](#jobs) there (`Job::ended`, given the
-  transaction after the job's own row is written, answering an `ItemsChange` to publish).
+  and `thumbnails` set their item [ready](#jobs) there, and a `probe` failed for good
+  refuses its item (`Job::ended`, given the transaction after the job's own row is
+  written and the `jobs::Outcome`, `Succeeded` or `Failed`, answering an
+  `events::Notice` to publish: `Items(ItemsChange)` or `Refused(Refusal)`, which the
+  runner hands to `Events::notice`).
   If that write fails, the job has not ended: it is written down as to be retried after
   its attempt's delay, whatever attempts it has left, with that write's error. A job requeued
   by a stop or a crash has not ended. A job the runner fails itself (an unknown kind,
-  or at recovery after its attempts) runs no such write; the ready sweep covers its
+  or at recovery after its attempts) runs no such write; the ready sweep ends its
   item. A job may run more than once (below), so a kind's effects are the same when it
   runs again.
 - **Retries.** A job's failure is either worth retrying (a network error, a busy
@@ -669,12 +689,8 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
 
 ### Not built yet
 
-Until `formats-server`'s slices land, the code on `main` refuses an item only when its
-probe finds a file that is neither in the set nor convertible, and tells no one of it:
-a `probe` that fails ends as one that succeeded and enqueues `thumbnails`, an item whose
-`probe` the runner failed itself is made ready by the ready sweep, nothing is
-converted, a convertible file becomes ready as it was added, and a version has no
-original. Each
+Until `formats-server`'s slices land, nothing is converted: a convertible file becomes
+ready as it was added, a version has no original, and no `convert` job refuses. Each
 [slice](../ROADMAP.md#server-and-core) removes its part of this paragraph.
 
 ## Derivatives
@@ -1181,7 +1197,11 @@ and value, only those the item has, by the field's lowercase name) and state; bl
 named `b3:` and 64 hex digits. The paths are those `GET /api/tags/{id}` and
 `GET /api/collections/{id}` give; `PATCH /api/items/{id}/tags` still answers `TagRef`s.
 `not_found` answers an ID that is no item, a sensitive item for
-a caller who does not see them, and a trashed one for a caller without `triage`.
+a caller who does not see them, and a trashed one for a caller without `triage`. An ID
+that is no item but was [refused](#from-a-file-to-a-ready-item) in the last 30 days
+answers 410 with the reason as its code, `not_media` or `not_convertible`
+(`items::refuse::refused`), a sensitive one only to a caller who sees sensitive items
+and `not_found` to any other. The item's other endpoints answer `not_found` for it.
 `items::find` reads pages through their versions, so it relies on every page having a
 default version ([data-model.md](data-model.md#items-and-their-files)); M3's operations
 on versions keep that rule.
@@ -1201,10 +1221,11 @@ document), and its [files and thumbnails](#media) are
 served, so the uploader and Show reach it. Its tags and collections are written at the
 commit and show once it is ready. Becoming ready sets neither the changed date nor
 changed by: it is not an edit. `PATCH /api/items/{id}` changes the other states of a
-processing item and leaves it processing. No `items_changed` names a processing item:
-its commit, its probe and any edit to it (its states, tags, fields or collections)
-publish nothing about it, and the notice that makes it ready is its first. The Trash's
-emptying purges a trashed processing item too, announcing nothing ([Trash](#trash)).
+processing item and leaves it processing. No `items_changed` names a processing item
+but the Trash's emptying: its commit, its probe and any edit to it (its states, tags,
+fields or collections) publish nothing about it, and the notice that makes it ready is
+its first, or the `item_refused` that refuses it its only one. The Trash's emptying
+purges a trashed processing item too, naming it in its notice ([Jobs](#jobs)).
 
 `PATCH /api/items/{id}` (`triage`) takes `inbox`, `sensitive` and `trashed`, each a
 boolean and each optional, and applies those given in that order in one write: all or
@@ -1499,8 +1520,8 @@ Built by `trash-purge`, in `api::trash` ([decision
 0049](../decisions/0049-the-trash-is-emptied-by-a-job-behind-a-gate.md)). The Trash's grid
 is under [Grids](#grids); like every grid it leaves out a [processing](#items) item.
 A processing item reaches the Trash only by `PATCH /api/items/{id}`; the `purge` job
-deletes it with the others, after the ready ones, and leaves it out of its notices and
-its progress.
+deletes it with the others, after the ready ones, names it in its notices (issue #198)
+and leaves it out of its progress.
 
 `POST /api/trash/empty` (`empty_trash`, which only an admin has; operation
 `empty_trash`) takes no body and, in one write, enqueues a [`purge`](#jobs) job for the
@@ -1550,6 +1571,8 @@ Every response whose status is not a success has a JSON body of one shape,
 | `code_expired` | 410 | The pairing code is past its time |
 | `offset_mismatch` | 409 | A PATCH's `Upload-Offset` is not where the upload is; the message says where it is |
 | `upload_expired` | 410 | The upload is past its time and is being deleted |
+| `not_media` | 410 | `GET /api/items/{id}` of an item refused in the last 30 days because its file is not media Hoard takes ([Refusing](#from-a-file-to-a-ready-item)) |
+| `not_convertible` | 410 | `GET /api/items/{id}` of an item refused in the last 30 days because the library could not read or convert its file |
 | `upload_incomplete` | 409 | A commit names an upload whose offset is short of its length |
 | `upload_too_large` | 413 | The upload's length exceeds the maximum (`i64::MAX`) or the free space on the library's disk |
 | `unsupported_media_type` | 415 | A PATCH's `Content-Type` is not `application/offset+octet-stream` |
@@ -1658,6 +1681,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `type` | Carries |
   |---|---|
   | `items_changed` | `items`, the IDs; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
+  | `item_refused` | `item`, the ID; `reason`, `not_media` or `not_convertible`; `device`, the device that committed the item: a processing item was [refused](#from-a-file-to-a-ready-item) and deleted, and will never be ready |
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
   | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, a deleted tag leaving its items); a client reads again what it shows of tags |
@@ -1667,8 +1691,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `sharing_changed` | `device`: the network listener was opened or closed (`PUT /api/sharing`); a client showing it reads `GET /api/sharing` again. It goes to every stream, since it says only that the switch changed (owner's choice, 2026-12-15, with `core-streams`) |
   | `reset` | Nothing: events were missed, so what is shown is fetched again |
 
-  A client reads a `type`, a `state` or a place it does not know as `unknown`, which no
-  server sends, so a server may add them without raising the API version.
+  A client reads a `type`, a `state`, a place or a reason it does not know as `unknown`,
+  which no server sends, so a server may add them without raising the API version.
 - **IDs and resuming** (owner's choice, 2026-12-09). An event's ID is
   `<instance>-<sequence>`: the instance is 16 hex digits chosen at random at each start,
   the sequence counts every event of that start from 1. The server keeps its last 1024
@@ -1694,7 +1718,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   of notices for the order of commits; what it fetches after a notice is as of then.
 - **Who gets what** (owner's choice, 2026-12-09). Every stream gets every event, except
   that a notice about items sensitive both before and after the change goes only to
-  streams whose principal sees sensitive items. A notice about an item marked or
+  streams whose principal sees sensitive items, and so does an `item_refused` for a
+  sensitive item, as its ready notice would have. A notice about an item marked or
   un-marked sensitive goes to every stream, so a grid that loses or gains it hears of it.
   Job events go to every stream. A `code_used` goes only to the streams of the user who
   made the code (an admin's included, no one else's): the hub keeps its audience
@@ -1739,15 +1764,19 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `places` is the union of
   `items::State::places` before and after, which says All when not trashed, the Inbox when
   not trashed and in it, the Trash when trashed; `hidden` is whether the items were
-  sensitive both before and after. No notice names a [processing](#items) item: each
-  publisher below leaves one out. `PATCH /api/items/{id}` does so now, and so does
+  sensitive both before and after. No `items_changed` names a [processing](#items) item
+  but `purge`'s: each other publisher below leaves one out. `PATCH /api/items/{id}` does so now, and so does
   `POST /api/items` ([Ingest](#ingest)) for an item it found; the `probe` job does so
   with `device: None`, the item's places and its sensitivity as `hidden`, when it
   changed something of a ready item; whichever of an item's `probe` and `thumbnails`
   jobs makes it ready does so with the device that committed the item ([Jobs](#jobs)),
   so that device reloads at once and others read "may have changed". The `purge` job publishes once per batch with
   the device that asked for the emptying and places `trash`, its sensitive items in a
-  notice of their own ([Jobs](#jobs)). `PATCH /api/items/{id}/tags` does so too, when it
+  notice of their own, its processing items named beside the ready ones ([Jobs](#jobs)).
+  A refused item is announced with `events.item_refused(Refusal { item, reason, device,
+  hidden })`, by the `probe` that refuses it once its files are removed, or by the
+  runner after the write that ends a `probe` failed for good, `hidden` its sensitivity;
+  the ready sweep's refusals are announced to no one. `PATCH /api/items/{id}/tags` does so too, when it
   changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
   aliased or deleted) publish `tags_changed` with the device, in `POST /api/tags`,
   `PATCH /api/tags/{id}` and `DELETE /api/tags/{id}`, and so does a tag made for a name
@@ -1939,7 +1968,8 @@ The steps, in this order:
 
 `added` makes the item [processing](#items): it is in no list until its `probe` and
 `thumbnails` jobs have ended, and `thumbnails`, which the probe's end enqueues,
-announces it ([Jobs](#jobs)); an item whose file the probe refuses is removed instead. `existing` and `restored` change no item's state, a processing match
+announces it ([Jobs](#jobs)); an item the probe refuses is removed instead, and
+announced as `item_refused`. `existing` and `restored` change no item's state, a processing match
 included, which stays processing; the answer names it all the same, and an uploader
 waits for it to be ready as for its own ([core.md](core.md)).
 

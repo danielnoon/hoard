@@ -171,6 +171,8 @@ mod tests {
             (ErrorCode::CodeExpired, StatusCode::GONE),
             (ErrorCode::OffsetMismatch, StatusCode::CONFLICT),
             (ErrorCode::UploadExpired, StatusCode::GONE),
+            (ErrorCode::NotMedia, StatusCode::GONE),
+            (ErrorCode::NotConvertible, StatusCode::GONE),
             (ErrorCode::UploadIncomplete, StatusCode::CONFLICT),
             (ErrorCode::UploadTooLarge, StatusCode::PAYLOAD_TOO_LARGE),
             (

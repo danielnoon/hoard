@@ -160,21 +160,9 @@ plan); documents compared. Extra-large review run once; its findings, sorted:
    file; `api/error.rs`'s status table for the two new codes. To fix. A real `Probe`
    failing for good through the runner needs an `ffprobe` seam: filed as an issue.
 
-Fixes 1, 3, 4 and 5 are not reviewed again: for "Not verified".
+Fixes 1, 3, 4 and 5 are not reviewed again: for "Not verified". Fixed by the
+implementer, 2026-12-17: 1 (23fe1c5), 3 and 4 (60668e3), 5 (the next commit).
 
 ## Next step
 
-The implementer fixes review findings 1, 3, 4 and 5:
-
-1. `hoard-core/src/upload_queue/wait.rs`: a read answering 410 settles the row as a 404
-   does today (`Added { item: None }`), with a unit or integration test in the style of
-   the existing 404 one. Update core.md's sentence on the 404 to say 404 or 410 (the
-   reason shown is `vm-formats`').
-3. `refused_items` keeps whether the item was trashed (amend migration 0018, which is
-   not merged yet) and `refused()` answers it only to an actor who could have seen the
-   item: not sensitive or sees sensitive, and not trashed or has `triage`, as the item
-   read decides. Test beside the sensitive one in `tests/items.rs`.
-4. `refused()` answers only rows refused within `blobs::HELD_FOR` of now. Unit test.
-5. A test of the probe's own refusal of a version whose blob has no local file:
-   `not_convertible` row and `item_refused`. Extend `api/error.rs`'s status table test
-   with `NotMedia` and `NotConvertible`.
+The orchestrator pushes, reads CI on the head commit, and closes the slice.

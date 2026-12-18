@@ -1481,4 +1481,90 @@ mod tests {
         .unwrap();
         assert!(ffprobe(&path).await.unwrap().is_none());
     }
+
+    #[tokio::test]
+    async fn a_version_with_no_local_file_refuses_its_item_as_not_convertible_and_says_so() {
+        use crate::blobs::{BlobId, BlobStore, Stored};
+        use crate::db::{self, Database};
+        use crate::events::{Events, Next};
+        use crate::items::{NewItem, NewVersion};
+        use crate::thumbnails::Thumbnails;
+        use hoard_api::ServerEvent;
+
+        let scratch = crate::scratch::Scratch::new();
+        let database = Database::open(&scratch.path().join(db::FILE)).unwrap();
+        let hub = Events::new();
+        // Its blob has a row but no file in the store.
+        let item = database
+            .write(|tx| {
+                let item = items::create(
+                    tx,
+                    &NewItem {
+                        pages: vec![NewVersion {
+                            blob: Stored {
+                                id: BlobId::of(b"never stored"),
+                                size: 12,
+                            },
+                            file_name: None,
+                            media_type: None,
+                            kind: Kind::Image,
+                        }],
+                        attachments: vec![],
+                    },
+                    1,
+                )
+                .unwrap();
+                tx.execute(
+                    "UPDATE items SET sensitive = 1 WHERE id = ?1",
+                    [item.as_bytes().as_slice()],
+                )?;
+                Ok::<_, db::Error>(item)
+            })
+            .await
+            .unwrap();
+        let mut subscription = hub.subscribe(None);
+        let (context, _events, _stop) = jobs::Context::for_test(
+            database.clone(),
+            BlobStore::open(scratch.path()).unwrap(),
+            Thumbnails::open(scratch.path()).unwrap(),
+            hub.clone(),
+        );
+        Probe {
+            item,
+            time_zone: None,
+            device: Some(4),
+        }
+        .run(context)
+        .await
+        .unwrap();
+
+        let (left, reason): (i64, Option<String>) = database
+            .read(move |connection| {
+                let left =
+                    connection.query_row("SELECT count(*) FROM items", [], |row| row.get(0))?;
+                let reason = connection
+                    .query_row(
+                        "SELECT reason FROM refused_items WHERE item_id = ?1",
+                        [item.as_bytes().as_slice()],
+                        |row| row.get(0),
+                    )
+                    .ok();
+                Ok::<_, db::Error>((left, reason))
+            })
+            .await
+            .unwrap();
+        assert_eq!((left, reason.as_deref()), (0, Some("not_convertible")));
+        let Some(Next::Event(published)) = subscription.next().await else {
+            panic!("no event");
+        };
+        assert!(published.hidden);
+        assert_eq!(
+            published.event,
+            ServerEvent::ItemRefused {
+                item,
+                reason: RefusalReason::NotConvertible,
+                device: Some(4),
+            }
+        );
+    }
 }

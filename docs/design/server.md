@@ -265,11 +265,11 @@ in the server (`hoard_server::jobs`). A job is enqueued in the same transaction 
 change that needs it, so the two cannot disagree. No whole-library work ever runs inside
 an HTTP request. New kinds of analysis are added as new job kinds.
 
-Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)), `purge`
-and `reconcile` (below). To come, each with its slice: `convert` ([Formats](#formats)), fetch a URL, apply an
+Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)), `convert`
+([Formats](#formats)), `purge` and `reconcile` (below). To come, each with its slice: fetch a URL, apply an
 image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 
-- **`probe`** (`hoard_server::probe`, `probe-and-metadata`, `format-set`, `refused-files`): one job per
+- **`probe`** (`hoard_server::probe`, `probe-and-metadata`, `format-set`, `refused-files`, `convert-pictures`): one job per
   new item, enqueued alone by the commit that makes it, payload `{item, time_zone,
   device}`, `device` the one that committed the item (a payload without it reads as
   null); concurrency 2, the other settings the defaults. For a processing item it first
@@ -285,35 +285,64 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   payload's device and the item's sensitivity as `hidden`. A file that cannot be
   removed is logged and left to reconcile, and the job succeeds. Otherwise it reads every version of every page, sets each version's
   kind, media type, width, height and duration where they differ, and fills the item's
-  content date, title and artist where they are empty. For a ready item, which it never
+  content date, title and artist where they are empty. In the same write it sets
+  `versions.convertible` (migration `0019-originals`) on each default version it
+  judged: 1 for a convertible picture or animation, 0 otherwise; a convertible video or
+  sound stays as it was added until `convert-video-and-sound`. For a ready item, which it never
   judges, it then publishes `items_changed` with `device: null` when it changed
   anything; for a processing one it publishes nothing of its own (below). The write
   that ends it, when it fails for good (a missing `ffprobe`, its last attempt) and the
   item is still processing, [refuses](#from-a-file-to-a-ready-item) the item: `items::refuse`
   deletes it with `not_convertible`, the job answers `item_refused` with its payload's
   device, enqueues nothing, and leaves the files to reconcile. Otherwise, on success or
-  on failing for good on an item ready or gone, it enqueues the item's `thumbnails` when
-  the item still exists, is processing and has no `thumbnails` job queued or running
-  (`items::ready::awaits_thumbnails`), so a refused item gets none. A convertible file
-  goes on to `thumbnails` as one in the set does until `convert-pictures`. Details
-  under [Derivatives](#derivatives).
+  on failing for good on an item ready or gone, when the item still exists and is
+  processing, it enqueues a `convert` for each page whose default version is
+  convertible and not an original (`convert::enqueue_for`, unless a `convert` of the
+  item is queued or running already), and when it enqueued none, the item's
+  `thumbnails` if it has no `thumbnails` job queued or running
+  (`items::ready::awaits_thumbnails`), so a refused item gets none. Details under
+  [Derivatives](#derivatives).
+- **`convert`** (`hoard_server::convert::Convert`, `convert-pictures`): one job per page
+  to convert, enqueued by the write that ends the item's `probe`, payload `{item, page,
+  device}`, `page` the page's row ID and `device` as `probe`'s; concurrency 1, the other
+  settings the defaults. It reads the page's default version, and does nothing when the
+  item is no longer processing, the version is not convertible or the page has an
+  original already (it ran before). It judges the conversion (`formats::conversion`,
+  [Converting](#converting)), converts the file in memory, and stores it: it takes the
+  store's `Pin`, writes the bytes through a `BlobWriter`, and holds the pin through one
+  write that, only if the page still has no original and the item is processing,
+  records the blob, sets the version it converted `is_default = 0, is_original = 1`,
+  and adds the conversion as the page's default version (kind, media type, width and
+  height of the conversion, the original's file name with the extension `.png`,
+  `.avif` or `.webp`, added now). So a stop or a crash at any point leaves the page
+  unconverted or converted, and a second run finds it converted. It reports no
+  progress yet (`convert-video-and-sound`). A file the store does not have, one
+  `ffprobe` cannot read, a picture `image` and `ffmpeg` cannot decode, one whose decoded
+  pixels would take more than 1 GiB, a missing encoder or a missing `ffmpeg` fail it for
+  good; `ffmpeg` running over 10 minutes, or failing to start, is retried. The write
+  that ends it, when it fails for good and the item is still processing, refuses the
+  item as the probe's does (`not_convertible`, `item_refused`, the files left to
+  reconcile); otherwise it enqueues the item's `thumbnails` once no `convert` of the
+  item is queued or running and none is (`items::ready::converting`,
+  `awaits_thumbnails`).
 - **`thumbnails`** (`hoard_server::thumbnails::MakeThumbnails`, `derivatives`): one job
-  per new item, enqueued by the write that ends its `probe`, payload `{item, device}` as
+  per new item, enqueued by the write that ends its `probe`, or its last `convert`, payload `{item, device}` as
   `probe`'s; concurrency 2, the other settings the defaults. It makes the thumbnails of
   the first page's default version. Details under [Derivatives](#derivatives).
 - **Ready** ([decision
   0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)). A new item
-  is [processing](#items) until both its `probe` and its `thumbnails` jobs have ended:
-  `probe` succeeded (a change made, nothing to do), and `thumbnails` succeeded (a file
-  that has no thumbnail included) or failed after its attempts; a `probe` that fails for
-  good refuses the item instead (above; [decision
+  is [processing](#items) until its `probe`, its `convert` jobs and its `thumbnails` job
+  have ended: `probe` and each `convert` succeeded, and `thumbnails` succeeded (a file
+  that has no thumbnail included) or failed after its attempts; a `probe` or a `convert`
+  that fails for good refuses the item instead (above; [decision
   0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)). Each, in the write that ends it ([Finishing](#jobs), below;
   `items::ready::end_job`), looks, through an index of the queued and running jobs by
-  the item their payload names (migration `0012-items-processing`), for a `probe` or
-  `thumbnails` job of the item still queued or running; when there is none it sets the
+  the item their payload names (migration `0012-items-processing`), for a `probe`,
+  `convert` or `thumbnails` job of the item still queued or running; when there is none it sets the
   item ready, and once that has committed publishes `items_changed` with its payload's
   device, the item's places and its sensitivity as `hidden`. The probe's ending write
-  enqueues `thumbnails` before it looks, so the probe finds that job pending and
+  enqueues its `convert` jobs or `thumbnails` before it looks, as the last `convert`'s
+  enqueues `thumbnails`, so each finds a job pending and
   `thumbnails` is the one that makes the item ready, its first notice carrying the
   device that committed it: that device reloads at once, others read "may have
   changed". No `items_changed` names a processing item but `purge`'s, so nothing about
@@ -322,8 +351,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   requeued by a stop or a crash leaves the item processing until it ends; an item
   purged or refused while processing is gone, and its jobs find nothing to set.
 - **The ready sweep.** `Server::open`, after recovering the jobs, ends in one write
-  (`items::ready::sweep`) every processing item that has no queued or running `probe` or
-  `thumbnails` job: those whose job the runner ended itself (failed at recovery after
+  (`items::ready::sweep`) every processing item that has no queued or running `probe`,
+  `convert` or `thumbnails` job: those whose job the runner ended itself (failed at recovery after
   its attempts, or of a kind it did not know). It makes ready one that a failed
   `thumbnails` job names (`json_extract(payload, '$.item')`, read from the jobs table,
   since failed jobs are in no index), since only `thumbnails` may fail and leave its
@@ -564,7 +593,7 @@ picture or a sound:
 | A file that is | Becomes |
 |---|---|
 | A still picture stored without loss: TIFF, BMP, PSD, QOI, TGA, PNM, EXR, a lossless JPEG XL | PNG, with up to 16 bits a channel kept |
-| Any other still picture: HEIC and HEIF, AVIF of more than 8 bits, a lossy JPEG XL, JPEG 2000 | AVIF: 8 bits, full chroma, at a quality `convert-pictures` measures |
+| Any other still picture: HEIC and HEIF, AVIF of more than 8 bits, a lossy JPEG XL, JPEG 2000 | AVIF: 8 bits, full chroma, at quality 95 ([measured](#measured-conversion-quality)) |
 | An animation outside the set: APNG, animated AVIF, animated JPEG XL, animated HEIF | Animated WebP, lossless when the source is, with its transparency |
 | A video with a stream or a container outside the set | MP4. A picture stream outside the set becomes AV1 (Main profile, 4:2:0) by SVT-AV1, at 10 bits when the source has more than 8 and at 8 otherwise; a sound stream outside it becomes Opus. A stream already in the set is copied, so a file whose streams are all in it (H.264 in MOV, AVI or MPEG-TS) is only repackaged |
 | Sound whose codec is in the set, in a container that is not: AAC as ADTS, Opus in WebM or Matroska, FLAC in Ogg | Repackaged without encoding again, into the container the set names for that codec |
@@ -588,12 +617,30 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   whether its container holds a `jbrd` box. XYB-encoded or a `jbrd` box is lossy;
   anything else, a lossy frame that is not XYB-encoded included, is taken for lossless.
   Where the server cannot tell whether a picture was stored without loss, it becomes
-  PNG.
-- Pictures are decoded as a thumbnail's source is ([Derivatives](#derivatives)) and
-  encoded in-process by `image` (its PNG encoder; ravif for AVIF), so they need no
-  encoder of ffmpeg's. Animations, video and sound are converted by the `ffmpeg`
-  program, with its `libwebp_anim`, `libsvtav1`, `libopus` and `flac` encoders
-  ([dependencies.md](dependencies.md#server)).
+  PNG. The reader is `formats::jxl::lossless`, given the file's first 64 KiB: in a
+  container it walks the boxes to a `jbrd` box (lossy) or the codestream (the `jxlc`
+  box, or the first `jxlp`), then reads the SizeHeader and the ImageMetadata up to
+  `xyb_encoded` by ISO/IEC 18181-1's bit layout; bytes that end first or do not parse
+  cannot tell.
+- **Which conversion** (`formats::conversion`, from the `ffprobe` report, the probe's
+  facts and the file's first bytes): a still picture whose picture stream is `hevc`,
+  `av1` or `jpeg2000`, or a lossy JPEG XL, becomes AVIF, any other a PNG; an animation
+  becomes animated WebP, lossless unless it is `av1` or `hevc` (an animated AVIF or
+  HEIF) or a lossy JPEG XL. An animated JPEG XL, which `ffprobe` names `jpegxl_anim`,
+  is an animation. Video and sound are left to `convert-video-and-sound`.
+- Pictures are decoded at full size and encoded in-process by `image` (its PNG encoder;
+  ravif for AVIF), so they need no encoder of ffmpeg's. `image` decodes what it can,
+  with its ICC profile and its EXIF orientation; anything else `ffmpeg` writes as one
+  PNG of the whole picture to a pipe, in `rgba64be` or `rgb48be` when its pixel format
+  has more than 8 bits a channel, else `rgba` or `rgb24`, with alpha when its pixel
+  format has it or its alpha plane is a second stream (merged as a thumbnail's is,
+  falling back to the picture alone), and turned as its display matrix says; that PNG
+  carries the ICC profile ffmpeg found. A PNG conversion keeps 16 bits a channel. An
+  AVIF's pixels are made 8-bit RGB or RGBA and converted to sRGB. Animations, video and
+  sound are converted by the `ffmpeg` program, with its `libwebp_anim`, `libsvtav1`,
+  `libopus` and `flac` encoders ([dependencies.md](dependencies.md#server)); an
+  animated WebP is `ffmpeg -c:v libwebp_anim` with `-lossless 1`, or `-quality 90` and
+  `yuva420p` for one with alpha, `-loop 0`, read from its standard output.
 - What is convertible therefore depends on the installed ffmpeg, its encoders as well
   as its decoders. A conversion whose encoder is missing fails for good, saying so.
 - A conversion keeps the picture's size, frame rate and orientation. For a picture
@@ -661,8 +708,8 @@ already, scored against their own decoded pixels. **The quality is 95**
 
 - The commit makes the item [processing](#items) and enqueues `probe`, as now. The probe
   reads every version and, in the write that ends it, enqueues what its findings call
-  for: a `convert` job for each page whose default version is outside the set, or
-  `thumbnails` at once when none is. The write that ends an item's last `convert`
+  for: a `convert` job for each page whose default version is a picture or an
+  animation outside the set, or `thumbnails` at once when none is. The write that ends an item's last `convert`
   enqueues `thumbnails`. So thumbnails are made of the file that has become the first
   page's default version, and the item is [ready](#jobs) when the last of its jobs has
   ended. An [original](data-model.md#items-and-their-files) is outside the set by
@@ -671,8 +718,10 @@ already, scored against their own decoded pixels. **The quality is 95**
 - **`convert`**: one job per page to convert, one running at a time, since a video
   encode uses every core. It writes the conversion through a `BlobWriter`, then in one
   write adds it as a version of the page, makes it the default, and marks the file
-  that was added as the page's original. It reports progress as any job does, and the
-  upload list shows it (owner's choice, 2026-12-16); a stop or a crash starts it over.
+  that was added as the page's original ([Jobs](#jobs)). It is to report progress as
+  any job does, and the upload list to show it (owner's choice, 2026-12-16), from
+  `convert-video-and-sound`; a picture's reports none. A stop or a crash starts it
+  over.
   **Open**, for `convert-video-and-sound` and `vm-formats`: how that progress reaches
   a row of the upload list, since a `job` event names its job and kind and no item
   ([Events](#events)); and whether a conversion can be cancelled from the list.
@@ -742,9 +791,9 @@ already, scored against their own decoded pixels. **The quality is 95**
 
 ### Not built yet
 
-Until `formats-server`'s slices land, nothing is converted: a convertible file becomes
-ready as it was added, a version has no original, and no `convert` job refuses. Each
-[slice](../ROADMAP.md#server-and-core) removes its part of this paragraph.
+Until `convert-video-and-sound` lands, a convertible video or sound is not converted:
+it becomes ready as it was added, with no original. That slice removes this
+paragraph.
 
 ## Derivatives
 
@@ -1239,7 +1288,7 @@ stays the clock's own; nothing reads one as the other. Tests rely on it in place
 between two items.
 
 `GET /api/items/{id}` (`view`) answers the item with its pages, their versions
-(`is_default` first), its attachments, its tags (`id`, `name` and `path` from the root,
+(`is_default` first, then by ID, the one with `original: true` last), its attachments, its tags (`id`, `name` and `path` from the root,
 ancestors nearest last, by lowercase name; not those they imply), the regular
 collections it is in (`id`, `name` and `path` from the top level, by lowercase name),
 built-in fields (`added_by` and `changed_by`, each with the user's name beside it as

@@ -194,17 +194,10 @@ uses them yet. The server.md table is not written.
 
 ## Next step
 
-Replanned 2026-12-17 after the measurement (eda62a4): no quality up to 95 reached 90 on
-every photo (95 gives 88.7 to 90.2; 98 is the lowest that reaches 90, larger than the
-source JPEG). The owner chose **quality 95** (`AVIF_QUALITY = 95`, speed 8); server.md's
-Converting bullet already says so. The implementer:
-
-1. Writes the table (the main one and the 96 to 100 check), the machine and the choice
-   into server.md under "Measured conversion quality", commits, and deletes the spike in
-   the next commit.
-2. Goes on from step 3. Two settled points: the animated WebP is read from `ffmpeg`'s
-   stdout (no scratch file); a decode of an AVIF whose alpha plane ravif left out falls
-   back to the picture alone, as `thumbnails::decode` does.
-3. Also makes an animated JPEG XL (`ffprobe` format `jpegxl_anim`) an animation in the
-   probe (`video_kind`), so that it is judged convertible and converted to animated
-   WebP, with a unit test over a written report.
+Built, 2026-12-17, implementer: every step of the plan and of the replan above. The
+measured table is in server.md (8bf085c) and the spike deleted (2caf2cd); the convert
+job, the probe's marks, `Version.original`, the API tests and the documents follow.
+Local runs pass (narrowed `cargo test -p hoard-server`, `cargo test -p hoard-api`,
+`cargo clippy -p hoard-server --all-targets`, `cargo xtask openapi`). Left for the
+orchestrator: push, read CI on the head commit (the core's build, the full check), the
+review, closing the slice.

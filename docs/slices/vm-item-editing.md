@@ -194,23 +194,12 @@ the tooling doc gives). Never the workspace. The Android unit tests run in CI.
 
 ## State
 
-Approved by the owner, 2026-12-18. Implemented (2026-12-18): core, both apps' details,
-the developer client and the design files (core.md; gnome-screens.md and
-android-screens.md for the link rule). Local runs pass: `tests/viewer.rs`,
-`tests/shell.rs`, the core's `viewer`, `grid` and `shell` unit tests, `hoard-dev`'s
-tests, `hoard-gnome`'s `viewer::details` tests; clippy clean on `hoard-core`,
-`hoard-dev`, `hoard-gnome`. Android's unit tests are left to CI.
-
-Departures: the commands' item id is a `String` (core.md said `i64`, which cannot hold
-an item's UUID); text that is no id answers `Gone`. The "nothing is sent" check is in
-`tests/viewer.rs` (counting requests through the desktop's client) rather than a unit
-test.
-
-Open question for the owner: the acceptance check lists `ftp:x` as `NotAWebAddress`,
-but core.md and data-model.md take any absolute URL by the server's rule, which `ftp:x`
-is. The code follows the design files (it is sent); the unit test leaves `ftp:x` out.
+Approved by the owner, 2026-12-18. Built by the implementer (8272d118..55682133).
+finish-slice: step 1 (each named test exists; run in CI), step 3 (scope matches the
+plan) done; step 2 CI running on the pushed head; step 5 review (extra-large model)
+running. Not verified: Android unit tests until CI; both apps' details on screen;
+`hoard-dev details`/`edit` against a real server.
 
 ## Next step
 
-The orchestrator: settle the `ftp:x` question, push, read CI (Android's unit tests
-included), review.
+Read the review's findings and CI's run; send defects to the implementer.

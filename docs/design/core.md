@@ -752,7 +752,7 @@ before any request) and `HoardCore`:
   no extension included, is passed over and counted in the batch's `passed_over`, and so
   is a dangling symlink whose name is not media (one whose name is media is an
   `Unreadable` row). A path
-  given on its own is always sent, whatever its name, and the library judges it (owner's
+  given on its own is always sent, whatever its name, and the library judges it ([decision 0079](../decisions/0079-a-folders-walk-takes-only-media-extensions.md), owner's
   choice, 2026-12-18, over passing over a list of extensions that are never media, and
   over sending every file).
   Calls are handled in the order made. `AddOptions` is the regular collections (ids),

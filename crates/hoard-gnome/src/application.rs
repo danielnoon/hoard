@@ -87,9 +87,6 @@ pub struct App {
     application: adw::Application,
     paths: Paths,
     settings: RefCell<Settings>,
-    /// The development copy's item a window was told to reopen; kept in the settings
-    /// until the viewer has shown it.
-    reopen_pending: RefCell<Option<String>>,
     /// What the viewer's plain wheel does: the setting, which open viewers read.
     scroll_wheel: Rc<Cell<ScrollWheel>>,
     supervisor: RefCell<Supervisor>,
@@ -157,7 +154,6 @@ impl App {
             application: application.clone(),
             scroll_wheel: Rc::new(Cell::new(settings.scroll_wheel())),
             settings: RefCell::new(settings),
-            reopen_pending: RefCell::new(None),
             paths,
             supervisor: RefCell::new(Supervisor::new()),
             process: RefCell::new(None),
@@ -773,13 +769,11 @@ impl App {
         if Profile::current() != Profile::Devel {
             return None;
         }
-        let item = self.settings.borrow().devel_item();
-        self.reopen_pending.replace(item.clone());
-        item
+        self.settings.borrow().devel_item()
     }
 
     /// In the development copy, keeps the id of the item open in `window`, or clears it;
-    /// nothing without a core, and no clearing while a reopen has not shown its item.
+    /// nothing without a core.
     fn keep_devel_item(&self, window: &Window) {
         if Profile::current() != Profile::Devel {
             return;
@@ -789,11 +783,6 @@ impl App {
             return;
         }
         let item = window.open_item();
-        // A reopen that has not shown its item leaves the key as it is.
-        if item.is_none() && self.reopen_pending.borrow().is_some() {
-            return;
-        }
-        self.reopen_pending.replace(None);
         if let Err(error) = self.settings.borrow_mut().set_devel_item(item.as_deref()) {
             eprintln!("hoard-gnome: could not keep the open item: {error}");
         }

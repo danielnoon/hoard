@@ -153,6 +153,9 @@ struct Content {
     navigation: adw::NavigationView,
     /// The viewer, while it is on the navigation view.
     viewer: RefCell<Option<Rc<ViewerPage>>>,
+    /// The id of the item the viewer was opened on by id, until the viewer has an item of
+    /// its own or is closed.
+    opened_by_id: RefCell<Option<String>>,
     /// Turns the window's own library actions (reload, search, the sidebar, the view
     /// options' button) off while the viewer is open, and on again.
     window_actions: RefCell<Option<LibraryActions>>,
@@ -431,6 +434,7 @@ impl Content {
         let Some(viewer) = self.viewer.borrow_mut().take() else {
             return;
         };
+        self.opened_by_id.replace(None);
         let viewing = viewer.tile().zip(viewer.item_id());
         drop(viewer);
         self.navigation.pop();
@@ -518,6 +522,7 @@ impl Content {
         let Some(viewer) = self.viewer.borrow_mut().take() else {
             return;
         };
+        self.opened_by_id.replace(None);
         let tile = viewer.tile();
         drop(viewer);
         self.library_actions();
@@ -615,12 +620,26 @@ impl Content {
             .maker
             .borrow()
             .as_ref()
-            .map(|(core, _)| core.viewer(id));
+            .map(|(core, _)| core.viewer(id.clone()));
         match by_id {
-            Some(Ok(viewer)) => self.open_item(viewer, None, false),
+            Some(Ok(viewer)) => {
+                let opened = self.viewer.borrow().is_none();
+                self.open_item(viewer, None, false);
+                if opened && self.viewer.borrow().is_some() {
+                    self.opened_by_id.replace(Some(id));
+                }
+            }
             Some(Err(error)) => eprintln!("hoard-gnome: no viewer of the item: {error}"),
             None => {}
         }
+    }
+
+    /// The item the viewer shows: its own, else the one it was opened on by id while the
+    /// viewer is open, else none.
+    fn shown_item_id(&self) -> Option<String> {
+        let viewer = self.viewer.borrow();
+        let viewer = viewer.as_ref()?;
+        shown_item(viewer.item_id(), self.opened_by_id.borrow().clone())
     }
 
     /// Takes a row of the sidebar the person chose: its place, unless the content is at
@@ -1572,6 +1591,7 @@ impl Window {
             grid: RefCell::new(None),
             navigation: adw::NavigationView::new(),
             viewer: RefCell::new(None),
+            opened_by_id: RefCell::new(None),
             window_actions: RefCell::new(None),
             adding: RefCell::new(None),
             progress: RefCell::new(None),
@@ -2199,7 +2219,7 @@ impl Window {
 
     /// The id of the item open in the viewer, if any.
     pub fn open_item(&self) -> Option<String> {
-        self.content.viewer.borrow().as_ref()?.item_id()
+        self.content.shown_item_id()
     }
 
     /// The place shown and the first tile shown in its grid (in the core's positions,
@@ -2359,6 +2379,11 @@ fn failure_page(
         .build()
 }
 
+/// The item the viewer shows: `own`, else `by_id`.
+fn shown_item(own: Option<String>, by_id: Option<String>) -> Option<String> {
+    own.or(by_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2421,6 +2446,16 @@ mod tests {
             library_view(&LibraryState::Stopped, true, false),
             Some((Shown::Grid, Some(Banner::Stopped)))
         );
+    }
+
+    #[test]
+    fn the_viewers_own_item_comes_before_the_one_it_was_opened_on() {
+        assert_eq!(
+            shown_item(Some("a".into()), Some("b".into())).as_deref(),
+            Some("a")
+        );
+        assert_eq!(shown_item(None, Some("b".into())).as_deref(), Some("b"));
+        assert_eq!(shown_item(None, None), None);
     }
 
     #[test]

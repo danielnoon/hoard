@@ -139,17 +139,5 @@ command itself (the orchestrator's check).
 
 ## Next step
 
-The six fixes are in (3286a5f). The orchestrator found one defect in fix 3: after a
-reopen, closing the viewer and quitting keeps the old item (`reopen_pending` is still
-set, the viewer shows none, so the key is left), and the copy reopens an item the owner
-had closed. Implementer:
-
-- Drop `reopen_pending` from `App`. Instead `Window` keeps the id of an item it opened
-  by id (`open_item_by_id`) until that viewer has an item of its own or is closed, and
-  `Window::open_item()` answers the viewer's item, else that id while its viewer is
-  open, else none. Closing the viewer clears it. `keep_devel_item` keeps only its "no
-  core, write nothing" guard. An item that no longer exists is then dropped at the next
-  quit after its viewer closes, so the slice file's noted limit goes away.
-- Tests where the window's logic can be reached without GTK; otherwise say so.
-- Tests and clippy of hoard-gnome with and without `--features devel`, fmt, commit,
-  report.
+The kept-item defect is fixed (2026-12-17): `Window` keeps `opened_by_id` until the viewer
+has its own item or closes; `App` has no `reopen_pending`. Orchestrator: finish-slice.

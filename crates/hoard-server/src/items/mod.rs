@@ -17,6 +17,7 @@ use crate::blobs::{self, BlobId};
 pub mod grid;
 pub mod order;
 pub mod ready;
+pub mod refuse;
 
 /// Why a change to an item was refused, or failed.
 #[derive(Debug)]

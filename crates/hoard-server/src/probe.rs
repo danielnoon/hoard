@@ -22,8 +22,11 @@ use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
 use crate::events::ItemsChange;
+use crate::formats::{self, Judgement};
 use crate::items::{self, Actor};
-use crate::jobs::{Context, Failure, Job};
+use crate::jobs::{self, Context, Failure, Job};
+use crate::purge;
+use crate::thumbnails::MakeThumbnails;
 
 /// The program that reads a file's streams, found on the `PATH`.
 const FFPROBE: &str = "ffprobe";
@@ -47,7 +50,19 @@ impl Job for Probe {
     const KIND: &'static str = "probe";
     const CONCURRENCY: usize = 2;
 
+    /// On success and on failing for good alike: enqueues the item's `thumbnails` when it
+    /// is still processing and has none queued or running, then ends the job as one of
+    /// those that make it ready.
     fn ended(&self, tx: &Transaction<'_>) -> Result<Option<ItemsChange>, crate::db::Error> {
+        if items::ready::awaits_thumbnails(tx, self.item)? {
+            jobs::enqueue(
+                tx,
+                &MakeThumbnails {
+                    item: self.item,
+                    device: self.device,
+                },
+            )?;
+        }
         items::ready::end_job(tx, self.item, self.device)
     }
 
@@ -70,17 +85,30 @@ impl Job for Probe {
 
         let mut updates = Vec::new();
         let mut meta = Meta::default();
-        for (index, page) in found.pages.iter().enumerate() {
+        let mut refused = false;
+        'pages: for (index, page) in found.pages.iter().enumerate() {
             for version in &page.versions {
                 if context.is_stopping() {
                     return Err(Failure::stopped());
                 }
-                let Some(path) = context.blobs().local_path(&version.blob) else {
+                // A new item's default versions are judged against the set; a ready item
+                // is never refused.
+                let judged = found.processing && version.is_default;
+                let read = match context.blobs().local_path(&version.blob) {
+                    Some(path) => read_file(&path, &zone).await?,
+                    None => None,
+                };
+                let Some(read) = read else {
+                    if judged {
+                        refused = true;
+                        break 'pages;
+                    }
                     continue;
                 };
-                let Some(read) = read_file(&path, &zone).await? else {
-                    continue;
-                };
+                if judged && read.judgement == Judgement::Neither {
+                    refused = true;
+                    break 'pages;
+                }
                 let Some(kind) = read.facts.kind else {
                     continue;
                 };
@@ -110,6 +138,17 @@ impl Job for Probe {
             }
         }
 
+        if refused {
+            // A task of its own, so that a job dropped at the stop deadline still removes
+            // the files of the rows it deleted.
+            let task = tokio::spawn(refuse(context, item));
+            return match task.await {
+                Ok(result) => result,
+                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+                Err(_) => Err(Failure::stopped()),
+            };
+        }
+
         // The write and its notice run in a task of their own, so that a job dropped at
         // the stop deadline still announces a change it has committed.
         let (database, events) = (context.database().clone(), context.events().clone());
@@ -137,6 +176,25 @@ impl Job for Probe {
     }
 }
 
+/// Refuses a processing item whose file is neither in the set nor convertible: deletes it
+/// in one write, with the `blobs` rows nothing else names, then removes their files and
+/// thumbnails, holding the store's `Removal` from before the write until they are gone.
+/// Publishes nothing: a processing item is in no list. A file that cannot be removed is
+/// logged and left to reconcile.
+async fn refuse(context: Context, item: ItemId) -> Result<(), Failure> {
+    // The gate before the database's writer, never after.
+    let removal = context.blobs().removal().await;
+    let removed = context
+        .database()
+        .write(move |tx| items::refuse::refuse(tx, item))
+        .await?;
+    if let Some(blobs) = removed {
+        purge::remove_files(&context, &removal, &blobs).await;
+    }
+    drop(removal);
+    Ok(())
+}
+
 /// The probe sees every item, whoever may see it: it is the library's own work.
 pub(crate) const SEES_ALL: Actor = Actor {
     user: 0,
@@ -146,6 +204,7 @@ pub(crate) const SEES_ALL: Actor = Actor {
 /// What one file says.
 struct Read {
     facts: Facts,
+    judgement: Judgement,
     tags: Tags,
     exif_date: Option<i64>,
     orientation: Option<u32>,
@@ -164,6 +223,7 @@ async fn read_file(path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure
             (facts.width, facts.height) = (Some(width), Some(height));
         }
     }
+    let judgement = formats::judge(&report, &facts);
     let (mut taken, mut orientation) = (None, None);
     if facts.kind == Some(Kind::Image) {
         let (path, zone) = (path.to_owned(), zone.clone());
@@ -180,6 +240,7 @@ async fn read_file(path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure
     Ok(Some(Read {
         tags: tags(&report, zone),
         facts,
+        judgement,
         exif_date: taken,
         orientation,
     }))

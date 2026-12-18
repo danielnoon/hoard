@@ -14,7 +14,7 @@ use hoard_api::{ItemId, Place};
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 
-use crate::blobs::BlobId;
+use crate::blobs::{BlobId, Removal};
 use crate::db;
 use crate::events::{Events, ItemsChange};
 use crate::jobs::{Context, Failure, Job};
@@ -85,6 +85,23 @@ pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Er
             .collect::<Result<Vec<_>, _>>()?,
     };
 
+    let all: Vec<ItemId> = items
+        .iter()
+        .map(|(item, _)| *item)
+        .chain(processing.iter().copied())
+        .collect();
+    let removed = delete_items(tx, &all)?;
+    Ok(Batch {
+        items,
+        processing,
+        removed,
+    })
+}
+
+/// Deletes `items` with everything that belongs to them (the cascade does), then the
+/// rows of the blobs they referred to that no version, attachment or upload refers to any
+/// more; answers those blobs, each once, whose files and thumbnails are to be removed.
+pub(crate) fn delete_items(tx: &Transaction, items: &[ItemId]) -> Result<Vec<BlobId>, db::Error> {
     // The blobs they refer to, each once.
     let mut referred = BTreeSet::new();
     {
@@ -94,7 +111,7 @@ pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Er
              UNION SELECT blob_id FROM attachments WHERE item_id = ?1",
         )?;
         let mut delete = tx.prepare("DELETE FROM items WHERE id = ?1")?;
-        for item in items.iter().map(|(item, _)| item).chain(&processing) {
+        for item in items {
             let key = item.as_bytes().as_slice();
             for blob in blobs_of.query_map([key], |row| row.get::<_, String>(0))? {
                 referred.insert(blob?);
@@ -117,11 +134,7 @@ pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Er
             })?);
         }
     }
-    Ok(Batch {
-        items,
-        processing,
-        removed,
-    })
+    Ok(removed)
 }
 
 /// How many ready items that are not sensitive are in the Trash trashed at or before
@@ -192,14 +205,39 @@ async fn one_batch(
         .await?;
     // The rows are gone, so a failure here leaves files no row names, which reconcile
     // removes; the rest of the batch is still tried.
+    let failed = remove_files(&context, &removal, &done.removed).await;
+    drop(removal);
+    announce(context.events(), &done.items, device);
+    match failed {
+        Some(error) => Err(Failure::retry(format!(
+            "a file of a purged blob could not be removed: {error}"
+        ))),
+        None => Ok((
+            done.items.len() + done.processing.len(),
+            done.items
+                .iter()
+                .filter(|(_, sensitive)| !sensitive)
+                .count(),
+        )),
+    }
+}
+
+/// Removes the files of `blobs`, whose rows are gone, then their thumbnails off the async
+/// threads, under the store's `removal` taken before the write that deleted the rows. Each
+/// failure is logged and the rest still tried; answers the first.
+pub(crate) async fn remove_files(
+    context: &Context,
+    removal: &Removal,
+    blobs: &[BlobId],
+) -> Option<String> {
     let mut failed = None;
-    for blob in &done.removed {
-        if let Err(error) = context.blobs().remove(blob, &removal).await {
+    for blob in blobs {
+        if let Err(error) = context.blobs().remove(blob, removal).await {
             tracing::error!("could not remove the blob {blob}: {error}");
             failed.get_or_insert(error.to_string());
         }
     }
-    let (thumbnails, removed) = (context.thumbnails().clone(), done.removed.clone());
+    let (thumbnails, removed) = (context.thumbnails().clone(), blobs.to_vec());
     let thumbnails_removed = tokio::task::spawn_blocking(move || {
         let mut failed = None;
         for blob in &removed {
@@ -212,20 +250,7 @@ async fn one_batch(
     })
     .await
     .unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic()));
-    drop(removal);
-    announce(context.events(), &done.items, device);
-    match failed.or(thumbnails_removed) {
-        Some(error) => Err(Failure::retry(format!(
-            "a file of a purged blob could not be removed: {error}"
-        ))),
-        None => Ok((
-            done.items.len() + done.processing.len(),
-            done.items
-                .iter()
-                .filter(|(_, sensitive)| !sensitive)
-                .count(),
-        )),
-    }
+    failed.or(thumbnails_removed)
 }
 
 /// Tells the event streams which ready items left the Trash for good: those that were

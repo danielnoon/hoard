@@ -186,6 +186,18 @@ fn base64(bytes: &[u8]) -> String {
     text
 }
 
+/// A PNG of one row whose grey pixels are `seed`'s bytes: media in the set that differs
+/// with `seed`, so that the probe takes it and no two seeds are one file.
+fn media(seed: &[u8]) -> Vec<u8> {
+    let width = u32::try_from(seed.len()).unwrap();
+    let picture = image::GrayImage::from_raw(width, 1, seed.to_vec()).expect("a seed of bytes");
+    let mut png = std::io::Cursor::new(Vec::new());
+    picture
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("a PNG is written");
+    png.into_inner()
+}
+
 fn id_of(reply: &Reply) -> String {
     reply.json()["item"].as_str().unwrap().to_owned()
 }
@@ -209,7 +221,7 @@ async fn count(server: &TestServer, table: &str) -> i64 {
 async fn a_commit_of_one_upload_makes_an_item_in_the_inbox() {
     let server = TestServer::start().await;
     let owner = Client::owner(&server);
-    let bytes = b"cat picture";
+    let bytes = &media(b"cat picture");
     let upload = owner
         .upload(bytes, &[("filename", "cat.png"), ("filetype", "image/png")])
         .await;
@@ -239,11 +251,17 @@ async fn a_commit_of_one_upload_makes_an_item_in_the_inbox() {
 async fn several_uploads_are_the_pages_of_one_item_in_the_order_given() {
     let server = TestServer::start().await;
     let owner = Client::owner(&server);
-    let first = owner.upload(b"page one", &[("filename", "1.png")]).await;
-    let second = owner.upload(b"page two", &[("filename", "2.png")]).await;
-    let third = owner.upload(b"page three", &[("filename", "3.png")]).await;
+    let first = owner
+        .upload(&media(b"page one"), &[("filename", "1.png")])
+        .await;
+    let second = owner
+        .upload(&media(b"page two"), &[("filename", "2.png")])
+        .await;
+    let third = owner
+        .upload(&media(b"page three"), &[("filename", "3.png")])
+        .await;
     // One page's bytes already back another item.
-    let old = owner.upload(b"page two", &[]).await;
+    let old = owner.upload(&media(b"page two"), &[]).await;
     let reply = owner.commit(json!({"uploads": [old]})).await;
     assert_eq!(outcome(&reply), "added");
     let old_item = id_of(&reply);
@@ -282,6 +300,9 @@ async fn the_kind_comes_from_the_type_then_the_extension_then_image() {
         let upload = owner
             .upload(format!("{metadata:?}").as_bytes(), &metadata)
             .await;
+        // The probe refuses these bytes, which are no media, once it has the store's
+        // removal gate: a pin keeps the item, and its guess, until the test has read it.
+        let pin = server.state().blobs.pin().await;
         let reply = owner.commit(json!({"uploads": [upload]})).await;
         assert_eq!(reply.status, 201, "{reply:?}");
         assert_eq!(
@@ -289,6 +310,7 @@ async fn the_kind_comes_from_the_type_then_the_extension_then_image() {
             kind,
             "{metadata:?}"
         );
+        drop(pin);
     }
 }
 
@@ -302,7 +324,7 @@ async fn tags_are_applied_by_id_and_by_name_and_a_new_name_makes_a_root_tag() {
         .json()["id"]
         .as_i64()
         .unwrap();
-    let upload = owner.upload(b"tagged", &[]).await;
+    let upload = owner.upload(&media(b"tagged"), &[]).await;
     let reply = owner
         .commit(json!({"uploads": [upload], "tags": [cats, "dogs", "Fresh"]}))
         .await;
@@ -326,7 +348,7 @@ async fn tags_are_applied_by_id_and_by_name_and_a_new_name_makes_a_root_tag() {
     );
 
     // A tag that does not exist is refused, and the upload stays.
-    let upload = owner.upload(b"untagged", &[]).await;
+    let upload = owner.upload(&media(b"untagged"), &[]).await;
     let reply = owner
         .commit(json!({"uploads": [upload], "tags": [9999]}))
         .await;
@@ -352,7 +374,7 @@ async fn collections_get_the_item_at_the_end_and_an_unknown_or_smart_one_is_refu
     let mut stream = server.events(None).await;
     let mut ids = Vec::new();
     for bytes in [&b"one"[..], b"two"] {
-        let upload = owner.upload(bytes, &[]).await;
+        let upload = owner.upload(&media(bytes), &[]).await;
         let reply = owner
             .commit(json!({"uploads": [upload], "collections": [shelf]}))
             .await;
@@ -373,7 +395,7 @@ async fn collections_get_the_item_at_the_end_and_an_unknown_or_smart_one_is_refu
     assert_eq!(listed, ids);
 
     for collection in [json!(9999), json!(smart)] {
-        let upload = owner.upload(b"refused", &[]).await;
+        let upload = owner.upload(&media(b"refused"), &[]).await;
         let reply = owner
             .commit(json!({"uploads": [upload], "collections": [collection]}))
             .await;
@@ -401,9 +423,9 @@ async fn bytes_that_back_a_page_apply_the_commit_to_that_item() {
         .json()["id"]
         .as_i64()
         .unwrap();
-    let item = added(&owner, b"same").await;
+    let item = added(&owner, &media(b"same")).await;
 
-    let upload = owner.upload(b"same", &[]).await;
+    let upload = owner.upload(&media(b"same"), &[]).await;
     let reply = owner
         .commit(json!({"uploads": [upload], "tags": ["Cats"], "collections": [shelf]}))
         .await;
@@ -422,7 +444,7 @@ async fn bytes_that_back_a_page_apply_the_commit_to_that_item() {
 async fn a_match_in_the_trash_is_restored() {
     let server = TestServer::start().await;
     let owner = Client::owner(&server);
-    let item = added(&owner, b"trashed").await;
+    let item = added(&owner, &media(b"trashed")).await;
     let reply = owner
         .json(
             Method::PATCH,
@@ -432,7 +454,7 @@ async fn a_match_in_the_trash_is_restored() {
         .await;
     assert_eq!(reply.status, 204, "{reply:?}");
 
-    let upload = owner.upload(b"trashed", &[]).await;
+    let upload = owner.upload(&media(b"trashed"), &[]).await;
     let reply = owner
         .commit(json!({"uploads": [upload], "tags": ["Back"]}))
         .await;
@@ -450,7 +472,7 @@ async fn bytes_that_back_only_an_attachment_are_no_match() {
     let server = TestServer::start().await;
     let owner = Client::owner(&server);
     let holder = server.add_item(support::ItemSpec::default()).await;
-    let blob = BlobId::of(b"attached").to_string();
+    let blob = BlobId::of(&media(b"attached")).to_string();
     server
         .sql(
             "INSERT INTO blobs (id, size) VALUES (?1, 8)",
@@ -463,7 +485,7 @@ async fn bytes_that_back_only_an_attachment_are_no_match() {
             vec![holder.as_bytes().to_vec().into(), blob.into()],
         )
         .await;
-    let upload = owner.upload(b"attached", &[]).await;
+    let upload = owner.upload(&media(b"attached"), &[]).await;
     let reply = owner.commit(json!({"uploads": [upload]})).await;
     assert_eq!(reply.status, 201, "{reply:?}");
     assert_eq!(outcome(&reply), "added");
@@ -476,7 +498,7 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
     let owner = Client::owner(&server);
     let editor = server.pair("Ed", Role::Editor).await;
     let editor = Client::device(&server, &editor);
-    let item = added(&owner, b"secret").await;
+    let item = added(&owner, &media(b"secret")).await;
     let reply = owner
         .json(
             Method::PATCH,
@@ -502,7 +524,7 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
-    let upload = editor.upload(b"secret", &[]).await;
+    let upload = editor.upload(&media(b"secret"), &[]).await;
     let mut published = server.hub().subscribe(None);
     let reply = editor
         .commit(json!({"uploads": [upload], "tags": ["Cats"]}))
@@ -542,10 +564,10 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
 async fn of_several_holders_an_untrashed_one_comes_first_then_the_oldest() {
     let server = TestServer::start().await;
     let owner = Client::owner(&server);
-    let older = added(&owner, b"shared").await;
+    let older = added(&owner, &media(b"shared")).await;
     // Another item holding the same bytes as one of its pages.
-    let first = owner.upload(b"shared", &[]).await;
-    let other = owner.upload(b"other", &[]).await;
+    let first = owner.upload(&media(b"shared"), &[]).await;
+    let other = owner.upload(&media(b"other"), &[]).await;
     let reply = owner.commit(json!({"uploads": [first, other]})).await;
     assert_eq!(outcome(&reply), "added");
     let newer = id_of(&reply);
@@ -561,13 +583,13 @@ async fn of_several_holders_an_untrashed_one_comes_first_then_the_oldest() {
         }
     };
     trash(&older, true).await;
-    let upload = owner.upload(b"shared", &[]).await;
+    let upload = owner.upload(&media(b"shared"), &[]).await;
     let reply = owner.commit(json!({"uploads": [upload]})).await;
     assert_eq!(outcome(&reply), "existing");
     assert_eq!(id_of(&reply), newer);
 
     trash(&older, false).await;
-    let upload = owner.upload(b"shared", &[]).await;
+    let upload = owner.upload(&media(b"shared"), &[]).await;
     let reply = owner.commit(json!({"uploads": [upload]})).await;
     assert_eq!(outcome(&reply), "existing");
     assert_eq!(id_of(&reply), older);
@@ -578,8 +600,8 @@ async fn two_commits_of_the_same_bytes_at_once_make_one_item() {
     let server = TestServer::start().await;
     let owner = Client::owner(&server);
     let (a, b) = (
-        owner.upload(b"twin", &[]).await,
-        owner.upload(b"twin", &[]).await,
+        owner.upload(&media(b"twin"), &[]).await,
+        owner.upload(&media(b"twin"), &[]).await,
     );
     let (first, second) = tokio::join!(
         owner.commit(json!({"uploads": [a]})),
@@ -606,8 +628,8 @@ async fn a_commit_is_refused_without_consuming_anything() {
         Client::device(&server, &editor),
     );
     let nobody = Client::Tcp(server.port(), None);
-    let upload = owner.upload(b"mine", &[]).await;
-    let other = owner.upload(b"also mine", &[]).await;
+    let upload = owner.upload(&media(b"mine"), &[]).await;
+    let other = owner.upload(&media(b"also mine"), &[]).await;
 
     error(
         &nobody.commit(json!({"uploads": [upload]})).await,
@@ -700,17 +722,17 @@ async fn each_change_is_told_to_the_event_streams() {
     let mut stream = server.events(None).await;
     let changed = |id: &str, places: &[&str]| json!({"type": "items_changed", "items": [id], "places": places, "device": device});
 
-    let item = added(&owner, b"watched").await;
+    let item = added(&owner, &media(b"watched")).await;
     assert_eq!(change(&mut stream).await, changed(&item, &["all", "inbox"]));
 
     // Found again with nothing to apply: nothing changed, nothing told.
-    let upload = owner.upload(b"watched", &[]).await;
+    let upload = owner.upload(&media(b"watched"), &[]).await;
     let reply = owner.commit(json!({"uploads": [upload]})).await;
     assert_eq!(outcome(&reply), "existing");
     stream.quiet_apart_from_jobs(&server).await;
 
     // With a tag: told, with the places before and after.
-    let upload = owner.upload(b"watched", &[]).await;
+    let upload = owner.upload(&media(b"watched"), &[]).await;
     let reply = owner
         .commit(json!({"uploads": [upload], "tags": ["Cats"]}))
         .await;
@@ -735,7 +757,7 @@ async fn each_change_is_told_to_the_event_streams() {
         change(&mut stream).await,
         changed(&item, &["all", "inbox", "trash"])
     );
-    let upload = owner.upload(b"watched", &[]).await;
+    let upload = owner.upload(&media(b"watched"), &[]).await;
     let reply = owner.commit(json!({"uploads": [upload]})).await;
     assert_eq!(outcome(&reply), "restored");
     assert_eq!(
@@ -868,7 +890,7 @@ async fn a_commit_whose_request_is_dropped_leaves_no_row_without_its_file() {
     let mut uploads = Vec::new();
     for round in 0..20u32 {
         let upload = owner
-            .upload(format!("dropped {round}").as_bytes(), &[])
+            .upload(&media(format!("dropped {round}").as_bytes()), &[])
             .await;
         let body = json!({"uploads": [upload]}).to_string();
         let mut stream = UnixStream::connect(server.socket()).await.unwrap();
@@ -919,7 +941,11 @@ async fn no_notice_names_a_processing_item() {
         .as_i64()
         .unwrap();
     let item = server
-        .add_item(ItemSpec::default().bytes(b"processing", None).processing())
+        .add_item(
+            ItemSpec::default()
+                .bytes(&media(b"processing"), None)
+                .processing(),
+        )
         .await;
     let sentinel = server.add_item(ItemSpec::default()).await;
     let mut stream = server.events(None).await;
@@ -927,7 +953,7 @@ async fn no_notice_names_a_processing_item() {
     let path = format!("/api/items/{item}");
 
     // Found by a commit, with a tag to apply.
-    let upload = owner.upload(b"processing", &[]).await;
+    let upload = owner.upload(&media(b"processing"), &[]).await;
     let reply = owner
         .commit(json!({"uploads": [upload], "tags": ["Cats"]}))
         .await;
@@ -975,7 +1001,7 @@ async fn no_notice_names_a_processing_item() {
             .await,
         204,
     );
-    let upload = owner.upload(b"processing", &[]).await;
+    let upload = owner.upload(&media(b"processing"), &[]).await;
     let reply = owner.commit(json!({"uploads": [upload]})).await;
     assert_eq!(outcome(&reply), "restored");
     // Purged from the Trash.
@@ -1036,7 +1062,7 @@ async fn a_failed_post_adopt_commit_keeps_the_upload_and_reuses_the_blob_on_retr
         .json()["id"]
         .as_i64()
         .unwrap();
-    let bytes = b"recoverable bytes";
+    let bytes = &media(b"recoverable bytes");
     let upload = owner
         .upload(
             bytes,
@@ -1114,8 +1140,11 @@ async fn a_failed_post_adopt_commit_keeps_the_upload_and_reuses_the_blob_on_retr
 async fn a_post_rename_adopt_failure_forgets_only_that_upload_and_keeps_earlier_ones() {
     let server = TestServer::start().await;
     let owner = Client::owner(&server);
-    let first = owner.upload(b"first page", &[("filename", "1.png")]).await;
-    let second = owner.upload(b"second page", &[("filename", "2.png")]).await;
+    let first_bytes = media(b"first page");
+    let first = owner.upload(&first_bytes, &[("filename", "1.png")]).await;
+    let second = owner
+        .upload(&media(b"second page"), &[("filename", "2.png")])
+        .await;
 
     // First upload adopts and saves `blob_id`; second upload fails right after rename.
     server.state().blobs.fail_sync_after_rename_after(1);
@@ -1129,13 +1158,14 @@ async fn a_post_rename_adopt_failure_forgets_only_that_upload_and_keeps_earlier_
     // First upload already recorded `blob_id`, stays recoverable, and commits cleanly.
     let head = owner.head(&first).await;
     assert_eq!(head.status, 200, "{head:?}");
-    assert_eq!(head.header("upload-offset"), Some("10"));
+    let length = first_bytes.len().to_string();
+    assert_eq!(head.header("upload-offset"), Some(length.as_str()));
     let retry = owner.commit(json!({"uploads": [first]})).await;
     assert_eq!(retry.status, 201, "{retry:?}");
     let item = owner.item(&id_of(&retry)).await;
     assert_eq!(
         item["pages"][0]["versions"][0]["blob"],
-        BlobId::of(b"first page").to_string()
+        BlobId::of(&first_bytes).to_string()
     );
 }
 
@@ -1181,7 +1211,9 @@ async fn shutdown_waits_for_an_in_flight_commit_before_closing_the_database() {
     .expect("initial reconcile finished");
 
     let owner = Client::Owner(socket.clone());
-    let upload = owner.upload(b"in flight", &[("filename", "f.png")]).await;
+    let upload = owner
+        .upload(&media(b"in flight"), &[("filename", "f.png")])
+        .await;
 
     // Hold the blob gate so the detached commit task stays in flight after its request
     // future is dropped, with zero connections open on `axum::serve`.
@@ -1258,7 +1290,7 @@ async fn shutdown_waits_for_an_in_flight_commit_before_closing_the_database() {
 async fn retrying_an_adopted_upload_whose_blob_file_is_missing_returns_500() {
     let server = TestServer::start().await;
     let owner = Client::owner(&server);
-    let bytes = b"missing adopted file";
+    let bytes = &media(b"missing adopted file");
     let upload = owner.upload(bytes, &[("filename", "gone.png")]).await;
     let id = hoard_server::uploads::UploadId::parse(&upload).unwrap();
     let blob = BlobId::of(bytes);
@@ -1284,7 +1316,7 @@ async fn a_commit_that_makes_a_tag_tells_the_tag_tree_changed_and_one_that_does_
     let mut stream = server.events(None).await;
     let told = json!({"type": "tags_changed", "device": device});
 
-    let upload = owner.upload(b"new tag", &[]).await;
+    let upload = owner.upload(&media(b"new tag"), &[]).await;
     let reply = owner
         .commit(json!({"uploads": [upload], "tags": ["Fresh"]}))
         .await;
@@ -1292,7 +1324,7 @@ async fn a_commit_that_makes_a_tag_tells_the_tag_tree_changed_and_one_that_does_
     assert_eq!(change(&mut stream).await, told);
 
     // The tag exists now: nothing is made.
-    let upload = owner.upload(b"no new tag", &[]).await;
+    let upload = owner.upload(&media(b"no new tag"), &[]).await;
     let reply = owner
         .commit(json!({"uploads": [upload], "tags": ["fresh"]}))
         .await;

@@ -179,8 +179,12 @@ before its job ends (server.md, "Refusing"); the commit's guess falls back to `i
 
 Approved by the owner, 2026-12-17, with the large model for the implementer. Step 1
 (migration `0017-four-kinds` and its test in `db::migrations`) step 2 (four kinds,
-`openapi.json` regenerated) and step 3 (`formats::judge` and its tests) are built.
+`openapi.json` regenerated), step 3 (`formats::judge` and its tests), step 4 (the probe
+refuses, `items::refuse`, `purge::delete_items` and `remove_files`), step 5 (the probe's
+ending write enqueues `thumbnails`) and step 6 (API tests in `tests/probe.rs`) are built.
+`tests/ingest.rs` commits PNGs made from its seed bytes (`media`), since a commit of
+bytes that are no media is now refused; `tests/thumbnails.rs` lost its noise case.
 
 ## Next step
 
-The implementer builds the plan from step 4.
+The implementer builds step 7 (documents).

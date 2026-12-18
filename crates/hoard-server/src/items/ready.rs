@@ -1,9 +1,11 @@
 //! An item becomes ready once its `probe` and `thumbnails` jobs have both ended
-//! (docs/design/server.md, "Items"; decision 0057).
+//! (docs/design/server.md, "Jobs"; decisions 0057 and 0071).
 //!
-//! Each of the two jobs calls [`end_job`] in the write that ends it, after its own row is
-//! written. Writes are one at a time, so whichever ends second sees the other ended, and
-//! [`super::make_ready`]'s guard on `processing` makes exactly one notice.
+//! The commit enqueues `probe` alone; the write that ends it enqueues `thumbnails`
+//! ([`awaits_thumbnails`]). Each of the two jobs calls [`end_job`] in the write that ends
+//! it, after its own row is written. Writes are one at a time, so whichever ends second
+//! sees the other ended, and [`super::make_ready`]'s guard on `processing` makes exactly
+//! one notice.
 
 use hoard_api::ItemId;
 use rusqlite::{Connection, Transaction};
@@ -23,6 +25,24 @@ const PROCESSING: &str = "SELECT id FROM items WHERE processing = 1";
 const PENDING: &str = "SELECT 1 FROM jobs \
      WHERE kind IN (?2, ?3) AND state IN ('queued', 'running') \
        AND json_extract(payload, '$.item') = ?1";
+
+/// Whether the item `?1` (its ID's text as `?2`) exists, is processing and has no job of
+/// the kind `?3` queued or running: read from the pending jobs' index by item.
+const AWAITS: &str = "SELECT 1 FROM items WHERE id = ?1 AND processing = 1 \
+     AND NOT EXISTS (SELECT 1 FROM jobs \
+         WHERE kind = ?3 AND state IN ('queued', 'running') \
+           AND json_extract(payload, '$.item') = ?2)";
+
+/// Whether the write that ends `item`'s `probe` is to enqueue its `thumbnails`: the item
+/// still exists, is processing and has no `thumbnails` job queued or running.
+pub fn awaits_thumbnails(connection: &Connection, item: ItemId) -> Result<bool, db::Error> {
+    let mut statement = connection.prepare_cached(AWAITS)?;
+    statement.exists((
+        item.as_bytes().as_slice(),
+        item.to_string(),
+        MakeThumbnails::KIND,
+    ))
+}
 
 /// Called in the write that ends a `probe` or `thumbnails` job of `item`: makes the item
 /// ready unless a job of either kind for it is still queued or running, and answers the
@@ -80,7 +100,7 @@ mod tests {
     use crate::ingest;
     use crate::items::{self, NewItem, NewVersion};
 
-    /// A processing item with its two jobs queued, as a commit by device 5 leaves it.
+    /// A processing item with its `probe` queued, as a commit by device 5 leaves it.
     fn committed(connection: &mut Connection, seed: u8) -> ItemId {
         let tx = connection.transaction().unwrap();
         let item = items::create(
@@ -152,12 +172,28 @@ mod tests {
             .unwrap()
     }
 
+    /// The kinds of the jobs queued for `item`, in the order they were enqueued.
+    fn queued(connection: &Connection, item: ItemId) -> Vec<String> {
+        connection
+            .prepare(
+                "SELECT kind FROM jobs WHERE state = 'queued' \
+                 AND json_extract(payload, '$.item') = ?1 ORDER BY id",
+            )
+            .unwrap()
+            .query_map([item.to_string()], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
     #[test]
-    fn the_probe_ending_first_leaves_the_item_processing_and_the_thumbnails_make_it_ready() {
+    fn the_probe_ending_queues_the_thumbnails_whose_ending_makes_the_item_ready() {
         let mut connection = new_database();
         let item = committed(&mut connection, 1);
+        assert_eq!(queued(&connection, item), [Probe::KIND]);
         assert_eq!(end(&mut connection, Probe::KIND, item, false), None);
         assert!(processing(&connection, item));
+        assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
         assert_eq!(
             end(&mut connection, MakeThumbnails::KIND, item, false),
             Some(ItemsChange {
@@ -168,10 +204,11 @@ mod tests {
             })
         );
         assert!(!processing(&connection, item));
+        assert!(queued(&connection, item).is_empty());
     }
 
     #[test]
-    fn the_thumbnails_ending_first_leave_it_to_the_probe_which_announces_its_state() {
+    fn the_notice_tells_the_items_state_when_it_becomes_ready() {
         let mut connection = new_database();
         let item = committed(&mut connection, 1);
         connection
@@ -180,13 +217,9 @@ mod tests {
                 [item.as_bytes().as_slice()],
             )
             .unwrap();
+        end(&mut connection, Probe::KIND, item, false);
         assert_eq!(
             end(&mut connection, MakeThumbnails::KIND, item, false),
-            None
-        );
-        assert!(processing(&connection, item));
-        assert_eq!(
-            end(&mut connection, Probe::KIND, item, false),
             Some(ItemsChange {
                 items: vec![item],
                 places: vec![Place::All],
@@ -194,16 +227,47 @@ mod tests {
                 hidden: true,
             })
         );
+    }
+
+    #[test]
+    fn a_probe_failed_for_good_still_queues_the_thumbnails_and_a_job_failed_has_ended() {
+        let mut connection = new_database();
+        let item = committed(&mut connection, 1);
+        assert_eq!(end(&mut connection, Probe::KIND, item, true), None);
+        assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
+        assert!(end(&mut connection, MakeThumbnails::KIND, item, true).is_some());
         assert!(!processing(&connection, item));
     }
 
     #[test]
-    fn a_job_failed_for_good_has_ended() {
+    fn a_thumbnails_job_already_pending_is_not_queued_twice() {
         let mut connection = new_database();
         let item = committed(&mut connection, 1);
-        assert_eq!(end(&mut connection, Probe::KIND, item, true), None);
-        assert!(end(&mut connection, MakeThumbnails::KIND, item, true).is_some());
-        assert!(!processing(&connection, item));
+        connection
+            .execute(
+                "INSERT INTO jobs (kind, payload, run_at, enqueued_at) VALUES (?1, ?2, 0, 0)",
+                params![
+                    MakeThumbnails::KIND,
+                    serde_json::json!({"item": item, "device": 5}).to_string()
+                ],
+            )
+            .unwrap();
+        assert_eq!(end(&mut connection, Probe::KIND, item, false), None);
+        assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
+    }
+
+    #[test]
+    fn a_ready_item_gets_no_thumbnails_job_from_its_probe() {
+        let mut connection = new_database();
+        let item = committed(&mut connection, 1);
+        connection
+            .execute(
+                "UPDATE items SET processing = 0 WHERE id = ?1",
+                [item.as_bytes().as_slice()],
+            )
+            .unwrap();
+        assert_eq!(end(&mut connection, Probe::KIND, item, false), None);
+        assert!(queued(&connection, item).is_empty());
     }
 
     #[test]
@@ -214,10 +278,11 @@ mod tests {
         end(&mut connection, Probe::KIND, item, false);
         assert!(end(&mut connection, MakeThumbnails::KIND, item, false).is_some());
         assert!(processing(&connection, other));
+        assert_eq!(queued(&connection, other), [Probe::KIND]);
     }
 
     #[test]
-    fn an_item_purged_while_processing_is_left_alone() {
+    fn an_item_gone_while_processing_is_left_alone_and_gets_no_thumbnails_job() {
         let mut connection = new_database();
         let item = committed(&mut connection, 1);
         connection
@@ -227,10 +292,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(end(&mut connection, Probe::KIND, item, false), None);
-        assert_eq!(
-            end(&mut connection, MakeThumbnails::KIND, item, false),
-            None
-        );
+        assert!(queued(&connection, item).is_empty());
     }
 
     /// The plan of `sql` bound to `parameters`, one line per step.
@@ -255,6 +317,13 @@ mod tests {
         );
         assert!(pending.contains("jobs_pending_by_item"), "{pending}");
         assert!(!pending.contains("SCAN"), "{pending}");
+        let awaits = plan(
+            &connection,
+            AWAITS,
+            (&[0u8; 16][..], "x", MakeThumbnails::KIND),
+        );
+        assert!(awaits.contains("jobs_pending_by_item"), "{awaits}");
+        assert!(!awaits.contains("SCAN"), "{awaits}");
         let processing = plan(&connection, PROCESSING, []);
         assert!(processing.contains("items_processing"), "{processing}");
     }
@@ -286,12 +355,6 @@ mod tests {
                 "UPDATE jobs SET state = 'failed', failed_at = 0 \
                  WHERE json_extract(payload, '$.item') = ?1",
                 [stranded.to_string()],
-            )
-            .unwrap();
-        connection
-            .execute(
-                "DELETE FROM jobs WHERE kind = 'probe' AND json_extract(payload, '$.item') = ?1",
-                [waiting.to_string()],
             )
             .unwrap();
         let tx = connection.transaction().unwrap();

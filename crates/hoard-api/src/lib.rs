@@ -1622,6 +1622,16 @@ pub enum ServerEvent {
         /// The device that committed the item, or null when no device did.
         device: Option<i64>,
     },
+    /// A processing item's video or sound is being converted: `done` milliseconds of its
+    /// `total`, published at most once a second while it converts. Sent to the streams
+    /// that will be told of it becoming ready.
+    Converting {
+        item: ItemId,
+        /// Milliseconds converted.
+        done: u64,
+        /// The item's whole length in milliseconds.
+        total: u64,
+    },
     /// Events were missed, or the stream could not resume from the `Last-Event-ID`
     /// sent: what is shown must be fetched again. Its `id` is the latest event's, which
     /// the stream may have carried already, so a client does not drop an event for an
@@ -2219,6 +2229,31 @@ mod tests {
                 .unwrap()
             )
             .unwrap(),
+            OlderEvent::Unknown
+        );
+    }
+
+    #[test]
+    fn a_conversions_progress_carries_its_item_and_milliseconds() {
+        let id = ItemId::new_v7(1_000, [0; 10]);
+        let converting = ServerEvent::Converting {
+            item: id,
+            done: 1_500,
+            total: 60_000,
+        };
+        let json = json!({
+            "type": "converting",
+            "item": id.to_string(),
+            "done": 1_500,
+            "total": 60_000,
+        });
+        assert_eq!(serde_json::to_value(&converting).unwrap(), json);
+        assert_eq!(
+            serde_json::from_value::<ServerEvent>(json.clone()).unwrap(),
+            converting
+        );
+        assert_eq!(
+            serde_json::from_value::<OlderEvent>(json).unwrap(),
             OlderEvent::Unknown
         );
     }

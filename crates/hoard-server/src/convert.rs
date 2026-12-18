@@ -1,19 +1,21 @@
-//! The `convert` job: converts a page's default version that is a picture or an
-//! animation outside the set into the set, and adds the conversion as the page's default
-//! version with the file as added kept as its original (docs/design/server.md,
-//! "Converting" and "From a file to a ready item").
+//! The `convert` job: converts a page's default version that is outside the set into the
+//! set, and adds the conversion as the page's default version with the file as added
+//! kept as its original (docs/design/server.md, "Converting" and "From a file to a ready
+//! item").
 //!
 //! A still picture is decoded at full size, by `image` or else by `ffmpeg`, and encoded
 //! in this process: a PNG keeps up to 16 bits a channel and the ICC profile; an AVIF is
 //! 8-bit sRGB, its pixels converted from the profile with moxcms. An animation becomes an
 //! animated WebP by `ffmpeg`. The orientation is applied to the pixels, and no EXIF or
-//! XMP is carried.
+//! XMP is carried. A video or a sound is converted by `ffmpeg` into a staged file, as
+//! its plan says (`formats::VideoPlan`, `formats::SoundPlan`), reporting how far it has
+//! got, and the file is then moved into the blob store.
 
 use std::borrow::Cow;
 use std::io::{self, Cursor};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hoard_api::{ItemId, Kind};
 use image::codecs::avif::AvifEncoder;
@@ -22,13 +24,13 @@ use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageReader, Limits};
 use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 use crate::accounts::now;
 use crate::blobs::{BlobId, Stored};
-use crate::events::{Notice, Refusal};
-use crate::formats::{self, Conversion, jxl};
+use crate::events::{self, Notice, Refusal};
+use crate::formats::{self, Conversion, Sound, SoundPlan, VideoPlan, jxl};
 use crate::items::refuse::RefusalReason;
 use crate::items::{self, ready};
 use crate::jobs::{self, Context, Failure, Job, Outcome};
@@ -39,6 +41,19 @@ use crate::thumbnails::MakeThumbnails;
 /// (docs/design/server.md, "Measured conversion quality").
 pub const AVIF_SPEED: u8 = 8;
 pub const AVIF_QUALITY: u8 = 95;
+
+/// SVT-AV1's preset (slower to faster) and CRF (better to smaller) for a video's
+/// conversion (docs/design/server.md, "Measured video conversion").
+pub const AV1_PRESET: u8 = 8;
+pub const AV1_CRF: u8 = 32;
+
+/// The longest a video's or a sound's `ffmpeg` may run, and the longest it may go without
+/// reporting progress, before it is killed and tried again later.
+const MEDIA_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
+const SILENCE: Duration = Duration::from_secs(10 * 60);
+
+/// How often a conversion's progress is published, at most.
+const PROGRESS_EVERY: Duration = Duration::from_secs(1);
 
 /// libwebp's quality for an animation that is not lossless.
 const WEBP_QUALITY: &str = "90";
@@ -119,7 +134,31 @@ impl Job for Convert {
                 source.blob
             )));
         };
-        let encoded = convert_file(&path, FFMPEG, &|| context.is_stopping()).await?;
+        let staged = context
+            .thumbnails()
+            .staging(&format!("convert-{}", context.id()));
+        let total = source.duration_ms;
+        let progress = |done: u64| {
+            let Some(total) = total else { return };
+            let done = done.min(total);
+            context.progress(done, total);
+            context.events().converting(events::Conversion {
+                item,
+                done,
+                total,
+                hidden: source.sensitive,
+            });
+        };
+        let encoded = convert_file(
+            &path,
+            &Run {
+                ffmpeg: FFMPEG,
+                stopping: &|| context.is_stopping(),
+                staged: &staged,
+                progress: &progress,
+            },
+        )
+        .await?;
         if context.is_stopping() {
             return Err(Failure::stopped());
         }
@@ -127,12 +166,21 @@ impl Job for Convert {
         // As a commit does: nothing is removed from the store from before the blob is
         // written until the row that names it is.
         let pin = context.blobs().pin().await;
-        let mut writer = context.blobs().writer().await.map_err(store_failed)?;
-        writer
-            .write_all(&encoded.bytes)
-            .await
-            .map_err(|error| store_failed(error.into()))?;
-        let stored = writer.finish().await.map_err(store_failed)?;
+        let stored = match &encoded.body {
+            Body::Bytes(bytes) => {
+                let mut writer = context.blobs().writer().await.map_err(store_failed)?;
+                writer
+                    .write_all(bytes)
+                    .await
+                    .map_err(|error| store_failed(error.into()))?;
+                writer.finish().await.map_err(store_failed)?
+            }
+            Body::Staged(file) => context
+                .blobs()
+                .adopt(file.path())
+                .await
+                .map_err(store_failed)?,
+        };
         context
             .database()
             .write(move |tx| add(tx, item, page, &source, stored, &encoded))
@@ -192,6 +240,11 @@ struct Source {
     version: i64,
     blob: BlobId,
     file_name: Option<String>,
+    /// Its duration as the probe read it, the whole of a conversion's progress.
+    duration_ms: Option<u64>,
+    /// Whether the item is sensitive, which hides its progress from those who do not see
+    /// sensitive items.
+    sensitive: bool,
 }
 
 /// The page's default version, when the item is processing, it is convertible and the
@@ -203,7 +256,8 @@ fn to_convert(
 ) -> Result<Option<Source>, crate::db::Error> {
     connection
         .query_row(
-            "SELECT versions.id, versions.blob_id, versions.file_name FROM pages \
+            "SELECT versions.id, versions.blob_id, versions.file_name, versions.duration_ms, \
+                    items.sensitive FROM pages \
              JOIN items ON items.id = pages.item_id \
              JOIN versions ON versions.page_id = pages.id AND versions.is_default = 1 \
              WHERE pages.id = ?1 AND pages.item_id = ?2 AND items.processing = 1 \
@@ -213,11 +267,18 @@ fn to_convert(
             params![page, item.as_bytes().as_slice()],
             |row| {
                 let blob: String = row.get(1)?;
-                Ok((row.get(0)?, blob, row.get(2)?))
+                let duration: Option<i64> = row.get(3)?;
+                Ok((
+                    row.get(0)?,
+                    blob,
+                    row.get(2)?,
+                    duration.and_then(|ms| u64::try_from(ms).ok()),
+                    row.get(4)?,
+                ))
             },
         )
         .optional()?
-        .map(|(version, blob, file_name)| {
+        .map(|(version, blob, file_name, duration_ms, sensitive)| {
             let blob = blob.parse().map_err(|_| {
                 rusqlite::Error::FromSqlConversionFailure(
                     1,
@@ -229,6 +290,8 @@ fn to_convert(
                 version,
                 blob,
                 file_name,
+                duration_ms,
+                sensitive,
             })
         })
         .transpose()
@@ -257,8 +320,9 @@ fn add(
     )?;
     tx.execute(
         "INSERT INTO versions \
-         (page_id, blob_id, is_default, file_name, media_type, kind, width, height, added_at) \
-         VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8)",
+         (page_id, blob_id, is_default, file_name, media_type, kind, width, height, \
+          duration_ms, added_at) \
+         VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             page,
             stored.id.to_string(),
@@ -270,6 +334,7 @@ fn add(
             kind,
             encoded.width,
             encoded.height,
+            encoded.duration_ms.and_then(|ms| i64::try_from(ms).ok()),
             now()
         ],
     )?;
@@ -287,21 +352,62 @@ fn renamed(name: &str, extension: &str) -> String {
 /// A conversion's file and what its version says of it.
 #[derive(Debug)]
 struct Encoded {
-    bytes: Vec<u8>,
+    body: Body,
     kind: Kind,
     media_type: &'static str,
     extension: &'static str,
     width: Option<u32>,
     height: Option<u32>,
+    duration_ms: Option<u64>,
 }
 
-/// Converts the file at `path`, with `ffmpeg` the program to run, giving up before the
-/// decode and before the encode when `stopping` says the server is stopping.
-async fn convert_file(
-    path: &Path,
-    ffmpeg: &str,
-    stopping: &(dyn Fn() -> bool + Sync),
-) -> Result<Encoded, Failure> {
+/// A conversion's bytes: in memory, for a picture's, or in a staged file.
+#[derive(Debug)]
+enum Body {
+    Bytes(Vec<u8>),
+    Staged(Staged),
+}
+
+/// A staged file, removed when this is dropped: once its conversion is stored, or when
+/// the conversion fails or stops.
+#[derive(Debug)]
+struct Staged(PathBuf);
+
+impl Staged {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        match std::fs::remove_file(&self.0) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => tracing::warn!(
+                "could not remove the staged conversion {}: {error}",
+                self.0.display()
+            ),
+            _ => {}
+        }
+    }
+}
+
+/// What a conversion is given besides its file.
+struct Run<'a> {
+    /// The program to run.
+    ffmpeg: &'a str,
+    /// Whether the server is stopping.
+    stopping: &'a (dyn Fn() -> bool + Sync),
+    /// Where a video's or a sound's conversion is written.
+    staged: &'a Path,
+    /// Told the milliseconds a video or a sound has been converted up to, at most once a
+    /// second.
+    progress: &'a (dyn Fn(u64) + Sync),
+}
+
+/// Converts the file at `path`, giving up when the server is stopping: before a
+/// picture's decode and before its encode, and between the progress reports of a video
+/// or a sound.
+async fn convert_file(path: &Path, run: &Run<'_>) -> Result<Encoded, Failure> {
     let Some(report) = probe::ffprobe(path).await? else {
         return Err(Failure::permanent("ffprobe cannot read the file"));
     };
@@ -315,20 +421,19 @@ async fn convert_file(
         .await
         .map_err(|error| Failure::retry(format!("could not read the file: {error}")))?;
     let Some(conversion) = formats::conversion(&report, &facts, &head) else {
-        return Err(Failure::permanent(
-            "the file is not a picture or an animation",
-        ));
+        return Err(Failure::permanent("the file is neither a picture nor a sound"));
     };
-    if stopping() {
+    if (run.stopping)() {
         return Err(Failure::stopped());
     }
+    let ffmpeg = run.ffmpeg;
     match conversion {
         Conversion::Png | Conversion::Avif => {
             let picture = decode(path, &report, (facts.width, facts.height), ffmpeg).await?;
-            if stopping() {
+            if (run.stopping)() {
                 return Err(Failure::stopped());
             }
-            tokio::task::spawn_blocking(move || encode(&picture, conversion))
+            tokio::task::spawn_blocking(move || encode(&picture, &conversion))
                 .await
                 .map_err(|error| match error.try_into_panic() {
                     Ok(panic) => std::panic::resume_unwind(panic),
@@ -340,15 +445,244 @@ async fn convert_file(
             let (width, height) = probe::webp_canvas(&bytes)
                 .map_or((facts.width, facts.height), |(w, h)| (Some(w), Some(h)));
             Ok(Encoded {
-                bytes,
+                body: Body::Bytes(bytes),
                 kind: Kind::Animation,
                 media_type: "image/webp",
                 extension: "webp",
                 width,
                 height,
+                duration_ms: None,
             })
         }
+        Conversion::Video(plan) => {
+            let staged = Staged(run.staged.to_owned());
+            convert_media(path, video_args(&plan), &staged, run).await?;
+            stored_as(staged, Kind::Video, "video/mp4", "mp4").await
+        }
+        Conversion::Sound(plan) => {
+            let staged = Staged(run.staged.to_owned());
+            convert_media(path, sound_args(&plan), &staged, run).await?;
+            let into = plan.into;
+            stored_as(staged, Kind::Audio, into.media_type(), into.extension()).await
+        }
     }
+}
+
+/// The staged conversion with what its version says of it: its size and duration as
+/// `ffprobe` reads them from it.
+async fn stored_as(
+    staged: Staged,
+    kind: Kind,
+    media_type: &'static str,
+    extension: &'static str,
+) -> Result<Encoded, Failure> {
+    let Some(report) = probe::ffprobe(staged.path()).await? else {
+        return Err(Failure::permanent("ffprobe cannot read the conversion"));
+    };
+    let facts = probe::facts(&report);
+    Ok(Encoded {
+        body: Body::Staged(staged),
+        kind,
+        media_type,
+        extension,
+        width: facts.width,
+        height: facts.height,
+        duration_ms: facts.duration_ms,
+    })
+}
+
+/// ffmpeg's output options for a video's conversion: an MP4 of the streams `plan` keeps,
+/// each copied or encoded, with the file's tags and chapters.
+fn video_args(plan: &VideoPlan) -> Vec<String> {
+    let mut args: Vec<String> = Vec::new();
+    let mut push = |items: &[&str]| args.extend(items.iter().map(|item| (*item).to_owned()));
+    push(&["-map", &format!("0:{}", plan.picture)]);
+    for (index, _) in &plan.sounds {
+        push(&["-map", &format!("0:{index}")]);
+    }
+    for index in &plan.subtitles {
+        push(&["-map", &format!("0:{index}")]);
+    }
+    match &plan.encode {
+        None => push(&["-c:v", "copy"]),
+        Some(av1) => {
+            let pixels = if av1.ten_bit {
+                "yuv420p10le"
+            } else {
+                "yuv420p"
+            };
+            push(&["-c:v", "libsvtav1", "-preset", &AV1_PRESET.to_string()]);
+            push(&["-crf", &AV1_CRF.to_string(), "-pix_fmt", pixels]);
+            if av1.deinterlace {
+                push(&["-filter:v", "bwdif"]);
+            }
+            let names = ["-color_primaries", "-color_trc", "-colorspace", "-color_range"];
+            for (name, tag) in names.iter().zip(&av1.colour) {
+                if let Some(tag) = tag {
+                    push(&[name, tag]);
+                }
+            }
+        }
+    }
+    for (at, (_, sound)) in plan.sounds.iter().enumerate() {
+        let codec = sound_codec(*sound, &format!(":a:{at}"));
+        push(&codec.iter().map(String::as_str).collect::<Vec<_>>());
+    }
+    if !plan.subtitles.is_empty() {
+        push(&["-c:s", "mov_text"]);
+    }
+    push(&["-map_metadata", "0", "-map_chapters", "0"]);
+    push(&["-movflags", "+faststart", "-f", "mp4"]);
+    args
+}
+
+/// ffmpeg's output options for a sound's conversion: its first sound stream, with the
+/// file's tags and the cover pictures `plan` copies.
+fn sound_args(plan: &SoundPlan) -> Vec<String> {
+    let mut args: Vec<String> = Vec::new();
+    let mut push = |items: &[&str]| args.extend(items.iter().map(|item| (*item).to_owned()));
+    push(&["-map", &format!("0:{}", plan.stream)]);
+    for index in &plan.covers {
+        push(&["-map", &format!("0:{index}")]);
+    }
+    let codec = sound_codec(plan.sound, ":a");
+    push(&codec.iter().map(String::as_str).collect::<Vec<_>>());
+    if !plan.covers.is_empty() {
+        push(&["-c:v", "copy", "-disposition:v", "attached_pic"]);
+    }
+    push(&["-map_metadata", "0"]);
+    if plan.into == formats::SoundContainer::M4a {
+        push(&["-movflags", "+faststart"]);
+    }
+    push(&["-f", plan.into.muxer()]);
+    args
+}
+
+/// The options that make the sound stream `specifier` (`:a`, `:a:1`) what `sound` says.
+fn sound_codec(sound: Sound, specifier: &str) -> Vec<String> {
+    let codec = format!("-c{specifier}");
+    match sound {
+        Sound::Copy => vec![codec, "copy".into()],
+        Sound::Flac => vec![codec, "flac".into()],
+        Sound::Opus { kbits } => vec![
+            codec,
+            "libopus".into(),
+            format!("-b{specifier}"),
+            format!("{kbits}k"),
+        ],
+    }
+}
+
+/// Runs `ffmpeg` on `path` with the output options `args`, writing `staged`. Reports
+/// progress as `run` says, and gives up between reports when the server is stopping,
+/// killing `ffmpeg`. One that runs over [`MEDIA_TIMEOUT`], or reports nothing for
+/// [`SILENCE`], is killed and retried; one that fails, fails for good with its last line
+/// of errors.
+async fn convert_media(
+    path: &Path,
+    args: Vec<String>,
+    staged: &Staged,
+    run: &Run<'_>,
+) -> Result<(), Failure> {
+    let mut command = Command::new(run.ffmpeg);
+    command
+        .args(["-v", "error", "-nostdin", "-i"])
+        .arg(path)
+        .args(args)
+        .args(["-progress", "pipe:1", "-nostats", "-y"])
+        .arg(staged.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(Failure::permanent("ffmpeg is not installed"));
+        }
+        Err(error) => return Err(Failure::retry(format!("could not run ffmpeg: {error}"))),
+    };
+    let mut lines = BufReader::new(child.stdout.take().expect("stdout was piped")).lines();
+    let mut stderr = child.stderr.take().expect("stderr was piped");
+    // Read apart, so that a full stderr never holds ffmpeg up; the last 64 KiB kept.
+    let errors = tokio::spawn(async move {
+        let mut kept = Vec::new();
+        let mut buffer = [0; 8192];
+        while let Ok(read) = stderr.read(&mut buffer).await {
+            if read == 0 {
+                break;
+            }
+            kept.extend_from_slice(&buffer[..read]);
+            if kept.len() > 64 * 1024 {
+                kept.drain(..kept.len() - 64 * 1024);
+            }
+        }
+        kept
+    });
+    let deadline = tokio::time::Instant::now() + MEDIA_TIMEOUT;
+    let mut published: Option<Instant> = None;
+    let ended = loop {
+        let line = tokio::time::timeout(SILENCE, lines.next_line());
+        match tokio::time::timeout_at(deadline, line).await {
+            Err(_) => break Err(Failure::retry("ffmpeg ran over 24 hours")),
+            Ok(Err(_)) => break Err(Failure::retry("ffmpeg reported nothing for 10 minutes")),
+            Ok(Ok(Err(error))) => {
+                break Err(Failure::retry(format!("could not read ffmpeg: {error}")));
+            }
+            Ok(Ok(Ok(None))) => break Ok(()),
+            Ok(Ok(Ok(Some(line)))) => {
+                if (run.stopping)() {
+                    break Err(Failure::stopped());
+                }
+                if let Some(done) = encoded_ms(&line) {
+                    let now = Instant::now();
+                    if due(published, now) {
+                        published = Some(now);
+                        (run.progress)(done);
+                    }
+                }
+            }
+        }
+    };
+    if let Err(failure) = ended {
+        // Killed and waited for, so that nothing writes the staged file once it is
+        // removed.
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+        return Err(failure);
+    }
+    let status = match tokio::time::timeout(SILENCE, child.wait()).await {
+        Ok(Ok(status)) => status,
+        Ok(Err(error)) => return Err(Failure::retry(format!("could not run ffmpeg: {error}"))),
+        Err(_) => {
+            let _ = child.start_kill();
+            let _ = child.wait().await;
+            return Err(Failure::retry("ffmpeg did not exit"));
+        }
+    };
+    if !status.success() {
+        let errors = errors.await.unwrap_or_default();
+        let stderr = String::from_utf8_lossy(&errors);
+        let last = stderr.lines().rev().find(|line| !line.trim().is_empty());
+        return Err(Failure::permanent(format!(
+            "ffmpeg could not convert the file: {}",
+            last.unwrap_or("it gave no reason")
+        )));
+    }
+    Ok(())
+}
+
+/// The milliseconds converted, from a line of ffmpeg's `-progress` report:
+/// `out_time_us=<microseconds>`.
+fn encoded_ms(line: &str) -> Option<u64> {
+    let micros: u64 = line.strip_prefix("out_time_us=")?.trim().parse().ok()?;
+    Some(micros / 1000)
+}
+
+/// Whether progress is to be published at `now`, when it was last published at `last`:
+/// at most once a [`PROGRESS_EVERY`].
+fn due(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|last| now.saturating_duration_since(last) >= PROGRESS_EVERY)
 }
 
 /// A still picture decoded at full size and oriented, with its ICC profile.
@@ -729,19 +1063,20 @@ async fn run_limited(mut command: Command, limit: u64) -> Result<Vec<u8>, Failur
 }
 
 /// Encodes a still picture as its conversion says.
-fn encode(picture: &Picture, conversion: Conversion) -> Result<Encoded, Failure> {
+fn encode(picture: &Picture, conversion: &Conversion) -> Result<Encoded, Failure> {
     let (width, height) = (picture.image.width(), picture.image.height());
     let (bytes, media_type, extension) = match conversion {
         Conversion::Avif => (avif(picture)?, "image/avif", "avif"),
         _ => (png(picture)?, "image/png", "png"),
     };
     Ok(Encoded {
-        bytes,
+        body: Body::Bytes(bytes),
         kind: Kind::Image,
         media_type,
         extension,
         width: Some(width),
         height: Some(height),
+        duration_ms: None,
     })
 }
 

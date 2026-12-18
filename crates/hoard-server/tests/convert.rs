@@ -1,6 +1,6 @@
-//! The `convert` job through the API: a committed picture or animation outside the set
-//! becomes ready with its conversion as the page's default version and the file as added
-//! as its original (docs/design/server.md, "Converting"). The media is made at test time
+//! The `convert` job through the API: a committed file outside the set becomes ready
+//! with its conversion as the page's default version and the file as added as its
+//! original (docs/design/server.md, "Converting"). The media is made at test time
 //! with `ffmpeg`, which these tests need; `ffprobe` and `image` read the results.
 
 mod support;
@@ -569,4 +569,495 @@ async fn a_linear_exr_becomes_a_png_of_srgb_samples() {
             .to_rgb8();
     let red = decoded.get_pixel(4, 4).0[0];
     assert!((184..=192).contains(&red), "{red}");
+}
+
+/// What ffprobe says of the stored file of `version`: its streams and format, as JSON.
+fn report_of(server: &TestServer, version: &Value) -> Value {
+    let path = server
+        .state()
+        .blobs
+        .local_path(&blob(version))
+        .expect("stored");
+    report_of_file(&path)
+}
+
+fn report_of_file(path: &std::path::Path) -> Value {
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-show_streams", "-show_format", "-of", "json"])
+        .arg(path)
+        .output()
+        .expect("ffprobe is installed");
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+/// The streams of `report` of the type `codec_type`.
+fn streams<'a>(report: &'a Value, codec_type: &str) -> Vec<&'a Value> {
+    report["streams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|stream| stream["codec_type"] == codec_type)
+        .collect()
+}
+
+/// The pictures of `report`: its video streams that are not attached pictures.
+fn pictures(report: &Value) -> Vec<&Value> {
+    streams(report, "video")
+        .into_iter()
+        .filter(|stream| stream["disposition"]["attached_pic"] != 1)
+        .collect()
+}
+
+/// The covers of `report`: its attached pictures.
+fn covers(report: &Value) -> Vec<&Value> {
+    streams(report, "video")
+        .into_iter()
+        .filter(|stream| stream["disposition"]["attached_pic"] == 1)
+        .collect()
+}
+
+/// The tag `key` of `report`, from its format's tags or a stream's, its case ignored.
+fn tag(report: &Value, key: &str) -> Option<String> {
+    let in_tags = |tags: &Value| {
+        tags.as_object()?
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(key))
+            .and_then(|(_, value)| value.as_str().map(str::to_owned))
+    };
+    in_tags(&report["format"]["tags"]).or_else(|| {
+        report["streams"]
+            .as_array()?
+            .iter()
+            .find_map(|stream| in_tags(&stream["tags"]))
+    })
+}
+
+fn duration_ms(version: &Value) -> u64 {
+    version["duration_ms"].as_u64().expect("a duration")
+}
+
+const PICTURE: &str = "testsrc=size=160x120:rate=10:duration=1";
+const TONE: &str = "sine=d=1";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_mpeg4_video_with_mp2_sound_in_avi_becomes_av1_and_opus_in_mp4() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let avi = make(
+        &dir,
+        "a.avi",
+        &[
+            "-f", "lavfi", "-i", PICTURE, "-f", "lavfi", "-i", TONE, "-shortest", "-c:v",
+            "mpeg4", "-c:a", "mp2",
+        ],
+    );
+    let found = converted(&server, &avi, "a.avi").await;
+    let (mp4, original) = versions(&found);
+    assert_eq!(found["kind"], "video");
+    assert_eq!(mp4["kind"], "video");
+    assert_eq!(mp4["media_type"], "video/mp4");
+    assert_eq!(mp4["file_name"], "a.mp4");
+    assert_eq!(
+        (mp4["width"].as_u64(), mp4["height"].as_u64()),
+        (Some(160), Some(120))
+    );
+    assert!(
+        duration_ms(mp4).abs_diff(duration_ms(original)) <= 100,
+        "{mp4} {original}"
+    );
+    assert_eq!(original["original"], true);
+    assert_eq!(original["is_default"], false);
+    let report = report_of(&server, mp4);
+    assert!(
+        report["format"]["format_name"]
+            .as_str()
+            .unwrap()
+            .contains("mp4")
+    );
+    let video = pictures(&report);
+    assert_eq!(video.len(), 1);
+    assert_eq!(video[0]["codec_name"], "av1");
+    assert_eq!(video[0]["pix_fmt"], "yuv420p");
+    let sound = streams(&report, "audio");
+    assert_eq!(sound.len(), 1);
+    assert_eq!(sound[0]["codec_name"], "opus");
+}
+
+/// ffprobe's codec, profile and packet count of the first picture stream of `path`.
+fn picture_summary(path: &std::path::Path) -> (String, String, String) {
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v:0", "-count_packets"])
+        .args(["-show_entries", "stream=codec_name,profile,nb_read_packets"])
+        .args(["-of", "csv=p=0"])
+        .arg(path)
+        .output()
+        .expect("ffprobe is installed");
+    let text = String::from_utf8(out.stdout).unwrap();
+    let mut fields = text.trim().split(',').map(str::to_owned);
+    (
+        fields.next().unwrap_or_default(),
+        fields.next().unwrap_or_default(),
+        fields.next().unwrap_or_default(),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn h264_with_aac_in_mov_is_repackaged_into_mp4_its_streams_copied() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let mov = make(
+        &dir,
+        "a.mov",
+        &[
+            "-f", "lavfi", "-i", PICTURE, "-f", "lavfi", "-i", TONE, "-shortest", "-c:v",
+            "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+        ],
+    );
+    let found = converted(&server, &mov, "a.mov").await;
+    let (mp4, original) = versions(&found);
+    assert_eq!(mp4["media_type"], "video/mp4");
+    assert_eq!(mp4["file_name"], "a.mp4");
+    let report = report_of(&server, mp4);
+    assert_eq!(pictures(&report)[0]["codec_name"], "h264");
+    assert_eq!(streams(&report, "audio")[0]["codec_name"], "aac");
+    let path = |version: &Value| server.state().blobs.local_path(&blob(version)).unwrap();
+    assert_eq!(picture_summary(&path(mp4)), picture_summary(&path(original)));
+    assert_eq!(picture_summary(&path(mp4)).0, "h264");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_10_bit_h264_becomes_10_bit_av1() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let mp4 = make(
+        &dir,
+        "deep.mp4",
+        &[
+            "-f", "lavfi", "-i", PICTURE, "-c:v", "libx264", "-pix_fmt", "yuv420p10le",
+        ],
+    );
+    let found = converted(&server, &mp4, "deep.mp4").await;
+    let (converted, original) = versions(&found);
+    let report = report_of(&server, converted);
+    assert_eq!(pictures(&report)[0]["codec_name"], "av1");
+    assert_eq!(pictures(&report)[0]["pix_fmt"], "yuv420p10le");
+    assert_eq!(pictures(&report_of(&server, original))[0]["profile"], "High 10");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interlaced_h264_becomes_progressive_av1() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let mp4 = make(
+        &dir,
+        "interlaced.mp4",
+        &[
+            "-f", "lavfi", "-i", PICTURE, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-flags",
+            "+ildct+ilme", "-x264opts", "tff=1",
+        ],
+    );
+    let found = converted(&server, &mp4, "interlaced.mp4").await;
+    let (converted, original) = versions(&found);
+    let source = report_of(&server, original);
+    assert_eq!(pictures(&source)[0]["field_order"], "tt");
+    let report = report_of(&server, converted);
+    let picture = pictures(&report)[0];
+    assert_eq!(picture["codec_name"], "av1");
+    assert!(
+        matches!(picture["field_order"].as_str(), None | Some("progressive")),
+        "{picture}"
+    );
+}
+
+/// A PGS subtitle file of one display set that clears the screen at 0.5 s: the segments
+/// a `.sup` file holds, each `PG`, its times and its type and size.
+fn pgs() -> Vec<u8> {
+    let segment = |kind: u8, body: &[u8]| {
+        let mut out = b"PG".to_vec();
+        out.extend(45_000u32.to_be_bytes());
+        out.extend(0u32.to_be_bytes());
+        out.push(kind);
+        out.extend(u16::try_from(body.len()).unwrap().to_be_bytes());
+        out.extend(body);
+        out
+    };
+    // A presentation composition of 160 by 120, no objects; then the end.
+    let mut composition = Vec::new();
+    composition.extend(160u16.to_be_bytes());
+    composition.extend(120u16.to_be_bytes());
+    composition.extend([0x10, 0, 0, 0x80, 0, 0, 0]);
+    let mut out = segment(0x16, &composition);
+    out.extend(segment(0x80, &[]));
+    out
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_video_keeps_its_first_picture_every_sound_and_its_text_subtitles() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    std::fs::write(
+        dir.path().join("a.srt"),
+        "1\n00:00:00,000 --> 00:00:00,800\nHello\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("a.sup"), pgs()).unwrap();
+    let srt = dir.path().join("a.srt");
+    let sup = dir.path().join("a.sup");
+    let mkv = make(
+        &dir,
+        "a.mkv",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            PICTURE,
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x240:rate=10:duration=1",
+            "-f",
+            "lavfi",
+            "-i",
+            TONE,
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=880:d=1",
+            "-i",
+            srt.to_str().unwrap(),
+            "-i",
+            sup.to_str().unwrap(),
+            "-map",
+            "0",
+            "-map",
+            "1",
+            "-map",
+            "2",
+            "-map",
+            "3",
+            "-map",
+            "4",
+            "-map",
+            "5",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a:0",
+            "aac",
+            "-c:a:1",
+            "ac3",
+            "-c:s:0",
+            "srt",
+            "-c:s:1",
+            "copy",
+        ],
+    );
+    let source = report_of_file(&dir.path().join("a.mkv"));
+    let subtitles: Vec<_> = streams(&source, "subtitle")
+        .iter()
+        .map(|stream| stream["codec_name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(subtitles, ["subrip", "hdmv_pgs_subtitle"]);
+    let found = converted(&server, &mkv, "a.mkv").await;
+    let report = report_of(&server, versions(&found).0);
+    let video = pictures(&report);
+    assert_eq!(video.len(), 1);
+    assert_eq!(
+        (video[0]["width"].as_u64(), video[0]["codec_name"].as_str()),
+        (Some(160), Some("h264"))
+    );
+    let sound: Vec<_> = streams(&report, "audio")
+        .iter()
+        .map(|stream| stream["codec_name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(sound, ["aac", "opus"]);
+    let subtitles: Vec<_> = streams(&report, "subtitle")
+        .iter()
+        .map(|stream| stream["codec_name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(subtitles, ["mov_text"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_hdr_hevc_becomes_av1_of_10_bits_tagged_the_same() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let mp4 = make(
+        &dir,
+        "hdr.mp4",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            PICTURE,
+            "-c:v",
+            "libx265",
+            "-pix_fmt",
+            "yuv420p10le",
+            "-color_primaries",
+            "bt2020",
+            "-color_trc",
+            "smpte2084",
+            "-colorspace",
+            "bt2020nc",
+            "-x265-params",
+            "log-level=error:hdr10=1:colorprim=bt2020:transfer=smpte2084:\
+             colormatrix=bt2020nc:max-cll=1000,400:\
+             master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1)",
+        ],
+    );
+    let found = converted(&server, &mp4, "hdr.mp4").await;
+    let (converted, original) = versions(&found);
+    assert_eq!(pictures(&report_of(&server, original))[0]["profile"], "Main 10");
+    let report = report_of(&server, converted);
+    let picture = pictures(&report)[0];
+    assert_eq!(picture["codec_name"], "av1");
+    assert_eq!(picture["pix_fmt"], "yuv420p10le");
+    assert_eq!(picture["color_primaries"], "bt2020");
+    assert_eq!(picture["color_transfer"], "smpte2084");
+    assert_eq!(picture["color_space"], "bt2020nc");
+}
+
+/// Makes a sound `name` from two seconds of stereo noise, with `codec_args` (which may
+/// add an input first) and a title and an artist.
+fn sound(dir: &Scratch, name: &str, codec_args: &[&str]) -> Vec<u8> {
+    let mut args = vec!["-f", "lavfi", "-i", "anoisesrc=d=2:c=pink:a=0.3"];
+    args.extend(codec_args);
+    args.extend(["-ac", "2", "-metadata", "title=Song", "-metadata", "artist=Band"]);
+    make(dir, name, &args)
+}
+
+/// Commits the sound `bytes` named `name`, and checks its conversion is of `codec` in
+/// `format`, of the media type and extension given, its tags kept; its report.
+async fn sound_converted(
+    server: &TestServer,
+    bytes: &[u8],
+    name: &str,
+    (codec, format, media_type, file_name): (&str, &str, &str, &str),
+) -> (Value, Value) {
+    let found = converted(server, bytes, name).await;
+    let (converted, original) = versions(&found);
+    assert_eq!(found["kind"], "audio");
+    assert_eq!(converted["kind"], "audio");
+    assert_eq!(converted["media_type"], media_type, "{name}");
+    assert_eq!(converted["file_name"], file_name, "{name}");
+    assert_eq!(original["original"], true);
+    assert!(
+        duration_ms(converted).abs_diff(duration_ms(original)) <= 100,
+        "{converted} {original}"
+    );
+    let report = report_of(server, converted);
+    let format_name = report["format"]["format_name"].as_str().unwrap();
+    assert!(format_name.split(',').any(|part| part == format), "{format_name}");
+    let sounds = streams(&report, "audio");
+    assert_eq!(sounds.len(), 1, "{name}");
+    assert_eq!(sounds[0]["codec_name"], codec, "{name}");
+    assert_eq!(tag(&report, "title").as_deref(), Some("Song"), "{name}");
+    assert_eq!(tag(&report, "artist").as_deref(), Some("Band"), "{name}");
+    (report, found)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sound_of_the_set_in_another_container_is_repackaged_with_its_tags() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let adts = sound(&dir, "a.aac", &["-c:a", "aac", "-write_id3v2", "1", "-f", "adts"]);
+    sound_converted(&server, &adts, "a.aac", ("aac", "mp4", "audio/mp4", "a.m4a")).await;
+    let webm = sound(&dir, "o.webm", &["-c:a", "libopus"]);
+    sound_converted(&server, &webm, "o.webm", ("opus", "ogg", "audio/ogg", "o.opus")).await;
+    let ogg = sound(&dir, "f.oga", &["-c:a", "flac", "-f", "ogg"]);
+    sound_converted(&server, &ogg, "f.oga", ("flac", "flac", "audio/flac", "f.flac")).await;
+}
+
+/// A PNG cover of 300 by 300 in `dir`, its path.
+fn cover(dir: &Scratch, name: &str) -> PathBuf {
+    make(
+        dir,
+        name,
+        &["-f", "lavfi", "-i", "testsrc=size=300x300:rate=1:duration=1", "-frames:v", "1"],
+    );
+    dir.path().join(name)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn alac_and_aiff_become_flac_at_their_bit_depth_alac_keeping_its_cover() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let png = cover(&dir, "cover.png");
+    let alac = sound(
+        &dir,
+        "a.m4a",
+        &[
+            "-i",
+            png.to_str().unwrap(),
+            "-map",
+            "0:a",
+            "-map",
+            "1:v",
+            "-c:a",
+            "alac",
+            "-sample_fmt",
+            "s32p",
+            "-c:v",
+            "png",
+            "-disposition:v",
+            "attached_pic",
+        ],
+    );
+    let (report, _) =
+        sound_converted(&server, &alac, "a.m4a", ("flac", "flac", "audio/flac", "a.flac")).await;
+    assert_eq!(streams(&report, "audio")[0]["bits_per_raw_sample"], "24");
+    assert_eq!(covers(&report).len(), 1, "{report}");
+    let aiff = sound(&dir, "b.aiff", &["-c:a", "pcm_s16be"]);
+    let (report, _) =
+        sound_converted(&server, &aiff, "b.aiff", ("flac", "flac", "audio/flac", "b.flac")).await;
+    assert_eq!(streams(&report, "audio")[0]["sample_fmt"], "s16");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wma_becomes_opus_in_ogg_at_80_kbits_a_channel() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let wma = sound(&dir, "a.wma", &["-c:a", "wmav2", "-b:a", "192k"]);
+    let (report, _) =
+        sound_converted(&server, &wma, "a.wma", ("opus", "ogg", "audio/ogg", "a.opus")).await;
+    let rate: u64 = report["format"]["bit_rate"].as_str().unwrap().parse().unwrap();
+    assert!((130_000..=190_000).contains(&rate), "{rate}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_opus_from_a_sound_with_cover_art_has_none_and_its_thumbnail_is_the_originals_cover() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let png = cover(&dir, "cover.png");
+    let m4a = sound(
+        &dir,
+        "a.m4a",
+        &[
+            "-i",
+            png.to_str().unwrap(),
+            "-map",
+            "0:a",
+            "-map",
+            "1:v",
+            "-c:a",
+            "ac3",
+            "-c:v",
+            "png",
+            "-disposition:v",
+            "attached_pic",
+        ],
+    );
+    let (report, found) =
+        sound_converted(&server, &m4a, "a.m4a", ("opus", "ogg", "audio/ogg", "a.opus")).await;
+    assert!(covers(&report).is_empty(), "{report}");
+    let (opus, original) = versions(&found);
+    assert_eq!(covers(&report_of(&server, original)).len(), 1);
+    for size in Size::ALL {
+        assert!(
+            server.state().thumbnails.path(&blob(opus), size).is_some(),
+            "{size:?}"
+        );
+    }
 }

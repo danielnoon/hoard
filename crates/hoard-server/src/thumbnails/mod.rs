@@ -128,6 +128,12 @@ impl Thumbnails {
         }
     }
 
+    /// A path to stage a file at in `derivatives/tmp/`, which opening the library empties,
+    /// named `name`, which no thumbnail's staging takes (those are numbers).
+    pub fn staging(&self, name: &str) -> PathBuf {
+        self.inner.root.join(TMP_DIR).join(name)
+    }
+
     /// Removes both thumbnails of `blob`; one that is not there is fine.
     pub fn remove(&self, blob: &BlobId) -> io::Result<()> {
         for size in Size::ALL {
@@ -170,7 +176,8 @@ impl Thumbnails {
     }
 }
 
-/// The job: make the thumbnails of the first page of one item. Named apart from the
+/// The job: make the thumbnails of the first page of one item, from its default version,
+/// or from its original when the default version has no picture. Named apart from the
 /// store, which the plan and the design call `Thumbnails` too.
 /// `device` is the one that committed the item, which the notice that it is ready names.
 #[derive(Debug, Serialize, Deserialize)]
@@ -200,10 +207,18 @@ impl Job for MakeThumbnails {
             // Deleted since: nothing to make.
             return Ok(());
         };
-        // The default version comes first.
-        let Some(version) = found.pages.first().and_then(|page| page.versions.first()) else {
+        // The default version comes first, and an original last.
+        let Some(page) = found.pages.first() else {
             return Ok(());
         };
+        let Some(version) = page.versions.first() else {
+            return Ok(());
+        };
+        let original = page
+            .versions
+            .iter()
+            .find(|version| version.original)
+            .map(|version| version.blob);
         let blob = version.blob;
         let store = context.thumbnails().clone();
         if Size::ALL
@@ -217,7 +232,15 @@ impl Job for MakeThumbnails {
             let failure = Failure::permanent(format!("the blob {blob} is not stored"));
             return unless_gone(&context, item, failure).await;
         };
-        let picture = match decode::decode(&path, decode::FFMPEG).await {
+        let mut decoded = decode::decode(&path, decode::FFMPEG).await;
+        // A conversion that carries no picture, such as an Opus, gets its original's
+        // cover art.
+        if let (Ok(None), Some(original)) = (&decoded, original)
+            && let Some(path) = context.blobs().local_path(&original)
+        {
+            decoded = decode::decode(&path, decode::FFMPEG).await;
+        }
+        let picture = match decoded {
             Ok(Some(picture)) => picture,
             Ok(None) => return Ok(()),
             Err(failure) => return unless_gone(&context, item, failure).await,

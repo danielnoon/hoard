@@ -505,6 +505,16 @@ fn is_stopped(failure: &Failure) -> bool {
     !failure.is_permanent() && failure.to_string().contains("stopping")
 }
 
+/// A [`Run`] of the real `ffmpeg`, staging at `staged`, that reports no progress.
+fn run_of<'a>(staged: &'a Path, stopping: &'a (dyn Fn() -> bool + Sync)) -> Run<'a> {
+    Run {
+        ffmpeg: FFMPEG,
+        stopping,
+        staged,
+        progress: &|_| {},
+    }
+}
+
 #[tokio::test]
 async fn a_conversion_stops_before_its_decode_and_before_its_encode() {
     let scratch = Scratch::new();
@@ -514,13 +524,329 @@ async fn a_conversion_stops_before_its_decode_and_before_its_encode() {
         &DynamicImage::ImageRgb8(halves()),
         ImageFormat::Tiff,
     );
-    let failure = convert_file(&path, FFMPEG, &|| true).await.unwrap_err();
+    let staged = scratch.path().join("staged");
+    let failure = convert_file(&path, &run_of(&staged, &|| true))
+        .await
+        .unwrap_err();
     assert!(is_stopped(&failure), "{failure}");
     // Asked once before the decode, then before the encode.
     let asked = std::sync::atomic::AtomicU32::new(0);
     let stopping = || asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 1;
-    let failure = convert_file(&path, FFMPEG, &stopping).await.unwrap_err();
+    let failure = convert_file(&path, &run_of(&staged, &stopping))
+        .await
+        .unwrap_err();
     assert!(is_stopped(&failure), "{failure}");
     assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), 2);
-    assert!(convert_file(&path, FFMPEG, &|| false).await.is_ok());
+    assert!(convert_file(&path, &run_of(&staged, &|| false)).await.is_ok());
+}
+
+#[test]
+fn progress_is_read_from_ffmpegs_out_time_in_microseconds() {
+    assert_eq!(encoded_ms("out_time_us=1500000"), Some(1500));
+    assert_eq!(encoded_ms("out_time_us=999"), Some(0));
+    assert_eq!(encoded_ms("out_time_us=N/A"), None);
+    assert_eq!(encoded_ms("out_time_ms=1500000"), None);
+    assert_eq!(encoded_ms("progress=continue"), None);
+}
+
+#[test]
+fn progress_is_published_at_most_once_a_second() {
+    let start = Instant::now();
+    assert!(due(None, start));
+    assert!(!due(Some(start), start));
+    assert!(!due(Some(start), start + Duration::from_millis(999)));
+    assert!(due(Some(start), start + Duration::from_secs(1)));
+}
+
+#[test]
+fn a_videos_options_map_each_kept_stream_and_say_what_becomes_of_it() {
+    let plan = VideoPlan {
+        picture: 1,
+        encode: Some(formats::Av1 {
+            ten_bit: true,
+            deinterlace: true,
+            colour: [Some("bt2020".into()), Some("smpte2084".into()), None, None],
+        }),
+        sounds: vec![(2, Sound::Copy), (4, Sound::Opus { kbits: 480 })],
+        subtitles: vec![5],
+    };
+    let args = video_args(&plan).join(" ");
+    let preset = format!("-c:v libsvtav1 -preset {AV1_PRESET} -crf {AV1_CRF}");
+    for expected in [
+        "-map 0:1 -map 0:2 -map 0:4 -map 0:5 ",
+        &preset,
+        "-pix_fmt yuv420p10le -filter:v bwdif",
+        "-color_primaries bt2020 -color_trc smpte2084 -c:a:0",
+        "-c:a:0 copy -c:a:1 libopus -b:a:1 480k -c:s mov_text",
+        "-map_metadata 0 -map_chapters 0 -movflags +faststart -f mp4",
+    ] {
+        assert!(args.contains(expected), "{expected:?} in {args}");
+    }
+    let copied = VideoPlan {
+        picture: 0,
+        encode: None,
+        sounds: vec![],
+        subtitles: vec![],
+    };
+    let args = video_args(&copied).join(" ");
+    assert!(args.starts_with("-map 0:0 -c:v copy -map_metadata"), "{args}");
+}
+
+#[test]
+fn a_sounds_options_keep_its_first_stream_its_tags_and_its_covers() {
+    let plan = SoundPlan {
+        stream: 1,
+        sound: Sound::Flac,
+        into: formats::SoundContainer::Flac,
+        covers: vec![0],
+    };
+    assert_eq!(
+        sound_args(&plan).join(" "),
+        "-map 0:1 -map 0:0 -c:a flac -c:v copy -disposition:v attached_pic \
+         -map_metadata 0 -f flac"
+    );
+    let plan = SoundPlan {
+        stream: 0,
+        sound: Sound::Opus { kbits: 160 },
+        into: formats::SoundContainer::OggOpus,
+        covers: vec![],
+    };
+    assert_eq!(
+        sound_args(&plan).join(" "),
+        "-map 0:0 -c:a libopus -b:a 160k -map_metadata 0 -f ogg"
+    );
+    let plan = SoundPlan {
+        stream: 0,
+        sound: Sound::Copy,
+        into: formats::SoundContainer::M4a,
+        covers: vec![],
+    };
+    assert_eq!(
+        sound_args(&plan).join(" "),
+        "-map 0:0 -c:a copy -map_metadata 0 -movflags +faststart -f ipod"
+    );
+}
+
+/// An MPEG-4 Part 2 video in AVI of `seconds` at 640 by 360, made by `ffmpeg`.
+fn avi(scratch: &Scratch, seconds: u32) -> PathBuf {
+    let path = scratch.path().join(format!("{seconds}.avi"));
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+        .arg(format!("testsrc2=size=640x360:rate=25:duration={seconds}"))
+        .args(["-c:v", "mpeg4", "-q:v", "5"])
+        .arg(&path)
+        .status()
+        .expect("ffmpeg is installed: these tests need it");
+    assert!(status.success());
+    path
+}
+
+/// A library with a processing item whose one page is the video at `path`, of
+/// `seconds`, found convertible, as the probe leaves it.
+async fn library_with_a_video(scratch: Scratch, path: &Path, seconds: u32) -> Library {
+    let database = Database::open(&scratch.path().join(db::FILE)).unwrap();
+    let blobs = BlobStore::open(scratch.path()).unwrap();
+    let thumbnails = Thumbnails::open(scratch.path()).unwrap();
+    let bytes = std::fs::read(path).unwrap();
+    let mut writer = blobs.writer().await.unwrap();
+    writer.write_all(&bytes).await.unwrap();
+    let stored = writer.finish().await.unwrap();
+    let (item, page) = database
+        .write(move |tx| {
+            let item = items::create(
+                tx,
+                &NewItem {
+                    pages: vec![NewVersion {
+                        blob: stored,
+                        file_name: Some("a.avi".into()),
+                        media_type: Some("video/x-msvideo".into()),
+                        kind: Kind::Video,
+                    }],
+                    attachments: vec![],
+                },
+                1,
+            )
+            .unwrap();
+            tx.execute(
+                "UPDATE versions SET convertible = 1, duration_ms = ?1",
+                [i64::from(seconds) * 1000],
+            )?;
+            let page = tx.query_row("SELECT id FROM pages", [], |row| row.get(0))?;
+            Ok::<_, db::Error>((item, page))
+        })
+        .await
+        .unwrap();
+    Library {
+        _scratch: scratch,
+        database,
+        blobs,
+        thumbnails,
+        item,
+        page,
+    }
+}
+
+/// Whether a process's command line names `path`, as a running `ffmpeg` writing it does.
+fn a_process_names(path: &Path) -> bool {
+    let wanted = path.as_os_str().as_encoded_bytes();
+    std::fs::read_dir("/proc").unwrap().flatten().any(|entry| {
+        std::fs::read(entry.path().join("cmdline"))
+            .is_ok_and(|line| line.split(|b| *b == 0).any(|arg| arg == wanted))
+    })
+}
+
+async fn version_count(library: &Library) -> i64 {
+    library
+        .database
+        .read(|connection| {
+            connection.query_row("SELECT count(*) FROM versions", [], |row| row.get(0))
+        })
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_convert_stopped_mid_encode_kills_ffmpeg_leaves_nothing_staged_and_runs_again() {
+    let scratch = Scratch::new();
+    let source = avi(&scratch, 60);
+    let root = scratch.path().to_owned();
+    let library = library_with_a_video(scratch, &source, 60).await;
+    let hub = Events::new();
+    let mut stream = hub.subscribe(None);
+    let (context, mut progress, stop) = Context::for_test(
+        library.database.clone(),
+        library.blobs.clone(),
+        library.thumbnails.clone(),
+        hub.clone(),
+    );
+    let job = Convert {
+        item: library.item,
+        page: library.page,
+        device: None,
+    };
+    let running = tokio::spawn(job.run(context));
+
+    // Its first progress: ffmpeg is encoding into the staged file.
+    let reported = tokio::time::timeout(Duration::from_secs(120), progress.recv())
+        .await
+        .expect("progress was reported")
+        .unwrap();
+    let jobs::Happened::Progress { done, total } = reported.happened else {
+        panic!("{reported:?}");
+    };
+    assert!(done <= total && total == 60_000, "{done} of {total}");
+    let Some(events::Next::Event(published)) = stream.next().await else {
+        panic!("no event");
+    };
+    assert_eq!(
+        published.event,
+        hoard_api::ServerEvent::Converting {
+            item: library.item,
+            done,
+            total
+        }
+    );
+    assert!(!published.hidden);
+    let staged = root.join("derivatives/tmp/convert-1");
+    assert!(staged.exists());
+    assert!(a_process_names(&staged));
+
+    stop.send(Some(std::time::Instant::now())).unwrap();
+    let failure = tokio::time::timeout(Duration::from_secs(120), running)
+        .await
+        .expect("the job stopped")
+        .unwrap()
+        .unwrap_err();
+    assert!(is_stopped(&failure), "{failure}");
+    assert!(!a_process_names(&staged), "ffmpeg was killed");
+    assert!(!staged.exists());
+    assert_eq!(version_count(&library).await, 1);
+    // Opened again, the library has nothing staged.
+    drop(Thumbnails::open(&root).unwrap());
+    assert_eq!(std::fs::read_dir(root.join("derivatives/tmp")).unwrap().count(), 0);
+
+    // Run again, it converts.
+    let (context, _progress, _stop) = Context::for_test(
+        library.database.clone(),
+        library.blobs.clone(),
+        library.thumbnails.clone(),
+        Events::new(),
+    );
+    Convert {
+        item: library.item,
+        page: library.page,
+        device: None,
+    }
+    .run(context)
+    .await
+    .unwrap();
+    let item = library.item;
+    let found = library
+        .database
+        .read(move |connection| items::find(connection, item, probe::SEES_ALL))
+        .await
+        .unwrap()
+        .unwrap();
+    let versions = &found.pages[0].versions;
+    assert_eq!(versions.len(), 2, "{versions:?}");
+    assert_eq!(versions[0].media_type.as_deref(), Some("video/mp4"));
+    assert_eq!(versions[0].file_name.as_deref(), Some("a.mp4"));
+    assert_eq!(versions[0].kind, Kind::Video);
+    assert_eq!((versions[0].width, versions[0].height), (Some(640), Some(360)));
+    let ms = versions[0].duration_ms.unwrap();
+    assert!(ms.abs_diff(60_000) <= 100, "{ms}");
+    assert!(versions[1].original);
+    assert!(!staged.exists());
+}
+
+#[tokio::test]
+async fn a_conversion_ffmpeg_fails_fails_for_good_and_its_ending_refuses_the_item() {
+    let scratch = Scratch::new();
+    let source = avi(&scratch, 1);
+    let staged = scratch.path().join("staged");
+    let failure = convert_media(
+        &source,
+        ["-c:v", "hoard-no-such-encoder", "-f", "mp4"]
+            .map(str::to_owned)
+            .to_vec(),
+        &Staged(staged.clone()),
+        &run_of(&staged, &|| false),
+    )
+    .await
+    .unwrap_err();
+    assert!(failure.is_permanent(), "{failure}");
+    assert!(
+        failure.to_string().contains("ffmpeg could not convert"),
+        "{failure}"
+    );
+    assert!(!staged.exists());
+    let missing = Run {
+        ffmpeg: "hoard-no-such-program",
+        ..run_of(&staged, &|| false)
+    };
+    let failure = convert_file(&source, &missing).await.unwrap_err();
+    assert!(failure.is_permanent(), "{failure}");
+    assert!(failure.to_string().contains("not installed"), "{failure}");
+
+    let library = library_with_a_video(scratch, &source, 1).await;
+    let job = Convert {
+        item: library.item,
+        page: library.page,
+        device: Some(3),
+    };
+    let notice = library
+        .database
+        .write(move |tx| job.ended(tx, Outcome::Failed))
+        .await
+        .unwrap();
+    assert_eq!(
+        notice,
+        Some(Notice::Refused(Refusal {
+            item: library.item,
+            reason: RefusalReason::NotConvertible,
+            device: Some(3),
+            hidden: false,
+        }))
+    );
+    assert_eq!(version_count(&library).await, 0);
 }

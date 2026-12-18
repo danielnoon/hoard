@@ -10,8 +10,7 @@
 //! what the commit guessed, and fills the item's content date, title and artist where
 //! they are empty, from the first page's default version. It never touches the item's
 //! changed date or changed by: a probe is the library's own work, not an edit. It marks
-//! each judged default version that is a picture or an animation outside the set as
-//! convertible, and the write that ends it enqueues a `convert` for each such page, or
+//! each judged default version outside the set as convertible, and the write that ends it enqueues a `convert` for each such page, or
 //! the item's `thumbnails` when there is none. It can run again to the same result.
 
 use std::collections::HashMap;
@@ -160,12 +159,7 @@ impl Job for Probe {
                     width,
                     height,
                     duration_ms: read.facts.duration_ms,
-                    // Pictures and animations are converted here; video and sound stay
-                    // as added until `convert-video-and-sound`.
-                    convertible: judged.then_some(
-                        read.judgement == Judgement::Convertible
-                            && matches!(kind, Kind::Image | Kind::Animation),
-                    ),
+                    convertible: judged.then_some(read.judgement == Judgement::Convertible),
                 });
                 if index == 0 && version.is_default {
                     meta = Meta {
@@ -436,6 +430,13 @@ pub(crate) struct Stream {
     field_order: Option<String>,
     /// As text, `num:den`.
     sample_aspect_ratio: Option<String>,
+    /// A picture's colour tags, by ffmpeg's names: `bt2020`, `smpte2084`, `tv`, ...
+    color_primaries: Option<String>,
+    color_transfer: Option<String>,
+    color_space: Option<String>,
+    color_range: Option<String>,
+    /// A sound's channel count.
+    channels: Option<u32>,
     #[serde(default)]
     side_data_list: Vec<SideData>,
     #[serde(default)]
@@ -486,6 +487,26 @@ impl Stream {
 
     pub(crate) fn field_order(&self) -> Option<&str> {
         self.field_order.as_deref()
+    }
+
+    /// Whether it is a subtitle stream.
+    pub(crate) fn is_subtitle(&self) -> bool {
+        self.is("subtitle")
+    }
+
+    /// Its colour primaries, transfer, matrix and range, each `None` when unknown.
+    pub(crate) fn colour(&self) -> [Option<&str>; 4] {
+        [
+            &self.color_primaries,
+            &self.color_transfer,
+            &self.color_space,
+            &self.color_range,
+        ]
+        .map(|tag| tag.as_deref().filter(|tag| *tag != "unknown"))
+    }
+
+    pub(crate) fn channels(&self) -> Option<u32> {
+        self.channels
     }
 
     /// Whether it is a video stream, an attached picture included, as ffmpeg's `v`

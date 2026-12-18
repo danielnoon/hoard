@@ -167,6 +167,37 @@ Opus (MP4 holds none); `bwdif` for deinterlacing; staging in `derivatives/tmp/`;
 
 Approved by the owner, 2026-12-17, with the large model for the implementer.
 
+2026-12-17, implementer: step 1 measured (commit 3f0c6ed, `spikes/convert-av1/`, kept
+until the owner settles the rule; `results/results.csv` and `results/below-20.csv`).
+On the AMD Ryzen 5 5600X (12 threads), ffmpeg 8.1.2 with libSvtAv1Enc 4.1, load
+average 6 to 23 (median 16) through the run, the five clips cut to 20 s FFV1:
+
+- Preset 4 does not reach real time on four clips (0.60x to 0.92x); preset 6 does on
+  all five (1.07x to 2.27x at CRF 20 to 44), so the rule picks **preset 6**.
+- At preset 6 **no CRF from 20 to 44 averages 85 on every clip**: at CRF 20 the
+  means are 83.1, 76.0, 74.5, 79.2, 75.2. An extra run at preset 6 below 20: CRF 4
+  gives 88.5 to 90.5 on all (12 to 97 Mbit/s, the Rio clip at 0.98x), CRF 10 gives
+  82.6 to 86.9 (7 to 44 Mbit/s), CRF 14 gives 79.2 to 85.3. The sources are 2.4 to
+  27.5 Mbit/s VP8/VP9 WebM.
+- By the plan, the implementer returned with these numbers before step 2: the CRF the
+  rule picks is outside 20 to 44. The owner is to choose the rule again.
+
+Steps 2 to 6 are written ahead, uncommitted-numbers aside, in the commit after
+3f0c6ed: `formats::conversion` with `VideoPlan`/`SoundPlan` and unit tests, the probe
+marking video and audio convertible, the `convert` job running `ffmpeg` into
+`derivatives/tmp/convert-<job>` with progress, stop, the 24-hour and 10-minute limits
+and `BlobStore::adopt`, `ServerEvent::Converting` and `Events::converting`, thumbnails
+from the original, and the integration tests in `tests/convert.rs`. `AV1_PRESET` and
+`AV1_CRF` hold placeholders (8 and 32). `cargo check -p hoard-server --tests` and
+`cargo check -p hoard-core --tests` pass; the lib's `formats::`, `convert::` and the
+hub's `converting` unit tests pass (60). Not yet run: `tests/convert.rs` (the
+integration tests, the HDR side-data check among them), `cargo clippy`, `cargo fmt`,
+`cargo xtask openapi`. server.md is edited for all but the measured table, and a
+`HDR_NOTE` placeholder in Converting awaits the HDR test.
+
 ## Next step
 
-The implementer builds the plan from step 1.
+The owner chooses the rule for preset and CRF from the numbers above; then set
+`convert::AV1_PRESET` and `AV1_CRF`, write "Measured video conversion" in server.md,
+delete the spike in the next commit, run `tests/convert.rs` and fix what it finds,
+replace `HDR_NOTE`, regenerate the OpenAPI document, clippy and fmt.

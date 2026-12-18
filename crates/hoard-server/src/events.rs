@@ -90,6 +90,19 @@ pub struct Refusal {
     pub hidden: bool,
 }
 
+/// How far an item's conversion has got, for [`Events::converting`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conversion {
+    pub item: ItemId,
+    /// Milliseconds converted, of `total`.
+    pub done: u64,
+    /// The item's whole length in milliseconds.
+    pub total: u64,
+    /// Whether the item is sensitive: its progress goes only to those who see sensitive
+    /// items, as its ready notice will.
+    pub hidden: bool,
+}
+
 /// What a job's ending publishes once its write has committed: a change to items, or an
 /// item refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,6 +183,18 @@ impl Events {
             hidden,
             None,
         );
+    }
+
+    /// Publishes how far an item's conversion has got, to the streams its ready notice
+    /// will reach.
+    pub fn converting(&self, conversion: Conversion) {
+        let Conversion {
+            item,
+            done,
+            total,
+            hidden,
+        } = conversion;
+        self.publish(ServerEvent::Converting { item, done, total }, hidden, None);
     }
 
     /// Publishes a job's notice, of either kind.
@@ -603,6 +628,34 @@ mod tests {
                     item: ItemId::new_v7(1, [hidden as u8; 10]),
                     reason: RefusalReason::NotMedia,
                     device: Some(3),
+                }
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_conversions_progress_carries_what_it_was_given_and_is_hidden_as_the_item_is() {
+        let events = Events::new();
+        let mut live = events.subscribe(None);
+        for hidden in [false, true] {
+            let item = ItemId::new_v7(1, [hidden as u8; 10]);
+            events.converting(Conversion {
+                item,
+                done: 1_500,
+                total: 60_000,
+                hidden,
+            });
+            let Some(Next::Event(published)) = live.next().await else {
+                panic!("no event");
+            };
+            assert_eq!(published.hidden, hidden);
+            assert_eq!(published.for_user, None);
+            assert_eq!(
+                published.event,
+                ServerEvent::Converting {
+                    item,
+                    done: 1_500,
+                    total: 60_000,
                 }
             );
         }

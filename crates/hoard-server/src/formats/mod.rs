@@ -3,7 +3,7 @@
 //!
 //! [`judge`] reads what `ffprobe` reported of a file, with the probe's facts, and answers
 //! whether the file is in the set, convertible into it, or neither; [`conversion`], what
-//! a convertible picture or animation becomes (docs/design/server.md, "Converting").
+//! a convertible file becomes (docs/design/server.md, "Converting").
 
 pub mod jxl;
 
@@ -92,8 +92,8 @@ pub fn judge(report: &Report, facts: &Facts) -> Judgement {
     }
 }
 
-/// What a convertible picture or animation becomes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a convertible file becomes.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Conversion {
     /// A still picture stored without loss, or one the server cannot tell.
     Png,
@@ -101,10 +101,107 @@ pub enum Conversion {
     Avif,
     /// An animation, lossless when the source is.
     AnimatedWebp { lossless: bool },
+    /// A video: an MP4 of the streams its plan keeps.
+    Video(VideoPlan),
+    /// A sound: its first sound stream, in the container its plan names.
+    Sound(SoundPlan),
+}
+
+/// What a video's conversion keeps of it, each stream by its index in the file (ffmpeg's
+/// `0:N`), in an MP4 with the file's tags and chapters.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VideoPlan {
+    /// The first picture stream; any other, and every attached picture, is dropped.
+    pub picture: usize,
+    /// How it is encoded; `None` when it is copied.
+    pub encode: Option<Av1>,
+    /// Every sound stream, copied or encoded.
+    pub sounds: Vec<(usize, Sound)>,
+    /// The text subtitle streams, made MP4's `mov_text`; other subtitles are dropped.
+    pub subtitles: Vec<usize>,
+}
+
+/// A picture stream encoded as AV1 by SVT-AV1.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Av1 {
+    /// 10 bits a channel (`yuv420p10le`) when the source has more than 8, else 8.
+    pub ten_bit: bool,
+    /// Deinterlaced first, by `bwdif`.
+    pub deinterlace: bool,
+    /// The source's colour primaries, transfer, matrix and range, passed on where known.
+    pub colour: [Option<String>; 4],
+}
+
+/// What becomes of a sound stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sound {
+    /// Copied as it is.
+    Copy,
+    /// Encoded as FLAC, keeping its sample format where FLAC holds it.
+    Flac,
+    /// Encoded as Opus at `kbits` kbit/s.
+    Opus { kbits: u32 },
+}
+
+/// What a sound's conversion keeps of it: its first sound stream, with the file's tags,
+/// and its cover pictures where the container carries them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SoundPlan {
+    /// The first sound stream, by its index in the file.
+    pub stream: usize,
+    pub sound: Sound,
+    pub into: SoundContainer,
+    /// The attached pictures copied in, by index: PNG and JPEG ones, into FLAC, M4A and
+    /// MP3.
+    pub covers: Vec<usize>,
+}
+
+/// The container a sound is converted into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoundContainer {
+    /// AAC in MP4.
+    M4a,
+    /// Opus in Ogg.
+    OggOpus,
+    /// Vorbis in Ogg.
+    OggVorbis,
+    Flac,
+    Mp3,
+}
+
+impl SoundContainer {
+    /// ffmpeg's muxer for it.
+    pub fn muxer(self) -> &'static str {
+        match self {
+            SoundContainer::M4a => "ipod",
+            SoundContainer::OggOpus | SoundContainer::OggVorbis => "ogg",
+            SoundContainer::Flac => "flac",
+            SoundContainer::Mp3 => "mp3",
+        }
+    }
+
+    pub fn media_type(self) -> &'static str {
+        match self {
+            SoundContainer::M4a => "audio/mp4",
+            SoundContainer::OggOpus | SoundContainer::OggVorbis => "audio/ogg",
+            SoundContainer::Flac => "audio/flac",
+            SoundContainer::Mp3 => "audio/mpeg",
+        }
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            SoundContainer::M4a => "m4a",
+            SoundContainer::OggOpus => "opus",
+            SoundContainer::OggVorbis => "ogg",
+            SoundContainer::Flac => "flac",
+            SoundContainer::Mp3 => "mp3",
+        }
+    }
 }
 
 /// What the convertible file of `report` and `facts`, whose first bytes are `head`,
-/// becomes; `None` for a video or a sound, which this does not convert.
+/// becomes, by the rules of docs/design/server.md, "Converting".
 pub fn conversion(report: &Report, facts: &Facts, head: &[u8]) -> Option<Conversion> {
     let codec = report
         .streams()
@@ -126,8 +223,121 @@ pub fn conversion(report: &Report, facts: &Facts, head: &[u8]) -> Option<Convers
                 _ => true,
             },
         }),
-        Kind::Video | Kind::Audio | Kind::Unknown => None,
+        Kind::Video => video_plan(report).map(Conversion::Video),
+        Kind::Audio => sound_plan(report).map(Conversion::Sound),
+        Kind::Unknown => None,
     }
+}
+
+/// The sound codecs an MP4 of the set holds, copied into a video's conversion.
+const VIDEO_SOUND_COPIED: [&str; 4] = ["aac", "mp3", "opus", "flac"];
+
+/// The subtitle codecs that are text, made `mov_text`.
+const TEXT_SUBTITLES: [&str; 6] = ["subrip", "ass", "ssa", "webvtt", "mov_text", "text"];
+
+/// The sound codecs stored without loss, made FLAC; and any `pcm_*`.
+const LOSSLESS_SOUND: [&str; 8] = [
+    "alac", "wavpack", "ape", "tak", "tta", "shorten", "mlp", "truehd",
+];
+
+/// Opus's bit rate for `channels` channels: 80 kbit/s a channel, at most 512; stereo
+/// when the count is unknown.
+pub fn opus_kbits(channels: Option<u32>) -> u32 {
+    80u32.saturating_mul(channels.unwrap_or(2).max(1)).min(512)
+}
+
+fn video_plan(report: &Report) -> Option<VideoPlan> {
+    let streams = report.streams();
+    let (picture, stream) = streams
+        .iter()
+        .enumerate()
+        .find(|(_, stream)| stream.is_picture())?;
+    // MP4 holds no VP8: such a stream is encoded too.
+    let copied = video_in_set(stream) && stream.codec_name() != Some("vp8");
+    let encode = (!copied).then(|| Av1 {
+        ten_bit: stream.pix_fmt().is_some_and(has_bit_depth),
+        deinterlace: !progressive(stream),
+        colour: stream.colour().map(|tag| tag.map(str::to_owned)),
+    });
+    let sounds = streams
+        .iter()
+        .enumerate()
+        .filter(|(_, stream)| stream.is_sound())
+        .map(|(index, stream)| {
+            let copied = stream
+                .codec_name()
+                .is_some_and(|codec| VIDEO_SOUND_COPIED.contains(&codec));
+            let sound = if copied {
+                Sound::Copy
+            } else {
+                Sound::Opus {
+                    kbits: opus_kbits(stream.channels()),
+                }
+            };
+            (index, sound)
+        })
+        .collect();
+    let subtitles = streams
+        .iter()
+        .enumerate()
+        .filter(|(_, stream)| {
+            stream.is_subtitle()
+                && stream
+                    .codec_name()
+                    .is_some_and(|codec| TEXT_SUBTITLES.contains(&codec))
+        })
+        .map(|(index, _)| index)
+        .collect();
+    Some(VideoPlan {
+        picture,
+        encode,
+        sounds,
+        subtitles,
+    })
+}
+
+fn sound_plan(report: &Report) -> Option<SoundPlan> {
+    let streams = report.streams();
+    let (stream, sound) = streams
+        .iter()
+        .enumerate()
+        .find(|(_, stream)| stream.is_sound())?;
+    let codec = sound.codec_name().unwrap_or_default();
+    let (sound, into) = match codec {
+        "aac" => (Sound::Copy, SoundContainer::M4a),
+        "opus" => (Sound::Copy, SoundContainer::OggOpus),
+        "vorbis" => (Sound::Copy, SoundContainer::OggVorbis),
+        "flac" => (Sound::Copy, SoundContainer::Flac),
+        "mp3" => (Sound::Copy, SoundContainer::Mp3),
+        _ if LOSSLESS_SOUND.contains(&codec) || codec.starts_with("pcm_") => {
+            (Sound::Flac, SoundContainer::Flac)
+        }
+        _ => (
+            Sound::Opus {
+                kbits: opus_kbits(sound.channels()),
+            },
+            SoundContainer::OggOpus,
+        ),
+    };
+    let covers = match into {
+        SoundContainer::OggOpus | SoundContainer::OggVorbis => Vec::new(),
+        _ => streams
+            .iter()
+            .enumerate()
+            .filter(|(_, stream)| {
+                stream.is_video()
+                    && !stream.is_picture()
+                    && matches!(stream.codec_name(), Some("png" | "mjpeg"))
+            })
+            .map(|(index, _)| index)
+            .collect(),
+    };
+    Some(SoundPlan {
+        stream,
+        sound,
+        into,
+        covers,
+    })
 }
 
 /// The container a file is in, as far as the set tells them apart.
@@ -183,8 +393,13 @@ fn video_in_set(stream: &Stream) -> bool {
         Some("yuv420p10le") => codec == "av1",
         _ => false,
     };
-    let progressive = matches!(stream.field_order(), None | Some("progressive" | "unknown"));
-    codec_in_set && pixels_in_set && progressive
+    codec_in_set && pixels_in_set && progressive(stream)
+}
+
+/// Whether a picture stream is not interlaced: its `field_order` absent, `progressive`
+/// or `unknown`.
+fn progressive(stream: &Stream) -> bool {
+    matches!(stream.field_order(), None | Some("progressive" | "unknown"))
 }
 
 /// Whether a pixel format's name ends in a bit depth (`yuv420p10le`), as one of more than
@@ -578,14 +793,282 @@ mod tests {
         );
     }
 
+    fn channels(codec: &str, channels: u32) -> Value {
+        json!({"codec_type": "audio", "codec_name": codec, "channels": channels})
+    }
+
+    fn subtitle(codec: &str) -> Value {
+        json!({"codec_type": "subtitle", "codec_name": codec})
+    }
+
+    fn cover(codec: &str) -> Value {
+        picture(codec, json!({"disposition": {"attached_pic": 1}}))
+    }
+
+    /// The plan of the video of `streams` in `format`.
+    fn video_planned(format: &str, brand: Option<&str>, streams: Vec<Value>) -> VideoPlan {
+        match converted(file(format, brand, streams), b"") {
+            Some(Conversion::Video(plan)) => plan,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn sound_planned(format: &str, brand: Option<&str>, streams: Vec<Value>) -> SoundPlan {
+        match converted(file(format, brand, streams), b"") {
+            Some(Conversion::Sound(plan)) => plan,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    const NO_COLOUR: [Option<String>; 4] = [None, None, None, None];
+
     #[test]
-    fn a_video_and_a_sound_are_not_converted_here() {
-        let mov = file(MP4, Some("qt"), vec![video("h264", "High", "yuv420p")]);
-        assert_eq!(converted(mov, b""), None);
-        assert_eq!(
-            converted(file("asf", None, vec![sound("wmav2")]), b""),
-            None
+    fn a_videos_picture_stream_in_the_set_is_copied_and_its_sound_of_the_set_too() {
+        let plan = video_planned(
+            MP4,
+            Some("qt"),
+            vec![video("h264", "High", "yuv420p"), sound("aac")],
         );
+        assert_eq!(
+            plan,
+            VideoPlan {
+                picture: 0,
+                encode: None,
+                sounds: vec![(1, Sound::Copy)],
+                subtitles: vec![],
+            }
+        );
+    }
+
+    #[test]
+    fn a_picture_stream_outside_the_set_becomes_av1_of_8_bits_or_10_by_its_source() {
+        for (codec, profile, pix_fmt, ten_bit) in [
+            ("mpeg4", "Simple Profile", "yuv420p", false),
+            ("h264", "High 10", "yuv420p10le", true),
+            ("h264", "High 4:2:2", "yuv422p", false),
+            ("prores", "HQ", "yuv422p10le", true),
+            // MP4 holds no VP8.
+            ("vp8", "", "yuv420p", false),
+        ] {
+            let plan = video_planned("avi", None, vec![video(codec, profile, pix_fmt)]);
+            assert_eq!(
+                plan.encode,
+                Some(Av1 {
+                    ten_bit,
+                    deinterlace: false,
+                    colour: NO_COLOUR,
+                }),
+                "{codec} {pix_fmt}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_interlaced_picture_stream_is_deinterlaced_and_encoded() {
+        let mut stream = video("h264", "High", "yuv420p");
+        stream["field_order"] = json!("tt");
+        let plan = video_planned(MP4, None, vec![stream]);
+        assert_eq!(
+            plan.encode,
+            Some(Av1 {
+                ten_bit: false,
+                deinterlace: true,
+                colour: NO_COLOUR,
+            })
+        );
+    }
+
+    #[test]
+    fn an_encoded_picture_keeps_its_colour_tags_and_unknown_ones_are_left_out() {
+        let mut hdr = video("hevc", "Main 10", "yuv420p10le");
+        for (key, value) in [
+            ("color_primaries", "bt2020"),
+            ("color_transfer", "smpte2084"),
+            ("color_space", "bt2020nc"),
+            ("color_range", "tv"),
+        ] {
+            hdr[key] = json!(value);
+        }
+        let plan = video_planned(MKV, None, vec![hdr]);
+        let tags = ["bt2020", "smpte2084", "bt2020nc", "tv"].map(|tag| Some(tag.to_owned()));
+        assert_eq!(plan.encode.unwrap().colour, tags);
+        let mut unknown = video("mpeg4", "Simple Profile", "yuv420p");
+        unknown["color_primaries"] = json!("unknown");
+        unknown["color_range"] = json!("tv");
+        let plan = video_planned("avi", None, vec![unknown]);
+        assert_eq!(
+            plan.encode.unwrap().colour,
+            [None, None, None, Some("tv".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_video_keeps_its_first_picture_stream_and_every_sound_stream() {
+        let plan = video_planned(
+            MKV,
+            None,
+            vec![
+                cover("mjpeg"),
+                video("h264", "High", "yuv420p"),
+                sound("aac"),
+                channels("ac3", 6),
+                video("h264", "High", "yuv420p"),
+                channels("vorbis", 2),
+                channels("dts", 8),
+                sound("mp3"),
+                sound("opus"),
+                sound("flac"),
+                channels("pcm_s16le", 1),
+            ],
+        );
+        assert_eq!(plan.picture, 1);
+        assert_eq!(plan.encode, None);
+        assert_eq!(
+            plan.sounds,
+            vec![
+                (2, Sound::Copy),
+                (3, Sound::Opus { kbits: 480 }),
+                // MP4 holds no Vorbis.
+                (5, Sound::Opus { kbits: 160 }),
+                (6, Sound::Opus { kbits: 512 }),
+                (7, Sound::Copy),
+                (8, Sound::Copy),
+                (9, Sound::Copy),
+                (10, Sound::Opus { kbits: 80 }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_videos_text_subtitles_are_kept_and_others_and_data_dropped() {
+        let plan = video_planned(
+            MKV,
+            None,
+            vec![
+                video("h264", "High", "yuv420p"),
+                subtitle("subrip"),
+                subtitle("hdmv_pgs_subtitle"),
+                subtitle("ass"),
+                subtitle("dvd_subtitle"),
+                subtitle("webvtt"),
+                json!({"codec_type": "data", "codec_name": "bin_data"}),
+                json!({"codec_type": "attachment", "codec_name": "ttf"}),
+                subtitle("mov_text"),
+            ],
+        );
+        assert_eq!(plan.subtitles, vec![1, 3, 5, 8]);
+        assert!(plan.sounds.is_empty());
+    }
+
+    #[test]
+    fn a_sound_in_the_wrong_container_is_repackaged() {
+        for (format, brand, codec, into) in [
+            ("aac", None, "aac", SoundContainer::M4a),
+            (MP4, Some("qt"), "aac", SoundContainer::M4a),
+            (MKV, None, "opus", SoundContainer::OggOpus),
+            (MKV, None, "vorbis", SoundContainer::OggVorbis),
+            ("ogg", None, "flac", SoundContainer::Flac),
+            (MKV, None, "mp3", SoundContainer::Mp3),
+        ] {
+            let plan = sound_planned(format, brand, vec![sound(codec)]);
+            assert_eq!(
+                plan,
+                SoundPlan {
+                    stream: 0,
+                    sound: Sound::Copy,
+                    into,
+                    covers: vec![],
+                },
+                "{format} {codec}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lossless_sound_becomes_flac() {
+        for (format, codec) in [
+            (MP4, "alac"),
+            ("wv", "wavpack"),
+            ("ape", "ape"),
+            ("tak", "tak"),
+            ("tta", "tta"),
+            ("shn", "shorten"),
+            ("truehd", "truehd"),
+            ("aiff", "pcm_s16be"),
+            ("aiff", "pcm_s24be"),
+        ] {
+            let plan = sound_planned(format, None, vec![sound(codec)]);
+            assert_eq!(
+                (plan.sound, plan.into),
+                (Sound::Flac, SoundContainer::Flac),
+                "{codec}"
+            );
+        }
+    }
+
+    #[test]
+    fn any_other_sound_becomes_opus_in_ogg_at_80_kbits_a_channel_up_to_512() {
+        for (codec, count, kbits) in [
+            ("wmav2", Some(2), 160),
+            ("ac3", Some(6), 480),
+            ("dts", Some(8), 512),
+            ("mp2", Some(1), 80),
+            ("adpcm_ms", None, 160),
+        ] {
+            let stream = match count {
+                Some(count) => channels(codec, count),
+                None => sound(codec),
+            };
+            let plan = sound_planned("asf", None, vec![stream]);
+            assert_eq!(
+                (plan.sound, plan.into),
+                (Sound::Opus { kbits }, SoundContainer::OggOpus),
+                "{codec}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_sounds_first_stream_alone_is_kept() {
+        let plan = sound_planned("asf", None, vec![sound("wmav2"), sound("aac")]);
+        assert_eq!(plan.stream, 0);
+        let plan = sound_planned(MP4, Some("M4A"), vec![cover("png"), sound("alac")]);
+        assert_eq!(plan.stream, 1);
+    }
+
+    #[test]
+    fn cover_art_is_copied_into_flac_m4a_and_mp3_and_not_into_ogg() {
+        let plan = sound_planned(
+            MP4,
+            Some("M4A"),
+            vec![sound("alac"), cover("png"), cover("mjpeg"), cover("bmp")],
+        );
+        assert_eq!(plan.covers, vec![1, 2]);
+        let plan = sound_planned("aac", None, vec![sound("aac"), cover("mjpeg")]);
+        assert_eq!(plan.covers, vec![1]);
+        let plan = sound_planned(MKV, None, vec![sound("mp3"), cover("png")]);
+        assert_eq!(plan.covers, vec![1]);
+        let plan = sound_planned(MP4, None, vec![sound("ac3"), cover("png")]);
+        assert_eq!(plan.into, SoundContainer::OggOpus);
+        assert!(plan.covers.is_empty());
+        let plan = sound_planned(MKV, None, vec![sound("vorbis"), cover("png")]);
+        assert!(plan.covers.is_empty());
+    }
+
+    #[test]
+    fn each_sound_container_names_its_muxer_media_type_and_extension() {
+        for (into, muxer, media_type, extension) in [
+            (SoundContainer::M4a, "ipod", "audio/mp4", "m4a"),
+            (SoundContainer::OggOpus, "ogg", "audio/ogg", "opus"),
+            (SoundContainer::OggVorbis, "ogg", "audio/ogg", "ogg"),
+            (SoundContainer::Flac, "flac", "audio/flac", "flac"),
+            (SoundContainer::Mp3, "mp3", "audio/mpeg", "mp3"),
+        ] {
+            assert_eq!(
+                (into.muxer(), into.media_type(), into.extension()),
+                (muxer, media_type, extension)
+            );
+        }
     }
 
     #[test]

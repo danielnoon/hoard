@@ -193,7 +193,7 @@ async fn wait(
 }
 
 /// Reads the item of each row `pick` names, one after another, and settles the rows
-/// whose item is ready or purged. A read that fails leaves its row waiting.
+/// whose item is ready, purged or refused. A read that fails leaves its row waiting.
 async fn read(inner: &Inner, rows: &mut Vec<Waiting>, pick: impl Fn(ItemId) -> bool) {
     let mut index = 0;
     while index < rows.len() {
@@ -204,7 +204,10 @@ async fn read(inner: &Inner, rows: &mut Vec<Waiting>, pick: impl Fn(ItemId) -> b
         }
         let settled = match waiting.client.item(waiting.item).await {
             Ok(item) if !item.processing => Some(false),
-            Err(ClientError::Refused { status: 404, .. }) => Some(true),
+            // Purged (404) or refused (410): added, with nothing to show.
+            Err(ClientError::Refused {
+                status: 404 | 410, ..
+            }) => Some(true),
             _ => None,
         };
         match settled {

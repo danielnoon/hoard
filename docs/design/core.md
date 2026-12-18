@@ -768,8 +768,8 @@ before any request) and `HoardCore`:
   stream's own failed attempts to reconnect. Reads at one moment run one after another.
   It keeps no timer of its own. A
   record with `processing: false` settles the row as the commit's outcome says. A 404
-  (the item purged while processing, after a `PATCH` put it in the Trash) makes it
-  `Added { item: None }`: it was added, and there is nothing to show, so the app offers
+  (the item purged while processing, after a `PATCH` put it in the Trash) or a 410 (the
+  item refused; showing its reason is `vm-formats`') makes it `Added { item: None }`: it was added, and there is nothing to show, so the app offers
   no Show for it. A read that fails is
   tried again at the next of those moments. An `existing` after a lost commit (shown as
   `Added`) waits the same way. A stream that ends (`Connection::Ended`, the server

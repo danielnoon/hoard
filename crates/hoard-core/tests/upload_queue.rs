@@ -5,7 +5,7 @@
 //! item to stay processing has the tap answer the queue's reads of it as processing,
 //! then lets go and sends the moment it checks.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -53,8 +53,9 @@ struct Tap {
     drop_commit: AtomicBool,
     /// While set, a read of an item answers it as processing.
     hold_ready: AtomicBool,
-    /// While set, a read of an item answers 404.
-    purged: AtomicBool,
+    /// While not 0, a read of an item answers this status: 404 for an item purged, 410
+    /// for one refused.
+    gone: AtomicU16,
     /// The items read, in order, each time, with the event streams open as it began.
     reads: Mutex<Vec<(ItemId, usize)>>,
     /// Reads of items answered, or failed.
@@ -89,7 +90,7 @@ impl Tap {
             unavailable_commit: AtomicBool::new(false),
             drop_commit: AtomicBool::new(false),
             hold_ready: AtomicBool::new(false),
-            purged: AtomicBool::new(false),
+            gone: AtomicU16::new(0),
             reads: Mutex::default(),
             answered: AtomicUsize::new(0),
             commits: AtomicUsize::new(0),
@@ -128,10 +129,11 @@ impl Tap {
         request: HttpRequest,
         timeout: Duration,
     ) -> Result<HttpResponse, HttpError> {
-        if self.purged.load(Ordering::SeqCst) {
+        let gone = self.gone.load(Ordering::SeqCst);
+        if gone != 0 {
             return Ok(HttpResponse {
                 head: HttpResponseHead {
-                    status: 404,
+                    status: gone,
                     headers: Vec::new(),
                 },
                 body: Vec::new(),
@@ -1313,6 +1315,17 @@ async fn an_item_ready_before_the_subscription_settles_from_the_read_after_the_c
 
 #[tokio::test]
 async fn an_item_purged_while_processing_leaves_its_row_added_with_no_item() {
+    gone_while_processing(404).await;
+}
+
+#[tokio::test]
+async fn an_item_refused_while_processing_leaves_its_row_added_with_no_item() {
+    // The reason the 410 carries is for `vm-formats` to show.
+    gone_while_processing(410).await;
+}
+
+/// A committed row whose item, while processing, comes to answer `status`.
+async fn gone_while_processing(status: u16) {
     let harness = Harness::local_only(0).await;
     let desk = desktop(&harness).await;
     desk.tap.hold_ready.store(true, Ordering::SeqCst);
@@ -1325,8 +1338,8 @@ async fn an_item_purged_while_processing_leaves_its_row_added_with_no_item() {
             && desk.tap.streams.load(Ordering::SeqCst) == 1
     })
     .await;
-    // Reads of it answer 404 from now on, the next at the stream's drop.
-    desk.tap.purged.store(true, Ordering::SeqCst);
+    // Reads of it answer `status` from now on, the next at the stream's drop.
+    desk.tap.gone.store(status, Ordering::SeqCst);
     desk.tap.cut.send_replace(true);
     let state = desk.settled(1).await;
     assert_eq!(state.rows[0].state, UploadRowState::Added { item: None });

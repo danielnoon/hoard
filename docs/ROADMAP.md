@@ -167,7 +167,7 @@ its own session; how many run at once is the owner's call.
   language, the commit's guess follows, and the core's records follow the API's kinds
   so that the workspace builds. The probe's ending write enqueues `thumbnails`. Its
   plan settles what the migration does with rows the new schema cannot hold.
-- [ ] `refused-files` (large; after `format-set`): a refusal is told and is the only
+- [x] `refused-files` (large; after `format-set`): a refusal is told and is the only
   other ending ([From a file to a ready item](design/server.md#from-a-file-to-a-ready-item)).
   Every stream that would have been told of the item becoming ready is told of its
   refusal, with the reason; a `probe` that fails for good, or that the runner fails

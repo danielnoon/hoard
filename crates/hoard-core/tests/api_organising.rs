@@ -166,7 +166,7 @@ async fn uploads_are_committed_into_an_item_and_found_again() {
     let client = harness.owner();
     // "cat.png" and "image/png".
     let metadata = "filename Y2F0LnBuZw==,filetype aW1hZ2UvcG5n";
-    let upload = harness.add_upload(b"a cat", metadata).await;
+    let upload = harness.add_upload(&support::png(b"a cat"), metadata).await;
     let added = client
         .commit(CommitRequest {
             uploads: vec![upload],
@@ -185,7 +185,7 @@ async fn uploads_are_committed_into_an_item_and_found_again() {
     assert_eq!(item.tags[0].name, "Cats");
 
     // The same bytes again find that item.
-    let again = harness.add_upload(b"a cat", metadata).await;
+    let again = harness.add_upload(&support::png(b"a cat"), metadata).await;
     let found = client
         .commit(CommitRequest {
             uploads: vec![again],

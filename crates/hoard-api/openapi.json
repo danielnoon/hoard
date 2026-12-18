@@ -985,7 +985,7 @@
           "items"
         ],
         "summary": "Commits finished uploads of the caller's, with tags and collections.",
-        "description": "One upload whose bytes already back a page of an item is applied to that item: the\ntags and collections are added to it, and an item in the Trash is restored (`existing`,\n`restored`; 200). When only an item the caller does not see holds the bytes, nothing is\napplied and no item is named (`hidden`; 200). Otherwise one item is made in the Inbox\nwhose pages are the uploads in the order given (`added`; 201). Where several items hold\nthe bytes, one that is not in the Trash is chosen before one that is, then the oldest.\nAn item's kind comes from the upload's `filetype` metadata, else its `filename`'s\nextension, else it is `other`; the file's own bytes correct it later. Every upload named\nis consumed, whatever the outcome; a request refused leaves them all. Two uploads of the\nsame bytes committed at the same time make one item.\n\nA name no tag has makes a tag at the root, which needs `create_tags_and_collections`\nas well; a collection must exist and be regular. An upload that is not the caller's or\ndoes not exist is `not_found`, an expired one `upload_expired`, one that has not\nreceived all its bytes `upload_incomplete`. A change to an item is told to every event\nstream that may see it.",
+        "description": "One upload whose bytes already back a page of an item is applied to that item: the\ntags and collections are added to it, and an item in the Trash is restored (`existing`,\n`restored`; 200). When only an item the caller does not see holds the bytes, nothing is\napplied and no item is named (`hidden`; 200). Otherwise one item is made in the Inbox\nwhose pages are the uploads in the order given (`added`; 201). Where several items hold\nthe bytes, one that is not in the Trash is chosen before one that is, then the oldest.\nAn item's kind comes from the upload's `filetype` metadata, else its `filename`'s\nextension, else it is `image`; the file's own bytes correct it later. Every upload named\nis consumed, whatever the outcome; a request refused leaves them all. Two uploads of the\nsame bytes committed at the same time make one item.\n\nA name no tag has makes a tag at the root, which needs `create_tags_and_collections`\nas well; a collection must exist and be regular. An upload that is not the caller's or\ndoes not exist is `not_found`, an expired one `upload_expired`, one that has not\nreceived all its bytes `upload_incomplete`. A change to an item is told to every event\nstream that may see it.",
         "operationId": "commit_uploads",
         "requestBody": {
           "content": {
@@ -1081,7 +1081,7 @@
         "tags": [
           "items"
         ],
-        "summary": "One item with its pages, versions, attachments, custom field values and state. An item that is\nsensitive, for a caller who does not see sensitive items, or trashed, for one who may\nnot triage, is not found.",
+        "summary": "One item with its pages, versions, attachments, custom field values and state. An item that is\nsensitive, for a caller who does not see sensitive items, or trashed, for one who may\nnot triage, is not found. An item refused in the last 30 days is gone (410), with the\nreason as the code, `not_media` or `not_convertible`, to a caller who could have seen\nit, by the same rules, and not found to any other.",
         "operationId": "get",
         "parameters": [
           {
@@ -1101,6 +1101,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The item was refused: `not_media` or `not_convertible`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -3717,7 +3727,9 @@
           "unsupported_version",
           "invalid_query",
           "range_not_satisfiable",
-          "stopping"
+          "stopping",
+          "not_media",
+          "not_convertible"
         ]
       },
       "Field": {
@@ -4450,8 +4462,7 @@
           "image",
           "animation",
           "video",
-          "audio",
-          "other"
+          "audio"
         ]
       },
       "MatchedRun": {
@@ -4638,7 +4649,7 @@
             "items": {
               "$ref": "#/components/schemas/Version"
             },
-            "description": "The default first, then the others."
+            "description": "The default first, the original last."
           }
         }
       },
@@ -4722,6 +4733,14 @@
             "description": "The query is unfinished here rather than wrong: typing on at its end could clear\nthe mistake. An app waits on an unfinished mistake and marks a wrong one. Only a\nsyntax error is ever unfinished."
           }
         }
+      },
+      "RefusalReason": {
+        "type": "string",
+        "description": "Why an item was refused, in an `item_refused` event.",
+        "enum": [
+          "not_media",
+          "not_convertible"
+        ]
       },
       "Role": {
         "type": "string",
@@ -4939,6 +4958,70 @@
               "used_by": {
                 "type": "string",
                 "description": "The new device's name."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A processing item was refused and deleted: it never becomes ready. Sent to the\nstreams that would have been told of it becoming ready; `GET /api/items/{id}`\nanswers 410 with the reason as its code for 30 days.",
+            "required": [
+              "item",
+              "reason",
+              "type"
+            ],
+            "properties": {
+              "device": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The device that committed the item, or null when no device did."
+              },
+              "item": {
+                "$ref": "#/components/schemas/ItemId"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/RefusalReason"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "item_refused"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A processing item's video or sound is being converted: `done` milliseconds of its\n`total`, published at most once a second while it converts. Sent to the streams\nthat will be told of it becoming ready.",
+            "required": [
+              "item",
+              "done",
+              "total",
+              "type"
+            ],
+            "properties": {
+              "done": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Milliseconds converted.",
+                "minimum": 0
+              },
+              "item": {
+                "$ref": "#/components/schemas/ItemId"
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The item's whole length in milliseconds.",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "converting"
+                ]
               }
             }
           },
@@ -5431,6 +5514,10 @@
               "string",
               "null"
             ]
+          },
+          "original": {
+            "type": "boolean",
+            "description": "Whether it is the file as it was added, kept beside the conversion that is the\npage's default. False from a server that answered before it was added."
           },
           "size": {
             "type": "integer",

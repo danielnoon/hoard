@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
+use hoard_server::blobs::BlobId;
+use hoard_server::thumbnails::Size;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::{Method, Request};
@@ -258,7 +260,7 @@ async fn each_file_is_read_for_its_kind_media_type_size_and_duration() {
     let server = TestServer::start().await;
     let dir = Scratch::new();
 
-    // No filetype, no extension: committed as `other`.
+    // No filetype, no extension: committed as `image`, the guess's fallback.
     let png = commit(&server, &picture(&dir, "a.png", 1), None).await;
     let png = item(&server, &png).await;
     assert_eq!(png["kind"], "image");
@@ -517,18 +519,90 @@ async fn a_field_already_set_is_kept_and_a_second_probe_changes_nothing() {
     assert_eq!(item(&server, &id).await, after);
 }
 
+/// Uploads each of `pages` with a name, commits them as the pages of one item, and
+/// waits for the end of its probe, and of its thumbnails when `ready`; the item's ID and
+/// the notices the stream carried meanwhile.
+async fn commit_pages(
+    server: &TestServer,
+    events: &mut support::EventStream,
+    pages: &[&[u8]],
+    ready: bool,
+) -> (String, Vec<Value>) {
+    let mut uploads = Vec::new();
+    for page in pages {
+        uploads.push(upload(server, page, &[("filename", "file.png")]).await);
+    }
+    let reply = commit_body(server, json!({"uploads": uploads})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let kinds: &[&str] = if ready {
+        &["probe", "thumbnails"]
+    } else {
+        &["probe"]
+    };
+    let notices = notices_until(events, kinds).await;
+    (reply.json()["item"].as_str().unwrap().to_owned(), notices)
+}
+
+/// Asserts that the stream was told of the item's refusal as not media, naming this
+/// server's device, and of nothing else; that the item is gone with that reason; and
+/// that the row and the file of each of `bytes` went with it.
+async fn refused(server: &TestServer, (id, notices): (String, Vec<Value>), bytes: &[&[u8]]) {
+    let device = server.get("/api/me").await.json()["device"]["id"].clone();
+    assert_eq!(
+        notices,
+        vec![json!({"type": "item_refused", "item": id, "reason": "not_media", "device": device})]
+    );
+    let reply = server.get(&format!("/api/items/{id}")).await;
+    assert_eq!(reply.status, 410, "{reply:?}");
+    assert_eq!(reply.json()["code"], "not_media", "{reply:?}");
+    for bytes in bytes {
+        let blob = BlobId::of(bytes);
+        let rows = server
+            .sql_integer(&format!("SELECT count(*) FROM blobs WHERE id = '{blob}'"))
+            .await;
+        assert_eq!(rows, 0, "{blob}");
+        assert!(server.state().blobs.local_path(&blob).is_none(), "{blob}");
+    }
+}
+
+/// Asserts that the item is ready with both thumbnails of its first page.
+async fn ready_with_thumbnails(server: &TestServer, id: &str, first: &[u8]) {
+    let found = item(server, id).await;
+    assert_eq!(found["processing"], false, "{found}");
+    let blob = BlobId::of(first);
+    for size in Size::ALL {
+        assert!(
+            server.state().thumbnails.path(&blob, size).is_some(),
+            "{size:?}"
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_ffprobe_cannot_read_stays_as_committed() {
+async fn a_file_with_no_picture_or_sound_and_one_ffprobe_cannot_read_are_refused() {
     let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let mut events = server.events(None).await;
+    let text = b"Notes to self: nothing here is a picture or a sound.\n".repeat(20);
     let noise: Vec<u8> = (0..4000u32).map(|n| (n * 7919 % 251) as u8).collect();
-    let id = commit_as(&server, &noise, &[("filename", "noise.png")], None).await;
-    let item = item(&server, &id).await;
-    let v = version(&item);
-    assert_eq!(item["kind"], "image");
-    assert_eq!(v["media_type"], Value::Null);
-    assert_eq!(v["width"], Value::Null);
-    assert_eq!(item["title"], Value::Null);
-    assert_eq!(item["content_at"], Value::Null);
+    for bytes in [&text[..], &noise] {
+        let committed = commit_pages(&server, &mut events, &[bytes], false).await;
+        refused(&server, committed, &[bytes]).await;
+    }
+    let png = picture(&dir, "kept.png", 1);
+    let (id, _) = commit_pages(&server, &mut events, &[&png], true).await;
+    ready_with_thumbnails(&server, &id, &png).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_of_a_picture_and_a_text_file_is_refused_whole() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let mut events = server.events(None).await;
+    let png = picture(&dir, "page.png", 1);
+    let text = b"The second page is no picture.\n".repeat(20);
+    let committed = commit_pages(&server, &mut events, &[&png, &text], false).await;
+    refused(&server, committed, &[&png, &text]).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -603,14 +677,15 @@ async fn notices_until_job(events: &mut support::EventStream, job: i64) -> Vec<V
     }
 }
 
-/// The notices `events` carries until a job of each of `kinds` has succeeded.
+/// The notices `events` carries until a job of each of `kinds` has succeeded: changes to
+/// items and refusals.
 async fn notices_until(events: &mut support::EventStream, kinds: &[&str]) -> Vec<Value> {
     let mut waiting: Vec<&str> = kinds.to_vec();
     let mut notices = Vec::new();
     while !waiting.is_empty() {
         let event = events.data().await;
         match event["type"].as_str().unwrap() {
-            "items_changed" => notices.push(event),
+            "items_changed" | "item_refused" => notices.push(event),
             "job" if event["happened"]["state"] == "succeeded" => {
                 if let Some(at) = waiting.iter().position(|kind| event["kind"] == *kind) {
                     waiting.remove(at);

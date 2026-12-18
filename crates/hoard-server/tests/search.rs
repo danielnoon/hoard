@@ -728,6 +728,7 @@ async fn each_mistake_against_the_library_spans_its_term_and_is_never_unfinished
         ("mood:angry", "no_such_choice"),
         ("rating:abc", "not_a_value"),
         ("kind:hologram", "not_a_value"),
+        ("kind:other", "not_a_value"),
         ("is:asleep", "not_a_value"),
         ("done:maybe", "not_a_value"),
         ("added:2026-13", "not_a_value"),

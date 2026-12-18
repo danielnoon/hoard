@@ -2,11 +2,16 @@
 //! EXIF in this process, and writes what they say into the library
 //! (docs/design/server.md#derivatives).
 //!
-//! The probe sets a version's kind, media type, width, height and duration, overriding
+//! For a processing item it first judges each page's default version against the set
+//! ([`crate::formats`]): a file that is neither in it nor convertible, or that it cannot
+//! read, refuses the item, which is deleted with the blobs nothing else names and
+//! announced as refused; so does the probe's own failure for good. Otherwise
+//! the probe sets a version's kind, media type, width, height and duration, overriding
 //! what the commit guessed, and fills the item's content date, title and artist where
 //! they are empty, from the first page's default version. It never touches the item's
-//! changed date or changed by: a probe is the library's own work, not an edit. It can run
-//! again to the same result.
+//! changed date or changed by: a probe is the library's own work, not an edit. It marks
+//! each judged default version outside the set as convertible, and the write that ends it enqueues a `convert` for each such page, or
+//! the item's `thumbnails` when there is none. It can run again to the same result.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -21,9 +26,14 @@ use rusqlite::{Transaction, params};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
-use crate::events::ItemsChange;
+use crate::convert;
+use crate::events::{ItemsChange, Notice, Refusal};
+use crate::formats::{self, Judgement};
+use crate::items::refuse::RefusalReason;
 use crate::items::{self, Actor};
-use crate::jobs::{Context, Failure, Job};
+use crate::jobs::{self, Context, Failure, Job, Outcome};
+use crate::purge;
+use crate::thumbnails::MakeThumbnails;
 
 /// The program that reads a file's streams, found on the `PATH`.
 const FFPROBE: &str = "ffprobe";
@@ -47,8 +57,42 @@ impl Job for Probe {
     const KIND: &'static str = "probe";
     const CONCURRENCY: usize = 2;
 
-    fn ended(&self, tx: &Transaction<'_>) -> Result<Option<ItemsChange>, crate::db::Error> {
-        items::ready::end_job(tx, self.item, self.device)
+    /// On failing for good, refuses the item if it is still processing: deletes it,
+    /// keeps its refusal as not convertible and answers the notice, enqueueing nothing;
+    /// its files are left to reconcile. Otherwise, as on success: enqueues a `convert`
+    /// for each page whose default version it found convertible, or else the item's
+    /// `thumbnails`, when it is still processing and has none queued or running; then
+    /// ends the job as one of those that make it ready.
+    fn ended(
+        &self,
+        tx: &Transaction<'_>,
+        outcome: Outcome,
+    ) -> Result<Option<Notice>, crate::db::Error> {
+        if outcome == Outcome::Failed
+            && let Some(refused) =
+                items::refuse::refuse(tx, self.item, RefusalReason::NotConvertible)?
+        {
+            return Ok(Some(Notice::Refused(Refusal {
+                item: self.item,
+                reason: RefusalReason::NotConvertible,
+                device: self.device,
+                hidden: refused.sensitive,
+            })));
+        }
+        // A page to convert first: the write that ends its last `convert` enqueues the
+        // thumbnails, made of the conversion.
+        if !convert::enqueue_for(tx, self.item, self.device)?
+            && items::ready::awaits_thumbnails(tx, self.item)?
+        {
+            jobs::enqueue(
+                tx,
+                &MakeThumbnails {
+                    item: self.item,
+                    device: self.device,
+                },
+            )?;
+        }
+        Ok(items::ready::end_job(tx, self.item, self.device)?.map(Notice::Items))
     }
 
     async fn run(self, context: Context) -> Result<(), Failure> {
@@ -70,17 +114,33 @@ impl Job for Probe {
 
         let mut updates = Vec::new();
         let mut meta = Meta::default();
-        for (index, page) in found.pages.iter().enumerate() {
+        let mut refused = None;
+        'pages: for (index, page) in found.pages.iter().enumerate() {
             for version in &page.versions {
                 if context.is_stopping() {
                     return Err(Failure::stopped());
                 }
+                // A new item's default versions are judged against the set; a ready item
+                // is never refused.
+                let judged = found.processing && version.is_default;
                 let Some(path) = context.blobs().local_path(&version.blob) else {
+                    if judged {
+                        refused = Some(RefusalReason::NotConvertible);
+                        break 'pages;
+                    }
                     continue;
                 };
                 let Some(read) = read_file(&path, &zone).await? else {
+                    if judged {
+                        refused = Some(RefusalReason::NotMedia);
+                        break 'pages;
+                    }
                     continue;
                 };
+                if judged && read.judgement == Judgement::Neither {
+                    refused = Some(RefusalReason::NotMedia);
+                    break 'pages;
+                }
                 let Some(kind) = read.facts.kind else {
                     continue;
                 };
@@ -99,6 +159,7 @@ impl Job for Probe {
                     width,
                     height,
                     duration_ms: read.facts.duration_ms,
+                    convertible: judged.then_some(read.judgement == Judgement::Convertible),
                 });
                 if index == 0 && version.is_default {
                     meta = Meta {
@@ -108,6 +169,17 @@ impl Job for Probe {
                     };
                 }
             }
+        }
+
+        if let Some(reason) = refused {
+            // A task of its own, so that a job dropped at the stop deadline still removes
+            // the files of the rows it deleted and announces it.
+            let task = tokio::spawn(refuse(context, item, reason, self.device));
+            return match task.await {
+                Ok(result) => result,
+                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+                Err(_) => Err(Failure::stopped()),
+            };
         }
 
         // The write and its notice run in a task of their own, so that a job dropped at
@@ -137,6 +209,39 @@ impl Job for Probe {
     }
 }
 
+/// Refuses a processing item whose file is neither in the set nor convertible, or that
+/// has no local file: deletes it in one write, with the `blobs` rows nothing else names,
+/// keeping its refusal for `reason`, then removes their files and thumbnails, holding the
+/// store's `Removal` from before the write until they are gone, and publishes
+/// `item_refused` naming `device`. A file that cannot be removed is logged and left to
+/// reconcile.
+async fn refuse(
+    context: Context,
+    item: ItemId,
+    reason: RefusalReason,
+    device: Option<i64>,
+) -> Result<(), Failure> {
+    // The gate before the database's writer, never after.
+    let removal = context.blobs().removal().await;
+    let refused = context
+        .database()
+        .write(move |tx| items::refuse::refuse(tx, item, reason))
+        .await?;
+    if let Some(refused) = &refused {
+        purge::remove_files(&context, &removal, &refused.removed).await;
+    }
+    drop(removal);
+    if let Some(refused) = refused {
+        context.events().item_refused(Refusal {
+            item,
+            reason,
+            device,
+            hidden: refused.sensitive,
+        });
+    }
+    Ok(())
+}
+
 /// The probe sees every item, whoever may see it: it is the library's own work.
 pub(crate) const SEES_ALL: Actor = Actor {
     user: 0,
@@ -146,6 +251,7 @@ pub(crate) const SEES_ALL: Actor = Actor {
 /// What one file says.
 struct Read {
     facts: Facts,
+    judgement: Judgement,
     tags: Tags,
     exif_date: Option<i64>,
     orientation: Option<u32>,
@@ -164,6 +270,7 @@ async fn read_file(path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure
             (facts.width, facts.height) = (Some(width), Some(height));
         }
     }
+    let judgement = formats::judge(&report, &facts);
     let (mut taken, mut orientation) = (None, None);
     if facts.kind == Some(Kind::Image) {
         let (path, zone) = (path.to_owned(), zone.clone());
@@ -180,6 +287,7 @@ async fn read_file(path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure
     Ok(Some(Read {
         tags: tags(&report, zone),
         facts,
+        judgement,
         exif_date: taken,
         orientation,
     }))
@@ -221,6 +329,8 @@ struct Update {
     width: Option<u32>,
     height: Option<u32>,
     duration_ms: Option<u64>,
+    /// For a default version judged against the set: whether it is to be converted.
+    convertible: Option<bool>,
 }
 
 /// What fills an item's empty fields.
@@ -259,6 +369,14 @@ fn apply(
                 item.as_bytes().as_slice(),
             ],
         )?;
+        // Read by the write that ends the probe; no notice names a processing item.
+        if let Some(convertible) = update.convertible {
+            tx.execute(
+                "UPDATE versions SET convertible = ?2 \
+                 WHERE id = ?1 AND page_id IN (SELECT id FROM pages WHERE item_id = ?3)",
+                params![update.version, convertible, item.as_bytes().as_slice()],
+            )?;
+        }
     }
     changed += tx.execute(
         "UPDATE items SET title = coalesce(title, ?2), artist = coalesce(artist, ?3), \
@@ -298,16 +416,27 @@ struct Format {
 }
 
 #[derive(Debug, Default, Deserialize)]
-struct Stream {
+pub(crate) struct Stream {
     codec_type: Option<String>,
     codec_name: Option<String>,
+    /// The codec's profile by name, such as `High` or `Main 10`.
+    profile: Option<String>,
     width: Option<i64>,
     height: Option<i64>,
     /// As text.
     nb_frames: Option<String>,
     pix_fmt: Option<String>,
+    /// Whether and how the picture is interlaced: `progressive`, `tt`, `bb`, ...
+    field_order: Option<String>,
     /// As text, `num:den`.
     sample_aspect_ratio: Option<String>,
+    /// A picture's colour tags, by ffmpeg's names: `bt2020`, `smpte2084`, `tv`, ...
+    color_primaries: Option<String>,
+    color_transfer: Option<String>,
+    color_space: Option<String>,
+    color_range: Option<String>,
+    /// A sound's channel count.
+    channels: Option<u32>,
     #[serde(default)]
     side_data_list: Vec<SideData>,
     #[serde(default)]
@@ -334,7 +463,64 @@ impl Stream {
         self.codec_type.as_deref() == Some(codec_type)
     }
 
-    fn frames(&self) -> Option<u64> {
+    /// Whether it is a picture stream: a video stream that is not an attached picture.
+    pub(crate) fn is_picture(&self) -> bool {
+        self.is("video") && self.disposition.attached_pic == 0
+    }
+
+    /// Whether it is a sound stream.
+    pub(crate) fn is_sound(&self) -> bool {
+        self.is("audio")
+    }
+
+    pub(crate) fn codec_name(&self) -> Option<&str> {
+        self.codec_name.as_deref()
+    }
+
+    pub(crate) fn profile(&self) -> Option<&str> {
+        self.profile.as_deref()
+    }
+
+    pub(crate) fn pix_fmt(&self) -> Option<&str> {
+        self.pix_fmt.as_deref()
+    }
+
+    pub(crate) fn field_order(&self) -> Option<&str> {
+        self.field_order.as_deref()
+    }
+
+    /// Whether it is a subtitle stream.
+    pub(crate) fn is_subtitle(&self) -> bool {
+        self.is("subtitle")
+    }
+
+    /// Its colour primaries, transfer, matrix and range, each `None` when unknown.
+    pub(crate) fn colour(&self) -> [Option<&str>; 4] {
+        [
+            &self.color_primaries,
+            &self.color_transfer,
+            &self.color_space,
+            &self.color_range,
+        ]
+        .map(|tag| tag.as_deref().filter(|tag| *tag != "unknown"))
+    }
+
+    pub(crate) fn channels(&self) -> Option<u32> {
+        self.channels
+    }
+
+    /// Whether it is a video stream, an attached picture included, as ffmpeg's `v`
+    /// stream specifier counts them.
+    pub(crate) fn is_video(&self) -> bool {
+        self.is("video")
+    }
+
+    /// Its width and height, as `ffprobe` reported them.
+    pub(crate) fn size(&self) -> (Option<i64>, Option<i64>) {
+        (self.width, self.height)
+    }
+
+    pub(crate) fn frames(&self) -> Option<u64> {
         self.nb_frames.as_deref()?.parse().ok()
     }
 
@@ -394,6 +580,32 @@ fn displayed(stream: &Stream, width: u32, height: u32, stretch: bool) -> (u32, u
 }
 
 impl Report {
+    pub(crate) fn streams(&self) -> &[Stream] {
+        &self.streams
+    }
+
+    /// The demuxer's names, comma-separated, such as `mov,mp4,m4a,3gp,3g2,mj2`.
+    pub(crate) fn format_name(&self) -> Option<&str> {
+        self.format.format_name.as_deref()
+    }
+
+    /// The `major_brand` tag of a file of the MP4 family, trimmed; `None` for any other
+    /// format.
+    pub(crate) fn major_brand(&self) -> Option<&str> {
+        let format = self.format_name().unwrap_or_default();
+        if !format.split(',').any(|part| part == "mov") {
+            return None;
+        }
+        Some(
+            self.format
+                .tags
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("major_brand"))?
+                .1
+                .trim(),
+        )
+    }
+
     /// Whether the file's picture has its alpha plane as a second video stream: a
     /// picture stream, not a cover, in a gray pixel format and the first one's size.
     pub fn has_alpha_stream(&self) -> bool {
@@ -413,8 +625,10 @@ impl Report {
     }
 }
 
-/// Runs `ffprobe` on the file at `path`. `None` when it is not a file `ffprobe` reads. A
-/// missing program is a permanent failure; one that takes over a minute, a retry.
+/// Runs `ffprobe` on the file at `path`. `None` when it is not a file `ffprobe` reads: it
+/// exits with 1, its error exit, or exits with 0 and prints no report. A missing program
+/// is a permanent failure; one that takes over a minute, is killed by a signal or exits
+/// with any other code, a retry.
 pub async fn ffprobe(path: &Path) -> Result<Option<Report>, Failure> {
     ffprobe_with(FFPROBE, path).await
 }
@@ -438,16 +652,25 @@ async fn ffprobe_with(program: &str, path: &Path) -> Result<Option<Report>, Fail
         Ok(Err(error)) => return Err(Failure::retry(format!("{program} did not run: {error}"))),
         Ok(Ok(output)) => output,
     };
-    if !output.status.success() {
-        return Ok(None);
+    match output.status.code() {
+        Some(0) => Ok(serde_json::from_slice(&output.stdout).ok()),
+        // ffprobe's error exit: it could not read the file.
+        Some(1) => Ok(None),
+        // Killed by a signal, or a broken install: no judgement of the file.
+        _ => Err(Failure::retry(format!(
+            "{program} ended with {}",
+            output.status
+        ))),
     }
-    Ok(serde_json::from_slice(&output.stdout).ok())
 }
 
-/// What a file's streams say of what it is.
+/// What a file's streams say of what it is: with the report, what
+/// [`formats::judge`] reads, after the probe's correction of an
+/// animated WebP.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Facts {
-    /// `None` when the file has no video or audio stream: the commit's guess stays.
+    /// `None` when the file has no video or audio stream: such a file is neither in the
+    /// set nor convertible, and a version that is not judged keeps the commit's guess.
     pub kind: Option<Kind>,
     /// `None` when the format is not one the probe knows: the committed one stays.
     pub media_type: Option<&'static str>,
@@ -515,8 +738,10 @@ fn video_kind(report: &Report, stream: &Stream) -> Kind {
     let more_than_one = frames.is_some_and(|frames| frames > 1);
     if (format == "gif" && more_than_one)
         || (codec == "webp" && more_than_one)
-        // ffprobe's apng demuxer is used only for an animated PNG, and gives no count.
+        // ffprobe's apng demuxer is used only for an animated PNG, and gives no count;
+        // its jpegxl_anim demuxer only for an animated JPEG XL.
         || codec == "apng"
+        || format == "jpegxl_anim"
     {
         Kind::Animation
     } else if format == "image2"
@@ -531,19 +756,8 @@ fn video_kind(report: &Report, stream: &Stream) -> Kind {
 
 /// What an ISO base media file's `major_brand` says it is, for the images and image
 /// sequences that share the MP4 demuxer.
-fn by_brand(report: &Report) -> Option<(Kind, &'static str)> {
-    let format = report.format.format_name.as_deref().unwrap_or_default();
-    if !format.split(',').any(|part| part == "mov") {
-        return None;
-    }
-    let brand = report
-        .format
-        .tags
-        .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case("major_brand"))?
-        .1
-        .trim();
-    Some(match brand {
+pub(crate) fn by_brand(report: &Report) -> Option<(Kind, &'static str)> {
+    Some(match report.major_brand()? {
         "avif" => (Kind::Image, "image/avif"),
         "avis" => (Kind::Animation, "image/avif"),
         "heic" | "heix" | "heim" | "heis" => (Kind::Image, "image/heic"),
@@ -799,6 +1013,29 @@ mod tests {
             "format": {"format_name": "webp_pipe"},
         })));
         assert_eq!(webp.kind, Some(Kind::Animation));
+    }
+
+    #[test]
+    fn an_animated_jpeg_xl_is_an_animation_and_judged_convertible() {
+        let report = report(json!({
+            "streams": [picture("jpegxl_anim", None)],
+            "format": {"format_name": "jpegxl_anim", "duration": "0.300000"},
+        }));
+        let facts = facts(&report);
+        assert_eq!(facts.kind, Some(Kind::Animation));
+        assert_eq!(
+            formats::judge(&report, &facts),
+            formats::Judgement::Convertible
+        );
+        let still = facts_of(json!({
+            "streams": [picture("jpegxl", None)],
+            "format": {"format_name": "jpegxl_pipe"},
+        }));
+        assert_eq!(still.kind, Some(Kind::Image));
+    }
+
+    fn facts_of(value: serde_json::Value) -> Facts {
+        facts(&report(value))
     }
 
     #[test]
@@ -1264,6 +1501,45 @@ mod tests {
         assert_eq!(exif_orientation(&undated), None);
     }
 
+    /// A program at a path in `scratch` that runs `script` with `sh`.
+    fn scripted(scratch: &crate::scratch::Scratch, name: &str, script: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let path = scratch.path().join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        path.to_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn only_ffprobes_error_exit_says_a_file_is_not_media() {
+        let scratch = crate::scratch::Scratch::new();
+        let refuses = scripted(&scratch, "refuses", "exit 1");
+        assert!(
+            ffprobe_with(&refuses, Path::new("/dev/null"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let garbled = scripted(&scratch, "garbled", "echo not json");
+        assert!(
+            ffprobe_with(&garbled, Path::new("/dev/null"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        for (name, script, says) in [
+            ("broken", "exit 127", "127"),
+            ("killed", "kill -9 $$", "signal"),
+        ] {
+            let program = scripted(&scratch, name, script);
+            let failure = ffprobe_with(&program, Path::new("/dev/null"))
+                .await
+                .unwrap_err();
+            assert!(!failure.is_permanent(), "{name}: {failure}");
+            assert!(failure.to_string().contains(says), "{name}: {failure}");
+        }
+    }
+
     #[tokio::test]
     async fn a_missing_ffprobe_fails_the_job_for_good_and_says_so() {
         let failure = ffprobe_with("hoard-no-such-program", Path::new("/dev/null"))
@@ -1285,5 +1561,91 @@ mod tests {
         )
         .unwrap();
         assert!(ffprobe(&path).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_version_with_no_local_file_refuses_its_item_as_not_convertible_and_says_so() {
+        use crate::blobs::{BlobId, BlobStore, Stored};
+        use crate::db::{self, Database};
+        use crate::events::{Events, Next};
+        use crate::items::{NewItem, NewVersion};
+        use crate::thumbnails::Thumbnails;
+        use hoard_api::ServerEvent;
+
+        let scratch = crate::scratch::Scratch::new();
+        let database = Database::open(&scratch.path().join(db::FILE)).unwrap();
+        let hub = Events::new();
+        // Its blob has a row but no file in the store.
+        let item = database
+            .write(|tx| {
+                let item = items::create(
+                    tx,
+                    &NewItem {
+                        pages: vec![NewVersion {
+                            blob: Stored {
+                                id: BlobId::of(b"never stored"),
+                                size: 12,
+                            },
+                            file_name: None,
+                            media_type: None,
+                            kind: Kind::Image,
+                        }],
+                        attachments: vec![],
+                    },
+                    1,
+                )
+                .unwrap();
+                tx.execute(
+                    "UPDATE items SET sensitive = 1 WHERE id = ?1",
+                    [item.as_bytes().as_slice()],
+                )?;
+                Ok::<_, db::Error>(item)
+            })
+            .await
+            .unwrap();
+        let mut subscription = hub.subscribe(None);
+        let (context, _events, _stop) = jobs::Context::for_test(
+            database.clone(),
+            BlobStore::open(scratch.path()).unwrap(),
+            Thumbnails::open(scratch.path()).unwrap(),
+            hub.clone(),
+        );
+        Probe {
+            item,
+            time_zone: None,
+            device: Some(4),
+        }
+        .run(context)
+        .await
+        .unwrap();
+
+        let (left, reason): (i64, Option<String>) = database
+            .read(move |connection| {
+                let left =
+                    connection.query_row("SELECT count(*) FROM items", [], |row| row.get(0))?;
+                let reason = connection
+                    .query_row(
+                        "SELECT reason FROM refused_items WHERE item_id = ?1",
+                        [item.as_bytes().as_slice()],
+                        |row| row.get(0),
+                    )
+                    .ok();
+                Ok::<_, db::Error>((left, reason))
+            })
+            .await
+            .unwrap();
+        assert_eq!((left, reason.as_deref()), (0, Some("not_convertible")));
+        let Some(Next::Event(published)) = subscription.next().await else {
+            panic!("no event");
+        };
+        assert!(published.hidden);
+        assert_eq!(
+            published.event,
+            ServerEvent::ItemRefused {
+                item,
+                reason: RefusalReason::NotConvertible,
+                device: Some(4),
+            }
+        );
     }
 }

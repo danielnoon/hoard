@@ -12,7 +12,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use hoard_api::{ItemId, JobHappened, Place, ServerEvent};
+use hoard_api::{ItemId, JobHappened, Place, RefusalReason, ServerEvent};
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -49,6 +49,10 @@ struct Inner {
 struct Ring {
     /// The sequence of the latest event, 0 before the first.
     latest: u64,
+    /// The sequence of the latest event the ring has let go, 0 before the first: a
+    /// stream that saw one before it may have missed some.
+    dropped: u64,
+    /// The events kept, which are all but the live-only ones.
     events: VecDeque<Published>,
 }
 
@@ -76,6 +80,39 @@ pub struct ItemsChange {
     /// Whether the items were sensitive before the change and after it; a notice about
     /// items sensitive both before and after goes only to those who see them.
     pub hidden: bool,
+}
+
+/// A refused item, for [`Events::item_refused`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub item: ItemId,
+    pub reason: RefusalReason,
+    /// The device that committed the item.
+    pub device: Option<i64>,
+    /// Whether the item was sensitive: its notice goes only to those who see sensitive
+    /// items, as its ready notice would have.
+    pub hidden: bool,
+}
+
+/// How far an item's conversion has got, for [`Events::converting`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conversion {
+    pub item: ItemId,
+    /// Milliseconds converted, of `total`.
+    pub done: u64,
+    /// The item's whole length in milliseconds.
+    pub total: u64,
+    /// Whether the item is sensitive: its progress goes only to those who see sensitive
+    /// items, as its ready notice will.
+    pub hidden: bool,
+}
+
+/// What a job's ending publishes once its write has committed: a change to items, or an
+/// item refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Notice {
+    Items(ItemsChange),
+    Refused(Refusal),
 }
 
 /// What a stream is to do next.
@@ -130,6 +167,53 @@ impl Events {
             hidden,
             None,
         );
+    }
+
+    /// Publishes that an item was refused, to the streams its ready notice would have
+    /// reached. Called after the write that refused it has committed.
+    pub fn item_refused(&self, refusal: Refusal) {
+        let Refusal {
+            item,
+            reason,
+            device,
+            hidden,
+        } = refusal;
+        self.publish(
+            ServerEvent::ItemRefused {
+                item,
+                reason,
+                device,
+            },
+            hidden,
+            None,
+        );
+    }
+
+    /// Publishes how far an item's conversion has got, to the open streams its ready
+    /// notice will reach. Live only: the ring does not keep it, so a stream that resumes
+    /// is not sent it again, and a conversion's events, one a second, do not turn the
+    /// ring over.
+    pub fn converting(&self, conversion: Conversion) {
+        let Conversion {
+            item,
+            done,
+            total,
+            hidden,
+        } = conversion;
+        self.send(
+            ServerEvent::Converting { item, done, total },
+            hidden,
+            None,
+            false,
+        );
+    }
+
+    /// Publishes a job's notice, of either kind.
+    pub fn notice(&self, notice: Notice) {
+        match notice {
+            Notice::Items(change) => self.items_changed(change),
+            Notice::Refused(refusal) => self.item_refused(refusal),
+        }
     }
 
     /// Publishes that a code was used, for the streams of the user who made it only.
@@ -241,6 +325,12 @@ impl Events {
     /// Numbers `event`, keeps it in the ring and sends it to open streams, all under the
     /// ring's lock.
     fn publish(&self, event: ServerEvent, hidden: bool, for_user: Option<i64>) {
+        self.send(event, hidden, for_user, true);
+    }
+
+    /// Numbers `event` and sends it to open streams, keeping it in the ring when `keep`,
+    /// all under the ring's lock.
+    fn send(&self, event: ServerEvent, hidden: bool, for_user: Option<i64>, keep: bool) {
         let mut ring = self.ring();
         ring.latest += 1;
         let published = Published {
@@ -250,10 +340,14 @@ impl Events {
             hidden,
             for_user,
         };
-        if ring.events.len() == BUFFER {
-            ring.events.pop_front();
+        if keep {
+            if ring.events.len() == BUFFER
+                && let Some(dropped) = ring.events.pop_front()
+            {
+                ring.dropped = dropped.sequence;
+            }
+            ring.events.push_back(published.clone());
         }
-        ring.events.push_back(published.clone());
         // An error means no stream is open.
         let _ = self.inner.sender.send(published);
     }
@@ -266,11 +360,7 @@ impl Events {
             return None;
         }
         let sequence: u64 = sequence.parse().ok()?;
-        let oldest = ring
-            .events
-            .front()
-            .map_or(ring.latest + 1, |event| event.sequence);
-        if sequence > ring.latest || sequence + 1 < oldest {
+        if sequence > ring.latest || sequence < ring.dropped {
             return None;
         }
         Some(
@@ -425,6 +515,21 @@ mod tests {
         }
     }
 
+    /// The event [`change`]`(n)` publishes.
+    fn change_event(n: u8) -> ServerEvent {
+        let ItemsChange {
+            items,
+            places,
+            device,
+            ..
+        } = change(n);
+        ServerEvent::ItemsChanged {
+            items,
+            places,
+            device,
+        }
+    }
+
     /// What `subscription.next()` gives when polled once outside tokio's coop budget.
     async fn polled_once(subscription: &mut Subscription) -> std::task::Poll<Option<Next>> {
         let mut next = Box::pin(tokio::task::unconstrained(subscription.next()));
@@ -531,6 +636,102 @@ mod tests {
                 device: None,
             }
         );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_carries_what_it_was_given_and_is_hidden_as_the_item_was() {
+        let events = Events::new();
+        let mut live = events.subscribe(None);
+        for hidden in [false, true] {
+            events.notice(Notice::Refused(Refusal {
+                item: ItemId::new_v7(1, [hidden as u8; 10]),
+                reason: RefusalReason::NotMedia,
+                device: Some(3),
+                hidden,
+            }));
+            let Some(Next::Event(published)) = live.next().await else {
+                panic!("no event");
+            };
+            assert_eq!(published.hidden, hidden);
+            assert_eq!(published.for_user, None);
+            assert_eq!(
+                published.event,
+                ServerEvent::ItemRefused {
+                    item: ItemId::new_v7(1, [hidden as u8; 10]),
+                    reason: RefusalReason::NotMedia,
+                    device: Some(3),
+                }
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_conversions_progress_carries_what_it_was_given_and_is_hidden_as_the_item_is() {
+        let events = Events::new();
+        let mut live = events.subscribe(None);
+        for hidden in [false, true] {
+            let item = ItemId::new_v7(1, [hidden as u8; 10]);
+            events.converting(Conversion {
+                item,
+                done: 1_500,
+                total: 60_000,
+                hidden,
+            });
+            let Some(Next::Event(published)) = live.next().await else {
+                panic!("no event");
+            };
+            assert_eq!(published.hidden, hidden);
+            assert_eq!(published.for_user, None);
+            assert_eq!(
+                published.event,
+                ServerEvent::Converting {
+                    item,
+                    done: 1_500,
+                    total: 60_000,
+                }
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_conversions_progress_is_live_only_and_neither_replayed_nor_turns_the_ring_over() {
+        let events = Events::new();
+        events.items_changed(change(1));
+        let first = events.subscribe(None).latest_id().to_owned();
+        let progress = |done| Conversion {
+            item: ItemId::new_v7(1, [9; 10]),
+            done,
+            total: 60_000,
+            hidden: false,
+        };
+        // More than the ring holds.
+        for done in 0..BUFFER as u64 + 10 {
+            events.converting(progress(done));
+        }
+        events.items_changed(change(2));
+        // Resumed from before them, a stream is sent the kept change alone, no reset.
+        let mut resumed = events.subscribe(Some(&first));
+        let Some(Next::Event(published)) = resumed.next().await else {
+            panic!("no event");
+        };
+        assert_eq!(published.event, change_event(2));
+        // A live stream is sent them.
+        let mut live = events.subscribe(None);
+        events.converting(progress(5));
+        let Some(Next::Event(published)) = live.next().await else {
+            panic!("no event");
+        };
+        assert!(matches!(
+            published.event,
+            ServerEvent::Converting { done: 5, .. }
+        ));
+        // Resumed from a live-only event's ID, nothing is missed.
+        let mut after = events.subscribe(Some(&published.id));
+        events.items_changed(change(3));
+        let Some(Next::Event(next)) = after.next().await else {
+            panic!("no event");
+        };
+        assert_eq!(next.event, change_event(3));
     }
 
     #[tokio::test]

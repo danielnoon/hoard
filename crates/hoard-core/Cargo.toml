@@ -34,5 +34,8 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync"] }
 # The crate's own tests run with both features on.
 hoard-core = { path = ".", features = ["reqwest", "http-testing"] }
 hoard-server = { path = "../hoard-server" }
+# PNG fixtures: the server refuses a commit of bytes that are no media. The version and
+# features are hoard-server's, so no crate is added.
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 # `test-util` for the paused clock of the tests' `Core::paused` (docs/design/tooling.md).
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "net", "io-util", "macros", "test-util"] }

@@ -10,7 +10,8 @@
 //! [`Removal`](crate::blobs::Removal), so a commit storing bytes for a row it has not yet
 //! written is never taken for leftovers. The thumbnails of a held blob stay with it. Last,
 //! it deletes the files held for longer than [`HELD_FOR`], with their thumbnails, except
-//! one a row names whose put-back failed in this run (decision 0074). A file it cannot move or delete is logged and counted, and
+//! one a row names whose put-back failed in this run (decision 0074), and the refused
+//! items' rows kept as long. A file it cannot move or delete is logged and counted, and
 //! the run goes on; it fails, to be retried, once it has worked everything. It does not
 //! hash files.
 //!
@@ -224,8 +225,9 @@ async fn remove_thumbnails(context: &Context, blobs: Vec<BlobId>) -> usize {
 
 /// Deletes the held files whose modified time is more than [`HELD_FOR`] ago, with their
 /// thumbnails, under the store's removal, except those in `not_put_back`: a row names them
-/// and only putting them back failed. Gives how many files it could not delete, each of
-/// them logged. A held file that a row names was put back by its folder's pass, or is in
+/// and only putting them back failed; then the `refused_items` rows older than that, in
+/// one write. Gives how many files it could not delete, the write counting as one if it
+/// fails, each of them logged. A held file that a row names was put back by its folder's pass, or is in
 /// `not_put_back`, so rows are not read again here.
 async fn expire(context: &Context, not_put_back: &BTreeSet<BlobId>) -> Result<usize, Failure> {
     let removal = context.blobs().removal().await;
@@ -253,6 +255,17 @@ async fn expire(context: &Context, not_put_back: &BTreeSet<BlobId>) -> Result<us
     }
     failed += remove_thumbnails(context, expired).await;
     drop(removal);
+    // The refusals are kept as long as a held file is.
+    let before = crate::accounts::now()
+        .saturating_sub(i64::try_from(HELD_FOR.as_millis()).unwrap_or(i64::MAX));
+    let pruned = context
+        .database()
+        .write(move |tx| crate::items::refuse::prune(tx, before))
+        .await;
+    if let Err(error) = pruned {
+        tracing::error!("could not delete the refusals kept for 30 days: {error}");
+        failed += 1;
+    }
     Ok(failed)
 }
 
@@ -505,6 +518,41 @@ mod tests {
         // The thumbnails go with the file that expires, and stay with the one still held.
         assert_eq!(library.has_files(&old.id), [false, false]);
         assert_eq!(library.has_files(&recent.id), [false, true]);
+    }
+
+    #[tokio::test]
+    async fn refusals_kept_for_more_than_30_days_are_deleted_and_newer_ones_kept() {
+        let library = Library::new();
+        let day = 24 * 60 * 60 * 1000;
+        let now = crate::accounts::now();
+        library
+            .database
+            .write(move |tx| {
+                for (seed, at) in [(1u8, now - 31 * day), (2, now - 29 * day)] {
+                    tx.execute(
+                        "INSERT INTO refused_items \
+                         (item_id, reason, sensitive, trashed, refused_at) \
+                         VALUES (?1, 'not_media', 0, 0, ?2)",
+                        rusqlite::params![[seed; 16].as_slice(), at],
+                    )?;
+                }
+                Ok::<_, db::Error>(())
+            })
+            .await
+            .unwrap();
+        let (context, _events, _stop) = library.context();
+        Reconcile.run(context).await.unwrap();
+        let left: Vec<Vec<u8>> = library
+            .database
+            .read(|connection| {
+                connection
+                    .prepare("SELECT item_id FROM refused_items")?
+                    .query_map([], |row| row.get(0))?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .await
+            .unwrap();
+        assert_eq!(left, vec![vec![2u8; 16]]);
     }
 
     #[tokio::test]

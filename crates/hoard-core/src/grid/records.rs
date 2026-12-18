@@ -234,7 +234,7 @@ impl From<Kind> for ItemKind {
             Kind::Animation => ItemKind::Animation,
             Kind::Video => ItemKind::Video,
             Kind::Audio => ItemKind::Audio,
-            Kind::Other | Kind::Unknown => ItemKind::Other,
+            Kind::Unknown => ItemKind::Other,
         }
     }
 }

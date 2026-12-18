@@ -556,9 +556,6 @@ async fn audio_gets_its_cover_art_and_without_cover_nothing() {
     );
     let (_, blob) = committed(&server, &plain).await;
     assert!(thumbnail_files(&server, &blob).iter().all(|f| !f.exists()));
-    let noise: Vec<u8> = (0..4000u32).map(|i| (i * 7919 % 251) as u8).collect();
-    let (_, blob) = committed(&server, &noise).await;
-    assert!(thumbnail_files(&server, &blob).iter().all(|f| !f.exists()));
 }
 
 #[tokio::test(flavor = "multi_thread")]

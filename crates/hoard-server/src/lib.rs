@@ -7,9 +7,11 @@ pub mod auth;
 pub mod blobs;
 pub mod collections;
 pub mod connections;
+pub mod convert;
 pub mod db;
 pub mod events;
 pub mod fields;
+pub mod formats;
 pub mod ingest;
 pub mod invite;
 pub mod items;
@@ -138,10 +140,17 @@ impl Server {
         .await
         .map_err(in_database)?;
         // After the recovery, which may have failed a job of an item that is processing.
-        database
+        let swept = database
             .write(items::ready::sweep)
             .await
             .map_err(in_database)?;
+        if swept != items::ready::Swept::default() {
+            tracing::info!(
+                "{} processing items whose jobs had ended were made ready, {} refused",
+                swept.ready,
+                swept.refused
+            );
+        }
         enqueue_reconcile(&database).await.map_err(in_database)?;
         let uploads = Uploads::open(library.root()).map_err(StartError::Uploads)?;
         sweep_and_prune(&uploads, &database, accounts::now()).await;

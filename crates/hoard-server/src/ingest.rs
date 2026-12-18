@@ -17,7 +17,6 @@ use crate::items::{self, Actor, NewItem, NewVersion, State};
 use crate::jobs;
 use crate::names::valid_name;
 use crate::probe::Probe;
-use crate::thumbnails::MakeThumbnails;
 use crate::uploads::{UploadId, rows};
 use crate::{collections, tags};
 
@@ -83,7 +82,8 @@ impl From<Error> for ApiFailure {
 }
 
 /// The kind a file is taken for at the commit: the declared media type's top level, else
-/// the file name's extension, else `Other`. Probing the bytes corrects it later.
+/// the file name's extension, else `Image`. Nothing reads the guess: the probe sets the
+/// kind, or refuses the file.
 pub fn kind_of(file_type: Option<&str>, file_name: Option<&str>) -> Kind {
     if let Some(file_type) = file_type {
         let top = file_type.split('/').next().unwrap_or_default();
@@ -109,7 +109,7 @@ pub fn kind_of(file_type: Option<&str>, file_name: Option<&str>) -> Kind {
         ) => Kind::Image,
         Some("mp4" | "m4v" | "mov" | "mkv" | "webm" | "avi") => Kind::Video,
         Some("mp3" | "flac" | "ogg" | "oga" | "opus" | "m4a" | "wav" | "aac") => Kind::Audio,
-        _ => Kind::Other,
+        _ => Kind::Image,
     }
 }
 
@@ -370,9 +370,9 @@ fn apply(
 }
 
 /// Queues the background jobs of a new item, each a line, in the write that makes the
-/// item: the probe, which reads its files, and the thumbnails of its first page. The job
-/// slices add their kinds here. Whichever of the two ends second makes the item ready,
-/// and its notice names `device`, the one that committed the item.
+/// item: the probe, which reads its files and judges them, and whose ending write queues
+/// what its findings call for (the thumbnails of the first page). The item is ready once
+/// those have ended, and its notice names `device`, the one that committed the item.
 pub fn enqueue_jobs(
     tx: &Transaction<'_>,
     item: ItemId,
@@ -387,7 +387,6 @@ pub fn enqueue_jobs(
             device,
         },
     )?;
-    jobs::enqueue(tx, &MakeThumbnails { item, device })?;
     Ok(())
 }
 
@@ -407,7 +406,7 @@ mod tests {
     use crate::blobs::{self, BlobId};
 
     #[test]
-    fn the_kind_is_the_declared_type_then_the_extension_then_other() {
+    fn the_kind_is_the_declared_type_then_the_extension_then_image() {
         for (file_type, file_name, kind) in [
             (Some("image/png"), None, Kind::Image),
             (Some("IMAGE/x-whatever"), Some("a.mp3"), Kind::Image),
@@ -419,15 +418,15 @@ mod tests {
                 Some("a.WEBM"),
                 Kind::Video,
             ),
-            (Some("application/pdf"), Some("a.pdf"), Kind::Other),
+            (Some("application/pdf"), Some("a.pdf"), Kind::Image),
             (None, Some("holiday.JPEG"), Kind::Image),
             (None, Some("a.tiff"), Kind::Image),
             (None, Some("a.mkv"), Kind::Video),
             (None, Some("a.opus"), Kind::Audio),
-            (None, Some("a.tar.gz"), Kind::Other),
-            (None, Some("noextension"), Kind::Other),
+            (None, Some("a.tar.gz"), Kind::Image),
+            (None, Some("noextension"), Kind::Image),
             (None, Some(".png"), Kind::Image),
-            (None, None, Kind::Other),
+            (None, None, Kind::Image),
         ] {
             assert_eq!(
                 kind_of(file_type, file_name),
@@ -495,8 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn a_commit_that_makes_an_item_enqueues_one_probe_and_one_thumbnails_job_and_no_other_commit_does()
-     {
+    fn a_commit_that_makes_an_item_enqueues_one_probe_job_alone_and_no_other_commit_does() {
         let mut connection = new_database();
         let tx = connection.transaction().unwrap();
         let mut made = request(vec![page(1)], &[], false);
@@ -509,14 +507,10 @@ mod tests {
         assert_eq!(payloads.len(), 1);
         assert_eq!(payloads[0]["item"], serde_json::to_value(item).unwrap());
         assert_eq!(payloads[0]["time_zone"], "Europe/Berlin");
-        let thumbnails = queued(&connection, "thumbnails");
-        assert_eq!(thumbnails.len(), 1);
-        assert_eq!(thumbnails[0]["item"], serde_json::to_value(item).unwrap());
-        // Each names the committing device, for the notice that the item is ready.
-        assert_eq!(
-            (&payloads[0]["device"], &thumbnails[0]["device"]),
-            (&7.into(), &7.into())
-        );
+        // It names the committing device, for the notice that the item is ready.
+        assert_eq!(payloads[0]["device"], 7);
+        // The thumbnails are queued by the write that ends the probe.
+        assert!(queued(&connection, "thumbnails").is_empty());
 
         // The same bytes again: existing, then restored, then hidden. None enqueues.
         let tx = connection.transaction().unwrap();
@@ -533,14 +527,14 @@ mod tests {
         assert_eq!(outcome(&tx, BLIND), CommitOutcome::Hidden);
         tx.commit().unwrap();
         assert_eq!(queued(&connection, "probe").len(), 1);
-        assert_eq!(queued(&connection, "thumbnails").len(), 1);
+        assert!(queued(&connection, "thumbnails").is_empty());
 
         // A commit that rolls back leaves no job.
         let tx = connection.transaction().unwrap();
         commit(&tx, request(vec![page(2)], &[], false), SEES).unwrap();
         drop(tx);
         assert_eq!(queued(&connection, "probe").len(), 1);
-        assert_eq!(queued(&connection, "thumbnails").len(), 1);
+        assert!(queued(&connection, "thumbnails").is_empty());
     }
 
     #[test]

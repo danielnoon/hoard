@@ -9,6 +9,7 @@ use hoard_api::{JobHappened, ServerEvent};
 use hoard_server::db::{self, Database};
 use hoard_server::events::Next;
 use hoard_server::{ServeOptions, Server};
+use rusqlite::OptionalExtension;
 use support::Scratch;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -104,28 +105,35 @@ async fn every_event_of_a_job_that_runs_at_the_start_reaches_the_hub() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn opening_a_library_makes_ready_the_processing_items_whose_jobs_have_all_ended() {
+async fn opening_a_library_ends_the_processing_items_whose_jobs_have_all_ended() {
     let scratch = Scratch::new();
     let library = scratch.path().join("library");
     std::fs::create_dir(&library).unwrap();
     let database = Database::open(&library.join(db::FILE)).unwrap();
-    let stranded = hoard_api::ItemId::new_v7(1, [1; 10]);
-    let waiting = hoard_api::ItemId::new_v7(2, [2; 10]);
+    let probe_cut_off = hoard_api::ItemId::new_v7(1, [1; 10]);
+    let thumbnails_cut_off = hoard_api::ItemId::new_v7(2, [2; 10]);
+    let waiting = hoard_api::ItemId::new_v7(3, [3; 10]);
     database
         .write(move |tx| {
-            for item in [stranded, waiting] {
+            for item in [probe_cut_off, thumbnails_cut_off, waiting] {
                 tx.execute(
                     "INSERT INTO items (id, added_at, changed_at, processing) VALUES (?1, 0, 0, 1)",
                     [item.as_bytes().as_slice()],
                 )?;
             }
-            // Cut off by as many crashes as its attempts: the recovery fails it, which
-            // ends nothing, so the sweep after it makes the item ready.
-            tx.execute(
-                "INSERT INTO jobs (kind, payload, state, attempts, run_at, enqueued_at)
-                 VALUES ('probe', ?1, 'running', 5, 0, 0)",
-                [serde_json::json!({ "item": stranded }).to_string()],
-            )?;
+            // Each cut off by as many crashes as its attempts: the recovery fails it,
+            // which ends nothing, so the sweep after it refuses the item whose probe
+            // failed and makes ready the one whose thumbnails did.
+            for (kind, item) in [("probe", probe_cut_off), ("thumbnails", thumbnails_cut_off)] {
+                tx.execute(
+                    "INSERT INTO jobs (kind, payload, state, attempts, run_at, enqueued_at)
+                     VALUES (?1, ?2, 'running', 5, 0, 0)",
+                    [
+                        kind.to_owned(),
+                        serde_json::json!({ "item": item }).to_string(),
+                    ],
+                )?;
+            }
             tx.execute(
                 "INSERT INTO jobs (kind, payload, run_at, enqueued_at)
                  VALUES ('thumbnails', ?1, 0, 0)",
@@ -150,13 +158,27 @@ async fn opening_a_library_makes_ready_the_processing_items_whose_jobs_have_all_
     let database = Database::open(&library.join(db::FILE)).unwrap();
     let processing = |item: hoard_api::ItemId| {
         database.read(move |connection| {
-            connection.query_row(
-                "SELECT processing FROM items WHERE id = ?1",
-                [item.as_bytes().as_slice()],
-                |row| row.get::<_, bool>(0),
-            )
+            connection
+                .query_row(
+                    "SELECT processing FROM items WHERE id = ?1",
+                    [item.as_bytes().as_slice()],
+                    |row| row.get::<_, bool>(0),
+                )
+                .optional()
         })
     };
-    assert!(!processing(stranded).await.unwrap());
-    assert!(processing(waiting).await.unwrap());
+    assert_eq!(processing(thumbnails_cut_off).await.unwrap(), Some(false));
+    assert_eq!(processing(waiting).await.unwrap(), Some(true));
+    assert_eq!(processing(probe_cut_off).await.unwrap(), None);
+    let reason: String = database
+        .read(move |connection| {
+            connection.query_row(
+                "SELECT reason FROM refused_items WHERE item_id = ?1",
+                [probe_cut_off.as_bytes().as_slice()],
+                |row| row.get(0),
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(reason, "not_convertible");
 }

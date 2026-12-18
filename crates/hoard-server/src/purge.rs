@@ -4,7 +4,7 @@
 //! job deletes the items trashed at or before it, in batches of at most [`BATCH`], each
 //! one database write that also deletes the `blobs` rows nothing refers to any more; then
 //! it removes those blobs' files and thumbnails. Each batch holds the blob store's
-//! [`Removal`](crate::blobs::Removal) from before its write until its files are gone, so
+//! [`Removal`] from before its write until its files are gone, so
 //! that a commit adopting the same bytes, which pins the store until its own write has
 //! committed, never has its blob removed under it.
 
@@ -14,7 +14,7 @@ use hoard_api::{ItemId, Place};
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 
-use crate::blobs::BlobId;
+use crate::blobs::{BlobId, Removal};
 use crate::db;
 use crate::events::{Events, ItemsChange};
 use crate::jobs::{Context, Failure, Job};
@@ -30,7 +30,7 @@ const OLDEST: &str = "SELECT id, sensitive FROM items \
 /// The processing items in the Trash trashed by a cutoff (`?1`), at most `?2`. The
 /// Trash's index holds ready items only; processing ones are few, read from their own
 /// index once the ready ones run short.
-const PROCESSING: &str = "SELECT id FROM items \
+const PROCESSING: &str = "SELECT id, sensitive FROM items \
      WHERE processing = 1 AND trashed_at IS NOT NULL AND trashed_at <= ?1 \
      ORDER BY trashed_at, id LIMIT ?2";
 /// How many ready items in the Trash that are not sensitive were trashed by a cutoff
@@ -52,8 +52,8 @@ pub struct Purge {
 pub struct Batch {
     /// The ready items, oldest in the Trash first, each with whether it was sensitive.
     pub items: Vec<(ItemId, bool)>,
-    /// The processing items, which no notice names.
-    pub processing: Vec<ItemId>,
+    /// The processing items, each with whether it was sensitive.
+    pub processing: Vec<(ItemId, bool)>,
     /// The blobs whose rows went with them, which nothing refers to any more: their files
     /// and thumbnails are to be removed.
     pub removed: Vec<BlobId>,
@@ -80,11 +80,31 @@ pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Er
             .prepare(PROCESSING)?
             .query_map(
                 params![until, i64::try_from(room).unwrap_or(i64::MAX)],
-                |row| row.get::<_, [u8; 16]>(0).map(ItemId::from_bytes),
+                |row| {
+                    let id: [u8; 16] = row.get(0)?;
+                    Ok((ItemId::from_bytes(id), row.get(1)?))
+                },
             )?
             .collect::<Result<Vec<_>, _>>()?,
     };
 
+    let all: Vec<ItemId> = items
+        .iter()
+        .chain(&processing)
+        .map(|(item, _)| *item)
+        .collect();
+    let removed = delete_items(tx, &all)?;
+    Ok(Batch {
+        items,
+        processing,
+        removed,
+    })
+}
+
+/// Deletes `items` with everything that belongs to them (the cascade does), then the
+/// rows of the blobs they referred to that no version, attachment or upload refers to any
+/// more; answers those blobs, each once, whose files and thumbnails are to be removed.
+pub(crate) fn delete_items(tx: &Transaction, items: &[ItemId]) -> Result<Vec<BlobId>, db::Error> {
     // The blobs they refer to, each once.
     let mut referred = BTreeSet::new();
     {
@@ -94,7 +114,7 @@ pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Er
              UNION SELECT blob_id FROM attachments WHERE item_id = ?1",
         )?;
         let mut delete = tx.prepare("DELETE FROM items WHERE id = ?1")?;
-        for item in items.iter().map(|(item, _)| item).chain(&processing) {
+        for item in items {
             let key = item.as_bytes().as_slice();
             for blob in blobs_of.query_map([key], |row| row.get::<_, String>(0))? {
                 referred.insert(blob?);
@@ -117,11 +137,7 @@ pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Er
             })?);
         }
     }
-    Ok(Batch {
-        items,
-        processing,
-        removed,
-    })
+    Ok(removed)
 }
 
 /// How many ready items that are not sensitive are in the Trash trashed at or before
@@ -192,29 +208,10 @@ async fn one_batch(
         .await?;
     // The rows are gone, so a failure here leaves files no row names, which reconcile
     // removes; the rest of the batch is still tried.
-    let mut failed = None;
-    for blob in &done.removed {
-        if let Err(error) = context.blobs().remove(blob, &removal).await {
-            tracing::error!("could not remove the blob {blob}: {error}");
-            failed.get_or_insert(error.to_string());
-        }
-    }
-    let (thumbnails, removed) = (context.thumbnails().clone(), done.removed.clone());
-    let thumbnails_removed = tokio::task::spawn_blocking(move || {
-        let mut failed = None;
-        for blob in &removed {
-            if let Err(error) = thumbnails.remove(blob) {
-                tracing::error!("could not remove the thumbnails of {blob}: {error}");
-                failed.get_or_insert(error.to_string());
-            }
-        }
-        failed
-    })
-    .await
-    .unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic()));
+    let failed = remove_files(&context, &removal, &done.removed).await;
     drop(removal);
-    announce(context.events(), &done.items, device);
-    match failed.or(thumbnails_removed) {
+    announce(context.events(), &done, device);
+    match failed {
         Some(error) => Err(Failure::retry(format!(
             "a file of a purged blob could not be removed: {error}"
         ))),
@@ -228,13 +225,47 @@ async fn one_batch(
     }
 }
 
-/// Tells the event streams which ready items left the Trash for good: those that were
-/// sensitive in a notice of their own, for those who see them. No notice names a
-/// processing item.
-fn announce(events: &Events, items: &[(ItemId, bool)], device: Option<i64>) {
+/// Removes the files of `blobs`, whose rows are gone, then their thumbnails off the async
+/// threads, under the store's `removal` taken before the write that deleted the rows. Each
+/// failure is logged and the rest still tried; answers the first.
+pub(crate) async fn remove_files(
+    context: &Context,
+    removal: &Removal,
+    blobs: &[BlobId],
+) -> Option<String> {
+    let mut failed = None;
+    for blob in blobs {
+        if let Err(error) = context.blobs().remove(blob, removal).await {
+            tracing::error!("could not remove the blob {blob}: {error}");
+            failed.get_or_insert(error.to_string());
+        }
+    }
+    let (thumbnails, removed) = (context.thumbnails().clone(), blobs.to_vec());
+    let thumbnails_removed = tokio::task::spawn_blocking(move || {
+        let mut failed = None;
+        for blob in &removed {
+            if let Err(error) = thumbnails.remove(blob) {
+                tracing::error!("could not remove the thumbnails of {blob}: {error}");
+                failed.get_or_insert(error.to_string());
+            }
+        }
+        failed
+    })
+    .await
+    .unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic()));
+    failed.or(thumbnails_removed)
+}
+
+/// Tells the event streams which items left the Trash for good: those that were
+/// sensitive in a notice of their own, for those who see them. The processing ones are
+/// named too, after the ready ones, so that an upload waiting for one finds it gone
+/// (issue #198).
+fn announce(events: &Events, batch: &Batch, device: Option<i64>) {
     for hidden in [false, true] {
-        let items: Vec<ItemId> = items
+        let items: Vec<ItemId> = batch
+            .items
             .iter()
+            .chain(&batch.processing)
             .filter(|(_, sensitive)| *sensitive == hidden)
             .map(|(item, _)| *item)
             .collect();
@@ -279,7 +310,7 @@ mod tests {
             blob,
             file_name: None,
             media_type: None,
-            kind: Kind::Other,
+            kind: Kind::Image,
         }
     }
 
@@ -466,7 +497,7 @@ mod tests {
             batch(&tx, 100, 1).unwrap(),
             Batch {
                 items: vec![],
-                processing: vec![processing],
+                processing: vec![(processing, false)],
                 removed: vec![stored("p").id],
             }
         );
@@ -736,6 +767,64 @@ mod tests {
                 (
                     ServerEvent::ItemsChanged {
                         items: vec![hidden],
+                        places: vec![Place::Trash],
+                        device: Some(7),
+                    },
+                    true
+                ),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_processing_items_purged_are_named_after_the_ready_ones_the_sensitive_apart() {
+        let library = Library::new();
+        let ready = library
+            .add(vec![stored("r")], vec![], Some(10), false)
+            .await;
+        let mut processing = Vec::new();
+        for (seed, sensitive) in [("p", false), ("s", true)] {
+            let item = library
+                .add(vec![stored(seed)], vec![], Some(5), sensitive)
+                .await;
+            library
+                .database
+                .write(move |tx| {
+                    tx.execute(
+                        "UPDATE items SET processing = 1 WHERE id = ?1",
+                        [item.as_bytes().as_slice()],
+                    )
+                })
+                .await
+                .unwrap();
+            processing.push(item);
+        }
+        let mut subscription = library.hub.subscribe(None);
+        let (context, mut events, _stop) = library.context();
+        Purge {
+            until: 100,
+            device: Some(7),
+        }
+        .run(context)
+        .await
+        .unwrap();
+        assert_eq!(library.items().await, 0);
+        // Progress still counts the ready items only.
+        assert_eq!(progress(&mut events), vec![(1, 1)]);
+        assert_eq!(
+            notices_before_a_sentinel(&library.hub, &mut subscription).await,
+            vec![
+                (
+                    ServerEvent::ItemsChanged {
+                        items: vec![ready, processing[0]],
+                        places: vec![Place::Trash],
+                        device: Some(7),
+                    },
+                    false
+                ),
+                (
+                    ServerEvent::ItemsChanged {
+                        items: vec![processing[1]],
                         places: vec![Place::Trash],
                         device: Some(7),
                     },

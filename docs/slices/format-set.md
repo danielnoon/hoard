@@ -150,6 +150,17 @@ probe's ending write enqueues `thumbnails`.
 7. **Documents**: server.md as the acceptance check says, plus `Facts`'s doc comment
    and `probe.rs`'s module comment.
 
+8. **Test fixtures that are media** (replanned 2026-12-17, the implementer's question):
+   tests of other crates that commit bytes that are not media to a real server and wait
+   for the item to become ready now meet a refusal. Make those fixtures media: in
+   `crates/hoard-core/tests` (`support/mod.rs`'s `Harness::commit_item` and the
+   `add_upload` callers, `upload_queue.rs`'s `bytes_of`), a small PNG that differs by
+   seed, made with `image` as a dev-dependency of `hoard-core` (already in the
+   workspace, so `Cargo.lock` gains no crate). Where a test asserts a byte count, pad the
+   PNG to that length after `IEND` if `ffprobe` (run on such a file) still reads it as a
+   PNG, else in an ancillary `tEXt` chunk. Search `hoard-gnome` and `hoard-dev` tests
+   for the same pattern and fix them the same way. No switch turns refusal off.
+
 Locally run only `cargo test -p hoard-server` (named tests or test files while working,
 with a time limit), `cargo test -p hoard-api`, `cargo clippy -p hoard-server`, and
 `cargo xtask openapi`. One build at a time. The full check runs in CI.

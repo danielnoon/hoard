@@ -913,7 +913,7 @@ async fn a_tag_added_shows_after_its_answer_and_one_removed_at_once() {
     let gate = desktop.gate.hold(
         HttpMethod::Patch,
         &format!("/api/items/{id}/tags"),
-        At::Answer,
+        At::Send,
     );
 
     // A name no tag has makes a tag; it shows with the read after the answer.
@@ -974,7 +974,7 @@ async fn each_field_set_or_cleared_shows_at_once_and_is_on_the_server_after() {
     let gate = desktop.gate.hold(
         HttpMethod::Patch,
         &format!("/api/items/{id}/fields"),
-        At::Answer,
+        At::Send,
     );
     let url = |value: &str| DetailsValue::Url {
         value: value.into(),
@@ -1038,27 +1038,33 @@ async fn each_field_set_or_cleared_shows_at_once_and_is_on_the_server_after() {
         assert_eq!(server_value(&owner, id, key).await, Some(shown), "{key}");
     }
 
-    // The title and the description are keys of the same request.
+    // The title and the description are keys of the same request; each shows at once,
+    // and the item's title follows the details'.
     for key in ["title", "description"] {
-        gate.release();
+        let setting = spawn_edit(&viewer, move |v| async move {
+            v.set_field(id.to_string(), key.into(), text(" Words "))
+                .await
+        });
         answered += 1;
-        viewer
-            .set_field(id.to_string(), key.into(), text(" Words "))
-            .await
-            .unwrap();
+        gate.reached(answered).await;
+        let state = viewer.state();
+        let details = state.details.unwrap();
+        let shown = match key {
+            "title" => details.title,
+            _ => details.description,
+        };
+        assert_eq!(shown.as_deref(), Some("Words"), "{key} at once");
+        if key == "title" {
+            assert_eq!(state.item.unwrap().title.as_deref(), Some("Words"));
+        }
+        gate.release();
+        assert_eq!(setting.await.unwrap(), Ok(()), "{key}");
     }
     let item = owner.item(id).await.unwrap();
     assert_eq!(
         (item.title.as_deref(), item.description.as_deref()),
         (Some("Words"), Some("Words"))
     );
-    let state = until(&viewer, "the title", |s| {
-        s.details
-            .as_ref()
-            .is_some_and(|d| d.description.as_deref() == Some("Words"))
-    })
-    .await;
-    assert_eq!(state.item.unwrap().title.as_deref(), Some("Words"));
 
     // Cleared, by `clear_field` or by text that is blank once trimmed.
     for key in [
@@ -1327,11 +1333,12 @@ async fn a_choice_deleted_after_the_fields_were_read_is_refused_and_the_fields_r
     let id = harness.add_item().await;
     define(&owner, "mood", FieldType::Choice, &["Calm", "Wild"]).await;
     let desktop = desktop(&harness).await;
+    // The stream never opens: the viewer hears no `fields_changed`, so only the
+    // `Refused` has the fields read again.
+    let _opens = desktop.gate.hold_opens();
     let viewer = desktop.core.viewer(id.to_string()).unwrap();
     let state = ready(&viewer).await;
     assert_eq!(field_of(&state, "mood").choices, ["Calm", "Wild"]);
-    wait_for_stream(&desktop).await;
-    let reads = desktop.gate.hold(HttpMethod::Get, "/api/fields", At::Send);
 
     let field = owner.fields().await.unwrap().remove(0);
     let wild = field.choices[1].id;
@@ -1345,28 +1352,21 @@ async fn a_choice_deleted_after_the_fields_were_read_is_refused_and_the_fields_r
         )
         .await
         .unwrap();
-    // The notice has the fields read again; that read is held.
-    reads.reached(1).await;
 
-    let setting = spawn_edit(&viewer, move |v| async move {
-        v.set_field(
+    let answer = viewer
+        .set_field(
             id.to_string(),
             "mood".into(),
             DetailsValue::Choice {
                 name: "Wild".into(),
             },
         )
-        .await
-    });
-    let answer = setting.await.unwrap();
+        .await;
     assert!(
         matches!(answer, Err(EditError::Refused { .. })),
         "{answer:?}"
     );
     assert_eq!(field_of(&viewer.state(), "mood").value, None, "put back");
-    // After `Refused` the fields are read again.
-    reads.reached(2).await;
-    reads.open();
     let state = until(&viewer, "the choices read again", |s| {
         field_of(s, "mood").choices == ["Calm"]
     })

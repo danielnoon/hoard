@@ -746,7 +746,8 @@ impl ItemViewer {
 
     /// Adds a tag to the item `item`: one there is, or by a name, which is the tag of
     /// that name or alias and is made when there is none. Answers once the library has.
-    /// The tag shows with the read that follows the answer.
+    /// The tag shows with the first read that has it, at the latest the one after the
+    /// answer.
     pub async fn add_tag(&self, item: String, tag: TagToAdd) -> Result<(), EditError> {
         let wait = self.inner.take_edit(&item, |_| {
             Ok((Effect::Nothing, Change::Tags(add_tag_change(&tag)?)))

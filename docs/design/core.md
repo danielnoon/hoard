@@ -275,8 +275,9 @@ pub enum ValueProblem {
    has read.
 4. **Shown at once.** A field set or cleared and a tag removed change `Details` when
    the edit is taken, where the state shows its item, before anything is sent. A tag
-   added does not: it shows with the read that follows its answer, when it is known
-   which tag a name was.
+   added does not: it shows with the first read that has it, which may land once the
+   library has made the change, and at the latest with the read that follows its
+   answer, when it is known which tag a name was.
 5. **In order.** Edits to one item are sent one at a time, in the order they were
    taken, each as one request with one change. Edits to different items do not wait
    for each other.

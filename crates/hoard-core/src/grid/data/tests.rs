@@ -483,6 +483,15 @@ fn a_change_met_while_its_pages_refresh_is_out_is_read_again_after_it() {
         Err(crate::api::ClientError::Protocol { detail: "x".into() }),
     );
     assert!(data.refresh.contains(&0));
+    assert_eq!(pages(&data.plan()), [(ListKind::Items, 0)]);
+    assert!(data.refresh_again.is_empty());
+
+    // A page evicted while its read was out is not read again.
+    data.ask_refresh([0]);
+    data.items.pages.remove(&0);
+    data.answered(1, ListKind::Items, 0, answer(3, 0, page(0, 3)));
+    assert!(!data.refresh.contains(&0));
+    assert!(data.refresh_again.is_empty());
 }
 
 #[test]

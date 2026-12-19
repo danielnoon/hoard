@@ -663,7 +663,8 @@ impl Data {
         }
         self.list_mut(kind).in_flight.remove(&page);
         let refreshing = kind == ListKind::Items && self.refresh.remove(&page);
-        if refreshing && self.refresh_again.remove(&page) {
+        // A page evicted meanwhile is not loaded, and is not read again.
+        if self.refresh_again.remove(&page) && refreshing && self.items.pages.contains_key(&page) {
             self.refresh.insert(page);
         }
         let answer = match answer {

@@ -23,7 +23,7 @@ use crate::tag_entry::{DetailsEvents, TagEntry};
 
 use super::details::{self, Form, PaneState, Value};
 use super::editing::Answered;
-use super::pick_widgets::{OnPick, PickKind, PickRow, open_popover_in};
+use super::pick_widgets::{OnPick, PickKind, PickRow};
 use super::row_widgets::{OnSave, TypedRow};
 use super::text_rows::{Change, Left, RowKind, Save, outcome_of, value_text};
 
@@ -914,19 +914,14 @@ impl DetailsPane {
         }
     }
 
-    /// The popover of a date or a list of choices in the fields that is open.
-    fn open_popover(&self) -> Option<gtk::Popover> {
-        if self.form.get() != Form::Editing {
-            return None;
-        }
-        let edit = self.edit.borrow();
-        let edit = edit.as_ref()?;
-        open_popover_in(edit.fields_group.upcast_ref())
-    }
-
     /// Whether a date's popover or a list of choices is open.
     pub fn popover_open(&self) -> bool {
-        self.open_popover().is_some()
+        self.form.get() == Form::Editing
+            && self.edit.borrow().as_ref().is_some_and(|edit| {
+                edit.pick_rows()
+                    .iter()
+                    .any(|row| row.open_popover().is_some())
+            })
     }
 
     /// Closes the popover that is open.

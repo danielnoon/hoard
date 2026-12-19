@@ -1064,8 +1064,9 @@ change is saved as it is made:
   named "Rating" whose value is "4 of 5", or "Not rated".
 - **A choice or a yes/no** is picked from the row's list, and Not Set clears it. A
   choice another device renames or removes changes in the list as it happens: the
-  entries are replaced in place and the selection follows the value, which shows Not
-  Set while the library still holds a choice that is no more.
+  entries are replaced in place and the selection follows the value. While the library
+  still holds a choice that is no more, nothing is selected, so that picking Not Set
+  clears it.
 - A row that is picked from (the stars, a date, a choice, a yes/no) saves the moment
   the pick is made and shows it at once.
 - A custom field of a type this version does not know has no row: the core leaves it
@@ -1086,13 +1087,16 @@ and the pane shows and edits its day, in the computer's time zone (owner).
   the calendar shows it. Enter saves it and closes the popover. While the text is not
   a day the entry is marked as wrong and Enter does nothing.
 - **The calendar** opens at the value's month, or at this month. Choosing a day in it
-  with the pointer saves that day and closes the popover. Turning its month, the arrow
-  keys within it and a day of another month shown greyed save nothing (the entry is the
-  keyboard's way). `GtkCalendar`'s `day-selected` also fires when the app sets the
-  date, so the popover sets it quietly; a user's month change was not seen under a
-  display, and is guarded by comparing the month the calendar shows.
-- **A day that is already the value's** saves nothing and closes the popover. While the
-  entry is empty it is not marked, and Enter does nothing.
+  saves that day and closes the popover, however it is chosen: a click, or Enter or
+  Space on the day the calendar is on, in any month shown, a greyed day included. The
+  arrow keys and the month buttons only move. The app reads the calendar's date after
+  the choice, since `GtkCalendar` emits `day-selected` only when the selected day
+  changes (not for the day already selected, nor a month turned) and when the app
+  sets the date.
+- **A day that is already the value's** saves nothing and closes the popover (days are
+  compared, so the repeated hour of a change of clocks cannot move the value). An
+  empty entry is not marked as wrong, and Enter in it does nothing; only text that is
+  not a day is marked.
 - **Only the day is edited.** A value keeps its time of day, so a photograph's stays.
   A value set where there was none is at noon, so that it reads as the same day in
   time zones near the one it was set in. The time of day is neither shown nor edited
@@ -1805,7 +1809,7 @@ A slice that finds the design cannot be built as written stops and says so.
   `AdwComboRow` and `AdwActionRow`s (the stars, a date, Added and Changed) sit together
   in one list, and how the Description row is drawn to match them; an `AdwEntryRow`
   given a value that has a line break; whether `GtkCalendar`'s `day-selected` fires when
-  only the month is changed (built as not saving, see [A date](#a-date)); telling a
+  only the month is changed (it does not: see [A date](#a-date)); telling a
   Backspace that is held from one that is pressed; a date's popover and a combo's list
   hung from a row inside `AdwBottomSheet`; the pane scrolling a focused row into view
   (built as a `GtkViewport` with `scroll-to-focus`); the on-screen keyboard with the

@@ -5,7 +5,7 @@
 //!
 //! A pick is one [`Change`] of one field, sent the moment it is made.
 
-use gtk::glib;
+use gtk::{gdk, glib};
 use hoard_core::viewer::DetailsValue;
 
 use crate::strings;
@@ -173,10 +173,22 @@ pub fn day_label(value: Option<i64>, zone: &glib::TimeZone) -> (String, bool) {
 }
 
 /// The change a pick of `day` makes to a date that is at `old`; `None` when it is the
-/// day it is on, which saves nothing.
+/// day it is on, which saves nothing. Days are compared, not moments: re-entering the day
+/// a value is on must not move it, as the repeated hour of a change of clocks could.
 pub fn pick_day(day: Day, old: Option<i64>, zone: &glib::TimeZone) -> Option<Change> {
+    if old.and_then(|old| day_of(old, zone)) == Some(day) {
+        return None;
+    }
     let ms = moment_on(day, old, zone)?;
-    (old != Some(ms)).then_some(Change::Set(DetailsValue::Date { ms }))
+    Some(Change::Set(DetailsValue::Date { ms }))
+}
+
+/// Whether `key`, on the calendar, chooses the day it is on.
+pub fn chooses_day(key: gdk::Key) -> bool {
+    matches!(
+        key,
+        gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::space | gdk::Key::KP_Space
+    )
 }
 
 // A yes or no and a choice. Both are lists whose first entry is Not Set.
@@ -216,12 +228,20 @@ pub fn choice_list(choices: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The entry that shows `value`, a choice's name: Not Set when it has none, or when it is
-/// not among `choices` (renamed or removed, and the library's value not yet changed).
+/// No entry selected, `GTK_INVALID_LIST_POSITION`.
+pub const NONE_SELECTED: u32 = u32::MAX;
+
+/// The entry that shows `value`, a choice's name: Not Set when it has none. A value that
+/// is not among `choices` (renamed or removed, the library's value not yet changed) has
+/// no entry, so that picking Not Set is a change and clears it.
 pub fn choice_selected(value: Option<&str>, choices: &[String]) -> u32 {
-    value
-        .and_then(|name| choices.iter().position(|choice| choice == name))
-        .map_or(0, |index| index as u32 + 1)
+    match value {
+        None => 0,
+        Some(name) => choices
+            .iter()
+            .position(|choice| choice == name)
+            .map_or(NONE_SELECTED, |index| index as u32 + 1),
+    }
 }
 
 /// The change picking the entry `index` of [`choice_list`] makes.
@@ -453,8 +473,42 @@ mod tests {
         let after: Vec<String> = ["Sold", "Finished"].map(str::to_owned).to_vec();
         assert_eq!(choice_selected(Some("Finished"), &after), 2);
         assert_eq!(choice_selected(Some("Sold"), &after), 1);
-        // A value the list no longer has, and no value, show Not Set.
-        assert_eq!(choice_selected(Some("Final"), &after), 0);
+        // No value shows Not Set; a value the list no longer has shows nothing picked,
+        // so that picking Not Set is a change that clears it.
         assert_eq!(choice_selected(None, &after), 0);
+        let stale = choice_selected(Some("Final"), &after);
+        assert_eq!(stale, NONE_SELECTED);
+        assert_ne!(stale, 0);
+        assert_eq!(choice_change(0, &after), Some(Change::Clear));
+    }
+
+    #[test]
+    fn re_entering_the_day_a_value_is_on_changes_nothing_even_in_the_repeated_hour() {
+        let zone = new_york();
+        // 1 Nov 2026, 01:30 EST, the second pass through the hour the clocks fall back
+        // over: 06:30 UTC. Taking the moment of its day again would give the first pass.
+        let old = 1_793_514_600_000;
+        assert_eq!(day_of(old, &zone), Some(day(2026, 11, 1)));
+        assert_eq!(pick_day(day(2026, 11, 1), Some(old), &zone), None);
+    }
+
+    #[test]
+    fn enter_and_space_choose_a_day_and_arrows_do_not() {
+        for key in [
+            gdk::Key::Return,
+            gdk::Key::KP_Enter,
+            gdk::Key::space,
+            gdk::Key::KP_Space,
+        ] {
+            assert!(chooses_day(key));
+        }
+        for key in [
+            gdk::Key::Left,
+            gdk::Key::Down,
+            gdk::Key::Page_Up,
+            gdk::Key::Tab,
+        ] {
+            assert!(!chooses_day(key));
+        }
     }
 }

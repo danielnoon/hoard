@@ -17,9 +17,9 @@ use hoard_core::viewer::{DetailsField, DetailsValue};
 use crate::strings;
 
 use super::pick_rows::{
-    Day, RatingKey, STARS, choice_change, choice_list, choice_selected, day_label, day_of,
-    parse_day, pick_day, rating_after_click, rating_after_key, rating_change, rating_value_text,
-    yes_no_change, yes_no_list, yes_no_selected,
+    Day, RatingKey, STARS, choice_change, choice_list, choice_selected, chooses_day, day_label,
+    day_of, parse_day, pick_day, rating_after_click, rating_after_key, rating_change,
+    rating_value_text, yes_no_change, yes_no_list, yes_no_selected,
 };
 use super::text_rows::Change;
 
@@ -64,8 +64,6 @@ struct DateEditor {
     /// The moment the row shows, and the zone its day is in.
     ms: Cell<Option<i64>>,
     zone: RefCell<glib::TimeZone>,
-    /// The year and month the calendar shows, to tell a month turned from a day chosen.
-    month: Cell<(i32, i32)>,
 }
 
 pub struct PickRow {
@@ -221,43 +219,68 @@ impl PickRow {
                 }
             }
         });
-        // A day is chosen by the pointer; the arrow keys walk the calendar without
-        // saving (the entry is the keyboard's way), and so does a month turned.
-        let pressed = Rc::new(Cell::new(false));
+        // A day is chosen by a click on one (greyed days of the next or the last month
+        // included) and by Enter or Space on the calendar; the arrows and the month
+        // buttons only move. The date is read once the calendar has taken the choice.
+        let hit = Rc::new(Cell::new(false));
         let click = gtk::GestureClick::new();
         click.set_propagation_phase(gtk::PropagationPhase::Capture);
         click.connect_pressed({
-            let pressed = pressed.clone();
-            move |_, _, _, _| pressed.set(true)
+            let (hit, calendar) = (hit.clone(), date.calendar.clone());
+            move |_, _, x, y| hit.set(is_day_cell(&calendar, x, y))
         });
         click.connect_released({
-            let pressed = pressed.clone();
+            let (weak, on_pick, hit) = (weak.clone(), on_pick.clone(), hit.clone());
             move |_, _, _, _| {
-                let pressed = pressed.clone();
-                glib::idle_add_local_once(move || pressed.set(false));
+                if hit.replace(false) {
+                    let (weak, on_pick) = (weak.clone(), on_pick.clone());
+                    glib::idle_add_local_once(move || {
+                        if let Some(row) = weak.upgrade() {
+                            row.choose_in_calendar(&on_pick);
+                        }
+                    });
+                }
             }
+        });
+        click.connect_cancel({
+            let hit = hit.clone();
+            move |_, _| hit.set(false)
+        });
+        click.connect_stopped({
+            let hit = hit.clone();
+            move |_| hit.set(false)
         });
         date.calendar.add_controller(click);
-        date.calendar.connect_day_selected({
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed({
             let (weak, on_pick) = (weak.clone(), on_pick.clone());
-            move |calendar| {
-                let Some(row) = weak.upgrade() else { return };
-                if row.quiet.get() {
-                    return;
+            move |_, key, _, modifiers| {
+                let plain = !modifiers.intersects(
+                    gdk::ModifierType::CONTROL_MASK
+                        | gdk::ModifierType::ALT_MASK
+                        | gdk::ModifierType::SHIFT_MASK,
+                );
+                if plain && chooses_day(key) {
+                    if let Some(row) = weak.upgrade() {
+                        row.choose_in_calendar(&on_pick);
+                    }
+                    return glib::Propagation::Stop;
                 }
-                let Editor::Date(date) = &row.editor else {
-                    return;
-                };
-                let selected = calendar.date();
-                let month = (selected.year(), selected.month());
-                if month != date.month.replace(month) || !pressed.get() {
-                    return;
-                }
-                if let Some(day) = day_in(&selected) {
-                    row.pick_on(day, &on_pick);
-                }
+                glib::Propagation::Proceed
             }
         });
+        date.calendar.add_controller(keys);
+    }
+
+    /// The day the calendar is on was chosen.
+    fn choose_in_calendar(self: &Rc<Self>, on_pick: &OnPick) {
+        let Editor::Date(date) = &self.editor else {
+            return;
+        };
+        if let Some(day) = day_in(&date.calendar.date()) {
+            self.pick_on(day, on_pick);
+        }
     }
 
     /// The key the core names the field by.
@@ -450,7 +473,6 @@ impl PickRow {
         else {
             return;
         };
-        date.month.set((day.year, month));
         date.calendar.set_date(&time);
     }
 
@@ -616,7 +638,7 @@ impl PickRow {
 }
 
 /// The popover under `widget` that is open, if any.
-pub fn open_popover_in(widget: &gtk::Widget) -> Option<gtk::Popover> {
+fn open_popover_in(widget: &gtk::Widget) -> Option<gtk::Popover> {
     let mut child = widget.first_child();
     while let Some(current) = child {
         if let Ok(popover) = current.clone().downcast::<gtk::Popover>() {
@@ -629,6 +651,21 @@ pub fn open_popover_in(widget: &gtk::Widget) -> Option<gtk::Popover> {
         child = current.next_sibling();
     }
     None
+}
+
+/// Whether the point (`x`, `y`) of `calendar` is on a day of the grid.
+fn is_day_cell(calendar: &gtk::Calendar, x: f64, y: f64) -> bool {
+    let mut at = calendar.pick(x, y, gtk::PickFlags::DEFAULT);
+    while let Some(widget) = at {
+        if widget.has_css_class("day-number") {
+            return true;
+        }
+        if &widget == calendar.upcast_ref::<gtk::Widget>() {
+            return false;
+        }
+        at = widget.parent();
+    }
+    false
 }
 
 /// What a key means to the stars.
@@ -736,6 +773,5 @@ fn date_editor(name: &str, spinner: &adw::Spinner) -> Editor {
         clear,
         ms: Cell::new(None),
         zone: RefCell::new(glib::TimeZone::local()),
-        month: Cell::new((0, 0)),
     })
 }

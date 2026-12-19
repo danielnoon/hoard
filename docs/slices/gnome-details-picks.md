@@ -119,29 +119,6 @@ calendar) and that throwaway test was removed; no GUI look was seen.
 
 ## Next step
 
-The review (large model, 2026-12-19) found these; the implementer fixes them all, in
-this slice's files, test-first where the logic is pure, then reports:
-
-1. The calendar (`pick_widgets.rs` ~226-259, ~445-455): GTK4 emits `day-selected` only
-   when the day changes and not on a month turn, so today, the current day, a typed
-   day and the first click after a month turn do not save, and the capture gesture's
-   `pressed` flag can stay set when a month arrow claims the sequence. Build the
-   owner's rule above: decide on the click's release (read `calendar.date()` then) and
-   on Enter/Space on the calendar, not on `day-selected`; reset any flag on cancel and
-   stop. Put gnome-screens.md "A date" back to the owner's rule (remove "pointer only,
-   shown month" and the "built as not saving" note in "Left to the slices").
-2. Escape with a text row's context menu or emoji chooser open (`details_pane.rs`
-   `open_popover`/`close_popover`, `pick_widgets.rs` ~597-632, `viewer/mod.rs` ~1200,
-   ~1211, ~1281, ~1291): `popover_open` must be built from the pick rows' own popovers
-   only (`PickRow::open_popover()`), so a text row's menu keeps its keys.
-3. `pick_rows.rs` `pick_day` (~177-180): "the same day sends nothing" compares
-   milliseconds; compare days (`day_of(old) == Some(day)` → nothing), so re-entering
-   the current day on a fall-back day cannot shift the moment by an hour. Test with the
-   repeated hour (e.g. 2026-11-01 01:30 EDT under `EST5EDT,M3.2.0,M11.1.0`).
-4. A stale choice (the library holds a choice the field no longer has, shown as Not
-   Set): choosing Not Set sends `clear_field`. Test the pick → command mapping for it.
-5. Write the empty-entry rule (decision above) into gnome-screens.md "A date" if it is
-   not there in those words.
-
-Filed, not fixed here: a date outside GLib's range (before year 1 or after 9999) shows
-blank in both forms and can only be cleared.
+The review's five findings are fixed (calendar chosen by click release on a day cell and
+by Enter/Space, popover state from the pick rows only, days compared in `pick_day`, a
+stale choice selects nothing, the docs). Orchestrator: check, push, close the slice.

@@ -33,6 +33,8 @@ class ScannerTest {
         assertNull(scan.read(PAIRING_LINK))
         assertNull(scan.read("https://example.com"))
         scan.resume()
+        // The code is still in view: it acts again only after a frame without it.
+        scan.readAll(emptyList())
         assertEquals(ScanEvent.Pairing(PAIRING_LINK), scan.read(PAIRING_LINK))
     }
 
@@ -61,5 +63,78 @@ class ScannerTest {
         assertEquals(ScanEvent.NotHoards, scan.readAll(listOf("a", "b")))
         assertNull(scan.readAll(listOf("a", "b")))
         assertNull(scan.readAll(emptyList()))
+    }
+
+    @Test
+    fun a_code_still_in_view_after_resuming_is_not_acted_on_again() {
+        scan.read(PAIRING_LINK)
+        scan.resume()
+        assertNull(scan.readAll(listOf(PAIRING_LINK)))
+    }
+
+    @Test
+    fun a_frame_without_the_code_lets_it_act_again() {
+        scan.read(PAIRING_LINK)
+        scan.resume()
+        assertNull(scan.readAll(listOf(PAIRING_LINK)))
+        assertNull(scan.readAll(emptyList()))
+        assertEquals(ScanEvent.Pairing(PAIRING_LINK), scan.readAll(listOf(PAIRING_LINK)))
+    }
+
+    @Test
+    fun a_frame_of_other_texts_also_lets_it_act_again() {
+        scan.read(PAIRING_LINK)
+        scan.resume()
+        scan.readAll(listOf("https://example.com"))
+        assertEquals(ScanEvent.Pairing(PAIRING_LINK), scan.readAll(listOf(PAIRING_LINK)))
+    }
+
+    @Test
+    fun a_different_pairing_link_acts_at_once() {
+        scan.read(PAIRING_LINK)
+        scan.resume()
+        val other = PAIRING_LINK.replace("ab".repeat(16), "cd".repeat(16))
+        assertEquals(ScanEvent.Pairing(other), scan.readAll(listOf(other)))
+    }
+
+    @Test
+    fun a_frame_holding_the_code_acted_on_is_ignored_whole() {
+        scan.read(PAIRING_LINK)
+        scan.resume()
+        assertNull(scan.readAll(listOf("https://example.com", PAIRING_LINK)))
+        assertFalse(scan.notHoardsShowing())
+    }
+
+    @Test
+    fun a_code_whose_action_never_ran_can_act_again() {
+        scan.read(PAIRING_LINK)
+        scan.forget(PAIRING_LINK)
+        assertFalse(scan.acting)
+        assertEquals(ScanEvent.Pairing(PAIRING_LINK), scan.readAll(listOf(PAIRING_LINK)))
+    }
+
+    @Test
+    fun forgetting_another_text_changes_nothing() {
+        scan.read(PAIRING_LINK)
+        scan.forget("other")
+        assertTrue(scan.acting)
+    }
+
+    @Test
+    fun acting_is_true_from_a_code_acted_on_until_resumed() {
+        assertFalse(scan.acting)
+        scan.read(PAIRING_LINK)
+        assertTrue(scan.acting)
+        scan.resume()
+        assertFalse(scan.acting)
+    }
+
+    @Test
+    fun the_camera_page_follows_the_permission_and_the_camera() {
+        assertEquals(CameraPage.Picture, cameraPage(granted = true, prompting = false, failed = false))
+        assertEquals(CameraPage.Failed, cameraPage(granted = true, prompting = false, failed = true))
+        assertEquals(CameraPage.Refused, cameraPage(granted = false, prompting = false, failed = false))
+        assertEquals(CameraPage.Refused, cameraPage(granted = false, prompting = false, failed = true))
+        assertEquals(CameraPage.None, cameraPage(granted = false, prompting = true, failed = false))
     }
 }

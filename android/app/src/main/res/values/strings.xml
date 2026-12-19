@@ -177,6 +177,14 @@
     <string name="camera_refused_title">Hoard can’t use the camera</string>
     <!-- Android scanner's page when the camera is refused: the body -->
     <string name="camera_refused_body">Allow the camera to scan a code, or pair with a link</string>
+    <!-- Android's page in place of the app when its core could not be made: the title -->
+    <string name="core_failed_title">Hoard couldn’t start</string>
+    <!-- Android's page when the core could not be made: the body, above Try again -->
+    <string name="core_failed_body">It couldn’t open its files on this phone. Try again, or restart the phone if this keeps happening.</string>
+    <!-- Android scanner's page in place of the picture when the camera cannot be opened: the title -->
+    <string name="camera_failed_title">The camera can’t be opened</string>
+    <!-- Android scanner's page when the camera cannot be opened: the body, above Try again and Paste a link instead -->
+    <string name="camera_failed_body">Another app may be using it. Try again, or pair with a link.</string>
     <!-- Android scanner's page when the camera is refused, the filled button that asks for the camera again -->
     <string name="allow_camera">Allow camera</string>
     <!-- Android navigation bar and rail, the third of the four places -->

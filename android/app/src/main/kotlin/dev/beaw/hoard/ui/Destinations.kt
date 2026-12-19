@@ -55,7 +55,10 @@ data class ConfirmPairing(
     val origin: PairingOrigin,
     /** The name the library refused on a retried pairing: the field starts with it, with its error. */
     val refusedName: String? = null,
-) : NavKey
+) : NavKey {
+    /** Without the link's code: a key is logged and shown in traces. */
+    override fun toString() = "ConfirmPairing(link=${redactedLink(link)}, look=$look, origin=$origin, refusedName=$refusedName)"
+}
 
 /**
  * A page for a pairing that did not work. [deviceName] is set when it failed while
@@ -69,7 +72,40 @@ data class PairingProblem(
     val deviceName: String? = null,
     /** What the code said, once the look had succeeded: a retried pairing needs it. */
     val look: LookedCode? = null,
-) : NavKey
+) : NavKey {
+    /** Without the link's code: a key is logged and shown in traces. */
+    override fun toString() =
+        "PairingProblem(problem=$problem, link=${redactedLink(link)}, origin=$origin, deviceName=$deviceName, look=$look)"
+}
+
+/**
+ * A pairing link without its code, as the core's `Debug` prints it: the link's address
+ * and `…` for the code; a text that is not a link prints as `…` whole.
+ */
+fun redactedLink(link: String): String {
+    val address = try {
+        dev.beaw.hoard.core.pairingLinkAddress(link)
+    } catch (_: Throwable) {
+        null
+    } ?: return "…"
+    return "hoard://pair?at=$address&code=…"
+}
+
+/**
+ * What names a pairing key's entry: its class and a SHA-256 digest of the link and of the
+ * rest of the key, since the key's text no longer holds the code and two links would
+ * otherwise share saved state.
+ */
+fun pairingContentKey(key: NavKey): String {
+    val link = when (key) {
+        is ConfirmPairing -> key.link
+        is PairingProblem -> key.link
+        else -> ""
+    }
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+        .digest("$link\u0000$key".toByteArray(Charsets.UTF_8))
+    return "${key::class.simpleName}:" + digest.joinToString("") { "%02x".format(it) }
+}
 
 /**
  * A place inside a tab's back stack in the library frame, carrying the library's id: [place]

@@ -883,18 +883,17 @@ may not sees this one, which only shows
   [gnome.md](gnome.md#navigation)).
 - A field's row is an `AdwActionRow` in the `property` style, its value the subtitle,
   selectable, with no markup. A rating is five stars with the accessible label "4 of 5".
-  A web address (`http` or `https` only) is a row that opens with `GtkUriLauncher` and
-  carries the external-link icon; any other address is shown as text. From
-  `vm-item-editing` on, a row opens what the core gives as the field's link, which a
-  source or a web address written without its scheme has too.
+  A field the core gives a link (an `http` or `https` address, or a source or web
+  address written without its scheme, which opens with `https://`) is a row that opens
+  that link with `GtkUriLauncher` and carries the external-link icon; any other value is
+  shown as text. A field the item has no value for has no row.
 - File rows: Kind, Size, Length (a video or a sound), then Pages, Versions and
   Attachments only when there are more than one (any, for attachments).
 - A section with nothing in it is left out, heading and all.
 - Nothing in this form can be edited, and nothing in it says anything could be: a
   control a role does not allow is absent
   ([interaction.md](interaction.md#what-a-role-cannot-do-is-not-shown);
-  [details-states](mockups/gnome/details-states.png) (5)). Until
-  `gnome-details-tags` is built it is the only form, whoever looks.
+  [details-states](mockups/gnome/details-states.png) (5)).
 - An item with no title, description, tags, collections or custom fields shows Fields,
   with Added and Changed, which every item has, and File.
 - The title comes with the item from the grid and shows at once. The rest is loaded
@@ -914,10 +913,20 @@ fields a person sets and the values of the custom fields the library has
 ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). The choices
 marked "owner" in this section are of 2026-12-16
 ([decision 0076](../decisions/0076-the-gnome-details-pane-while-it-is-edited.md)).
-`gnome-details-tags` builds this form and its tags, `gnome-details-text` the rows that
-are typed in, and `gnome-details-picks` the rows that are picked from, all on the
-core's edits ([core.md](core.md#editing-an-item)). Until its slice is built, a part
-shows as the other form shows it.
+`gnome-details-tags` built this form and its tags (the tag entry in details mode,
+`crates/hoard-gnome/src/tag_entry.rs`; the form, `viewer/details_pane.rs`; the commands
+and their toasts, `viewer/editing.rs`), `gnome-details-text` built the rows that are
+typed in (the title, the description and the fields of type text, web address and
+number: the widgets in `viewer/row_widgets.rs`, what decides in `viewer/text_rows.rs`),
+and `gnome-details-picks` the rows that are picked from (Rating, Created, a custom date,
+yes/no and choice: the widgets in `viewer/pick_widgets.rs`, what decides in
+`viewer/pick_rows.rs`), all on the core's edits ([core.md](core.md#editing-an-item)).
+Added and Changed, which nobody edits, and the custom values of a library whose custom
+fields cannot be read, show as the other form shows them, a row in the `property` style
+that has no row on an item with no value for it. Collections and File are as the other form has them. The form is
+made once, when the role may edit, and the pane keeps its scroll position across a step.
+Its rows are kept by the field's key and made again only when the library's fields or
+the role change; a field renamed keeps its row, which moves to its place with its text.
 
 | Section | Holds |
 |---|---|
@@ -1054,7 +1063,10 @@ change is saved as it is made:
   1 to 5 set it, and 0, Delete or Backspace clear it. To a screen reader it is a slider
   named "Rating" whose value is "4 of 5", or "Not rated".
 - **A choice or a yes/no** is picked from the row's list, and Not Set clears it. A
-  choice another device renames or removes changes in the list as it happens.
+  choice another device renames or removes changes in the list as it happens: the
+  entries are replaced in place and the selection follows the value. While the library
+  still holds a choice that is no more, nothing is selected, so that picking Not Set
+  clears it.
 - A row that is picked from (the stars, a date, a choice, a yes/no) saves the moment
   the pick is made and shows it at once.
 - A custom field of a type this version does not know has no row: the core leaves it
@@ -1075,7 +1087,16 @@ and the pane shows and edits its day, in the computer's time zone (owner).
   the calendar shows it. Enter saves it and closes the popover. While the text is not
   a day the entry is marked as wrong and Enter does nothing.
 - **The calendar** opens at the value's month, or at this month. Choosing a day in it
-  saves that day and closes the popover.
+  saves that day and closes the popover, however it is chosen: a click, or Enter or
+  Space on the day the calendar is on, in any month shown, a greyed day included. The
+  arrow keys and the month buttons only move. The app reads the calendar's date after
+  the choice, since `GtkCalendar` emits `day-selected` only when the selected day
+  changes (not for the day already selected, nor a month turned) and when the app
+  sets the date.
+- **A day that is already the value's** saves nothing and closes the popover (days are
+  compared, so the repeated hour of a change of clocks cannot move the value). An
+  empty entry is not marked as wrong, and Enter in it does nothing; only text that is
+  not a day is marked.
 - **Only the day is edited.** A value keeps its time of day, so a photograph's stays.
   A value set where there was none is at noon, so that it reads as the same day in
   time zones near the one it was set in. The time of day is neither shown nor edited
@@ -1105,8 +1126,9 @@ Each edit saves itself; nothing is a form with a button
   typed to the item it was typed on before the next item shows.
 - **Quitting:** text being typed is saved as the window closes, and Hoard waits for
   edits on their way, two seconds at most, before it stops the library
-  ([Background and quitting](#background-and-quitting)). `gnome-details-tags`, the
-  first slice with an edit to wait for, builds the wait.
+  ([Background and quitting](#background-and-quitting)). The count of commands not yet
+  answered is the app's (`pending.rs`); the wait is a future of the main loop, so that
+  the window, already hidden, goes on drawing.
 - **The window losing the keyboard** (Alt+Tab to copy an address) is not the focus
   leaving a row: the row keeps its text unsaved and its place.
 
@@ -1142,7 +1164,11 @@ click to make again.
   or could not be saved, and a toast says so: "“Source” of “Red panda, study 3” was
   not saved", or "3 changes to “Red panda, study 3” were not saved". An edit still on
   its way when its item is left is carried through, and says the same if it then
-  fails. The item is named by its title, or its file name.
+  fails. The item is named by its title, or its file name; one with neither is not
+  named: "“Source” was not saved", "3 changes were not saved".
+- **Text not saved is sent again whenever the focus leaves its row again**, F9 and
+  closing the window included, since that is a save the person makes; Try Again does
+  the same. A step does not send it again: it drops it, as above.
 - **An item that is gone** needs no words of its own: an edit to it fails, and the
   viewer shows [This Item Is Gone](#states-1).
 - The reasons, in words: "The library did not answer"; "You can no longer edit items
@@ -1257,7 +1283,7 @@ Under 700 sp the form is the same rows in the same order, in
 | The link button | Open Link (tooltip) |
 | The stars, to a screen reader | Rating; 4 of 5; Not rated |
 | Notes | Not saved: the library did not answer; Try Again; Changed on another device |
-| Toasts | Couldn't save “Rating”; Couldn't add the tag “ink”; Couldn't remove the tag “ink”; Couldn't add the tag “ink” to “Red panda, study 3”; Couldn't save “Rating” of “Red panda, study 3”; You can no longer edit items in this library; “Source” of “Red panda, study 3” was not saved; 3 changes to “Red panda, study 3” were not saved; You can't make new tags in this library |
+| Toasts | Couldn't save “Rating”; Couldn't add the tag “ink”; Couldn't remove the tag “ink”; Couldn't add the tag “ink” to “Red panda, study 3”; Couldn't save “Rating” of “Red panda, study 3”; You can no longer edit items in this library; “Source” of “Red panda, study 3” was not saved; 3 changes to “Red panda, study 3” were not saved; for an item with neither a title nor a file name, “Source” was not saved and 3 changes were not saved; You can't make new tags in this library |
 
 ### The viewer in a narrow window
 
@@ -1775,15 +1801,19 @@ A slice that finds the design cannot be built as written stops and says so.
   picture and file, and the app chooser behind Open in Another App, were built and
   looked at by `gnome-item-actions`: [The tile's menu](#the-tiles-menu).)
 - Everything [Scrolling](#scrolling) lists as waiting for the real grid.
-- For [the details' editing form](#editing-the-details): how an `AdwEntryRow`, an
-  `AdwComboRow` and an `AdwActionRow` in the `property` style sit together in one
-  list, and how the Description row is drawn to match them; an `AdwEntryRow` given a
-  value that has a line break; whether `GtkCalendar`'s `day-selected` also fires when
-  only the month is changed, which must not save; telling a Backspace that is held
-  from one that is pressed; a popover hung from a row inside `AdwBottomSheet`; the
-  on-screen keyboard with the sheet open; the `error` style on a row that is not
-  an entry row; and how a row tells the focus moving to another widget from the
-  window losing the keyboard.
+- For [the details' editing form](#editing-the-details), seen under no display yet
+  (`gnome-details-text` and `gnome-details-picks` were built without the owner's eyes
+  on them; the rows are built as the text says): how a row tells the focus moving to
+  another widget from the window losing the keyboard, built as the window's `is-active`
+  at the moment the focus leaves; and the rest of this list. How an `AdwEntryRow`, an
+  `AdwComboRow` and `AdwActionRow`s (the stars, a date, Added and Changed) sit together
+  in one list, and how the Description row is drawn to match them; an `AdwEntryRow`
+  given a value that has a line break; whether `GtkCalendar`'s `day-selected` fires when
+  only the month is changed (it does not: see [A date](#a-date)); telling a
+  Backspace that is held from one that is pressed; a date's popover and a combo's list
+  hung from a row inside `AdwBottomSheet`; the pane scrolling a focused row into view
+  (built as a `GtkViewport` with `scroll-to-focus`); the on-screen keyboard with the
+  sheet open; and the `error` style on the date's entry.
 
 ## Findings this rests on
 

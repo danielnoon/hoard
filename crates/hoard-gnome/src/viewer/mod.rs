@@ -17,7 +17,8 @@ use futures_util::StreamExt;
 use gtk::{gdk, gio, glib};
 use hoard_core::grid::{GridModel, ItemKind, PathStep};
 use hoard_core::listener::ListenerError;
-use hoard_core::shell::Place;
+use hoard_core::query::QueryEditor;
+use hoard_core::shell::{Abilities, Place};
 use hoard_core::viewer::{ItemViewer, ViewerItem, ViewerListener, ViewerState};
 
 use crate::grid::layout::kind_icon;
@@ -25,9 +26,11 @@ use crate::grid::thumbnails::{Shown, Thumbnails, Token};
 use crate::grid::tile_menu::menu_item;
 use crate::item_actions::{ItemActions, Target};
 use crate::strings;
+use crate::tag_entry::DetailsEvents;
 
 use self::controls::{Control, Controls};
 use self::details_pane::{DetailsPane, PaneEvents};
+use self::editing::{Edits, EscapeState, EscapeStep, escape_step};
 use self::file::Answer;
 use self::picture::Picture;
 use self::playback::{AtEnd, Codec, PlayKey, Seek, Toggle, Transport};
@@ -47,6 +50,9 @@ pub mod details;
 /// The details pane's widget.
 pub mod details_pane;
 
+/// Editing the tags: the commands, their toasts, Escape's order.
+pub mod editing;
+
 /// The picture's file: fetched and decoded.
 pub mod file;
 
@@ -64,6 +70,18 @@ pub mod shown;
 
 /// The `hoard://` source element the player reads the file through.
 pub mod source;
+
+/// What the rows picked from decide: the stars, a date's day, the lists.
+pub mod pick_rows;
+
+/// The widgets of the rows picked from.
+pub mod pick_widgets;
+
+/// The widgets of a row typed in.
+pub mod row_widgets;
+
+/// The state of the editing form's rows that are typed in.
+pub mod text_rows;
 
 /// A picture's zoom and pan, with no GTK.
 pub mod zoom;
@@ -94,6 +112,14 @@ pub struct ViewerEvents {
     pub details_changed: Box<dyn Fn(bool)>,
     /// Repeat was turned on or off in the playback menu.
     pub repeat_changed: Box<dyn Fn(bool)>,
+}
+
+/// What editing the details needs of the window.
+pub struct EditSetup {
+    /// Suggests the tags typed.
+    pub editor: Arc<QueryEditor>,
+    /// Where the toasts of a failed edit go.
+    pub toasts: adw::ToastOverlay,
 }
 
 /// The wait for the media after which a spinner shows.
@@ -155,6 +181,9 @@ pub struct ViewerPage {
     split: adw::OverlaySplitView,
     sheet: adw::BottomSheet,
     pane: Rc<DetailsPane>,
+    /// The commands that edit the item's tags; none without a core.
+    edits: Option<Rc<Edits>>,
+    abilities: Cell<Abilities>,
     details_button: gtk::ToggleButton,
     /// The header's item menu, and the section of it that holds Fullscreen.
     item_button: gtk::MenuButton,
@@ -273,6 +302,8 @@ impl ViewerPage {
         repeat: bool,
         scroll_wheel: Rc<Cell<ScrollWheel>>,
         events: ViewerEvents,
+        editing: Option<EditSetup>,
+        abilities: Abilities,
     ) -> Rc<ViewerPage> {
         let picture = Picture::new();
         picture.set_scroll_wheel(scroll_wheel.clone());
@@ -464,15 +495,73 @@ impl ViewerPage {
             .build();
         toolbar.add_top_bar(&header);
 
+        let go_to: Rc<dyn Fn(Place, String, Vec<PathStep>)> = Rc::from(events.go_to);
+        let editor = editing.as_ref().map(|setup| setup.editor.clone());
+        let edits = editing.map(|setup| {
+            let slot = page_slot.clone();
+            let edits = Edits::new(
+                viewer.clone(),
+                setup.toasts,
+                Box::new(move || {
+                    let page = slot.borrow().upgrade();
+                    if let Some(page) = page {
+                        page.refresh_busy();
+                    }
+                }),
+            );
+            edits.set_make_tags(abilities.make_tags);
+            edits
+        });
         let pane = DetailsPane::new(
             PaneEvents {
-                go_to: events.go_to,
+                go_to: Box::new({
+                    let go_to = go_to.clone();
+                    move |place, name, path| go_to(place, name, path)
+                }),
                 retry: Box::new({
                     let viewer = viewer.clone();
                     move || viewer.retry()
                 }),
+                tag_events: Box::new({
+                    let edits = edits.clone();
+                    let slot = page_slot.clone();
+                    move || tag_events(edits.clone(), slot.clone(), go_to.clone())
+                }),
+                field: Box::new({
+                    let edits = edits.clone();
+                    move |item, title, name, change, answered| {
+                        if let Some(edits) = &edits {
+                            edits.field(item, title, name, change, answered);
+                        }
+                    }
+                }),
+                pick: Box::new({
+                    let edits = edits.clone();
+                    move |item, title, name, change| {
+                        if let Some(edits) = &edits {
+                            edits.pick(item, title, name, change);
+                        }
+                    }
+                }),
+                dropped: Box::new({
+                    let edits = edits.clone();
+                    move |fields, item| {
+                        if let Some(edits) = &edits {
+                            edits.dropped(fields, item);
+                        }
+                    }
+                }),
+                item_name: Box::new({
+                    let slot = page_slot.clone();
+                    move || {
+                        let page = slot.borrow().upgrade();
+                        page.map(|page| page.item_name()).unwrap_or_default()
+                    }
+                }),
             },
             stack.clone().upcast(),
+            editor,
+            abilities,
         );
         let details_changed = events.details_changed;
         let repeat_changed = events.repeat_changed;
@@ -545,6 +634,8 @@ impl ViewerPage {
             split,
             sheet,
             pane,
+            edits,
+            abilities: Cell::new(abilities),
             details_button,
             item_button,
             fullscreen_section,
@@ -1094,13 +1185,19 @@ impl ViewerPage {
         let count = self.state.borrow().as_ref().and_then(|state| state.count);
         // Keys that move through the items or zoom are the media's: with the focus in
         // the details, they are for what is there (selecting text).
+        let in_details = self.focus_in_details();
+        let shift = modifiers.contains(gdk::ModifierType::SHIFT_MASK);
+        let add_tags = ctrl && !alt && !shift && matches!(key, gdk::Key::t | gdk::Key::T);
+        let step = plain && matches!(key, gdk::Key::Page_Up | gdk::Key::Page_Down);
         if !matches!(key, gdk::Key::Escape | gdk::Key::F9 | gdk::Key::F11)
-            && self.focus_in_details()
+            && !step
+            && !add_tags
+            && in_details
         {
             return glib::Propagation::Proceed;
         }
         // With one of the menus open, the keys are the menu's.
-        if playback::left_to_menu(self.menu_open(), key) {
+        if playback::left_to_menu(self.menu_open() || self.pane.popover_open(), key) {
             return glib::Propagation::Proceed;
         }
         // A video's or a sound's keys: Left and Right seek there.
@@ -1111,16 +1208,12 @@ impl ViewerPage {
             return glib::Propagation::Stop;
         }
         match key {
-            gdk::Key::Escape if plain => {
-                if self.menu_open() {
-                    self.close_menus();
-                } else if self.is_fullscreen() {
-                    self.set_fullscreen(false);
-                } else if self.narrow.get() && self.details_open.get() {
-                    self.set_details(false);
-                } else {
-                    self.pop();
+            gdk::Key::Escape if plain => self.escape(in_details),
+            gdk::Key::t | gdk::Key::T if add_tags => {
+                if !self.abilities.get().edit {
+                    return glib::Propagation::Proceed;
                 }
+                self.add_tags();
             }
             gdk::Key::F9 if plain => self.set_details(!self.details_open.get()),
             gdk::Key::F11 if plain => self.toggle_fullscreen(),
@@ -1129,8 +1222,10 @@ impl ViewerPage {
             {
                 self.item_action(crate::item_actions::Verb::Copy);
             }
-            gdk::Key::Page_Up | gdk::Key::Left if plain => self.viewer.previous(),
-            gdk::Key::Page_Down | gdk::Key::Right if plain => self.viewer.next(),
+            gdk::Key::Page_Up if plain => self.step(false),
+            gdk::Key::Page_Down if plain => self.step(true),
+            gdk::Key::Left if plain => self.viewer.previous(),
+            gdk::Key::Right if plain => self.viewer.next(),
             gdk::Key::Home if plain => self.viewer.go(0),
             gdk::Key::End if plain => {
                 if let Some(count) = count {
@@ -1162,6 +1257,114 @@ impl ViewerPage {
         glib::Propagation::Stop
     }
 
+    /// Steps to the next or the previous item with the focus where it is, but for one on
+    /// a chip, which goes to the tag entry, and the suggestions, which close.
+    fn step(&self, next: bool) {
+        if let Some(entry) = self.pane.tag_entry() {
+            entry.close_suggestions();
+            if entry.chip_has_focus() {
+                entry.focus_text();
+            }
+        }
+        if next {
+            self.viewer.next();
+        } else {
+            self.viewer.previous();
+        }
+    }
+
+    /// Escape: the first of its steps that has something to do.
+    fn escape(self: &Rc<Self>, in_details: bool) {
+        let entry = self.pane.tag_entry();
+        let state = EscapeState {
+            menu: self.menu_open(),
+            popover: self.pane.popover_open(),
+            suggestions: entry.as_ref().is_some_and(|entry| entry.suggestions_open()),
+            row_text: self.pane.row_text_unsaved(),
+            tag_text: entry.as_ref().is_some_and(|entry| entry.has_typed_text()),
+            focus_in_details: in_details,
+            fullscreen: self.is_fullscreen(),
+            sheet: self.narrow.get() && self.details_open.get(),
+        };
+        match escape_step(state) {
+            EscapeStep::CloseMenu => self.close_menus(),
+            EscapeStep::ClosePopover => self.pane.close_popover(),
+            EscapeStep::CloseSuggestions => {
+                if let Some(entry) = &entry {
+                    entry.close_suggestions();
+                }
+            }
+            EscapeStep::EmptyTagText => {
+                if let Some(entry) = &entry {
+                    entry.empty_text();
+                }
+            }
+            EscapeStep::PutBackText => self.pane.put_back_text(),
+            EscapeStep::FocusMedia => {
+                self.stack.grab_focus();
+            }
+            EscapeStep::LeaveFullscreen => self.set_fullscreen(false),
+            EscapeStep::CloseSheet => self.set_details(false),
+            EscapeStep::Back => self.pop(),
+        }
+    }
+
+    /// Ctrl+T: opens the details and puts the focus in the tag entry. Where the form
+    /// has given way to something else, it opens the details and does no more.
+    fn add_tags(self: &Rc<Self>) {
+        if let Some(entry) = self.pane.tag_entry() {
+            entry.close_suggestions();
+        }
+        self.set_details(true);
+        if !self.pane.focus_tags() {
+            // The pane may not be on screen yet.
+            let weak = Rc::downgrade(self);
+            glib::idle_add_local_once(move || {
+                if let Some(page) = weak.upgrade() {
+                    page.pane.focus_tags();
+                }
+            });
+        }
+    }
+
+    /// Saves the text being typed in the details' rows, as the window closes or hides.
+    pub fn save_typed(&self) {
+        self.pane.save_typed();
+    }
+
+    /// Shows the spinners of the edits that are slow, at the ends of their places.
+    fn refresh_busy(&self) {
+        let Some(edits) = &self.edits else { return };
+        if let Some(entry) = self.pane.tag_entry() {
+            entry.set_busy(edits.busy(editing::TAGS));
+        }
+        self.pane.set_busy(&|key| edits.busy(key));
+    }
+
+    /// The role changed: the details turn into the other form, and Ctrl+T goes.
+    pub fn set_abilities(self: &Rc<Self>, abilities: Abilities) {
+        self.abilities.set(abilities);
+        if let Some(edits) = &self.edits {
+            edits.set_make_tags(abilities.make_tags);
+        }
+        self.pane.set_abilities(abilities);
+    }
+
+    /// The item's title, else its file's name, for a toast that comes after it was left.
+    fn item_name(&self) -> String {
+        let state = self.state.borrow();
+        state
+            .as_ref()
+            .and_then(|state| state.item.as_ref())
+            .and_then(|item| {
+                item.title
+                    .clone()
+                    .filter(|title| !title.is_empty())
+                    .or_else(|| item.file.as_ref().and_then(|file| file.file_name.clone()))
+            })
+            .unwrap_or_default()
+    }
+
     /// Whether the keyboard's focus is in the details.
     fn focus_in_details(&self) -> bool {
         self.window()
@@ -1173,6 +1376,15 @@ impl ViewerPage {
     fn set_details(&self, open: bool) {
         if self.details_open.replace(open) == open {
             return;
+        }
+        if !open {
+            // What is typed is saved, a popover open with them closes, and the focus goes
+            // to the media.
+            self.pane.close_popover();
+            self.save_typed();
+            if self.focus_in_details() {
+                self.stack.grab_focus();
+            }
         }
         self.apply_details();
         (self.details_changed)(open);
@@ -1340,7 +1552,12 @@ impl ViewerPage {
     fn take(self: &Rc<Self>, state: ViewerState) {
         let id = state.item.as_ref().map(|item| item.id.clone());
         if *self.item.borrow() != id {
+            // What was typed goes to the item it was typed on, before the next shows.
+            self.pane.leave_item(&self.item_name());
             self.new_item(&state);
+        }
+        if let Some(edits) = &self.edits {
+            edits.shows(id);
         }
         if state.tile.is_some() {
             self.tile.set(state.tile);
@@ -1967,6 +2184,12 @@ impl ViewerPage {
 impl Drop for ViewerPage {
     fn drop(&mut self) {
         self.stop_player();
+        // What was typed goes to its item, and an edit that fails now names it and has
+        // no Try Again.
+        self.pane.leave_item(&self.item_name());
+        if let Some(edits) = &self.edits {
+            edits.shows(None);
+        }
         self.viewer.unwatch(self.watch);
         for timer in [self.hide.take(), self.wait.take()].into_iter().flatten() {
             timer.remove();
@@ -1985,6 +2208,38 @@ impl Drop for ViewerPage {
                 window.set_fullscreened(false);
             }
         }
+    }
+}
+
+/// What the tag entry of the details asks of the page: the commands that edit the item
+/// shown, and a chip's place.
+fn tag_events(
+    edits: Option<Rc<Edits>>,
+    slot: Rc<RefCell<std::rc::Weak<ViewerPage>>>,
+    go_to: Rc<dyn Fn(Place, String, Vec<PathStep>)>,
+) -> DetailsEvents {
+    let name_of = {
+        let slot = slot.clone();
+        move || {
+            let page = slot.borrow().upgrade();
+            page.map(|page| page.item_name()).unwrap_or_default()
+        }
+    };
+    DetailsEvents {
+        add: Box::new({
+            let (edits, name_of) = (edits.clone(), name_of.clone());
+            move |item, tag, name, suggested| {
+                if let Some(edits) = &edits {
+                    edits.add(item, name_of(), tag, name, suggested);
+                }
+            }
+        }),
+        remove: Box::new(move |item, tag, name| {
+            if let Some(edits) = &edits {
+                edits.remove(item, name_of(), tag, name);
+            }
+        }),
+        go_to: Box::new(move |place, name, path| go_to(place, name, path)),
     }
 }
 

@@ -781,7 +781,7 @@ The contents are one composable, scrolling as one:
 | (no heading) | The title, in the title style; the description under it. A part the item lacks is left out |
 | Tags | A wrapping row of `AssistChip`s: `sell` and the name. A long press, or a pointer resting on it, shows the tag's whole path |
 | Collections | The same, with `folder` or `filter_alt` and the path as "Reference › Anatomy" |
-| Fields | A `ListItem` for each field that has a value, the built-in ones included (Rating as five `star`s, filled up to the rating; Source, Created, Added as "2 Dec 2026, Daniel"): the name at the start, the value at the end. A long press copies the value. A web address opens in the browser |
+| Fields | A `ListItem` for each field that has a value, the built-in ones included (Rating as five `star`s, filled up to the rating; Source, Created, Added as "2 Dec 2026, Daniel"): the name at the start, the value at the end. A long press copies the value. A field the core gives a link opens it in the browser (a source or web address written without its scheme with `https://`); no other value opens |
 | File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or a sound. An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many |
 
 - A chip goes to that tag or collection as a place, over the viewer; back from there

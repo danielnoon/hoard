@@ -6,6 +6,7 @@ import dev.beaw.hoard.core.DetailsField
 import dev.beaw.hoard.core.DetailsFiles
 import dev.beaw.hoard.core.DetailsTag
 import dev.beaw.hoard.core.DetailsValue
+import dev.beaw.hoard.core.FieldKind
 import dev.beaw.hoard.core.GridFailure
 import dev.beaw.hoard.core.ItemKind
 import dev.beaw.hoard.core.PathStep
@@ -61,6 +62,13 @@ class DetailsTest {
 
     private fun sections(d: Details) = detailsSections(d, English)
 
+    /** A field as the core lists it; [link] is the address the core gives its value. */
+    private fun field(key: String, name: String?, value: DetailsValue?, link: String? = null) =
+        DetailsField(key, name, FieldKind.TEXT, value, true, emptyList(), link)
+
+    private fun fieldRows(fields: List<DetailsField>) =
+        (sections(details(fields = fields)).single { it is DetailsSection.Fields } as DetailsSection.Fields).rows
+
     @Test
     fun an_item_with_nothing_else_has_only_its_file_section() {
         val s = sections(details())
@@ -97,23 +105,25 @@ class DetailsTest {
     @Test
     fun built_in_fields_are_named_from_the_catalog_and_custom_ones_by_their_name_or_key() {
         val fields = listOf(
-            DetailsField("artist", null, DetailsValue.Text("Ann")),
-            DetailsField("source", null, DetailsValue.Url("https://example.org/a")),
-            DetailsField("rating", null, DetailsValue.Rating(4u)),
-            DetailsField("date", null, DetailsValue.Date(0L)),
-            DetailsField("added", null, DetailsValue.Moment(0L, "Daniel")),
-            DetailsField("changed", null, DetailsValue.Moment(0L, null)),
-            DetailsField("f1", "Pose", DetailsValue.Choice("Seated")),
-            DetailsField("f2", "Pages read", DetailsValue.Number(12.0)),
-            DetailsField("f3", "Signed", DetailsValue.YesNo(true)),
-            DetailsField("f4", "Unsigned", DetailsValue.YesNo(false)),
-            DetailsField("f5", null, DetailsValue.Text("loose")),
+            field("artist", null, DetailsValue.Text("Ann")),
+            field("source", null, DetailsValue.Text("https://example.org/a"), "https://example.org/a"),
+            field("rating", null, DetailsValue.Rating(4u)),
+            field("date", null, DetailsValue.Date(0L)),
+            field("added", null, DetailsValue.Moment(0L, "Daniel")),
+            field("changed", null, DetailsValue.Moment(0L, null)),
+            field("f1", "Pose", DetailsValue.Choice("Seated")),
+            field("f2", "Pages read", DetailsValue.Number(12.0)),
+            field("f3", "Signed", DetailsValue.YesNo(true)),
+            field("f4", "Unsigned", DetailsValue.YesNo(false)),
+            field("f5", null, DetailsValue.Text("loose")),
+            // A field the item has no value for is left out.
+            field("f6", "Empty", null),
         )
         val rows = (sections(details(fields = fields)).single { it is DetailsSection.Fields } as DetailsSection.Fields).rows
         assertEquals(
             listOf(
                 DetailsRow("Artist", RowValue.Text("Ann")),
-                DetailsRow("Source", RowValue.Url("https://example.org/a")),
+                DetailsRow("Source", RowValue.Url("https://example.org/a", "https://example.org/a")),
                 DetailsRow("Rating", RowValue.Stars(4)),
                 DetailsRow("Created", RowValue.Text("2 Dec 2026")),
                 DetailsRow("Added", RowValue.Text("2 Dec 2026, Daniel")),
@@ -127,6 +137,30 @@ class DetailsTest {
             ),
             rows,
         )
+    }
+
+    @Test
+    fun a_field_opens_by_its_link_only() {
+        // A source that is plain text has no link.
+        assertEquals(
+            listOf(DetailsRow("Source", RowValue.Text("Scanned artwork"))),
+            fieldRows(listOf(field("source", null, DetailsValue.Text("Scanned artwork")))),
+        )
+        // One with its scheme left off opens with https://, as the core gives it.
+        assertEquals(
+            listOf(DetailsRow("Source", RowValue.Url("example.org/a", "https://example.org/a"))),
+            fieldRows(listOf(field("source", null, DetailsValue.Text("example.org/a"), "https://example.org/a"))),
+        )
+        // A web address with no link is only shown.
+        assertEquals(
+            listOf(DetailsRow("Home", RowValue.Text("ftp://example.org"))),
+            fieldRows(listOf(field("home", "Home", DetailsValue.Url("ftp://example.org")))),
+        )
+    }
+
+    @Test
+    fun fields_with_no_value_leave_out_the_section() {
+        assertTrue(sections(details(fields = listOf(field("artist", null, null)))).none { it is DetailsSection.Fields })
     }
 
     private fun fileRows(d: Details) = (sections(d).last() as DetailsSection.File).rows

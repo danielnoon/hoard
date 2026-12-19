@@ -24,6 +24,54 @@ pub enum PaneState {
     Ready,
 }
 
+/// Which of the pane's two forms is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    /// Shows only: for a role that may not edit items.
+    Viewing,
+    /// Takes edits: the rows are made once and kept from item to item.
+    Editing,
+}
+
+/// The form for a role: `edit` is `abilities.edit`, `can_edit_here` whether the pane has
+/// what editing needs (the core's tag suggestions).
+pub fn form_for(edit: bool, can_edit_here: bool) -> Form {
+    if edit && can_edit_here {
+        Form::Editing
+    } else {
+        Form::Viewing
+    }
+}
+
+/// Whether the editing form shows its tag entry: it is there while the details are read
+/// and when they are, not when the read failed or the item is gone.
+pub fn tags_shown(pane: PaneState) -> bool {
+    matches!(
+        pane,
+        PaneState::Title | PaneState::Spinner | PaneState::Ready
+    )
+}
+
+/// Where the focus goes when it was in the editing form's tag entry and the pane now
+/// draws `state`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FocusGoes {
+    /// The tag entry is still there.
+    Stays,
+    /// To Try Again.
+    TryAgain,
+    /// To the media.
+    Media,
+}
+
+pub fn tags_focus_goes(state: PaneState) -> FocusGoes {
+    match state {
+        PaneState::Failed { can_retry: true } => FocusGoes::TryAgain,
+        PaneState::Failed { can_retry: false } | PaneState::Gone => FocusGoes::Media,
+        _ => FocusGoes::Stays,
+    }
+}
+
 /// What the pane draws for `state`, `waited_a_second` once the details have been waited
 /// for for a second.
 pub fn pane_state(state: &ViewerState, waited_a_second: bool) -> PaneState {
@@ -47,8 +95,11 @@ pub fn pane_state(state: &ViewerState, waited_a_second: bool) -> PaneState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Value {
     Text(String),
-    /// A web address, opened as a link.
-    Link(String),
+    /// A value that opens `target`, the address the core gives it.
+    Link {
+        text: String,
+        target: String,
+    },
     /// A rating: this many of five stars filled.
     Stars {
         filled: u8,
@@ -72,12 +123,24 @@ pub fn field_name(field: &DetailsField) -> String {
     .to_owned()
 }
 
+/// A field as it is drawn, dates in `zone`: `None` when the item has no value for it,
+/// which the pane leaves out. A field opens by its link and by nothing else.
+pub fn field_shown(field: &DetailsField, zone: &glib::TimeZone) -> Option<Value> {
+    let value = field.value.as_ref()?;
+    Some(match (&field.link, field_value(value, zone)) {
+        (Some(target), Value::Text(text)) => Value::Link {
+            text,
+            target: target.clone(),
+        },
+        (_, shown) => shown,
+    })
+}
+
 /// A field's value as it is drawn, dates in `zone`.
 pub fn field_value(value: &DetailsValue, zone: &glib::TimeZone) -> Value {
     match value {
-        DetailsValue::Text { value } => Value::Text(value.clone()),
+        DetailsValue::Text { value } | DetailsValue::Url { value } => Value::Text(value.clone()),
         DetailsValue::Choice { name } => Value::Text(name.clone()),
-        DetailsValue::Url { value } => Value::Link(value.clone()),
         DetailsValue::Number { value } => Value::Text(number_text(*value)),
         DetailsValue::Rating { value } => Value::Stars {
             filled: (*value).min(5),
@@ -99,14 +162,6 @@ pub fn field_value(value: &DetailsValue, zone: &glib::TimeZone) -> Value {
             })
         }
     }
-}
-
-/// What a link opens: the address with the space around it left off, when it is a web
-/// address. Anything else, such as a file's, is only shown.
-pub fn link_target(url: &str) -> Option<&str> {
-    let url = url.trim();
-    let lower = url.to_ascii_lowercase();
-    (lower.starts_with("http://") || lower.starts_with("https://")).then_some(url)
 }
 
 /// A number without a trailing ".0".
@@ -210,6 +265,37 @@ pub fn file_rows(files: &DetailsFiles) -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_focus_in_the_tag_entry_goes_where_the_form_gives_way() {
+        assert_eq!(tags_focus_goes(PaneState::Ready), FocusGoes::Stays);
+        assert_eq!(tags_focus_goes(PaneState::Title), FocusGoes::Stays);
+        assert_eq!(
+            tags_focus_goes(PaneState::Failed { can_retry: true }),
+            FocusGoes::TryAgain
+        );
+        assert_eq!(
+            tags_focus_goes(PaneState::Failed { can_retry: false }),
+            FocusGoes::Media
+        );
+        assert_eq!(tags_focus_goes(PaneState::Gone), FocusGoes::Media);
+    }
+
+    #[test]
+    fn the_form_follows_the_right_to_edit() {
+        assert_eq!(form_for(true, true), Form::Editing);
+        assert_eq!(form_for(false, true), Form::Viewing);
+        assert_eq!(form_for(true, false), Form::Viewing);
+    }
+
+    #[test]
+    fn the_tag_entry_shows_unless_the_read_failed_or_the_item_is_gone() {
+        assert!(tags_shown(PaneState::Title));
+        assert!(tags_shown(PaneState::Spinner));
+        assert!(tags_shown(PaneState::Ready));
+        assert!(!tags_shown(PaneState::Gone));
+        assert!(!tags_shown(PaneState::Failed { can_retry: true }));
+    }
+
     use super::*;
     use hoard_core::grid::GridFailure;
     use hoard_core::viewer::Details;
@@ -222,7 +308,11 @@ mod tests {
         DetailsField {
             key: key.to_owned(),
             name: name.map(str::to_owned),
-            value,
+            kind: hoard_core::viewer::FieldKind::Text,
+            value: Some(value),
+            editable: true,
+            choices: Vec::new(),
+            link: None,
         }
     }
 
@@ -252,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn text_and_choice_are_as_given_and_a_url_is_a_link() {
+    fn text_choice_and_a_web_address_are_as_given() {
         assert_eq!(field_value(&text("Ink"), &utc()), Value::Text("Ink".into()));
         assert_eq!(
             field_value(
@@ -266,27 +356,37 @@ mod tests {
         assert_eq!(
             field_value(
                 &DetailsValue::Url {
-                    value: "https://example.org/a".into()
+                    value: "ftp://example.org/a".into()
                 },
                 &utc()
             ),
-            Value::Link("https://example.org/a".into())
+            Value::Text("ftp://example.org/a".into())
         );
     }
 
     #[test]
-    fn only_a_web_address_is_opened_and_without_the_space_around_it() {
+    fn a_field_opens_by_its_link_only_and_one_with_no_value_is_left_out() {
+        let shown = |field: &DetailsField| field_shown(field, &utc());
+        // A source that is plain text has no link.
+        let plain = field("source", None, text("Scanned artwork"));
+        assert_eq!(shown(&plain), Some(Value::Text("Scanned artwork".into())));
+        // One with its scheme left off opens with `https://`, as the core gives it.
+        let schemeless = DetailsField {
+            link: Some("https://example.org/a".into()),
+            ..field("source", None, text("example.org/a"))
+        };
         assert_eq!(
-            link_target("https://example.org/a"),
-            Some("https://example.org/a")
+            shown(&schemeless),
+            Some(Value::Link {
+                text: "example.org/a".into(),
+                target: "https://example.org/a".into()
+            })
         );
-        assert_eq!(
-            link_target("  HTTP://example.org \n"),
-            Some("HTTP://example.org")
-        );
-        assert_eq!(link_target("file:///etc/passwd"), None);
-        assert_eq!(link_target("example.org/a"), None);
-        assert_eq!(link_target(" javascript:alert(1)"), None);
+        let unset = DetailsField {
+            value: None,
+            ..field("artist", None, text("x"))
+        };
+        assert_eq!(shown(&unset), None);
     }
 
     #[test]

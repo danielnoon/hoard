@@ -43,9 +43,11 @@ platform, and leaves rendering and navigation to each toolkit.
   is not an `ApiError`; for `invalid_query` it also carries the body's `mistakes`.
   `commit` (`POST /api/items`) takes a `CommitRequest` and answers what the server did
   with the uploads ([server.md](server.md#the-commit)); `hoard-dev commit <upload-id>...
-  [--tag <name or id>]... [--collection <id>]... [--time-zone <name>]` prints it; the
+  [--tag <id>]... [--tag-name <name>]... [--collection <id>]... [--time-zone <name>]`
+  prints it (a tag by ID, or by name, made when missing: owner's choice, 2026-12-18,
+  with `dev-client-hardening`); the
   request's optional `time_zone` is the client's IANA zone, in which the server reads a
-  photo's zoneless date. `hoard-dev add <file>... [--tag ...] [--collection <id>]...
+  photo's zoneless date. `hoard-dev add <file>... [--tag <id>]... [--tag-name <name>]... [--collection <id>]...
   [--time-zone <name>]` uploads each file and commits it as an item of its own, and
   `hoard-dev fill <n>` does the same with `n` generated pictures, each different (a
   512 × 384 BMP written by hand, its colours and the number drawn on it from its index),
@@ -346,7 +348,12 @@ waits for.
   implement. The core keeps a library's token under `pairing::token_key(base URL)`.
   `MemorySecretStore` serves tests; the developer client keeps its tokens in a JSON file
   readable by the user only (mode 0600), `tokens.json` in its own configuration
-  directory or where `--store` says (owner's choice, 2026-12-09). Android's is
+  directory (`$XDG_CONFIG_HOME/hoard-dev`, an empty or relative one ignored, else
+  `$HOME/.config/hoard-dev`) or where `--store` says (owner's choice, 2026-12-09). Each
+  change holds an exclusive lock on `tokens.json.lock` beside it, so two runs at once
+  lose no write; a symlinked file is written through to its target; the temporary file
+  is made private whatever a leftover's mode was. The file is opened only by a command
+  that needs a token: socket commands need none. Android's is
   `KeystoreSecretStore`, over the Keystore ([android.md](android.md#platform-pieces)).
   The GNOME app of M2 shows only its bundled library, which needs no token; its store
   comes in M3, with pairing with another library (issue #72).

@@ -784,7 +784,12 @@ impl DetailsPane {
     fn save_row(&self, row: &Rc<TypedRow>) {
         let text = row.text();
         let save = row.model().save(&text);
-        if let Save::Send { item, change } = save {
+        if let Save::Send {
+            item,
+            change,
+            token,
+        } = save
+        {
             let title = (self.events.item_name)();
             let weak = Rc::downgrade(row);
             let kind = row.kind();
@@ -795,9 +800,10 @@ impl DetailsPane {
                 (row.key().to_owned(), row.name()),
                 change,
                 Box::new(move |result| {
-                    if let Some(row) = weak.upgrade() {
-                        let error = result.as_ref().err().map(|error| outcome_of(error, kind));
-                        row.answered(&answered_item, error);
+                    let error = result.as_ref().err().map(|error| outcome_of(error, kind));
+                    match weak.upgrade() {
+                        Some(row) => row.answered(&answered_item, token, error),
+                        None => error.is_none(),
                     }
                 }),
             );
@@ -826,7 +832,7 @@ impl DetailsPane {
                     item_name.to_owned(),
                     (row.key().to_owned(), row.name()),
                     change,
-                    Box::new(|_| {}),
+                    Box::new(|_| false),
                 ),
                 Left::Dropped => dropped.push(row.name()),
                 Left::Nothing => {}

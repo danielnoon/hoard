@@ -140,9 +140,11 @@ impl TypedRow {
                     && !row.quiet.get()
                 {
                     let text = row.text();
-                    if row.model.borrow_mut().text_changed(&text) {
-                        row.refresh();
+                    let fill = row.model.borrow_mut().text_changed(&text);
+                    if let Fill::Set(text) = fill {
+                        row.set_text(&text);
                     }
+                    row.refresh();
                 }
             }
         };
@@ -337,17 +339,21 @@ impl TypedRow {
         self.model.borrow_mut()
     }
 
-    /// The answer to a save of the item `item`, `error` being what went wrong.
-    pub fn answered(&self, item: &str, error: Option<super::text_rows::Outcome>) {
-        if self.model.borrow().item() != Some(item) {
-            return;
-        }
+    /// The answer to the save with `token` of the item `item`, `error` being what went
+    /// wrong. Whether the row took it: a failure it did not is for a toast.
+    pub fn answered(
+        &self,
+        item: &str,
+        token: u64,
+        error: Option<super::text_rows::Outcome>,
+    ) -> bool {
         let text = self.text();
-        let fill = self.model.borrow_mut().answered(&text, error);
-        if let Fill::Set(text) = fill {
+        let answered = self.model.borrow_mut().answered(item, token, &text, error);
+        if let Fill::Set(text) = answered.fill {
             self.set_text(&text);
         }
         self.refresh();
+        answered.handled
     }
 
     /// Escape: puts back what the library holds. Whether there was text to put back.

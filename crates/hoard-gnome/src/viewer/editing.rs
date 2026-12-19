@@ -182,8 +182,9 @@ impl Command {
     }
 }
 
-/// Told the answer to a command on a field, before any toast.
-pub type Answered = Box<dyn FnOnce(&Result<(), EditError>)>;
+/// Told the answer to a command on a field, before any toast. It says whether the row
+/// took a failure: one it did not is a toast.
+pub type Answered = Box<dyn FnOnce(&Result<(), EditError>) -> bool>;
 
 /// The commands that edit the tags of an item, begun from the details.
 pub struct Edits {
@@ -346,11 +347,9 @@ impl Edits {
             } else {
                 slow.remove();
             }
-            if let Some(answered) = answered {
-                answered(&answer);
-            }
+            let handled = answered.is_some_and(|answered| answered(&answer));
             if let Err(error) = answer {
-                this.failed(item, title, edit, command, &error);
+                this.failed(item, title, edit, command, &error, handled);
             }
         });
     }
@@ -362,13 +361,13 @@ impl Edits {
         edit: Edit,
         command: Command,
         error: &EditError,
+        handled: bool,
     ) {
         let left =
             (self.shown.borrow().as_deref() != Some(item.as_str())).then_some(title.as_str());
-        // A row of text still shown says so itself; an item that is gone needs no words.
-        if matches!(edit, Edit::Field { .. })
-            && (left.is_none() || matches!(error, EditError::Gone))
-        {
+        // A row of text still on its item says so itself; an item that is gone needs no
+        // words.
+        if matches!(edit, Edit::Field { .. }) && (handled || matches!(error, EditError::Gone)) {
             return;
         }
         let toast_text = failure_toast(error, &edit, self.make_tags.get(), left);

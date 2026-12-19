@@ -7,6 +7,8 @@
 //! value it holds now, the mark its text carries and how many saves are on their way. The
 //! widget gives it the text as typed and does what it answers.
 
+use std::cell::Cell;
+
 use hoard_core::viewer::{DetailsValue, EditError, ValueProblem};
 
 use crate::strings;
@@ -193,8 +195,43 @@ pub enum Save {
     Nothing,
     /// The text is not valid: it stays, marked.
     NotValid,
-    /// Send `change` to `item`, the item the row began on.
-    Send { item: String, change: Change },
+    /// Send `change` to `item`, the item the row began on. Its answer is given back
+    /// with `token`.
+    Send {
+        item: String,
+        change: Change,
+        token: u64,
+    },
+}
+
+thread_local! {
+    static TOKENS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// A token no other save has had, in this run: an answer that comes after the row went
+/// to another item and back is told from the answers of the new saves by it.
+fn next_token() -> u64 {
+    TOKENS.with(|tokens| {
+        tokens.set(tokens.get() + 1);
+        tokens.get()
+    })
+}
+
+/// What a row does with an answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answered {
+    pub fill: Fill,
+    /// Whether the row took the answer: a failure the row is no longer on the item of
+    /// is not, and the toast says it.
+    pub handled: bool,
+}
+
+/// A save on its way.
+#[derive(Clone, Debug)]
+struct Flight {
+    token: u64,
+    /// The value the library is to hold, written as the row writes it.
+    sent: String,
 }
 
 /// What a row gives the widget to put in its text.
@@ -226,10 +263,13 @@ pub struct Row {
     began: String,
     /// The value the library holds now.
     held: String,
-    /// Saves on their way.
-    in_flight: u32,
-    /// `began` before the first of them.
-    before: String,
+    /// Saves on their way, in the order they were sent.
+    in_flight: Vec<Flight>,
+    /// The value the library holds once the saves answered are done: `began` before the
+    /// first of those on their way.
+    confirmed: String,
+    /// The text of the save that last failed, which the library may show for a moment.
+    failed_sent: Option<String>,
     mark: Mark,
 }
 
@@ -240,8 +280,9 @@ impl Row {
             item: None,
             began: String::new(),
             held: String::new(),
-            in_flight: 0,
-            before: String::new(),
+            in_flight: Vec::new(),
+            confirmed: String::new(),
+            failed_sent: None,
             mark: Mark::default(),
         }
     }
@@ -286,11 +327,11 @@ impl Row {
         }
         self.held = held.to_owned();
         // What is sent is not what is held yet: the answer settles it.
-        if self.in_flight > 0 {
+        if !self.in_flight.is_empty() {
             return Fill::Keep;
         }
         if self.typed_in(text) {
-            self.mark.changed = self.held != self.began;
+            self.mark.changed = self.changed_elsewhere();
             return Fill::Keep;
         }
         self.began = self.held.clone();
@@ -298,16 +339,25 @@ impl Row {
         fill(text, held)
     }
 
-    /// The text was changed by the person. Whether the mark changed.
-    pub fn text_changed(&mut self, text: &str) -> bool {
-        let before = self.mark;
+    /// Whether the library holds a value the row did not begin from, and did not send.
+    fn changed_elsewhere(&self) -> bool {
+        self.held != self.began && self.failed_sent.as_deref() != Some(self.held.as_str())
+    }
+
+    /// The text was changed by the person. Typed back to the value the row began from
+    /// while the library holds another, it shows what the library holds.
+    pub fn text_changed(&mut self, text: &str) -> Fill {
         if !self.typed_in(text) {
             self.mark = Mark::default();
+            if self.in_flight.is_empty() && self.held != self.began {
+                self.began = self.held.clone();
+                return fill(text, &self.held);
+            }
         } else if matches!(self.mark.failure, Some(Outcome::NotValid(_))) {
             // What was wrong is not known to be, until it is saved again.
             self.mark.failure = None;
         }
-        self.mark != before
+        Fill::Keep
     }
 
     /// Saves `text`: what to send, if anything.
@@ -319,6 +369,7 @@ impl Row {
             Decision::Nothing => {
                 // The same as the library's: the same as put back.
                 self.mark = Mark::default();
+                self.failed_sent = None;
                 return Save::Nothing;
             }
             Decision::NotValid(problem) => {
@@ -328,41 +379,83 @@ impl Row {
             Decision::Clear => Change::Clear,
             Decision::Set(value) => Change::Set(value),
         };
-        if self.in_flight == 0 {
-            self.before = self.began.clone();
+        if self.in_flight.is_empty() {
+            self.confirmed = self.began.clone();
         }
-        self.in_flight += 1;
-        self.began = match &change {
+        let sent = match &change {
             Change::Clear => String::new(),
             Change::Set(value) => value_text(Some(value)),
         };
+        let token = next_token();
+        self.in_flight.push(Flight {
+            token,
+            sent: sent.clone(),
+        });
+        self.began = sent;
         self.mark = Mark::default();
-        Save::Send { item, change }
+        self.failed_sent = None;
+        Save::Send {
+            item,
+            change,
+            token,
+        }
     }
 
-    /// A save answered, `error` being what went wrong; `text` is what the widget has.
-    pub fn answered(&mut self, text: &str, error: Option<Outcome>) -> Fill {
-        if self.in_flight == 0 {
-            return Fill::Keep;
+    /// The save with `token`, of `item`, answered, `error` being what went wrong; `text`
+    /// is what the widget has.
+    pub fn answered(
+        &mut self,
+        item: &str,
+        token: u64,
+        text: &str,
+        error: Option<Outcome>,
+    ) -> Answered {
+        let kept = |handled| Answered {
+            fill: Fill::Keep,
+            handled,
+        };
+        if self.item.as_deref() != Some(item) {
+            return kept(error.is_none());
         }
-        self.in_flight -= 1;
+        let Some(at) = self.in_flight.iter().position(|flight| flight.token == token) else {
+            // The row went to another item and back: what failed is still a failure
+            // of the text this row shows.
+            if let Some(outcome) = error {
+                self.mark.failure = Some(outcome);
+            }
+            return kept(true);
+        };
+        let flight = self.in_flight.remove(at);
         match error {
             Some(outcome) => {
-                if self.in_flight == 0 {
-                    self.began = self.before.clone();
+                if self.in_flight.is_empty() {
+                    self.began = self.confirmed.clone();
                 }
+                self.failed_sent = Some(flight.sent);
                 self.mark.failure = Some(outcome);
-                self.mark.changed = self.held != self.began;
-                Fill::Keep
+                self.mark.changed = self.changed_elsewhere();
+                kept(true)
             }
             None => {
+                let before = std::mem::replace(&mut self.confirmed, flight.sent.clone());
+                // A later save that was saved makes what failed before it no matter.
+                self.mark.failure = None;
+                self.failed_sent = None;
                 // The library's value is not always the text sent: an address gets its
                 // scheme.
-                if self.in_flight == 0 && self.held != self.before && !self.typed_in(text) {
+                if self.in_flight.is_empty()
+                    && self.held != before
+                    && self.held != flight.sent
+                    && !self.typed_in(text)
+                {
                     self.began = self.held.clone();
-                    return fill(text, &self.held);
+                    self.confirmed = self.held.clone();
+                    return Answered {
+                        fill: fill(text, &self.held),
+                        handled: true,
+                    };
                 }
-                Fill::Keep
+                kept(true)
             }
         }
     }
@@ -375,6 +468,7 @@ impl Row {
         }
         self.began = self.held.clone();
         self.mark = Mark::default();
+        self.failed_sent = None;
         Some(self.held.clone())
     }
 
@@ -388,7 +482,7 @@ impl Row {
             match self.save(text) {
                 Save::Nothing => Left::Nothing,
                 Save::NotValid => Left::Dropped,
-                Save::Send { item, change } => Left::Sent { item, change },
+                Save::Send { item, change, .. } => Left::Sent { item, change },
             }
         };
         // Answers to saves on their way find no item, or none on their way, and are
@@ -433,6 +527,25 @@ mod tests {
         DetailsValue::Text {
             value: value.to_owned(),
         }
+    }
+
+    /// The save as it is without its token.
+    fn unsent(save: Save) -> Save {
+        match save {
+            Save::Send { item, change, .. } => Save::Send {
+                item,
+                change,
+                token: 0,
+            },
+            other => other,
+        }
+    }
+
+    /// Answers the oldest save on its way.
+    fn ans(row: &mut Row, text: &str, error: Option<Outcome>) -> Fill {
+        let token = row.in_flight.first().expect("a save on its way").token;
+        let item = row.item().expect("an item").to_owned();
+        row.answered(&item, token, text, error).fill
     }
 
     fn row(kind: RowKind, item: &str, held: &str) -> Row {
@@ -502,10 +615,11 @@ mod tests {
         let mut row = row(RowKind::Text, "item-a", "Fox");
         // The page has stepped on: the id is the row's, not the page's.
         assert_eq!(
-            row.save("Wolf"),
+            unsent(row.save("Wolf")),
             Save::Send {
                 item: "item-a".to_owned(),
-                change: Change::Set(text("Wolf"))
+                change: Change::Set(text("Wolf")),
+                token: 0,
             }
         );
         // Saved again at once, it is not sent twice.
@@ -534,7 +648,7 @@ mod tests {
         assert_eq!(number.leave("abc"), Left::Dropped);
         let mut source = row(RowKind::Text, "a", "Fox");
         source.save("Wolf");
-        source.answered("Wolf", Some(Outcome::NotSaved));
+        ans(&mut source, "Wolf", Some(Outcome::NotSaved));
         assert_eq!(source.leave("Wolf"), Left::Dropped);
     }
 
@@ -548,11 +662,11 @@ mod tests {
         );
         assert!(row.unsaved("abc"));
         // Changing the text takes the note off, until it is saved again.
-        assert!(row.text_changed("abcd"));
+        row.text_changed("abcd");
         assert_eq!(row.mark().failure, None);
         // Back to what the library holds, nothing is marked.
         assert_eq!(row.save("abc"), Save::NotValid);
-        assert!(row.text_changed("2"));
+        row.text_changed("2");
         assert_eq!(row.mark(), Mark::default());
     }
 
@@ -560,19 +674,20 @@ mod tests {
     fn a_failed_save_stays_marked_until_saved_or_put_back() {
         let mut row = row(RowKind::Text, "a", "Fox");
         row.save("Wolf");
-        assert_eq!(row.answered("Wolf", Some(Outcome::NotSaved)), Fill::Keep);
+        assert_eq!(ans(&mut row, "Wolf", Some(Outcome::NotSaved)), Fill::Keep);
         assert_eq!(row.mark().failure, Some(Outcome::NotSaved));
         assert!(row.unsaved("Wolf"));
         // Try Again sends the text as it now is.
         assert_eq!(
-            row.save("Wolf!"),
+            unsent(row.save("Wolf!")),
             Save::Send {
                 item: "a".to_owned(),
-                change: Change::Set(text("Wolf!"))
+                change: Change::Set(text("Wolf!")),
+                token: 0,
             }
         );
         assert_eq!(row.mark(), Mark::default());
-        row.answered("Wolf!", Some(Outcome::NotSaved));
+        ans(&mut row, "Wolf!", Some(Outcome::NotSaved));
         assert_eq!(row.put_back("Wolf!"), Some("Fox".to_owned()));
         assert_eq!(row.mark(), Mark::default());
     }
@@ -584,16 +699,102 @@ mod tests {
         // The state shows the edit at once, and puts it back when it failed, in either
         // order with the answer.
         assert_eq!(row.show("a", "Wolf", "Wolf"), Fill::Keep);
-        row.answered("Wolf", Some(Outcome::NotSaved));
+        ans(&mut row, "Wolf", Some(Outcome::NotSaved));
+        assert!(!row.mark().changed);
         assert_eq!(row.show("a", "Fox", "Wolf"), Fill::Keep);
         assert_eq!(row.mark().failure, Some(Outcome::NotSaved));
         assert!(!row.mark().changed);
         let mut row = self::row(RowKind::Text, "a", "Fox");
         row.save("Wolf");
         assert_eq!(row.show("a", "Fox", "Wolf"), Fill::Keep);
-        row.answered("Wolf", Some(Outcome::NotSaved));
+        ans(&mut row, "Wolf", Some(Outcome::NotSaved));
         assert!(!row.mark().changed);
         assert_eq!(row.began, "Fox");
+    }
+
+    #[test]
+    fn of_two_saves_the_first_failing_and_the_second_saved_nothing_is_marked() {
+        let mut row = row(RowKind::Text, "a", "Fox");
+        row.save("Wolf");
+        row.save("Wolf pup");
+        row.show("a", "Wolf pup", "Wolf pup");
+        ans(&mut row, "Wolf pup", Some(Outcome::NotSaved));
+        ans(&mut row, "Wolf pup", None);
+        assert_eq!(row.mark(), Mark::default());
+        assert_eq!(row.leave("Wolf pup"), Left::Nothing);
+    }
+
+    #[test]
+    fn of_two_saves_the_second_failing_the_row_goes_back_to_the_first() {
+        let mut row = row(RowKind::Text, "a", "Fox");
+        row.save("Wolf");
+        row.save("Wolf pup");
+        ans(&mut row, "Wolf pup", None);
+        row.show("a", "Wolf", "Wolf pup");
+        ans(&mut row, "Wolf pup", Some(Outcome::NotSaved));
+        assert_eq!(row.began, "Wolf");
+        assert!(!row.mark().changed);
+        assert_eq!(row.mark().failure, Some(Outcome::NotSaved));
+    }
+
+    #[test]
+    fn typing_back_to_the_value_began_from_shows_what_another_device_set() {
+        let mut row = row(RowKind::Text, "a", "Fox");
+        row.show("a", "Wolf", "Fox cub");
+        assert!(row.mark().changed);
+        assert_eq!(row.text_changed("Fox"), Fill::Set("Wolf".to_owned()));
+        assert_eq!(row.mark(), Mark::default());
+        assert!(!row.typed_in("Wolf"));
+    }
+
+    #[test]
+    fn a_failure_answered_before_the_state_goes_back_is_not_a_change_elsewhere() {
+        let mut row = row(RowKind::Text, "a", "Fox");
+        row.save("Wolf");
+        row.show("a", "Wolf", "Wolf");
+        ans(&mut row, "Wolf", Some(Outcome::NotSaved));
+        assert!(!row.mark().changed);
+        row.show("a", "Fox", "Wolf");
+        assert!(!row.mark().changed);
+    }
+
+    fn token_of(save: Save) -> u64 {
+        match save {
+            Save::Send { token, .. } => token,
+            other => panic!("not sent: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_old_answer_after_a_step_and_back_does_not_land_on_a_new_save() {
+        let mut row = row(RowKind::Text, "a", "Fox");
+        let old = token_of(row.save("Wolf"));
+        row.leave("Wolf");
+        row.show("a", "Wolf", "");
+        let new = token_of(row.save("Wolf pup"));
+        let late = row.answered("a", old, "Wolf pup", None);
+        assert!(late.handled);
+        assert_eq!(row.in_flight.len(), 1);
+        assert_eq!(row.began, "Wolf pup");
+        row.answered("a", new, "Wolf pup", None);
+        assert!(row.in_flight.is_empty());
+    }
+
+    #[test]
+    fn an_old_failure_is_the_rows_note_while_its_item_is_shown_and_a_toast_after() {
+        let mut row = row(RowKind::Text, "a", "Fox");
+        let old = token_of(row.save("Wolf"));
+        row.leave("Wolf");
+        row.show("a", "Fox", "");
+        let answered = row.answered("a", old, "Fox", Some(Outcome::NotSaved));
+        assert!(answered.handled);
+        assert_eq!(row.mark().failure, Some(Outcome::NotSaved));
+        // On another item, the failure is not the row's.
+        row.leave("Fox");
+        row.show("b", "Bear", "");
+        let answered = row.answered("a", old, "Bear", Some(Outcome::NotSaved));
+        assert!(!answered.handled);
+        assert_eq!(row.mark(), Mark::default());
     }
 
     #[test]
@@ -624,10 +825,11 @@ mod tests {
         let mut row = row(RowKind::Text, "a", "Fox");
         row.show("a", "Wolf", "Fox cub");
         assert_eq!(
-            row.save("Fox cub"),
+            unsent(row.save("Fox cub")),
             Save::Send {
                 item: "a".to_owned(),
-                change: Change::Set(text("Fox cub"))
+                change: Change::Set(text("Fox cub")),
+                token: 0,
             }
         );
         assert!(!row.mark().changed);
@@ -650,7 +852,7 @@ mod tests {
     fn a_failed_row_that_changed_elsewhere_has_both_sentences_in_one_note() {
         let mut row = row(RowKind::Text, "a", "Fox");
         row.save("Wolf");
-        row.answered("Wolf", Some(Outcome::NotSaved));
+        ans(&mut row, "Wolf", Some(Outcome::NotSaved));
         row.show("a", "Bear", "Wolf");
         let note = row.mark().note().expect("a note");
         assert_eq!(
@@ -675,7 +877,7 @@ mod tests {
             Fill::Keep
         );
         assert_eq!(
-            row.answered("example.org", None),
+            ans(&mut row, "example.org", None),
             Fill::Set("https://example.org".to_owned())
         );
         assert_eq!(row.save("https://example.org"), Save::Nothing);
@@ -686,7 +888,7 @@ mod tests {
         let mut row = row(RowKind::Text, "a", "Fox");
         row.save("Wolf");
         row.show("a", "Wolf", "Wolf pup");
-        assert_eq!(row.answered("Wolf pup", None), Fill::Keep);
+        assert_eq!(ans(&mut row, "Wolf pup", None), Fill::Keep);
         assert!(row.typed_in("Wolf pup"));
         assert!(!row.mark().changed);
     }
@@ -697,7 +899,7 @@ mod tests {
         assert!(!row.dropped("Fox"));
         assert!(row.dropped("Wolf"));
         row.save("Wolf");
-        row.answered("Wolf", Some(Outcome::Refused));
+        ans(&mut row, "Wolf", Some(Outcome::Refused));
         assert!(row.dropped("Wolf"));
         assert!(!Row::new(RowKind::Text).dropped("anything"));
     }

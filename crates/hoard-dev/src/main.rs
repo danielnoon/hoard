@@ -1871,14 +1871,21 @@ mod tests {
     fn events_stops_cleanly_when_the_stop_comes_and_prints_one_compact_line() {
         let (result, lines) = events_until_retrying();
         assert_eq!(result, Ok(Value::Null));
-        // A further attempt may fail between the stop and its effect, so the lines
-        // before the last are only checked to be connection lines.
-        assert_eq!(lines[0], r#"{"connection":"connecting"}"#);
+        // The stream may have said "retrying" before this subscribed, so the first line
+        // is connecting or retrying; a further attempt may fail between the stop and its
+        // effect, so the lines before the last are only connection lines.
         assert!(
-            lines[1].starts_with(r#"{"connection":"retrying""#),
+            lines[0] == r#"{"connection":"connecting"}"#
+                || lines[0].starts_with(r#"{"connection":"retrying""#),
             "{lines:?}"
         );
         let (last, before) = lines.split_last().unwrap();
+        assert!(
+            before
+                .iter()
+                .any(|line| line.starts_with(r#"{"connection":"retrying""#)),
+            "{lines:?}"
+        );
         assert_eq!(last, r#"{"stopped":true}"#);
         assert!(
             before

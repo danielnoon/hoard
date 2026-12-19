@@ -152,31 +152,8 @@ Each step test-first where a test can show it.
 
 ## State
 
-Built, all steps 1-12; awaiting the orchestrator's review. Commits on the branch.
-
-- Review (large model, one pass) done; fixes below. Not verified: these fixes are not
-  reviewed again; the lock was tested between threads with separate stores, not two
-  processes.
+Built, review fixes 1-3 made; awaiting the orchestrator. Commits on the branch.
 
 ## Next step
 
-The implementer makes these fixes, test-first, then reports:
-
-1. **#290's real cause** (`main.rs`, `events_until_retrying` and the test): `events()`
-   starts the stream before it subscribes, and a subscriber's first update is the
-   latest state, so under load the first line can already be `retrying` (the reviewer
-   reproduced it: 1 failure in 150 runs of the binary with `--test-threads 4`). The
-   test accepts a first line that is either connecting or retrying, requires at least
-   one retrying line before the final `{"stopped":true}`, and that every line before
-   it is a connection line. Then run the whole `hoard-dev` test binary 150 times with
-   `--test-threads 4` (`cargo test -j 2 -p hoard-dev --no-run`, then loop the binary)
-   and report the passes.
-2. **A dangling symlinked token file** (`store.rs`, `resolved()`): when
-   `symlink_metadata(path)` is a symlink and `canonicalize` fails with `NotFound`,
-   resolve it with `fs::read_link`, relative to the link's parent, and use that target
-   (the lock and temporary file beside it); any other `canonicalize` error is the
-   store's failure. Test: a symlink to a missing target; after `set`, the link is still
-   a symlink and the target holds the key. core.md's sentence on symlinks says a
-   dangling one is written through too.
-3. **`Debug for FileSecretStore`**: lists the keys without the cross-process lock or
-   creating anything (read the resolved file directly; a failed read lists none).
+Orchestrator: push, read CI.

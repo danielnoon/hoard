@@ -35,15 +35,38 @@ impl FileSecretStore {
     }
 
     /// The path with a symlinked token file resolved, so a write goes to its target.
-    fn resolved(&self) -> PathBuf {
-        fs::canonicalize(&self.path).unwrap_or_else(|_| self.path.clone())
+    fn resolved(&self) -> Result<PathBuf, SecretStoreError> {
+        match fs::canonicalize(&self.path) {
+            Ok(path) => Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // A missing file keeps its path; a dangling symlink is followed one
+                // link at a time to where it points, so the target is made.
+                let mut path = self.path.clone();
+                for _ in 0..40 {
+                    let is_link = fs::symlink_metadata(&path)
+                        .map(|m| m.file_type().is_symlink())
+                        .unwrap_or(false);
+                    if !is_link {
+                        return Ok(path);
+                    }
+                    let target = fs::read_link(&path)
+                        .map_err(|e| failed(format!("cannot read link {}: {e}", path.display())))?;
+                    path = path.parent().unwrap_or(Path::new(".")).join(target);
+                }
+                Err(failed(format!("too many links at {}", self.path.display())))
+            }
+            Err(e) => Err(failed(format!(
+                "cannot resolve {}: {e}",
+                self.path.display()
+            ))),
+        }
     }
 
     /// Holds this process's lock and an exclusive lock on the sidecar `<path>.lock`
     /// until the returned guard drops, so no other process loses a write either.
     fn locked(&self) -> Result<Held<'_>, SecretStoreError> {
         let process = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
-        let path = self.resolved();
+        let path = self.resolved()?;
         let io = |e: std::io::Error| failed(format!("cannot lock {}: {e}", path.display()));
         let directory = path.parent().unwrap_or(Path::new("."));
         fs::DirBuilder::new()
@@ -135,9 +158,10 @@ fn failed(detail: String) -> SecretStoreError {
 impl fmt::Debug for FileSecretStore {
     /// The path and the keys, never a secret.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // No lock and nothing made: a write renames whole files, so a read sees one.
         let keys: Vec<String> = self
-            .locked()
-            .and_then(|held| Self::read(&held.path))
+            .resolved()
+            .and_then(|path| Self::read(&path))
             .map(|m| m.into_keys().collect())
             .unwrap_or_default();
         f.debug_struct("FileSecretStore")
@@ -330,6 +354,27 @@ mod tests {
         store.set("a".into(), "one".into()).unwrap();
         assert_eq!(store.get("a".into()), Ok(Some("one".into())));
         assert!(format!("{store:?}").contains("\"a\""));
+    }
+
+    #[test]
+    fn a_dangling_symlinked_token_file_is_written_through_to_its_target() {
+        let directory = Directory::new();
+        fs::create_dir_all(directory.0.join("real")).unwrap();
+        let link = directory.0.join("tokens.json");
+        std::os::unix::fs::symlink("real/tokens.json", &link).unwrap();
+        let store = FileSecretStore::new(link.clone());
+        assert!(!format!("{store:?}").contains("\"a\""));
+        assert!(!directory.0.join("tokens.json.lock").exists());
+        store.set("a".into(), "one".into()).unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        let written = fs::read_to_string(directory.0.join("real/tokens.json")).unwrap();
+        assert!(written.contains("\"a\""), "{written}");
+        assert_eq!(store.get("a".into()), Ok(Some("one".into())));
     }
 
     #[test]

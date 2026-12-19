@@ -356,7 +356,7 @@ waits for.
   directory (`$XDG_CONFIG_HOME/hoard-dev`, an empty or relative one ignored, else
   `$HOME/.config/hoard-dev`) or where `--store` says (owner's choice, 2026-12-09). Each
   change holds an exclusive lock on `tokens.json.lock` beside it, so two runs at once
-  lose no write; a symlinked file is written through to its target; the temporary file
+  lose no write; a symlinked file, even a dangling one, is written through to its target; the temporary file
   is made private whatever a leftover's mode was. The file is opened only by a command
   that needs a token: socket commands need none. Android's is
   `KeystoreSecretStore`, over the Keystore ([android.md](android.md#platform-pieces)).

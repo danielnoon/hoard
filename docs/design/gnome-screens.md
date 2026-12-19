@@ -1152,7 +1152,11 @@ click to make again.
   or could not be saved, and a toast says so: "“Source” of “Red panda, study 3” was
   not saved", or "3 changes to “Red panda, study 3” were not saved". An edit still on
   its way when its item is left is carried through, and says the same if it then
-  fails. The item is named by its title, or its file name.
+  fails. The item is named by its title, or its file name; one with neither is not
+  named: "“Source” was not saved", "3 changes were not saved".
+- **Text not saved is sent again whenever the focus leaves its row again**, F9 and
+  closing the window included, since that is a save the person makes; Try Again does
+  the same. A step does not send it again: it drops it, as above.
 - **An item that is gone** needs no words of its own: an edit to it fails, and the
   viewer shows [This Item Is Gone](#states-1).
 - The reasons, in words: "The library did not answer"; "You can no longer edit items
@@ -1267,7 +1271,7 @@ Under 700 sp the form is the same rows in the same order, in
 | The link button | Open Link (tooltip) |
 | The stars, to a screen reader | Rating; 4 of 5; Not rated |
 | Notes | Not saved: the library did not answer; Try Again; Changed on another device |
-| Toasts | Couldn't save “Rating”; Couldn't add the tag “ink”; Couldn't remove the tag “ink”; Couldn't add the tag “ink” to “Red panda, study 3”; Couldn't save “Rating” of “Red panda, study 3”; You can no longer edit items in this library; “Source” of “Red panda, study 3” was not saved; 3 changes to “Red panda, study 3” were not saved; You can't make new tags in this library |
+| Toasts | Couldn't save “Rating”; Couldn't add the tag “ink”; Couldn't remove the tag “ink”; Couldn't add the tag “ink” to “Red panda, study 3”; Couldn't save “Rating” of “Red panda, study 3”; You can no longer edit items in this library; “Source” of “Red panda, study 3” was not saved; 3 changes to “Red panda, study 3” were not saved; for an item with neither a title nor a file name, “Source” was not saved and 3 changes were not saved; You can't make new tags in this library |
 
 ### The viewer in a narrow window
 
@@ -1787,10 +1791,9 @@ A slice that finds the design cannot be built as written stops and says so.
 - Everything [Scrolling](#scrolling) lists as waiting for the real grid.
 - For [the details' editing form](#editing-the-details), seen under no display yet
   (`gnome-details-text` was built without the owner's eyes on it; the rows are built as
-  the text says): the Description row's caption, which stays small above the text where
-  an empty entry row would show it alone; how a row tells the focus moving to another
-  widget from the window losing the keyboard, built as the window's `is-active` at the
-  moment the focus leaves; and the rest of this list. How an `AdwEntryRow`, an
+  the text says): how a row tells the focus moving to another widget from the window
+  losing the keyboard, built as the window's `is-active` at the moment the focus
+  leaves; and the rest of this list. How an `AdwEntryRow`, an
   `AdwComboRow` and an `AdwActionRow` in the `property` style sit together in one
   list, and how the Description row is drawn to match them; an `AdwEntryRow` given a
   value that has a line break; whether `GtkCalendar`'s `day-selected` also fires when

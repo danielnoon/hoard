@@ -30,6 +30,11 @@ enum Editor {
     Description {
         row: adw::PreferencesRow,
         view: gtk::TextView,
+        /// The caption alone, large where the text would be, while the row is empty and
+        /// without the focus.
+        resting: gtk::Label,
+        /// The caption small above the text, otherwise.
+        raised: gtk::Label,
     },
 }
 
@@ -186,8 +191,32 @@ impl TypedRow {
                 });
                 entry.add_controller(focus);
             }
-            Editor::Description { row, view } => {
-                view.buffer().connect_changed(move |_| changed());
+            Editor::Description { row, view, .. } => {
+                view.buffer().connect_changed({
+                    let weak = weak.clone();
+                    move |_| {
+                        changed();
+                        if let Some(row) = weak.upgrade() {
+                            row.rest(None);
+                        }
+                    }
+                });
+                focus.connect_enter({
+                    let weak = weak.clone();
+                    move |_| {
+                        if let Some(row) = weak.upgrade() {
+                            row.rest(Some(true));
+                        }
+                    }
+                });
+                focus.connect_leave({
+                    let weak = weak.clone();
+                    move |_| {
+                        if let Some(row) = weak.upgrade() {
+                            row.rest(Some(false));
+                        }
+                    }
+                });
                 // Ctrl+Enter saves, where Enter is a new line.
                 let keys = gtk::EventControllerKey::new();
                 keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -236,7 +265,31 @@ impl TypedRow {
         *self.name.borrow_mut() = name.to_owned();
         match &self.editor {
             Editor::Entry(entry) => entry.set_title(name),
-            Editor::Description { row, .. } => row.set_title(name),
+            Editor::Description {
+                row,
+                resting,
+                raised,
+                ..
+            } => {
+                row.set_title(name);
+                resting.set_label(name);
+                raised.set_label(name);
+            }
+        }
+    }
+
+    /// Draws the Description as its caption alone when it is empty and has not the
+    /// focus, as an empty entry row shows its title; `focused` says whether it has the
+    /// focus where the focus is changing and has not yet.
+    fn rest(&self, focused: Option<bool>) {
+        if let Editor::Description {
+            resting, raised, ..
+        } = &self.editor
+        {
+            let focused = focused.unwrap_or_else(|| self.has_focus());
+            let rests = self.text().is_empty() && !focused;
+            resting.set_visible(rests);
+            raised.set_visible(!rests);
         }
     }
 
@@ -255,14 +308,6 @@ impl TypedRow {
     /// The note under it, which goes in the group directly after.
     pub fn note_row(&self) -> gtk::Widget {
         self.note.clone().upcast()
-    }
-
-    /// The widget that takes the focus.
-    pub fn focus_widget(&self) -> gtk::Widget {
-        match &self.editor {
-            Editor::Entry(entry) => entry.clone().upcast(),
-            Editor::Description { view, .. } => view.clone().upcast(),
-        }
     }
 
     /// Whether the focus is in the row.
@@ -293,6 +338,7 @@ impl TypedRow {
             Editor::Description { view, .. } => view.buffer().set_text(text),
         }
         self.quiet.set(false);
+        self.rest(None);
     }
 
     /// Whether the row takes typing: not while the item's details are read. A row that
@@ -413,8 +459,37 @@ impl TypedRow {
         }
     }
 
-    pub fn grab_focus(&self) {
-        self.focus_widget().grab_focus();
+    /// Where the cursor is in the text, in characters.
+    pub fn cursor(&self) -> i32 {
+        match &self.editor {
+            Editor::Entry(entry) => entry.position(),
+            Editor::Description { view, .. } => view.buffer().cursor_position(),
+        }
+    }
+
+    /// Takes the focus back with the cursor at `cursor`, and nothing selected.
+    pub fn restore_focus(&self, cursor: i32) {
+        match &self.editor {
+            Editor::Entry(entry) => {
+                match entry
+                    .delegate()
+                    .and_then(|delegate| delegate.downcast::<gtk::Text>().ok())
+                {
+                    Some(text) => {
+                        text.grab_focus_without_selecting();
+                    }
+                    None => {
+                        entry.grab_focus();
+                    }
+                }
+                entry.set_position(cursor);
+            }
+            Editor::Description { view, .. } => {
+                view.grab_focus();
+                let buffer = view.buffer();
+                buffer.place_cursor(&buffer.iter_at_offset(cursor));
+            }
+        }
     }
 }
 
@@ -446,31 +521,53 @@ fn description_editor(name: &str) -> (Editor, adw::Spinner) {
         .max_content_height(line * DESCRIPTION_LINES)
         .child(&view)
         .build();
-    let caption = gtk::Label::builder()
+    let raised = gtk::Label::builder()
         .label(name)
         .xalign(0.0)
         .hexpand(true)
+        .visible(false)
         .css_classes(["caption", "dim-label"])
+        .build();
+    let resting = gtk::Label::builder()
+        .label(name)
+        .xalign(0.0)
+        .halign(gtk::Align::Start)
+        .valign(gtk::Align::Center)
+        .can_target(false)
+        .css_classes(["dim-label"])
         .build();
     let spinner = spinner();
     let head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    head.append(&caption);
+    head.append(&raised);
     head.append(&spinner);
+    // The text over which the caption lies while the row rests.
+    let text = gtk::Overlay::new();
+    text.set_child(Some(&scrolled));
+    text.add_overlay(&resting);
     let body = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .margin_top(8)
         .margin_start(12)
         .margin_end(12)
+        .height_request(56)
         .build();
     body.append(&head);
-    body.append(&scrolled);
+    body.append(&text);
     let row = adw::PreferencesRow::builder()
         .title(name)
         .activatable(false)
         .focusable(false)
         .child(&body)
         .build();
-    (Editor::Description { row, view }, spinner)
+    (
+        Editor::Description {
+            row,
+            view,
+            resting,
+            raised,
+        },
+        spinner,
+    )
 }
 
 /// The note under a row: a warning's icon, the sentence in small text and, when the

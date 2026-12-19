@@ -77,6 +77,13 @@ fn shape_of(field: &DetailsField) -> Shape {
     }
 }
 
+/// Whether the fields' rows must be laid out again, the kept rows being for `current`
+/// and the library's fields `wanted`, each by key and shape in order. A field renamed
+/// keeps its key and its row, and changes nothing here.
+fn layout_changed(current: &[(&str, Shape)], wanted: &[(&str, Shape)]) -> bool {
+    current != wanted
+}
+
 /// A field's row in the editing form, kept while its key and shape stay.
 enum FieldRow {
     Typed(Rc<TypedRow>),
@@ -222,6 +229,9 @@ pub struct DetailsPane {
     abilities: Cell<Abilities>,
     form: Cell<Form>,
     edit: RefCell<Option<EditForm>>,
+    /// Set while the fields' rows are laid out again: a row that loses the focus then is
+    /// not leaving it, and saves nothing.
+    relaying: Cell<bool>,
     /// The last state shown, for when the spinner's wait ends.
     state: RefCell<Option<ViewerState>>,
     waited: Cell<bool>,
@@ -274,6 +284,7 @@ impl DetailsPane {
             abilities: Cell::new(abilities),
             form: Cell::new(Form::Viewing),
             edit: RefCell::new(None),
+            relaying: Cell::new(false),
             state: RefCell::new(None),
             waited: Cell::new(false),
             wait: RefCell::new(None),
@@ -673,15 +684,19 @@ impl DetailsPane {
     /// Sets the fields' rows as `fields` lists them: made again only when the keys or
     /// their shapes change, set in place otherwise.
     fn sync_fields(self: &Rc<Self>, edit: &EditForm, item: &str, fields: &[DetailsField]) {
-        let same = {
+        let changed = {
             let entries = edit.fields.borrow();
-            entries.len() == fields.len()
-                && entries
-                    .iter()
-                    .zip(fields)
-                    .all(|(entry, field)| entry.key == field.key && entry.shape == shape_of(field))
+            let current: Vec<_> = entries
+                .iter()
+                .map(|entry| (entry.key.as_str(), entry.shape))
+                .collect();
+            let wanted: Vec<_> = fields
+                .iter()
+                .map(|field| (field.key.as_str(), shape_of(field)))
+                .collect();
+            layout_changed(&current, &wanted)
         };
-        if !same {
+        if changed {
             self.relayout_fields(edit, fields);
         }
         let zone = glib::TimeZone::local();
@@ -705,7 +720,8 @@ impl DetailsPane {
             .typed_rows()
             .into_iter()
             .find(|row| row.has_focus())
-            .map(|row| row.key().to_owned());
+            .map(|row| (row.key().to_owned(), row.cursor()));
+        self.relaying.set(true);
         let wanted: HashMap<&str, Shape> = fields
             .iter()
             .map(|field| (field.key.as_str(), shape_of(field)))
@@ -740,12 +756,13 @@ impl DetailsPane {
             entries.push(entry);
         }
         *edit.fields.borrow_mut() = entries;
-        if let Some(key) = focused
+        if let Some((key, cursor)) = focused
             && let Some(row) = edit.typed_rows().into_iter().find(|row| row.key() == key)
             && !row.has_focus()
         {
-            row.grab_focus();
+            row.restore_focus(cursor);
         }
+        self.relaying.set(false);
         if !dropped.is_empty() {
             (self.events.dropped)(&dropped, &(self.events.item_name)());
         }
@@ -782,6 +799,9 @@ impl DetailsPane {
     /// Saves the text of `row` to the item it began on, when it is not what the library
     /// holds.
     fn save_row(&self, row: &Rc<TypedRow>) {
+        if self.relaying.get() {
+            return;
+        }
         let text = row.text();
         let save = row.model().save(&text);
         if let Save::Send {
@@ -1065,4 +1085,79 @@ fn property_row(name: &str, value: &str) -> adw::ActionRow {
         .subtitle_selectable(true)
         .css_classes(["property"])
         .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hoard_core::viewer::DetailsValue;
+
+    fn field(key: &str, kind: FieldKind, editable: bool) -> DetailsField {
+        DetailsField {
+            key: key.to_owned(),
+            name: Some(key.to_owned()),
+            kind,
+            value: None::<DetailsValue>,
+            editable,
+            choices: Vec::new(),
+            link: None,
+        }
+    }
+
+    const TEXT: Shape = Shape::Typed(RowKind::Text);
+
+    #[test]
+    fn a_field_is_typed_in_when_its_kind_is_and_it_can_be_edited() {
+        assert_eq!(shape_of(&field("a", FieldKind::Text, true)), TEXT);
+        assert_eq!(
+            shape_of(&field("a", FieldKind::Url, true)),
+            Shape::Typed(RowKind::Url)
+        );
+        assert_eq!(
+            shape_of(&field("a", FieldKind::Number, true)),
+            Shape::Typed(RowKind::Number)
+        );
+        assert_eq!(
+            shape_of(&field("a", FieldKind::Text, false)),
+            Shape::Property
+        );
+        for kind in [
+            FieldKind::Rating,
+            FieldKind::Date,
+            FieldKind::YesNo,
+            FieldKind::Choice,
+            FieldKind::Moment,
+        ] {
+            assert_eq!(shape_of(&field("a", kind, true)), Shape::Property);
+        }
+    }
+
+    #[test]
+    fn the_rows_are_laid_out_again_only_when_keys_or_shapes_change() {
+        let same = [("artist", TEXT), ("added", Shape::Property)];
+        assert!(!layout_changed(&same, &same));
+        // A field renamed keeps its key: nothing moves.
+        assert!(!layout_changed(
+            &same,
+            &[("artist", TEXT), ("added", Shape::Property)]
+        ));
+        // Defined, deleted, moved, or of another type.
+        assert!(layout_changed(&same, &[("artist", TEXT)]));
+        assert!(layout_changed(&same[..1], &same));
+        assert!(layout_changed(
+            &same,
+            &[("added", Shape::Property), ("artist", TEXT)]
+        ));
+        assert!(layout_changed(
+            &same,
+            &[
+                ("artist", Shape::Typed(RowKind::Number)),
+                ("added", Shape::Property)
+            ]
+        ));
+        assert!(layout_changed(
+            &same,
+            &[("artist", TEXT), ("moved", Shape::Property)]
+        ));
+    }
 }

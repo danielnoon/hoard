@@ -292,6 +292,7 @@ impl Row {
     }
 
     /// The id of the item the row began on.
+    #[cfg(test)]
     pub fn item(&self) -> Option<&str> {
         self.item.as_deref()
     }
@@ -417,7 +418,11 @@ impl Row {
         if self.item.as_deref() != Some(item) {
             return kept(error.is_none());
         }
-        let Some(at) = self.in_flight.iter().position(|flight| flight.token == token) else {
+        let Some(at) = self
+            .in_flight
+            .iter()
+            .position(|flight| flight.token == token)
+        else {
             // The row went to another item and back: what failed is still a failure
             // of the text this row shows.
             if let Some(outcome) = error {

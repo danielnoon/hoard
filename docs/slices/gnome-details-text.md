@@ -138,5 +138,42 @@ locally. Not seen on a screen: no GUI run was made.
 
 ## Next step
 
-The orchestrator reviews the diff, pushes and reads CI, and asks the owner to look at the
-form: Title and Description rows, a typed field, the notes, Escape, a step with typed text.
+The review (large model, 2026-12-19) found these; the implementer fixes them all in
+this slice's files, test-first where the logic is in `text_rows.rs` or another pure
+function, then reports:
+
+1. `details_pane.rs` `relayout_fields` (~700-745): rebuilding removes and re-adds kept
+   rows, so the focused row's focus-leave saves half-typed text, and `grab_focus`
+   selects all of it. Move only the rows that must move (or suppress `on_save` while
+   relaying out), and restore the focus without selecting
+   (`grab_focus_without_selecting` on the row's text, cursor kept).
+2. `text_rows.rs` `Row::answered` (~344-368), two saves out on one row: (a) the first
+   fails, the second succeeds: the NotSaved mark must go (it now stays, and a step then
+   shows a false "was not saved" toast); (b) the first succeeds, the second fails:
+   `began` must be the value the library holds after the first success, not the value
+   before the first save (it now shows "Changed on another device" for nothing). Keep
+   the values sent in order and move `before` forward as each is confirmed. Tests for
+   both orders.
+3. `Row::text_changed` (~302-311): typing back to the value the row began from while
+   the library's value changed elsewhere clears the mark and leaves the row showing a
+   value the library no longer holds. When the text is no longer typed in and `held !=
+   began`, show `held` (or keep `changed`). Test.
+4. `Row::answered` error branch: a failure answered before the core's state takes back
+   its optimistic value flashes "Changed on another device". Compare against the value
+   sent as well, so a held value equal to the sent text is no change elsewhere; tighten
+   `a_failure_followed_by_the_state_going_back_is_not_a_change_elsewhere` to assert
+   after the answer too.
+5. `row_widgets.rs` `TypedRow::answered` (~341-351): answers are matched by item id
+   only; give each save a token so an old answer after A→B→A cannot land on a new save,
+   and an old failure while A is shown again with nothing in flight is not lost (it
+   shows as the row's note, or as the toast when the row has moved on).
+6. The Description row: build the design's empty, unfocused look, the caption alone
+   where the text would be (as an empty `AdwEntryRow` shows its title), moving up small
+   when it has text or the focus; remove the "stays small above the text" entry added
+   to "Left to the slices that build it".
+7. gnome-screens.md: add the toasts for an item with no name to the starting-copy
+   table and the text; add one line under "An edit that is not saved" that text not
+   saved is sent again when the focus leaves its row again (F9 and closing the window
+   included), since that is a save the person makes, while a step drops it.
+8. A test of the shape-change detection `relayout_fields` uses (keys, names, kinds),
+   as a pure function.

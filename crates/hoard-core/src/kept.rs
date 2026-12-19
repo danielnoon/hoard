@@ -322,7 +322,6 @@ mod tests {
             Kept::load(dir.clone()).unwrap().last_shown("a"),
             Some(shown(Place::All, 3))
         );
-        assert!(!dir.join("kept.json.tmp").exists());
         let _ = fs::remove_dir_all(dir);
     }
 

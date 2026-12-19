@@ -192,7 +192,7 @@ impl Inner {
     async fn read(&self, client: &ApiClient, key: &Key, parts: Parts) -> Parts {
         let mut failed = Parts::default();
         if parts.info {
-            failed.info = !self.read_info(client).await;
+            failed.info = !self.read_info(client, key).await;
         }
         if parts.me {
             failed.me = !self.read_me(client, key).await;
@@ -206,10 +206,12 @@ impl Inner {
         failed
     }
 
-    async fn read_info(&self, client: &ApiClient) -> bool {
+    async fn read_info(&self, client: &ApiClient, key: &Key) -> bool {
         let Ok(info) = client.server_info().await else {
             return false;
         };
+        self.shared
+            .note_identity(key, Some(&info.library_name), None, None);
         self.update(|view| {
             view.name = info.library_name;
             view.server_version = Some(info.server_version);
@@ -223,12 +225,14 @@ impl Inner {
             return false;
         };
         let role = LibraryRole::from(me.user.role);
+        let me_name = me.user.name.clone();
         self.update(|view| {
             view.user_name = me.user.name;
             view.role = Some(role);
             view.abilities = Abilities::of(&me.capabilities);
         });
-        self.shared.note_role(key, role);
+        self.shared
+            .note_identity(key, None, Some(&me_name), Some(role));
         true
     }
 

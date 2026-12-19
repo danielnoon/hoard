@@ -199,8 +199,9 @@ Core first (`crates/hoard-core`), each step test-first; then Android; then desig
 
 ## State
 
-Approved by the owner, 2026-12-18.
+Approved by the owner, 2026-12-18. Plan steps 1-10 (core) done and tested; committed.
 
 ## Next step
 
-The implementer starts at plan step 1.
+Plan step 11 (Android, strings catalog + `cargo xtask strings`), then step 12 (check
+core.md and android-screens.md against the code).

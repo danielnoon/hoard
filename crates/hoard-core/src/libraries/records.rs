@@ -24,6 +24,8 @@ pub struct LibraryEntry {
     pub bundled: bool,
     /// The user's role there, as last read; `None` for a library kept before roles were.
     pub role: Option<LibraryRole>,
+    /// A paired library whose token this device no longer holds: pair again.
+    pub needs_pairing: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -133,6 +135,16 @@ pub enum PairingError {
     UpdateServer,
     NameTaken,
     InvalidDeviceName,
+    /// The library's answer was one the core could not read.
+    Unreadable {
+        detail: String,
+    },
+    /// This device could not keep the pairing: its secret store failed, or the libraries
+    /// file could not be saved.
+    Storage {
+        detail: String,
+    },
+    /// An internal error, and any other refusal.
     Failed {
         detail: String,
     },
@@ -149,6 +161,12 @@ impl fmt::Display for PairingError {
             PairingError::UpdateServer => write!(f, "the server is older than the app"),
             PairingError::NameTaken => write!(f, "the name is taken"),
             PairingError::InvalidDeviceName => write!(f, "not a valid device name"),
+            PairingError::Unreadable { detail } => {
+                write!(f, "the library's answer could not be read: {detail}")
+            }
+            PairingError::Storage { detail } => {
+                write!(f, "this device could not keep the pairing: {detail}")
+            }
             PairingError::Failed { detail } => write!(f, "pairing failed: {detail}"),
         }
     }
@@ -186,6 +204,12 @@ impl From<ClientError> for PairingError {
             },
             ClientError::ServerTooNew { .. } => PairingError::UpdateApp,
             ClientError::ServerTooOld { .. } => PairingError::UpdateServer,
+            error @ ClientError::Protocol { .. } => PairingError::Unreadable {
+                detail: error.to_string(),
+            },
+            error @ ClientError::SecretStore(_) => PairingError::Storage {
+                detail: error.to_string(),
+            },
             other => PairingError::Failed {
                 detail: other.to_string(),
             },
@@ -253,5 +277,37 @@ impl From<TaskFailed> for LibraryError {
         LibraryError::Failed {
             detail: failed.to_string(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::secrets::SecretStoreError;
+
+    use super::*;
+
+    #[test]
+    fn an_unreadable_answer_and_a_failing_store_are_told_apart_from_the_rest() {
+        let unreadable = PairingError::from(ClientError::Protocol {
+            detail: "not json".into(),
+        });
+        assert!(matches!(unreadable, PairingError::Unreadable { .. }));
+        let storage = PairingError::from(ClientError::SecretStore(SecretStoreError::Failed {
+            detail: "locked".into(),
+        }));
+        assert!(matches!(storage, PairingError::Storage { .. }));
+        let internal = PairingError::from(ClientError::Internal {
+            detail: "panic".into(),
+        });
+        assert!(matches!(internal, PairingError::Failed { .. }));
+        assert_eq!(
+            unreadable.to_string(),
+            "the library's answer could not be read: unusable response: not json"
+        );
+        assert!(
+            storage
+                .to_string()
+                .starts_with("this device could not keep the pairing: ")
+        );
     }
 }

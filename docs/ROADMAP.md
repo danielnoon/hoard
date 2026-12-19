@@ -618,7 +618,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
 - [x] `uploads-hardening` (medium): the core's uploader and the upload list hardened
   against odd settings, answers and files, with the fault tests they lack. Takes issues
   #113, #114, #115, #116, #128, #129 and #179.
-- [ ] `core-libraries` (medium; after `uploads-hardening`): the paired libraries
+- [x] `core-libraries` (medium; after `uploads-hardening`): the paired libraries
   hardened; typed reasons for a pairing that fails. Takes issues #79 and #159.
 - [ ] `dev-client-hardening` (medium; after `core-libraries`): the developer client and
   the core's tests hardened. Takes issues #70, #71 and #89. Split from `core-libraries`

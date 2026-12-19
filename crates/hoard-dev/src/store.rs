@@ -2,12 +2,13 @@
 //! the user can read (docs/design/core.md, "Platform seams").
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use hoard_core::secrets::{SecretStore, SecretStoreError};
 
@@ -27,35 +28,66 @@ impl FileSecretStore {
 
     /// `$XDG_CONFIG_HOME/hoard-dev/tokens.json`, else `$HOME/.config/hoard-dev/tokens.json`.
     pub fn default_path() -> Option<PathBuf> {
-        let config = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-            Some(dir) => PathBuf::from(dir),
-            None => {
-                PathBuf::from(std::env::var_os("HOME").filter(|v| !v.is_empty())?).join(".config")
-            }
-        };
-        Some(config.join("hoard-dev").join("tokens.json"))
+        path_from(
+            std::env::var_os("XDG_CONFIG_HOME"),
+            std::env::var_os("HOME"),
+        )
     }
 
-    fn read(&self) -> Result<BTreeMap<String, String>, SecretStoreError> {
-        match fs::read(&self.path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|e| failed(format!("{} is not a token file: {e}", self.path.display()))),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
-            Err(e) => Err(failed(format!("cannot read {}: {e}", self.path.display()))),
-        }
+    /// The path with a symlinked token file resolved, so a write goes to its target.
+    fn resolved(&self) -> PathBuf {
+        fs::canonicalize(&self.path).unwrap_or_else(|_| self.path.clone())
     }
 
-    /// Writes the whole object to a new file of mode 0600 beside the old one, then
-    /// renames it over.
-    fn write(&self, secrets: &BTreeMap<String, String>) -> Result<(), SecretStoreError> {
-        let io = |e: std::io::Error| failed(format!("cannot write {}: {e}", self.path.display()));
-        let directory = self.path.parent().unwrap_or(Path::new("."));
+    /// Holds this process's lock and an exclusive lock on the sidecar `<path>.lock`
+    /// until the returned guard drops, so no other process loses a write either.
+    fn locked(&self) -> Result<Held<'_>, SecretStoreError> {
+        let process = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let path = self.resolved();
+        let io = |e: std::io::Error| failed(format!("cannot lock {}: {e}", path.display()));
+        let directory = path.parent().unwrap_or(Path::new("."));
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(directory)
             .map_err(io)?;
-        let mut temporary = self.path.as_os_str().to_owned();
+        let mut sidecar = path.as_os_str().to_owned();
+        sidecar.push(".lock");
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(sidecar)
+            .map_err(io)?;
+        file.lock().map_err(io)?;
+        Ok(Held {
+            path,
+            _file: file,
+            _process: process,
+        })
+    }
+
+    fn read(path: &Path) -> Result<BTreeMap<String, String>, SecretStoreError> {
+        match fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|e| failed(format!("{} is not a token file: {e}", path.display()))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(e) => Err(failed(format!("cannot read {}: {e}", path.display()))),
+        }
+    }
+
+    /// Writes the whole object to a new file of mode 0600 beside the old one, then
+    /// renames it over.
+    fn write(path: &Path, secrets: &BTreeMap<String, String>) -> Result<(), SecretStoreError> {
+        let io = |e: std::io::Error| failed(format!("cannot write {}: {e}", path.display()));
+        let directory = path.parent().unwrap_or(Path::new("."));
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(directory)
+            .map_err(io)?;
+        let mut temporary = path.as_os_str().to_owned();
         temporary.push(format!(".{}.tmp", std::process::id()));
         let temporary = PathBuf::from(temporary);
         let written = (|| {
@@ -65,15 +97,35 @@ impl FileSecretStore {
                 .truncate(true)
                 .mode(0o600)
                 .open(&temporary)?;
+            // A leftover of another mode is made private before anything is written.
+            file.set_permissions(fs::Permissions::from_mode(0o600))?;
             file.write_all(&serde_json::to_vec_pretty(secrets).expect("strings serialize"))?;
             file.sync_all()?;
-            fs::rename(&temporary, &self.path)
+            fs::rename(&temporary, path)
         })();
         if written.is_err() {
             let _ = fs::remove_file(&temporary);
         }
         written.map_err(io)
     }
+}
+
+/// A held token-file lock: released when dropped.
+struct Held<'a> {
+    path: PathBuf,
+    _file: fs::File,
+    _process: std::sync::MutexGuard<'a, ()>,
+}
+
+/// `$XDG_CONFIG_HOME` or else `$HOME/.config`, then `hoard-dev/tokens.json`. An empty or
+/// relative value is ignored, as the XDG specification says.
+fn path_from(xdg: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+    let absolute = |v: OsString| Some(PathBuf::from(v)).filter(|p| p.is_absolute());
+    let config = match xdg.and_then(absolute) {
+        Some(dir) => dir,
+        None => home.and_then(absolute)?.join(".config"),
+    };
+    Some(config.join("hoard-dev").join("tokens.json"))
 }
 
 fn failed(detail: String) -> SecretStoreError {
@@ -84,7 +136,8 @@ impl fmt::Debug for FileSecretStore {
     /// The path and the keys, never a secret.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let keys: Vec<String> = self
-            .read()
+            .locked()
+            .and_then(|held| Self::read(&held.path))
             .map(|m| m.into_keys().collect())
             .unwrap_or_default();
         f.debug_struct("FileSecretStore")
@@ -96,22 +149,22 @@ impl fmt::Debug for FileSecretStore {
 
 impl SecretStore for FileSecretStore {
     fn get(&self, key: String) -> Result<Option<String>, SecretStoreError> {
-        let _held = self.lock.lock().expect("store lock");
-        Ok(self.read()?.remove(&key))
+        let held = self.locked()?;
+        Ok(Self::read(&held.path)?.remove(&key))
     }
 
     fn set(&self, key: String, secret: String) -> Result<(), SecretStoreError> {
-        let _held = self.lock.lock().expect("store lock");
-        let mut secrets = self.read()?;
+        let held = self.locked()?;
+        let mut secrets = Self::read(&held.path)?;
         secrets.insert(key, secret);
-        self.write(&secrets)
+        Self::write(&held.path, &secrets)
     }
 
     fn remove(&self, key: String) -> Result<(), SecretStoreError> {
-        let _held = self.lock.lock().expect("store lock");
-        let mut secrets = self.read()?;
+        let held = self.locked()?;
+        let mut secrets = Self::read(&held.path)?;
         if secrets.remove(&key).is_some() {
-            self.write(&secrets)?;
+            Self::write(&held.path, &secrets)?;
         }
         Ok(())
     }
@@ -160,8 +213,16 @@ mod tests {
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600
         );
-        let leftovers = fs::read_dir(path.parent().unwrap()).unwrap().count();
-        assert_eq!(leftovers, 1, "a temporary file was left behind");
+        let mut names: Vec<_> = fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["tokens.json", "tokens.json.lock"],
+            "a temporary file was left behind"
+        );
     }
 
     #[test]
@@ -186,5 +247,96 @@ mod tests {
             FileSecretStore::new(path).get("a".into()),
             Err(SecretStoreError::Failed { .. })
         ));
+    }
+
+    #[test]
+    fn two_stores_on_one_path_lose_no_write() {
+        let directory = Directory::new();
+        let path = directory.0.join("tokens.json");
+        let threads: Vec<_> = (0..2)
+            .map(|t| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let store = FileSecretStore::new(path);
+                    for n in 0..50 {
+                        store.set(format!("{t}-{n}"), "s".into()).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let store = FileSecretStore::new(path);
+        for t in 0..2 {
+            for n in 0..50 {
+                assert_eq!(store.get(format!("{t}-{n}")), Ok(Some("s".into())));
+            }
+        }
+    }
+
+    #[test]
+    fn a_symlinked_token_file_stays_a_symlink_and_its_target_is_written() {
+        let directory = Directory::new();
+        fs::create_dir_all(directory.0.join("real")).unwrap();
+        let target = directory.0.join("real").join("tokens.json");
+        fs::write(&target, "{}").unwrap();
+        let link = directory.0.join("tokens.json");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        FileSecretStore::new(link.clone())
+            .set("a".into(), "one".into())
+            .unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        let written = fs::read_to_string(&target).unwrap();
+        assert!(written.contains("\"a\""), "{written}");
+    }
+
+    #[test]
+    fn a_leftover_temporary_file_of_another_mode_is_made_private() {
+        let directory = Directory::new();
+        fs::create_dir_all(&directory.0).unwrap();
+        let path = directory.0.join("tokens.json");
+        let leftover = directory
+            .0
+            .join(format!("tokens.json.{}.tmp", std::process::id()));
+        fs::write(&leftover, "old").unwrap();
+        fs::set_permissions(&leftover, fs::Permissions::from_mode(0o644)).unwrap();
+        FileSecretStore::new(path.clone())
+            .set("a".into(), "one".into())
+            .unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(!leftover.exists());
+    }
+
+    #[test]
+    fn the_store_keeps_working_after_a_thread_panicked_holding_its_lock() {
+        let directory = Directory::new();
+        let store = std::sync::Arc::new(FileSecretStore::new(directory.0.join("tokens.json")));
+        let poisoner = store.clone();
+        let _ = std::thread::spawn(move || {
+            let _held = poisoner.lock.lock().unwrap();
+            panic!("poisoning the lock");
+        })
+        .join();
+        assert!(store.lock.is_poisoned());
+        store.set("a".into(), "one".into()).unwrap();
+        assert_eq!(store.get("a".into()), Ok(Some("one".into())));
+        assert!(format!("{store:?}").contains("\"a\""));
+    }
+
+    #[test]
+    fn the_default_path_ignores_an_empty_or_relative_variable() {
+        let os = |s: &str| Some(OsString::from(s));
+        let home = PathBuf::from("/home/u/.config/hoard-dev/tokens.json");
+        let xdg = PathBuf::from("/x/hoard-dev/tokens.json");
+        assert_eq!(path_from(os("/x"), os("/home/u")), Some(xdg));
+        assert_eq!(path_from(os("rel"), os("/home/u")), Some(home.clone()));
+        assert_eq!(path_from(os(""), os("/home/u")), Some(home.clone()));
+        assert_eq!(path_from(None, os("/home/u")), Some(home));
+        assert_eq!(path_from(None, os("rel")), None);
+        assert_eq!(path_from(None, None), None);
     }
 }

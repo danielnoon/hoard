@@ -2870,3 +2870,63 @@ pub fn cannot_make_tags() -> &'static str {
 pub fn can_no_longer_edit() -> &'static str {
     "You can no longer edit items in this library"
 }
+
+/// GNOME viewer's editing details, the title of the row the item's title is typed in
+pub fn edit_title() -> &'static str {
+    "Title"
+}
+
+/// GNOME viewer's editing details, the caption of the row the item's description is typed in
+pub fn edit_description() -> &'static str {
+    "Description"
+}
+
+/// GNOME viewer's editing details, the tooltip of the button at the end of a source or web address row that opens it
+pub fn open_link() -> &'static str {
+    "Open Link"
+}
+
+/// GNOME viewer's editing details, the note under a row whose text could not be saved because the library did not answer or failed; the button beside it is Try Again
+pub fn note_not_saved() -> &'static str {
+    "Not saved: the library did not answer"
+}
+
+/// GNOME viewer's editing details, the note under a row whose text the library did not accept: the field, or the item, is no more
+pub fn note_refused() -> &'static str {
+    "The library did not accept this"
+}
+
+/// GNOME viewer's editing details, the note under a row of a web address whose text is not one
+pub fn note_not_a_web_address() -> &'static str {
+    "This is not a web address"
+}
+
+/// GNOME viewer's editing details, the note under a row of a number whose text is not one
+pub fn note_not_a_number() -> &'static str {
+    "This is not a number"
+}
+
+/// GNOME viewer's editing details, the note under a row being typed in whose value another device changed meanwhile
+pub fn note_changed_elsewhere() -> &'static str {
+    "Changed on another device"
+}
+
+/// GNOME viewer, a toast: text typed in a row was dropped, or its save failed, after the viewer left the item. The field is named as the row is, the item by its title or its file name
+pub fn field_not_saved(field: &str, item: &str) -> String {
+    format!("“{field}” of “{item}” was not saved")
+}
+
+/// GNOME viewer, a toast: the same as field_not_saved, for an item with neither a title nor a file name
+pub fn field_not_saved_unnamed(field: &str) -> String {
+    format!("“{field}” was not saved")
+}
+
+/// GNOME viewer, a toast: several rows' text was dropped when the viewer left the item, which is named by its title or its file name. The count is two or more
+pub fn changes_not_saved(count: u64, item: &str) -> String {
+    format!("{count} changes to “{item}” were not saved")
+}
+
+/// GNOME viewer, a toast: the same as changes_not_saved, for an item with neither a title nor a file name
+pub fn changes_not_saved_unnamed(count: u64) -> String {
+    format!("{count} changes were not saved")
+}

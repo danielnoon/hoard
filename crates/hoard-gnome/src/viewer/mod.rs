@@ -71,6 +71,9 @@ pub mod shown;
 /// The `hoard://` source element the player reads the file through.
 pub mod source;
 
+/// The state of the editing form's rows that are typed in.
+pub mod text_rows;
+
 /// A picture's zoom and pan, with no GTK.
 pub mod zoom;
 

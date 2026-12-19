@@ -1178,4 +1178,28 @@
     <string name="cannot_make_tags">You can\'t make new tags in this library</string>
     <!-- GNOME viewer, a toast: the library refused an edit because the role no longer allows editing items -->
     <string name="can_no_longer_edit">You can no longer edit items in this library</string>
+    <!-- GNOME viewer's editing details, the title of the row the item's title is typed in -->
+    <string name="edit_title">Title</string>
+    <!-- GNOME viewer's editing details, the caption of the row the item's description is typed in -->
+    <string name="edit_description">Description</string>
+    <!-- GNOME viewer's editing details, the tooltip of the button at the end of a source or web address row that opens it -->
+    <string name="open_link">Open link</string>
+    <!-- GNOME viewer's editing details, the note under a row whose text could not be saved because the library did not answer or failed; the button beside it is Try Again -->
+    <string name="note_not_saved">Not saved: the library did not answer</string>
+    <!-- GNOME viewer's editing details, the note under a row whose text the library did not accept: the field, or the item, is no more -->
+    <string name="note_refused">The library did not accept this</string>
+    <!-- GNOME viewer's editing details, the note under a row of a web address whose text is not one -->
+    <string name="note_not_a_web_address">This is not a web address</string>
+    <!-- GNOME viewer's editing details, the note under a row of a number whose text is not one -->
+    <string name="note_not_a_number">This is not a number</string>
+    <!-- GNOME viewer's editing details, the note under a row being typed in whose value another device changed meanwhile -->
+    <string name="note_changed_elsewhere">Changed on another device</string>
+    <!-- GNOME viewer, a toast: text typed in a row was dropped, or its save failed, after the viewer left the item. The field is named as the row is, the item by its title or its file name -->
+    <string name="field_not_saved">“%1$s” of “%2$s” was not saved</string>
+    <!-- GNOME viewer, a toast: the same as field_not_saved, for an item with neither a title nor a file name -->
+    <string name="field_not_saved_unnamed">“%1$s” was not saved</string>
+    <!-- GNOME viewer, a toast: several rows' text was dropped when the viewer left the item, which is named by its title or its file name. The count is two or more -->
+    <string name="changes_not_saved">%1$d changes to “%2$s” were not saved</string>
+    <!-- GNOME viewer, a toast: the same as changes_not_saved, for an item with neither a title nor a file name -->
+    <string name="changes_not_saved_unnamed">%1$d changes were not saved</string>
 </resources>

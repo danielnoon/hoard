@@ -2670,3 +2670,60 @@ text = "You can't make new tags in this library"
 [can_no_longer_edit]
 note = "GNOME viewer, a toast: the library refused an edit because the role no longer allows editing items"
 text = "You can no longer edit items in this library"
+
+# Editing typed text in the details (GNOME; docs/design/gnome-screens.md, A row for each type of field, An edit that is not saved, A change from another device).
+
+[edit_title]
+note = "GNOME viewer's editing details, the title of the row the item's title is typed in"
+text = "Title"
+label = true
+
+[edit_description]
+note = "GNOME viewer's editing details, the caption of the row the item's description is typed in"
+text = "Description"
+label = true
+
+[open_link]
+note = "GNOME viewer's editing details, the tooltip of the button at the end of a source or web address row that opens it"
+text = "Open link"
+label = true
+
+[note_not_saved]
+note = "GNOME viewer's editing details, the note under a row whose text could not be saved because the library did not answer or failed; the button beside it is Try Again"
+text = "Not saved: the library did not answer"
+
+[note_refused]
+note = "GNOME viewer's editing details, the note under a row whose text the library did not accept: the field, or the item, is no more"
+text = "The library did not accept this"
+
+[note_not_a_web_address]
+note = "GNOME viewer's editing details, the note under a row of a web address whose text is not one"
+text = "This is not a web address"
+
+[note_not_a_number]
+note = "GNOME viewer's editing details, the note under a row of a number whose text is not one"
+text = "This is not a number"
+
+[note_changed_elsewhere]
+note = "GNOME viewer's editing details, the note under a row being typed in whose value another device changed meanwhile"
+text = "Changed on another device"
+
+[field_not_saved]
+note = "GNOME viewer, a toast: text typed in a row was dropped, or its save failed, after the viewer left the item. The field is named as the row is, the item by its title or its file name"
+args = { field = "text", item = "text" }
+text = "“{field}” of “{item}” was not saved"
+
+[field_not_saved_unnamed]
+note = "GNOME viewer, a toast: the same as field_not_saved, for an item with neither a title nor a file name"
+args = { field = "text" }
+text = "“{field}” was not saved"
+
+[changes_not_saved]
+note = "GNOME viewer, a toast: several rows' text was dropped when the viewer left the item, which is named by its title or its file name. The count is two or more"
+args = { count = "number", item = "text" }
+text = "{count} changes to “{item}” were not saved"
+
+[changes_not_saved_unnamed]
+note = "GNOME viewer, a toast: the same as changes_not_saved, for an item with neither a title nor a file name"
+args = { count = "number" }
+text = "{count} changes were not saved"

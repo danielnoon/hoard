@@ -391,7 +391,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   Try Again, text dropped when its item is left, and
   [a change from another device](design/gnome-screens.md#a-change-from-another-device)
   while typing.
-- [ ] `gnome-details-picks` (medium; after `gnome-details-text`): the rows that are
+- [x] `gnome-details-picks` (medium; after `gnome-details-text`): the rows that are
   picked from: the rating's stars, [a date](design/gnome-screens.md#a-date) with its
   popover, a yes or no and a single choice
   ([A row for each type of field](design/gnome-screens.md#a-row-for-each-type-of-field)),

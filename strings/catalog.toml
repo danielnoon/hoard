@@ -2727,3 +2727,33 @@ text = "{count} changes to “{item}” were not saved"
 note = "GNOME viewer, a toast: the same as changes_not_saved, for an item with neither a title nor a file name"
 args = { count = "number" }
 text = "{count} changes were not saved"
+
+# The rows picked from in the editing form (GNOME; docs/design/gnome-screens.md, A row for each type of field and A date).
+
+[not_set]
+note = "GNOME viewer's editing details, the first entry of a list of choices and of a yes or no, and what a date row shows with no value: the field has none"
+text = "Not set"
+label = true
+
+[date_placeholder]
+note = "GNOME viewer's editing details, the placeholder of the entry in a date's popover: the day as year, month and day"
+text = "YYYY-MM-DD"
+
+[date_clear]
+note = "GNOME viewer's editing details, the button in a date's popover that takes the value away"
+text = "Clear"
+label = true
+
+[rating_not_rated]
+note = "GNOME viewer's editing details, what a screen reader says for the stars of an item with no rating; with a rating it says details_rating_label"
+text = "Not rated"
+
+[could_not_save_field]
+note = "GNOME viewer, a toast: a star, a day or a choice picked in a row of the item shown was not saved. The field is named as the row is"
+args = { field = "text" }
+text = "Couldn't save “{field}”"
+
+[could_not_save_field_of_item]
+note = "GNOME viewer, a toast: the same as could_not_save_field, after the viewer left the item, which is named by its title or its file name"
+args = { field = "text", item = "text" }
+text = "Couldn't save “{field}” of “{item}”"

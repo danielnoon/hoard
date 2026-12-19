@@ -71,6 +71,12 @@ pub mod shown;
 /// The `hoard://` source element the player reads the file through.
 pub mod source;
 
+/// What the rows picked from decide: the stars, a date's day, the lists.
+pub mod pick_rows;
+
+/// The widgets of the rows picked from.
+pub mod pick_widgets;
+
 /// The widgets of a row typed in.
 pub mod row_widgets;
 
@@ -526,6 +532,14 @@ impl ViewerPage {
                     move |item, title, name, change, answered| {
                         if let Some(edits) = &edits {
                             edits.field(item, title, name, change, answered);
+                        }
+                    }
+                }),
+                pick: Box::new({
+                    let edits = edits.clone();
+                    move |item, title, name, change| {
+                        if let Some(edits) = &edits {
+                            edits.pick(item, title, name, change);
                         }
                     }
                 }),
@@ -1183,7 +1197,7 @@ impl ViewerPage {
             return glib::Propagation::Proceed;
         }
         // With one of the menus open, the keys are the menu's.
-        if playback::left_to_menu(self.menu_open(), key) {
+        if playback::left_to_menu(self.menu_open() || self.pane.popover_open(), key) {
             return glib::Propagation::Proceed;
         }
         // A video's or a sound's keys: Left and Right seek there.
@@ -1264,6 +1278,7 @@ impl ViewerPage {
         let entry = self.pane.tag_entry();
         let state = EscapeState {
             menu: self.menu_open(),
+            popover: self.pane.popover_open(),
             suggestions: entry.as_ref().is_some_and(|entry| entry.suggestions_open()),
             row_text: self.pane.row_text_unsaved(),
             tag_text: entry.as_ref().is_some_and(|entry| entry.has_typed_text()),
@@ -1273,6 +1288,7 @@ impl ViewerPage {
         };
         match escape_step(state) {
             EscapeStep::CloseMenu => self.close_menus(),
+            EscapeStep::ClosePopover => self.pane.close_popover(),
             EscapeStep::CloseSuggestions => {
                 if let Some(entry) = &entry {
                     entry.close_suggestions();
@@ -1362,7 +1378,9 @@ impl ViewerPage {
             return;
         }
         if !open {
-            // What is typed is saved, and the focus goes to the media.
+            // What is typed is saved, a popover open with them closes, and the focus goes
+            // to the media.
+            self.pane.close_popover();
             self.save_typed();
             if self.focus_in_details() {
                 self.stack.grab_focus();

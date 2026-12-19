@@ -23,6 +23,7 @@ use crate::tag_entry::{DetailsEvents, TagEntry};
 
 use super::details::{self, Form, PaneState, Value};
 use super::editing::Answered;
+use super::pick_widgets::{OnPick, PickKind, PickRow, open_popover_in};
 use super::row_widgets::{OnSave, TypedRow};
 use super::text_rows::{Change, Left, RowKind, Save, outcome_of, value_text};
 
@@ -32,6 +33,10 @@ const SPINNER_AFTER: Duration = Duration::from_secs(1);
 /// Sets or clears a field of an item: its id, the item's name for a toast that comes
 /// late, the field's key and the row's name, the change and what is told of the answer.
 pub type SendField = dyn Fn(String, String, (String, String), Change, Answered);
+
+/// Sets or clears a field of an item as a pick: its id, the item's name for a toast that
+/// comes late, the field's key and the row's name, and the change.
+pub type PickField = dyn Fn(String, String, (String, String), Change);
 
 /// Text typed in the rows with these names was dropped, from the item with this name.
 pub type DroppedText = dyn Fn(&[String], &str);
@@ -47,6 +52,8 @@ pub struct PaneEvents {
     pub tag_events: Box<dyn Fn() -> DetailsEvents>,
     /// Sets or clears a field of an item.
     pub field: Box<SendField>,
+    /// A pick in a row of a field: the same, told as a pick.
+    pub pick: Box<PickField>,
     /// Text typed in the rows called so was dropped, from the item named so.
     pub dropped: Box<DroppedText>,
     /// The name of the item shown, its title or else its file's name.
@@ -58,23 +65,28 @@ pub struct PaneEvents {
 enum Shape {
     /// Typed in.
     Typed(RowKind),
+    /// Picked from.
+    Pick(PickKind),
     /// Shown as the other form shows a field, until its slice makes it a control.
     Property,
 }
 
 /// The shape of the row of `field`.
 fn shape_of(field: &DetailsField) -> Shape {
+    if !field.editable {
+        return Shape::Property;
+    }
     let kind = match field.kind {
         FieldKind::Text => RowKind::Text,
         FieldKind::Url => RowKind::Url,
         FieldKind::Number => RowKind::Number,
-        _ => return Shape::Property,
+        FieldKind::Rating => return Shape::Pick(PickKind::Rating),
+        FieldKind::Date => return Shape::Pick(PickKind::Date),
+        FieldKind::YesNo => return Shape::Pick(PickKind::YesNo),
+        FieldKind::Choice => return Shape::Pick(PickKind::Choice),
+        FieldKind::Moment => return Shape::Property,
     };
-    if field.editable {
-        Shape::Typed(kind)
-    } else {
-        Shape::Property
-    }
+    Shape::Typed(kind)
 }
 
 /// Whether the fields' rows must be laid out again, the kept rows being for `current`
@@ -87,6 +99,7 @@ fn layout_changed(current: &[(&str, Shape)], wanted: &[(&str, Shape)]) -> bool {
 /// A field's row in the editing form, kept while its key and shape stay.
 enum FieldRow {
     Typed(Rc<TypedRow>),
+    Pick(Rc<PickRow>),
     Property(PropertyRow),
 }
 
@@ -101,6 +114,7 @@ impl FieldEntry {
     fn widgets(&self) -> Vec<gtk::Widget> {
         match &self.row {
             FieldRow::Typed(row) => vec![row.row(), row.note_row()],
+            FieldRow::Pick(row) => vec![row.row()],
             FieldRow::Property(row) => vec![row.row.clone().upcast()],
         }
     }
@@ -175,6 +189,8 @@ impl PropertyRow {
 /// The editing form: made once, and its values set in place.
 struct EditForm {
     root: gtk::Box,
+    /// What the pane scrolls: it brings a row that takes the focus into view.
+    viewport: gtk::Viewport,
     /// The untitled group: Title and Description.
     head: adw::PreferencesGroup,
     title: Rc<TypedRow>,
@@ -192,6 +208,8 @@ struct EditForm {
     below: gtk::Box,
     /// What a typed row asks when it is to save.
     on_save: OnSave,
+    /// What a row picked from asks when something is picked.
+    on_pick: OnPick,
 }
 
 impl EditForm {
@@ -204,6 +222,18 @@ impl EditForm {
             }
         }
         rows
+    }
+
+    /// Every row picked from.
+    fn pick_rows(&self) -> Vec<Rc<PickRow>> {
+        self.fields
+            .borrow()
+            .iter()
+            .filter_map(|entry| match &entry.row {
+                FieldRow::Pick(row) => Some(row.clone()),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -323,8 +353,13 @@ impl DetailsPane {
             .is_some_and(|focus| focus.is_ancestor(&self.root));
         match form {
             Form::Editing => {
-                let root = self.edit_form();
-                self.scrolled.set_child(Some(&root));
+                self.edit_form();
+                let viewport = self
+                    .edit
+                    .borrow()
+                    .as_ref()
+                    .map(|edit| edit.viewport.clone());
+                self.scrolled.set_child(viewport.as_ref());
             }
             Form::Viewing => {
                 // Text typed and not saved is dropped, as it is when its item is left.
@@ -358,6 +393,14 @@ impl DetailsPane {
             Rc::new(move |row| {
                 if let Some(pane) = weak.upgrade() {
                     pane.save_row(row);
+                }
+            })
+        };
+        let on_pick: OnPick = {
+            let weak = Rc::downgrade(self);
+            Rc::new(move |row, change| {
+                if let Some(pane) = weak.upgrade() {
+                    pane.pick(row, change);
                 }
             })
         };
@@ -399,8 +442,13 @@ impl DetailsPane {
         root.append(&above);
         root.append(&fields_section);
         root.append(&below);
+        let viewport = gtk::Viewport::builder()
+            .scroll_to_focus(true)
+            .child(&root)
+            .build();
         *self.edit.borrow_mut() = Some(EditForm {
             root: root.clone(),
+            viewport,
             head,
             title,
             description,
@@ -412,6 +460,7 @@ impl DetailsPane {
             fields: RefCell::default(),
             below,
             on_save,
+            on_pick,
         });
         root
     }
@@ -673,8 +722,10 @@ impl DetailsPane {
                 }
                 edit.title.set_loading(pane == PaneState::Spinner);
                 for entry in &*edit.fields.borrow() {
-                    if let FieldRow::Property(row) = &entry.row {
-                        row.update("", None);
+                    match &entry.row {
+                        FieldRow::Property(row) => row.update("", None),
+                        FieldRow::Pick(row) => row.unload(),
+                        FieldRow::Typed(_) => {}
                     }
                 }
             }
@@ -707,6 +758,10 @@ impl DetailsPane {
                     row.set_name(&name);
                     row.show(item, &value_text(field.value.as_ref()), field.link.clone());
                 }
+                FieldRow::Pick(row) => {
+                    row.set_name(&name);
+                    row.show(item, field, &zone);
+                }
                 FieldRow::Property(row) => row.update(&name, details::field_shown(field, &zone)),
             }
         }
@@ -721,6 +776,11 @@ impl DetailsPane {
             .into_iter()
             .find(|row| row.has_focus())
             .map(|row| (row.key().to_owned(), row.cursor()));
+        let focused_pick = edit
+            .pick_rows()
+            .into_iter()
+            .find(|row| row.has_focus())
+            .map(|row| row.key().to_owned());
         self.relaying.set(true);
         let wanted: HashMap<&str, Shape> = fields
             .iter()
@@ -762,6 +822,12 @@ impl DetailsPane {
         {
             row.restore_focus(cursor);
         }
+        if let Some(key) = focused_pick
+            && let Some(row) = edit.pick_rows().into_iter().find(|row| row.key() == key)
+            && !row.has_focus()
+        {
+            row.focus();
+        }
         self.relaying.set(false);
         if !dropped.is_empty() {
             (self.events.dropped)(&dropped, &(self.events.item_name)());
@@ -777,6 +843,12 @@ impl DetailsPane {
                 kind,
                 field.key == "source" || kind == RowKind::Url,
                 edit.on_save.clone(),
+            )),
+            Shape::Pick(kind) => FieldRow::Pick(PickRow::new(
+                &field.key,
+                &details::field_name(field),
+                kind,
+                edit.on_pick.clone(),
             )),
             Shape::Property => FieldRow::Property(PropertyRow::new()),
         };
@@ -829,6 +901,41 @@ impl DetailsPane {
             );
         }
         row.refresh();
+    }
+
+    /// Something was picked in `row`: it is sent to the item the row shows.
+    fn pick(&self, row: &Rc<PickRow>, change: Change) {
+        if self.relaying.get() {
+            return;
+        }
+        if let Some(item) = row.item() {
+            let title = (self.events.item_name)();
+            (self.events.pick)(item, title, (row.key().to_owned(), row.name()), change);
+        }
+    }
+
+    /// The popover of a date or a list of choices in the fields that is open.
+    fn open_popover(&self) -> Option<gtk::Popover> {
+        if self.form.get() != Form::Editing {
+            return None;
+        }
+        let edit = self.edit.borrow();
+        let edit = edit.as_ref()?;
+        open_popover_in(edit.fields_group.upcast_ref())
+    }
+
+    /// Whether a date's popover or a list of choices is open.
+    pub fn popover_open(&self) -> bool {
+        self.open_popover().is_some()
+    }
+
+    /// Closes the popover that is open.
+    pub fn close_popover(&self) {
+        if let Some(edit) = &*self.edit.borrow() {
+            for row in edit.pick_rows() {
+                row.close_popover();
+            }
+        }
     }
 
     /// Saves every row's text: the details close, the window closes.
@@ -904,6 +1011,11 @@ impl DetailsPane {
     pub fn set_busy(&self, busy: &dyn Fn(&str) -> bool) {
         for row in self.rows() {
             row.set_busy(busy(row.key()));
+        }
+        if let Some(edit) = &*self.edit.borrow() {
+            for row in edit.pick_rows() {
+                row.set_busy(busy(row.key()));
+            }
         }
     }
 
@@ -1121,15 +1233,20 @@ mod tests {
             shape_of(&field("a", FieldKind::Text, false)),
             Shape::Property
         );
-        for kind in [
-            FieldKind::Rating,
-            FieldKind::Date,
-            FieldKind::YesNo,
-            FieldKind::Choice,
-            FieldKind::Moment,
+        // A field that is picked from, and one nobody edits.
+        for (kind, pick) in [
+            (FieldKind::Rating, PickKind::Rating),
+            (FieldKind::Date, PickKind::Date),
+            (FieldKind::YesNo, PickKind::YesNo),
+            (FieldKind::Choice, PickKind::Choice),
         ] {
-            assert_eq!(shape_of(&field("a", kind, true)), Shape::Property);
+            assert_eq!(shape_of(&field("a", kind, true)), Shape::Pick(pick));
+            assert_eq!(shape_of(&field("a", kind, false)), Shape::Property);
         }
+        assert_eq!(
+            shape_of(&field("added", FieldKind::Moment, true)),
+            Shape::Property
+        );
     }
 
     #[test]

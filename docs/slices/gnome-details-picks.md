@@ -104,8 +104,14 @@ None yet.
 
 ## State
 
-Approved by the owner, 2026-12-19.
+Built, 2026-12-19: `viewer/pick_rows.rs` (pure models, tested), `viewer/pick_widgets.rs`
+(`PickRow`: stars, date with popover, yes/no and choice combos), wired in
+`details_pane.rs` (`Shape::Pick`, `FieldRow::Pick`, a `GtkViewport` with scroll-to-focus
+for the narrow sheet), `editing.rs` (`Edit::Pick`, `Edits::pick`, `EscapeStep::ClosePopover`),
+`mod.rs` (pick event, popover keys, F9 closes popovers), 6 strings, gnome-screens.md.
+Widgets were smoke-run under Broadway (construct, show, pick, list update, date entry and
+calendar) and that throwaway test was removed; no GUI look was seen.
 
 ## Next step
 
-Dispatch the implementer (medium model) from this file.
+Orchestrator: check, review, push, close the slice.

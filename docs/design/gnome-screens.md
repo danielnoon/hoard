@@ -918,12 +918,12 @@ marked "owner" in this section are of 2026-12-16
 and their toasts, `viewer/editing.rs`), `gnome-details-text` built the rows that are
 typed in (the title, the description and the fields of type text, web address and
 number: the widgets in `viewer/row_widgets.rs`, what decides in `viewer/text_rows.rs`),
-and `gnome-details-picks` builds the rows that are picked from, all on the core's edits
-([core.md](core.md#editing-an-item)). Until that slice is built, a field that is picked
-from (Rating, Created, a custom date, yes/no or choice) shows as the other form shows it,
-a row in the `property` style that has no row on an item with no value for it, and so do
+and `gnome-details-picks` the rows that are picked from (Rating, Created, a custom date,
+yes/no and choice: the widgets in `viewer/pick_widgets.rs`, what decides in
+`viewer/pick_rows.rs`), all on the core's edits ([core.md](core.md#editing-an-item)).
 Added and Changed, which nobody edits, and the custom values of a library whose custom
-fields cannot be read. Collections and File are as the other form has them. The form is
+fields cannot be read, show as the other form shows them, a row in the `property` style
+that has no row on an item with no value for it. Collections and File are as the other form has them. The form is
 made once, when the role may edit, and the pane keeps its scroll position across a step.
 Its rows are kept by the field's key and made again only when the library's fields or
 the role change; a field renamed keeps its row, which moves to its place with its text.
@@ -1063,7 +1063,9 @@ change is saved as it is made:
   1 to 5 set it, and 0, Delete or Backspace clear it. To a screen reader it is a slider
   named "Rating" whose value is "4 of 5", or "Not rated".
 - **A choice or a yes/no** is picked from the row's list, and Not Set clears it. A
-  choice another device renames or removes changes in the list as it happens.
+  choice another device renames or removes changes in the list as it happens: the
+  entries are replaced in place and the selection follows the value, which shows Not
+  Set while the library still holds a choice that is no more.
 - A row that is picked from (the stars, a date, a choice, a yes/no) saves the moment
   the pick is made and shows it at once.
 - A custom field of a type this version does not know has no row: the core leaves it
@@ -1084,7 +1086,13 @@ and the pane shows and edits its day, in the computer's time zone (owner).
   the calendar shows it. Enter saves it and closes the popover. While the text is not
   a day the entry is marked as wrong and Enter does nothing.
 - **The calendar** opens at the value's month, or at this month. Choosing a day in it
-  saves that day and closes the popover.
+  with the pointer saves that day and closes the popover. Turning its month, the arrow
+  keys within it and a day of another month shown greyed save nothing (the entry is the
+  keyboard's way). `GtkCalendar`'s `day-selected` also fires when the app sets the
+  date, so the popover sets it quietly; a user's month change was not seen under a
+  display, and is guarded by comparing the month the calendar shows.
+- **A day that is already the value's** saves nothing and closes the popover. While the
+  entry is empty it is not marked, and Enter does nothing.
 - **Only the day is edited.** A value keeps its time of day, so a photograph's stays.
   A value set where there was none is at noon, so that it reads as the same day in
   time zones near the one it was set in. The time of day is neither shown nor edited
@@ -1790,18 +1798,18 @@ A slice that finds the design cannot be built as written stops and says so.
   looked at by `gnome-item-actions`: [The tile's menu](#the-tiles-menu).)
 - Everything [Scrolling](#scrolling) lists as waiting for the real grid.
 - For [the details' editing form](#editing-the-details), seen under no display yet
-  (`gnome-details-text` was built without the owner's eyes on it; the rows are built as
-  the text says): how a row tells the focus moving to another widget from the window
-  losing the keyboard, built as the window's `is-active` at the moment the focus
-  leaves; and the rest of this list. How an `AdwEntryRow`, an
-  `AdwComboRow` and an `AdwActionRow` in the `property` style sit together in one
-  list, and how the Description row is drawn to match them; an `AdwEntryRow` given a
-  value that has a line break; whether `GtkCalendar`'s `day-selected` also fires when
-  only the month is changed, which must not save; telling a Backspace that is held
-  from one that is pressed; a popover hung from a row inside `AdwBottomSheet`; the
-  on-screen keyboard with the sheet open; the `error` style on a row that is not
-  an entry row; and how a row tells the focus moving to another widget from the
-  window losing the keyboard.
+  (`gnome-details-text` and `gnome-details-picks` were built without the owner's eyes
+  on them; the rows are built as the text says): how a row tells the focus moving to
+  another widget from the window losing the keyboard, built as the window's `is-active`
+  at the moment the focus leaves; and the rest of this list. How an `AdwEntryRow`, an
+  `AdwComboRow` and `AdwActionRow`s (the stars, a date, Added and Changed) sit together
+  in one list, and how the Description row is drawn to match them; an `AdwEntryRow`
+  given a value that has a line break; whether `GtkCalendar`'s `day-selected` fires when
+  only the month is changed (built as not saving, see [A date](#a-date)); telling a
+  Backspace that is held from one that is pressed; a date's popover and a combo's list
+  hung from a row inside `AdwBottomSheet`; the pane scrolling a focused row into view
+  (built as a `GtkViewport` with `scroll-to-focus`); the on-screen keyboard with the
+  sheet open; and the `error` style on the date's entry.
 
 ## Findings this rests on
 

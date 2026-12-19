@@ -2930,3 +2930,33 @@ pub fn changes_not_saved(count: u64, item: &str) -> String {
 pub fn changes_not_saved_unnamed(count: u64) -> String {
     format!("{count} changes were not saved")
 }
+
+/// GNOME viewer's editing details, the first entry of a list of choices and of a yes or no, and what a date row shows with no value: the field has none
+pub fn not_set() -> &'static str {
+    "Not Set"
+}
+
+/// GNOME viewer's editing details, the placeholder of the entry in a date's popover: the day as year, month and day
+pub fn date_placeholder() -> &'static str {
+    "YYYY-MM-DD"
+}
+
+/// GNOME viewer's editing details, the button in a date's popover that takes the value away
+pub fn date_clear() -> &'static str {
+    "Clear"
+}
+
+/// GNOME viewer's editing details, what a screen reader says for the stars of an item with no rating; with a rating it says details_rating_label
+pub fn rating_not_rated() -> &'static str {
+    "Not rated"
+}
+
+/// GNOME viewer, a toast: a star, a day or a choice picked in a row of the item shown was not saved. The field is named as the row is
+pub fn could_not_save_field(field: &str) -> String {
+    format!("Couldn't save “{field}”")
+}
+
+/// GNOME viewer, a toast: the same as could_not_save_field, after the viewer left the item, which is named by its title or its file name
+pub fn could_not_save_field_of_item(field: &str, item: &str) -> String {
+    format!("Couldn't save “{field}” of “{item}”")
+}

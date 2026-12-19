@@ -31,6 +31,10 @@ pub enum Edit {
     Field {
         name: String,
     },
+    /// A star, a day or a choice picked in the row called `name`.
+    Pick {
+        name: String,
+    },
     /// `suggested`: the tag was chosen from the suggestions, not typed as a name.
     Add {
         name: String,
@@ -70,6 +74,8 @@ pub fn failure_toast(
     let text = match (edit, named.flatten()) {
         (Edit::Field { name }, None) => strings::field_not_saved_unnamed(name),
         (Edit::Field { name }, Some(item)) => strings::field_not_saved(name, item),
+        (Edit::Pick { name }, None) => strings::could_not_save_field(name),
+        (Edit::Pick { name }, Some(item)) => strings::could_not_save_field_of_item(name, item),
         (Edit::Add { name, .. }, None) => strings::could_not_add_tag(name),
         (Edit::Remove { name }, None) => strings::could_not_remove_tag(name),
         (Edit::Add { name, .. }, Some(item)) => strings::could_not_add_tag_to_item(name, item),
@@ -88,6 +94,8 @@ pub struct EscapeState {
     pub menu: bool,
     /// The tag entry's suggestions are open.
     pub suggestions: bool,
+    /// A date's popover or a list of choices, in the details, is open.
+    pub popover: bool,
     /// The focus is in a row typed in that holds text not saved.
     pub row_text: bool,
     /// The focus is in the tag entry, which holds text that was not entered.
@@ -102,6 +110,7 @@ pub struct EscapeState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EscapeStep {
     CloseMenu,
+    ClosePopover,
     CloseSuggestions,
     EmptyTagText,
     PutBackText,
@@ -116,6 +125,8 @@ pub enum EscapeStep {
 pub fn escape_step(state: EscapeState) -> EscapeStep {
     if state.menu {
         EscapeStep::CloseMenu
+    } else if state.popover {
+        EscapeStep::ClosePopover
     } else if state.suggestions {
         EscapeStep::CloseSuggestions
     } else if state.tag_text {
@@ -302,6 +313,19 @@ impl Edits {
         );
     }
 
+    /// Sets or clears the field `key` of the item `item` as a pick of the row called
+    /// `name`: a failure is always a toast, which tries it again when it may pass.
+    pub fn pick(
+        self: &Rc<Self>,
+        item: String,
+        title: String,
+        (key, name): (String, String),
+        change: Change,
+    ) {
+        let edit = Edit::Pick { name };
+        self.send(item, title, edit, Command::Field { key, change }, None);
+    }
+
     fn send(
         self: &Rc<Self>,
         item: String,
@@ -367,7 +391,10 @@ impl Edits {
             (self.shown.borrow().as_deref() != Some(item.as_str())).then_some(title.as_str());
         // A row of text still on its item says so itself; an item that is gone needs no
         // words.
-        if matches!(edit, Edit::Field { .. }) && (handled || matches!(error, EditError::Gone)) {
+        let gone = matches!(error, EditError::Gone);
+        if (matches!(edit, Edit::Field { .. }) && (handled || gone))
+            || (matches!(edit, Edit::Pick { .. }) && gone)
+        {
             return;
         }
         let toast_text = failure_toast(error, &edit, self.make_tags.get(), left);
@@ -535,6 +562,7 @@ mod tests {
         let mut state = EscapeState {
             menu: true,
             suggestions: true,
+            popover: true,
             row_text: true,
             tag_text: true,
             focus_in_details: true,
@@ -547,6 +575,7 @@ mod tests {
             steps.push(step);
             match step {
                 EscapeStep::CloseMenu => state.menu = false,
+                EscapeStep::ClosePopover => state.popover = false,
                 EscapeStep::CloseSuggestions => state.suggestions = false,
                 EscapeStep::EmptyTagText => state.tag_text = false,
                 EscapeStep::PutBackText => state.row_text = false,
@@ -560,6 +589,7 @@ mod tests {
             steps,
             [
                 EscapeStep::CloseMenu,
+                EscapeStep::ClosePopover,
                 EscapeStep::CloseSuggestions,
                 EscapeStep::EmptyTagText,
                 EscapeStep::PutBackText,
@@ -598,6 +628,77 @@ mod tests {
         assert_eq!(toast.text, "“Source” was not saved");
         let toast = failure_toast(&EditError::NotAllowed, &edit, true, Some("X"));
         assert_eq!(toast.text, "You can no longer edit items in this library");
+    }
+
+    #[test]
+    fn a_pick_that_failed_says_the_row_could_not_be_saved() {
+        let edit = Edit::Pick {
+            name: "Rating".to_owned(),
+        };
+        for error in [
+            no_answer(),
+            EditError::Failed {
+                detail: String::new(),
+            },
+        ] {
+            let toast = failure_toast(&error, &edit, true, None);
+            assert_eq!(toast.text, "Couldn't save “Rating”");
+            assert!(toast.retry);
+        }
+        // A refusal has no button, and a pick the core finds not valid is met as one.
+        for error in [
+            EditError::Refused {
+                detail: String::new(),
+            },
+            EditError::NotValid {
+                problem: hoard_core::viewer::ValueProblem::WrongType,
+            },
+        ] {
+            let toast = failure_toast(&error, &edit, true, None);
+            assert_eq!(toast.text, "Couldn't save “Rating”");
+            assert!(!toast.retry);
+        }
+        let toast = failure_toast(&EditError::NotAllowed, &edit, true, None);
+        assert_eq!(toast.text, "You can no longer edit items in this library");
+        assert!(!toast.retry);
+    }
+
+    #[test]
+    fn a_pick_that_failed_after_its_item_was_left_names_it_with_no_button() {
+        let edit = Edit::Pick {
+            name: "Rating".to_owned(),
+        };
+        let toast = failure_toast(&no_answer(), &edit, true, Some("Red panda, study 3"));
+        assert_eq!(toast.text, "Couldn't save “Rating” of “Red panda, study 3”");
+        assert!(!toast.retry);
+        let toast = failure_toast(&no_answer(), &edit, true, Some(""));
+        assert_eq!(toast.text, "Couldn't save “Rating”");
+        assert!(!toast.retry);
+        let toast = failure_toast(&EditError::NotAllowed, &edit, true, Some("X"));
+        assert_eq!(toast.text, "You can no longer edit items in this library");
+    }
+
+    #[test]
+    fn escape_closes_an_open_popover_before_anything_but_a_menu() {
+        let state = EscapeState {
+            popover: true,
+            suggestions: true,
+            row_text: true,
+            focus_in_details: true,
+            ..EscapeState::default()
+        };
+        assert_eq!(escape_step(state), EscapeStep::ClosePopover);
+        let state = EscapeState {
+            menu: true,
+            ..state
+        };
+        assert_eq!(escape_step(state), EscapeStep::CloseMenu);
+        let state = EscapeState {
+            menu: false,
+            popover: false,
+            ..state
+        };
+        assert_eq!(escape_step(state), EscapeStep::CloseSuggestions);
     }
 
     #[test]

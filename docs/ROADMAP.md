@@ -382,7 +382,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   its new order ([Keys in the details](design/gnome-screens.md#keys-in-the-details)).
   The title, the description and the fields show as they did until the next two
   slices.
-- [ ] `gnome-details-text` (medium; after `gnome-details-tags`): the rows that are
+- [x] `gnome-details-text` (medium; after `gnome-details-tags`): the rows that are
   typed in: [Title and Description](design/gnome-screens.md#title-and-description),
   and a text, the source, a web address and a number among
   [the fields](design/gnome-screens.md#a-row-for-each-type-of-field), every field of

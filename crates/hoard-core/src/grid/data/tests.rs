@@ -451,6 +451,41 @@ fn a_refreshed_page_changes_in_place_only_if_no_item_moved() {
 }
 
 #[test]
+fn a_change_met_while_its_pages_refresh_is_out_is_read_again_after_it() {
+    let mut data = learned(3);
+    data.store(ListKind::Items, 0, page(0, 3));
+    data.ask_refresh([0]);
+    assert_eq!(pages(&data.plan()), [(ListKind::Items, 0)]);
+    // A second change to the page comes while the first refresh's read is out: that
+    // read may have begun before it, so its answer must not end the refresh.
+    data.ask_refresh([0]);
+    data.answered(1, ListKind::Items, 0, answer(3, 0, page(0, 3)));
+    assert!(data.refresh.contains(&0));
+    assert_eq!(pages(&data.plan()), [(ListKind::Items, 0)]);
+    data.answered(1, ListKind::Items, 0, answer(3, 0, page(0, 3)));
+    assert!(!data.refresh.contains(&0));
+
+    // A change met before the read is sent needs no second read.
+    data.ask_refresh([0]);
+    data.ask_refresh([0]);
+    assert_eq!(pages(&data.plan()), [(ListKind::Items, 0)]);
+    data.answered(1, ListKind::Items, 0, answer(3, 0, page(0, 3)));
+    assert!(!data.refresh.contains(&0));
+
+    // A failed read ends what it was asked for as before, but not a later change.
+    data.ask_refresh([0]);
+    let _ = data.plan();
+    data.ask_refresh([0]);
+    data.answered(
+        1,
+        ListKind::Items,
+        0,
+        Err(crate::api::ClientError::Protocol { detail: "x".into() }),
+    );
+    assert!(data.refresh.contains(&0));
+}
+
+#[test]
 fn reads_of_an_earlier_generation_count_toward_the_limit_until_they_answer() {
     let mut data = learned(1000);
     data.shown = Some((250, 20));

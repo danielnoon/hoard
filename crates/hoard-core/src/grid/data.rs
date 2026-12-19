@@ -110,6 +110,9 @@ pub(super) struct Data {
     pub failure: Option<GridFailure>,
     /// Pages of items to read again with the same snapshot.
     pub refresh: BTreeSet<u32>,
+    /// Pages of `refresh` whose read was out when another change to them came: read
+    /// again once it answers.
+    pub refresh_again: BTreeSet<u32>,
     /// A reload of this device's own change is wanted once this generation's first
     /// reads have answered.
     pub reload_pending: bool,
@@ -197,6 +200,7 @@ impl Data {
             fields: Step::Todo,
             failure: None,
             refresh: BTreeSet::new(),
+            refresh_again: BTreeSet::new(),
             reload_pending: false,
             orphans: 0,
             reading: None,
@@ -255,6 +259,7 @@ impl Data {
             self.state.tiles_version += 1;
         }
         self.refresh.clear();
+        self.refresh_again.clear();
         if matches!(self.place(), Place::Collection { .. } | Place::Tag { .. }) {
             self.info = Step::Todo;
         }

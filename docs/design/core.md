@@ -658,7 +658,9 @@ before any request) and `HoardCore`:
     generation, makes the pages holding them be read again with the same snapshot; the
     page is applied in place (`tiles_version` rises) only if its count and its items,
     in order, are the stored page's, so a title or a badge changes in place and an item
-    that left or moved sets `may_have_changed` instead. Any other that touches the place,
+    that left or moved sets `may_have_changed` instead. A change to a page whose refresh
+    read is already out reads that page once more after the read answers, since the read
+    may have begun before the change. Any other that touches the place,
     and `reset` (`react_to_reset`), set `may_have_changed`, which
     `reload()` clears; counts and tiles stay as they were until then. The notices that
     name no items are met as an `items_changed` that touches the grid, by

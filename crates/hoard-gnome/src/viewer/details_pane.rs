@@ -5,6 +5,7 @@
 //! view and a bottom sheet. It is rebuilt only when what it shows changes.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,15 +16,25 @@ use gtk::{gio, glib};
 use hoard_core::grid::PathStep;
 use hoard_core::query::QueryEditor;
 use hoard_core::shell::{Abilities, Place};
-use hoard_core::viewer::{Details, ViewerState};
+use hoard_core::viewer::{Details, DetailsField, FieldKind, ViewerState};
 
 use crate::strings;
 use crate::tag_entry::{DetailsEvents, TagEntry};
 
 use super::details::{self, Form, PaneState, Value};
+use super::editing::Answered;
+use super::row_widgets::{OnSave, TypedRow};
+use super::text_rows::{Change, Left, RowKind, Save, outcome_of, value_text};
 
 /// The wait for the details after which a spinner shows.
 const SPINNER_AFTER: Duration = Duration::from_secs(1);
+
+/// Sets or clears a field of an item: its id, the item's name for a toast that comes
+/// late, the field's key and the row's name, the change and what is told of the answer.
+pub type SendField = dyn Fn(String, String, (String, String), Change, Answered);
+
+/// Text typed in the rows with these names was dropped, from the item with this name.
+pub type DroppedText = dyn Fn(&[String], &str);
 
 /// What the pane asks of the viewer.
 pub struct PaneEvents {
@@ -34,19 +45,159 @@ pub struct PaneEvents {
     pub retry: Box<dyn Fn()>,
     /// Makes what the tag entry of the editing form asks of the page; called once.
     pub tag_events: Box<dyn Fn() -> DetailsEvents>,
+    /// Sets or clears a field of an item.
+    pub field: Box<SendField>,
+    /// Text typed in the rows called so was dropped, from the item named so.
+    pub dropped: Box<DroppedText>,
+    /// The name of the item shown, its title or else its file's name.
+    pub item_name: Box<dyn Fn() -> String>,
+}
+
+/// How a field's row is made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    /// Typed in.
+    Typed(RowKind),
+    /// Shown as the other form shows a field, until its slice makes it a control.
+    Property,
+}
+
+/// The shape of the row of `field`.
+fn shape_of(field: &DetailsField) -> Shape {
+    let kind = match field.kind {
+        FieldKind::Text => RowKind::Text,
+        FieldKind::Url => RowKind::Url,
+        FieldKind::Number => RowKind::Number,
+        _ => return Shape::Property,
+    };
+    if field.editable {
+        Shape::Typed(kind)
+    } else {
+        Shape::Property
+    }
+}
+
+/// A field's row in the editing form, kept while its key and shape stay.
+enum FieldRow {
+    Typed(Rc<TypedRow>),
+    Property(PropertyRow),
+}
+
+struct FieldEntry {
+    key: String,
+    shape: Shape,
+    row: FieldRow,
+}
+
+impl FieldEntry {
+    /// The widgets the row has in its group, in order.
+    fn widgets(&self) -> Vec<gtk::Widget> {
+        match &self.row {
+            FieldRow::Typed(row) => vec![row.row(), row.note_row()],
+            FieldRow::Property(row) => vec![row.row.clone().upcast()],
+        }
+    }
+}
+
+/// A row in the `property` style whose value is set in place, left out of sight when it
+/// has none.
+struct PropertyRow {
+    row: adw::ActionRow,
+    icon: gtk::Image,
+    /// The address the row opens.
+    target: Rc<RefCell<Option<String>>>,
+}
+
+impl PropertyRow {
+    fn new() -> PropertyRow {
+        let row = property_row("", "");
+        let icon = gtk::Image::from_icon_name("adw-external-link-symbolic");
+        icon.set_visible(false);
+        row.add_suffix(&icon);
+        row.set_visible(false);
+        let target: Rc<RefCell<Option<String>>> = Rc::default();
+        row.connect_activated({
+            let target = target.clone();
+            move |row| {
+                let Some(address) = target.borrow().clone() else {
+                    return;
+                };
+                let window = row.root().and_downcast::<gtk::Window>();
+                gtk::UriLauncher::new(&address).launch(
+                    window.as_ref(),
+                    gio::Cancellable::NONE,
+                    |result| {
+                        if let Err(error) = result {
+                            eprintln!("hoard-gnome: could not open the link: {error}");
+                        }
+                    },
+                );
+            }
+        });
+        PropertyRow { row, icon, target }
+    }
+
+    fn update(&self, name: &str, value: Option<Value>) {
+        let Some(value) = value else {
+            self.row.set_visible(false);
+            return;
+        };
+        self.row.set_visible(true);
+        self.row.set_title(name);
+        let widget = self.row.upcast_ref::<gtk::Widget>();
+        widget.reset_property(gtk::AccessibleProperty::Label);
+        let (subtitle, target) = match value {
+            Value::Text(text) => (text, None),
+            Value::Stars { filled } => {
+                widget.update_property(&[gtk::accessible::Property::Label(&format!(
+                    "{name}, {}",
+                    details::stars_label(filled)
+                ))]);
+                (details::stars_text(filled), None)
+            }
+            Value::Link { text, target } => (text, Some(target)),
+        };
+        self.row.set_subtitle(&subtitle);
+        self.row.set_subtitle_selectable(target.is_none());
+        self.row.set_activatable(target.is_some());
+        self.icon.set_visible(target.is_some());
+        *self.target.borrow_mut() = target;
+    }
 }
 
 /// The editing form: made once, and its values set in place.
 struct EditForm {
     root: gtk::Box,
-    head: gtk::Box,
+    /// The untitled group: Title and Description.
+    head: adw::PreferencesGroup,
+    title: Rc<TypedRow>,
+    description: Rc<TypedRow>,
     tags: gtk::Box,
     entry: TagEntry,
-    /// The sections that are not typed in: Collections, Fields, File, and what stands in
-    /// their place while the details load or could not be read.
-    rest: gtk::Box,
-    /// The title and description the head shows, to draw it again only when they change.
-    head_shows: RefCell<Option<(Option<String>, Option<String>)>>,
+    /// Collections, and what stands in the sections' place while the details load or
+    /// could not be read.
+    above: gtk::Box,
+    /// Fields, whose rows are kept.
+    fields_section: gtk::Box,
+    fields_group: adw::PreferencesGroup,
+    fields: RefCell<Vec<FieldEntry>>,
+    /// File.
+    below: gtk::Box,
+    /// What a typed row asks when it is to save.
+    on_save: OnSave,
+}
+
+impl EditForm {
+    /// Every row typed in, Title and Description first.
+    fn typed_rows(&self) -> Vec<Rc<TypedRow>> {
+        let mut rows = vec![self.title.clone(), self.description.clone()];
+        for entry in &*self.fields.borrow() {
+            if let FieldRow::Typed(row) = &entry.row {
+                rows.push(row.clone());
+            }
+        }
+        rows
+    }
 }
 
 /// What was drawn last, to draw again only when it changes.
@@ -164,7 +315,11 @@ impl DetailsPane {
                 let root = self.edit_form();
                 self.scrolled.set_child(Some(&root));
             }
-            Form::Viewing => self.scrolled.set_child(Some(&self.content)),
+            Form::Viewing => {
+                // Text typed and not saved is dropped, as it is when its item is left.
+                self.drop_rows();
+                self.scrolled.set_child(Some(&self.content));
+            }
         }
         // What was drawn is of the other form.
         *self.drawn.borrow_mut() = None;
@@ -187,7 +342,33 @@ impl DetailsPane {
             .margin_start(12)
             .margin_end(12)
             .build();
-        let head = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let on_save: OnSave = {
+            let weak = Rc::downgrade(self);
+            Rc::new(move |row| {
+                if let Some(pane) = weak.upgrade() {
+                    pane.save_row(row);
+                }
+            })
+        };
+        let title = TypedRow::new(
+            "title",
+            strings::edit_title(),
+            RowKind::Text,
+            false,
+            on_save.clone(),
+        );
+        let description = TypedRow::new(
+            "description",
+            strings::edit_description(),
+            RowKind::Text,
+            false,
+            on_save.clone(),
+        );
+        let head = adw::PreferencesGroup::new();
+        for row in [&title, &description] {
+            head.add(&row.row());
+            head.add(&row.note_row());
+        }
         let entry = TagEntry::new_details(
             self.editor.clone().expect("the form needs the editor"),
             self.abilities.get().make_tags,
@@ -196,17 +377,30 @@ impl DetailsPane {
         let tags = gtk::Box::new(gtk::Orientation::Vertical, 6);
         tags.append(&text_label(strings::place_tags(), &["heading"]));
         tags.append(entry.widget());
-        let rest = gtk::Box::new(gtk::Orientation::Vertical, 18);
+        let above = gtk::Box::new(gtk::Orientation::Vertical, 18);
+        let fields_group = adw::PreferencesGroup::new();
+        let fields_section = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        fields_section.append(&text_label(strings::details_fields(), &["heading"]));
+        fields_section.append(&fields_group);
+        let below = gtk::Box::new(gtk::Orientation::Vertical, 18);
         root.append(&head);
         root.append(&tags);
-        root.append(&rest);
+        root.append(&above);
+        root.append(&fields_section);
+        root.append(&below);
         *self.edit.borrow_mut() = Some(EditForm {
             root: root.clone(),
             head,
+            title,
+            description,
             tags,
             entry,
-            rest,
-            head_shows: RefCell::new(None),
+            above,
+            fields_section,
+            fields_group,
+            fields: RefCell::default(),
+            below,
+            on_save,
         });
         root
     }
@@ -230,7 +424,7 @@ impl DetailsPane {
     /// The box the sections go into.
     fn sections_box(&self) -> gtk::Box {
         match &*self.edit.borrow() {
-            Some(edit) if self.form.get() == Form::Editing => edit.rest.clone(),
+            Some(edit) if self.form.get() == Form::Editing => edit.above.clone(),
             _ => self.content.clone(),
         }
     }
@@ -303,7 +497,7 @@ impl DetailsPane {
             state: pane,
             details: state.details.clone(),
         };
-        // The tag entry is set in place and never drawn again.
+        // The tag entry and the rows are set in place and never drawn again.
         if self.form.get() == Form::Editing
             && let Some(edit) = &*self.edit.borrow()
         {
@@ -313,6 +507,7 @@ impl DetailsPane {
                 .map(|details| details.tags.as_slice())
                 .unwrap_or_default();
             edit.entry.update(drawn.item.clone(), tags);
+            self.update_rows(edit, state, pane);
         }
         if self.drawn.borrow().as_ref() == Some(&drawn) {
             return;
@@ -320,28 +515,28 @@ impl DetailsPane {
         // A rebuild removes what had the focus: it goes back to the media.
         let drawn_into = self.sections_box();
         let focus = self.root.root().and_then(|root| root.focus());
-        let had_focus = focus
-            .as_ref()
-            .is_some_and(|focus| focus.is_ancestor(&drawn_into));
-        let in_tags = self.edit.borrow().as_ref().is_some_and(|edit| {
-            self.form.get() == Form::Editing
-                && focus
-                    .as_ref()
-                    .is_some_and(|focus| focus.is_ancestor(&edit.tags))
-        });
-        let head_changed = self.head_changed(&drawn);
-        let in_head = head_changed
-            && self.edit.borrow().as_ref().is_some_and(|edit| {
-                self.form.get() == Form::Editing
-                    && focus
-                        .as_ref()
-                        .is_some_and(|focus| focus.is_ancestor(&edit.head))
+        let in_drawn = |widget: &gtk::Widget| {
+            focus
+                .as_ref()
+                .is_some_and(|focus| focus.is_ancestor(widget))
+        };
+        let had_focus = in_drawn(drawn_into.upcast_ref())
+            || self.edit.borrow().as_ref().is_some_and(|edit| {
+                self.form.get() == Form::Editing && in_drawn(edit.below.upcast_ref())
             });
-        self.draw(&drawn, head_changed);
-        if had_focus || in_head {
+        // The form's own parts are not drawn again, but they give way to the load's
+        // failure or to an item that is gone.
+        let in_form = self.edit.borrow().as_ref().is_some_and(|edit| {
+            self.form.get() == Form::Editing
+                && (in_drawn(edit.tags.upcast_ref())
+                    || in_drawn(edit.head.upcast_ref())
+                    || in_drawn(edit.fields_section.upcast_ref()))
+        });
+        self.draw(&drawn);
+        if had_focus {
             self.focus_target.grab_focus();
         }
-        if in_tags {
+        if in_form {
             match details::tags_focus_goes(drawn.state) {
                 details::FocusGoes::Stays => {}
                 details::FocusGoes::Media => {
@@ -367,45 +562,26 @@ impl DetailsPane {
         *self.drawn.borrow_mut() = Some(drawn);
     }
 
-    /// Whether the editing form's head must be drawn again for `drawn`: it is when what it
-    /// shows changed. Always for the other form, which has no head of its own.
-    fn head_changed(&self, drawn: &Drawn) -> bool {
-        let edit = self.edit.borrow();
-        let Some(edit) = edit.as_ref().filter(|_| self.form.get() == Form::Editing) else {
-            return true;
-        };
-        let shows = (drawn.state != PaneState::Gone).then(|| {
-            (
-                drawn.title.clone(),
-                drawn
-                    .details
-                    .as_ref()
-                    .and_then(|details| details.description.clone())
-                    .filter(|description| !description.is_empty()),
-            )
-        });
-        let changed = *edit.head_shows.borrow() != shows;
-        *edit.head_shows.borrow_mut() = shows;
-        changed
-    }
-
-    fn draw(self: &Rc<Self>, drawn: &Drawn, head_changed: bool) {
+    fn draw(self: &Rc<Self>, drawn: &Drawn) {
         self.retry_button.borrow_mut().take();
+        let editing = self.form.get() == Form::Editing;
         let into = self.sections_box();
         while let Some(child) = into.first_child() {
             into.remove(&child);
         }
-        // The editing form's head is its own box, and its tag entry stays.
-        let head_into = match &*self.edit.borrow() {
-            Some(edit) if self.form.get() == Form::Editing => {
-                while head_changed && let Some(child) = edit.head.first_child() {
-                    edit.head.remove(&child);
-                }
-                edit.tags.set_visible(details::tags_shown(drawn.state));
-                edit.head.clone()
+        // The editing form's title, description, tag entry and fields are its own and
+        // stay; they show unless the read failed or the item is gone.
+        if let Some(edit) = &*self.edit.borrow()
+            && editing
+        {
+            while let Some(child) = edit.below.first_child() {
+                edit.below.remove(&child);
             }
-            _ => self.content.clone(),
-        };
+            let shown = details::tags_shown(drawn.state);
+            edit.head.set_visible(shown);
+            edit.tags.set_visible(shown);
+            edit.fields_section.set_visible(shown);
+        }
         if drawn.state == PaneState::Gone {
             return;
         }
@@ -413,7 +589,7 @@ impl DetailsPane {
         let description = details
             .and_then(|details| details.description.clone())
             .filter(|description| !description.is_empty());
-        if head_changed && (drawn.title.is_some() || description.is_some()) {
+        if !editing && (drawn.title.is_some() || description.is_some()) {
             let head = gtk::Box::new(gtk::Orientation::Vertical, 6);
             if let Some(title) = &drawn.title {
                 head.append(&text_label(title, &["title-2"]));
@@ -421,10 +597,12 @@ impl DetailsPane {
             if let Some(description) = &description {
                 head.append(&text_label(description, &["dim-label"]));
             }
-            head_into.append(&head);
+            self.content.append(&head);
         }
         match drawn.state {
             PaneState::Title | PaneState::Gone => {}
+            // The editing form shows it at the end of the Title row.
+            PaneState::Spinner if editing => {}
             PaneState::Spinner => {
                 let spinner = adw::Spinner::builder()
                     .halign(gtk::Align::Center)
@@ -465,8 +643,247 @@ impl DetailsPane {
         }
     }
 
-    /// The sections that have something in them.
+    /// Sets the rows typed in to `state`: each shows what the library holds, or is empty
+    /// and takes no change while the details are read, failed or gone.
+    fn update_rows(self: &Rc<Self>, edit: &EditForm, state: &ViewerState, pane: PaneState) {
+        let item = state.item.as_ref().map(|item| item.id.as_str());
+        match (&state.details, item, pane) {
+            (Some(details), Some(item), PaneState::Ready) => {
+                let held = |text: &Option<String>| text.clone().unwrap_or_default();
+                edit.title.set_loading(false);
+                edit.title.show(item, &held(&details.title), None);
+                edit.description
+                    .show(item, &held(&details.description), None);
+                self.sync_fields(edit, item, &details.fields);
+            }
+            _ => {
+                for row in edit.typed_rows() {
+                    row.unload();
+                }
+                edit.title.set_loading(pane == PaneState::Spinner);
+                for entry in &*edit.fields.borrow() {
+                    if let FieldRow::Property(row) = &entry.row {
+                        row.update("", None);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Sets the fields' rows as `fields` lists them: made again only when the keys or
+    /// their shapes change, set in place otherwise.
+    fn sync_fields(self: &Rc<Self>, edit: &EditForm, item: &str, fields: &[DetailsField]) {
+        let same = {
+            let entries = edit.fields.borrow();
+            entries.len() == fields.len()
+                && entries
+                    .iter()
+                    .zip(fields)
+                    .all(|(entry, field)| entry.key == field.key && entry.shape == shape_of(field))
+        };
+        if !same {
+            self.relayout_fields(edit, fields);
+        }
+        let zone = glib::TimeZone::local();
+        for (entry, field) in edit.fields.borrow().iter().zip(fields) {
+            let name = details::field_name(field);
+            match &entry.row {
+                FieldRow::Typed(row) => {
+                    row.set_name(&name);
+                    row.show(item, &value_text(field.value.as_ref()), field.link.clone());
+                }
+                FieldRow::Property(row) => row.update(&name, details::field_shown(field, &zone)),
+            }
+        }
+    }
+
+    /// Puts the fields' rows in the order of `fields`. A row whose key and shape stay is
+    /// kept, with what is typed in it; one for a field that is no more, or that has
+    /// another shape, goes, and text not saved in it is dropped with a toast.
+    fn relayout_fields(self: &Rc<Self>, edit: &EditForm, fields: &[DetailsField]) {
+        let focused = edit
+            .typed_rows()
+            .into_iter()
+            .find(|row| row.has_focus())
+            .map(|row| row.key().to_owned());
+        let wanted: HashMap<&str, Shape> = fields
+            .iter()
+            .map(|field| (field.key.as_str(), shape_of(field)))
+            .collect();
+        let mut kept: HashMap<String, FieldEntry> = HashMap::new();
+        let mut dropped = Vec::new();
+        for entry in edit.fields.take() {
+            let stays = wanted.get(entry.key.as_str()) == Some(&entry.shape);
+            if !stays && let FieldRow::Typed(row) = &entry.row {
+                let text = row.text();
+                if row.model().dropped(&text) {
+                    dropped.push(row.name());
+                }
+                // Its text is gone: leaving it must not save it.
+                row.unload();
+            }
+            for widget in entry.widgets() {
+                edit.fields_group.remove(&widget);
+            }
+            if stays {
+                kept.insert(entry.key.clone(), entry);
+            }
+        }
+        let mut entries = Vec::new();
+        for field in fields {
+            let entry = kept
+                .remove(&field.key)
+                .unwrap_or_else(|| self.new_entry(edit, field));
+            for widget in entry.widgets() {
+                edit.fields_group.add(&widget);
+            }
+            entries.push(entry);
+        }
+        *edit.fields.borrow_mut() = entries;
+        if let Some(key) = focused
+            && let Some(row) = edit.typed_rows().into_iter().find(|row| row.key() == key)
+            && !row.has_focus()
+        {
+            row.grab_focus();
+        }
+        if !dropped.is_empty() {
+            (self.events.dropped)(&dropped, &(self.events.item_name)());
+        }
+    }
+
+    fn new_entry(&self, edit: &EditForm, field: &DetailsField) -> FieldEntry {
+        let shape = shape_of(field);
+        let row = match shape {
+            Shape::Typed(kind) => FieldRow::Typed(TypedRow::new(
+                &field.key,
+                &details::field_name(field),
+                kind,
+                field.key == "source" || kind == RowKind::Url,
+                edit.on_save.clone(),
+            )),
+            Shape::Property => FieldRow::Property(PropertyRow::new()),
+        };
+        FieldEntry {
+            key: field.key.clone(),
+            shape,
+            row,
+        }
+    }
+
+    /// Every row typed in.
+    fn rows(&self) -> Vec<Rc<TypedRow>> {
+        self.edit
+            .borrow()
+            .as_ref()
+            .map(EditForm::typed_rows)
+            .unwrap_or_default()
+    }
+
+    /// Saves the text of `row` to the item it began on, when it is not what the library
+    /// holds.
+    fn save_row(&self, row: &Rc<TypedRow>) {
+        let text = row.text();
+        let save = row.model().save(&text);
+        if let Save::Send { item, change } = save {
+            let title = (self.events.item_name)();
+            let weak = Rc::downgrade(row);
+            let kind = row.kind();
+            let answered_item = item.clone();
+            (self.events.field)(
+                item,
+                title,
+                (row.key().to_owned(), row.name()),
+                change,
+                Box::new(move |result| {
+                    if let Some(row) = weak.upgrade() {
+                        let error = result.as_ref().err().map(|error| outcome_of(error, kind));
+                        row.answered(&answered_item, error);
+                    }
+                }),
+            );
+        }
+        row.refresh();
+    }
+
+    /// Saves every row's text: the details close, the window closes.
+    pub fn save_typed(&self) {
+        for row in self.rows() {
+            self.save_row(&row);
+        }
+    }
+
+    /// The item is left, `item_name` naming it: text typed goes to the item it was typed
+    /// on, and what cannot be saved is dropped with a toast. Called before the pane shows
+    /// the next item.
+    pub fn leave_item(&self, item_name: &str) {
+        let mut dropped = Vec::new();
+        for row in self.rows() {
+            let text = row.text();
+            let left = row.model().leave(&text);
+            match left {
+                Left::Sent { item, change } => (self.events.field)(
+                    item,
+                    item_name.to_owned(),
+                    (row.key().to_owned(), row.name()),
+                    change,
+                    Box::new(|_| {}),
+                ),
+                Left::Dropped => dropped.push(row.name()),
+                Left::Nothing => {}
+            }
+            row.refresh();
+        }
+        if !dropped.is_empty() {
+            (self.events.dropped)(&dropped, item_name);
+        }
+    }
+
+    /// The form gives way to the other: text not saved is dropped as it is when the item
+    /// is left.
+    fn drop_rows(&self) {
+        let mut dropped = Vec::new();
+        for row in self.rows() {
+            let text = row.text();
+            if row.model().dropped(&text) {
+                dropped.push(row.name());
+            }
+            row.unload();
+        }
+        if !dropped.is_empty() {
+            (self.events.dropped)(&dropped, &(self.events.item_name)());
+        }
+    }
+
+    /// The row typed in that has the focus.
+    fn focused_row(&self) -> Option<Rc<TypedRow>> {
+        if self.form.get() != Form::Editing {
+            return None;
+        }
+        self.rows().into_iter().find(|row| row.has_focus())
+    }
+
+    /// Whether the focus is in a row that holds text Escape would put back.
+    pub fn row_text_unsaved(&self) -> bool {
+        self.focused_row().is_some_and(|row| row.has_unsaved())
+    }
+
+    /// Escape: puts back what the library holds in the row with the focus.
+    pub fn put_back_text(&self) {
+        if let Some(row) = self.focused_row() {
+            row.put_back();
+        }
+    }
+
+    /// Shows a spinner at the end of each row whose key `busy` says is slow.
+    pub fn set_busy(&self, busy: &dyn Fn(&str) -> bool) {
+        for row in self.rows() {
+            row.set_busy(busy(row.key()));
+        }
+    }
+
+    /// The sections that have something in them. The editing form keeps its Fields.
     fn sections(self: &Rc<Self>, details: &Details) {
+        let editing = self.form.get() == Form::Editing;
         // The editing form has the tags in its entry.
         if !details.tags.is_empty() && self.form.get() == Form::Viewing {
             let chips = chips();
@@ -493,6 +910,19 @@ impl DetailsPane {
                 chips.append(&chip);
             }
             self.section(strings::collections_heading(), &chips);
+        }
+        if editing {
+            let group = adw::PreferencesGroup::new();
+            for (name, value) in details::file_rows(&details.files) {
+                group.add(&property_row(&name, &value));
+            }
+            if let Some(edit) = &*self.edit.borrow() {
+                let section = gtk::Box::new(gtk::Orientation::Vertical, 6);
+                section.append(&text_label(strings::details_file(), &["heading"]));
+                section.append(&group);
+                edit.below.append(&section);
+            }
+            return;
         }
         // A field shows only when the item has a value for it.
         let zone = glib::TimeZone::local();

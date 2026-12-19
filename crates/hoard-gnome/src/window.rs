@@ -2343,6 +2343,9 @@ impl Window {
     /// background without it.
     pub fn hide(&self) {
         if let Some(viewer) = &*self.content.viewer.borrow() {
+            // What is being typed in the details is saved, and counted among the edits
+            // quitting waits for.
+            viewer.save_typed();
             viewer.stop_playback();
         }
         self.window.set_visible(false);

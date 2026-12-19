@@ -221,3 +221,10 @@ entry.hoard-search-entry.empty > image.right {
 .drop-overlay {
   background-color: alpha(@window_bg_color, 0.9);
 }
+
+/* The description's text view in the editing details: no background of its own, so that
+   it sits in its row as an entry row's text does. */
+textview.hoard-description,
+textview.hoard-description text {
+  background: transparent;
+}

@@ -1,6 +1,8 @@
-//! Editing an item's tags from the details: each change is one command of the core's
-//! viewer, spawned on the main loop, counted for quitting, and answered with a toast when
-//! it did not work (docs/design/gnome-screens.md, Saving, An edit that is not saved).
+//! Editing an item from the details, its tags and the text of its rows: each change is
+//! one command of the core's viewer, spawned on the main loop, counted for quitting, and
+//! answered with a toast when it did not work and its item was left (docs/design/
+//! gnome-screens.md, Saving, An edit that is not saved). A row of text still shown says
+//! so in its own note, from the answer it is given.
 //!
 //! What decides is in functions without GTK: [`failure_toast`] and [`escape_step`].
 
@@ -17,12 +19,18 @@ use hoard_core::viewer::{EditError, ItemViewer};
 use crate::pending;
 use crate::strings;
 
+use super::text_rows::{Change, dropped_toast};
+
 /// The wait for an answer after which a spinner shows.
 const SPINNER_AFTER: Duration = Duration::from_secs(1);
 
-/// One edit of an item's tags, as the toast tells of it.
+/// One edit of an item, as the toast tells of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Edit {
+    /// The text of the row called `name`.
+    Field {
+        name: String,
+    },
     /// `suggested`: the tag was chosen from the suggestions, not typed as a name.
     Add {
         name: String,
@@ -60,6 +68,8 @@ pub fn failure_toast(
     }
     let named = left.map(|name| (!name.trim().is_empty()).then_some(name));
     let text = match (edit, named.flatten()) {
+        (Edit::Field { name }, None) => strings::field_not_saved_unnamed(name),
+        (Edit::Field { name }, Some(item)) => strings::field_not_saved(name, item),
         (Edit::Add { name, .. }, None) => strings::could_not_add_tag(name),
         (Edit::Remove { name }, None) => strings::could_not_remove_tag(name),
         (Edit::Add { name, .. }, Some(item)) => strings::could_not_add_tag_to_item(name, item),
@@ -78,6 +88,8 @@ pub struct EscapeState {
     pub menu: bool,
     /// The tag entry's suggestions are open.
     pub suggestions: bool,
+    /// The focus is in a row typed in that holds text not saved.
+    pub row_text: bool,
     /// The focus is in the tag entry, which holds text that was not entered.
     pub tag_text: bool,
     pub focus_in_details: bool,
@@ -92,6 +104,7 @@ pub enum EscapeStep {
     CloseMenu,
     CloseSuggestions,
     EmptyTagText,
+    PutBackText,
     FocusMedia,
     LeaveFullscreen,
     CloseSheet,
@@ -107,6 +120,8 @@ pub fn escape_step(state: EscapeState) -> EscapeStep {
         EscapeStep::CloseSuggestions
     } else if state.tag_text {
         EscapeStep::EmptyTagText
+    } else if state.row_text {
+        EscapeStep::PutBackText
     } else if state.focus_in_details {
         EscapeStep::FocusMedia
     } else if state.fullscreen {
@@ -118,29 +133,57 @@ pub fn escape_step(state: EscapeState) -> EscapeStep {
     }
 }
 
-/// The edits past a second without an answer, counted by item: the spinner shows for
-/// the item shown only.
+/// The lane of the tags, in [`Slow`]; a row's is its field's key.
+pub const TAGS: &str = "tags";
+
+/// The edits past a second without an answer, counted by item and lane (the tags, or a
+/// field by its key): a spinner shows at the end of the place the edit is of, for the
+/// item shown only.
 #[derive(Debug, Default)]
-struct Slow(HashMap<String, u32>);
+struct Slow(HashMap<(String, String), u32>);
 
 impl Slow {
-    fn begin(&mut self, item: &str) {
-        *self.0.entry(item.to_owned()).or_default() += 1;
+    fn begin(&mut self, item: &str, lane: &str) {
+        *self
+            .0
+            .entry((item.to_owned(), lane.to_owned()))
+            .or_default() += 1;
     }
 
-    fn end(&mut self, item: &str) {
-        if let Some(count) = self.0.get_mut(item) {
+    fn end(&mut self, item: &str, lane: &str) {
+        let key = (item.to_owned(), lane.to_owned());
+        if let Some(count) = self.0.get_mut(&key) {
             *count -= 1;
             if *count == 0 {
-                self.0.remove(item);
+                self.0.remove(&key);
             }
         }
     }
 
-    fn busy(&self, shown: Option<&str>) -> bool {
-        shown.is_some_and(|item| self.0.contains_key(item))
+    fn busy(&self, shown: Option<&str>, lane: &str) -> bool {
+        shown.is_some_and(|item| self.0.contains_key(&(item.to_owned(), lane.to_owned())))
     }
 }
+
+/// What a command does.
+#[derive(Clone, Debug)]
+enum Command {
+    Add(TagToAdd),
+    Remove(i64),
+    Field { key: String, change: Change },
+}
+
+impl Command {
+    fn lane(&self) -> &str {
+        match self {
+            Command::Field { key, .. } => key,
+            _ => TAGS,
+        }
+    }
+}
+
+/// Told the answer to a command on a field, before any toast.
+pub type Answered = Box<dyn FnOnce(&Result<(), EditError>)>;
 
 /// The commands that edit the tags of an item, begun from the details.
 pub struct Edits {
@@ -152,15 +195,16 @@ pub struct Edits {
     /// The toast with Try Again that is up.
     retry: RefCell<Option<adw::Toast>>,
     slow: RefCell<Slow>,
-    /// Told whether a command on the item shown is slow.
-    on_slow: Box<dyn Fn(bool)>,
+    /// Told that a command on the item shown became slow or was answered, or the item
+    /// shown changed: what is busy is asked of [`Edits::busy`].
+    on_slow: Box<dyn Fn()>,
 }
 
 impl Edits {
     pub fn new(
         viewer: Arc<ItemViewer>,
         toasts: adw::ToastOverlay,
-        on_slow: Box<dyn Fn(bool)>,
+        on_slow: Box<dyn Fn()>,
     ) -> Rc<Edits> {
         Rc::new(Edits {
             viewer,
@@ -187,8 +231,44 @@ impl Edits {
     }
 
     fn refresh_busy(&self) {
-        let busy = self.slow.borrow().busy(self.shown.borrow().as_deref());
-        (self.on_slow)(busy);
+        (self.on_slow)();
+    }
+
+    /// A toast that text typed in the rows called `fields` of the item named `item` was
+    /// dropped, when the item was left or the row went.
+    pub fn dropped(&self, fields: &[String], item: &str) {
+        if let Some(text) = dropped_toast(fields, item) {
+            self.toasts.add_toast(adw::Toast::new(&text));
+        }
+    }
+
+    /// Whether a command of `lane` ([`TAGS`], or a field's key) on the item shown is
+    /// past a second without an answer.
+    pub fn busy(&self, lane: &str) -> bool {
+        self.slow
+            .borrow()
+            .busy(self.shown.borrow().as_deref(), lane)
+    }
+
+    /// A toast that text typed in the rows called `fields` of the item named `item` was
+    /// dropped, when the item was left or the row went.
+    pub fn dropped(&self, fields: &[String], item: &str) {
+        if let Some(text) = dropped_toast(fields, item) {
+            self.toasts.add_toast(adw::Toast::new(&text));
+        }
+    }
+
+    /// Whether a command of `lane` ([`TAGS`], or a field's key) on the item shown is
+    /// past a second without an answer.
+    pub fn busy(&self, lane: &str) -> bool {
+        self.slow
+            .borrow()
+            .busy(self.shown.borrow().as_deref(), lane)
+    }
+
+    /// The id of the item the viewer shows.
+    pub fn shown(&self) -> Option<String> {
+        self.shown.borrow().clone()
     }
 
     fn dismiss_retry(&self) {
@@ -207,12 +287,39 @@ impl Edits {
         suggested: bool,
     ) {
         let edit = Edit::Add { name, suggested };
-        self.send(item, title, edit, Some(tag), None);
+        self.send(item, title, edit, Command::Add(tag), None);
     }
 
     /// Takes the tag `tag`, called `name`, off the item `item`.
     pub fn remove(self: &Rc<Self>, item: String, title: String, tag: i64, name: String) {
-        self.send(item, title, Edit::Remove { name }, None, Some(tag));
+        self.send(
+            item,
+            title,
+            Edit::Remove { name },
+            Command::Remove(tag),
+            None,
+        );
+    }
+
+    /// Sets or clears the field `key` of the item `item`, whose row is called `name`,
+    /// `title` naming the item for a toast that comes late. `answered` is told first,
+    /// and a failure is a toast only when the item has been left.
+    pub fn field(
+        self: &Rc<Self>,
+        item: String,
+        title: String,
+        (key, name): (String, String),
+        change: Change,
+        answered: Answered,
+    ) {
+        let edit = Edit::Field { name };
+        self.send(
+            item,
+            title,
+            edit,
+            Command::Field { key, change },
+            Some(answered),
+        );
     }
 
     fn send(
@@ -220,39 +327,51 @@ impl Edits {
         item: String,
         title: String,
         edit: Edit,
-        add: Option<TagToAdd>,
-        remove: Option<i64>,
+        command: Command,
+        answered: Option<Answered>,
     ) {
         // The field is edited again: an older Try Again must not send over this.
         self.dismiss_retry();
         let this = self.clone();
         let guard = pending::app().begin();
         let is_slow = Rc::new(Cell::new(false));
+        let lane = command.lane().to_owned();
         let slow = glib::timeout_add_local_once(SPINNER_AFTER, {
             let this = self.clone();
             let is_slow = is_slow.clone();
             let item = item.clone();
+            let lane = lane.clone();
             move || {
                 is_slow.set(true);
-                this.slow.borrow_mut().begin(&item);
+                this.slow.borrow_mut().begin(&item, &lane);
                 this.refresh_busy();
             }
         });
         glib::spawn_future_local(async move {
-            let answer = match (&add, remove) {
-                (Some(tag), _) => this.viewer.add_tag(item.clone(), tag.clone()).await,
-                (None, Some(tag)) => this.viewer.remove_tag(item.clone(), tag).await,
-                (None, None) => Ok(()),
+            let answer = match &command {
+                Command::Add(tag) => this.viewer.add_tag(item.clone(), tag.clone()).await,
+                Command::Remove(tag) => this.viewer.remove_tag(item.clone(), *tag).await,
+                Command::Field { key, change } => match change {
+                    Change::Set(value) => {
+                        this.viewer
+                            .set_field(item.clone(), key.clone(), value.clone())
+                            .await
+                    }
+                    Change::Clear => this.viewer.clear_field(item.clone(), key.clone()).await,
+                },
             };
             drop(guard);
             if is_slow.get() {
-                this.slow.borrow_mut().end(&item);
+                this.slow.borrow_mut().end(&item, &lane);
                 this.refresh_busy();
             } else {
                 slow.remove();
             }
+            if let Some(answered) = answered {
+                answered(&answer);
+            }
             if let Err(error) = answer {
-                this.failed(item, title, edit, add, remove, &error);
+                this.failed(item, title, edit, command, &error);
             }
         });
     }
@@ -262,12 +381,17 @@ impl Edits {
         item: String,
         title: String,
         edit: Edit,
-        add: Option<TagToAdd>,
-        remove: Option<i64>,
+        command: Command,
         error: &EditError,
     ) {
         let left =
             (self.shown.borrow().as_deref() != Some(item.as_str())).then_some(title.as_str());
+        // A row of text still shown says so itself; an item that is gone needs no words.
+        if matches!(edit, Edit::Field { .. })
+            && (left.is_none() || matches!(error, EditError::Gone))
+        {
+            return;
+        }
         let toast_text = failure_toast(error, &edit, self.make_tags.get(), left);
         let toast = adw::Toast::new(&toast_text.text);
         if toast_text.retry {
@@ -282,8 +406,8 @@ impl Edits {
                         item.clone(),
                         title.clone(),
                         edit.clone(),
-                        add.clone(),
-                        remove,
+                        command.clone(),
+                        None,
                     );
                 }
             });
@@ -364,16 +488,21 @@ mod tests {
     #[test]
     fn the_spinner_counts_slow_edits_by_item() {
         let mut slow = Slow::default();
-        assert!(!slow.busy(Some("a")));
-        slow.begin("a");
-        slow.begin("a");
-        assert!(slow.busy(Some("a")));
-        assert!(!slow.busy(Some("b")));
-        assert!(!slow.busy(None));
-        slow.end("a");
-        assert!(slow.busy(Some("a")));
-        slow.end("a");
-        assert!(!slow.busy(Some("a")));
+        assert!(!slow.busy(Some("a"), TAGS));
+        slow.begin("a", TAGS);
+        slow.begin("a", TAGS);
+        slow.begin("a", "source");
+        assert!(slow.busy(Some("a"), TAGS));
+        assert!(slow.busy(Some("a"), "source"));
+        assert!(!slow.busy(Some("a"), "artist"));
+        assert!(!slow.busy(Some("b"), TAGS));
+        assert!(!slow.busy(None, TAGS));
+        slow.end("a", TAGS);
+        assert!(slow.busy(Some("a"), TAGS));
+        slow.end("a", TAGS);
+        assert!(!slow.busy(Some("a"), TAGS));
+        slow.end("a", "source");
+        assert!(!slow.busy(Some("a"), "source"));
     }
 
     #[test]
@@ -428,6 +557,7 @@ mod tests {
         let mut state = EscapeState {
             menu: true,
             suggestions: true,
+            row_text: true,
             tag_text: true,
             focus_in_details: true,
             fullscreen: true,
@@ -441,6 +571,7 @@ mod tests {
                 EscapeStep::CloseMenu => state.menu = false,
                 EscapeStep::CloseSuggestions => state.suggestions = false,
                 EscapeStep::EmptyTagText => state.tag_text = false,
+                EscapeStep::PutBackText => state.row_text = false,
                 EscapeStep::FocusMedia => state.focus_in_details = false,
                 EscapeStep::LeaveFullscreen => state.fullscreen = false,
                 EscapeStep::CloseSheet => state.sheet = false,
@@ -453,12 +584,42 @@ mod tests {
                 EscapeStep::CloseMenu,
                 EscapeStep::CloseSuggestions,
                 EscapeStep::EmptyTagText,
+                EscapeStep::PutBackText,
                 EscapeStep::FocusMedia,
                 EscapeStep::LeaveFullscreen,
                 EscapeStep::CloseSheet,
                 EscapeStep::Back,
             ]
         );
+    }
+
+    #[test]
+    fn escape_puts_back_a_rows_text_before_it_leaves_the_details() {
+        let state = EscapeState {
+            row_text: true,
+            focus_in_details: true,
+            ..EscapeState::default()
+        };
+        assert_eq!(escape_step(state), EscapeStep::PutBackText);
+        let state = EscapeState {
+            row_text: false,
+            ..state
+        };
+        assert_eq!(escape_step(state), EscapeStep::FocusMedia);
+    }
+
+    #[test]
+    fn text_not_saved_after_its_item_was_left_says_so_with_no_button() {
+        let edit = Edit::Field {
+            name: "Source".to_owned(),
+        };
+        let toast = failure_toast(&no_answer(), &edit, true, Some("Red panda, study 3"));
+        assert_eq!(toast.text, "“Source” of “Red panda, study 3” was not saved");
+        assert!(!toast.retry);
+        let toast = failure_toast(&no_answer(), &edit, true, Some(" "));
+        assert_eq!(toast.text, "“Source” was not saved");
+        let toast = failure_toast(&EditError::NotAllowed, &edit, true, Some("X"));
+        assert_eq!(toast.text, "You can no longer edit items in this library");
     }
 
     #[test]

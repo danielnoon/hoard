@@ -71,6 +71,9 @@ pub mod shown;
 /// The `hoard://` source element the player reads the file through.
 pub mod source;
 
+/// The widgets of a row typed in.
+pub mod row_widgets;
+
 /// The state of the editing form's rows that are typed in.
 pub mod text_rows;
 
@@ -493,10 +496,10 @@ impl ViewerPage {
             let edits = Edits::new(
                 viewer.clone(),
                 setup.toasts,
-                Box::new(move |busy| {
+                Box::new(move || {
                     let page = slot.borrow().upgrade();
-                    if let Some(entry) = page.and_then(|page| page.pane.tag_entry()) {
-                        entry.set_busy(busy);
+                    if let Some(page) = page {
+                        page.refresh_busy();
                     }
                 }),
             );
@@ -517,6 +520,29 @@ impl ViewerPage {
                     let edits = edits.clone();
                     let slot = page_slot.clone();
                     move || tag_events(edits.clone(), slot.clone(), go_to.clone())
+                }),
+                field: Box::new({
+                    let edits = edits.clone();
+                    move |item, title, name, change, answered| {
+                        if let Some(edits) = &edits {
+                            edits.field(item, title, name, change, answered);
+                        }
+                    }
+                }),
+                dropped: Box::new({
+                    let edits = edits.clone();
+                    move |fields, item| {
+                        if let Some(edits) = &edits {
+                            edits.dropped(fields, item);
+                        }
+                    }
+                }),
+                item_name: Box::new({
+                    let slot = page_slot.clone();
+                    move || {
+                        let page = slot.borrow().upgrade();
+                        page.map(|page| page.item_name()).unwrap_or_default()
+                    }
                 }),
             },
             stack.clone().upcast(),
@@ -1239,6 +1265,7 @@ impl ViewerPage {
         let state = EscapeState {
             menu: self.menu_open(),
             suggestions: entry.as_ref().is_some_and(|entry| entry.suggestions_open()),
+            row_text: self.pane.row_text_unsaved(),
             tag_text: entry.as_ref().is_some_and(|entry| entry.has_typed_text()),
             focus_in_details: in_details,
             fullscreen: self.is_fullscreen(),
@@ -1256,6 +1283,7 @@ impl ViewerPage {
                     entry.empty_text();
                 }
             }
+            EscapeStep::PutBackText => self.pane.put_back_text(),
             EscapeStep::FocusMedia => {
                 self.stack.grab_focus();
             }
@@ -1281,6 +1309,20 @@ impl ViewerPage {
                 }
             });
         }
+    }
+
+    /// Saves the text being typed in the details' rows, as the window closes or hides.
+    pub fn save_typed(&self) {
+        self.pane.save_typed();
+    }
+
+    /// Shows the spinners of the edits that are slow, at the ends of their places.
+    fn refresh_busy(&self) {
+        let Some(edits) = &self.edits else { return };
+        if let Some(entry) = self.pane.tag_entry() {
+            entry.set_busy(edits.busy(editing::TAGS));
+        }
+        self.pane.set_busy(&|key| edits.busy(key));
     }
 
     /// The role changed: the details turn into the other form, and Ctrl+T goes.
@@ -1318,6 +1360,13 @@ impl ViewerPage {
     fn set_details(&self, open: bool) {
         if self.details_open.replace(open) == open {
             return;
+        }
+        if !open {
+            // What is typed is saved, and the focus goes to the media.
+            self.save_typed();
+            if self.focus_in_details() {
+                self.stack.grab_focus();
+            }
         }
         self.apply_details();
         (self.details_changed)(open);
@@ -1485,6 +1534,8 @@ impl ViewerPage {
     fn take(self: &Rc<Self>, state: ViewerState) {
         let id = state.item.as_ref().map(|item| item.id.clone());
         if *self.item.borrow() != id {
+            // What was typed goes to the item it was typed on, before the next shows.
+            self.pane.leave_item(&self.item_name());
             self.new_item(&state);
         }
         if let Some(edits) = &self.edits {
@@ -2115,7 +2166,9 @@ impl ViewerPage {
 impl Drop for ViewerPage {
     fn drop(&mut self) {
         self.stop_player();
-        // The item is left: an edit that fails now names it, and has no Try Again.
+        // What was typed goes to its item, and an edit that fails now names it and has
+        // no Try Again.
+        self.pane.leave_item(&self.item_name());
         if let Some(edits) = &self.edits {
             edits.shows(None);
         }

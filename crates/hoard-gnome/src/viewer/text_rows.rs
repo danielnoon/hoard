@@ -655,7 +655,10 @@ mod tests {
         let note = row.mark().note().expect("a note");
         assert_eq!(
             note.sentences,
-            ["Not saved: the library did not answer", "Changed on another device"]
+            [
+                "Not saved: the library did not answer",
+                "Changed on another device"
+            ]
         );
         assert!(note.try_again);
         // Saving puts the typed text in its place, and both go.

@@ -129,8 +129,14 @@ None yet.
 
 ## State
 
-Approved by the owner, 2026-12-18.
+Approved by the owner, 2026-12-18. Built by the implementer, 2026-12-18: the strings, the row
+model (`viewer/text_rows.rs`, tested), the row widgets (`viewer/row_widgets.rs`), the pane's
+rows and their kept layout (`viewer/details_pane.rs`), the commands, lanes of the slow
+spinner and Escape's step (`viewer/editing.rs`), the wiring (`viewer/mod.rs`,
+`window.rs` `hide`), the design file. Unit tests, clippy and fmt of `hoard-gnome` pass
+locally. Not seen on a screen: no GUI run was made.
 
 ## Next step
 
-Dispatch the implementer (medium model) from this file.
+The orchestrator reviews the diff, pushes and reads CI, and asks the owner to look at the
+form: Title and Description rows, a typed field, the notes, Escape, a step with typed text.

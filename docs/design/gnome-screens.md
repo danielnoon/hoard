@@ -915,12 +915,18 @@ marked "owner" in this section are of 2026-12-16
 ([decision 0076](../decisions/0076-the-gnome-details-pane-while-it-is-edited.md)).
 `gnome-details-tags` built this form and its tags (the tag entry in details mode,
 `crates/hoard-gnome/src/tag_entry.rs`; the form, `viewer/details_pane.rs`; the commands
-and their toasts, `viewer/editing.rs`), `gnome-details-text` builds the rows that are
-typed in, and `gnome-details-picks` the rows that are picked from, all on the core's
-edits ([core.md](core.md#editing-an-item)). Until their slices are built, a part shows
-as the other form shows it: the title and description as text, the fields that have a
-value, Collections and File as the other form has them. The form is made once, when
-the role may edit, and the pane keeps its scroll position across a step.
+and their toasts, `viewer/editing.rs`), `gnome-details-text` built the rows that are
+typed in (the title, the description and the fields of type text, web address and
+number: the widgets in `viewer/row_widgets.rs`, what decides in `viewer/text_rows.rs`),
+and `gnome-details-picks` builds the rows that are picked from, all on the core's edits
+([core.md](core.md#editing-an-item)). Until that slice is built, a field that is picked
+from (Rating, Created, a custom date, yes/no or choice) shows as the other form shows it,
+a row in the `property` style that has no row on an item with no value for it, and so do
+Added and Changed, which nobody edits, and the custom values of a library whose custom
+fields cannot be read. Collections and File are as the other form has them. The form is
+made once, when the role may edit, and the pane keeps its scroll position across a step.
+Its rows are kept by the field's key and made again only when the library's fields or
+the role change; a field renamed keeps its row, which moves to its place with its text.
 
 | Section | Holds |
 |---|---|
@@ -1779,7 +1785,12 @@ A slice that finds the design cannot be built as written stops and says so.
   picture and file, and the app chooser behind Open in Another App, were built and
   looked at by `gnome-item-actions`: [The tile's menu](#the-tiles-menu).)
 - Everything [Scrolling](#scrolling) lists as waiting for the real grid.
-- For [the details' editing form](#editing-the-details): how an `AdwEntryRow`, an
+- For [the details' editing form](#editing-the-details), seen under no display yet
+  (`gnome-details-text` was built without the owner's eyes on it; the rows are built as
+  the text says): the Description row's caption, which stays small above the text where
+  an empty entry row would show it alone; how a row tells the focus moving to another
+  widget from the window losing the keyboard, built as the window's `is-active` at the
+  moment the focus leaves; and the rest of this list. How an `AdwEntryRow`, an
   `AdwComboRow` and an `AdwActionRow` in the `property` style sit together in one
   list, and how the Description row is drawn to match them; an `AdwEntryRow` given a
   value that has a line break; whether `GtkCalendar`'s `day-selected` also fires when

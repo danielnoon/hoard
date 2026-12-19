@@ -202,6 +202,38 @@ Core first (`crates/hoard-core`), each step test-first; then Android; then desig
 Approved by the owner, 2026-12-18. All plan steps built; core tests pass locally; Kotlin
 written but not compiled here. Awaiting the orchestrator's check and CI.
 
+- Orchestrator: CI run 50428214099 on 876ef610 green (the Kotlin compiles; Android unit
+  tests pass); local `cargo test -j 2 -p hoard-core --lib --test libraries --test shell`
+  236/24/24 passed. Departures accepted: `catch_unwind` around the bundled read's
+  `block_on` (a `Handle::try_current` check would refuse `spawn_blocking` threads;
+  no workspace profile sets `panic = abort`), `note_identity` with optional fields.
+- Review (large model, one pass) done; fixes below. The owner chose, 2026-12-18, that
+  the Storage page offers only Scan another code (its code is spent).
+- Not verified: the review fixes are not reviewed again; the Settings row's and the
+  Storage page's look need the owner's eyes; the directory sync is a code read.
+
 ## Next step
 
-The orchestrator pushes and reads CI (the `android` job compiles the Kotlin).
+The implementer makes these fixes, test-first where a test can show them, then reports:
+
+1. `filestore::save`: once the rename has succeeded, a failure to open or sync the
+   directory is ignored (`let _ =`), never returned: the new file is in place.
+2. `filestore::save`: remove the temporary file on any failure of create, write, sync
+   or rename (one closure, `remove_file` on `Err`), so failed saves leave no `.tmp`.
+3. `HoardCore::new`: a comment at the `catch_unwind` saying the refused case prints
+   tokio's panic message to stderr through the panic hook.
+4. Android: `Problem.Storage`'s page has no Try again, only Scan another code (check
+   `HoardNavigation.kt` around its `onTryAgain` and the problem page so Scan another
+   code is the filled button, as for a used code). `docs/design/android-screens.md`:
+   a row of its own in the pairing problems table, `warning`, "Couldn’t pair", "This
+   device couldn’t save the pairing", "Scan another code", with "(owner, 2026-12-18:
+   the code is spent)"; and rewrite the paragraph near line 303 that still says
+   "until the core gives typed reasons for a pairing that fails (issue #159)": the
+   Anything else row's sentence is for `Unreadable` and `Failed`.
+5. Test `a_revoke_that_fails_changes_nothing_about_the_new_pairing`: `Rigged` signals
+   when it answers the DELETE (a `Notify` or channel); the test waits for that inside a
+   deadline, then asserts the state still lists only the new device and the new token
+   works. Remove the self-comparing `eventually`.
+6. Test `the_secret_store_is_called_with_the_libraries_lock_released`: also go through
+   `Shared::active` (e.g. `core.grid(..)` or another public call that reaches it) on
+   the joined thread.

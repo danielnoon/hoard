@@ -129,8 +129,8 @@ None yet.
 
 ## State
 
-Planned 2026-12-18; awaiting the owner's approval.
+Approved by the owner, 2026-12-18.
 
 ## Next step
 
-The owner approves; dispatch the implementer (medium model).
+Dispatch the implementer (medium model) from this file.

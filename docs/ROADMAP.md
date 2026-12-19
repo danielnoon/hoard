@@ -368,7 +368,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   as it meets another device's, in place. Both apps' details go on showing only the
   fields that have a value, in the fields' new order. A command
   for each in the developer client.
-- [ ] `gnome-details-tags` (medium; after `vm-item-editing`, `gnome-add-with-options`):
+- [x] `gnome-details-tags` (medium; after `vm-item-editing`, `gnome-add-with-options`):
   someone who may edit sees [the form that takes edits](design/gnome-screens.md#editing-the-details),
   its rows kept from item to item, and adds and removes tags in it
   ([Tags in the details](design/gnome-screens.md#tags-in-the-details)), in the tag

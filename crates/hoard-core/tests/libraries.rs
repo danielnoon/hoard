@@ -859,6 +859,8 @@ fn a_bundled_server_that_cannot_be_read_is_no_answer_whatever_the_failure() {
 struct Rigged {
     inner: Arc<dyn HttpClient>,
     on_revoke: Mutex<Option<Result<u16, HttpError>>>,
+    /// Told once for each revoke answered as `on_revoke` says.
+    answered: tokio::sync::Notify,
 }
 
 impl Rigged {
@@ -866,6 +868,7 @@ impl Rigged {
         Arc::new(Rigged {
             inner,
             on_revoke: Mutex::new(None),
+            answered: tokio::sync::Notify::new(),
         })
     }
 
@@ -884,6 +887,7 @@ impl HttpClient for Rigged {
         if request.method == HttpMethod::Delete
             && let Some(answer) = self.on_revoke.lock().unwrap().clone()
         {
+            self.answered.notify_one();
             return answer.map(|status| HttpResponse {
                 head: HttpResponseHead {
                     status,
@@ -902,21 +906,6 @@ impl HttpClient for Rigged {
     ) -> Result<OpenResponse, HttpError> {
         self.inner.open(request, timeouts).await
     }
-}
-
-/// Waits, within a deadline, until `ready` holds; a poll, for nothing announces it.
-async fn eventually(what: &str, ready: impl Fn() -> bool) {
-    tokio::time::timeout(Duration::from_secs(15), async {
-        while !ready() {
-            #[allow(
-                clippy::disallowed_methods,
-                reason = "a poll: nothing announces it; the timeout around it bounds it"
-            )]
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("never: {what}"));
 }
 
 /// A secret store whose `get` calls back into the core, as a platform's may.
@@ -964,11 +953,24 @@ async fn the_secret_store_is_called_with_the_libraries_lock_released() {
     let (done, finished) = std::sync::mpsc::channel();
     let worker = core.clone();
     std::thread::spawn(move || {
-        let _ = done.send(worker.active_client().is_some());
+        let client = worker.active_client().is_some();
+        // `grid` reaches the library through `Shared::active`.
+        let grid = worker
+            .grid(
+                hoard_core::shell::Place::All,
+                0,
+                hoard_core::query::TextUnits::Utf16,
+            )
+            .is_ok();
+        let _ = done.send((client, grid));
     });
     // A time limit is how a deadlock shows: the thread never answers.
     let answered = finished.recv_timeout(Duration::from_secs(10));
-    assert_eq!(answered, Ok(true), "active_client deadlocked on the store");
+    assert_eq!(
+        answered,
+        Ok((true, true)),
+        "the core deadlocked on the store"
+    );
     harness.stop().await;
 }
 
@@ -1096,12 +1098,20 @@ async fn a_revoke_that_fails_changes_nothing_about_the_new_pairing() {
         .unwrap();
     assert_eq!(two.device_name, "Two");
     assert_eq!(core.state().libraries, [two]);
-    // Let the best-effort revoke run to its end, then see it left the old device be.
-    let (core_state, probe) = (core.state(), core.clone());
-    eventually("the core still lists the library", || {
-        probe.state() == core_state
-    })
-    .await;
+    // The best-effort revoke is answered 503 in the background; wait for that.
+    tokio::time::timeout(Duration::from_secs(15), rigged.answered.notified())
+        .await
+        .expect("the revoke was never sent");
+    assert_eq!(core.state().libraries.len(), 1);
+    assert_eq!(core.state().libraries[0].device_name, "Two");
+    let second = ApiClient::paired(
+        harness.tcp(),
+        core.state().libraries[0].id.clone(),
+        &*secrets,
+    )
+    .unwrap();
+    assert_eq!(second.me().await.unwrap().device.name, "Two");
+    // Refused, so the old device is still there.
     assert_eq!(first.me().await.unwrap().device.name, "One");
     harness.stop().await;
 }

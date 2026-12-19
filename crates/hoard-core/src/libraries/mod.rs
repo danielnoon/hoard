@@ -339,6 +339,7 @@ impl HoardCore {
             let client = ApiClient::local(local.clone());
             // Blocking on the runtime panics on a thread that is running async tasks;
             // that is told as a failure, not let through (a blocking thread is fine).
+            // The panic hook still prints tokio's message to stderr in the refused case.
             let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 core.block_on(async move {
                     let info = client.server_info().await?;

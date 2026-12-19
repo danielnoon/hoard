@@ -48,19 +48,21 @@ pub(crate) fn save(dir: &Path, name: &str, value: &impl Serialize) -> io::Result
     let bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
     let n = WRITES.fetch_add(1, Ordering::Relaxed);
     let temporary = dir.join(format!("{name}.{}.{n}.tmp", std::process::id()));
-    let mut file = fs::File::create(&temporary)?;
-    file.write_all(&bytes)?;
-    file.sync_all()?;
-    drop(file);
-    if let Err(error) = fs::rename(&temporary, dir.join(name)) {
+    let written = (|| {
+        let mut file = fs::File::create(&temporary)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary, dir.join(name))
+    })();
+    if let Err(error) = written {
         let _ = fs::remove_file(&temporary);
         return Err(error);
     }
+    // The new file is in place; the rename is kept across a crash only once the
+    // directory is on disk, which is tried and not required.
     #[cfg(unix)]
-    if let Ok(directory) = fs::File::open(dir) {
-        // The rename is kept across a crash only once the directory is on disk.
-        directory.sync_all()?;
-    }
+    let _ = fs::File::open(dir).and_then(|directory| directory.sync_all());
     Ok(())
 }
 
@@ -81,6 +83,18 @@ mod tests {
         fs::create_dir_all(dir.join("a.json")).unwrap();
         let loaded = load::<Vec<u8>>(&dir, "a.json", |_| true).unwrap();
         assert_eq!(loaded, None);
+    }
+
+    #[test]
+    fn a_failed_save_leaves_no_temporary_file() {
+        let dir = dir("failed");
+        fs::create_dir_all(dir.join("a.json").join("in")).unwrap();
+        assert!(save(&dir, "a.json", &vec![1]).is_err());
+        let names: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["a.json"]);
     }
 
     #[test]

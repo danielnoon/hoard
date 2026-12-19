@@ -214,26 +214,5 @@ written but not compiled here. Awaiting the orchestrator's check and CI.
 
 ## Next step
 
-The implementer makes these fixes, test-first where a test can show them, then reports:
-
-1. `filestore::save`: once the rename has succeeded, a failure to open or sync the
-   directory is ignored (`let _ =`), never returned: the new file is in place.
-2. `filestore::save`: remove the temporary file on any failure of create, write, sync
-   or rename (one closure, `remove_file` on `Err`), so failed saves leave no `.tmp`.
-3. `HoardCore::new`: a comment at the `catch_unwind` saying the refused case prints
-   tokio's panic message to stderr through the panic hook.
-4. Android: `Problem.Storage`'s page has no Try again, only Scan another code (check
-   `HoardNavigation.kt` around its `onTryAgain` and the problem page so Scan another
-   code is the filled button, as for a used code). `docs/design/android-screens.md`:
-   a row of its own in the pairing problems table, `warning`, "Couldn’t pair", "This
-   device couldn’t save the pairing", "Scan another code", with "(owner, 2026-12-18:
-   the code is spent)"; and rewrite the paragraph near line 303 that still says
-   "until the core gives typed reasons for a pairing that fails (issue #159)": the
-   Anything else row's sentence is for `Unreadable` and `Failed`.
-5. Test `a_revoke_that_fails_changes_nothing_about_the_new_pairing`: `Rigged` signals
-   when it answers the DELETE (a `Notify` or channel); the test waits for that inside a
-   deadline, then asserts the state still lists only the new device and the new token
-   works. Remove the self-comparing `eventually`.
-6. Test `the_secret_store_is_called_with_the_libraries_lock_released`: also go through
-   `Shared::active` (e.g. `core.grid(..)` or another public call that reaches it) on
-   the joined thread.
+Review fixes 1-6 are made and committed (core tests pass locally; the Storage page's
+filled button is Kotlin, not compiled here). The orchestrator pushes and reads CI.

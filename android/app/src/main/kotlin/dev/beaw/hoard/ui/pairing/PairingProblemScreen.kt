@@ -107,7 +107,8 @@ fun PairingProblemScreen(
             body = stringResource(R.string.couldnt_pair_body)
         }
         Problem.Storage -> {
-            icon = R.drawable.warning
+            // The code is spent, so there is no trying again.
+            icon = R.drawable.warning; elsewhereFilled = true
             title = stringResource(R.string.couldnt_pair_title)
             body = stringResource(R.string.couldnt_save_pairing_body)
         }

@@ -1741,19 +1741,27 @@ async fn a_read_that_fails_after_a_refusal_is_owed_until_the_next_update_of_any_
     let desk = desktop(&harness).await;
     let item = held_until_ready(&harness, &desk, vec![desk.file("a.png", 1, 1000)]).await;
     desk.tap.refuse_reads("not_media");
-    // The read the refusal makes fails; the server never tells it again.
-    desk.tap.fail_reads.store(1, Ordering::SeqCst);
+    // Every read fails until the test says otherwise, so that a stray update (a job
+    // event, a connection change) arriving before the next notice cannot make the owed
+    // read succeed early; the server never tells the refusal again.
+    const MANY: usize = usize::MAX / 2;
+    desk.tap.fail_reads.store(MANY, Ordering::SeqCst);
     refuse(&harness, item, hoard_api::RefusalReason::NotMedia);
     desk.until("the refusal's read answered", |_| {
         told_and_read(&desk.tap, "item_refused", item)
     })
     .await;
-    assert_eq!(desk.tap.fail_reads.load(Ordering::SeqCst), 0);
+    assert!(
+        desk.tap.fail_reads.load(Ordering::SeqCst) < MANY,
+        "the refusal's read failed"
+    );
     assert_eq!(
         desk.queue.state().rows[0].state,
         UploadRowState::Processing { conversion: None }
     );
-    // A notice of something else is the next update: the owed read is made.
+    // Reads work again; a notice of something else is the next update: the owed read is
+    // made.
+    desk.tap.fail_reads.store(0, Ordering::SeqCst);
     announce(&harness, vec![ItemId::new_v7(2, [9; 10])]);
     let state = desk.settled(1).await;
     assert_eq!(

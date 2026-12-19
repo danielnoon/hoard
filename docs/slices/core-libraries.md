@@ -199,9 +199,9 @@ Core first (`crates/hoard-core`), each step test-first; then Android; then desig
 
 ## State
 
-Approved by the owner, 2026-12-18. Plan steps 1-10 (core) done and tested; committed.
+Approved by the owner, 2026-12-18. All plan steps built; core tests pass locally; Kotlin
+written but not compiled here. Awaiting the orchestrator's check and CI.
 
 ## Next step
 
-Plan step 11 (Android, strings catalog + `cargo xtask strings`), then step 12 (check
-core.md and android-screens.md against the code).
+The orchestrator pushes and reads CI (the `android` job compiles the Kotlin).

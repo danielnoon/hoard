@@ -33,6 +33,8 @@ class PairingTest {
             PairingException.NotAHoardCode() to Problem.NotHoards,
             PairingException.NoAnswer("x") to Problem.NoAnswer(address),
             PairingException.Failed("x") to Problem.Failed,
+            PairingException.Unreadable("x") to Problem.Failed,
+            PairingException.Storage("x") to Problem.Storage,
             // Not a page of its own: pairing keeps it on the confirmation first.
             PairingException.InvalidDeviceName() to Problem.Failed,
         )

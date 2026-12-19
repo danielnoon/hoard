@@ -56,6 +56,9 @@ sealed interface Problem {
     @Serializable data class UpdateServer(val library: String) : Problem
     @Serializable data class NameTaken(val library: String, val userName: String) : Problem
     @Serializable data object Failed : Problem
+
+    /** This device could not save the pairing. */
+    @Serializable data object Storage : Problem
 }
 
 data class AddressInWords(val host: String, val port: Int)
@@ -102,7 +105,8 @@ fun problemFor(error: PairingException, address: String, look: LookedCode?): Pro
         is PairingException.UpdateApp -> Problem.UpdateApp(library)
         is PairingException.UpdateServer -> Problem.UpdateServer(library)
         is PairingException.NameTaken -> Problem.NameTaken(library, look?.userName.orEmpty())
-        is PairingException.InvalidDeviceName, is PairingException.Failed -> Problem.Failed
+        is PairingException.InvalidDeviceName, is PairingException.Unreadable, is PairingException.Failed -> Problem.Failed
+        is PairingException.Storage -> Problem.Storage
     }
 }
 
@@ -213,7 +217,7 @@ class Pairing(
     }
 
     private fun note(e: PairingException, problem: Problem) {
-        if (problem == Problem.Failed) log("pairing failed: ${e.message}")
+        if (problem == Problem.Failed || problem == Problem.Storage) log("pairing failed: ${e.message}")
     }
 
     /** The library already paired at [address], from the core's current state. */

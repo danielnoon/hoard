@@ -21,7 +21,7 @@ import org.junit.Test
 
 /** Settings' groups and the rename (docs/design/android-screens.md, "Settings"). */
 class SettingsTest {
-    private fun entry(id: String, role: LibraryRole? = null) = LibraryEntry(
+    private fun entry(id: String, role: LibraryRole? = null, needsPairing: Boolean = false) = LibraryEntry(
         id = "http://$id:4673",
         name = "Library $id",
         address = "http://$id:4673",
@@ -29,6 +29,7 @@ class SettingsTest {
         deviceName = "Phone $id",
         bundled = false,
         role = role,
+        needsPairing = needsPairing,
     )
 
     private fun shell(library: String?, role: LibraryRole? = null) = ShellState(
@@ -53,6 +54,13 @@ class SettingsTest {
         assertEquals("b", group.address)
         assertEquals("Daniel", group.userName)
         assertEquals("Phone b", group.deviceName)
+    }
+
+    @Test
+    fun a_library_that_needs_pairing_says_so_in_its_group() {
+        val libraries = listOf(entry("a"), entry("b", needsPairing = true))
+        val groups = settingsGroups(LibrariesState(libraries, "http://a:4673"), shell("http://a:4673"))
+        assertEquals(listOf(false, true), groups.map { it.needsPairing })
     }
 
     @Test

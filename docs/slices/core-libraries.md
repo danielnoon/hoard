@@ -199,8 +199,8 @@ Core first (`crates/hoard-core`), each step test-first; then Android; then desig
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-18.
 
 ## Next step
 
-The owner approves the plan; then the implementer starts at plan step 1.
+The implementer starts at plan step 1.

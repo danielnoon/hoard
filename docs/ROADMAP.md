@@ -620,7 +620,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   #113, #114, #115, #116, #128, #129 and #179.
 - [x] `core-libraries` (medium; after `uploads-hardening`): the paired libraries
   hardened; typed reasons for a pairing that fails. Takes issues #79 and #159.
-- [ ] `dev-client-hardening` (medium; after `core-libraries`): the developer client and
+- [x] `dev-client-hardening` (medium; after `core-libraries`): the developer client and
   the core's tests hardened. Takes issues #70, #71 and #89. Split from `core-libraries`
   when its plan found some thirty points still open (owner's choice, 2026-12-18).
 - [ ] `grid-and-query` (medium; after `dev-client-hardening`): a grid recovers from a kept

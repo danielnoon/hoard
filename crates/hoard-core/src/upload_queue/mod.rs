@@ -42,7 +42,7 @@ pub use records::{
 };
 use records::{
     Settle, commit_may_have_arrived, failure_of_commit, failure_of_upload, state_of_commit,
-    upload_not_found,
+    upload_is_gone,
 };
 use wait::{Waiters, Waiting};
 
@@ -92,6 +92,9 @@ impl UploadSource for ImageSource {
     }
 }
 
+/// A file's length and modification time.
+type Fingerprint = (u64, Option<std::time::SystemTime>);
+
 struct Row {
     id: u64,
     name: String,
@@ -108,6 +111,8 @@ struct Row {
     waiting_for: Option<(ItemId, UploadRowState)>,
     /// The upload made for it on the server, until it is committed or gone.
     upload: Option<UploadId>,
+    /// The length and modification time of the file the upload was made from.
+    fingerprint: Option<Fingerprint>,
     /// A commit of it may have reached the server, though its answer did not.
     commit_lost: bool,
     /// Its upload was gone when it was tried again, so a lost commit used it up: the item
@@ -335,6 +340,7 @@ struct Job {
     options: Arc<AddOptions>,
     client: ApiClient,
     upload: Option<UploadId>,
+    fingerprint: Option<Fingerprint>,
     commit_lost: bool,
     reuploaded: bool,
     settings: UploadSettings,
@@ -424,6 +430,7 @@ impl Inner {
                     library: library.clone(),
                     waiting_for: None,
                     upload: None,
+                    fingerprint: None,
                     commit_lost: false,
                     reuploaded: false,
                     order,
@@ -466,6 +473,7 @@ impl Inner {
             options: row.options.clone(),
             client: row.client.clone(),
             upload: row.upload.clone(),
+            fingerprint: row.fingerprint,
             commit_lost: row.commit_lost,
             reuploaded: row.reuploaded,
             settings,
@@ -561,6 +569,16 @@ impl Inner {
         if data.current.as_ref().is_some_and(|(row, _)| *row == id) {
             data.current = None;
         }
+    }
+
+    /// Forgets the upload a row holds and deletes it from the server, best effort, on a
+    /// task that outlives the row.
+    fn drop_upload(&self, id: u64, client: &ApiClient, upload: &UploadId) {
+        self.keep_upload(id, None);
+        let (client, upload) = (client.clone(), upload.clone());
+        self.core.spawn_detached(async move {
+            let _ = client.terminate_upload(&upload).await;
+        });
     }
 
     /// Removes the rows among `ids` that are waiting or uploading; the worker is told to
@@ -674,11 +692,26 @@ async fn make_upload(
 /// when the row is gone, which is how a cancel ends it.
 async fn process(inner: &Arc<Inner>, job: Job) {
     let id = job.id;
+    let mut fingerprint = None;
     let source: Box<dyn UploadSource> = match &job.source {
-        Source::Path(path) => match FileSource::open(path) {
-            Ok(file) => Box::new(file),
-            Err(_) => return inner.fail(id, UploadFailure::Unreadable, false),
-        },
+        Source::Path(path) => {
+            let path = path.clone();
+            let opened = tokio::task::spawn_blocking(move || FileSource::open(path)).await;
+            match opened {
+                Ok(Ok(file)) => {
+                    fingerprint = Some(file.fingerprint());
+                    Box::new(file)
+                }
+                // A file that cannot be opened is gone for good as far as the upload it
+                // held goes: Try Again makes a new one.
+                Ok(Err(_)) | Err(_) => {
+                    if let Some(held) = &job.upload {
+                        inner.drop_upload(id, &job.client, held);
+                    }
+                    return inner.fail(id, UploadFailure::Unreadable, false);
+                }
+            }
+        }
         Source::Image(bytes) => Box::new(ImageSource(bytes.clone())),
     };
     let metadata = UploadMetadata {
@@ -687,6 +720,14 @@ async fn process(inner: &Arc<Inner>, job: Job) {
     };
     let uploader = Uploader::with_settings(job.client.clone(), job.settings);
     let mut upload = job.upload.clone();
+    // An upload made from the file as it was is no use once the file has changed since:
+    // resuming it would mix old bytes and new.
+    if let (Some(held), Some(now)) = (&job.upload, fingerprint)
+        && job.fingerprint != Some(now)
+    {
+        inner.drop_upload(id, &job.client, held);
+        upload = None;
+    }
     let after_lost_commit = job.commit_lost;
     // Whether the upload a lost commit used was found gone, and a new one made.
     let mut reuploaded = job.reuploaded;
@@ -694,13 +735,16 @@ async fn process(inner: &Arc<Inner>, job: Job) {
     loop {
         let upload_id = match upload.take() {
             Some(upload_id) => upload_id,
-            None => match make_upload(inner, &job, source.length(), metadata.clone()).await {
-                Ok(upload_id) => upload_id,
-                Err(error) => {
-                    let (reason, can_retry) = failure_of_upload(&error);
-                    return inner.fail(id, reason, can_retry);
+            None => {
+                inner.on_row(id, |row| row.fingerprint = fingerprint);
+                match make_upload(inner, &job, source.length(), metadata.clone()).await {
+                    Ok(upload_id) => upload_id,
+                    Err(error) => {
+                        let (reason, can_retry) = failure_of_upload(&error);
+                        return inner.fail(id, reason, can_retry);
+                    }
                 }
-            },
+            }
         };
         let carried = Mutex::new(Carried::default());
         let sent = uploader
@@ -723,6 +767,10 @@ async fn process(inner: &Arc<Inner>, job: Job) {
             Err(error) => {
                 if error == UploadError::Gone {
                     inner.keep_upload(id, None);
+                } else if matches!(error, UploadError::Source { .. }) {
+                    // The file changed or cannot be read: what the server holds of it is
+                    // no use, and Try Again makes a new upload.
+                    inner.drop_upload(id, &job.client, &upload_id);
                 }
                 let (reason, can_retry) = failure_of_upload(&error);
                 return inner.fail(id, reason, can_retry);
@@ -750,7 +798,7 @@ async fn process(inner: &Arc<Inner>, job: Job) {
                     Settle::WhenReady { item, then } => inner.wait_until_ready(id, item, then),
                 };
             }
-            Err(error) if upload_not_found(&error) => {
+            Err(error) if upload_is_gone(&error) => {
                 if after_lost_commit && !restarted {
                     restarted = true;
                     reuploaded = true;
@@ -783,9 +831,12 @@ async fn adding(inner: Arc<Inner>, mut requests: mpsc::UnboundedReceiver<Request
                 paths,
                 options,
             } => {
-                let walked = tokio::task::spawn_blocking(move || walk::walk(&paths))
-                    .await
-                    .unwrap_or_default();
+                let walked = tokio::task::spawn_blocking({
+                    let paths = paths.clone();
+                    move || walk::walk(&paths)
+                })
+                .await
+                .unwrap_or_else(|_| walk::unreadable_all(&paths));
                 let rows = walked
                     .found
                     .into_iter()
@@ -1000,9 +1051,28 @@ impl UploadQueue {
         }
     }
 
-    /// Removes the rows that are added, already held or failed.
+    /// Removes the rows that are added, already held or failed; the upload a failed row
+    /// still holds is deleted from the server.
     pub fn forget_finished(&self) {
-        self.inner.change(|data| data.rows.retain(Row::unfinished));
+        let mut stale = Vec::new();
+        self.inner.change(|data| {
+            data.rows.retain(|row| {
+                if row.unfinished() {
+                    return true;
+                }
+                if matches!(row.state, UploadRowState::Failed { .. })
+                    && let Some(upload) = &row.upload
+                {
+                    stale.push((row.client.clone(), upload.clone()));
+                }
+                false
+            });
+        });
+        for (client, upload) in stale {
+            self.inner.core.spawn_detached(async move {
+                let _ = client.terminate_upload(&upload).await;
+            });
+        }
     }
 
     /// The active library's regular collections, read whole: depth first, each level in
@@ -1160,6 +1230,7 @@ mod tests {
             library: ("lib".into(), 1),
             waiting_for: None,
             upload: None,
+            fingerprint: None,
             commit_lost: false,
             reuploaded: false,
             order: 0,

@@ -45,7 +45,13 @@ import dev.beaw.hoard.ui.pairing.PairingTopBar
  * [onNoLibrary] is called, with what is to be told, when the last library was forgotten.
  */
 @Composable
-fun SettingsScreen(model: SettingsViewModel, forgetter: Forgetter, onBack: () -> Unit, onNoLibrary: (Notice?) -> Unit) {
+fun SettingsScreen(
+    model: SettingsViewModel,
+    forgetter: Forgetter,
+    onBack: () -> Unit,
+    onPairAgain: () -> Unit,
+    onNoLibrary: (Notice?) -> Unit,
+) {
     val snackbar = remember { SnackbarHostState() }
     // The library whose forgetting is asked about.
     var confirming by rememberSaveable { mutableStateOf<String?>(null) }
@@ -61,6 +67,7 @@ fun SettingsScreen(model: SettingsViewModel, forgetter: Forgetter, onBack: () ->
                         group,
                         forgetEnabled = !forgetter.forgetting,
                         onRename = { model.renaming.open(group) },
+                        onPairAgain = onPairAgain,
                         onForget = { confirming = group.id },
                     )
                 }
@@ -88,9 +95,15 @@ fun SettingsScreen(model: SettingsViewModel, forgetter: Forgetter, onBack: () ->
     ForgetEffect(forgetter, snackbar, onNoLibrary)
 }
 
-/** One library's heading and its three rows. */
+/** One library's heading and its three rows: the name row is Pair again for a library that needs it. */
 @Composable
-private fun Group(group: SettingsGroup, forgetEnabled: Boolean, onRename: () -> Unit, onForget: () -> Unit) {
+private fun Group(
+    group: SettingsGroup,
+    forgetEnabled: Boolean,
+    onRename: () -> Unit,
+    onPairAgain: () -> Unit,
+    onForget: () -> Unit,
+) {
     val error = MaterialTheme.colorScheme.error
     val role = when (group.role) {
         RoleLine.Admin -> stringResource(R.string.you_are_admin, group.userName)
@@ -109,11 +122,20 @@ private fun Group(group: SettingsGroup, forgetEnabled: Boolean, onRename: () -> 
         supportingContent = { Text(role) },
         leadingContent = { Icon(painterResource(R.drawable.dns), null) },
     ) { Text(group.address) }
-    ListItem(
-        modifier = Modifier.clickable(onClick = onRename),
-        supportingContent = { Text(group.deviceName) },
-        leadingContent = { Icon(painterResource(R.drawable.devices), null) },
-    ) { Text(stringResource(R.string.this_devices_name)) }
+    if (group.needsPairing) {
+        // Without its token this device cannot be named there: pair again instead.
+        ListItem(
+            modifier = Modifier.clickable(onClick = onPairAgain),
+            supportingContent = { Text(stringResource(R.string.no_longer_paired_title)) },
+            leadingContent = { Icon(painterResource(R.drawable.qr_code_scanner), null) },
+        ) { Text(stringResource(R.string.pair_again)) }
+    } else {
+        ListItem(
+            modifier = Modifier.clickable(onClick = onRename),
+            supportingContent = { Text(group.deviceName) },
+            leadingContent = { Icon(painterResource(R.drawable.devices), null) },
+        ) { Text(stringResource(R.string.this_devices_name)) }
+    }
     ListItem(
         modifier = Modifier.clickable(enabled = forgetEnabled, onClick = onForget),
         leadingContent = { Icon(painterResource(R.drawable.close), null, tint = error) },

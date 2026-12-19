@@ -9,8 +9,8 @@ use tokio::sync::{Notify, watch};
 
 use hoard_api::{DeviceChange, ErrorCode};
 
-use crate::api::ApiClient;
 use crate::api::ClientError;
+use crate::api::{ApiClient, DeviceToken};
 use crate::events::shared::Streams;
 use crate::grid::{GridError, GridModel};
 use crate::http::{HttpClient, HttpError};
@@ -174,22 +174,47 @@ impl Shared {
         }
     }
 
-    /// Keeps `role`, as the shell read it, for the library `key` names, if it differs from
-    /// the one kept. An entry that is gone, or paired again as another device, is left
-    /// alone. A failure to save is ignored: the next read tries again.
-    pub(crate) fn note_role(&self, key: &(String, i64), role: LibraryRole) {
+    /// Keeps the library's name, the user's name and the user's role, as the shell read
+    /// them, for the library `key` names, each that is given and differs from the one
+    /// kept. The shell reads the library's info and the user at different moments, so
+    /// each call gives what it just read and `None` for the rest. An entry that is gone,
+    /// or paired again as another device, is left alone. A failure to save is ignored:
+    /// the next read tries again.
+    pub(crate) fn note_identity(
+        &self,
+        key: &(String, i64),
+        library_name: Option<&str>,
+        user_name: Option<&str>,
+        role: Option<LibraryRole>,
+    ) {
         let _ = self.commit(|state| {
             let entry = state
                 .entries
                 .iter_mut()
                 .find(|e| e.record.id == key.0 && e.device_id == key.1);
-            match entry {
-                Some(entry) if entry.record.role != Some(role) => {
-                    entry.record.role = Some(role);
-                    (true, ())
-                }
-                _ => (false, ()),
+            let Some(entry) = entry else {
+                return (false, ());
+            };
+            let mut changed = false;
+            if let Some(name) = library_name
+                && entry.record.name != name
+            {
+                entry.record.name = name.to_owned();
+                changed = true;
             }
+            if let Some(name) = user_name
+                && entry.record.user_name != name
+            {
+                entry.record.user_name = name.to_owned();
+                changed = true;
+            }
+            if let Some(role) = role
+                && entry.record.role != Some(role)
+            {
+                entry.record.role = Some(role);
+                changed = true;
+            }
+            (changed, ())
         });
     }
 
@@ -214,15 +239,44 @@ impl Shared {
 
     /// The active library, if there is one.
     pub(crate) fn active(&self) -> Option<Active> {
-        let state = self.state.lock().expect("libraries lock");
-        let entry = state.entry(state.active.as_deref()?)?;
+        // The secret store is called with the lock released: it is the platform's, and
+        // may call back into the core.
+        let entry = self.active_entry()?;
         Some(Active {
             id: entry.record.id.clone(),
             device_id: entry.device_id,
             name: entry.record.name.clone(),
             user_name: entry.record.user_name.clone(),
-            client: self.client(entry).ok(),
+            client: self.client_noting(&entry).ok(),
         })
+    }
+
+    /// A copy of the active library's entry, if there is one.
+    fn active_entry(&self) -> Option<Entry> {
+        let state = self.state.lock().expect("libraries lock");
+        state.entry(state.active.as_deref()?).cloned()
+    }
+
+    /// [`Shared::client`], and a library found to hold no token is marked as needing to
+    /// be paired again. Called with no lock held.
+    fn client_noting(&self, entry: &Entry) -> Result<ApiClient, ClientError> {
+        let client = self.client(entry);
+        if matches!(client, Err(ClientError::NotPaired)) && !entry.record.needs_pairing {
+            let _ = self.commit(|state| {
+                match state
+                    .entries
+                    .iter_mut()
+                    .find(|e| e.record.id == entry.record.id && e.device_id == entry.device_id)
+                {
+                    Some(listed) if !listed.record.needs_pairing => {
+                        listed.record.needs_pairing = true;
+                        (true, ())
+                    }
+                    _ => (false, ()),
+                }
+            });
+        }
+        client
     }
 
     fn client(&self, entry: &Entry) -> Result<ApiClient, ClientError> {
@@ -262,6 +316,11 @@ impl HoardCore {
         store_dir: String,
         bundled: Option<Arc<dyn HttpClient>>,
     ) -> Result<Arc<HoardCore>, LibraryError> {
+        if store_dir.is_empty() {
+            return Err(LibraryError::Failed {
+                detail: "no store directory was given".to_owned(),
+            });
+        }
         let core = Core::new()
             .map(Arc::new)
             .map_err(|error| LibraryError::Failed {
@@ -278,15 +337,22 @@ impl HoardCore {
         let mut entries = Vec::new();
         if let Some(local) = &bundled {
             let client = ApiClient::local(local.clone());
-            let (info, me) = core
-                .block_on(async move {
+            // Blocking on the runtime panics on a thread that is running async tasks;
+            // that is told as a failure, not let through (a blocking thread is fine).
+            // The panic hook still prints tokio's message to stderr in the refused case.
+            let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                core.block_on(async move {
                     let info = client.server_info().await?;
                     let me = client.me().await?;
                     Ok::<_, ClientError>((info, me))
-                })?
-                .map_err(|error| LibraryError::NoAnswer {
-                    detail: error.to_string(),
-                })?;
+                })
+            }))
+            .map_err(|_| LibraryError::Failed {
+                detail: "HoardCore::new was called inside an async runtime".to_owned(),
+            })?;
+            let (info, me) = read?.map_err(|error| LibraryError::NoAnswer {
+                detail: error.to_string(),
+            })?;
             entries.push(Entry {
                 record: LibraryEntry {
                     id: BUNDLED_ID.to_owned(),
@@ -296,22 +362,34 @@ impl HoardCore {
                     device_name: me.device.name,
                     bundled: true,
                     role: Some(me.user.role.into()),
+                    needs_pairing: false,
                 },
                 device_id: me.device.id,
             });
         }
-        entries.extend(stored.libraries.into_iter().map(|library| Entry {
-            record: LibraryEntry {
-                id: library.base.clone(),
-                name: library.name,
-                address: library.base,
-                user_name: library.user_name,
-                device_name: library.device_name,
-                bundled: false,
-                role: library.role.as_deref().map(LibraryRole::from_stored),
-            },
-            device_id: library.device_id,
-        }));
+        // The secret store is asked here, with no lock held. A store that fails now may
+        // answer later, so only a store that answers "nothing" says pairing is needed.
+        let mut listed = std::collections::HashSet::new();
+        for library in stored.libraries {
+            // A base listed twice is kept once, the first.
+            if !listed.insert(library.base.clone()) {
+                continue;
+            }
+            let needs_pairing = matches!(secrets.get(pairing::token_key(&library.base)), Ok(None));
+            entries.push(Entry {
+                record: LibraryEntry {
+                    id: library.base.clone(),
+                    name: library.name,
+                    address: library.base,
+                    user_name: library.user_name,
+                    device_name: library.device_name,
+                    bundled: false,
+                    role: library.role.as_deref().map(LibraryRole::from_stored),
+                    needs_pairing,
+                },
+                device_id: library.device_id,
+            });
+        }
         let active = stored
             .active
             .filter(|id| entries.iter().any(|e| &e.record.id == id))
@@ -402,6 +480,7 @@ impl HoardCore {
         device_name: String,
     ) -> Result<LibraryEntry, PairingError> {
         let shared = self.shared.clone();
+        let core = self.core.clone();
         self.core
             .run(async move {
                 let link = pairing::parse(&link).map_err(PairingError::from)?;
@@ -428,13 +507,14 @@ impl HoardCore {
                         device_name: paired.device.name,
                         bundled: false,
                         role: Some(paired.user.role.into()),
+                        needs_pairing: false,
                     },
                     device_id: paired.device.id,
                 };
                 let record = entry.record.clone();
 
                 let _together = shared.commit_lock.lock().expect("commit lock");
-                let failed = |detail: String| PairingError::Failed { detail };
+                let failed = |detail: String| PairingError::Storage { detail };
                 let before = shared
                     .secrets
                     .get(key.clone())
@@ -444,19 +524,36 @@ impl HoardCore {
                     .set(key.clone(), token)
                     .map_err(|error| failed(error.to_string()))?;
                 let committed = shared.commit(move |state| {
-                    match state
+                    let replaced = match state
                         .entries
                         .iter_mut()
                         .find(|e| e.record.id == entry.record.id)
                     {
-                        Some(listed) => *listed = entry,
-                        None => state.entries.push(entry),
-                    }
+                        Some(listed) => Some(std::mem::replace(listed, entry).device_id),
+                        None => {
+                            state.entries.push(entry);
+                            None
+                        }
+                    };
                     state.active = Some(record.id.clone());
-                    (true, record)
+                    (true, (record, replaced))
                 });
                 match committed {
-                    Ok(record) => Ok(record),
+                    Ok((record, replaced)) => {
+                        // The device the old token stood for is no use now: revoke it,
+                        // best effort, and let the pairing stand whatever comes of it.
+                        if let (Some(old_device), Some(old_token)) = (replaced, before) {
+                            let client = ApiClient::with_token(
+                                shared.http.clone(),
+                                record.id.clone(),
+                                DeviceToken::new(old_token),
+                            );
+                            core.spawn_detached(async move {
+                                let _ = client.revoke_my_device(old_device).await;
+                            });
+                        }
+                        Ok(record)
+                    }
                     Err(detail) => {
                         // The token and the entry must name the same device.
                         let _ = match before {
@@ -557,7 +654,7 @@ impl HoardCore {
             .run(async move {
                 let entry = shared.entry(&id)?;
                 let device = shared
-                    .client(&entry)?
+                    .client_noting(&entry)?
                     .change_this_device(DeviceChange {
                         name: Some(name),
                         shows_sensitive: None,
@@ -606,7 +703,8 @@ impl HoardCore {
                         Err(ClientError::Http(
                             HttpError::Connect { .. }
                             | HttpError::Timeout { .. }
-                            | HttpError::ConnectionLost { .. },
+                            | HttpError::ConnectionLost { .. }
+                            | HttpError::Unexpected { .. },
                         )) => false,
                         Err(error) => return Err(error.into()),
                     },
@@ -676,8 +774,7 @@ impl HoardCore {
     /// A client for the active library, for the view-models that follow. `None` when
     /// there is none, or its token is missing.
     pub fn active_client(&self) -> Option<ApiClient> {
-        let state = self.shared.state.lock().expect("libraries lock");
-        let entry = state.entry(state.active.as_deref()?)?;
-        self.shared.client(entry).ok()
+        let entry = self.shared.active_entry()?;
+        self.shared.client_noting(&entry).ok()
     }
 }

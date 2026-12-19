@@ -77,7 +77,13 @@ async fn calls_every_operation(harness: &Harness, client: &ApiClient, way: Way) 
     let sharing = client.sharing().await.unwrap();
     assert!(sharing.on);
     assert_eq!(sharing.addresses, vec![harness.base()]);
-    assert!(client.change_sharing(true).await.unwrap().on);
+    // Turned off and on again, each change read back from the server. Over the socket,
+    // which stays up when the network listener is off.
+    let owner = harness.owner();
+    assert!(!owner.change_sharing(false).await.unwrap().on);
+    assert!(!owner.sharing().await.unwrap().on);
+    assert!(owner.change_sharing(true).await.unwrap().on);
+    assert!(owner.sharing().await.unwrap().on);
 
     // An invite: made, read, its state, then withdrawn.
     let made = client

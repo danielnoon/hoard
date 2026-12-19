@@ -34,7 +34,7 @@ class AboutTest {
 
     private val entry = LibraryEntry(
         id = "a", name = "Kept name", address = "http://a:4673", userName = "ann",
-        deviceName = "Phone", bundled = false, role = null,
+        deviceName = "Phone", bundled = false, role = null, needsPairing = false,
     )
 
     @Test

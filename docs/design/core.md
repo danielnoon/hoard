@@ -43,9 +43,11 @@ platform, and leaves rendering and navigation to each toolkit.
   is not an `ApiError`; for `invalid_query` it also carries the body's `mistakes`.
   `commit` (`POST /api/items`) takes a `CommitRequest` and answers what the server did
   with the uploads ([server.md](server.md#the-commit)); `hoard-dev commit <upload-id>...
-  [--tag <name or id>]... [--collection <id>]... [--time-zone <name>]` prints it; the
+  [--tag <id>]... [--tag-name <name>]... [--collection <id>]... [--time-zone <name>]`
+  prints it (a tag by ID, or by name, made when missing: owner's choice, 2026-12-18,
+  with `dev-client-hardening`); the
   request's optional `time_zone` is the client's IANA zone, in which the server reads a
-  photo's zoneless date. `hoard-dev add <file>... [--tag ...] [--collection <id>]...
+  photo's zoneless date. `hoard-dev add <file>... [--tag <id>]... [--tag-name <name>]... [--collection <id>]...
   [--time-zone <name>]` uploads each file and commits it as an item of its own, and
   `hoard-dev fill <n>` does the same with `n` generated pictures, each different (a
   512 × 384 BMP written by hand, its colours and the number drawn on it from its index),
@@ -78,7 +80,12 @@ platform, and leaves rendering and navigation to each toolkit.
   parse before it is sent. The developer client has a command for each call; a change with many
   optional parts (`tag-change`, `collection-change`, `collection-items-change`,
   `field-change`, `item-fields`) takes its body as JSON, and any command that fails with
-  mistakes prints them.
+  mistakes prints them. `item-tags` adds tags by ID with `--add <id>` and by name or
+  alias with `--add-name <name>` (made when missing), so a tag named `1984` can be
+  added; `commit` and `add` split `--tag` and `--tag-name` the same way. An answer
+  holding a value this build does not know (an `Unknown` role, order or code) fails the
+  command with "the answer holds a value this build does not know", exit 1, never a
+  panic.
 - Query editing: parsing, validation, autocomplete suggestions, text-to-chips and back.
 - View-models, with state owned outside the widgets. What each one holds is set by
   the interaction model both apps share
@@ -105,7 +112,10 @@ platform, and leaves rendering and navigation to each toolkit.
   `filetype`, each base64 of its UTF-8, left out when unknown; the developer client
   sends no `filetype`, since the server falls back on the file name's extension. The
   `Uploader` takes an `UploadSource` (`length`, `read(offset, max)`; `FileSource` is a
-  file) and has `create` and `send`; `send` starts by asking the server's offset, so it
+  file, whose length and modification time are noted when it is opened and checked on
+  the open file before each chunk, so a file rewritten during its upload, at the same
+  length or not, fails the read: owner's choice, 2026-12-18, with `uploads-hardening`,
+  over holding one open handle) and has `create` and `send`; `send` starts by asking the server's offset, so it
   starts and resumes alike, reports `Progress` and ends with `UploadError`: `Source`
   (unreadable, or not the length the upload was made for), `Gone` (404 or 410 from
   `send`; `create` ends on them as `Ended`),
@@ -114,7 +124,8 @@ platform, and leaves rendering and navigation to each toolkit.
   its last bytes; `terminate_upload` is for the caller to use. Each PATCH carries
   at most 4 MiB, under the core's usual 30-second limit (owner's choice, 2026-12-09,
   with `core-uploads`). A failure that may pass (no connection, a time limit, a lost
-  connection, a cancelled one, a 5xx, `offset_mismatch`) is followed by a wait of 1 second doubling to
+  connection, a cancelled one, a 5xx, a 408 or 429 (owner's choice, 2026-12-18, with
+  `uploads-hardening`), `offset_mismatch`) is followed by a wait of 1 second doubling to
   30, each within ±20 %, then by asking the server's offset and sending on from it
   (`hoard-dev upload` and `add` print the upload's ID to stderr when it is made, so
   `--resume` has it after a failure; `add` prints each commit as it is made); five such failures in a row give up, and a try that moved the server's offset resets
@@ -123,6 +134,12 @@ platform, and leaves rendering and navigation to each toolkit.
   starts at zero and resets whenever the server's offset is larger than at the last
   reset, an accepted PATCH or a HEAD after a fault that shows bytes arrived; the wait
   starts over with it. The offset query is itself a try. `create` retries the same way.
+  `UploadSettings` are clamped as the event stream's are: a chunk of at least one byte,
+  at least one try, a first wait of at least 10 ms, the longest at least the first and
+  neither more than one hour. `Upload-Offset` and `Upload-Length` are digits only, as
+  the server reads them; anything else is `ClientError::Protocol`. `hoard-dev upload`
+  and `add` print a file's progress at most once a second, and its last line (owner's
+  choice, 2026-12-18, with `uploads-hardening`).
   The wait's jitter is `crate::backoff`, shared with the event stream.
 - Consumption of the server's event stream (`hoard_core::events`), turned into
   view-model updates by the view-models.
@@ -336,7 +353,12 @@ waits for.
   implement. The core keeps a library's token under `pairing::token_key(base URL)`.
   `MemorySecretStore` serves tests; the developer client keeps its tokens in a JSON file
   readable by the user only (mode 0600), `tokens.json` in its own configuration
-  directory or where `--store` says (owner's choice, 2026-12-09). Android's is
+  directory (`$XDG_CONFIG_HOME/hoard-dev`, an empty or relative one ignored, else
+  `$HOME/.config/hoard-dev`) or where `--store` says (owner's choice, 2026-12-09). Each
+  change holds an exclusive lock on `tokens.json.lock` beside it, so two runs at once
+  lose no write; a symlinked file, even a dangling one, is written through to its target; the temporary file
+  is made private whatever a leftover's mode was. The file is opened only by a command
+  that needs a token: socket commands need none. Android's is
   `KeystoreSecretStore`, over the Keystore ([android.md](android.md#platform-pieces)).
   The GNOME app of M2 shows only its bundled library, which needs no token; its store
   comes in M3, with pairing with another library (issue #72).
@@ -348,9 +370,14 @@ waits for.
   URL, its name, the user's and the device's names, the device's id and the user's role
   there (as last read; a file written before roles were kept has none, and its version
   stays 1). It is written
-  to a temporary file and renamed over the old one; a file that does not parse is
+  to a temporary file named for the process and the write, renamed over the old one,
+  and the directory is synced after; a file that does not parse is
   moved aside to `libraries.json.damaged` and the device starts with no libraries. A file
-  of another version is moved aside the same way, so nothing is lost.
+  of another version is moved aside the same way, so nothing is lost. A path that
+  cannot be read as a file (a directory, no permission), or a damaged file that cannot
+  be moved aside, starts the device with no libraries rather than failing. A base listed
+  twice is loaded once, the first. Whether each library's token is held is read from
+  the secret store when the core is made (`needs_pairing`, below).
   What the view-models keep per library is `kept.json` beside it: a version (1) and, per
   library id, an entry whose fields all default, so that a later slice adds one without a
   new version. The shell keeps there the place and scroll position last shown
@@ -386,21 +413,30 @@ names the Kotlin package. The release profile does not strip
 **The entry point is `HoardCore`** (`hoard_core::libraries`): the platform makes one
 with its `HttpClient`, its `SecretStore`, the store directory and, on the desktop, a
 client bound to the bundled server's local socket. It owns the runtime and the paired
-libraries, and the view-models that follow hang off it. The exported surface so far is
+libraries, and the view-models that follow hang off it. Making it fails with
+`LibraryError::Failed` for an empty store directory, and, with a bundled client, when
+called inside an async runtime (it reads the bundled server before it answers). The
+secret store is never called with the libraries' state locked, so a store that calls
+back into `HoardCore` does not deadlock. The exported surface so far is
 `core_version()`, which no app calls any more, `pairing_link_address(text)` (the normalized
 address a pairing link names, or `None` for text that is not one, so an app can tell a link
 before any request) and `HoardCore`:
 
 - `state()` is a `LibrariesState`: `libraries` (`LibraryEntry`: `id`, `name`, `address`,
   `user_name`, `device_name`, `bundled`, `role`: the user's role there, `None` for a
-  library kept before roles were) and the `active` id. A paired library's `id`
+  library kept before roles were, and `needs_pairing`: a paired library whose token this
+  device no longer holds, so it is to be paired again; read when the core is made, false
+  once paired, true when a client cannot be made for want of a token; owner's choice,
+  2026-12-18, with `core-libraries`) and the `active` id. A paired library's `id`
   is its base URL; the bundled one's is `"bundled"`, it is listed first, read from the
   server's information and `me` when the core is made, never stored and never
   forgotten (`LibraryError::CannotForget`). With no active library stored, the bundled
   one, or the first, is active. The role is set at pairing from the code's user, for the
   bundled library when the core is made, and refreshed whenever the shell reads `me` for
   the active library (a change is saved and announced to the listeners); a library
-  never shown since pairing keeps the role it was paired with.
+  never shown since pairing keeps the role it was paired with. The library's name and
+  the user's name follow the server the same way, when the shell reads the library's
+  information and `me` (owner's choice, 2026-12-18, with `core-libraries`).
 - `watch_libraries(listener)` and `unwatch_libraries(id)`; the listener is told the
   current state at once, then each change, as below.
 - `look(link)` gives a `CodeLook` (library name, address, user's name, role, kind,
@@ -408,14 +444,21 @@ before any request) and `HoardCore`:
   under `pairing::token_key` and makes the library active; both fail with a
   `PairingError`: `Used`, `Expired`, `NotAHoardCode` (also a withdrawn or unknown code,
   and text that is no link), `NoAnswer`, `UpdateApp`, `UpdateServer`, `NameTaken`,
-  `InvalidDeviceName`, `Failed`.
+  `InvalidDeviceName`, `Unreadable` (an answer the core could not read), `Storage`
+  (this device could not keep the token or the list of libraries) and `Failed` (an
+  internal error, or another refusal) (owner's choice, 2026-12-18, with
+  `core-libraries`). Pairing an address already listed replaces its entry and token,
+  then revokes the device the old token stood for there, best effort (owner's choice,
+  2026-12-18, with `core-libraries`).
 - `switch(id)`, `rename_this_device(id, name)` (answers the updated `LibraryEntry`) and
   `forget(id)`; they fail with a
   `LibraryError`: `NotFound`, `CannotForget`, `NameRefused` (renaming a device: the
   library answered `invalid_request` or `name_taken`; the core checks nothing before
   sending), `NoAnswer`, `Failed`. `forget` revokes the device when the library can be reached (a 401
   counts, the device being gone already) and returns whether it did; it forgets either
-  way, though a secret store that fails to remove the token ends it as `Failed` once
+  way (no connection, a time limit, a lost connection and an unexpected failure of the
+  platform's client all count as not reached; owner's choice, 2026-12-18, with
+  `core-libraries`), though a secret store that fails to remove the token ends it as `Failed` once
   the library is gone. Any other refusal forgets nothing.
 - `sharing()` is the `SharingModel` of the bundled library, the same one each time, or
   `SharingError::NotBundled` without one (`Failed` for a task that failed). Its
@@ -743,7 +786,10 @@ before any request) and `HoardCore`:
   no active library or no token. Folders are read through on a blocking thread before
   their rows appear: a folder's entries by the bytes of their names, folders read where
   they stand, names starting with `.` and symlinked folders passed over, symlinked files
-  taken; a path that cannot be read is a row `Failed { Unreadable, can_retry: false }`.
+  taken; a path that cannot be read, a path given on its own that is neither a file nor
+  a folder (a FIFO, a socket, a device: never opened; owner's choice, 2026-12-18, with
+  `uploads-hardening`), and every path of an add whose blocking read could not run, is
+  a row `Failed { Unreadable, can_retry: false }`.
   A folder's walk takes only the files whose extension, case ignored, is one of a
   picture, a video or a sound (the set's and the convertible formats': `jpg`, `jpeg`,
   `png`, `webp`, `avif`, `gif`, `heic`, `heif`, `jxl`, `tif`, `tiff`, `bmp`, `mp4`,
@@ -818,20 +864,26 @@ before any request) and `HoardCore`:
   media Hoard takes, or because it could not read or convert it), `Refused { status,
   detail }` (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`,
   `Failed` and an `Unreadable` file that failed while sending can be retried; a path
-  that could not be read at all, and the refusals, a 5xx included, cannot. A commit
+  that could not be read at all, and the refusals, a 5xx included, cannot. A file that
+  fails while it is sent (unreadable, or changed) has its upload deleted, best effort,
+  so a retry uploads it afresh. A row remembers the length and modification time of the file its upload was made from; a retry that finds the file changed since drops the held upload and makes a new one. A commit answered 408 or 429 is `NoAnswer` and can be
+  retried; it did not make the item. A commit
   refused with a 5xx is treated as
   one whose answer was lost: `NoAnswer`, since the server may have failed after it made
   the item and a proxy's 502 or 504 may follow a commit that was made. `retry(row)` puts
   a failed row that can be tried again at the end of the queue: it resumes its upload if
   the server has it. After a commit that may have arrived, the retry finds the upload
   still there (the commit never arrived: it commits again) or gone (the commit used it
-  up: `Gone` from the send, or the commit answers `not_found`; the row uploads again).
+  up: `Gone` from the send, or the commit answers `not_found` or `upload_expired`; the
+  row uploads again). Without a lost commit before it, either answer makes the row
+  `Failed { Interrupted, can_retry: true }`, its upload dropped.
   Only in the second case is the commit's `existing` shown as `Added`, the item the lost
   commit made; in the first it is `AlreadyHeld`, the item being another's. `cancel(row)`
   removes a waiting row, or one being sent, which stops the worker on it, starts the
   next and deletes the partial upload from the server, best effort; a row being
   processed has no Cancel. `cancel_all()` does so to every waiting and uploading row;
-  `forget_finished()` removes the added, already-held and failed rows. A **batch** is
+  `forget_finished()` removes the added, already-held and failed rows, deleting the
+  upload a failed row still holds from the server, best effort. A **batch** is
   everything added while anything was waiting, uploading or being processed; a row added
   or retried while nothing is busy starts a new one. `BatchProgress` is `files`
   (cancelled rows not counted), `finished`, `failed`, `bytes`, `sent` (a processing,

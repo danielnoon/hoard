@@ -106,6 +106,12 @@ fun PairingProblemScreen(
             title = stringResource(R.string.couldnt_pair_title)
             body = stringResource(R.string.couldnt_pair_body)
         }
+        Problem.Storage -> {
+            // The code is spent, so there is no trying again.
+            icon = R.drawable.warning; elsewhereFilled = true
+            title = stringResource(R.string.couldnt_pair_title)
+            body = stringResource(R.string.couldnt_save_pairing_body)
+        }
     }
     @StringRes val elsewhere =
         if (origin == PairingOrigin.Link || (origin == PairingOrigin.External && !hasCamera)) R.string.try_another_link else R.string.scan_another_code

@@ -53,8 +53,19 @@ async fn release_closes_even_when_the_waiting_read_is_dropped_unpolled() {
 async fn a_unix_socket_client_reaches_a_server_on_the_socket() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+    /// Removes the directory when dropped, so a failing assertion cleans up too.
+    struct Remove(std::path::PathBuf);
+    impl Drop for Remove {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     let dir = std::env::temp_dir().join(format!("hoard-core-uds-{}", std::process::id()));
+    // A stale directory of an earlier run that was killed.
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    let _remove = Remove(dir.clone());
     let path = dir.join("s");
     let listener = tokio::net::UnixListener::bind(&path).unwrap();
     let serve = tokio::spawn(async move {
@@ -76,5 +87,4 @@ async fn a_unix_socket_client_reaches_a_server_on_the_socket() {
         .unwrap();
     assert_eq!((response.head.status, response.body), (200, b"ok".to_vec()));
     assert!(serve.await.unwrap().starts_with("GET /api/me HTTP/1.1"));
-    let _ = std::fs::remove_dir_all(&dir);
 }

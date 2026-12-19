@@ -292,6 +292,7 @@ a title, a body and buttons. Nothing was paired in any of them.
 | The library is newer than the app (3) | `update` | Update Hoard to pair | Home library is newer than this app | Scan another code |
 | The library is older than the app | `update` | Home library needs updating | It runs an older version of Hoard than this app works with | Scan another code |
 | An invite whose name was taken since (4) | `person` | Mika is already taken | Someone in Home library already has that name. Ask whoever invited you for a new invite. | Scan another code |
+| This device couldn’t keep the pairing (owner, 2026-12-18: the code is spent) | `warning` | Couldn’t pair | This device couldn’t save the pairing | Scan another code |
 | Anything else | `warning` | Couldn’t pair | The reason in a sentence | Try again; Scan another code |
 
 - The first button is filled; a second is a text button. A page with one button that
@@ -303,10 +304,9 @@ a title, a body and buttons. Nothing was paired in any of them.
   (owner, 2026-12-10).
 - No answer does not use the code up, so Try again can succeed. Its body names the
   address because that is the one thing the person can check.
-- "The reason in a sentence" is, until the core gives typed reasons for a pairing
-  that fails (issue #159), one sentence for every such failure: "The library answered
-  in a way Hoard didn’t understand", with the core's detail written to the log (owner,
-  2026-12-10).
+- "The reason in a sentence" is, for the core's `Unreadable` and `Failed`, one sentence:
+  "The library answered in a way Hoard didn’t understand", with the core's detail
+  written to the log (owner, 2026-12-10). `Storage` has its own row above.
 - A scanned code or a pasted text that is not a pairing link never reaches these
   pages: the scanner and the field say so in place. An address where something other
   than Hoard answers is "Couldn’t pair", with its [reason](#reasons-in-words).
@@ -902,6 +902,12 @@ follows the system, and tile size is in view options.
 | Name (2) | `ListItem` with `devices` | "This device’s name"; under it the name |
 | Forget (3) | `ListItem` with `close`, in the error colour | Forget this library |
 
+- **A library this device no longer holds the key of** (the core's `needs_pairing`):
+  its group shows, in place of the name row, a `ListItem` with `qr_code_scanner`,
+  "Pair again", and under it "This device is no longer paired"; it opens the scanner
+  as the No longer paired page's Pair again does. Forget stays (owner, 2026-12-18,
+  with `core-libraries`).
+
 - **This device's name** (4) opens an `AlertDialog` titled "This device’s name": an
   `OutlinedTextField` labelled "Name", holding the name, with the supporting text
   "What Home library calls this device"; buttons "Cancel" and "Save". Save is
@@ -981,7 +987,7 @@ without a code and without blame.
 |---|---|
 | A query | Rating needs a number from 0 to 5; No field is called “raiting”; “2026-13” is not a date |
 | Loading a place, an item or its details | The library did not answer; The connection was lost |
-| Pairing | The library answered in a way Hoard did not understand |
+| Pairing | The library answered in a way Hoard did not understand; This device couldn’t save the pairing |
 | Fetching a file for another app | The device has no room left; The library did not answer |
 
 ## What this adds to what the core and the server are asked for

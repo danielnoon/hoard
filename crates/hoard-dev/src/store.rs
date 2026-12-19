@@ -286,7 +286,12 @@ mod tests {
         FileSecretStore::new(link.clone())
             .set("a".into(), "one".into())
             .unwrap();
-        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
         let written = fs::read_to_string(&target).unwrap();
         assert!(written.contains("\"a\""), "{written}");
     }

@@ -16,8 +16,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
-#[path = "../../../hoard-server/src/scratch.rs"]
-pub mod scratch;
+pub use hoard_server::scratch;
 use scratch::Scratch;
 
 /// A PNG of one row whose grey pixels are `seed`'s bytes: media the server takes, which

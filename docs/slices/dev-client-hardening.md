@@ -152,8 +152,8 @@ Each step test-first where a test can show it.
 
 ## State
 
-Approved by the owner, 2026-12-18.
+Built, all steps 1-12; awaiting the orchestrator's review. Commits on the branch.
 
 ## Next step
 
-The implementer starts at plan step 1.
+Orchestrator: review, push, read CI.

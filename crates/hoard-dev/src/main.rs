@@ -1952,7 +1952,7 @@ mod tests {
             store: None,
         };
         assert!(context.clients().is_ok());
-        let failure = context.secrets().err().expect("no store path");
+        let failure = context.secrets().expect_err("no store path");
         assert!(failure_message(failure).contains("no --store"));
     }
 

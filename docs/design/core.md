@@ -80,7 +80,12 @@ platform, and leaves rendering and navigation to each toolkit.
   parse before it is sent. The developer client has a command for each call; a change with many
   optional parts (`tag-change`, `collection-change`, `collection-items-change`,
   `field-change`, `item-fields`) takes its body as JSON, and any command that fails with
-  mistakes prints them.
+  mistakes prints them. `item-tags` adds tags by ID with `--add <id>` and by name or
+  alias with `--add-name <name>` (made when missing), so a tag named `1984` can be
+  added; `commit` and `add` split `--tag` and `--tag-name` the same way. An answer
+  holding a value this build does not know (an `Unknown` role, order or code) fails the
+  command with "the answer holds a value this build does not know", exit 1, never a
+  panic.
 - Query editing: parsing, validation, autocomplete suggestions, text-to-chips and back.
 - View-models, with state owned outside the widgets. What each one holds is set by
   the interaction model both apps share

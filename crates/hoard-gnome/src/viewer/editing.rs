@@ -250,27 +250,6 @@ impl Edits {
             .busy(self.shown.borrow().as_deref(), lane)
     }
 
-    /// A toast that text typed in the rows called `fields` of the item named `item` was
-    /// dropped, when the item was left or the row went.
-    pub fn dropped(&self, fields: &[String], item: &str) {
-        if let Some(text) = dropped_toast(fields, item) {
-            self.toasts.add_toast(adw::Toast::new(&text));
-        }
-    }
-
-    /// Whether a command of `lane` ([`TAGS`], or a field's key) on the item shown is
-    /// past a second without an answer.
-    pub fn busy(&self, lane: &str) -> bool {
-        self.slow
-            .borrow()
-            .busy(self.shown.borrow().as_deref(), lane)
-    }
-
-    /// The id of the item the viewer shows.
-    pub fn shown(&self) -> Option<String> {
-        self.shown.borrow().clone()
-    }
-
     fn dismiss_retry(&self) {
         if let Some(toast) = self.retry.borrow_mut().take() {
             toast.dismiss();

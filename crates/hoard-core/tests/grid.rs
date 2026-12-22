@@ -2270,9 +2270,11 @@ async fn an_order_another_grid_kept_while_the_refused_read_was_out_stays() {
     let second = core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     second.set_order(by("title")).unwrap();
     items.open();
-    // Not a proof, a look: the save the fallback makes comes before the reads it starts
-    // answer, but nothing announces it.
     in_order(&first, &newest_first(), 1).await;
+    // The fallback's save began before the reads it started could answer; reading the
+    // recent searches takes the same lock, so it waits for a save still being written.
+    // Not a proof, a look: nothing announces the save.
+    first.recent_searches();
     assert!(kept(&desktop).contains("title:asc"), "{}", kept(&desktop));
 }
 

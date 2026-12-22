@@ -228,3 +228,14 @@ textview.hoard-description,
 textview.hoard-description text {
   background: transparent;
 }
+
+/* The row Up and Down chose among a tag entry's suggestions shows as chosen: libadwaita
+   draws a selected row of a menu popover as nothing (docs/design/gnome-screens.md,
+   Suggestions). */
+popover.menu list.hoard-suggestions > row:selected {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+popover.menu list.hoard-suggestions > row:selected:hover {
+  background-color: color-mix(in srgb, currentColor 13%, transparent);
+}

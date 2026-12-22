@@ -555,7 +555,8 @@ parent is the entry ([search-typing](mockups/gnome/search-typing.png) (2)).
   dimmed second part (a tag's parent as "in anatomy"; "also called sketchbook" when an
   alias matched) and, at its end, how many items carry the tag.
 - A last, dimmed row says "Tab completes, Enter searches for what is typed".
-- Up and Down move through the rows from the entry, which keeps the cursor. Tab or a
+- Up and Down move through the rows from the entry, which keeps the cursor; the row
+  chosen is highlighted as hovering one is. Tab or a
   click completes the word and adds a space. Enter searches without completing. With
   no suggestions open, Tab moves focus as it does anywhere.
 - It closes when there is nothing to suggest, on Escape, and when the entry loses

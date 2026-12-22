@@ -559,7 +559,7 @@ impl TagEntry {
             .selection_mode(gtk::SelectionMode::Single)
             .activate_on_single_click(true)
             .focusable(false)
-            .css_classes(["navigation-sidebar"])
+            .css_classes(["navigation-sidebar", "hoard-suggestions"])
             .build();
         let popover = gtk::Popover::builder()
             .autohide(false)

@@ -595,6 +595,18 @@ before any request) and `HoardCore`:
   `GridError::OrderNotOffered` (`GridError` also has `NoLibrary`, `SearchNotOffered` and
   `Failed`): `Collection` only once a regular collection's kind has
   been read, as a custom field only once the fields have.
+  `set_order` reads the place's lists again and keeps the place's read and the fields
+  already read, unless the grid has failed, `may_have_changed`, or waits to reload for
+  this device's own change: then it reads everything again.
+  - **A kept order the place refuses.** When the first read of the items is refused as
+    `invalid_request` in an order the place was read in before or that came from
+    `kept.json` (its field was deleted, or its collection became smart), the grid reads
+    everything again in the place's default order and forgets the kept one, and the state
+    says nothing of it (owner's choice, 2026-12-19). No other failure drops an order, and
+    an order just set that the place refuses fails the grid as `Refused`. A collection or
+    tag found `Gone` has its kept order forgotten; the recent searches made in it stay
+    (owner's choice, 2026-12-19). An order kept meanwhile by another grid is not the one
+    refused and stays; a failure to save is not an error.
   - **Search.** `set_search(Some(GridSearch { text, everywhere }))` shows the items a
     query matches in place of the place's own, flat (`children_count` 0), and
     `set_search(None)` shows the place again in its kept order (a generation of the
@@ -655,7 +667,10 @@ before any request) and `HoardCore`:
     the same text once (the
     newest kept, with its place and scope). `recent_searches()` reads them on any grid of
     the library and `forget_searches()` empties them; each save is at once, and one that
-    fails is `GridError::Failed`. They are `recent_searches` in `kept.json`, an entry
+    fails is `GridError::Failed`. A search kept before the library answered is dropped
+    from them when the library refuses its text (`invalid_query`, or a query too long to
+    send); a saved query that is wrong, or any other failure, drops nothing (owner's
+    choice, 2026-12-19). They are `recent_searches` in `kept.json`, an entry
     per search of `text`, `place` (as for `orders`) and `everywhere`; a file with none still
     loads, and an entry whose place this build does not know is left out.
   - **Tiles are one space, the children first, then the items.** `show(first, count)`
@@ -728,7 +743,8 @@ before any request) and `HoardCore`:
   `None` for one item, and `count` until the grid's count is known), `tile` (the grid's
   tile for the position, to scroll the grid to), `has_previous` and `has_next`, `item`,
   `status` and `details`. `item` is a `ViewerItem { id, kind, title, thumbnail }` at
-  once from the grid's tile, then with `file` (`ViewerFile`: the `HttpRequest`
+  once from the grid's tile, then, once the item is read, with its thumbnail from the
+  same version as the file, and with `file` (`ViewerFile`: the `HttpRequest`
   `file_request` builds for the default version of the first page, file name, media
   type, `type_name`, size, width, height, duration), `subtitles`, `cover`
   (`ViewerAttachment`: request, file name, media type) and `original`: a

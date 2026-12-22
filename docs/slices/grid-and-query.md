@@ -105,8 +105,8 @@ workspace.
 
 ## State
 
-Planned; awaiting the owner's approval.
+Approved by the owner, 2026-12-22. Nothing built yet.
 
 ## Next step
 
-The owner approves the plan.
+The implementer builds the plan, step 1 first.

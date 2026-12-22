@@ -331,6 +331,16 @@ fn error_from(text: &str, at: usize) -> bool {
     parse(text).errors.iter().any(|e| e.span.start >= at)
 }
 
+/// Whether `at` is between a backslash and the `"` or `\` it escapes: in a string, after
+/// an odd number of backslashes and before one of the two.
+fn inside_escape(text: &str, at: usize) -> bool {
+    let in_a_string = parse(text).tokens.iter().any(|t| {
+        matches!(t.kind, TokenKind::String { .. }) && t.span.start < at && at < t.span.end
+    });
+    let backslashes = text[..at].chars().rev().take_while(|&c| c == '\\').count();
+    in_a_string && backslashes % 2 == 1 && text[at..].starts_with(['"', '\\'])
+}
+
 /// The invariants of `expected_at`, and its agreement with the parser:
 ///
 /// - replacing what is being typed with a sample of anything in the set gives no error
@@ -341,10 +351,12 @@ fn check_cursor(text: &str, cursor: usize) {
     let expected = expected_at(text, cursor);
     let editing = expected.editing;
     assert_span_in(editing, text);
-    let moved_back = (0..=cursor.min(text.len()))
+    let boundary = (0..=cursor.min(text.len()))
         .rev()
         .find(|&i| text.is_char_boundary(i))
         .expect("0 is a boundary");
+    // A cursor between a backslash and what it escapes is one byte less.
+    let moved_back = boundary - usize::from(inside_escape(text, boundary));
     assert_eq!(
         editing.end, moved_back,
         "editing {editing:?} does not end at cursor {cursor} in {text:?}"

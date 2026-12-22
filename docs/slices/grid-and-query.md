@@ -105,8 +105,8 @@ workspace.
 
 ## State
 
-Approved by the owner, 2026-12-22. Nothing built yet.
+Approved by the owner, 2026-12-22. Step 1 (#29, `hoard-query`) is built and tested.
 
 ## Next step
 
-The implementer builds the plan, step 1 first.
+Step 2 (`kept.rs`).

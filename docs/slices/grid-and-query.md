@@ -105,8 +105,17 @@ workspace.
 
 ## State
 
-Approved by the owner, 2026-12-22. All seven steps are built; the tests of `hoard-query` and of `hoard-core` run locally pass. CI not yet run.
+Approved by the owner, 2026-12-22. Built: 57888f1b, e98594aa, 5b187001. finish-slice:
+
+- Step 1: the orchestrator ran hoard-query (54 + 11), `--test grid` (37), `--test viewer`
+  (35) and the `kept` unit tests (15), all passing; every named check has its test. Open:
+  a unit test that `records::read` takes the thumbnail from a default version that is
+  not the page's first.
+- Step 2: CI runs on 5b187001 (run 51189001556), not read yet.
+- Step 3: scope matches the plan, with two accepted departures: `refreshing` is kept over
+  the fallback, and `Thumbnails::of` is shared by tile and viewer.
+- Step 5: review dispatched on Opus, not back yet.
 
 ## Next step
 
-The orchestrator checks, reviews and pushes.
+Read the review and the CI run; send the open test and the findings to the implementer.

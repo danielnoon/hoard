@@ -82,6 +82,15 @@ pub(super) enum Job {
     },
 }
 
+/// What an answer says to forget of the order kept for the place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Forget {
+    /// The order the place refused, as its sort's text, if it is still the one kept.
+    Order(String),
+    /// The place is gone: whatever order it has.
+    Any,
+}
+
 pub(super) struct Data {
     pub state: GridState,
     /// Counts the changes of `state`, from 1.
@@ -100,12 +109,18 @@ pub(super) struct Data {
     pub nudge: bool,
     /// The order asked for, sent with each read; `None` is the place's default.
     pub requested: Option<Sort>,
+    /// `requested` was set by the app and no read of the place's items has answered in
+    /// it: a refusal of it fails the grid.
+    pub just_set: bool,
     pub has_children: bool,
     pub has_items: bool,
     pub children: List,
     pub items: List,
     pub info: Step,
     pub fields: Step,
+    /// What is held of the place or the fields is not known to be as the library has
+    /// it: a read of one failed, or a new generation kept them over a change to come.
+    pub place_stale: bool,
     /// Why this generation's first read failed.
     pub failure: Option<GridFailure>,
     /// Pages of items to read again with the same snapshot.
@@ -185,6 +200,7 @@ impl Data {
             viewers: BTreeSet::new(),
             nudge: false,
             requested,
+            just_set: false,
             has_children: matches!(
                 place,
                 Place::Collections | Place::Tags | Place::Collection { .. } | Place::Tag { .. }
@@ -198,6 +214,7 @@ impl Data {
                 Step::Done
             },
             fields: Step::Todo,
+            place_stale: false,
             failure: None,
             refresh: BTreeSet::new(),
             refresh_again: BTreeSet::new(),
@@ -264,6 +281,7 @@ impl Data {
             self.info = Step::Todo;
         }
         self.fields = Step::Todo;
+        self.place_stale = false;
         self.failure = None;
         self.failure_is_search = false;
         self.state.may_have_changed = false;

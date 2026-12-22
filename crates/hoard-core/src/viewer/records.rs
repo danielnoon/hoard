@@ -37,7 +37,8 @@ pub struct ViewerItem {
     pub id: String,
     pub kind: ItemKind,
     pub title: Option<String>,
-    /// The grid's, shown while the file loads; `None` for one item shown by its id.
+    /// The grid's until the item is read, then its own, shown while the file loads; `None`
+    /// before the read for one item shown by its id, and for an item with no page.
     pub thumbnail: Option<Thumbnails>,
     /// `None` until the item is read.
     pub file: Option<ViewerFile>,
@@ -346,6 +347,7 @@ fn attachment(
 
 /// What a read of an item gives the viewer.
 pub(super) struct Read {
+    pub thumbnail: Option<Thumbnails>,
     pub file: Option<ViewerFile>,
     pub original: Option<ViewerOriginal>,
     pub subtitles: Vec<ViewerAttachment>,
@@ -381,6 +383,7 @@ pub(super) fn read(item: &Item, client: &ApiClient, fields: &[Field]) -> Read {
         height: version.height,
         duration_ms: version.duration_ms,
     });
+    let thumbnail = version.map(|version| Thumbnails::of(client, item.id, &version.blob));
     let original = item
         .pages
         .first()
@@ -446,6 +449,7 @@ pub(super) fn read(item: &Item, client: &ApiClient, fields: &[Field]) -> Read {
         },
     };
     Read {
+        thumbnail,
         file,
         original,
         subtitles,

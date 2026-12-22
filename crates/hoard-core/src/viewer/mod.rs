@@ -333,12 +333,11 @@ impl Inner {
                     data.gone = false;
                     let fields = data.fields.clone().unwrap_or_default();
                     let read = records::read(&item, &self.client, &fields);
-                    let shown = data.state.item.take();
                     data.state.item = Some(ViewerItem {
                         id: item.id.to_string(),
                         kind: item.kind.into(),
                         title: None,
-                        thumbnail: shown.and_then(|shown| shown.thumbnail),
+                        thumbnail: read.thumbnail,
                         file: read.file,
                         subtitles: read.subtitles,
                         cover: read.cover,

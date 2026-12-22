@@ -28,8 +28,9 @@ pub mod tags;
 pub mod thumbnails;
 pub mod uploads;
 
-#[cfg(test)]
-mod scratch;
+/// A scratch directory for tests, here for the integration tests of other crates.
+#[doc(hidden)]
+pub mod scratch;
 
 use std::fmt;
 use std::future::Future;

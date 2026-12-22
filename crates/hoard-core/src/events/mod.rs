@@ -17,7 +17,7 @@ use tokio::sync::futures::Notified;
 use tokio::sync::{Notify, broadcast};
 
 use crate::api::{ApiClient, ClientError};
-use crate::backoff::Jitter;
+use crate::backoff::{Jitter, LONGEST_WAIT, SHORTEST_FIRST_WAIT};
 use crate::http::{Body, HttpError};
 use crate::runtime::{Core, Task};
 
@@ -43,11 +43,6 @@ pub struct EventSettings {
     /// The longest wait; each failure in a row doubles the wait up to this.
     pub longest_wait: Duration,
 }
-
-/// The shortest first wait: a wait of nothing would retry in a tight loop.
-const SHORTEST_FIRST_WAIT: Duration = Duration::from_millis(10);
-/// The longest wait there may be.
-const LONGEST_WAIT: Duration = Duration::from_secs(3600);
 
 impl EventSettings {
     /// The settings a stream runs with: the first wait at least 10 ms, the longest at

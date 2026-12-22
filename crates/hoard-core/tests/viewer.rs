@@ -9,7 +9,7 @@ use hoard_api::{
     ItemFieldSet, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Kind, NewCollection,
     NewField, NewTag, Role, TagChoice,
 };
-use hoard_core::api::ApiClient;
+use hoard_core::api::{ApiClient, ThumbnailSize};
 use hoard_core::grid::{GridFailure, GridModel, GridStatus, ItemKind, Tile};
 use hoard_core::http::HttpMethod;
 use hoard_core::http::testing::{At, GatedClient};
@@ -1986,4 +1986,25 @@ async fn a_tag_added_then_removed_before_the_add_answers_is_not_shown() {
     assert_eq!(removing.await.unwrap(), Ok(()));
     assert!(owner.item(id).await.unwrap().tags.is_empty());
     assert!(tag_names(&viewer.state()).is_empty());
+}
+
+#[tokio::test]
+async fn an_item_opened_by_its_id_has_its_thumbnail_once_read() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    let thumbnails = ready(&viewer).await.item.unwrap().thumbnail;
+    let api = owner.item(id).await.unwrap();
+    let blob = &api.pages[0].versions[0].blob;
+    let thumbnails = thumbnails.expect("a thumbnail");
+    assert_eq!(
+        thumbnails.small,
+        owner.thumbnail_request(id, blob, ThumbnailSize::Small)
+    );
+    assert_eq!(
+        thumbnails.large,
+        owner.thumbnail_request(id, blob, ThumbnailSize::Large)
+    );
 }

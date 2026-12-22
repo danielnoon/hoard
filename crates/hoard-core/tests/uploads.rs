@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use hoard_api::{CommitOutcome, CommitRequest, ErrorCode, Kind};
 use hoard_core::api::{ApiClient, ClientError};
+use hoard_core::http::testing::RequestGate;
 use hoard_core::http::{
     HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead, OpenResponse,
     ReqwestHttpClient, StreamTimeouts,
@@ -70,6 +71,21 @@ enum Fault {
     AllThenTimeout,
     /// Answered 503 without asking the server.
     Unavailable,
+    /// Answered with this status without asking the server.
+    Status(u16),
+    /// The request reaches the server only when the test lets `late` go; the caller is
+    /// told at once that its time limit passed.
+    Late,
+    /// Held at `held` until the test lets it go, then sent as it is.
+    Held,
+}
+
+/// An answer for the next request of a method, without asking the server.
+struct Canned {
+    method: HttpMethod,
+    status: u16,
+    headers: Vec<(&'static str, String)>,
+    body: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,7 +98,7 @@ struct Logged {
 /// The real client, logging each request and applying a script to the n-th PATCH
 /// (counting from 1).
 struct Faulty {
-    inner: ReqwestHttpClient,
+    inner: Arc<ReqwestHttpClient>,
     log: Mutex<Vec<Logged>>,
     patches: AtomicUsize,
     /// The next this many HEADs are lost before sending.
@@ -90,6 +106,14 @@ struct Faulty {
     /// HEADs answer an offset past the length.
     lie_head: std::sync::atomic::AtomicBool,
     script: Box<dyn Fn(usize) -> Option<Fault> + Send + Sync>,
+    /// Answers given to the next requests of their methods, each once.
+    canned: Mutex<Vec<Canned>>,
+    /// Holds the requests of [`Fault::Late`] before they go to the server.
+    late: Arc<RequestGate>,
+    /// Holds the requests of [`Fault::Held`].
+    held: Arc<RequestGate>,
+    /// One permit for each late request the server has answered.
+    delivered: Arc<tokio::sync::Semaphore>,
 }
 
 impl Faulty {
@@ -98,17 +122,41 @@ impl Faulty {
         script: impl Fn(usize) -> Option<Fault> + Send + Sync + 'static,
     ) -> Arc<Faulty> {
         Arc::new(Faulty {
-            inner: ReqwestHttpClient::unix_socket(&harness.socket),
+            inner: Arc::new(ReqwestHttpClient::unix_socket(&harness.socket)),
             log: Mutex::default(),
             patches: AtomicUsize::new(0),
             fail_heads: AtomicUsize::new(0),
             lie_head: Default::default(),
             script: Box::new(script),
+            canned: Mutex::default(),
+            late: RequestGate::new(),
+            held: RequestGate::new(),
+            delivered: Arc::new(tokio::sync::Semaphore::new(0)),
         })
     }
 
     fn client(self: &Arc<Self>) -> ApiClient {
         ApiClient::local(self.clone())
+    }
+
+    /// The next request of `method` is answered so, once.
+    fn answer_next(&self, method: HttpMethod, status: u16, headers: &[(&'static str, &str)]) {
+        self.answer_next_with(method, status, headers, Vec::new());
+    }
+
+    fn answer_next_with(
+        &self,
+        method: HttpMethod,
+        status: u16,
+        headers: &[(&'static str, &str)],
+        body: Vec<u8>,
+    ) {
+        self.canned.lock().unwrap().push(Canned {
+            method,
+            status,
+            headers: headers.iter().map(|(k, v)| (*k, (*v).to_owned())).collect(),
+            body,
+        });
     }
 
     fn log(&self) -> Vec<Logged> {
@@ -140,6 +188,24 @@ impl HttpClient for Faulty {
             offset,
             body: request.body.len(),
         });
+        let canned = {
+            let mut canned = self.canned.lock().unwrap();
+            let at = canned.iter().position(|c| c.method == request.method);
+            at.map(|at| canned.remove(at))
+        };
+        if let Some(canned) = canned {
+            return Ok(HttpResponse {
+                head: HttpResponseHead {
+                    status: canned.status,
+                    headers: canned
+                        .headers
+                        .iter()
+                        .map(|(name, value)| hoard_core::http::HttpHeader::new(*name, value))
+                        .collect(),
+                },
+                body: canned.body,
+            });
+        }
         if request.method == HttpMethod::Head {
             if self
                 .fail_heads
@@ -186,13 +252,27 @@ impl HttpClient for Faulty {
                     detail: "no answer".into(),
                 })
             }
-            Some(Fault::Unavailable) => Ok(HttpResponse {
-                head: HttpResponseHead {
-                    status: 503,
-                    headers: Vec::new(),
-                },
-                body: Vec::new(),
-            }),
+            Some(Fault::Unavailable) => Ok(status_only(503)),
+            Some(Fault::Status(status)) => Ok(status_only(status)),
+            Some(Fault::Late) => {
+                let (inner, late, delivered) = (
+                    self.inner.clone(),
+                    self.late.clone(),
+                    self.delivered.clone(),
+                );
+                tokio::spawn(async move {
+                    late.pass().await;
+                    let _ = inner.send(request, timeout).await;
+                    delivered.add_permits(1);
+                });
+                Err(HttpError::Timeout {
+                    detail: "no answer in time".into(),
+                })
+            }
+            Some(Fault::Held) => {
+                self.held.pass().await;
+                self.inner.send(request, timeout).await
+            }
         }
     }
 
@@ -202,6 +282,16 @@ impl HttpClient for Faulty {
         timeouts: StreamTimeouts,
     ) -> Result<OpenResponse, HttpError> {
         self.inner.open(request, timeouts).await
+    }
+}
+
+fn status_only(status: u16) -> HttpResponse {
+    HttpResponse {
+        head: HttpResponseHead {
+            status,
+            headers: Vec::new(),
+        },
+        body: Vec::new(),
     }
 }
 
@@ -288,25 +378,28 @@ async fn a_fault_on_a_patch_is_followed_by_a_head_and_the_upload_completes() {
         Fault::AllThenTimeout,
         Fault::Unavailable,
     ] {
-        let (harness, faulty, uploader) = start(move |n| (n == 2).then_some(fault)).await;
-        let bytes = bytes_of(300 * 1024);
-        let source = MemorySource::new(bytes.clone());
-        let id = uploader
-            .create(&source, &UploadMetadata::default())
-            .await
-            .unwrap();
-        uploader.send(&id, &source, &no_progress).await.unwrap();
-        assert_eq!(held(&harness, &id), bytes);
-        let log = faulty.log();
-        let faulted = log
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| entry.method == HttpMethod::Patch)
-            .nth(1)
-            .unwrap()
-            .0;
-        assert_eq!(log[faulted + 1].method, HttpMethod::Head);
-        harness.stop().await;
+        for faulted_patch in [1, 2] {
+            let (harness, faulty, uploader) =
+                start(move |n| (n == faulted_patch).then_some(fault)).await;
+            let bytes = bytes_of(300 * 1024);
+            let source = MemorySource::new(bytes.clone());
+            let id = uploader
+                .create(&source, &UploadMetadata::default())
+                .await
+                .unwrap();
+            uploader.send(&id, &source, &no_progress).await.unwrap();
+            assert_eq!(held(&harness, &id), bytes);
+            let log = faulty.log();
+            let faulted = log
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| entry.method == HttpMethod::Patch)
+                .nth(faulted_patch - 1)
+                .unwrap()
+                .0;
+            assert_eq!(log[faulted + 1].method, HttpMethod::Head);
+            harness.stop().await;
+        }
     }
 }
 
@@ -488,5 +581,226 @@ async fn an_offset_past_the_length_is_unusable() {
         uploader.send(&id, &source, &no_progress).await,
         Err(UploadError::Ended(ClientError::Protocol { .. }))
     ));
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_chunk_of_nothing_is_one_byte_and_the_file_still_arrives() {
+    let harness = Harness::start().await;
+    let odd = UploadSettings {
+        chunk: 0,
+        tries: 0,
+        ..settings()
+    };
+    let uploader = Uploader::with_settings(harness.owner(), odd);
+    let scratch = std::env::temp_dir().join(format!("hoard-chunk-zero-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).unwrap();
+    let path = scratch.join("small.bin");
+    let bytes = bytes_of(20);
+    std::fs::write(&path, &bytes).unwrap();
+    let source = FileSource::open(&path).unwrap();
+    let id = uploader
+        .create(&source, &UploadMetadata::default())
+        .await
+        .unwrap();
+    uploader.send(&id, &source, &no_progress).await.unwrap();
+    assert_eq!(held(&harness, &id), bytes);
+    std::fs::remove_dir_all(&scratch).unwrap();
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_number_that_is_not_digits_only_is_a_protocol_error() {
+    let (harness, faulty, _uploader) = start(|_| None).await;
+    let id = UploadId::parse("0123456789abcdef0123456789abcdef").unwrap();
+    for (offset, length) in [("+5", "100"), (" 5", "100"), ("5 ", "100"), ("5", "-1")] {
+        faulty.answer_next(
+            HttpMethod::Head,
+            200,
+            &[("upload-offset", offset), ("upload-length", length)],
+        );
+        assert!(
+            matches!(
+                faulty.client().upload_state(&id).await,
+                Err(ClientError::Protocol { .. })
+            ),
+            "{offset:?} {length:?}"
+        );
+    }
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_head_a_patch_and_a_create_answered_408_or_429_are_tried_again() {
+    for status in [408, 429] {
+        let (harness, faulty, uploader) =
+            start(move |n| (n == 2).then_some(Fault::Status(status))).await;
+        let bytes = bytes_of(200 * 1024);
+        let source = MemorySource::new(bytes.clone());
+        faulty.answer_next(HttpMethod::Post, status, &[]);
+        let id = uploader
+            .create(&source, &UploadMetadata::default())
+            .await
+            .unwrap();
+        // The first HEAD is told to wait; the second PATCH too.
+        faulty.answer_next(HttpMethod::Head, status, &[]);
+        uploader.send(&id, &source, &no_progress).await.unwrap();
+        assert_eq!(held(&harness, &id), bytes, "{status}");
+        let log = faulty.log();
+        let count = |method| log.iter().filter(|e| e.method == method).count();
+        assert_eq!(count(HttpMethod::Post), 2, "{status}");
+        assert!(count(HttpMethod::Head) >= 3, "{status}");
+        harness.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn five_lost_heads_give_up_after_waiting_between_them() {
+    let (harness, faulty, uploader) = {
+        let harness = Harness::start().await;
+        let faulty = Faulty::new(&harness, |_| None);
+        let slow = UploadSettings {
+            first_wait: Duration::from_millis(10),
+            longest_wait: Duration::from_millis(40),
+            ..settings()
+        };
+        let uploader = Uploader::with_settings(faulty.client(), slow);
+        (harness, faulty, uploader)
+    };
+    let source = MemorySource::new(bytes_of(100));
+    let id = uploader
+        .create(&source, &UploadMetadata::default())
+        .await
+        .unwrap();
+    faulty.fail_heads.store(5, Ordering::SeqCst);
+    let started = std::time::Instant::now();
+    assert!(matches!(
+        uploader.send(&id, &source, &no_progress).await,
+        Err(UploadError::GaveUp(_))
+    ));
+    // Four waits of 10, 20, 40 and 40 ms, each at least 80 % of itself.
+    assert!(started.elapsed() >= Duration::from_millis(88));
+    assert!(faulty.patches().is_empty());
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_patch_answered_gone_ends_the_send_as_gone() {
+    for status in [404, 410] {
+        let (harness, _faulty, uploader) =
+            start(move |n| (n == 1).then_some(Fault::Status(status))).await;
+        let source = MemorySource::new(bytes_of(100));
+        let id = uploader
+            .create(&source, &UploadMetadata::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            uploader.send(&id, &source, &no_progress).await,
+            Err(UploadError::Gone),
+            "{status}"
+        );
+        harness.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn a_head_answered_upload_expired_ends_the_send_as_gone() {
+    let (harness, faulty, uploader) = start(|_| None).await;
+    let source = MemorySource::new(bytes_of(100));
+    let id = uploader
+        .create(&source, &UploadMetadata::default())
+        .await
+        .unwrap();
+    let body = br#"{"code":"upload_expired","message":"expired"}"#.to_vec();
+    faulty.answer_next_with(HttpMethod::Head, 410, &[], body);
+    assert_eq!(
+        uploader.send(&id, &source, &no_progress).await,
+        Err(UploadError::Gone)
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_patch_that_reaches_the_server_late_is_followed_by_a_head_and_the_upload_completes() {
+    // The first PATCH is given up on and reaches the server later; the second, for the
+    // same bytes, is held until the first has landed, and meets 409 offset_mismatch.
+    let (harness, faulty, uploader) = start(|n| match n {
+        1 => Some(Fault::Late),
+        2 => Some(Fault::Held),
+        _ => None,
+    })
+    .await;
+    let bytes = bytes_of(200 * 1024);
+    let source = Arc::new(MemorySource::new(bytes.clone()));
+    let id = uploader
+        .create(&*source, &UploadMetadata::default())
+        .await
+        .unwrap();
+    let sending = {
+        let (source, id) = (source.clone(), id.clone());
+        tokio::spawn(async move { uploader.send(&id, &*source, &no_progress).await })
+    };
+    // The second PATCH is held: the HEAD after the first one's time limit is behind it.
+    faulty.held.reached(1).await;
+    faulty.late.release();
+    faulty.delivered.acquire().await.unwrap().forget();
+    faulty.held.release();
+    sending.await.unwrap().unwrap();
+    assert_eq!(held(&harness, &id), bytes);
+    let methods_and_offsets: Vec<_> = faulty
+        .log()
+        .into_iter()
+        .skip(1) // the create
+        .map(|e| (e.method, e.offset))
+        .collect();
+    let chunk = CHUNK as u64;
+    assert_eq!(
+        &methods_and_offsets[..5],
+        [
+            (HttpMethod::Head, None),
+            (HttpMethod::Patch, Some(0)),
+            (HttpMethod::Head, None),
+            (HttpMethod::Patch, Some(0)),
+            (HttpMethod::Head, None),
+        ]
+    );
+    assert!(
+        methods_and_offsets[5..]
+            .iter()
+            .all(|(_, offset)| offset.is_none_or(|o| o >= chunk))
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_file_rewritten_at_the_same_length_while_it_uploads_ends_the_send_as_source() {
+    let (harness, faulty, uploader) = start(|n| (n == 1).then_some(Fault::Held)).await;
+    let scratch = std::env::temp_dir().join(format!("hoard-rewrite-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).unwrap();
+    let path = scratch.join("a.bin");
+    std::fs::write(&path, bytes_of(200 * 1024)).unwrap();
+    let source = Arc::new(FileSource::open(&path).unwrap());
+    let id = uploader
+        .create(&*source, &UploadMetadata::default())
+        .await
+        .unwrap();
+    let sending = {
+        let (source, id) = (source.clone(), id.clone());
+        tokio::spawn(async move { uploader.send(&id, &*source, &no_progress).await })
+    };
+    // The first chunk is read and held at its PATCH: rewrite the file before the second
+    // is read.
+    faulty.held.reached(1).await;
+    std::fs::write(&path, vec![9u8; 200 * 1024]).unwrap();
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000))
+        .unwrap();
+    drop(file);
+    faulty.held.release();
+    assert!(matches!(
+        sending.await.unwrap(),
+        Err(UploadError::Source { .. })
+    ));
+    std::fs::remove_dir_all(&scratch).unwrap();
     harness.stop().await;
 }

@@ -143,7 +143,7 @@ class FrameTest {
     }
 
     private fun entry(id: String, role: LibraryRole? = null) =
-        LibraryEntry(id, id, id, "ann", "Phone", false, role)
+        LibraryEntry(id, id, id, "ann", "Phone", false, role, false)
 
     @Test
     fun the_role_is_the_shells_when_read_else_the_entrys() {

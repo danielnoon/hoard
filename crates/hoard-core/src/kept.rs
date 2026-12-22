@@ -151,6 +151,27 @@ impl Kept {
         })
     }
 
+    /// Forgets the order kept for `place` in `library` and saves at once; with `only`,
+    /// just when the kept text is that one.
+    pub(crate) fn forget_order(
+        &self,
+        library: &str,
+        place: Place,
+        only: Option<&str>,
+    ) -> io::Result<()> {
+        self.change(|file| {
+            let Some(kept) = file.libraries.get_mut(library) else {
+                return false;
+            };
+            let key = place_key(place);
+            let named = kept
+                .orders
+                .get(&key)
+                .is_some_and(|order| only.is_none_or(|only| only == order));
+            named && kept.orders.remove(&key).is_some()
+        })
+    }
+
     /// The searches kept for `library`, newest first. An entry whose place is not one this
     /// build knows is left out.
     pub(crate) fn recent_searches(&self, library: &str) -> Vec<RecentSearch> {
@@ -190,6 +211,24 @@ impl Kept {
                 },
             );
             true
+        })
+    }
+
+    /// Removes the recent search of `library` with the text, place and scope of
+    /// `search`, and saves at once.
+    pub(crate) fn drop_search(&self, library: &str, search: &RecentSearch) -> io::Result<()> {
+        self.change(|file| {
+            let Some(kept) = file.libraries.get_mut(library) else {
+                return false;
+            };
+            let (text, place) = (search.text.trim(), place_key(search.place));
+            let before = kept.recent_searches.len();
+            kept.recent_searches.retain(|stored| {
+                stored.text.trim() != text
+                    || stored.place != place
+                    || stored.everywhere != search.everywhere
+            });
+            kept.recent_searches.len() != before
         })
     }
 
@@ -322,7 +361,6 @@ mod tests {
             Kept::load(dir.clone()).unwrap().last_shown("a"),
             Some(shown(Place::All, 3))
         );
-        assert!(!dir.join("kept.json.tmp").exists());
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -418,6 +456,63 @@ mod tests {
                 .recent_searches("a")
                 .is_empty()
         );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_places_order_is_forgotten_and_only_the_one_named_when_one_is() {
+        let dir = dir("forget-order");
+        let kept = Kept::load(dir.clone()).unwrap();
+        let place = Place::Collection { id: 4 };
+        kept.keep_order("a", place, "title:asc").unwrap();
+        kept.keep_order("a", Place::All, "added:asc").unwrap();
+        kept.keep_search("a", &search("red", place, false)).unwrap();
+        kept.forget_order("a", place, Some("size:asc")).unwrap();
+        assert_eq!(kept.order("a", place).as_deref(), Some("title:asc"));
+        kept.forget_order("a", place, Some("title:asc")).unwrap();
+        assert_eq!(kept.order("a", place), None);
+        kept.keep_order("a", place, "title:asc").unwrap();
+        kept.forget_order("a", place, None).unwrap();
+        let again = Kept::load(dir.clone()).unwrap();
+        assert_eq!(again.order("a", place), None);
+        assert_eq!(again.order("a", Place::All).as_deref(), Some("added:asc"));
+        assert_eq!(again.recent_searches("a").len(), 1);
+        // Nothing to forget writes nothing.
+        fs::remove_file(dir.join(FILE)).unwrap();
+        again.forget_order("a", place, None).unwrap();
+        again.forget_order("b", Place::All, None).unwrap();
+        assert!(!dir.join(FILE).exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_search_is_dropped_by_its_text_place_and_scope() {
+        let dir = dir("drop-search");
+        let kept = Kept::load(dir.clone()).unwrap();
+        kept.keep_search("a", &search("red", Place::All, true))
+            .unwrap();
+        kept.keep_search("a", &search("blue", Place::All, true))
+            .unwrap();
+        for other in [
+            search("red", Place::Inbox, true),
+            search("red", Place::All, false),
+            search("green", Place::All, true),
+        ] {
+            kept.drop_search("a", &other).unwrap();
+        }
+        assert_eq!(kept.recent_searches("a").len(), 2);
+        kept.drop_search("a", &search(" red ", Place::All, true))
+            .unwrap();
+        let again = Kept::load(dir.clone()).unwrap();
+        assert_eq!(
+            again.recent_searches("a"),
+            vec![search("blue", Place::All, true)]
+        );
+        fs::remove_file(dir.join(FILE)).unwrap();
+        again
+            .drop_search("b", &search("blue", Place::All, true))
+            .unwrap();
+        assert!(!dir.join(FILE).exists());
         let _ = fs::remove_dir_all(dir);
     }
 

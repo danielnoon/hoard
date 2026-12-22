@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// The platform's secure storage, by string key. Implemented in Kotlin on Android and
 /// in Rust elsewhere.
@@ -51,12 +51,17 @@ impl MemorySecretStore {
     pub fn new() -> Self {
         MemorySecretStore::default()
     }
+
+    /// The map, even after a thread panicked holding it: it is always whole.
+    fn secrets(&self) -> MutexGuard<'_, HashMap<String, String>> {
+        self.secrets.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl fmt::Debug for MemorySecretStore {
     /// Lists the keys only.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let secrets = self.secrets.lock().expect("store lock");
+        let secrets = self.secrets();
         let mut keys: Vec<_> = secrets.keys().collect();
         keys.sort();
         f.debug_struct("MemorySecretStore")
@@ -67,16 +72,16 @@ impl fmt::Debug for MemorySecretStore {
 
 impl SecretStore for MemorySecretStore {
     fn get(&self, key: String) -> Result<Option<String>, SecretStoreError> {
-        Ok(self.secrets.lock().expect("store lock").get(&key).cloned())
+        Ok(self.secrets().get(&key).cloned())
     }
 
     fn set(&self, key: String, secret: String) -> Result<(), SecretStoreError> {
-        self.secrets.lock().expect("store lock").insert(key, secret);
+        self.secrets().insert(key, secret);
         Ok(())
     }
 
     fn remove(&self, key: String) -> Result<(), SecretStoreError> {
-        self.secrets.lock().expect("store lock").remove(&key);
+        self.secrets().remove(&key);
         Ok(())
     }
 }
@@ -106,5 +111,19 @@ mod tests {
             shown.contains("\"k\"") && !shown.contains("hunter2"),
             "{shown}"
         );
+    }
+
+    #[test]
+    fn the_store_keeps_working_after_a_thread_panicked_holding_its_lock() {
+        let store = std::sync::Arc::new(MemorySecretStore::new());
+        let poisoner = store.clone();
+        let _ = std::thread::spawn(move || {
+            let _held = poisoner.secrets.lock().unwrap();
+            panic!("poisoning the lock");
+        })
+        .join();
+        store.set("k".into(), "one".into()).unwrap();
+        assert_eq!(store.get("k".into()), Ok(Some("one".into())));
+        assert!(format!("{store:?}").contains("\"k\""));
     }
 }

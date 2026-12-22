@@ -4,6 +4,11 @@ use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::time::Duration;
 
+/// The shortest first wait: a wait of nothing would retry in a tight loop.
+pub(crate) const SHORTEST_FIRST_WAIT: Duration = Duration::from_millis(10);
+/// The longest wait there may be, so that doubling and jitter cannot overflow.
+pub(crate) const LONGEST_WAIT: Duration = Duration::from_secs(3600);
+
 /// Waits within ±20 % of the wait asked for.
 pub(crate) struct Jitter {
     random: RandomState,

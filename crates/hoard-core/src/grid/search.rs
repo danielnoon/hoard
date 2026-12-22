@@ -11,7 +11,9 @@ use hoard_query::Span;
 
 use super::Answer;
 use super::data::{AfterInstall, Data, List, ListKind, Reaction, Step};
-use super::records::{GridError, GridFailure, GridOrder, GridSearch, SearchAnswer, SearchView};
+use super::records::{
+    GridError, GridFailure, GridOrder, GridSearch, RecentSearch, SearchAnswer, SearchView,
+};
 use crate::query::{self, Mistake, MistakeKind, QueryCheck, QueryState, TextUnits};
 use crate::shell::{Place, ShellCollectionKind};
 
@@ -256,9 +258,12 @@ impl Data {
 
     /// Begins a generation of the search's results or of the place again, without
     /// reading what the place and the fields already told.
-    fn begin_generation_keeping_place(&mut self, keep_tiles: bool) {
+    pub(super) fn begin_generation_keeping_place(&mut self, keep_tiles: bool) {
         let (info, fields) = (self.info, self.fields);
+        // The generation forgets what said a change was to come.
+        let stale = self.place_stale || self.state.may_have_changed || self.reload_pending;
         self.begin_generation(keep_tiles);
+        self.place_stale = stale;
         if info == Step::Done {
             self.info = Step::Done;
         }
@@ -340,6 +345,15 @@ impl Data {
         })
     }
 
+    /// Whether the search set is `recent` and its text has been refused.
+    pub(super) fn search_since_refused(&self, recent: &RecentSearch) -> bool {
+        self.state.search.as_ref().is_some_and(|view| {
+            view.text == recent.text
+                && view.everywhere == recent.everywhere
+                && view.check.state != QueryState::Good
+        })
+    }
+
     /// Takes the end of a search's first read, unless a later search was set.
     pub(super) fn search_answered(&mut self, seq: u64, outcome: SearchOutcome) {
         if seq != self.search_seq || self.state.search.is_none() {
@@ -355,7 +369,8 @@ impl Data {
                 self.items = List::default();
                 self.apply_mode();
                 let generation = self.generation;
-                self.answered(generation, ListKind::Items, 0, Ok(answer));
+                // A search's answer says nothing of the place's order.
+                let _ = self.answered(generation, ListKind::Items, 0, Ok(answer));
                 // What touched the search while its first read was out.
                 let after = std::mem::take(&mut self.after_install);
                 if after.reload {

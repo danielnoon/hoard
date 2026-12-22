@@ -411,9 +411,14 @@ pub fn couldnt_pair_title() -> &'static str {
     "Couldn’t Pair"
 }
 
-/// Android pairing page's body, and the body of the library frame's Couldn’t open page: the one sentence for every such failure until the core gives typed reasons (issue #159)
+/// Android pairing page's body for an answer the core could not read or any other failure, and the body of the library frame's Couldn’t open page
 pub fn couldnt_pair_body() -> &'static str {
     "The library answered in a way Hoard didn’t understand"
+}
+
+/// Android pairing page's body when this device could not keep the pairing (its secret store or libraries file failed)
+pub fn couldnt_save_pairing_body() -> &'static str {
+    "This device couldn’t save the pairing"
 }
 
 /// Android scanner, under the frame drawn over the camera's picture

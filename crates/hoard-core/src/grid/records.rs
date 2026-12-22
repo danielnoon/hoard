@@ -4,7 +4,7 @@
 use std::fmt;
 
 use hoard_api::{
-    BUILT_IN_KEYS, CollectionKind, ErrorCode, Field, FieldType, FieldValue, Kind, Sort,
+    BUILT_IN_KEYS, CollectionKind, ErrorCode, Field, FieldType, FieldValue, ItemId, Kind, Sort,
 };
 
 use crate::api::{ApiClient, ClientError, ThumbnailSize};
@@ -259,6 +259,16 @@ pub struct Thumbnails {
     pub large: HttpRequest,
 }
 
+impl Thumbnails {
+    /// Those of the item `id` whose file is `blob`.
+    pub(crate) fn of(client: &ApiClient, id: ItemId, blob: &str) -> Thumbnails {
+        Thumbnails {
+            small: client.thumbnail_request(id, blob, ThumbnailSize::Small),
+            large: client.thumbnail_request(id, blob, ThumbnailSize::Large),
+        }
+    }
+}
+
 /// An item's value for the grid's sort key.
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum SortValue {
@@ -295,10 +305,10 @@ pub struct GridItem {
 
 impl GridItem {
     pub(super) fn from_api(item: hoard_api::GridItem, client: &ApiClient) -> GridItem {
-        let thumbnail = item.file.as_deref().map(|blob| Thumbnails {
-            small: client.thumbnail_request(item.id, blob, ThumbnailSize::Small),
-            large: client.thumbnail_request(item.id, blob, ThumbnailSize::Large),
-        });
+        let thumbnail = item
+            .file
+            .as_deref()
+            .map(|blob| Thumbnails::of(client, item.id, blob));
         GridItem {
             id: item.id.to_string(),
             kind: item.kind.into(),

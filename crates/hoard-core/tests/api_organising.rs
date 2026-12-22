@@ -486,3 +486,46 @@ async fn a_search_answers_its_items_and_a_bad_query_its_mistakes() {
     }
     harness.stop().await;
 }
+
+/// A search is sent in the query string: characters that mean something there still
+/// reach the server as the text they are.
+#[tokio::test]
+async fn a_search_for_awkward_characters_finds_exactly_its_item() {
+    let harness = Harness::start().await;
+    let client = harness.owner();
+    let mut items = Vec::new();
+    for title in ["a&b", "c#d", "e+f", "g%h", "i/j", "ünï"] {
+        let item = harness.add_item().await;
+        client
+            .change_item_fields(
+                item,
+                ItemFieldsChange {
+                    set: vec![ItemFieldSet {
+                        key: "title".into(),
+                        value: FieldValue::Text(title.into()),
+                    }],
+                    clear: vec![],
+                },
+            )
+            .await
+            .unwrap();
+        items.push((title, item));
+    }
+    for (title, item) in items {
+        let found = client
+            .search(SearchQuery {
+                q: format!("title:\"{title}\""),
+                scope: SearchScope::All,
+                utc_offset: 0,
+                sort: None,
+                offset: 0,
+                limit: 10,
+                until: None,
+            })
+            .await
+            .unwrap();
+        let ids: Vec<_> = found.items.iter().map(|found| found.id).collect();
+        assert_eq!(ids, vec![item], "a search for {title:?}");
+    }
+    harness.stop().await;
+}

@@ -26,6 +26,8 @@ data class SettingsGroup(
     val userName: String,
     val deviceName: String,
     val role: RoleLine,
+    /** The library holds no token for this device: it is to be paired again. */
+    val needsPairing: Boolean,
 )
 
 /**
@@ -44,6 +46,7 @@ fun settingsGroups(libraries: LibrariesState, shell: ShellState): List<SettingsG
             userName = entry.userName,
             deviceName = entry.deviceName,
             role = roleLine(if (entry.id == shell.library) shownRole(shell.role, entry) else entry.role),
+            needsPairing = entry.needsPairing,
         )
     }
 }

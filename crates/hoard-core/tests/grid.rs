@@ -2201,6 +2201,8 @@ async fn with_a_stale_order(desktop: &Desktop, harness: &Harness) -> Arc<HoardCo
     })
     .await;
     grid.set_order(by("mood")).unwrap();
+    // Gone before the field is, so that it does not meet the refusal itself.
+    drop(grid);
     owner.delete_field(field).await.unwrap();
     restarted(desktop, harness).await
 }
@@ -2210,16 +2212,7 @@ async fn a_searchs_failure_stays_when_the_places_order_is_refused_under_it() {
     let harness = Harness::local_only(0).await;
     harness.add_item().await;
     let desktop = desktop(&harness).await;
-    let owner = harness.owner();
-    let field = text_field(&owner, "mood").await;
-    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
-    until(&grid, "the field offered", |s| {
-        s.sortable.iter().any(|f| f.key == "mood")
-    })
-    .await;
-    grid.set_order(by("mood")).unwrap();
-    drop(grid);
-    owner.delete_field(field).await.unwrap();
+    with_a_stale_order(&desktop, &harness).await;
 
     let tap = Counting::new(&harness.socket);
     let (gate, fail_once) = (tap.gate.clone(), tap.fail_once.clone());
@@ -2259,13 +2252,13 @@ async fn an_order_another_grid_kept_while_the_refused_read_was_out_stays() {
     let harness = Harness::local_only(0).await;
     harness.add_item().await;
     let desktop = desktop(&harness).await;
-    let core = with_a_stale_order(&desktop, &harness).await;
-    drop(core);
+    with_a_stale_order(&desktop, &harness).await;
     let tap = Counting::new(&harness.socket);
     let gate = tap.gate.clone();
     let core = core_in(&desktop.dir, &harness, &desktop.secrets, Some(tap)).await;
     let items = gate.hold(HttpMethod::Get, "/api/places/all/items", At::Send);
     let first = core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    assert_eq!(first.state().order, Some(by("mood")));
     items.reached(1).await;
     let second = core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     second.set_order(by("title")).unwrap();

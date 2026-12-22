@@ -2174,6 +2174,11 @@ note = "GNOME Keyboard Shortcuts dialog, what F9 does in the viewer: show or hid
 text = "Details"
 label = true
 
+[shortcut_add_tags]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+T does in the viewer for someone who may edit items: put the focus in the tag entry of the details"
+text = "Add tags"
+label = true
+
 [shortcut_copy]
 note = "GNOME Keyboard Shortcuts dialog, what Ctrl+C does on a tile and in the viewer: put the item on the clipboard"
 text = "Copy"
@@ -2639,3 +2644,120 @@ note = "Background Apps, the line shown under Hoard's name while it has no windo
 args = { count = "number" }
 one = "Adding 1 file"
 other = "Adding {count} files"
+
+# Editing the tags in the details (GNOME; docs/design/gnome-screens.md, Tags in the details and An edit that is not saved).
+
+[could_not_add_tag]
+note = "GNOME viewer, a toast: adding a tag to the item shown did not work. The name is the tag's"
+args = { name = "text" }
+text = "Couldn't add the tag “{name}”"
+
+[could_not_remove_tag]
+note = "GNOME viewer, a toast: taking a tag off the item shown did not work. The name is the tag's"
+args = { name = "text" }
+text = "Couldn't remove the tag “{name}”"
+
+[could_not_add_tag_to_item]
+note = "GNOME viewer, a toast: adding a tag did not work, said after the viewer left the item. The item is named by its title or its file name"
+args = { name = "text", item = "text" }
+text = "Couldn't add the tag “{name}” to “{item}”"
+
+[could_not_remove_tag_from_item]
+note = "GNOME viewer, a toast: taking a tag off did not work, said after the viewer left the item. The item is named by its title or its file name"
+args = { name = "text", item = "text" }
+text = "Couldn't remove the tag “{name}” from “{item}”"
+
+[cannot_make_tags]
+note = "GNOME viewer, a toast: the library did not allow a tag that does not exist yet to be made by this role"
+text = "You can't make new tags in this library"
+
+[can_no_longer_edit]
+note = "GNOME viewer, a toast: the library refused an edit because the role no longer allows editing items"
+text = "You can no longer edit items in this library"
+
+# Editing typed text in the details (GNOME; docs/design/gnome-screens.md, A row for each type of field, An edit that is not saved, A change from another device).
+
+[edit_title]
+note = "GNOME viewer's editing details, the title of the row the item's title is typed in"
+text = "Title"
+label = true
+
+[edit_description]
+note = "GNOME viewer's editing details, the caption of the row the item's description is typed in"
+text = "Description"
+label = true
+
+[open_link]
+note = "GNOME viewer's editing details, the tooltip of the button at the end of a source or web address row that opens it"
+text = "Open link"
+label = true
+
+[note_not_saved]
+note = "GNOME viewer's editing details, the note under a row whose text could not be saved because the library did not answer or failed; the button beside it is Try Again"
+text = "Not saved: the library did not answer"
+
+[note_refused]
+note = "GNOME viewer's editing details, the note under a row whose text the library did not accept: the field, or the item, is no more"
+text = "The library did not accept this"
+
+[note_not_a_web_address]
+note = "GNOME viewer's editing details, the note under a row of a web address whose text is not one"
+text = "This is not a web address"
+
+[note_not_a_number]
+note = "GNOME viewer's editing details, the note under a row of a number whose text is not one"
+text = "This is not a number"
+
+[note_changed_elsewhere]
+note = "GNOME viewer's editing details, the note under a row being typed in whose value another device changed meanwhile"
+text = "Changed on another device"
+
+[field_not_saved]
+note = "GNOME viewer, a toast: text typed in a row was dropped, or its save failed, after the viewer left the item. The field is named as the row is, the item by its title or its file name"
+args = { field = "text", item = "text" }
+text = "“{field}” of “{item}” was not saved"
+
+[field_not_saved_unnamed]
+note = "GNOME viewer, a toast: the same as field_not_saved, for an item with neither a title nor a file name"
+args = { field = "text" }
+text = "“{field}” was not saved"
+
+[changes_not_saved]
+note = "GNOME viewer, a toast: several rows' text was dropped when the viewer left the item, which is named by its title or its file name. The count is two or more"
+args = { count = "number", item = "text" }
+text = "{count} changes to “{item}” were not saved"
+
+[changes_not_saved_unnamed]
+note = "GNOME viewer, a toast: the same as changes_not_saved, for an item with neither a title nor a file name"
+args = { count = "number" }
+text = "{count} changes were not saved"
+
+# The rows picked from in the editing form (GNOME; docs/design/gnome-screens.md, A row for each type of field and A date).
+
+[not_set]
+note = "GNOME viewer's editing details, the first entry of a list of choices and of a yes or no, and what a date row shows with no value: the field has none"
+text = "Not set"
+label = true
+
+[date_placeholder]
+note = "GNOME viewer's editing details, the placeholder of the entry in a date's popover: the day as year, month and day"
+text = "YYYY-MM-DD"
+
+[date_clear]
+note = "GNOME viewer's editing details, the button in a date's popover that takes the value away"
+text = "Clear"
+label = true
+
+[rating_not_rated]
+note = "GNOME viewer's editing details, what a screen reader says for the stars of an item with no rating; with a rating it says details_rating_label"
+text = "Not rated"
+
+[could_not_save_field]
+note = "GNOME viewer, a toast: a star, a day or a choice picked in a row of the item shown was not saved. The field is named as the row is"
+args = { field = "text" }
+text = "Couldn't save “{field}”"
+
+[could_not_save_field_of_item]
+note = "GNOME viewer, a toast: the same as could_not_save_field, after the viewer left the item, which is named by its title or its file name"
+args = { field = "text", item = "text" }
+text = "Couldn't save “{field}” of “{item}”"

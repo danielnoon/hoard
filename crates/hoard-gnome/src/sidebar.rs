@@ -471,6 +471,8 @@ mod tests {
                 make_collection: false,
                 see_trash: false,
                 administer: false,
+                edit: false,
+                make_tags: false,
             },
             inbox_count: inbox,
             collections,

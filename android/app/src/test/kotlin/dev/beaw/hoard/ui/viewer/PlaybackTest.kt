@@ -233,7 +233,7 @@ class PlaybackTest {
 
     private fun shell(library: String?, name: String) = ShellState(
         library = library, name = name, userName = "ann", serverVersion = null, role = null,
-        abilities = Abilities(add = false, makeCollection = false, seeTrash = false, administer = false),
+        abilities = Abilities(add = false, makeCollection = false, seeTrash = false, administer = false, edit = false, makeTags = false),
         inboxCount = null, collections = null, connection = ShellConnection.Connecting,
     )
 

@@ -9,11 +9,12 @@
 //! counts, and an answer to an earlier step is dropped. A viewer does not outlive its
 //! grid's model: once the app drops that, the grid reads no more.
 
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use hoard_api::{Field, Item, ItemId, ServerEvent};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 
 use crate::api::{ApiClient, ClientError};
 use crate::events::{EventStream, Update};
@@ -21,15 +22,22 @@ use crate::grid::{self, GridFailure, GridItem, Tile};
 use crate::libraries::Shared;
 use crate::listener::{ListenerError, Listeners};
 use crate::runtime::{Core, Task};
+use crate::upload_queue::TagToAdd;
 
+mod edit;
 mod records;
 #[cfg(test)]
 mod tests;
 
+use edit::{Change, Effect};
+pub use edit::{
+    EditError, ValueProblem, add_tag_change, change_for, check_tag_name, field_kind, link_of,
+    remove_tag_change,
+};
 pub use records::{
     Details, DetailsCollection, DetailsField, DetailsFiles, DetailsOriginal, DetailsTag,
-    DetailsValue, ViewerAttachment, ViewerError, ViewerFile, ViewerItem, ViewerOriginal,
-    ViewerState, ViewerStatus,
+    DetailsValue, FieldKind, ViewerAttachment, ViewerError, ViewerFile, ViewerItem, ViewerOriginal,
+    ViewerState, ViewerStatus, details_fields,
 };
 
 /// Told the state when it is first watched and after each change. Called on a core
@@ -75,6 +83,71 @@ struct Data {
     gone: bool,
     /// The library's custom fields, once read.
     fields: Option<Vec<Field>>,
+    /// The custom fields are to be read again with the next read of the item.
+    fields_stale: bool,
+    /// A read again that failed is still owed: it is made at the stream's next event and
+    /// at `retry()`.
+    owed: bool,
+    /// The details the last read of an item gave, with the edits answered since laid
+    /// over them: what a failed edit puts back.
+    base: Option<(ItemId, Details)>,
+    /// The edits not yet answered, by item, each item's in the order they were taken.
+    /// An item is here while its sender runs.
+    pending: HashMap<ItemId, VecDeque<Pending>>,
+}
+
+/// An edit taken and not yet answered.
+struct Pending {
+    effect: Effect,
+    change: Change,
+    answer: Option<oneshot::Sender<Result<(), EditError>>>,
+}
+
+impl Data {
+    /// The id of the item the state shows, once known.
+    fn shown(&self) -> Option<ItemId> {
+        match (&self.state.item, self.target) {
+            (_, Target::One(id)) => Some(id),
+            (Some(item), _) => item.id.parse().ok(),
+            _ => None,
+        }
+    }
+
+    /// Shows `details` of the item `id`, with its edits not yet answered laid over them,
+    /// and the title the item follows.
+    fn show_details(&mut self, id: ItemId, mut details: Details) {
+        for edit in self.pending.get(&id).into_iter().flatten() {
+            edit::apply(&mut details, &edit.effect);
+        }
+        self.state.details = Some(details);
+        self.follow_title();
+    }
+
+    /// The item's title follows the details': the file's name when there is none.
+    fn follow_title(&mut self) {
+        let Some(details) = &self.state.details else {
+            return;
+        };
+        if let Some(item) = &mut self.state.item {
+            item.title = details
+                .title
+                .clone()
+                .or_else(|| item.file.as_ref().and_then(|file| file.file_name.clone()));
+        }
+    }
+
+    /// Shows again the last read of `id`, with the edits not yet answered over it.
+    fn show_base(&mut self, id: ItemId) {
+        if self.state.details.is_none() {
+            return;
+        }
+        if let Some((read, details)) = &self.base
+            && *read == id
+        {
+            let details = details.clone();
+            self.show_details(id, details);
+        }
+    }
 }
 
 /// A read of the current item to start.
@@ -88,11 +161,15 @@ struct Job {
 /// What a read of an item answered.
 struct Answer {
     item: Item,
-    fields: Vec<Field>,
+    /// `None` when they could not be read.
+    fields: Option<Vec<Field>>,
 }
 
 struct Inner {
     core: Arc<Core>,
+    shared: Arc<Shared>,
+    /// The library and device the viewer reads.
+    key: (String, i64),
     client: ApiClient,
     /// The grid it follows; `None` for one item.
     grid: Option<Arc<grid::Inner>>,
@@ -109,14 +186,16 @@ struct Inner {
 impl Inner {
     /// Changes the data, brings the state up to date with it and the grid, announces a
     /// change and starts the read that is wanted.
+    /// Once the model is dropped the change is still made, for the edits it carries on
+    /// sending, but nothing is announced and no read is started.
     fn update(self: &Arc<Self>, change: impl FnOnce(&mut Data)) {
-        if self.stopped.load(Ordering::SeqCst) {
-            return;
-        }
         let job = {
             let mut data = self.data.lock().expect("viewer lock");
             let before = data.state.clone();
             change(&mut data);
+            if self.stopped.load(Ordering::SeqCst) {
+                return;
+            }
             let job = self.settle(&mut data);
             if data.state != before {
                 data.version += 1;
@@ -174,7 +253,16 @@ impl Inner {
                     } else {
                         let peek = grid.peek(Some(position));
                         if let Some(Tile::Item { item }) = peek.tile {
-                            data.state.item = Some(from_tile(&item));
+                            let mut shown = from_tile(&item);
+                            // A title edit not yet answered holds the title.
+                            if let Ok(id) = shown.id.parse::<ItemId>() {
+                                for edit in data.pending.get(&id).into_iter().flatten() {
+                                    if let Effect::Title(title) = &edit.effect {
+                                        shown.title = title.clone();
+                                    }
+                                }
+                            }
+                            data.state.item = Some(shown);
                             data.read = ReadStep::Needed;
                         } else {
                             tile_failure = peek.tile_failure;
@@ -186,12 +274,7 @@ impl Inner {
                 grid_failure = counts.failure.or(tile_failure);
             }
         }
-        let job_id = match (&data.state.item, data.target) {
-            (_, Target::One(id)) => Some(id),
-            (Some(item), _) => item.id.parse().ok(),
-            _ => None,
-        };
-        let job = match job_id {
+        let job = match data.shown() {
             Some(id) if data.reread || (!data.gone && data.read == ReadStep::Needed) => {
                 if data.read == ReadStep::Needed {
                     data.read = ReadStep::Out;
@@ -202,7 +285,7 @@ impl Inner {
                     step: data.step,
                     read: data.reads,
                     id,
-                    fields: data.fields.clone(),
+                    fields: data.fields.clone().filter(|_| !data.fields_stale),
                 })
             }
             _ => None,
@@ -224,9 +307,6 @@ impl Inner {
 
     async fn run(self: Arc<Self>, job: Job) {
         let answer = self.read_item(job.id, job.fields).await;
-        if self.stopped.load(Ordering::SeqCst) {
-            return;
-        }
         let trash_ok = self
             .grid
             .as_ref()
@@ -237,35 +317,42 @@ impl Inner {
             }
             match answer {
                 Ok(Answer { item, fields }) => {
-                    data.fields = Some(fields.clone());
+                    data.owed = false;
+                    match fields {
+                        Some(fields) => {
+                            data.fields = Some(fields);
+                            data.fields_stale = false;
+                        }
+                        // Asked for again with the next read of the item.
+                        None => data.fields_stale = true,
+                    }
                     if item.trashed_at.is_some() && !trash_ok {
                         data.gone = true;
                         return;
                     }
                     data.gone = false;
+                    let fields = data.fields.clone().unwrap_or_default();
                     let read = records::read(&item, &self.client, &fields);
                     let shown = data.state.item.take();
                     data.state.item = Some(ViewerItem {
                         id: item.id.to_string(),
                         kind: item.kind.into(),
-                        title: item
-                            .title
-                            .clone()
-                            .or_else(|| read.file.as_ref().and_then(|file| file.file_name.clone())),
+                        title: None,
                         thumbnail: shown.and_then(|shown| shown.thumbnail),
                         file: read.file,
                         subtitles: read.subtitles,
                         cover: read.cover,
                         original: read.original,
                     });
-                    data.state.details = Some(read.details);
+                    data.base = Some((item.id, read.details.clone()));
+                    data.show_details(item.id, read.details);
                     data.read = ReadStep::Done;
                     data.read_failure = None;
                 }
                 Err(error) => match GridFailure::from(error) {
                     GridFailure::Gone => data.gone = true,
-                    // A change read again that failed leaves what is shown.
-                    _ if data.read == ReadStep::Done => {}
+                    // A change read again that failed leaves what is shown, and is owed.
+                    _ if data.read == ReadStep::Done => data.owed = true,
                     failure => data.read_failure = Some(failure),
                 },
             }
@@ -280,14 +367,12 @@ impl Inner {
         known: Option<Vec<Field>>,
     ) -> Result<Answer, ClientError> {
         let item = self.client.item(id).await?;
-        let mut fields = known.unwrap_or_default();
-        if records::lacks_a_field(&item, &fields) {
+        let fields = match known {
+            Some(known) if !records::lacks_a_field(&item, &known) => Some(known),
             // If they cannot be read the values are typed from their JSON, and the
             // fields are asked for again with the next read of the item.
-            if let Ok(read) = self.client.fields().await {
-                fields = read;
-            }
-        }
+            _ => self.client.fields().await.ok(),
+        };
         Ok(Answer { item, fields })
     }
 
@@ -332,15 +417,117 @@ impl Inner {
     /// What a notice of changed items asks, done.
     fn items_changed(self: &Arc<Self>, items: &[ItemId]) {
         self.update(|data| {
-            let current = match (&data.state.item, data.target) {
-                (_, Target::One(id)) => Some(id.to_string()),
-                (Some(item), _) => Some(item.id.clone()),
-                _ => None,
-            };
-            if current.is_some_and(|current| items.iter().any(|id| id.to_string() == current)) {
+            if data.shown().is_some_and(|shown| items.contains(&shown)) {
                 data.reread = true;
             }
         });
+    }
+
+    /// The active library's client, when it is the library this viewer reads.
+    fn active_client(&self) -> Option<ApiClient> {
+        let active = self.shared.active()?;
+        if (active.id.as_str(), active.device_id) != (self.key.0.as_str(), self.key.1) {
+            return None;
+        }
+        active.client
+    }
+
+    /// Takes an edit of the item `item`: checks it against the custom fields read, gives
+    /// it its place among the item's edits, shows it where the state shows the item and
+    /// sees that it is sent. Answers the wait for its answer.
+    fn take_edit(
+        self: &Arc<Self>,
+        item: &str,
+        make: impl FnOnce(&[Field]) -> Result<(Effect, Change), ValueProblem>,
+    ) -> Result<oneshot::Receiver<Result<(), EditError>>, EditError> {
+        let id: ItemId = item.parse().map_err(|_| EditError::Gone)?;
+        let fields = self
+            .data
+            .lock()
+            .expect("viewer lock")
+            .fields
+            .clone()
+            .unwrap_or_default();
+        let (effect, change) = make(&fields).map_err(|problem| EditError::NotValid { problem })?;
+        let client = self.active_client().ok_or(EditError::NoLibrary)?;
+        let (answer, wait) = oneshot::channel();
+        let mut start = false;
+        self.update(|data| {
+            let queue = data.pending.entry(id).or_insert_with(|| {
+                start = true;
+                VecDeque::new()
+            });
+            queue.push_back(Pending {
+                effect: effect.clone(),
+                change,
+                answer: Some(answer),
+            });
+            // Over the details shown, which hold the earlier edits already.
+            if data.shown() == Some(id)
+                && let Some(details) = &mut data.state.details
+            {
+                edit::apply(details, &effect);
+                data.follow_title();
+            }
+        });
+        if start {
+            self.core
+                .spawn_detached(send_edits(self.clone(), client, id));
+        }
+        Ok(wait)
+    }
+
+    /// Takes the answer to the first edit of `id`.
+    fn answered(self: &Arc<Self>, id: ItemId, result: Result<(), EditError>) {
+        let mut answer = None;
+        self.update(|data| {
+            let Some(done) = data.pending.get_mut(&id).and_then(VecDeque::pop_front) else {
+                return;
+            };
+            answer = done.answer;
+            match &result {
+                Ok(()) => {
+                    if let Some((read, base)) = &mut data.base
+                        && *read == id
+                    {
+                        edit::apply(base, &done.effect);
+                    }
+                }
+                Err(EditError::Refused { .. }) => data.fields_stale = true,
+                Err(_) => {}
+            }
+            if data.shown() == Some(id) {
+                // What failed is put back. The read again starts in this change and
+                // counts, so a read begun before the answer is dropped.
+                data.show_base(id);
+                data.reread = true;
+            }
+        });
+        if let Some(answer) = answer {
+            let _ = answer.send(result);
+        }
+    }
+}
+
+/// Sends the edits of the item `id` one at a time, in the order they were taken, until
+/// none is left.
+async fn send_edits(inner: Arc<Inner>, client: ApiClient, id: ItemId) {
+    loop {
+        let change = {
+            let mut data = inner.data.lock().expect("viewer lock");
+            match data.pending.get(&id).and_then(VecDeque::front) {
+                Some(next) => next.change.clone(),
+                None => {
+                    data.pending.remove(&id);
+                    return;
+                }
+            }
+        };
+        let result = match change {
+            Change::Tags(change) => client.change_item_tags(id, change).await.map(|_| ()),
+            Change::Fields(change) => client.change_item_fields(id, change).await,
+        };
+        inner.answered(id, result.map_err(EditError::from));
     }
 }
 
@@ -376,17 +563,29 @@ async fn follow_events(
     while let Some(update) = updates.next().await {
         match update {
             Update::Event(ServerEvent::ItemsChanged { items, .. }) => inner.items_changed(&items),
-            // Events were missed, or what the item shows of tags, collections, fields and
-            // the user's account changed: the item may have changed.
+            // Events were missed, or the custom fields changed: they are read again with
+            // the item.
+            Update::Event(ServerEvent::Reset | ServerEvent::FieldsChanged { .. }) => {
+                inner.update(|data| {
+                    data.fields_stale = true;
+                    data.reread = true;
+                });
+            }
+            // What the item shows of tags, collections and the user's account changed:
+            // the item may have changed.
             Update::Event(
-                ServerEvent::Reset
-                | ServerEvent::TagsChanged { .. }
+                ServerEvent::TagsChanged { .. }
                 | ServerEvent::CollectionsChanged { .. }
-                | ServerEvent::FieldsChanged { .. }
                 | ServerEvent::MeChanged { .. },
             ) => inner.update(|data| data.reread = true),
             _ => {}
         }
+        // A read again that failed is made at the next event.
+        inner.update(|data| {
+            if data.owed {
+                data.reread = true;
+            }
+        });
     }
     let _keep = stream;
     std::future::pending::<()>().await;
@@ -435,13 +634,15 @@ impl ItemViewer {
         grid: Option<(Arc<grid::Inner>, tokio::sync::watch::Receiver<u64>)>,
         target: Target,
     ) -> Arc<ItemViewer> {
-        let (stream, updates) = shared.streams.subscribe(&core, key, client.clone());
+        let (stream, updates) = shared.streams.subscribe(&core, key.clone(), client.clone());
         let (grid, changes) = match grid {
             Some((grid, changes)) => (Some(grid), Some(changes)),
             None => (None, None),
         };
         let inner = Arc::new(Inner {
             core: core.clone(),
+            shared: shared.clone(),
+            key: key.clone(),
             client,
             viewer: grid.as_ref().map_or(0, |grid| grid.open_viewer()),
             grid,
@@ -465,6 +666,10 @@ impl ItemViewer {
                 read_failure: None,
                 gone: false,
                 fields: None,
+                fields_stale: false,
+                owed: false,
+                base: None,
+                pending: HashMap::new(),
             }),
             listeners: Listeners::default(),
             wake: Notify::new(),
@@ -544,6 +749,64 @@ impl ItemViewer {
             if data.read == ReadStep::Out {
                 data.read = ReadStep::Needed;
             }
+            if data.owed {
+                data.reread = true;
+            }
         });
     }
+
+    /// Adds a tag to the item `item`: one there is, or by a name, which is the tag of
+    /// that name or alias and is made when there is none. Answers once the library has.
+    /// The tag shows with the first read that has it, at the latest the one after the
+    /// answer.
+    pub async fn add_tag(&self, item: String, tag: TagToAdd) -> Result<(), EditError> {
+        let wait = self.inner.take_edit(&item, |_| {
+            Ok((Effect::Nothing, Change::Tags(add_tag_change(&tag)?)))
+        })?;
+        answer_of(wait).await
+    }
+
+    /// Removes the tag `tag` from the item `item`. Answers once the library has.
+    pub async fn remove_tag(&self, item: String, tag: i64) -> Result<(), EditError> {
+        let wait = self.inner.take_edit(&item, |_| {
+            Ok((Effect::RemoveTag(tag), Change::Tags(remove_tag_change(tag))))
+        })?;
+        answer_of(wait).await
+    }
+
+    /// Sets a field of the item `item` by its key: `title`, `description`, a built-in
+    /// field a person sets (`rating`, `artist`, `source`, `date`) or a custom field.
+    /// Text and a web address that are blank once trimmed clear it. Answers once the
+    /// library has.
+    pub async fn set_field(
+        &self,
+        item: String,
+        key: String,
+        value: DetailsValue,
+    ) -> Result<(), EditError> {
+        let wait = self.inner.take_edit(&item, |fields| {
+            let checked = edit::checked(&key, Some(value), fields)?;
+            Ok((checked.effect, Change::Fields(checked.change)))
+        })?;
+        answer_of(wait).await
+    }
+
+    /// Clears a field of the item `item` by its key, as `set_field` names it. Answers
+    /// once the library has.
+    pub async fn clear_field(&self, item: String, key: String) -> Result<(), EditError> {
+        let wait = self.inner.take_edit(&item, |fields| {
+            let checked = edit::checked(&key, None, fields)?;
+            Ok((checked.effect, Change::Fields(checked.change)))
+        })?;
+        answer_of(wait).await
+    }
+}
+
+/// The answer to an edit; the wait ends unanswered only when the core stopped.
+async fn answer_of(wait: oneshot::Receiver<Result<(), EditError>>) -> Result<(), EditError> {
+    wait.await.unwrap_or_else(|_| {
+        Err(EditError::Failed {
+            detail: "the core stopped".into(),
+        })
+    })
 }

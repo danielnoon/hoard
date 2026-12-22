@@ -240,7 +240,9 @@ async fn watching_gives_the_library_the_user_the_inbox_and_the_collections() {
             add: true,
             make_collection: true,
             see_trash: true,
-            administer: true
+            administer: true,
+            edit: true,
+            make_tags: true,
         }
     );
     assert_eq!(state.inbox_count, Some(2));
@@ -277,7 +279,9 @@ async fn a_viewer_has_no_abilities_and_cannot_make_a_collection() {
             add: false,
             make_collection: false,
             see_trash: false,
-            administer: false
+            administer: false,
+            edit: false,
+            make_tags: false,
         }
     );
     assert_eq!(
@@ -323,6 +327,7 @@ async fn an_admins_change_of_this_users_role_reaches_the_shell_without_a_reconne
     let before = recorder.until("read", SOON, connected).await;
     assert_eq!(before.role, Some(LibraryRole::Viewer));
     assert!(!before.abilities.add);
+    assert!(!before.abilities.edit && !before.abilities.make_tags);
 
     let owner = harness.owner();
     let ada = owner
@@ -348,6 +353,8 @@ async fn an_admins_change_of_this_users_role_reaches_the_shell_without_a_reconne
         })
         .await;
     assert!(after.abilities.add);
+    // An editor may edit items and make tags.
+    assert!(after.abilities.edit && after.abilities.make_tags);
     assert_eq!(after.connection, ShellConnection::Connected);
     harness.stop().await;
 }
@@ -645,7 +652,9 @@ async fn forgetting_the_last_library_leaves_the_shell_with_none() {
                 add: false,
                 make_collection: false,
                 see_trash: false,
-                administer: false
+                administer: false,
+                edit: false,
+                make_tags: false,
             },
             inbox_count: None,
             collections: None,

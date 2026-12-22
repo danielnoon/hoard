@@ -331,6 +331,8 @@ pub struct Counting {
     pub requests: Arc<std::sync::Mutex<Vec<String>>>,
     /// The same requests, each with its query string.
     pub urls: Arc<std::sync::Mutex<Vec<String>>>,
+    /// Each request that has a body, as `METHOD path body`.
+    pub bodies: Arc<std::sync::Mutex<Vec<String>>>,
     /// How many of the next streams opened are answered 401 in place of the server's
     /// answer, as for a revoked device; each is logged in `events` as `refused`.
     pub refuse: Arc<std::sync::atomic::AtomicUsize>,
@@ -346,6 +348,7 @@ impl Counting {
             open: Arc::default(),
             requests: Arc::default(),
             urls: Arc::default(),
+            bodies: Arc::default(),
             refuse: Arc::default(),
         }
     }
@@ -379,6 +382,13 @@ impl HttpClient for Counting {
             .lock()
             .unwrap()
             .push(format!("{:?} {path}", request.method).to_uppercase());
+        if !request.body.is_empty() {
+            self.bodies.lock().unwrap().push(format!(
+                "{} {path} {}",
+                format!("{:?}", request.method).to_uppercase(),
+                String::from_utf8_lossy(&request.body)
+            ));
+        }
         self.inner.send(request, timeout).await
     }
 

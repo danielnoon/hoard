@@ -5,6 +5,8 @@ use std::fmt;
 
 use hoard_api::{AttachmentRole, Field, FieldType, FieldValue, Item};
 
+use super::edit::link_of;
+
 use crate::api::ApiClient;
 use crate::grid::{GridFailure, ItemKind, Thumbnails};
 use crate::http::HttpRequest;
@@ -104,7 +106,8 @@ pub struct Details {
     pub description: Option<String>,
     pub tags: Vec<DetailsTag>,
     pub collections: Vec<DetailsCollection>,
-    /// The built-in fields that have a value, then the custom ones.
+    /// Every field: the built-in ones a person sets, the custom ones, then `added` and
+    /// `changed`.
     pub fields: Vec<DetailsField>,
     pub files: DetailsFiles,
 }
@@ -131,7 +134,45 @@ pub struct DetailsField {
     pub key: String,
     /// A custom field's name; `None` for a built-in key, which the app names.
     pub name: Option<String>,
-    pub value: DetailsValue,
+    pub kind: FieldKind,
+    /// `None` when the item has no value for the field.
+    pub value: Option<DetailsValue>,
+    /// Whether `set_field` and `clear_field` take it.
+    pub editable: bool,
+    /// A choice field's choices by name, in the field's order; empty otherwise.
+    pub choices: Vec<String>,
+    /// The address the value opens, when it is a web address: for `source` and for a
+    /// field of kind `Url`.
+    pub link: Option<String>,
+}
+
+/// What kind of value a field holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FieldKind {
+    Text,
+    Url,
+    Number,
+    Rating,
+    Date,
+    YesNo,
+    Choice,
+    /// When something happened and who did it: `added` and `changed`.
+    Moment,
+}
+
+impl FieldKind {
+    /// A custom field's kind; `None` for a type this build does not know.
+    pub(super) fn of(r#type: FieldType) -> Option<FieldKind> {
+        Some(match r#type {
+            FieldType::Text => FieldKind::Text,
+            FieldType::Url => FieldKind::Url,
+            FieldType::Number => FieldKind::Number,
+            FieldType::Date => FieldKind::Date,
+            FieldType::YesNo => FieldKind::YesNo,
+            FieldType::Choice => FieldKind::Choice,
+            FieldType::Unknown => return None,
+        })
+    }
 }
 
 /// A field's value, typed by the field's type.
@@ -383,7 +424,7 @@ pub(super) fn read(item: &Item, client: &ApiClient, fields: &[Field]) -> Read {
                 path: collection.path.iter().map(path_step_collection).collect(),
             })
             .collect(),
-        fields: fields_of(item, fields),
+        fields: details_fields(item, fields),
         files: DetailsFiles {
             kind: item.kind.into(),
             type_name: file.as_ref().and_then(|file| file.type_name.clone()),
@@ -427,76 +468,123 @@ fn path_step_collection(step: &hoard_api::CollectionRef) -> crate::grid::PathSte
     }
 }
 
-/// The built-in fields with a value, then the custom ones, each typed.
-fn fields_of(item: &Item, fields: &[Field]) -> Vec<DetailsField> {
-    let built_in = |key: &str, value: DetailsValue| DetailsField {
-        key: key.to_owned(),
-        name: None,
-        value,
-    };
-    let mut out = Vec::new();
-    if let Some(artist) = &item.artist {
-        out.push(built_in(
+/// Every field of `item` as the viewer lists it: `rating`, `artist`, `source`, `date`,
+/// the custom fields in the order of `fields` (as `GET /api/fields` gives them), the
+/// values of keys `fields` lacks, then `added` and `changed`. `fields` is empty when the
+/// custom fields could not be read: each value is then typed from its JSON and cannot
+/// be edited.
+pub fn details_fields(item: &Item, fields: &[Field]) -> Vec<DetailsField> {
+    let built_in =
+        |key: &str, kind: FieldKind, value: Option<DetailsValue>, editable| DetailsField {
+            key: key.to_owned(),
+            name: None,
+            kind,
+            link: None,
+            value,
+            editable,
+            choices: Vec::new(),
+        };
+    let mut out = vec![
+        built_in(
+            "rating",
+            FieldKind::Rating,
+            item.rating.map(|value| DetailsValue::Rating { value }),
+            true,
+        ),
+        built_in(
             "artist",
-            DetailsValue::Text {
-                value: artist.clone(),
+            FieldKind::Text,
+            item.artist
+                .clone()
+                .map(|value| DetailsValue::Text { value }),
+            true,
+        ),
+        DetailsField {
+            link: item.source.as_deref().and_then(link_of),
+            ..built_in(
+                "source",
+                FieldKind::Text,
+                item.source
+                    .clone()
+                    .map(|value| DetailsValue::Text { value }),
+                true,
+            )
+        },
+        built_in(
+            "date",
+            FieldKind::Date,
+            item.content_at.map(|ms| DetailsValue::Date { ms }),
+            true,
+        ),
+    ];
+    for field in fields {
+        // A field of a type this build does not know is left out.
+        let Some(kind) = FieldKind::of(field.r#type) else {
+            continue;
+        };
+        let value = item
+            .fields
+            .iter()
+            .find(|value| value.key.eq_ignore_ascii_case(&field.key))
+            .and_then(|value| typed(field.r#type, &value.value));
+        out.push(DetailsField {
+            key: field.key.clone(),
+            name: Some(field.name.clone()),
+            kind,
+            link: match (&value, kind) {
+                (Some(value), FieldKind::Url) => link_of_value(value),
+                _ => None,
             },
+            value,
+            editable: true,
+            choices: field.choices.iter().map(|c| c.name.clone()).collect(),
+        });
+    }
+    // A value of a field not known, because the fields could not be read, is typed by
+    // its JSON.
+    for value in &item.fields {
+        if fields
+            .iter()
+            .any(|field| field.key.eq_ignore_ascii_case(&value.key))
+        {
+            continue;
+        }
+        let typed = untyped(&value.value);
+        let kind = match typed {
+            DetailsValue::Number { .. } => FieldKind::Number,
+            DetailsValue::YesNo { .. } => FieldKind::YesNo,
+            _ => FieldKind::Text,
+        };
+        out.push(DetailsField {
+            key: value.key.clone(),
+            name: None,
+            kind,
+            value: Some(typed),
+            editable: false,
+            choices: Vec::new(),
+            link: None,
+        });
+    }
+    for (key, ms, by) in [
+        ("added", item.added_at, &item.added_by_name),
+        ("changed", item.changed_at, &item.changed_by_name),
+    ] {
+        out.push(built_in(
+            key,
+            FieldKind::Moment,
+            Some(DetailsValue::Moment { ms, by: by.clone() }),
+            false,
         ));
     }
-    if let Some(source) = &item.source {
-        // A link is the address without the space around it, so that every app can open
-        // it; other text is as it was typed.
-        let trimmed = source.trim();
-        let lowered = trimmed.to_ascii_lowercase();
-        let value = if lowered.starts_with("http://") || lowered.starts_with("https://") {
-            DetailsValue::Url {
-                value: trimmed.to_owned(),
-            }
-        } else {
-            DetailsValue::Text {
-                value: source.clone(),
-            }
-        };
-        out.push(built_in("source", value));
-    }
-    if let Some(rating) = item.rating {
-        out.push(built_in("rating", DetailsValue::Rating { value: rating }));
-    }
-    if let Some(ms) = item.content_at {
-        out.push(built_in("date", DetailsValue::Date { ms }));
-    }
-    out.push(built_in(
-        "added",
-        DetailsValue::Moment {
-            ms: item.added_at,
-            by: item.added_by_name.clone(),
-        },
-    ));
-    out.push(built_in(
-        "changed",
-        DetailsValue::Moment {
-            ms: item.changed_at,
-            by: item.changed_by_name.clone(),
-        },
-    ));
-    for value in &item.fields {
-        let field = fields
-            .iter()
-            .find(|field| field.key.eq_ignore_ascii_case(&value.key));
-        // A field not known, because the fields could not be read, is typed by its JSON.
-        let typed = match field {
-            Some(field) => typed(field.r#type, &value.value),
-            None => Some(untyped(&value.value)),
-        };
-        if let Some(typed) = typed {
-            out.push(DetailsField {
-                key: field.map_or_else(|| value.key.clone(), |field| field.key.clone()),
-                name: field.map(|field| field.name.clone()),
-                value: typed,
-            });
-        }
-    }
     out
+}
+
+/// The address a value opens: a text's or a web address's, by the rule of `link_of`.
+pub(super) fn link_of_value(value: &DetailsValue) -> Option<String> {
+    match value {
+        DetailsValue::Text { value } | DetailsValue::Url { value } => link_of(value),
+        _ => None,
+    }
 }
 
 /// A value of a field not known, as its JSON says.

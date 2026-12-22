@@ -5,7 +5,7 @@ use hoard_api::{
     ItemCollection, ItemField, ItemId, ItemTag, Kind, Page, TagId, TagRef, Version,
 };
 
-use super::records::{self, DetailsValue, type_name};
+use super::records::{self, DetailsField, DetailsValue, FieldKind, type_name};
 use crate::http::testing::MemoryHttpClient;
 
 #[test]
@@ -199,71 +199,118 @@ fn an_item_becomes_the_viewers_file_attachments_and_details() {
 }
 
 #[test]
-fn each_built_in_and_custom_field_is_typed() {
+fn every_field_is_listed_typed_in_order_with_what_an_editor_needs() {
     let client = crate::api::ApiClient::local(Arc::new(MemoryHttpClient::new()));
-    let listed: Vec<_> = records::read(&item(), &client, &fields())
-        .details
-        .fields
-        .into_iter()
-        .map(|f| (f.key, f.name, f.value))
-        .collect();
-    let named = |key: &str, name: &str, value| (key.to_owned(), Some(name.to_owned()), value);
-    let built = |key: &str, value| (key.to_owned(), None, value);
+    let mut fields = fields();
+    fields.push(field("unset", "Unset", hoard_api::FieldType::Text));
+    let listed = records::read(&item(), &client, &fields).details.fields;
+    let keys: Vec<_> = listed.iter().map(|f| f.key.as_str()).collect();
     assert_eq!(
-        listed,
-        vec![
-            built(
-                "artist",
-                DetailsValue::Text {
-                    value: "Ann".into()
-                }
-            ),
-            built(
-                "source",
-                DetailsValue::Url {
-                    value: "https://example.org/a".into()
-                }
-            ),
-            built("rating", DetailsValue::Rating { value: 4 }),
-            built("date", DetailsValue::Date { ms: 1_000 }),
-            built(
-                "added",
-                DetailsValue::Moment {
-                    ms: 2_000,
-                    by: Some("Owner".into())
-                }
-            ),
-            built(
-                "changed",
-                DetailsValue::Moment {
-                    ms: 3_000,
-                    by: None
-                }
-            ),
-            named(
-                "mood",
-                "Mood",
-                DetailsValue::Choice {
-                    name: "calm".into()
-                }
-            ),
-            named("weight", "Weight", DetailsValue::Number { value: 1.5 }),
-            named("seen", "Seen", DetailsValue::YesNo { value: true }),
-            named("shot", "Shot", DetailsValue::Date { ms: 77 }),
-            named("note", "Note", DetailsValue::Text { value: "hi".into() }),
-            named(
-                "home",
-                "Home",
-                DetailsValue::Url {
-                    value: "https://home".into()
-                }
-            ),
+        keys,
+        [
+            "rating", "artist", "source", "date", "mood", "weight", "seen", "shot", "note", "home",
+            "unset", "added", "changed"
         ]
     );
+    let by = |key: &str| listed.iter().find(|f| f.key == key).unwrap().clone();
+    let built = |key: &str, kind, value, editable| DetailsField {
+        key: key.into(),
+        name: None,
+        kind,
+        value,
+        editable,
+        choices: vec![],
+        link: None,
+    };
+    assert_eq!(
+        by("rating"),
+        built(
+            "rating",
+            FieldKind::Rating,
+            Some(DetailsValue::Rating { value: 4 }),
+            true
+        )
+    );
+    assert_eq!(
+        by("artist"),
+        built(
+            "artist",
+            FieldKind::Text,
+            Some(DetailsValue::Text {
+                value: "Ann".into()
+            }),
+            true
+        )
+    );
+    // The source is text, a link when it is a web address.
+    let source = by("source");
+    assert_eq!(source.kind, FieldKind::Text);
+    assert_eq!(
+        source.value,
+        Some(DetailsValue::Text {
+            value: "https://example.org/a".into()
+        })
+    );
+    assert_eq!(source.link.as_deref(), Some("https://example.org/a"));
+    assert_eq!(
+        by("date"),
+        built(
+            "date",
+            FieldKind::Date,
+            Some(DetailsValue::Date { ms: 1_000 }),
+            true
+        )
+    );
+    assert_eq!(
+        by("added"),
+        built(
+            "added",
+            FieldKind::Moment,
+            Some(DetailsValue::Moment {
+                ms: 2_000,
+                by: Some("Owner".into())
+            }),
+            false
+        )
+    );
+    assert_eq!(
+        by("changed").value,
+        Some(DetailsValue::Moment {
+            ms: 3_000,
+            by: None
+        })
+    );
+    let mood = by("mood");
+    assert_eq!(
+        (mood.name.as_deref(), mood.kind, mood.editable),
+        (Some("Mood"), FieldKind::Choice, true)
+    );
+    assert_eq!(mood.choices, ["calm"]);
+    assert_eq!(
+        mood.value,
+        Some(DetailsValue::Choice {
+            name: "calm".into()
+        })
+    );
+    assert_eq!(
+        by("weight").value,
+        Some(DetailsValue::Number { value: 1.5 })
+    );
+    assert_eq!(by("seen").value, Some(DetailsValue::YesNo { value: true }));
+    assert_eq!(by("shot").value, Some(DetailsValue::Date { ms: 77 }));
+    assert_eq!(
+        by("note").value,
+        Some(DetailsValue::Text { value: "hi".into() })
+    );
+    let home = by("home");
+    assert_eq!(home.kind, FieldKind::Url);
+    assert_eq!(home.link.as_deref(), Some("https://home"));
+    let unset = by("unset");
+    assert_eq!((unset.value, unset.editable), (None, true));
 }
 
 #[test]
-fn a_source_is_a_link_when_it_is_an_http_or_https_address_and_text_otherwise() {
+fn a_source_or_web_address_links_by_the_scheme_rule() {
     let client = crate::api::ApiClient::local(Arc::new(MemoryHttpClient::new()));
     let source_of = |text: &str| {
         let mut one = item();
@@ -274,58 +321,62 @@ fn a_source_is_a_link_when_it_is_an_http_or_https_address_and_text_otherwise() {
             .into_iter()
             .find(|f| f.key == "source")
             .unwrap()
-            .value
     };
-    let url = |value: &str| DetailsValue::Url {
-        value: value.into(),
-    };
-    let text = |value: &str| DetailsValue::Text {
-        value: value.into(),
-    };
+    let link = |text: &str| source_of(text).link;
+    assert_eq!(link("https://x.org").as_deref(), Some("https://x.org"));
     assert_eq!(
-        source_of("https://example.org/a"),
-        url("https://example.org/a")
+        link(" HTTP://Example.org ").as_deref(),
+        Some("HTTP://Example.org")
     );
-    assert_eq!(source_of(" HTTP://Example.org "), url("HTTP://Example.org"));
-    assert_eq!(source_of("Scanned artwork"), text("Scanned artwork"));
+    assert_eq!(link("x.org/a").as_deref(), Some("https://x.org/a"));
+    assert_eq!(link("Scanned artwork"), None);
     assert_eq!(
-        source_of("example.org/red-panda"),
-        text("example.org/red-panda")
+        source_of("Scanned artwork").value,
+        Some(DetailsValue::Text {
+            value: "Scanned artwork".into()
+        })
     );
+    let mut one = item();
+    one.fields[5].value = hoard_api::FieldValue::Text("https://example.org".into());
+    let home = records::read(&one, &client, &fields())
+        .details
+        .fields
+        .into_iter()
+        .find(|f| f.key == "home")
+        .unwrap();
+    assert_eq!(home.link.as_deref(), Some("https://example.org"));
 }
 
 #[test]
-fn a_built_in_field_with_no_value_is_left_out_and_a_missing_custom_field_is_noticed() {
+fn values_of_fields_not_read_are_typed_from_their_json_and_cannot_be_edited() {
     let client = crate::api::ApiClient::local(Arc::new(MemoryHttpClient::new()));
     let mut bare = item();
     bare.artist = None;
     bare.source = None;
     bare.rating = None;
     bare.content_at = None;
-    let keys: Vec<_> = records::read(&bare, &client, &[])
-        .details
-        .fields
-        .into_iter()
-        .map(|f| f.key)
-        .collect();
-    // Values of fields that could not be read are typed from their JSON, with no name.
+    let listed = records::read(&bare, &client, &[]).details.fields;
+    let keys: Vec<_> = listed.iter().map(|f| f.key.as_str()).collect();
     assert_eq!(
         keys,
         [
-            "added", "changed", "mood", "weight", "seen", "shot", "note", "home"
+            "rating", "artist", "source", "date", "mood", "weight", "seen", "shot", "note", "home",
+            "added", "changed"
         ]
     );
-    let listed = records::read(&bare, &client, &[]).details.fields;
-    assert!(listed[2..].iter().all(|f| f.name.is_none()));
+    assert!(listed[..4].iter().all(|f| f.value.is_none() && f.editable));
+    let custom = &listed[4..10];
+    assert!(custom.iter().all(|f| f.name.is_none() && !f.editable));
     assert_eq!(
-        listed[2].value,
-        DetailsValue::Text {
+        custom[0].value,
+        Some(DetailsValue::Text {
             value: "calm".into()
-        }
+        })
     );
-    assert_eq!(listed[3].value, DetailsValue::Number { value: 1.5 });
-    assert_eq!(listed[4].value, DetailsValue::YesNo { value: true });
-    assert_eq!(listed[5].value, DetailsValue::Number { value: 77.0 });
+    assert_eq!(custom[1].value, Some(DetailsValue::Number { value: 1.5 }));
+    assert_eq!(custom[2].value, Some(DetailsValue::YesNo { value: true }));
+    assert_eq!(custom[3].value, Some(DetailsValue::Number { value: 77.0 }));
+    assert!(!listed[10].editable && !listed[11].editable);
     assert!(records::lacks_a_field(&bare, &[]));
     assert!(!records::lacks_a_field(&bare, &fields()));
 }
@@ -422,4 +473,216 @@ fn a_convertible_format_with_no_media_type_is_named_from_its_extension() {
     assert_eq!(type_name(None, Some("scan.TIF")).as_deref(), Some("TIFF"));
     assert_eq!(type_name(None, Some("shot.hif")).as_deref(), Some("HEIF"));
     assert_eq!(type_name(None, Some("shot.heic")).as_deref(), Some("HEIC"));
+}
+
+mod check {
+    use hoard_api::{FieldType, FieldValue, ItemFieldSet, ItemFieldsChange};
+
+    use super::super::edit::{ValueProblem, change_for, check_tag_name, link_of};
+    use super::super::records::DetailsValue;
+    use super::{field, fields};
+
+    fn text(value: &str) -> DetailsValue {
+        DetailsValue::Text {
+            value: value.into(),
+        }
+    }
+
+    fn url(value: &str) -> DetailsValue {
+        DetailsValue::Url {
+            value: value.into(),
+        }
+    }
+
+    fn sets(key: &str, value: FieldValue) -> ItemFieldsChange {
+        ItemFieldsChange {
+            set: vec![ItemFieldSet {
+                key: key.into(),
+                value,
+            }],
+            clear: vec![],
+        }
+    }
+
+    fn clears(key: &str) -> ItemFieldsChange {
+        ItemFieldsChange {
+            set: vec![],
+            clear: vec![key.into()],
+        }
+    }
+
+    fn problem(key: &str, value: DetailsValue) -> ValueProblem {
+        change_for(key, Some(value), &fields()).expect_err("refused")
+    }
+
+    #[test]
+    fn a_tag_name_is_trimmed_and_checked() {
+        assert_eq!(check_tag_name("  ink "), Ok("ink".to_owned()));
+        assert_eq!(check_tag_name("   "), Err(ValueProblem::Empty));
+        assert_eq!(check_tag_name(&"é".repeat(128)), Ok("é".repeat(128)));
+        assert_eq!(check_tag_name(&"x".repeat(129)), Err(ValueProblem::TooLong));
+        assert_eq!(
+            check_tag_name("a\u{7}b"),
+            Err(ValueProblem::ControlCharacter)
+        );
+        // A tag's name may hold a slash, unlike a collection's.
+        assert_eq!(check_tag_name("a/b"), Ok("a/b".to_owned()));
+    }
+
+    #[test]
+    fn a_web_address_is_too_long_past_2048_characters() {
+        let long = format!("https://{}", "a".repeat(2049 - 8));
+        assert_eq!(long.chars().count(), 2049);
+        assert_eq!(problem("home", url(&long)), ValueProblem::TooLong);
+        let longest = format!("https://{}", "a".repeat(2048 - 8));
+        assert!(change_for("home", Some(url(&longest)), &fields()).is_ok());
+    }
+
+    #[test]
+    fn what_is_no_web_address_is_refused() {
+        assert_eq!(
+            problem("home", url("not a url")),
+            ValueProblem::NotAWebAddress
+        );
+        assert_eq!(
+            problem("home", url("example")),
+            ValueProblem::NotAWebAddress
+        );
+        assert_eq!(
+            problem("home", url("a b.com")),
+            ValueProblem::NotAWebAddress
+        );
+    }
+
+    #[test]
+    fn a_web_address_with_its_scheme_left_off_is_sent_with_https() {
+        assert_eq!(
+            change_for("home", Some(url(" example.com/a ")), &fields()),
+            Ok(sets(
+                "home",
+                FieldValue::Text("https://example.com/a".into())
+            ))
+        );
+        assert_eq!(
+            change_for("home", Some(url("mailto:a@example.org")), &fields()),
+            Ok(sets(
+                "home",
+                FieldValue::Text("mailto:a@example.org".into())
+            ))
+        );
+    }
+
+    #[test]
+    fn a_number_that_is_not_finite_is_refused() {
+        let number = |value| DetailsValue::Number { value };
+        assert_eq!(
+            problem("weight", number(f64::NAN)),
+            ValueProblem::NotANumber
+        );
+        assert_eq!(
+            problem("weight", number(f64::INFINITY)),
+            ValueProblem::NotANumber
+        );
+        assert_eq!(
+            change_for("weight", Some(number(2.5)), &fields()),
+            Ok(sets("weight", FieldValue::Number(2.5)))
+        );
+    }
+
+    #[test]
+    fn a_rating_is_from_1_to_5() {
+        let rating = |value| DetailsValue::Rating { value };
+        assert_eq!(problem("rating", rating(0)), ValueProblem::OutOfRange);
+        assert_eq!(problem("rating", rating(6)), ValueProblem::OutOfRange);
+        assert_eq!(
+            change_for("rating", Some(rating(5)), &fields()),
+            Ok(sets("rating", FieldValue::Integer(5)))
+        );
+    }
+
+    #[test]
+    fn a_choice_a_type_or_a_key_the_field_does_not_take_is_the_wrong_type() {
+        let choice = |name: &str| DetailsValue::Choice { name: name.into() };
+        assert_eq!(problem("mood", choice("Stormy")), ValueProblem::WrongType);
+        assert_eq!(
+            change_for("mood", Some(choice("CALM")), &fields()),
+            Ok(sets("mood", FieldValue::Text("calm".into())))
+        );
+        assert_eq!(problem("weight", text("heavy")), ValueProblem::WrongType);
+        assert_eq!(problem("rating", text("4")), ValueProblem::WrongType);
+        assert_eq!(
+            problem("added", DetailsValue::Date { ms: 1 }),
+            ValueProblem::WrongType
+        );
+        assert_eq!(
+            change_for("added", None, &fields()),
+            Err(ValueProblem::WrongType)
+        );
+        assert_eq!(problem("nothing", text("x")), ValueProblem::WrongType);
+        // A custom key is no field that can be edited until the fields are read.
+        assert_eq!(
+            change_for("note", Some(text("hi")), &[]),
+            Err(ValueProblem::WrongType)
+        );
+    }
+
+    #[test]
+    fn text_is_trimmed_and_blank_text_clears() {
+        assert_eq!(
+            change_for("title", Some(text("  A cat ")), &fields()),
+            Ok(sets("title", FieldValue::Text("A cat".into())))
+        );
+        assert_eq!(
+            change_for("description", Some(text(" \n ")), &fields()),
+            Ok(clears("description"))
+        );
+        assert_eq!(
+            change_for("home", Some(url("  ")), &fields()),
+            Ok(clears("home"))
+        );
+        assert_eq!(
+            change_for("Note", Some(text("hi")), &fields()),
+            Ok(sets("note", FieldValue::Text("hi".into())))
+        );
+        // The source is any text.
+        assert_eq!(
+            change_for("source", Some(text("Scanned artwork")), &fields()),
+            Ok(sets("source", FieldValue::Text("Scanned artwork".into())))
+        );
+        assert_eq!(change_for("artist", None, &fields()), Ok(clears("artist")));
+        assert_eq!(
+            change_for("date", Some(DetailsValue::Date { ms: 7 }), &fields()),
+            Ok(sets("date", FieldValue::Integer(7)))
+        );
+        assert_eq!(
+            change_for(
+                "seen",
+                Some(DetailsValue::YesNo { value: false }),
+                &[field("seen", "Seen", FieldType::YesNo)]
+            ),
+            Ok(sets("seen", FieldValue::Bool(false)))
+        );
+    }
+
+    #[test]
+    fn a_link_is_an_http_address_or_one_with_its_scheme_left_off() {
+        assert_eq!(link_of("https://x.org").as_deref(), Some("https://x.org"));
+        assert_eq!(
+            link_of(" HTTP://Example.org ").as_deref(),
+            Some("HTTP://Example.org")
+        );
+        assert_eq!(link_of("x.org/a").as_deref(), Some("https://x.org/a"));
+        assert_eq!(
+            link_of("example.org/red-panda?x#y").as_deref(),
+            Some("https://example.org/red-panda?x#y")
+        );
+        assert_eq!(link_of("Scanned artwork"), None);
+        assert_eq!(link_of("example"), None);
+        assert_eq!(link_of("a b.com"), None);
+        assert_eq!(link_of("x.o"), None);
+        assert_eq!(link_of("x.org1"), None);
+        assert_eq!(link_of("ftp://x.org"), None);
+        assert_eq!(link_of("javascript:alert(1)"), None);
+        assert_eq!(link_of("https://"), None);
+    }
 }

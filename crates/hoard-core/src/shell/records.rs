@@ -70,6 +70,10 @@ pub struct Abilities {
     pub see_trash: bool,
     /// Administer the library: `administer`.
     pub administer: bool,
+    /// Change an item's tags and fields: `edit_items`.
+    pub edit: bool,
+    /// Make tags, by typing a name no tag has: `create_tags_and_collections`.
+    pub make_tags: bool,
 }
 
 impl Abilities {
@@ -79,6 +83,8 @@ impl Abilities {
             make_collection: false,
             see_trash: false,
             administer: false,
+            edit: false,
+            make_tags: false,
         }
     }
 
@@ -89,6 +95,8 @@ impl Abilities {
             make_collection: has(Capability::CreateTagsAndCollections),
             see_trash: has(Capability::Triage),
             administer: has(Capability::Administer),
+            edit: has(Capability::EditItems),
+            make_tags: has(Capability::CreateTagsAndCollections),
         }
     }
 }
@@ -339,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn capabilities_make_the_four_abilities() {
+    fn capabilities_make_the_abilities() {
         assert_eq!(Abilities::of(&[Capability::View]), Abilities::none());
         assert_eq!(
             Abilities::of(&[Capability::EditItems, Capability::Administer]),
@@ -347,8 +355,11 @@ mod tests {
                 add: true,
                 make_collection: false,
                 see_trash: false,
-                administer: true
+                administer: true,
+                edit: true,
+                make_tags: false,
             }
         );
+        assert!(Abilities::of(&[Capability::CreateTagsAndCollections]).make_tags);
     }
 }

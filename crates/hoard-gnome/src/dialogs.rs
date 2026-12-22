@@ -6,8 +6,9 @@ use crate::{profile, strings};
 const WEBSITE: &str = "https://github.com/danielnoon/hoard";
 const ISSUES: &str = "https://github.com/danielnoon/hoard/issues";
 
-/// The Keyboard Shortcuts dialog. Each slice that adds a key adds it here.
-pub fn shortcuts() -> adw::ShortcutsDialog {
+/// The Keyboard Shortcuts dialog. Each slice that adds a key adds it here. `edit` is
+/// whether the user may edit items, which Add Tags is for.
+pub fn shortcuts(edit: bool) -> adw::ShortcutsDialog {
     let general = adw::ShortcutsSection::new(Some(strings::shortcuts_general()));
     for (title, accelerator) in [
         (strings::shortcut_main_menu(), "F10"),
@@ -66,6 +67,12 @@ pub fn shortcuts() -> adw::ShortcutsDialog {
         (strings::shortcut_back(), "Escape <Alt>Left"),
     ] {
         viewer.add(adw::ShortcutsItem::new(title, accelerator));
+    }
+    if edit {
+        viewer.add(adw::ShortcutsItem::new(
+            strings::shortcut_add_tags(),
+            "<Control>t",
+        ));
     }
     let media = adw::ShortcutsSection::new(Some(strings::shortcuts_media()));
     for (title, accelerator) in [

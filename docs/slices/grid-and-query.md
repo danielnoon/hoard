@@ -105,8 +105,8 @@ workspace.
 
 ## State
 
-Approved by the owner, 2026-12-22. Steps 1 to 5 (#29, #145, #146, #147, #161) are built; `tests/grid.rs` passes.
+Approved by the owner, 2026-12-22. All seven steps are built; the tests of `hoard-query` and of `hoard-core` run locally pass. CI not yet run.
 
 ## Next step
 
-Step 6 (the viewer's thumbnail, #168), then the design files.
+The orchestrator checks, reviews and pushes.

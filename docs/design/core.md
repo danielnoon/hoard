@@ -693,10 +693,12 @@ before any request) and `HoardCore`:
     without a `show`, page 0 after the place and the fields). Then `show` reads the pages
     the shown tiles are in, then the one either side, two reads in flight at most, none
     asked for twice and a newer `show` replacing what was not started. An answer asked
-    in an earlier generation is dropped. A reload keeps the old tiles shown until the
-    list's first read answers, drops the old pages outside the shown ones then, and keeps
-    those until their new page replaces them; `set_order` clears the tiles. Reads of an
-    earlier generation still out count toward the two in flight until they answer. A
+    in an earlier generation is dropped. The generation a `set_order` begins reads the
+    lists alone where the place's read and the fields are kept, as above. A reload keeps
+    the old tiles shown until the list's first read answers, drops the old pages outside
+    the shown ones then, and keeps those until their new page replaces them; `set_order`
+    clears the tiles. Reads of an earlier generation still out count toward the two in
+    flight until they answer. A
     later page whose answer has another count than the list's sets `may_have_changed`,
     and an empty later page is asked for again only at the next `show`. The cache holds
     40 pages of items, and past that drops the page farthest from the first shown tile,

@@ -363,7 +363,15 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                 }
                 entry<Settings> {
                     val model = viewModel { SettingsViewModel(settingsOver(core)) }
-                    SettingsScreen(model, forgetter, onBack = { pop(Settings) }, onNoLibrary = leaveForPairing)
+                    SettingsScreen(
+                        model,
+                        forgetter,
+                        onBack = { pop(Settings) },
+                        onPairAgain = {
+                            if (hasCamera) backStack.openScanner() else if (backStack.lastOrNull() !is PairWithLink) backStack.add(PairWithLink)
+                        },
+                        onNoLibrary = leaveForPairing,
+                    )
                 }
                 entry<About> {
                     val model = viewModel { AboutViewModel(AboutLogic(core)) }

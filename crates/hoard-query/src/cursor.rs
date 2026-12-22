@@ -31,21 +31,29 @@ pub struct Expected {
     /// What may be typed here, in the order of [`Expectation`]'s variants.
     pub set: Vec<Expectation>,
     /// The text of the thing being typed, from its start to the cursor, with escapes
-    /// resolved inside quotes. Empty between terms.
+    /// resolved inside quotes. Empty between terms. Inside an operator, the operator's
+    /// part before the cursor.
     pub typed: String,
     /// The span of the thing being typed, from its start (its opening quote, if quoted)
-    /// to the cursor. Empty between terms.
+    /// to the cursor, or to the backslash where the cursor is inside an escape. Empty
+    /// between terms.
     pub editing: Span,
     /// The whole word, key, value or quoted text that starts where `editing` does, in
-    /// the full text: what a suggestion replaces.
+    /// the full text: what a suggestion replaces. Inside an operator, the operator and
+    /// the value after it.
     pub token: Option<Span>,
 }
 
 /// What may be typed at `cursor` in `text`. It depends only on the text before the
-/// cursor. A cursor past the end, or inside a character, is moved back to the nearest
-/// character boundary.
+/// cursor, except inside an operator or an escape. A cursor past the end, or inside a
+/// character, is moved back to the nearest character boundary, and one between a
+/// backslash and the `"` or `\` it escapes to before the backslash.
 pub fn expected_at(text: &str, cursor: usize) -> Expected {
-    let cursor = floor_char_boundary(text, cursor);
+    let full = lex(text);
+    let cursor = before_escape(text, &full, floor_char_boundary(text, cursor));
+    if let Some(expected) = in_an_operator(text, &full, cursor) {
+        return expected;
+    }
     let before = &text[..cursor];
     let tokens = lex(before);
     let gap = Span::empty(cursor);
@@ -114,7 +122,7 @@ pub fn expected_at(text: &str, cursor: usize) -> Expected {
         }
     };
 
-    let token = lex(text)
+    let token = full
         .into_iter()
         .find(|t| {
             t.span.start == editing.start
@@ -143,6 +151,50 @@ fn floor_char_boundary(text: &str, cursor: usize) -> usize {
         cursor -= 1;
     }
     cursor
+}
+
+/// The cursor moved to before the backslash where it is between a backslash and the
+/// character it escapes.
+fn before_escape(text: &str, tokens: &[Token], cursor: usize) -> usize {
+    let Some(string) = tokens.iter().find(|t| {
+        matches!(t.kind, TokenKind::String { .. }) && t.span.start < cursor && cursor < t.span.end
+    }) else {
+        return cursor;
+    };
+    // The escapes from the string's start, as `string_content` reads them.
+    let bytes = text.as_bytes();
+    let mut pos = string.span.start + 1;
+    while pos < cursor {
+        if bytes[pos] == b'\\' && matches!(bytes.get(pos + 1), Some(b'"' | b'\\')) {
+            if pos + 1 == cursor {
+                return pos;
+            }
+            pos += 1;
+        }
+        pos += 1;
+    }
+    cursor
+}
+
+/// What is expected where the cursor is strictly inside an operator: the operator, with
+/// the value after it, is what is replaced.
+fn in_an_operator(text: &str, tokens: &[Token], cursor: usize) -> Option<Expected> {
+    let at = tokens.iter().position(|t| {
+        matches!(t.kind, TokenKind::Operator(_)) && t.span.start < cursor && cursor < t.span.end
+    })?;
+    let operator = tokens[at].span;
+    let end = tokens
+        .get(at + 1)
+        .filter(|next| matches!(next.kind, TokenKind::Value | TokenKind::String { .. }))
+        .map_or(operator.end, |value| value.span.end);
+    let editing = Span::new(operator.start, cursor);
+    let key = key_before(tokens, at - 1, text);
+    Some(Expected {
+        set: vec![Expectation::Operator, Expectation::Value { key }],
+        typed: editing.of(text).to_owned(),
+        editing,
+        token: Some(Span::new(operator.start, end)),
+    })
 }
 
 /// The key written right before the colon at `tokens[colon]`, or empty.
@@ -345,6 +397,48 @@ mod tests {
         assert_eq!(e.set, [value("type")]);
         assert_eq!(e.typed, "vi");
         assert_eq!(e.token, Some(Span::new(5, 10)));
+    }
+
+    #[test]
+    fn inside_an_operator() {
+        let e = at("rating:>|=4");
+        assert_eq!(e.set, [Operator, value("rating")]);
+        assert_eq!(e.typed, ">");
+        assert_eq!(e.editing, Span::new(7, 8));
+        assert_eq!(e.token, Some(Span::new(7, 10)));
+        let e = at("rating:<|=");
+        assert_eq!(e.set, [Operator, value("rating")]);
+        assert_eq!(e.typed, "<");
+        assert_eq!(e.editing, Span::new(7, 8));
+        assert_eq!(e.token, Some(Span::new(7, 9)));
+        // A quoted value belongs to what is replaced; what is apart from it does not.
+        assert_eq!(at("k:>|=\"a b\" c").token, Some(Span::new(2, 9)));
+        assert_eq!(at("k:>|= 4").token, Some(Span::new(2, 4)));
+    }
+
+    #[test]
+    fn inside_an_escape() {
+        let e = at(r#""a\|"b""#);
+        assert_eq!(e.set, [Tag]);
+        assert_eq!(e.typed, "a");
+        assert_eq!(e.editing, Span::new(0, 2));
+        assert_eq!(e.token, Some(Span::new(0, 6)));
+        let e = at(r#""a\|"b"#);
+        assert_eq!((e.typed.as_str(), e.editing), ("a", Span::new(0, 2)));
+        assert_eq!(e.token, Some(Span::new(0, 5)));
+        let e = at(r#"k:"a\|\b""#);
+        assert_eq!(e.set, [value("k")]);
+        assert_eq!((e.typed.as_str(), e.editing), ("a", Span::new(2, 4)));
+        // After a whole pair, and a backslash that escapes nothing, nothing moves.
+        let e = at(r#""a\\|"#);
+        assert_eq!((e.typed.as_str(), e.editing), (r"a\", Span::new(0, 4)));
+        let e = at(r#""a\|"#);
+        assert_eq!((e.typed.as_str(), e.editing), (r"a\", Span::new(0, 3)));
+        let e = at(r#""a\|b""#);
+        assert_eq!((e.typed.as_str(), e.editing), (r"a\", Span::new(0, 3)));
+        // The second of a pair starts no escape.
+        let e = at(r#""\\|\""#);
+        assert_eq!((e.typed.as_str(), e.editing), (r"\", Span::new(0, 3)));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 use hoard_api::{ItemId, Place as ApiPlace};
 
 use super::*;
+use crate::api::ClientError;
 use crate::grid::records::{ChildKind, GridChild, GridItem, ItemKind};
 use crate::grid::search::SearchRead;
 
@@ -808,4 +809,45 @@ fn a_notice_from_this_device_reloads_now_and_is_held_back_while_a_viewer_is_open
     open.apply(reaction, None);
     assert!(open.state.may_have_changed);
     assert!(open.items.learned, "nothing moved under the viewer");
+}
+
+/// A collection grid whose place, fields and items were read.
+fn read_collection() -> Data {
+    let mut data = Data::new(Place::Collection { id: 1 }, None);
+    data.info = Step::Done;
+    data.fields = Step::Done;
+    data.items.learned = true;
+    data.children.learned = true;
+    data.derive();
+    data
+}
+
+/// Whether a new order makes `data` read the place and the fields again.
+fn reads_everything(mut data: Data) -> bool {
+    data.install_order(GridOrder::Random { seed: 1 });
+    (data.info, data.fields) == (Step::Todo, Step::Todo)
+}
+
+#[test]
+fn a_new_order_reads_the_lists_alone_only_while_what_is_held_is_known_to_be_right() {
+    assert!(!reads_everything(read_collection()));
+    let after = |change: fn(&mut Data)| {
+        let mut data = read_collection();
+        change(&mut data);
+        reads_everything(data)
+    };
+    assert!(after(|data| data.failure = Some(GridFailure::NoAnswer)));
+    assert!(after(|data| data.reload_pending = true));
+    assert!(after(|data| data.state.may_have_changed = true));
+    let no_answer = || ClientError::Internal {
+        detail: "refused".into(),
+    };
+    let mut data = read_collection();
+    let _ = data.info_answered(Err(no_answer()));
+    // The read's failure is apart: what is held is stale without it too.
+    data.failure = None;
+    assert!(reads_everything(data));
+    let mut data = read_collection();
+    data.fields_answered(Err(no_answer()));
+    assert!(reads_everything(data));
 }

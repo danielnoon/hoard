@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use hoard_api::{
-    CollectionId, CollectionItemsQuery, CollectionsQuery, ErrorCode, GridQuery, ItemId,
+    CollectionId, CollectionItemsQuery, CollectionsQuery, ErrorCode, Field, GridQuery, ItemId,
     Place as ApiPlace, SearchQuery, SearchScope, ServerEvent, Sort, TagId, TagsQuery,
 };
 use tokio::sync::{Notify, watch};
@@ -30,7 +30,9 @@ mod data;
 mod records;
 mod search;
 
-use data::{Data, Job, ListKind, Notice, PAGE, Reaction, Step, react, react_to_reset, same_items};
+use data::{
+    Data, Forget, Job, ListKind, Notice, PAGE, Reaction, Step, react, react_to_reset, same_items,
+};
 pub use records::{
     ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridSearch,
     GridState, GridStatus, ItemKind, PathStep, RecentSearch, SearchAnswer, SearchView, SortField,
@@ -162,22 +164,13 @@ impl Inner {
                 if self.stopped.load(Ordering::SeqCst) {
                     return;
                 }
-                self.mutate(|data| {
+                let forget = self.mutate(|data| {
                     if data.generation != generation {
-                        return;
+                        return None;
                     }
-                    data.info = Step::Done;
-                    match info {
-                        Ok(info) => {
-                            data.state.name = Some(info.name);
-                            data.state.path = info.path;
-                            if let Some(kind) = info.kind {
-                                data.learn_collection(kind, info.saved_query);
-                            }
-                        }
-                        Err(error) => data.failure = Some(error.into()),
-                    }
+                    data.info_answered(info)
                 });
+                self.forget(forget);
             }
             Job::Fields => {
                 let fields = self.client.fields().await;
@@ -188,11 +181,7 @@ impl Inner {
                     if data.generation != generation {
                         return;
                     }
-                    data.fields = Step::Done;
-                    // The built-in keys stay if the fields could not be read.
-                    if let Ok(fields) = fields {
-                        data.state.sortable = records::sortable(&fields);
-                    }
+                    data.fields_answered(fields);
                 });
             }
             Job::Page { list, page, until } => {
@@ -200,9 +189,26 @@ impl Inner {
                 if self.stopped.load(Ordering::SeqCst) {
                     return;
                 }
-                self.mutate(|data| data.answered(generation, list, page, answer));
+                let forget = self.mutate(|data| data.answered(generation, list, page, answer));
+                self.forget(forget);
             }
         }
+    }
+
+    /// Forgets what an answer said to of the kept order. Never under the grid's lock:
+    /// the save writes a file. A failed save leaves the order, to be met again.
+    fn forget(&self, forget: Option<Forget>) {
+        let Some(forget) = forget else {
+            return;
+        };
+        let only = match &forget {
+            Forget::Order(order) => Some(order.as_str()),
+            Forget::Any => None,
+        };
+        let _ = self
+            .shared
+            .kept
+            .forget_order(&self.library, self.place(), only);
     }
 
     async fn read_info(&self) -> Result<Info, ClientError> {
@@ -461,7 +467,19 @@ impl Inner {
 
     async fn run_search(self: Arc<Self>, job: SearchJob) {
         let seq = job.seq;
+        let sent = RecentSearch {
+            text: job.text.clone(),
+            place: job.place,
+            everywhere: job.everywhere,
+        };
         let (outcome, learned) = self.search_first(job).await;
+        // A text the library refused is no search to come back to, whatever was done
+        // since: it is dropped even where the grid is gone, and before the state says it
+        // was refused, so that the list is right when it does.
+        let refused = matches!(outcome, SearchOutcome::Check(_));
+        if refused {
+            self.drop_search(&sent);
+        }
         if self.stopped.load(Ordering::SeqCst) {
             return;
         }
@@ -471,6 +489,16 @@ impl Inner {
             }
             data.search_answered(seq, outcome);
         });
+        // Again, for a `keep_search` that saved in between.
+        if refused {
+            self.drop_search(&sent);
+        }
+    }
+
+    /// Drops a search the library refused from the recent ones. A failed save leaves it
+    /// there.
+    fn drop_search(&self, search: &RecentSearch) {
+        let _ = self.shared.kept.drop_search(&self.library, search);
     }
 
     /// The first page of a search, with the query and scope it is read with.
@@ -648,6 +676,104 @@ impl Data {
         }
     }
 
+    /// Takes the answer of this generation's read of the place.
+    fn info_answered(&mut self, info: Result<Info, ClientError>) -> Option<Forget> {
+        self.info = Step::Done;
+        match info {
+            Ok(info) => {
+                self.state.name = Some(info.name);
+                self.state.path = info.path;
+                if let Some(kind) = info.kind {
+                    self.learn_collection(kind, info.saved_query);
+                }
+                None
+            }
+            Err(error) => {
+                let forget = self.gone(&error);
+                self.place_stale = true;
+                self.failure = Some(error.into());
+                forget
+            }
+        }
+    }
+
+    /// Takes the answer of this generation's read of the fields. The built-in keys stay
+    /// if they could not be read.
+    fn fields_answered(&mut self, fields: Result<Vec<Field>, ClientError>) {
+        self.fields = Step::Done;
+        match fields {
+            Ok(fields) => self.state.sortable = records::sortable(&fields),
+            Err(_) => self.place_stale = true,
+        }
+    }
+
+    /// Takes the order the app set and reads in it: the lists alone while what is held
+    /// of the place and the fields is known to be right, else everything. A generation
+    /// also clears a failure, a reload waiting and `may_have_changed`, which only
+    /// reading everything again earns.
+    fn install_order(&mut self, order: GridOrder) {
+        self.requested = Some(Sort::from(order.clone()));
+        self.just_set = true;
+        self.state.order = Some(order);
+        if self.failure.is_none()
+            && !self.reload_pending
+            && !self.state.may_have_changed
+            && !self.place_stale
+        {
+            self.begin_generation_keeping_place(false);
+        } else {
+            self.begin_generation(false);
+        }
+    }
+
+    /// What `error`, of a read of the place or a list of it, says of the place's kept
+    /// order: a collection or tag that is not found is gone.
+    fn gone(&self, error: &ClientError) -> Option<Forget> {
+        let gone = matches!(
+            error,
+            ClientError::Refused {
+                status: 404,
+                code: ErrorCode::NotFound,
+                ..
+            }
+        );
+        (gone
+            && self.reading.is_none()
+            && matches!(self.place(), Place::Collection { .. } | Place::Tag { .. }))
+        .then_some(Forget::Any)
+    }
+
+    /// Where `error` refuses the kept order the items' first read asked for, drops it
+    /// and reads everything again in the place's default order. An order just set is
+    /// left: its refusal is the app's to hear.
+    fn drop_refused_order(&mut self, error: &ClientError) -> Option<Forget> {
+        let refused = matches!(
+            error,
+            ClientError::Refused {
+                status: 400,
+                code: ErrorCode::InvalidRequest,
+                ..
+            }
+        );
+        if !refused || self.reading.is_some() || self.just_set {
+            return None;
+        }
+        let order = self.requested.take()?;
+        self.state.order = None;
+        // A reload the app asked for goes on in the new generation, and a search's
+        // failure is not the place's to clear.
+        let refreshing = self.state.refreshing;
+        let failed_search = self
+            .failure_is_search
+            .then(|| self.failure.take())
+            .flatten();
+        self.begin_generation(false);
+        self.state.refreshing = refreshing;
+        self.failure_is_search = failed_search.is_some();
+        self.failure = failed_search;
+        Some(Forget::Order(order.to_string()))
+    }
+
     /// Takes the answer of a read of a page, unless it was asked in an earlier
     /// generation.
     fn answered(
@@ -656,10 +782,10 @@ impl Data {
         kind: ListKind,
         page: u32,
         answer: Result<Answer, ClientError>,
-    ) {
+    ) -> Option<Forget> {
         if self.generation != generation {
             self.orphans = self.orphans.saturating_sub(1);
-            return;
+            return None;
         }
         self.list_mut(kind).in_flight.remove(&page);
         let refreshing = kind == ListKind::Items && self.refresh.remove(&page);
@@ -670,6 +796,13 @@ impl Data {
         let answer = match answer {
             Ok(answer) => answer,
             Err(error) => {
+                if kind == ListKind::Items
+                    && !self.items.learned
+                    && let Some(forget) = self.drop_refused_order(&error)
+                {
+                    return Some(forget);
+                }
+                let forget = self.gone(&error);
                 // The read that learns the count fails the grid; a later one leaves its
                 // tiles waiting.
                 if self.list_mut(kind).learned {
@@ -680,9 +813,12 @@ impl Data {
                 } else {
                     self.failure = Some(error.into());
                 }
-                return;
+                return forget;
             }
         };
+        if kind == ListKind::Items && self.reading.is_none() {
+            self.just_set = false;
+        }
         let mut changed = false;
         let first_read = !self.list_mut(kind).learned;
         if first_read {
@@ -730,6 +866,7 @@ impl Data {
         if changed {
             self.state.tiles_version += 1;
         }
+        None
     }
 }
 
@@ -931,11 +1068,7 @@ impl GridModel {
             .kept
             .keep_order(&self.inner.library, place, &sort.to_string())
             .map_err(saving)?;
-        self.inner.mutate(|data| {
-            data.requested = Some(sort);
-            data.state.order = Some(order);
-            data.begin_generation(false);
-        });
+        self.inner.mutate(|data| data.install_order(order));
         Ok(())
     }
 
@@ -983,7 +1116,19 @@ impl GridModel {
             .shared
             .kept
             .keep_search(&self.inner.library, &recent)
-            .map_err(saving)
+            .map_err(saving)?;
+        // The save is made without the lock, so a refusal may have come in between and
+        // found nothing to drop.
+        let refused = self
+            .inner
+            .data
+            .lock()
+            .expect("grid lock")
+            .search_since_refused(&recent);
+        if refused {
+            self.inner.drop_search(&recent);
+        }
+        Ok(())
     }
 
     /// The library's recent searches, newest first, at most ten.

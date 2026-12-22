@@ -133,7 +133,8 @@ value with text after it (`or cat`, `k: v`).
 
 ### At the cursor
 
-What may be typed at a cursor depends only on the text before it. The answer is a set,
+What may be typed at a cursor depends only on the text before it, except inside an
+operator or an escape (below). The answer is a set,
 drawn from: a tag, a key, an operator, a value of key *k*, `or`, `-`, `(` and `)`; with
 the text typed so far of the thing being edited (unescaped inside quotes), its span, and
 the span of the whole token at that position in the full text, which a suggestion
@@ -146,6 +147,11 @@ replaces.
 - Right after `key:`: an operator or a value of *key*. After an operator, or in a value:
   a value of *key*.
 - In a quoted name: a tag; in a quoted value: a value of *key*.
+- Inside an operator (`rating:>|=4`): an operator or a value of *key*. What is being
+  edited starts at the operator, the text typed so far is the operator's part before the
+  cursor, and the token to replace is the operator with the value after it (`>=4`).
+- Between a backslash and the `"` or `\` it escapes: as before the backslash, so half an
+  escape is never part of the text typed so far.
 
 The set agrees with the parser: replacing what is being typed with any of its members
 adds no error from that point on, and between terms an `or` or `)` it leaves out would

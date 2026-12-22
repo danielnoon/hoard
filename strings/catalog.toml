@@ -391,8 +391,12 @@ text = "Couldn’t pair"
 label = true
 
 [couldnt_pair_body]
-note = "Android pairing page's body, and the body of the library frame's Couldn’t open page: the one sentence for every such failure until the core gives typed reasons (issue #159)"
+note = "Android pairing page's body for an answer the core could not read or any other failure, and the body of the library frame's Couldn’t open page"
 text = "The library answered in a way Hoard didn’t understand"
+
+[couldnt_save_pairing_body]
+note = "Android pairing page's body when this device could not keep the pairing (its secret store or libraries file failed)"
+text = "This device couldn’t save the pairing"
 
 [scanner_hint]
 note = "Android scanner, under the frame drawn over the camera's picture"

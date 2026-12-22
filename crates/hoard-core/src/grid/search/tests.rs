@@ -1,7 +1,7 @@
 use hoard_api::MistakeReason;
 
 use super::*;
-use crate::grid::records::GridStatus;
+use crate::grid::records::{GridOrder, GridStatus, RecentSearch};
 
 fn mistake(start: u32, end: u32) -> QueryMistake {
     QueryMistake {
@@ -421,4 +421,39 @@ fn a_failure_of_the_places_own_read_leaves_the_search_reading_and_it_still_insta
     data.search_answered(job.seq, found(&job, 3));
     assert_eq!(answer_of(&mut data), (SearchAnswer::Results, true));
     assert_eq!(data.failure, None);
+}
+
+#[test]
+fn leaving_a_search_over_a_place_that_may_have_changed_still_reads_everything_at_a_new_order() {
+    let mut data = Data::new(Place::Inbox, None);
+    data.fields = Step::Done;
+    data.state.may_have_changed = true;
+    data.set_search(search("title:a"), TextUnits::Utf8).unwrap();
+    let job = data.begin_search_read().unwrap();
+    data.search_answered(job.seq, found(&job, 0));
+    data.set_search(None, TextUnits::Utf8).unwrap();
+    assert!(!data.state.may_have_changed);
+    data.install_order(GridOrder::Random { seed: 1 });
+    assert_eq!(data.fields, Step::Todo);
+}
+
+#[test]
+fn a_search_kept_is_since_refused_only_while_it_is_the_one_set_and_not_good() {
+    let recent = RecentSearch {
+        text: "title:a".into(),
+        place: Place::Inbox,
+        everywhere: false,
+    };
+    let mut data = Data::new(Place::Inbox, None);
+    assert!(!data.search_since_refused(&recent));
+    data.set_search(search("title:a"), TextUnits::Utf8).unwrap();
+    let job = data.begin_search_read().unwrap();
+    assert!(!data.search_since_refused(&recent));
+    let wrong = refusal(TextUnits::Utf8, "title:a", None, &[mistake(0, 5)])
+        .unwrap()
+        .unwrap();
+    data.search_answered(job.seq, SearchOutcome::Check(wrong));
+    assert!(data.search_since_refused(&recent));
+    data.set_search(search("title:b"), TextUnits::Utf8).unwrap();
+    assert!(!data.search_since_refused(&recent));
 }

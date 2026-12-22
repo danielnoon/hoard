@@ -231,6 +231,10 @@ pub(super) fn failure_of_client(error: &ClientError) -> (UploadFailure, bool) {
         ClientError::Http(_) if matches!(classify(error), Failure::Passing) => {
             (UploadFailure::NoAnswer, true)
         }
+        // The server or a proxy asked for a later try: nothing was made.
+        ClientError::Refused {
+            status: 408 | 429, ..
+        } => (UploadFailure::NoAnswer, true),
         ClientError::Refused { status: 413, .. } => (UploadFailure::TooLarge, false),
         ClientError::Refused { status: 403, .. } => (UploadFailure::NotAllowed, false),
         ClientError::Refused { status: 401, .. } => (UploadFailure::DeviceRevoked, false),
@@ -307,13 +311,18 @@ pub(super) fn state_of_commit(committed: &Committed, after_lost_commit: bool) ->
     Settle::WhenReady { item, then }
 }
 
-/// Whether a commit's refusal says the upload is gone from the server.
-pub(super) fn upload_not_found(error: &ClientError) -> bool {
+/// Whether a commit's refusal says the upload is gone from the server: not found, or
+/// expired.
+pub(super) fn upload_is_gone(error: &ClientError) -> bool {
     matches!(
         error,
         ClientError::Refused {
             status: 404,
             code: ErrorCode::NotFound | ErrorCode::Unknown,
+            ..
+        } | ClientError::Refused {
+            status: 410,
+            code: ErrorCode::UploadExpired,
             ..
         }
     )
@@ -425,6 +434,34 @@ mod tests {
                 false
             )
         );
+    }
+
+    #[test]
+    fn a_commit_told_to_wait_may_be_tried_again_and_did_not_arrive() {
+        for status in [408, 429] {
+            let error = refused(status);
+            assert!(!commit_may_have_arrived(&error), "{status}");
+            assert_eq!(
+                failure_of_commit(&error),
+                (UploadFailure::NoAnswer, true),
+                "{status}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_commits_upload_is_gone_when_not_found_or_expired() {
+        let with = |status, code| ClientError::Refused {
+            status,
+            code,
+            message: String::new(),
+            mistakes: Vec::new(),
+        };
+        assert!(upload_is_gone(&with(404, ErrorCode::NotFound)));
+        assert!(upload_is_gone(&with(404, ErrorCode::Unknown)));
+        assert!(upload_is_gone(&with(410, ErrorCode::UploadExpired)));
+        assert!(!upload_is_gone(&with(410, ErrorCode::Unknown)));
+        assert!(!upload_is_gone(&with(409, ErrorCode::OffsetMismatch)));
     }
 
     #[test]

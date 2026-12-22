@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use hoard_api::{
@@ -223,22 +223,31 @@ enum Command {
         #[arg(long)]
         until: Option<i64>,
     },
-    /// Adds tags to an item, each by ID or by name, and removes tags by ID; prints the
-    /// item's tags after.
+    /// Adds tags to an item, each by ID (--add) or by name or alias (--add-name, the tag
+    /// made when missing), and removes tags by ID; prints the item's tags after.
     ItemTags {
         id: ItemId,
+        /// A tag's ID, once for each.
         #[arg(long)]
-        add: Vec<String>,
+        add: Vec<i64>,
+        /// A tag's name or alias, once for each; a name of digits is still a name.
+        #[arg(long)]
+        add_name: Vec<String>,
         #[arg(long)]
         remove: Vec<i64>,
     },
     /// Commits finished uploads into one item, or onto the item that holds the file
-    /// already; prints the outcome. Tags are each an ID or a name.
+    /// already; prints the outcome. A tag is given by ID (--tag) or by name or alias
+    /// (--tag-name, made when missing).
     Commit {
         #[arg(required = true)]
         uploads: Vec<String>,
+        /// A tag's ID, once for each.
         #[arg(long = "tag")]
-        tags: Vec<String>,
+        tags: Vec<i64>,
+        /// A tag's name or alias, once for each.
+        #[arg(long = "tag-name")]
+        tag_names: Vec<String>,
         #[arg(long = "collection")]
         collections: Vec<i64>,
         /// The IANA name of this machine's time zone, in which the server reads a photo's
@@ -249,6 +258,7 @@ enum Command {
     /// The tus version and extensions the server speaks.
     UploadOptions,
     /// Uploads a file, or sends the rest of one with --resume; prints the upload's ID.
+    /// Progress goes to stderr, at most once a second and at 100 %.
     Upload {
         file: PathBuf,
         /// Send the rest of this upload instead of making one.
@@ -264,12 +274,17 @@ enum Command {
         id: String,
     },
     /// Uploads each file and commits it as an item of its own, with the options; prints
-    /// each outcome. The first failure stops it.
+    /// each outcome, and each upload's progress to stderr at most once a second and at
+    /// 100 %. The first failure stops it.
     Add {
         #[arg(required = true)]
         files: Vec<PathBuf>,
+        /// A tag's ID, once for each.
         #[arg(long = "tag")]
-        tags: Vec<String>,
+        tags: Vec<i64>,
+        /// A tag's name or alias, once for each; made when missing.
+        #[arg(long = "tag-name")]
+        tag_names: Vec<String>,
         #[arg(long = "collection")]
         collections: Vec<i64>,
         #[arg(long)]
@@ -485,10 +500,20 @@ impl From<PlaceArg> for GridPlace {
 struct Context {
     socket: Option<PathBuf>,
     server: Option<String>,
-    secrets: Arc<FileSecretStore>,
+    /// The token file's path, from --store or the default; the store is made on first
+    /// use, so a socket command needs none.
+    store: Option<PathBuf>,
 }
 
 impl Context {
+    /// The token store, or a failure when there is no path for it.
+    fn secrets(&self) -> Result<Arc<FileSecretStore>, Failure> {
+        let path = self.store.clone().ok_or_else(|| {
+            Failure::Usage("no --store, and neither XDG_CONFIG_HOME nor HOME is set".into())
+        })?;
+        Ok(Arc::new(FileSecretStore::new(path)))
+    }
+
     /// The HTTP client the global options name, and the API client over it.
     fn clients(&self) -> Result<(Arc<dyn HttpClient>, ApiClient), Failure> {
         match (&self.socket, &self.server) {
@@ -499,7 +524,7 @@ impl Context {
             (None, Some(server)) => {
                 let http: Arc<dyn HttpClient> = Arc::new(ReqwestHttpClient::new());
                 let client =
-                    ApiClient::paired(http.clone(), server.clone(), self.secrets.as_ref())?;
+                    ApiClient::paired(http.clone(), server.clone(), self.secrets()?.as_ref())?;
                 Ok((http, client))
             }
             (None, None) => Err(Failure::Usage(
@@ -559,8 +584,14 @@ fn parse_range(text: &str) -> Result<String, String> {
     }
 }
 
+/// An answer as JSON; a failure, not a panic, when it holds a value this build does not
+/// know (an `Unknown` variant does not serialize).
 fn value(result: &impl Serialize) -> Result<Value, Failure> {
-    Ok(serde_json::to_value(result).expect("hoard-api types serialize"))
+    serde_json::to_value(result).map_err(|e| {
+        Failure::Usage(format!(
+            "the answer holds a value this build does not know: {e}"
+        ))
+    })
 }
 
 async fn run(command: Command, context: Context) -> Result<Value, Failure> {
@@ -572,11 +603,11 @@ async fn run(command: Command, context: Context) -> Result<Value, Failure> {
         }
         Command::Pair { link, name } => {
             let link = pairing::parse(&link)?;
-            let paired = pairing::pair(http, context.secrets.as_ref(), &link, name).await?;
+            let paired = pairing::pair(http, context.secrets()?.as_ref(), &link, name).await?;
             // Never the token.
             Ok(json!({
-                "user": paired.user,
-                "device": paired.device,
+                "user": value(&paired.user)?,
+                "device": value(&paired.device)?,
                 "library_name": paired.library_name,
             }))
         }
@@ -738,8 +769,13 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                 )
                 .await?,
         ),
-        Command::ItemTags { id, add, remove } => {
-            let add = add.into_iter().map(tag_choice).collect();
+        Command::ItemTags {
+            id,
+            add,
+            add_name,
+            remove,
+        } => {
+            let add = tag_choices(add, add_name);
             let remove = remove.into_iter().map(TagId).collect();
             value(
                 &client
@@ -750,13 +786,14 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
         Command::Commit {
             uploads,
             tags,
+            tag_names,
             collections,
             time_zone,
         } => value(
             &client
                 .commit(CommitRequest {
                     uploads,
-                    tags: tags.into_iter().map(tag_choice).collect(),
+                    tags: tag_choices(tags, tag_names),
                     collections: collections.into_iter().map(CollectionId).collect(),
                     time_zone,
                 })
@@ -782,15 +819,17 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
         Command::Add {
             files,
             tags,
+            tag_names,
             collections,
             time_zone,
         } => {
+            let tags = tag_choices(tags, tag_names);
             for file in files {
                 let id = send_file(client, &file, None).await?;
                 let answer = client
                     .commit(CommitRequest {
                         uploads: vec![id.to_string()],
-                        tags: tags.iter().cloned().map(tag_choice).collect(),
+                        tags: tags.clone(),
                         collections: collections.iter().copied().map(CollectionId).collect(),
                         time_zone: time_zone.clone(),
                     })
@@ -1018,8 +1057,29 @@ fn upload_id(text: &str) -> Result<UploadId, Failure> {
     UploadId::parse(text).ok_or_else(|| Failure::Usage(format!("{text:?} is not an upload ID")))
 }
 
+/// Decides which progress reports are printed: the first, one a second after the last
+/// printed, and the one that ends the upload.
+#[derive(Default)]
+struct Throttle {
+    last: Option<Instant>,
+}
+
+impl Throttle {
+    fn should_print(&mut self, now: Instant, sent: u64, length: u64) -> bool {
+        let due = self
+            .last
+            .is_none_or(|last| now.saturating_duration_since(last) >= Duration::from_secs(1));
+        if due || sent == length {
+            self.last = Some(now);
+            true
+        } else {
+            false
+        }
+    }
+}
+
 /// Makes the upload of `file` unless `resume` names one, and sends it, writing the
-/// progress to stderr.
+/// progress to stderr through a [`Throttle`].
 async fn send_file(
     client: &ApiClient,
     file: &std::path::Path,
@@ -1041,14 +1101,22 @@ async fn send_file(
             id
         }
     };
+    let throttle = std::sync::Mutex::new(Throttle::default());
     uploader
         .send(&id, &source, &|progress| {
-            eprintln!(
-                "{}: {} of {} bytes",
-                file.display(),
+            let print = throttle.lock().expect("throttle lock").should_print(
+                Instant::now(),
                 progress.sent,
-                progress.length
-            )
+                progress.length,
+            );
+            if print {
+                eprintln!(
+                    "{}: {} of {} bytes",
+                    file.display(),
+                    progress.sent,
+                    progress.length
+                )
+            }
         })
         .await?;
     Ok(id)
@@ -1272,12 +1340,11 @@ fn file_command_request(
     request
 }
 
-/// A tag as the command line names it: a number is its ID, anything else a name or alias.
-fn tag_choice(text: String) -> TagChoice {
-    match text.parse::<i64>() {
-        Ok(id) => TagChoice::Id(TagId(id)),
-        Err(_) => TagChoice::Name(text),
-    }
+/// The tags the command line gives: IDs as IDs and names as names, so a name of digits
+/// stays a name.
+fn tag_choices(ids: Vec<i64>, names: Vec<String>) -> Vec<TagChoice> {
+    let ids = ids.into_iter().map(|id| TagChoice::Id(TagId(id)));
+    ids.chain(names.into_iter().map(TagChoice::Name)).collect()
 }
 
 /// Runs `action` on the item `id` as the viewer's command does: the core's check, then
@@ -1412,14 +1479,10 @@ fn main() -> ExitCode {
 }
 
 fn execute(cli: Cli) -> Result<Value, String> {
-    let store = cli
-        .store
-        .or_else(FileSecretStore::default_path)
-        .ok_or("no --store, and neither XDG_CONFIG_HOME nor HOME is set")?;
     let context = Context {
         socket: cli.socket,
         server: cli.server,
-        secrets: Arc::new(FileSecretStore::new(store)),
+        store: cli.store.or_else(FileSecretStore::default_path),
     };
     let core = Core::new().map_err(|e| format!("cannot start the runtime: {e}"))?;
     if matches!(cli.command, Command::Events) {
@@ -1476,6 +1539,24 @@ fn failure_message(failure: Failure) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn progress_prints_first_then_once_a_second_and_always_at_the_end() {
+        use super::Throttle;
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut throttle = Throttle::default();
+        assert!(throttle.should_print(at(0), 0, 100));
+        assert!(!throttle.should_print(at(10), 10, 100));
+        assert!(!throttle.should_print(at(999), 20, 100));
+        assert!(throttle.should_print(at(1000), 30, 100));
+        assert!(!throttle.should_print(at(1500), 40, 100));
+        // The last one is printed whenever it comes.
+        assert!(throttle.should_print(at(1600), 100, 100));
+        assert!(!throttle.should_print(at(2000), 50, 100));
+        assert!(throttle.should_print(at(2600), 60, 100));
+    }
+
     use clap::CommandFactory;
 
     use super::*;
@@ -1522,7 +1603,7 @@ mod tests {
             "commit",
             "a1",
             "b2",
-            "--tag",
+            "--tag-name",
             "Cats",
             "--tag",
             "7",
@@ -1536,13 +1617,15 @@ mod tests {
             Command::Commit {
                 uploads,
                 tags,
+                tag_names,
                 collections,
                 time_zone,
             } => assert_eq!(
-                (uploads, tags, collections, time_zone),
+                (uploads, tags, tag_names, collections, time_zone),
                 (
                     vec!["a1".into(), "b2".into()],
-                    vec!["Cats".into(), "7".into()],
+                    vec![7],
+                    vec!["Cats".into()],
                     vec![3],
                     Some("Europe/Berlin".into())
                 )
@@ -1599,7 +1682,7 @@ mod tests {
             "add",
             "a.jpg",
             "b.jpg",
-            "--tag",
+            "--tag-name",
             "Cats",
             "--collection",
             "3",
@@ -1610,11 +1693,12 @@ mod tests {
         match cli.command {
             Command::Add {
                 files,
-                tags,
+                tag_names,
                 collections,
                 time_zone,
+                ..
             } => assert_eq!(
-                (files, tags, collections, time_zone),
+                (files, tag_names, collections, time_zone),
                 (
                     vec![PathBuf::from("a.jpg"), PathBuf::from("b.jpg")],
                     vec!["Cats".into()],
@@ -2009,13 +2093,116 @@ mod tests {
     fn events_stops_cleanly_when_the_stop_comes_and_prints_one_compact_line() {
         let (result, lines) = events_until_retrying();
         assert_eq!(result, Ok(Value::Null));
-        assert_eq!(lines[0], r#"{"connection":"connecting"}"#);
+        // The stream may have said "retrying" before this subscribed, so the first line
+        // is connecting or retrying; a further attempt may fail between the stop and its
+        // effect, so the lines before the last are only connection lines.
         assert!(
-            lines[1].starts_with(r#"{"connection":"retrying""#),
+            lines[0] == r#"{"connection":"connecting"}"#
+                || lines[0].starts_with(r#"{"connection":"retrying""#),
             "{lines:?}"
         );
-        assert_eq!(lines.len(), 3, "{lines:?}");
-        assert_eq!(lines[2], r#"{"stopped":true}"#);
+        let (last, before) = lines.split_last().unwrap();
+        assert!(
+            before
+                .iter()
+                .any(|line| line.starts_with(r#"{"connection":"retrying""#)),
+            "{lines:?}"
+        );
+        assert_eq!(last, r#"{"stopped":true}"#);
+        assert!(
+            before
+                .iter()
+                .all(|line| line.starts_with(r#"{"connection":""#)),
+            "{lines:?}"
+        );
         assert!(lines.iter().all(|line| !line.contains('\n')));
+    }
+
+    #[test]
+    fn a_tag_of_digits_is_added_by_name_with_the_name_flags() {
+        let cli = Cli::try_parse_from([
+            "hoard-dev",
+            "item-tags",
+            "0192f1a0-0000-7000-8000-000000000000",
+            "--add",
+            "1984",
+            "--add-name",
+            "1984",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::ItemTags { add, add_name, .. } => {
+                assert_eq!(
+                    tag_choices(add, add_name),
+                    vec![TagChoice::Id(TagId(1984)), TagChoice::Name("1984".into())]
+                );
+            }
+            _ => panic!("not item-tags"),
+        }
+        let cli = Cli::try_parse_from([
+            "hoard-dev",
+            "add",
+            "a.jpg",
+            "--tag",
+            "1",
+            "--tag-name",
+            "1984",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::Add {
+                tags, tag_names, ..
+            } => assert_eq!(
+                tag_choices(tags, tag_names),
+                vec![TagChoice::Id(TagId(1)), TagChoice::Name("1984".into())]
+            ),
+            _ => panic!("not add"),
+        }
+        assert!(Cli::try_parse_from(["hoard-dev", "item-tags", "x", "--add", "Cats"]).is_err());
+    }
+
+    #[test]
+    fn an_unknown_value_in_an_answer_is_a_failure_not_a_panic() {
+        let failure = value(&Role::Unknown).unwrap_err();
+        let message = failure_message(failure);
+        assert!(
+            message.contains("the answer holds a value this build does not know"),
+            "{message}"
+        );
+        assert!(value(&vec![Role::Admin, Role::Unknown]).is_err());
+        assert!(value(&Role::Admin).is_ok());
+    }
+
+    #[test]
+    fn a_socket_command_needs_no_token_store() {
+        let context = Context {
+            socket: Some(PathBuf::from("/nowhere/server.sock")),
+            server: None,
+            store: None,
+        };
+        assert!(context.clients().is_ok());
+        let failure = context.secrets().expect_err("no store path");
+        assert!(failure_message(failure).contains("no --store"));
+    }
+
+    #[test]
+    fn a_refused_search_prints_its_status_and_code() {
+        let failure = Failure::Client(ClientError::Refused {
+            status: 400,
+            code: ErrorCode::InvalidQuery,
+            message: "the query has mistakes".into(),
+            mistakes: vec![hoard_api::QueryMistake {
+                start: 0,
+                end: 1,
+                reason: hoard_api::MistakeReason::MissingKey,
+                unfinished: false,
+            }],
+        });
+        let text = failure_message(failure);
+        assert!(
+            text.contains("400") && text.contains("InvalidQuery"),
+            "{text}"
+        );
+        assert!(text.contains("MissingKey"), "{text}");
     }
 }

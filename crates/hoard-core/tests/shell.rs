@@ -954,6 +954,50 @@ async fn a_role_the_shell_reads_again_is_kept_in_the_entry_and_the_file() {
     harness.stop().await;
 }
 
+#[tokio::test]
+async fn names_the_shell_reads_again_are_kept_in_the_entry_and_announced() {
+    let harness = Harness::start().await;
+    let (first, id) = paired(&harness, "Ada", Role::Viewer).await;
+    let server_name = first.core.state().libraries[0].name.clone();
+    drop(first.shell);
+    let (dir, secrets) = (first.dir, first.secrets);
+    drop(first.core);
+
+    // The library and the user were named otherwise when the entry was last saved.
+    let file = dir.path().join("device/libraries.json");
+    let kept = std::fs::read_to_string(&file).unwrap();
+    let stale = kept
+        .replace(&server_name, "old library name")
+        .replace("\"Ada\"", "\"old user name\"");
+    assert_ne!(kept, stale);
+    std::fs::write(&file, stale).unwrap();
+
+    let core = core_in(&dir, &harness, &secrets, None).await;
+    assert_eq!(core.state().libraries[0].name, "old library name");
+    let libraries = Arc::new(LibrariesRecorder::default());
+    core.watch_libraries(libraries.clone());
+    let recorder = Arc::new(Recorder::default());
+    core.shell().watch(recorder.clone());
+    recorder.until("read", SOON, connected).await;
+    tokio::time::timeout(SOON, async {
+        while libraries
+            .last()
+            .map(|s| (s.libraries[0].name.clone(), s.libraries[0].user_name.clone()))
+            != Some((server_name.clone(), "Ada".to_owned()))
+        {
+            #[allow(clippy::disallowed_methods, reason = "a poll: nothing announces that the libraries' listener was told the names; SOON bounds it")]
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the libraries' listener was not told the names");
+    assert_eq!(core.state().libraries[0].id, id);
+    let again = core_in(&dir, &harness, &secrets, None).await;
+    assert_eq!(again.state().libraries[0].name, server_name);
+    assert_eq!(again.state().libraries[0].user_name, "Ada");
+    harness.stop().await;
+}
+
 #[derive(Default)]
 struct LibrariesRecorder {
     states: Mutex<Vec<hoard_core::libraries::LibrariesState>>,

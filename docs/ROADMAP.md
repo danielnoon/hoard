@@ -84,7 +84,7 @@ its own session; how many run at once is the owner's call.
 | `backlog-server-storage` | `server-storage`, `purge-and-media`, `probe-and-thumbnails` | `items-ready` |
 | `backlog-probe` | `probe-metadata` | `formats-server` |
 | `backlog-events` | `server-connections`, `change-notices`, `core-streams`, `stream-hardening` | `backlog-flaky`, `backlog-server-organising`, `items-ready` |
-| `backlog-core` | `uploads-hardening`, `core-libraries`, `grid-and-query` | `items-ready`, `vm-formats` |
+| `backlog-core` | `uploads-hardening`, `core-libraries`, `dev-client-hardening`, `grid-and-query` | `items-ready`, `vm-formats` |
 | `backlog-gnome` | `gnome-supervisor`, `gnome-background-sharing` | `gnome-adding` |
 | `backlog-android` | `android-pairing-hardening`, `android-screens` | `android-viewer` |
 
@@ -615,13 +615,15 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   hardened against a server that drops at once, a 408 or 429, odd IDs, unbounded
   buffers and settings out of range; `hoard-dev events` tested and stopped cleanly.
   Takes issue #76.
-- [ ] `uploads-hardening` (medium): the core's uploader and the upload list hardened
+- [x] `uploads-hardening` (medium): the core's uploader and the upload list hardened
   against odd settings, answers and files, with the fault tests they lack. Takes issues
   #113, #114, #115, #116, #128, #129 and #179.
-- [ ] `core-libraries` (medium; after `uploads-hardening`): the paired libraries, the
-  developer client and the core's tests hardened; typed reasons for a pairing that
-  fails. Takes issues #70, #71, #79, #89 and #159.
-- [ ] `grid-and-query` (medium; after `core-libraries`): a grid recovers from a kept
+- [x] `core-libraries` (medium; after `uploads-hardening`): the paired libraries
+  hardened; typed reasons for a pairing that fails. Takes issues #79 and #159.
+- [x] `dev-client-hardening` (medium; after `core-libraries`): the developer client and
+  the core's tests hardened. Takes issues #70, #71 and #89. Split from `core-libraries`
+  when its plan found some thirty points still open (owner's choice, 2026-12-18).
+- [x] `grid-and-query` (medium; after `dev-client-hardening`): a grid recovers from a kept
   order the place refuses, forgets the orders of deleted places, and keeps only
   searches the library accepted; the viewer's thumbnail follows its item; the query
   cursor inside an operator or an escape. Takes issues #29, #145, #146, #147, #161 and

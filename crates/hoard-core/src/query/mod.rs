@@ -225,7 +225,8 @@ impl QueryEditor {
                 let active = shared.active().ok_or(QueryEditingError::NoLibrary)?;
                 let key = (active.id, active.device_id);
                 let client = active.client.ok_or(QueryEditingError::NoLibrary)?;
-                let expected = expected_at(&text, units.byte_at(&text, cursor));
+                let cursor = units.byte_at(&text, cursor);
+                let expected = expected_at(&text, cursor);
                 // A word that a colon follows is a key, whatever the cursor is in.
                 let before_colon = expected
                     .token
@@ -257,7 +258,7 @@ impl QueryEditor {
                         })
                         .await?;
                     let quoted = text[expected.editing.start..].starts_with('"');
-                    let replaces = replaced(&text, &expected);
+                    let replaces = replaced(&text, &expected, cursor);
                     for tag in tags {
                         let replacement = tag_text(&tag.name, quoted);
                         found.push(tag_suggestion(
@@ -282,7 +283,7 @@ impl QueryEditor {
                     (None, None) => None,
                 };
                 if let Some(custom) = custom {
-                    let mut replaces = replaced(&text, &expected);
+                    let mut replaces = replaced(&text, &expected, cursor);
                     if before_colon {
                         // `key:` replaces the colon that is there.
                         replaces.end += 1;
@@ -340,14 +341,18 @@ impl QueryEditor {
 
 /// The part of the text a suggestion takes the place of: the whole word, else what was
 /// typed of it. A quote with no closing one runs to the end of the text, so it is only
-/// what was typed of it: from the opening quote to the cursor.
-fn replaced(text: &str, expected: &Expected) -> Span {
+/// what was typed of it: from the opening quote to the cursor, at the byte `cursor`.
+/// Inside an escape `editing` ends before the backslash, which is replaced too.
+fn replaced(text: &str, expected: &Expected, cursor: usize) -> Span {
     let unterminated = lex(text).iter().any(|token| {
         token.span.start == expected.editing.start
             && token.kind == TokenKind::String { terminated: false }
     });
     if unterminated {
-        expected.editing
+        Span {
+            end: expected.editing.end.max(cursor),
+            ..expected.editing
+        }
     } else {
         expected.token.unwrap_or(expected.editing)
     }

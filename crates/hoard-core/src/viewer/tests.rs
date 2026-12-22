@@ -686,3 +686,13 @@ mod check {
         assert_eq!(link_of("https://"), None);
     }
 }
+
+#[test]
+fn the_thumbnail_is_of_the_default_version_that_is_not_the_first() {
+    let client = crate::api::ApiClient::local(Arc::new(MemoryHttpClient::new()));
+    let read = records::read(&item(), &client, &fields());
+    assert_eq!(
+        read.thumbnail,
+        Some(crate::grid::Thumbnails::of(&client, id(), "b3:first"))
+    );
+}

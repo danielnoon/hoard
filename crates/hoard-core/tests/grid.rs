@@ -14,7 +14,7 @@ use hoard_core::grid::{
     EmptyKind, GridFailure, GridListener, GridModel, GridOrder, GridState, GridStatus, ItemKind,
     SortKind, SortValue, Tile,
 };
-use hoard_core::grid::{GridError, GridSearch};
+use hoard_core::grid::{GridError, GridSearch, SearchAnswer};
 use hoard_core::http::HttpMethod;
 use hoard_core::http::testing::{At, GatedClient};
 use hoard_core::libraries::HoardCore;
@@ -35,6 +35,7 @@ struct Desktop {
     urls: Arc<Mutex<Vec<String>>>,
     /// Holds the bundled client's requests and logs them.
     gate: Arc<GatedClient>,
+    fail_once: Arc<Mutex<Option<String>>>,
     /// The streams opened and let go, in order, with the test's markers.
     events: Arc<Mutex<Vec<String>>>,
     secrets: Arc<MemorySecretStore>,
@@ -68,12 +69,14 @@ async fn desktop(harness: &Harness) -> Desktop {
     let tap = Counting::new(&harness.socket);
     let (open, urls) = (tap.open.clone(), tap.urls.clone());
     let (gate, events) = (tap.gate.clone(), tap.events.clone());
+    let fail_once = tap.fail_once.clone();
     let core = core_in(&dir, harness, &secrets, Some(tap)).await;
     Desktop {
         core,
         open,
         urls,
         gate,
+        fail_once,
         events,
         secrets,
         dir,
@@ -2081,4 +2084,229 @@ async fn a_search_kept_whose_read_got_no_answer_stays() {
     })
     .await;
     assert_eq!(grid.recent_searches()[0].text, "title:red");
+}
+
+/// Waits until the recent searches of `grid`'s library satisfy `ok`.
+async fn until_recent(grid: &GridModel, what: &str, ok: impl Fn(&[String]) -> bool) {
+    let deadline = tokio::time::Instant::now() + SOON;
+    loop {
+        let texts: Vec<String> = grid.recent_searches().into_iter().map(|s| s.text).collect();
+        if ok(&texts) {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no recent searches with {what}: {texts:?}"
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the recent searches; the deadline above bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_new_order_after_the_fields_could_not_be_read_reads_them_again() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    harness.add_item().await;
+    text_field(&owner, "mood").await;
+    let desktop = desktop(&harness).await;
+    *desktop.fail_once.lock().unwrap() = Some("/api/fields".into());
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    let state = ready(&grid).await;
+    assert!(!state.sortable.iter().any(|f| f.key == "mood"));
+    grid.set_order(by("title")).unwrap();
+    until(&grid, "the field offered", |s| {
+        s.sortable.iter().any(|f| f.key == "mood")
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_search_refused_after_it_was_left_is_dropped_from_the_recent_ones() {
+    let harness = Harness::local_only(0).await;
+    harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    ready(&grid).await;
+    let gate = desktop.gate.hold(HttpMethod::Get, "/api/search", At::Send);
+    grid.set_search(search("rating:>x", false)).unwrap();
+    grid.keep_search().unwrap();
+    gate.reached(1).await;
+    grid.set_search(None).unwrap();
+    gate.open();
+    until_recent(&grid, "none", <[String]>::is_empty).await;
+}
+
+#[tokio::test]
+async fn a_search_refused_after_its_grid_is_gone_is_dropped_from_the_recent_ones() {
+    let harness = Harness::local_only(0).await;
+    harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    ready(&grid).await;
+    let other = desktop.core.grid(Place::Inbox, 0, TextUnits::Utf8).unwrap();
+    let gate = desktop.gate.hold(HttpMethod::Get, "/api/search", At::Send);
+    grid.set_search(search("rating:>x", false)).unwrap();
+    grid.keep_search().unwrap();
+    gate.reached(1).await;
+    drop(grid);
+    gate.open();
+    until_recent(&other, "none", <[String]>::is_empty).await;
+}
+
+#[tokio::test]
+async fn a_search_too_long_to_send_that_was_kept_is_dropped() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let smart = owner
+        .make_collection(NewCollection {
+            name: "Everything".into(),
+            parent: None,
+            smart: Some(SmartQuery {
+                query: String::new(),
+                sort: None,
+            }),
+        })
+        .await
+        .unwrap()
+        .id
+        .0;
+    let desktop = desktop(&harness).await;
+    // Held until the search is kept: it waits for the collection to be read.
+    let path = format!("/api/collections/{smart}");
+    let gate = desktop.gate.hold(HttpMethod::Get, &path, At::Send);
+    let grid = desktop
+        .core
+        .grid(Place::Collection { id: smart }, 0, TextUnits::Utf8)
+        .unwrap();
+    grid.set_search(search(&"a".repeat(4097), false)).unwrap();
+    grid.keep_search().unwrap();
+    assert_eq!(grid.recent_searches().len(), 1);
+    gate.open();
+    until_recent(&grid, "none", <[String]>::is_empty).await;
+}
+
+/// Keeps an order on a field of All, deletes the field, and returns a core that starts
+/// in that order.
+async fn with_a_stale_order(desktop: &Desktop, harness: &Harness) -> Arc<HoardCore> {
+    let owner = harness.owner();
+    let field = text_field(&owner, "mood").await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    ready(&grid).await;
+    until(&grid, "the field offered", |s| {
+        s.sortable.iter().any(|f| f.key == "mood")
+    })
+    .await;
+    grid.set_order(by("mood")).unwrap();
+    owner.delete_field(field).await.unwrap();
+    restarted(desktop, harness).await
+}
+
+#[tokio::test]
+async fn a_searchs_failure_stays_when_the_places_order_is_refused_under_it() {
+    let harness = Harness::local_only(0).await;
+    harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let owner = harness.owner();
+    let field = text_field(&owner, "mood").await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    until(&grid, "the field offered", |s| {
+        s.sortable.iter().any(|f| f.key == "mood")
+    })
+    .await;
+    grid.set_order(by("mood")).unwrap();
+    drop(grid);
+    owner.delete_field(field).await.unwrap();
+
+    let tap = Counting::new(&harness.socket);
+    let (gate, fail_once) = (tap.gate.clone(), tap.fail_once.clone());
+    let core = core_in(&desktop.dir, &harness, &desktop.secrets, Some(tap)).await;
+    let items = gate.hold(HttpMethod::Get, "/api/places/all/items", At::Send);
+    let grid = core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    items.reached(1).await;
+    *fail_once.lock().unwrap() = Some("/api/search".into());
+    grid.set_search(search("title:red", false)).unwrap();
+    until(&grid, "a failed search", |s| {
+        matches!(s.status, GridStatus::Failed { .. })
+    })
+    .await;
+    items.open();
+    // The refusal has been met once the kept order is forgotten.
+    let deadline = tokio::time::Instant::now() + SOON;
+    while kept(&desktop).contains("mood") {
+        assert!(tokio::time::Instant::now() < deadline, "not forgotten");
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces a save; the deadline above bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let state = grid.state();
+    assert!(
+        matches!(state.status, GridStatus::Failed { .. }),
+        "{state:?}"
+    );
+    assert_eq!(state.search.unwrap().answer, SearchAnswer::Failed);
+    grid.set_search(None).unwrap();
+    in_order(&grid, &newest_first(), 1).await;
+}
+
+#[tokio::test]
+async fn an_order_another_grid_kept_while_the_refused_read_was_out_stays() {
+    let harness = Harness::local_only(0).await;
+    harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let core = with_a_stale_order(&desktop, &harness).await;
+    drop(core);
+    let tap = Counting::new(&harness.socket);
+    let gate = tap.gate.clone();
+    let core = core_in(&desktop.dir, &harness, &desktop.secrets, Some(tap)).await;
+    let items = gate.hold(HttpMethod::Get, "/api/places/all/items", At::Send);
+    let first = core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    items.reached(1).await;
+    let second = core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    second.set_order(by("title")).unwrap();
+    items.open();
+    // Not a proof, a look: the save the fallback makes comes before the reads it starts
+    // answer, but nothing announces it.
+    in_order(&first, &newest_first(), 1).await;
+    assert!(kept(&desktop).contains("title:asc"), "{}", kept(&desktop));
+}
+
+#[tokio::test]
+async fn a_tag_found_gone_has_its_order_forgotten() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let tag = owner
+        .make_tag(NewTag {
+            name: "cats".into(),
+            parent: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let desktop = desktop(&harness).await;
+    let grid = desktop
+        .core
+        .grid(Place::Tag { id: tag.0 }, 0, TextUnits::Utf8)
+        .unwrap();
+    ready(&grid).await;
+    grid.set_order(by("title")).unwrap();
+    assert!(kept(&desktop).contains("title:asc"));
+    owner.delete_tag(tag).await.unwrap();
+    grid.reload();
+    until(&grid, "gone", |s| {
+        matches!(
+            s.status,
+            GridStatus::Failed {
+                reason: GridFailure::Gone,
+                ..
+            }
+        )
+    })
+    .await;
+    until_kept(&desktop, "no order", |text| !text.contains("title:asc")).await;
 }

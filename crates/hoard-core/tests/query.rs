@@ -777,4 +777,10 @@ async fn a_suggestion_in_an_unclosed_quote_replaces_up_to_the_cursor_only() {
     assert_eq!(shown(&found), ["red panda"]);
     assert_eq!(found[0].replaces, span(0, 7));
     assert_eq!(applied(text, &found[0]), "\"red panda\" cat dog");
+    // Inside an escape, up to the cursor all the same: half an escape is not left.
+    let text = r#""r\"b"#;
+    let found = editor.suggest(text.into(), 3, 8).await.unwrap();
+    assert_eq!(shown(&found), ["red panda"]);
+    assert_eq!(found[0].replaces, span(0, 3));
+    assert_eq!(applied(text, &found[0]), "\"red panda\"\"b");
 }

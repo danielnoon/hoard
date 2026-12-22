@@ -11,7 +11,9 @@ use hoard_query::Span;
 
 use super::Answer;
 use super::data::{AfterInstall, Data, List, ListKind, Reaction, Step};
-use super::records::{GridError, GridFailure, GridOrder, GridSearch, SearchAnswer, SearchView};
+use super::records::{
+    GridError, GridFailure, GridOrder, GridSearch, RecentSearch, SearchAnswer, SearchView,
+};
 use crate::query::{self, Mistake, MistakeKind, QueryCheck, QueryState, TextUnits};
 use crate::shell::{Place, ShellCollectionKind};
 
@@ -258,7 +260,10 @@ impl Data {
     /// reading what the place and the fields already told.
     pub(super) fn begin_generation_keeping_place(&mut self, keep_tiles: bool) {
         let (info, fields) = (self.info, self.fields);
+        // The generation forgets what said a change was to come.
+        let stale = self.place_stale || self.state.may_have_changed || self.reload_pending;
         self.begin_generation(keep_tiles);
+        self.place_stale = stale;
         if info == Step::Done {
             self.info = Step::Done;
         }
@@ -340,13 +345,20 @@ impl Data {
         })
     }
 
-    /// Takes the end of a search's first read, unless a later search was set. Returns
-    /// whether the library refused the text of the search set.
-    pub(super) fn search_answered(&mut self, seq: u64, outcome: SearchOutcome) -> bool {
+    /// Whether the search set is `recent` and its text has been refused.
+    pub(super) fn search_since_refused(&self, recent: &RecentSearch) -> bool {
+        self.state.search.as_ref().is_some_and(|view| {
+            view.text == recent.text
+                && view.everywhere == recent.everywhere
+                && view.check.state != QueryState::Good
+        })
+    }
+
+    /// Takes the end of a search's first read, unless a later search was set.
+    pub(super) fn search_answered(&mut self, seq: u64, outcome: SearchOutcome) {
         if seq != self.search_seq || self.state.search.is_none() {
-            return false;
+            return;
         }
-        let refused = matches!(outcome, SearchOutcome::Check(_));
         match outcome {
             SearchOutcome::Found(read, answer) => {
                 self.search_out = false;
@@ -381,7 +393,6 @@ impl Data {
                 self.failure_is_search = true;
             }
         }
-        refused
     }
 }
 

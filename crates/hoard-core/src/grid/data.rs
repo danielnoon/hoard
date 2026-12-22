@@ -118,6 +118,9 @@ pub(super) struct Data {
     pub items: List,
     pub info: Step,
     pub fields: Step,
+    /// What is held of the place or the fields is not known to be as the library has
+    /// it: a read of one failed, or a new generation kept them over a change to come.
+    pub place_stale: bool,
     /// Why this generation's first read failed.
     pub failure: Option<GridFailure>,
     /// Pages of items to read again with the same snapshot.
@@ -211,6 +214,7 @@ impl Data {
                 Step::Done
             },
             fields: Step::Todo,
+            place_stale: false,
             failure: None,
             refresh: BTreeSet::new(),
             refresh_again: BTreeSet::new(),
@@ -277,6 +281,7 @@ impl Data {
             self.info = Step::Todo;
         }
         self.fields = Step::Todo;
+        self.place_stale = false;
         self.failure = None;
         self.failure_is_search = false;
         self.state.may_have_changed = false;

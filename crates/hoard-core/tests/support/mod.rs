@@ -336,6 +336,8 @@ pub struct Counting {
     /// How many of the next streams opened are answered 401 in place of the server's
     /// answer, as for a revoked device; each is logged in `events` as `refused`.
     pub refuse: Arc<std::sync::atomic::AtomicUsize>,
+    /// The path whose next request gets no answer, once.
+    pub fail_once: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl Counting {
@@ -350,6 +352,7 @@ impl Counting {
             urls: Arc::default(),
             bodies: Arc::default(),
             refuse: Arc::default(),
+            fail_once: Arc::default(),
         }
     }
 }
@@ -388,6 +391,17 @@ impl HttpClient for Counting {
                 format!("{:?}", request.method).to_uppercase(),
                 String::from_utf8_lossy(&request.body)
             ));
+        }
+        if self
+            .fail_once
+            .lock()
+            .unwrap()
+            .take_if(|fails| fails == path)
+            .is_some()
+        {
+            return Err(hoard_core::http::HttpError::Connect {
+                detail: "refused".into(),
+            });
         }
         self.inner.send(request, timeout).await
     }

@@ -76,8 +76,8 @@ sealed interface RowValue {
 
     data class Text(val text: String) : RowValue
 
-    /** A web address, which opens in the browser. */
-    data class Url(val address: String) : RowValue
+    /** A value shown as [text] that opens [address], the link the core gives it, in the browser. */
+    data class Url(val text: String, val address: String) : RowValue
 }
 
 /** A row of the Fields or the File section: the name at the start, the value at the end. */
@@ -119,9 +119,16 @@ private fun labelOfKey(key: String): DetailsLabel? = when (key.lowercase()) {
     else -> null
 }
 
+/** A field's row value: one with a link opens it, and nothing else opens. */
+private fun valueOf(value: DetailsValue, link: String?, format: DetailsFormat): RowValue =
+    when (val shown = valueOf(value, format)) {
+        is RowValue.Text -> if (link != null) RowValue.Url(shown.text, link) else shown
+        else -> shown
+    }
+
 private fun valueOf(value: DetailsValue, format: DetailsFormat): RowValue = when (value) {
     is DetailsValue.Text -> RowValue.Text(value.value)
-    is DetailsValue.Url -> RowValue.Url(value.value)
+    is DetailsValue.Url -> RowValue.Text(value.value)
     is DetailsValue.Number -> RowValue.Text(format.number(value.value))
     is DetailsValue.Rating -> RowValue.Stars(value.value.toInt().coerceIn(0, 5))
     is DetailsValue.Date -> RowValue.Text(format.date(value.ms))
@@ -153,9 +160,11 @@ fun detailsSections(details: Details, format: DetailsFormat): List<DetailsSectio
             ),
         )
     }
-    val fields = details.fields.map { field ->
+    // A field shows only when the item has a value for it.
+    val fields = details.fields.mapNotNull { field ->
+        val value = field.value ?: return@mapNotNull null
         val name = field.name ?: labelOfKey(field.key)?.let(format::label) ?: field.key
-        DetailsRow(name, valueOf(field.value, format))
+        DetailsRow(name, valueOf(value, field.link, format))
     }
     if (fields.isNotEmpty()) add(DetailsSection.Fields(fields))
     add(DetailsSection.File(fileRows(details, format)))

@@ -92,7 +92,7 @@ platform, and leaves rendering and navigation to each toolkit.
   - the paired libraries and the active one, pairing, and sharing the bundled library.
 
   Edits to the item the viewer shows (its tags, title, description and field values) are
-  added in M2 by `vm-item-editing`, as [Editing an item](#editing-an-item) designs them
+  built (`vm-item-editing`), as [Editing an item](#editing-an-item) designs them
   ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). Selection and
   slideshow sequencing and timing are added in M3. Each comes after its design slice
   ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
@@ -132,29 +132,30 @@ platform, and leaves rendering and navigation to each toolkit.
 Designed for both apps by `design-gnome-editing`
 ([interaction.md](interaction.md#editing-in-the-details),
 [decision 0076](../decisions/0076-the-gnome-details-pane-while-it-is-edited.md)) and
-not built yet: `vm-item-editing` builds it and moves what it builds beside the viewer
-under [Bindings](#bindings). GNOME's details pane is its first user
+built by `vm-item-editing`; what was built is described beside the viewer under
+[Bindings](#bindings), and this section keeps the rules. GNOME's details pane is its first user
 ([gnome-screens.md](gnome-screens.md#editing-the-details)). Android's details, designed
 in M4, are to need nothing more of the core. The server is used as it is,
 `PATCH /api/items/{id}/tags` and `PATCH /api/items/{id}/fields`
 ([server.md](server.md#fields)), which takes the source as any text.
 
 **The commands** are the `ItemViewer`'s, async and answering a typed error as the
-shell's `make_collection` does. Each names the item it edits and answers once the
-library has.
+shell's `make_collection` does. Each names the item it edits by its id, the string
+`ViewerItem::id` gives (an item's id is a UUID; text that is no id answers `Gone`), and
+answers once the library has.
 
 ```rust
 #[uniffi::export]
 impl ItemViewer {
     /// Adds a tag: one there is, or by a name, which is the tag of that name or alias
     /// and is made when there is none.
-    pub async fn add_tag(&self, item: i64, tag: TagToAdd) -> Result<(), EditError>;
-    pub async fn remove_tag(&self, item: i64, tag: i64) -> Result<(), EditError>;
+    pub async fn add_tag(&self, item: String, tag: TagToAdd) -> Result<(), EditError>;
+    pub async fn remove_tag(&self, item: String, tag: i64) -> Result<(), EditError>;
     /// Sets a field by its key: `title`, `description`, a built-in field a person sets
     /// (`rating`, `artist`, `source`, `date`) or a custom field.
-    pub async fn set_field(&self, item: i64, key: String, value: DetailsValue)
+    pub async fn set_field(&self, item: String, key: String, value: DetailsValue)
         -> Result<(), EditError>;
-    pub async fn clear_field(&self, item: i64, key: String) -> Result<(), EditError>;
+    pub async fn clear_field(&self, item: String, key: String) -> Result<(), EditError>;
 }
 
 #[derive(uniffi::Error)]
@@ -211,7 +212,7 @@ pub enum ValueProblem {
 
 **What the state gives for it.**
 
-- `ShellState::abilities` gains `edit` (change an item's tags and fields:
+- `ShellState::abilities` has `edit` (change an item's tags and fields:
   `edit_items`) and `make_tags` (`create_tags_and_collections`). They follow a
   `me_changed` as the others do. Each is the capability of an ability there already
   is, `add` and `make_collection`; they are named apart because a screen asks what it
@@ -250,9 +251,8 @@ pub enum ValueProblem {
   because the fields could not be read (which is listed only where the item has it).
   A field of a type this build does not know is left out, as its value is today. It
   does not say what the user's role allows: the abilities do.
-- The details of both apps as they are built show a field only when it has a value.
-  `vm-item-editing` keeps them so, by leaving out a field whose `value` is `None`, in
-  the GNOME pane and in Android's.
+- The details of both apps as they are built show a field only when it has a value,
+  leaving out a field whose `value` is `None`, in the GNOME pane and in Android's.
 - The title and the description stay `Details::title` and `description`, edited by the
   keys `title` and `description`. `ViewerItem::title` follows the title.
 - The custom fields are read once per viewer, again at a `fields_changed` and a
@@ -278,8 +278,9 @@ pub enum ValueProblem {
    has read.
 4. **Shown at once.** A field set or cleared and a tag removed change `Details` when
    the edit is taken, where the state shows its item, before anything is sent. A tag
-   added does not: it shows with the read that follows its answer, when it is known
-   which tag a name was.
+   added does not: it shows with the first read that has it, which may land once the
+   library has made the change, and at the latest with the read that follows its
+   answer, when it is known which tag a name was.
 5. **In order.** Edits to one item are sent one at a time, in the order they were
    taken, each as one request with one change. Edits to different items do not wait
    for each other.
@@ -300,15 +301,24 @@ pub enum ValueProblem {
 10. **Nothing is kept.** An edit lives in memory until it is answered. There is no
     queue for a library that cannot be reached.
 
-**The grid under the viewer.** While a viewer is open a notice of this device's own
-change sets the grid's `may_have_changed` today (`Reaction::ReloadNow` with a viewer
-open), which would show the pill after every tag. `vm-item-editing` changes that: with
-a viewer open, a notice from this device is met as another device's is. The pages of
+**The grid under the viewer.** A notice of this device's own change reloads a grid at
+once, which would move the tiles under an open viewer, and setting `may_have_changed`
+instead would show the pill after every tag. So with a viewer open, a notice from this
+device is met as another device's is. The pages of
 the items it names are read again in place when they are all loaded, and
 `may_have_changed` is set only when an item moved or left, or one of them is not
 loaded. A `tags_changed` of this device's own, which a tag made by typing sends and
 which names no item, is left alone while a viewer is open: a new tag at the root
 changes no item but the one whose own notice says so.
+
+**In the developer client** (owner's choice, 2026-12-18, with `vm-item-editing`):
+`hoard-dev details <item>` prints every field as the viewer lists it, with its kind,
+whether it can be edited, its choices and its link; `hoard-dev edit <item> add-tag
+<id or name> | remove-tag <id> | set <key> <value> | clear <key>` runs the core's own
+check of the value and sends the one-change request the viewer sends, printing the
+`EditError` when it fails. The listing, the check and the request are functions of
+`hoard_core::viewer` that the viewer and the developer client share; the developer
+client opens no viewer.
 
 **What stays in the app:** the text being typed; text that was not saved, with its
 mark; the mark for a value that changed elsewhere, which the app finds by comparing the
@@ -454,10 +464,11 @@ before any request) and `HoardCore`:
   `server_version` (the server's, `None` until read, and again after a switch), `role`
   (`None` until read), `abilities`, `inbox_count` and `collections` (the top-level ones,
   in their manual order: `ShellCollection` with `id`, `name` and `kind`, regular, smart
-  or `Other`; each `None` until read) and `connection`. `Abilities` are four booleans,
+  or `Other`; each `None` until read) and `connection`. `Abilities` are six booleans,
   all false until read: `add` (`edit_items`), `make_collection`
-  (`create_tags_and_collections`), `see_trash` (`triage`) and `administer`
-  (`administer`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
+  (`create_tags_and_collections`), `see_trash` (`triage`), `administer`
+  (`administer`), `edit` (change an item's tags and fields: `edit_items`) and
+  `make_tags` (`create_tags_and_collections`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
   { next_attempt_in_ms }` or `Ended { reason }`, the reason `DeviceRevoked` (a 401) or
   `Refused { status, detail }`: an end reaches Kotlin as a state, not as an error.
   `watch(listener)` and `unwatch(id)` take a `ShellListener`; while at least one
@@ -637,7 +648,8 @@ before any request) and `HoardCore`:
     stream for its life. An `items_changed` that names `all` or a place this build does
     not know touches All, a collection, a tag and the two top levels; one naming `inbox`
     touches the Inbox and `trash` the Trash; any other is ignored. One made by the
-    grid's own device reloads at once, keeping what is shown in place; while a generation's
+    grid's own device reloads at once, keeping what is shown in place (while a viewer is
+    open it is met as another's, below); while a generation's
     first reads are out it starts no new one but marks one more reload, begun when they
     have answered or failed, so a burst of notices costs one reload in flight and one
     after it. A grid never sees a [processing](server.md#items) item, and no notice
@@ -646,12 +658,14 @@ before any request) and `HoardCore`:
     generation, makes the pages holding them be read again with the same snapshot; the
     page is applied in place (`tiles_version` rises) only if its count and its items,
     in order, are the stored page's, so a title or a badge changes in place and an item
-    that left or moved sets `may_have_changed` instead. Any other that touches the place,
+    that left or moved sets `may_have_changed` instead. A change to a page whose refresh
+    read is already out reads that page once more after the read answers, since the read
+    may have begun before the change. Any other that touches the place,
     and `reset` (`react_to_reset`), set `may_have_changed`, which
     `reload()` clears; counts and tiles stay as they were until then. The notices that
     name no items are met as an `items_changed` that touches the grid, by
-    `Data::react_to_notice`: from this device a reload now (held back to
-    `may_have_changed` while a viewer is open), from another `may_have_changed`. A
+    `Data::react_to_notice`: from this device a reload now (`may_have_changed` while a
+    viewer is open, and nothing for a `tags_changed`), from another `may_have_changed`. A
     `tags_changed` touches the tag grids (`Tags`, `Tag`), any grid showing a search and
     any smart collection (or one not read yet), whose queries may name tags; a
     `collections_changed` the collection grids (`Collections`, `Collection`); a
@@ -691,16 +705,25 @@ before any request) and `HoardCore`:
   `Loading`, `Ready`, `Failed { reason, can_retry }` (the grid's `GridFailure`) or
   `Gone` (a 404, or the item in the Trash where the grid is not the Trash). `details`
   are `Details { title, description, tags, collections, fields, files }` read with the
-  item: tags and collections with their id, name and path (`PathStep`s), `fields` the
-  built-in ones that have a value (`artist` text; `source` a url when it is an `http`
-  or `https` address, case ignored, without the space around it, and text otherwise;
-  `rating`, `date`, then `added` and `changed` as `Moment { ms, by }` with the user's
-  name) and then the custom ones with their `name`, each a `DetailsValue` typed by the
-  field's type (`Text`, `Url`, `Number`, `Rating`, `Date`, `YesNo`, `Choice { name }`,
-  `Moment`); the custom fields are read once per viewer and again when an item has a
-  value for a key they lack. If they cannot be read, for any reason, the viewer is
-  still `Ready`: each custom value is typed from its JSON (`Text`, `Number`, `YesNo`)
-  with no `name`, and they are asked for again with the next read of the item.
+  item: tags and collections with their id, name and path (`PathStep`s), and `fields`
+  every field, listed by `details_fields(item, fields)` (`hoard_core::viewer`, which the
+  developer client shares): `rating`, `artist`, `source`, `date`, then the custom fields
+  as `GET /api/fields` orders them, then `added` and `changed`. Each `DetailsField` has
+  its `key`, a custom field's `name`, its `kind` (`FieldKind`: `Text`, `Url`, `Number`,
+  `Rating`, `Date`, `YesNo`, `Choice`, `Moment`; the source's is `Text`), its `value`
+  (`None` where the item has none; a `DetailsValue` typed by the field's type: `Text`,
+  `Url`, `Number`, `Rating`, `Date`, `YesNo`, `Choice { name }`, `Moment { ms, by }`
+  with the user's name), `editable` (true for the first four and for a custom field
+  read, false for `added`, `changed` and a value typed from its JSON), a choice field's
+  `choices` by name and the `link` it opens (`link_of`: for `source` and a `Url` field,
+  the value when it is an `http` or `https` address, or with `https://` before it when
+  its scheme was left off, by the rule of [Editing an item](#editing-an-item)). A field
+  of a type this build does not know is left out. The custom fields are read once per
+  viewer, again at a `fields_changed`, a `reset` and an edit answered `Refused`, again
+  when an item has a value for a key they lack, and, while the last read of them
+  failed, with each read of an item; if they cannot be read the viewer is still
+  `Ready`, and each custom value the item has is typed from its JSON (`Text`, `Number`,
+  `YesNo`) with no `name` and cannot be edited.
   `files` is kind, type name, size, dimensions and length of that file, how many
   pages, versions (all pages', originals not counted) and attachments the item has, and
   `original` (`DetailsOriginal`: its type name and size) when the first page has one.
@@ -715,8 +738,9 @@ before any request) and `HoardCore`:
     grid's reason (`NoAnswer`, can be retried), and `retry()` asks for the page again.
     The item shown is fixed by the tile found, not by the position: while a viewer is
     open **nothing moves**, so a notice made by this device does not reload the grid but
-    sets `may_have_changed`, as another device's does, and only `count` and `has_next`
-    follow the grid. A reload, a new order or a search the app asks for still moves the
+    is met as another device's is (the loaded pages of the items it names read again in
+    place, `may_have_changed` when one moved or left or is not loaded; this device's
+    `tags_changed` is left alone), and only `count` and `has_next` follow the grid. A reload, a new order or a search the app asks for still moves the
     grid, and the viewer then shows whatever is at its position. `count` is `None` until
     the grid's count is known (and for one item); `tile`, `has_previous` and `has_next`
     follow the position. A position past the last item, as a tile opened or a `go(n)`
@@ -729,12 +753,34 @@ before any request) and `HoardCore`:
     shared stream. An `items_changed` naming the current item, `reset`, and a
     `tags_changed`, `collections_changed`, `fields_changed` or `me_changed` read it again
     and replace its file and details in place; a failure of that read leaves what is
-    shown. A 404, or an item in the Trash, is `Gone`, and `next()` and `previous()` still
+    shown, and the read stays owed: it is made again at the stream's next event or change
+    of connection, and at `retry()` (owner's choice, 2026-12-18, with `vm-item-editing`, issue #193). A 404, or an item in the Trash, is `Gone`, and `next()` and `previous()` still
     move on; a notice naming a gone item reads it again, and if it is there and not
     trashed (or the grid is the Trash) the viewer is `Ready` again. Other notices are the grid's. `retry()` clears a failure, reads the item
     again and reloads the grid if its first read failed.
+  - **Editing** (`hoard_core::viewer`). `add_tag(item, TagToAdd)`,
+    `remove_tag(item, tag)`, `set_field(item, key, DetailsValue)` and
+    `clear_field(item, key)` answer `Result<(), EditError>` once the library has
+    answered; their rules are those of [Editing an item](#editing-an-item). The command
+    checks the value at its first poll (`check_tag_name`, `change_for`, the one-change
+    body of `PATCH /api/items/{id}/fields`; `add_tag_change` and `remove_tag_change` for
+    `PATCH /api/items/{id}/tags`), against the custom fields read, and finds the active
+    library's client, which must be the viewer's library (`NoLibrary` otherwise). It then
+    queues the edit by item and, where the state shows that item, lays it over
+    `details` at once (a tag added is not). One task of the core's own per item sends
+    the queue one request at a time and answers each command through a channel, so
+    dropping the command's future, a step and dropping the viewer stop no edit. An
+    answer takes the edit from the queue, puts back from the last read what a failure
+    changed, marks the custom fields to be read again after `Refused`, and, where the
+    state shows the item, drops a read begun before it and reads the item again. Each
+    read of an item lays the item's edits not yet answered back over what it read. A 403
+    is `NotAllowed`, a 404 `Gone`, a 400 `Refused`, no connection, a time limit, a lost
+    connection or a 5xx `NoAnswer`, anything else `Failed`. `ViewerItem::title` follows
+    `details.title`, else the file's name; on a step to an item with a title edit out, the
+    tile's item takes the edit's title at once. `field_kind(key, fields)` is the kind
+    `set_field` takes for a key.
   - `watch(listener)` and `unwatch(id)` take a `ViewerListener` as the grid's do. Dropping
-    the viewer stops its tasks and starts no read.
+    the viewer stops its tasks and starts no read; the edits it took are still sent.
 
 - `uploads()` is the `UploadQueue` (`hoard_core::upload_queue`): one for the core's
   life, kept in memory only, never resumed after the app quits. `add(paths, options)`

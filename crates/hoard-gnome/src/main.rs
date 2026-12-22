@@ -30,6 +30,9 @@ mod adding;
 /// The tag entry: chips and a text field that suggests tags.
 mod tag_entry;
 
+/// The edits on their way, which quitting waits for.
+mod pending;
+
 /// Add With Options.
 mod add_dialog;
 

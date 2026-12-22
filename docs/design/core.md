@@ -673,8 +673,8 @@ before any request) and `HoardCore`:
     fails is `GridError::Failed`. A search kept before the library answered is dropped
     from them when the library refuses its text (`invalid_query`, or a query too long to
     send), even if the search was since left or its grid dropped; a saved query that is
-    wrong, or any other failure, drops nothing (owner's choice, 2026-12-19). They are `recent_searches` in `kept.json`, an entry
-    per search of `text`, `place` (as for `orders`) and `everywhere`; a file with none still
+    wrong, or any other failure, drops nothing (owner's choice, 2026-12-19). They are
+    `recent_searches` in `kept.json`, an entry per search of `text`, `place` (as for `orders`) and `everywhere`; a file with none still
     loads, and an entry whose place this build does not know is left out.
   - **Tiles are one space, the children first, then the items.** `show(first, count)`
     says which are on screen and `tiles(first, count)` reads them from what is loaded:

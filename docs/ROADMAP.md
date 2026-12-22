@@ -623,7 +623,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
 - [x] `dev-client-hardening` (medium; after `core-libraries`): the developer client and
   the core's tests hardened. Takes issues #70, #71 and #89. Split from `core-libraries`
   when its plan found some thirty points still open (owner's choice, 2026-12-18).
-- [ ] `grid-and-query` (medium; after `dev-client-hardening`): a grid recovers from a kept
+- [x] `grid-and-query` (medium; after `dev-client-hardening`): a grid recovers from a kept
   order the place refuses, forgets the orders of deleted places, and keeps only
   searches the library accepted; the viewer's thumbnail follows its item; the query
   cursor inside an operator or an escape. Takes issues #29, #145, #146, #147, #161 and

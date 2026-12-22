@@ -357,7 +357,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   sees. It also settles, in [interaction.md](design/interaction.md) and
   [core.md](design/core.md), what the core's viewer offers for an edit, for both apps
   ([decision 0066](decisions/0066-gnome-details-are-edited-in-m2.md)).
-- [ ] `vm-item-editing` (large; after `design-gnome-editing`): the core's viewer edits
+- [x] `vm-item-editing` (large; after `design-gnome-editing`): the core's viewer edits
   the item it shows, as [core.md](design/core.md#editing-an-item) gives it: commands
   that add and remove a tag and set and clear a field, each naming its item by id and
   answering with a typed reason when it fails; the details listing every field the library has, with its type,
@@ -368,7 +368,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   as it meets another device's, in place. Both apps' details go on showing only the
   fields that have a value, in the fields' new order. A command
   for each in the developer client.
-- [ ] `gnome-details-tags` (medium; after `vm-item-editing`, `gnome-add-with-options`):
+- [x] `gnome-details-tags` (medium; after `vm-item-editing`, `gnome-add-with-options`):
   someone who may edit sees [the form that takes edits](design/gnome-screens.md#editing-the-details),
   its rows kept from item to item, and adds and removes tags in it
   ([Tags in the details](design/gnome-screens.md#tags-in-the-details)), in the tag
@@ -382,7 +382,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   its new order ([Keys in the details](design/gnome-screens.md#keys-in-the-details)).
   The title, the description and the fields show as they did until the next two
   slices.
-- [ ] `gnome-details-text` (medium; after `gnome-details-tags`): the rows that are
+- [x] `gnome-details-text` (medium; after `gnome-details-tags`): the rows that are
   typed in: [Title and Description](design/gnome-screens.md#title-and-description),
   and a text, the source, a web address and a number among
   [the fields](design/gnome-screens.md#a-row-for-each-type-of-field), every field of
@@ -391,7 +391,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   Try Again, text dropped when its item is left, and
   [a change from another device](design/gnome-screens.md#a-change-from-another-device)
   while typing.
-- [ ] `gnome-details-picks` (medium; after `gnome-details-text`): the rows that are
+- [x] `gnome-details-picks` (medium; after `gnome-details-text`): the rows that are
   picked from: the rating's stars, [a date](design/gnome-screens.md#a-date) with its
   popover, a yes or no and a single choice
   ([A row for each type of field](design/gnome-screens.md#a-row-for-each-type-of-field)),

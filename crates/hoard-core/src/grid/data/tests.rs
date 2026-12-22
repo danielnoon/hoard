@@ -451,6 +451,50 @@ fn a_refreshed_page_changes_in_place_only_if_no_item_moved() {
 }
 
 #[test]
+fn a_change_met_while_its_pages_refresh_is_out_is_read_again_after_it() {
+    let mut data = learned(3);
+    data.store(ListKind::Items, 0, page(0, 3));
+    data.ask_refresh([0]);
+    assert_eq!(pages(&data.plan()), [(ListKind::Items, 0)]);
+    // A second change to the page comes while the first refresh's read is out: that
+    // read may have begun before it, so its answer must not end the refresh.
+    data.ask_refresh([0]);
+    data.answered(1, ListKind::Items, 0, answer(3, 0, page(0, 3)));
+    assert!(data.refresh.contains(&0));
+    assert_eq!(pages(&data.plan()), [(ListKind::Items, 0)]);
+    data.answered(1, ListKind::Items, 0, answer(3, 0, page(0, 3)));
+    assert!(!data.refresh.contains(&0));
+
+    // A change met before the read is sent needs no second read.
+    data.ask_refresh([0]);
+    data.ask_refresh([0]);
+    assert_eq!(pages(&data.plan()), [(ListKind::Items, 0)]);
+    data.answered(1, ListKind::Items, 0, answer(3, 0, page(0, 3)));
+    assert!(!data.refresh.contains(&0));
+
+    // A failed read ends what it was asked for as before, but not a later change.
+    data.ask_refresh([0]);
+    let _ = data.plan();
+    data.ask_refresh([0]);
+    data.answered(
+        1,
+        ListKind::Items,
+        0,
+        Err(crate::api::ClientError::Protocol { detail: "x".into() }),
+    );
+    assert!(data.refresh.contains(&0));
+    assert_eq!(pages(&data.plan()), [(ListKind::Items, 0)]);
+    assert!(data.refresh_again.is_empty());
+
+    // A page evicted while its read was out is not read again.
+    data.ask_refresh([0]);
+    data.items.pages.remove(&0);
+    data.answered(1, ListKind::Items, 0, answer(3, 0, page(0, 3)));
+    assert!(!data.refresh.contains(&0));
+    assert!(data.refresh_again.is_empty());
+}
+
+#[test]
 fn reads_of_an_earlier_generation_count_toward_the_limit_until_they_answer() {
     let mut data = learned(1000);
     data.shown = Some((250, 20));
@@ -704,6 +748,47 @@ fn a_search_whose_first_read_is_out_takes_a_notice_itself_and_the_place_reacts_a
         tags.react_to_notice(Notice::Tags, Some(2), 1),
         Reaction::MayHaveChanged
     );
+}
+
+#[test]
+fn this_devices_change_under_an_open_viewer_is_another_devices() {
+    let mut open = learned(3);
+    open.viewers.insert(1);
+    // Every item named is loaded: their pages are read again in place.
+    open.apply(Reaction::ReloadNow, Some([0].into()));
+    assert!(open.refresh.contains(&0));
+    assert!(!open.state.may_have_changed);
+    assert!(open.items.learned, "nothing moved under the viewer");
+    // One is not loaded: it may have changed.
+    open.apply(Reaction::ReloadNow, None);
+    assert!(open.state.may_have_changed);
+    // A tag made by typing is left alone while a viewer is open, not while none is.
+    let mut tags = Data::new(Place::Tags, None);
+    assert_eq!(
+        tags.react_to_notice(Notice::Tags, Some(1), 1),
+        Reaction::ReloadNow
+    );
+    tags.viewers.insert(1);
+    assert_eq!(
+        tags.react_to_notice(Notice::Tags, Some(1), 1),
+        Reaction::Ignore
+    );
+    assert_eq!(
+        tags.react_to_notice(Notice::Tags, Some(2), 1),
+        Reaction::MayHaveChanged
+    );
+}
+
+#[test]
+fn this_devices_tags_changed_during_a_search_is_left_alone_while_a_viewer_is_open() {
+    let mut data = Data::new(Place::All, None);
+    data.search_out = true;
+    data.viewers.insert(1);
+    data.note_notice_during_search(Notice::Tags, Some(1), 1);
+    assert!(!data.after_install.reload && !data.after_install.changed);
+    // Another device's is noted as before.
+    data.note_notice_during_search(Notice::Tags, Some(2), 1);
+    assert!(data.after_install.changed);
 }
 
 #[test]

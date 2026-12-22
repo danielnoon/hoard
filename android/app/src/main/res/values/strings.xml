@@ -942,6 +942,8 @@
     <string name="shortcut_fullscreen">Fullscreen</string>
     <!-- GNOME Keyboard Shortcuts dialog, what F9 does in the viewer: show or hide the details -->
     <string name="shortcut_details">Details</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+T does in the viewer for someone who may edit items: put the focus in the tag entry of the details -->
+    <string name="shortcut_add_tags">Add tags</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+C does on a tile and in the viewer: put the item on the clipboard -->
     <string name="shortcut_copy">Copy</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Alt+Enter does on a tile: open the item in the viewer with the details shown -->
@@ -1172,4 +1174,52 @@
         <item quantity="one">Adding 1 file</item>
         <item quantity="other">Adding %1$d files</item>
     </plurals>
+    <!-- GNOME viewer, a toast: adding a tag to the item shown did not work. The name is the tag's -->
+    <string name="could_not_add_tag">Couldn\'t add the tag “%1$s”</string>
+    <!-- GNOME viewer, a toast: taking a tag off the item shown did not work. The name is the tag's -->
+    <string name="could_not_remove_tag">Couldn\'t remove the tag “%1$s”</string>
+    <!-- GNOME viewer, a toast: adding a tag did not work, said after the viewer left the item. The item is named by its title or its file name -->
+    <string name="could_not_add_tag_to_item">Couldn\'t add the tag “%1$s” to “%2$s”</string>
+    <!-- GNOME viewer, a toast: taking a tag off did not work, said after the viewer left the item. The item is named by its title or its file name -->
+    <string name="could_not_remove_tag_from_item">Couldn\'t remove the tag “%1$s” from “%2$s”</string>
+    <!-- GNOME viewer, a toast: the library did not allow a tag that does not exist yet to be made by this role -->
+    <string name="cannot_make_tags">You can\'t make new tags in this library</string>
+    <!-- GNOME viewer, a toast: the library refused an edit because the role no longer allows editing items -->
+    <string name="can_no_longer_edit">You can no longer edit items in this library</string>
+    <!-- GNOME viewer's editing details, the title of the row the item's title is typed in -->
+    <string name="edit_title">Title</string>
+    <!-- GNOME viewer's editing details, the caption of the row the item's description is typed in -->
+    <string name="edit_description">Description</string>
+    <!-- GNOME viewer's editing details, the tooltip of the button at the end of a source or web address row that opens it -->
+    <string name="open_link">Open link</string>
+    <!-- GNOME viewer's editing details, the note under a row whose text could not be saved because the library did not answer or failed; the button beside it is Try Again -->
+    <string name="note_not_saved">Not saved: the library did not answer</string>
+    <!-- GNOME viewer's editing details, the note under a row whose text the library did not accept: the field, or the item, is no more -->
+    <string name="note_refused">The library did not accept this</string>
+    <!-- GNOME viewer's editing details, the note under a row of a web address whose text is not one -->
+    <string name="note_not_a_web_address">This is not a web address</string>
+    <!-- GNOME viewer's editing details, the note under a row of a number whose text is not one -->
+    <string name="note_not_a_number">This is not a number</string>
+    <!-- GNOME viewer's editing details, the note under a row being typed in whose value another device changed meanwhile -->
+    <string name="note_changed_elsewhere">Changed on another device</string>
+    <!-- GNOME viewer, a toast: text typed in a row was dropped, or its save failed, after the viewer left the item. The field is named as the row is, the item by its title or its file name -->
+    <string name="field_not_saved">“%1$s” of “%2$s” was not saved</string>
+    <!-- GNOME viewer, a toast: the same as field_not_saved, for an item with neither a title nor a file name -->
+    <string name="field_not_saved_unnamed">“%1$s” was not saved</string>
+    <!-- GNOME viewer, a toast: several rows' text was dropped when the viewer left the item, which is named by its title or its file name. The count is two or more -->
+    <string name="changes_not_saved">%1$d changes to “%2$s” were not saved</string>
+    <!-- GNOME viewer, a toast: the same as changes_not_saved, for an item with neither a title nor a file name -->
+    <string name="changes_not_saved_unnamed">%1$d changes were not saved</string>
+    <!-- GNOME viewer's editing details, the first entry of a list of choices and of a yes or no, and what a date row shows with no value: the field has none -->
+    <string name="not_set">Not set</string>
+    <!-- GNOME viewer's editing details, the placeholder of the entry in a date's popover: the day as year, month and day -->
+    <string name="date_placeholder">YYYY-MM-DD</string>
+    <!-- GNOME viewer's editing details, the button in a date's popover that takes the value away -->
+    <string name="date_clear">Clear</string>
+    <!-- GNOME viewer's editing details, what a screen reader says for the stars of an item with no rating; with a rating it says details_rating_label -->
+    <string name="rating_not_rated">Not rated</string>
+    <!-- GNOME viewer, a toast: a star, a day or a choice picked in a row of the item shown was not saved. The field is named as the row is -->
+    <string name="could_not_save_field">Couldn\'t save “%1$s”</string>
+    <!-- GNOME viewer, a toast: the same as could_not_save_field, after the viewer left the item, which is named by its title or its file name -->
+    <string name="could_not_save_field_of_item">Couldn\'t save “%1$s” of “%2$s”</string>
 </resources>

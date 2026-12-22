@@ -5,27 +5,36 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hoard_api::{
-    CollectionId, CollectionItemsChange, FieldType, FieldValue, InviteRequest, ItemFieldSet,
-    ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Kind, NewCollection, NewField,
-    NewTag, Role, TagChoice,
+    CollectionId, CollectionItemsChange, FieldChange, FieldType, FieldValue, InviteRequest,
+    ItemFieldSet, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Kind, NewCollection,
+    NewField, NewTag, Role, TagChoice,
 };
 use hoard_core::api::ApiClient;
 use hoard_core::grid::{GridFailure, GridModel, GridStatus, ItemKind, Tile};
+use hoard_core::http::HttpMethod;
+use hoard_core::http::testing::{At, GatedClient};
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::TextUnits;
 use hoard_core::secrets::MemorySecretStore;
 use hoard_core::shell::Place;
-use hoard_core::viewer::{DetailsValue, ItemViewer, ViewerState, ViewerStatus};
+use hoard_core::upload_queue::TagToAdd;
+use hoard_core::viewer::{
+    DetailsField, DetailsValue, EditError, FieldKind, ItemViewer, ValueProblem, ViewerState,
+    ViewerStatus, details_fields,
+};
 
 mod support;
 use support::scratch::Scratch;
-use support::{Counting, Harness};
+use support::{Counting, Harness, count};
 
 const SOON: Duration = Duration::from_secs(5);
 
 struct Desktop {
     core: Arc<HoardCore>,
     open: Arc<std::sync::atomic::AtomicUsize>,
+    gate: Arc<GatedClient>,
+    requests: Arc<Mutex<Vec<String>>>,
+    bodies: Arc<Mutex<Vec<String>>>,
     _urls: Arc<Mutex<Vec<String>>>,
     _dir: Scratch,
 }
@@ -56,10 +65,14 @@ async fn desktop(harness: &Harness) -> Desktop {
     let secrets = Arc::new(MemorySecretStore::new());
     let tap = Counting::new(&harness.socket);
     let (open, urls) = (tap.open.clone(), tap.urls.clone());
+    let (gate, requests, bodies) = (tap.gate.clone(), tap.requests.clone(), tap.bodies.clone());
     let core = core_in(&dir, harness, &secrets, Some(tap)).await;
     Desktop {
         core,
         open,
+        gate,
+        requests,
+        bodies,
         _urls: urls,
         _dir: dir,
     }
@@ -67,6 +80,14 @@ async fn desktop(harness: &Harness) -> Desktop {
 
 /// A core paired as a new user with `role`; its client is for that user's device.
 async fn paired(harness: &Harness, name: &str, role: Role) -> ApiClient {
+    let (core, dir) = paired_core(harness, name, role).await;
+    let client = core.active_client().unwrap();
+    std::mem::forget((dir, core));
+    client
+}
+
+/// A core paired as a new user with `role`, and the folder it keeps its store in.
+async fn paired_core(harness: &Harness, name: &str, role: Role) -> (Arc<HoardCore>, Scratch) {
     let dir = Scratch::new();
     let secrets = Arc::new(MemorySecretStore::new());
     let core = core_in(&dir, harness, &secrets, None).await;
@@ -80,9 +101,7 @@ async fn paired(harness: &Harness, name: &str, role: Role) -> ApiClient {
         .unwrap()
         .link;
     core.pair(link, "Phone".into()).await.unwrap();
-    let client = core.active_client().unwrap();
-    std::mem::forget((dir, core));
-    client
+    (core, dir)
 }
 
 /// Waits until the event stream is open. The server subscribes the stream before it
@@ -483,37 +502,50 @@ async fn the_details_give_what_is_known_of_the_item() {
             .clone()
     };
     assert_eq!(
-        value("artist").value,
+        value("artist").value.unwrap(),
         DetailsValue::Text {
             value: "Ann".into()
         }
     );
     assert_eq!(
-        value("source").value,
-        DetailsValue::Url {
+        value("source").value.unwrap(),
+        DetailsValue::Text {
             value: "https://example.org/a".into()
         }
     );
-    assert_eq!(value("rating").value, DetailsValue::Rating { value: 4 });
-    assert_eq!(value("date").value, DetailsValue::Date { ms: 1_000 });
-    let DetailsValue::Moment { by, .. } = value("added").value else {
+    assert_eq!(
+        value("source").link.as_deref(),
+        Some("https://example.org/a")
+    );
+    assert_eq!(
+        value("rating").value.unwrap(),
+        DetailsValue::Rating { value: 4 }
+    );
+    assert_eq!(
+        value("date").value.unwrap(),
+        DetailsValue::Date { ms: 1_000 }
+    );
+    let DetailsValue::Moment { by, .. } = value("added").value.unwrap() else {
         panic!("a moment")
     };
     assert!(by.is_some());
-    let DetailsValue::Moment { by, .. } = value("changed").value else {
+    let DetailsValue::Moment { by, .. } = value("changed").value.unwrap() else {
         panic!("a moment")
     };
     assert_eq!(by.as_deref(), Some("Ada"));
     let weight = value("weight");
     assert_eq!(weight.name.as_deref(), Some("Weight"));
-    assert_eq!(weight.value, DetailsValue::Number { value: 2.5 });
+    assert_eq!(weight.value.unwrap(), DetailsValue::Number { value: 2.5 });
     assert_eq!(
-        value("mood").value,
+        value("mood").value.unwrap(),
         DetailsValue::Choice {
             name: "Calm".into()
         }
     );
-    assert_eq!(value("seen").value, DetailsValue::YesNo { value: true });
+    assert_eq!(
+        value("seen").value.unwrap(),
+        DetailsValue::YesNo { value: true }
+    );
 
     let files = details.files;
     assert_eq!(
@@ -775,4 +807,1183 @@ async fn a_tile_past_the_end_opens_at_the_last_item_once_the_count_arrives() {
     })
     .await;
     assert!(!state.has_next);
+}
+
+// Editing the item (docs/design/core.md, "Editing an item").
+
+/// The field `key` of `state`'s details.
+fn field_of(state: &ViewerState, key: &str) -> DetailsField {
+    let details = state.details.as_ref().expect("details");
+    details
+        .fields
+        .iter()
+        .find(|f| f.key == key)
+        .unwrap_or_else(|| panic!("no field {key}: {:?}", details.fields))
+        .clone()
+}
+
+fn tag_names(state: &ViewerState) -> Vec<String> {
+    state
+        .details
+        .as_ref()
+        .map(|d| d.tags.iter().map(|t| t.name.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// Waits until `ok` holds of the server's item `id`.
+async fn until_server(
+    client: &ApiClient,
+    id: ItemId,
+    what: &str,
+    ok: impl Fn(&hoard_api::Item) -> bool,
+) -> hoard_api::Item {
+    let deadline = tokio::time::Instant::now() + SOON;
+    loop {
+        let item = client.item(id).await.unwrap();
+        if ok(&item) {
+            return item;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the server's item has no {what}: {item:?}"
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the server's state; the deadline above bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// The value the server has for `key` of the item `id`, as the viewer lists it.
+async fn server_value(client: &ApiClient, id: ItemId, key: &str) -> Option<DetailsValue> {
+    let item = client.item(id).await.unwrap();
+    let fields = client.fields().await.unwrap();
+    details_fields(&item, &fields)
+        .into_iter()
+        .find(|f| f.key == key)
+        .unwrap_or_else(|| panic!("no field {key}"))
+        .value
+}
+
+/// Starts `edit` on its own task, which polls it at once.
+fn spawn_edit<F>(
+    viewer: &Arc<ItemViewer>,
+    edit: impl FnOnce(Arc<ItemViewer>) -> F,
+) -> tokio::task::JoinHandle<Result<(), EditError>>
+where
+    F: std::future::Future<Output = Result<(), EditError>> + Send + 'static,
+{
+    tokio::spawn(edit(viewer.clone()))
+}
+
+fn text(value: &str) -> DetailsValue {
+    DetailsValue::Text {
+        value: value.into(),
+    }
+}
+
+async fn define(owner: &ApiClient, key: &str, r#type: FieldType, choices: &[&str]) {
+    owner
+        .define_field(NewField {
+            key: key.into(),
+            name: key.to_uppercase(),
+            r#type,
+            choices: choices.iter().map(|c| (*c).to_owned()).collect(),
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_tag_added_shows_after_its_answer_and_one_removed_at_once() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let art = owner
+        .make_tag(NewTag {
+            name: "art".into(),
+            parent: None,
+        })
+        .await
+        .unwrap();
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    let gate = desktop.gate.hold(
+        HttpMethod::Patch,
+        &format!("/api/items/{id}/tags"),
+        At::Send,
+    );
+
+    // A name no tag has makes a tag; it shows with the read after the answer.
+    let adding = spawn_edit(&viewer, |v| async move {
+        v.add_tag(
+            id.to_string(),
+            TagToAdd::New {
+                name: " ink ".into(),
+            },
+        )
+        .await
+    });
+    gate.reached(1).await;
+    assert!(
+        tag_names(&viewer.state()).is_empty(),
+        "not before the answer"
+    );
+    gate.release();
+    assert_eq!(adding.await.unwrap(), Ok(()));
+    until(&viewer, "the new tag", |s| tag_names(s) == ["ink"]).await;
+
+    gate.release();
+    viewer
+        .add_tag(id.to_string(), TagToAdd::Existing { id: art.id.0 })
+        .await
+        .unwrap();
+    let state = until(&viewer, "both tags", |s| tag_names(s).len() == 2).await;
+    assert!(tag_names(&state).contains(&"art".to_owned()));
+
+    let removing = spawn_edit(&viewer, move |v| async move {
+        v.remove_tag(id.to_string(), art.id.0).await
+    });
+    gate.reached(3).await;
+    assert_eq!(tag_names(&viewer.state()), ["ink"], "at once");
+    gate.release();
+    assert_eq!(removing.await.unwrap(), Ok(()));
+    let tags = owner.item(id).await.unwrap().tags;
+    assert_eq!(
+        tags.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
+        ["ink"]
+    );
+}
+
+#[tokio::test]
+async fn each_field_set_or_cleared_shows_at_once_and_is_on_the_server_after() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    define(&owner, "note", FieldType::Text, &[]).await;
+    define(&owner, "home", FieldType::Url, &[]).await;
+    define(&owner, "weight", FieldType::Number, &[]).await;
+    define(&owner, "shot", FieldType::Date, &[]).await;
+    define(&owner, "seen", FieldType::YesNo, &[]).await;
+    define(&owner, "mood", FieldType::Choice, &["Calm", "Wild"]).await;
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    let gate = desktop.gate.hold(
+        HttpMethod::Patch,
+        &format!("/api/items/{id}/fields"),
+        At::Send,
+    );
+    let url = |value: &str| DetailsValue::Url {
+        value: value.into(),
+    };
+    let mut answered = 0;
+
+    // Each set: the value given, then what the details and the server have.
+    let sets = [
+        ("artist", text(" Ann "), text("Ann")),
+        ("source", text("Scanned artwork"), text("Scanned artwork")),
+        (
+            "rating",
+            DetailsValue::Rating { value: 3 },
+            DetailsValue::Rating { value: 3 },
+        ),
+        (
+            "date",
+            DetailsValue::Date { ms: 1_000 },
+            DetailsValue::Date { ms: 1_000 },
+        ),
+        ("note", text("hi"), text("hi")),
+        ("home", url("example.org/a"), url("https://example.org/a")),
+        (
+            "weight",
+            DetailsValue::Number { value: 2.5 },
+            DetailsValue::Number { value: 2.5 },
+        ),
+        (
+            "shot",
+            DetailsValue::Date { ms: 77 },
+            DetailsValue::Date { ms: 77 },
+        ),
+        (
+            "seen",
+            DetailsValue::YesNo { value: true },
+            DetailsValue::YesNo { value: true },
+        ),
+        (
+            "mood",
+            DetailsValue::Choice {
+                name: "wild".into(),
+            },
+            DetailsValue::Choice {
+                name: "Wild".into(),
+            },
+        ),
+    ];
+    for (key, value, shown) in sets {
+        let setting = spawn_edit(&viewer, move |v| async move {
+            v.set_field(id.to_string(), key.into(), value).await
+        });
+        answered += 1;
+        gate.reached(answered).await;
+        assert_eq!(
+            field_of(&viewer.state(), key).value,
+            Some(shown.clone()),
+            "{key} at once"
+        );
+        gate.release();
+        assert_eq!(setting.await.unwrap(), Ok(()), "{key}");
+        assert_eq!(server_value(&owner, id, key).await, Some(shown), "{key}");
+    }
+
+    // The title and the description are keys of the same request; each shows at once,
+    // and the item's title follows the details'.
+    for key in ["title", "description"] {
+        let setting = spawn_edit(&viewer, move |v| async move {
+            v.set_field(id.to_string(), key.into(), text(" Words "))
+                .await
+        });
+        answered += 1;
+        gate.reached(answered).await;
+        let state = viewer.state();
+        let details = state.details.unwrap();
+        let shown = match key {
+            "title" => details.title,
+            _ => details.description,
+        };
+        assert_eq!(shown.as_deref(), Some("Words"), "{key} at once");
+        if key == "title" {
+            assert_eq!(state.item.unwrap().title.as_deref(), Some("Words"));
+        }
+        gate.release();
+        assert_eq!(setting.await.unwrap(), Ok(()), "{key}");
+    }
+    let item = owner.item(id).await.unwrap();
+    assert_eq!(
+        (item.title.as_deref(), item.description.as_deref()),
+        (Some("Words"), Some("Words"))
+    );
+
+    // Cleared, by `clear_field` or by text that is blank once trimmed.
+    for key in [
+        "artist", "source", "rating", "date", "note", "home", "weight", "shot", "seen", "mood",
+        "title",
+    ] {
+        let blank = matches!(key, "artist" | "note" | "home");
+        let clearing = spawn_edit(&viewer, move |v| async move {
+            match key {
+                "home" => v.set_field(id.to_string(), key.into(), url("  ")).await,
+                _ if blank => v.set_field(id.to_string(), key.into(), text(" ")).await,
+                _ => v.clear_field(id.to_string(), key.into()).await,
+            }
+        });
+        answered += 1;
+        gate.reached(answered).await;
+        if key == "title" {
+            let state = viewer.state();
+            assert_eq!(state.details.unwrap().title, None, "at once");
+        } else {
+            assert_eq!(field_of(&viewer.state(), key).value, None, "{key} at once");
+        }
+        gate.release();
+        assert_eq!(clearing.await.unwrap(), Ok(()), "{key}");
+        if key != "title" {
+            assert_eq!(server_value(&owner, id, key).await, None, "{key}");
+        }
+    }
+    assert_eq!(owner.item(id).await.unwrap().title, None);
+}
+
+#[tokio::test]
+async fn nothing_is_sent_for_a_value_the_check_refuses() {
+    let harness = Harness::local_only(0).await;
+    let id = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    assert_eq!(
+        viewer
+            .set_field(
+                id.to_string(),
+                "rating".into(),
+                DetailsValue::Rating { value: 6 }
+            )
+            .await,
+        Err(EditError::NotValid {
+            problem: ValueProblem::OutOfRange
+        })
+    );
+    assert_eq!(
+        viewer
+            .add_tag(id.to_string(), TagToAdd::New { name: "  ".into() })
+            .await,
+        Err(EditError::NotValid {
+            problem: ValueProblem::Empty
+        })
+    );
+    assert_eq!(
+        viewer.clear_field(id.to_string(), "added".into()).await,
+        Err(EditError::NotValid {
+            problem: ValueProblem::WrongType
+        })
+    );
+    let patches = desktop
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.starts_with("PATCH"))
+        .count();
+    assert_eq!(patches, 0, "nothing was sent");
+}
+
+#[tokio::test]
+async fn edits_of_one_item_go_in_order_and_another_items_do_not_wait_for_them() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let (first, second) = (harness.add_item().await, harness.add_item().await);
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(first.to_string()).unwrap();
+    ready(&viewer).await;
+    let path = format!("/api/items/{first}/fields");
+    let gate = desktop.gate.hold(HttpMethod::Patch, &path, At::Send);
+
+    let one = spawn_edit(&viewer, move |v| async move {
+        v.set_field(first.to_string(), "title".into(), text("one"))
+            .await
+    });
+    until(&viewer, "one taken", |s| {
+        s.details.as_ref().unwrap().title.as_deref() == Some("one")
+    })
+    .await;
+    let two = spawn_edit(&viewer, move |v| async move {
+        v.set_field(first.to_string(), "title".into(), text("two"))
+            .await
+    });
+    until(&viewer, "two taken", |s| {
+        s.details.as_ref().unwrap().title.as_deref() == Some("two")
+    })
+    .await;
+    gate.reached(1).await;
+
+    // The first is held: the other item's edit is not.
+    viewer
+        .set_field(second.to_string(), "title".into(), text("other"))
+        .await
+        .unwrap();
+    assert_eq!(
+        owner.item(second).await.unwrap().title.as_deref(),
+        Some("other")
+    );
+    assert_eq!(
+        count(&desktop.requests, &format!("PATCH {path}").to_uppercase()),
+        1,
+        "the second waits for the first"
+    );
+
+    gate.open();
+    assert_eq!(one.await.unwrap(), Ok(()));
+    assert_eq!(two.await.unwrap(), Ok(()));
+    let sent: Vec<_> = desktop
+        .bodies
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|b| b.starts_with(&format!("PATCH {path}")))
+        .cloned()
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            format!(r#"PATCH {path} {{"set":[{{"key":"title","value":"one"}}]}}"#),
+            format!(r#"PATCH {path} {{"set":[{{"key":"title","value":"two"}}]}}"#),
+        ]
+    );
+    assert_eq!(
+        owner.item(first).await.unwrap().title.as_deref(),
+        Some("two")
+    );
+}
+
+#[tokio::test]
+async fn dropping_the_command_after_its_first_poll_does_not_stop_the_edit() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    let gate = desktop.gate.hold(
+        HttpMethod::Patch,
+        &format!("/api/items/{id}/fields"),
+        At::Send,
+    );
+    {
+        let mut command =
+            std::pin::pin!(viewer.set_field(id.to_string(), "title".into(), text("Kept")));
+        std::future::poll_fn(|cx| {
+            assert!(command.as_mut().poll(cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+    }
+    gate.reached(1).await;
+    gate.release();
+    until_server(&owner, id, "the title", |item| {
+        item.title.as_deref() == Some("Kept")
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_edit_not_answered_holds_its_part_against_a_read() {
+    let harness = Harness::start().await;
+    let id = harness.add_item().await;
+    let ada = paired(&harness, "Ada", Role::Editor).await;
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    wait_for_stream(&desktop).await;
+    let gate = desktop.gate.hold(
+        HttpMethod::Patch,
+        &format!("/api/items/{id}/fields"),
+        At::Send,
+    );
+    let mine = spawn_edit(&viewer, move |v| async move {
+        v.set_field(id.to_string(), "title".into(), text("Mine"))
+            .await
+    });
+    gate.reached(1).await;
+
+    // Another device's change to another field, which the viewer reads.
+    set(&ada, id, "artist", FieldValue::Text("Bob".into())).await;
+    set(&ada, id, "title", FieldValue::Text("Theirs".into())).await;
+    let state = until(&viewer, "their artist", |s| {
+        field_of(s, "artist").value == Some(text("Bob"))
+    })
+    .await;
+    assert_eq!(
+        state.details.unwrap().title.as_deref(),
+        Some("Mine"),
+        "the pending part as the edit set it"
+    );
+    gate.release();
+    assert_eq!(mine.await.unwrap(), Ok(()));
+    let state = until(&viewer, "read after the answer", |s| {
+        s.details.as_ref().unwrap().title.as_deref() == Some("Mine")
+            && field_of(s, "artist").value == Some(text("Bob"))
+    })
+    .await;
+    assert_eq!(state.status, ViewerStatus::Ready);
+}
+
+#[tokio::test]
+async fn an_edit_a_viewer_role_may_not_make_is_put_back() {
+    let harness = Harness::start().await;
+    let id = harness.add_item().await;
+    set(
+        &harness.owner(),
+        id,
+        "title",
+        FieldValue::Text("Before".into()),
+    )
+    .await;
+    let (core, _dir) = paired_core(&harness, "Ada", Role::Viewer).await;
+    let viewer = core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    assert_eq!(
+        viewer
+            .set_field(id.to_string(), "title".into(), text("After"))
+            .await,
+        Err(EditError::NotAllowed)
+    );
+    assert_eq!(
+        viewer.state().details.unwrap().title.as_deref(),
+        Some("Before"),
+        "put back"
+    );
+    assert_eq!(
+        viewer.remove_tag(id.to_string(), 1).await,
+        Err(EditError::NotAllowed)
+    );
+}
+
+#[tokio::test]
+async fn an_edit_of_an_item_that_is_no_more_is_gone_and_put_back() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    set(&owner, id, "title", FieldValue::Text("Before".into())).await;
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    // Deleted: trashed, then the Trash emptied.
+    owner
+        .change_item(
+            id,
+            ItemStateChange {
+                trashed: Some(true),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    owner.empty_trash().await.unwrap();
+    let deadline = tokio::time::Instant::now() + SOON;
+    while owner.item(id).await.is_ok() {
+        assert!(tokio::time::Instant::now() < deadline, "not deleted");
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the purge here; SOON bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        viewer
+            .set_field(id.to_string(), "title".into(), text("After"))
+            .await,
+        Err(EditError::Gone)
+    );
+    assert_eq!(
+        viewer.state().details.unwrap().title.as_deref(),
+        Some("Before"),
+        "put back"
+    );
+    // Text that is no item's id is no item.
+    assert_eq!(
+        viewer
+            .set_field("not an id".into(), "title".into(), text("x"))
+            .await,
+        Err(EditError::Gone)
+    );
+}
+
+#[tokio::test]
+async fn a_choice_deleted_after_the_fields_were_read_is_refused_and_the_fields_read_again() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    define(&owner, "mood", FieldType::Choice, &["Calm", "Wild"]).await;
+    let desktop = desktop(&harness).await;
+    // The stream never opens: the viewer hears no `fields_changed`, so only the
+    // `Refused` has the fields read again.
+    let _opens = desktop.gate.hold_opens();
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    let state = ready(&viewer).await;
+    assert_eq!(field_of(&state, "mood").choices, ["Calm", "Wild"]);
+
+    let field = owner.fields().await.unwrap().remove(0);
+    let wild = field.choices[1].id;
+    owner
+        .change_field(
+            field.id,
+            FieldChange {
+                remove_choices: vec![wild],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let answer = viewer
+        .set_field(
+            id.to_string(),
+            "mood".into(),
+            DetailsValue::Choice {
+                name: "Wild".into(),
+            },
+        )
+        .await;
+    assert!(
+        matches!(answer, Err(EditError::Refused { .. })),
+        "{answer:?}"
+    );
+    assert_eq!(field_of(&viewer.state(), "mood").value, None, "put back");
+    let state = until(&viewer, "the choices read again", |s| {
+        field_of(s, "mood").choices == ["Calm"]
+    })
+    .await;
+    assert_eq!(field_of(&state, "mood").value, None);
+}
+
+#[tokio::test]
+async fn a_step_to_another_item_does_not_cancel_an_edit() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let [_, image, video] = three(&harness).await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 3);
+    loaded(&grid, 0, 3).await;
+    let viewer = grid.open(1);
+    ready(&viewer).await;
+    let gate = desktop.gate.hold(
+        HttpMethod::Patch,
+        &format!("/api/items/{image}/fields"),
+        At::Send,
+    );
+    let setting = spawn_edit(&viewer, move |v| async move {
+        v.set_field(image.to_string(), "title".into(), text("Kept"))
+            .await
+    });
+    gate.reached(1).await;
+    viewer.next();
+    let before = until(&viewer, "the video ready", |s| {
+        s.item.as_ref().is_some_and(|i| i.id == video.to_string())
+            && s.status == ViewerStatus::Ready
+    })
+    .await;
+    gate.release();
+    assert_eq!(setting.await.unwrap(), Ok(()));
+    assert_eq!(
+        owner.item(image).await.unwrap().title.as_deref(),
+        Some("Kept")
+    );
+    assert_eq!(viewer.state().details, before.details, "untouched");
+}
+
+#[tokio::test]
+async fn an_edit_with_no_active_library_is_no_library() {
+    let harness = Harness::start().await;
+    let id = harness.add_item().await;
+    let (core, _dir) = paired_core(&harness, "Ada", Role::Editor).await;
+    let viewer = core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    let library = core.state().active.unwrap();
+    core.forget(library).await.unwrap();
+    assert_eq!(
+        viewer
+            .set_field(id.to_string(), "title".into(), text("x"))
+            .await,
+        Err(EditError::NoLibrary)
+    );
+}
+
+#[tokio::test]
+async fn the_details_list_every_field_with_what_an_editor_needs() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    define(&owner, "zeta", FieldType::Url, &[]).await;
+    define(&owner, "alpha", FieldType::Choice, &["One", "Two"]).await;
+    define(&owner, "mid", FieldType::Text, &[]).await;
+    set(&owner, id, "zeta", FieldValue::Text("https://z.org".into())).await;
+    set(
+        &owner,
+        id,
+        "source",
+        FieldValue::Text("https://x.org".into()),
+    )
+    .await;
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    let state = ready(&viewer).await;
+    let fields = &state.details.as_ref().unwrap().fields;
+    let keys: Vec<_> = fields.iter().map(|f| f.key.as_str()).collect();
+    // The custom fields in `GET /api/fields`' order.
+    let custom: Vec<_> = owner
+        .fields()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|f| f.key)
+        .collect();
+    let mut wanted = vec!["rating", "artist", "source", "date"];
+    wanted.extend(custom.iter().map(String::as_str));
+    wanted.extend(["added", "changed"]);
+    assert_eq!(keys, wanted);
+    for field in fields {
+        let editable = !matches!(field.key.as_str(), "added" | "changed");
+        assert_eq!(field.editable, editable, "{}", field.key);
+    }
+    assert_eq!(field_of(&state, "rating").value, None);
+    assert_eq!(field_of(&state, "mid").value, None);
+    let alpha = field_of(&state, "alpha");
+    assert_eq!(
+        (alpha.kind, alpha.choices.clone()),
+        (FieldKind::Choice, vec!["One".to_owned(), "Two".to_owned()])
+    );
+    let source = field_of(&state, "source");
+    assert_eq!(source.kind, FieldKind::Text);
+    assert_eq!(source.link.as_deref(), Some("https://x.org"));
+    assert_eq!(
+        field_of(&state, "zeta").link.as_deref(),
+        Some("https://z.org")
+    );
+
+    // A source with its scheme left off links with `https://`; plain text does not.
+    for (text_set, link) in [
+        ("x.org/a", Some("https://x.org/a")),
+        ("Scanned artwork", None),
+    ] {
+        viewer
+            .set_field(id.to_string(), "source".into(), text(text_set))
+            .await
+            .unwrap();
+        let state = until(&viewer, "the source read again", |s| {
+            field_of(s, "source").value == Some(text(text_set))
+        })
+        .await;
+        assert_eq!(field_of(&state, "source").link.as_deref(), link);
+    }
+}
+
+#[tokio::test]
+async fn the_custom_fields_are_read_again_at_a_fields_changed() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    wait_for_stream(&desktop).await;
+    define(&owner, "extra", FieldType::Number, &[]).await;
+    let state = until(&viewer, "the new field", |s| {
+        s.details
+            .as_ref()
+            .is_some_and(|d| d.fields.iter().any(|f| f.key == "extra"))
+    })
+    .await;
+    let extra = field_of(&state, "extra");
+    assert_eq!(
+        (extra.kind, extra.value, extra.editable),
+        (FieldKind::Number, None, true)
+    );
+}
+
+/// Waits until `ok` holds of the grid.
+async fn until_grid(grid: &GridModel, what: &str, ok: impl Fn(&GridModel) -> bool) {
+    let deadline = tokio::time::Instant::now() + SOON;
+    while !ok(grid) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the grid has no {what}"
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the grid's tiles here; SOON bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Whether the grid's tile `tile` is an item titled `title`.
+fn tile_titled(grid: &GridModel, tile: u64, title: &str) -> bool {
+    match &grid.tiles(tile, 1)[..] {
+        [Tile::Item { item }] => item.title.as_deref() == Some(title),
+        _ => false,
+    }
+}
+
+#[tokio::test]
+async fn a_grid_under_an_open_viewer_meets_this_devices_own_edit_in_place() {
+    let harness = Harness::local_only(0).await;
+    let [_, image, _] = three(&harness).await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 3);
+    loaded(&grid, 0, 3).await;
+    let viewer = grid.open(1);
+    ready(&viewer).await;
+    wait_for_stream(&desktop).await;
+
+    viewer
+        .set_field(image.to_string(), "title".into(), text("Fresh"))
+        .await
+        .unwrap();
+    until_grid(&grid, "the new title", |g| tile_titled(g, 1, "Fresh")).await;
+    assert!(!grid.state().may_have_changed, "refreshed in place");
+}
+
+#[tokio::test]
+async fn a_tag_made_by_typing_under_an_open_viewer_leaves_a_tag_grid_alone() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let art = owner
+        .make_tag(NewTag {
+            name: "art".into(),
+            parent: None,
+        })
+        .await
+        .unwrap();
+    owner
+        .change_item_tags(
+            id,
+            ItemTagsChange {
+                add: vec![TagChoice::Id(art.id)],
+                remove: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    let desktop = desktop(&harness).await;
+    // A tag grid: this device's `tags_changed` touches it.
+    let grid = desktop
+        .core
+        .grid(Place::Tag { id: art.id.0 }, 0, TextUnits::Utf8)
+        .unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 1);
+    loaded(&grid, 0, 1).await;
+    let viewer = grid.open(0);
+    ready(&viewer).await;
+    wait_for_stream(&desktop).await;
+
+    viewer
+        .add_tag(id.to_string(), TagToAdd::New { name: "new".into() })
+        .await
+        .unwrap();
+    // The notices are met in order: once a later edit shows, the tag's was met.
+    viewer
+        .set_field(id.to_string(), "title".into(), text("Again"))
+        .await
+        .unwrap();
+    until_grid(&grid, "the later title", |g| tile_titled(g, 0, "Again")).await;
+    assert!(!grid.state().may_have_changed);
+}
+
+#[tokio::test]
+async fn an_own_edit_that_moves_an_item_out_of_the_place_may_have_changed_it() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let art = owner
+        .make_tag(NewTag {
+            name: "art".into(),
+            parent: None,
+        })
+        .await
+        .unwrap();
+    owner
+        .change_item_tags(
+            id,
+            ItemTagsChange {
+                add: vec![TagChoice::Id(art.id)],
+                remove: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    let desktop = desktop(&harness).await;
+    let grid = desktop
+        .core
+        .grid(Place::Tag { id: art.id.0 }, 0, TextUnits::Utf8)
+        .unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 1);
+    loaded(&grid, 0, 1).await;
+    let viewer = grid.open(0);
+    ready(&viewer).await;
+    wait_for_stream(&desktop).await;
+    viewer.remove_tag(id.to_string(), art.id.0).await.unwrap();
+    let deadline = tokio::time::Instant::now() + SOON;
+    while !grid.state().may_have_changed {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "not may_have_changed"
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the grid's state here; SOON bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_read_again_that_failed_is_made_at_retry_once_the_server_is_back() {
+    let mut harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    wait_for_stream(&desktop).await;
+    let path = format!("/api/items/{id}");
+    let sent = desktop.gate.hold(HttpMethod::Get, &path, At::Send);
+    let answered = desktop.gate.hold(HttpMethod::Get, &path, At::Answer);
+
+    set(&owner, id, "title", FieldValue::Text("Renamed".into())).await;
+    sent.reached(1).await;
+    let opens = desktop.gate.hold_opens();
+    harness.pause().await;
+    // The stream tries to open again and is held there for the rest of the test: no
+    // event or change of connection reaches the viewer, so only `retry` reads again.
+    opens.reached(1).await;
+    sent.open();
+    // The read's answer is back while the server is stopped: it failed.
+    answered.reached(1).await;
+    harness.resume().await;
+    answered.open();
+
+    // `retry` again in the wait: the viewer may take the failure after a first `retry`.
+    let deadline = tokio::time::Instant::now() + SOON;
+    loop {
+        viewer.retry();
+        let state = viewer.state();
+        if state.details.unwrap().title.as_deref() == Some("Renamed") {
+            assert_eq!(state.status, ViewerStatus::Ready);
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "not read again");
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the read; the deadline above bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_step_back_to_an_item_with_an_edit_out_keeps_the_pending_part() {
+    let harness = Harness::local_only(0).await;
+    let [_, image, video] = three(&harness).await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 3);
+    loaded(&grid, 0, 3).await;
+    let viewer = grid.open(1);
+    ready(&viewer).await;
+    let edits = desktop.gate.hold(
+        HttpMethod::Patch,
+        &format!("/api/items/{image}/fields"),
+        At::Send,
+    );
+    let setting = spawn_edit(&viewer, move |v| async move {
+        v.set_field(image.to_string(), "title".into(), text("Pending"))
+            .await
+    });
+    edits.reached(1).await;
+    viewer.next();
+    until(&viewer, "the video ready", |s| {
+        s.item.as_ref().is_some_and(|i| i.id == video.to_string())
+            && s.status == ViewerStatus::Ready
+    })
+    .await;
+
+    let reads = desktop
+        .gate
+        .hold(HttpMethod::Get, &format!("/api/items/{image}"), At::Send);
+    viewer.previous();
+    // The tile's item at once, with the title the edit gave it.
+    let state = viewer.state();
+    let item = state.item.expect("the tile's item");
+    assert_eq!(item.id, image.to_string());
+    assert_eq!(item.title.as_deref(), Some("Pending"));
+    // The read on stepping back holds the pending part.
+    reads.reached(1).await;
+    reads.open();
+    let state = ready(&viewer).await;
+    assert_eq!(state.details.unwrap().title.as_deref(), Some("Pending"));
+    assert_eq!(state.item.unwrap().title.as_deref(), Some("Pending"));
+    edits.open();
+    assert_eq!(setting.await.unwrap(), Ok(()));
+}
+
+/// Records every state the viewer announces.
+#[derive(Default)]
+struct Recorder(Mutex<Vec<ViewerState>>);
+
+impl hoard_core::viewer::ViewerListener for Recorder {
+    fn on_change(&self, state: ViewerState) -> Result<(), hoard_core::listener::ListenerError> {
+        self.0.lock().unwrap().push(state);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_dropped_viewer_still_sends_the_edit_it_took() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    let gate = desktop.gate.hold(
+        HttpMethod::Patch,
+        &format!("/api/items/{id}/fields"),
+        At::Send,
+    );
+    // An app's command holds the viewer while it waits: the app drops its own share.
+    let waiting = spawn_edit(&viewer, move |v| async move {
+        v.set_field(id.to_string(), "title".into(), text("Waited"))
+            .await
+    });
+    gate.reached(1).await;
+    drop(viewer);
+    gate.release();
+    assert_eq!(waiting.await.unwrap(), Ok(()), "the command answers");
+
+    // And a command dropped after its first poll, then the viewer itself.
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    {
+        let mut command =
+            std::pin::pin!(viewer.set_field(id.to_string(), "title".into(), text("Landed")));
+        std::future::poll_fn(|cx| {
+            assert!(command.as_mut().poll(cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+    }
+    gate.reached(2).await;
+    drop(viewer);
+    gate.release();
+    until_server(&owner, id, "the title", |item| {
+        item.title.as_deref() == Some("Landed")
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_read_begun_before_an_edits_answer_is_dropped() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    set(&owner, id, "title", FieldValue::Text("Theirs".into())).await;
+    let desktop = desktop(&harness).await;
+    // No notice reaches the viewer: only its first read and the read after the answer.
+    let _opens = desktop.gate.hold_opens();
+    let path = format!("/api/items/{id}");
+    let sends = desktop.gate.hold(HttpMethod::Get, &path, At::Send);
+    let answers = desktop.gate.hold(HttpMethod::Get, &path, At::Answer);
+    sends.release();
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    let recorder = Arc::new(Recorder::default());
+    viewer.watch(recorder.clone());
+    // The first read has the title of before the edit, and is held with its answer.
+    answers.reached(1).await;
+    let mine = viewer
+        .set_field(id.to_string(), "title".into(), text("Mine"))
+        .await;
+    assert_eq!(mine, Ok(()));
+    // The answer starts a read again, held before it is sent.
+    sends.reached(2).await;
+    answers.release();
+    answers.passed(1).await;
+    // Had the first read's answer been taken, the viewer would show it until the read
+    // again lands: it is held for now.
+    assert_eq!(viewer.state().status, ViewerStatus::Loading);
+    sends.open();
+    answers.open();
+    let state = ready(&viewer).await;
+    assert_eq!(state.details.unwrap().title.as_deref(), Some("Mine"));
+    let seen = recorder.0.lock().unwrap();
+    assert!(
+        seen.iter().all(|s| s
+            .details
+            .as_ref()
+            .is_none_or(|d| d.title.as_deref() != Some("Theirs"))),
+        "the earlier read's title never showed"
+    );
+}
+
+#[tokio::test]
+async fn when_the_first_of_two_edits_of_a_part_fails_the_seconds_value_stays() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    define(&owner, "mood", FieldType::Choice, &["Calm", "Wild"]).await;
+    let desktop = desktop(&harness).await;
+    // No notice: the viewer keeps the choices it read.
+    let _opens = desktop.gate.hold_opens();
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    let field = owner.fields().await.unwrap().remove(0);
+    owner
+        .change_field(
+            field.id,
+            FieldChange {
+                remove_choices: vec![field.choices[1].id],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let gate = desktop.gate.hold(
+        HttpMethod::Patch,
+        &format!("/api/items/{id}/fields"),
+        At::Send,
+    );
+    let choice = |name: &str| DetailsValue::Choice { name: name.into() };
+    let first = spawn_edit(&viewer, move |v| async move {
+        v.set_field(id.to_string(), "mood".into(), choice("Wild"))
+            .await
+    });
+    gate.reached(1).await;
+    let second = spawn_edit(&viewer, move |v| async move {
+        v.set_field(id.to_string(), "mood".into(), choice("Calm"))
+            .await
+    });
+    until(&viewer, "the second taken", |s| {
+        field_of(s, "mood").value == Some(choice("Calm"))
+    })
+    .await;
+    gate.release();
+    let answer = first.await.unwrap();
+    assert!(
+        matches!(answer, Err(EditError::Refused { .. })),
+        "{answer:?}"
+    );
+    gate.reached(2).await;
+    assert_eq!(
+        field_of(&viewer.state(), "mood").value,
+        Some(choice("Calm")),
+        "the second edit's value, not the last read's"
+    );
+    gate.release();
+    assert_eq!(second.await.unwrap(), Ok(()));
+    assert_eq!(server_value(&owner, id, "mood").await, Some(choice("Calm")));
+}
+
+#[tokio::test]
+async fn a_tag_added_then_removed_before_the_add_answers_is_not_shown() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let art = owner
+        .make_tag(NewTag {
+            name: "art".into(),
+            parent: None,
+        })
+        .await
+        .unwrap();
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    let before = ready(&viewer).await;
+    let gate = desktop.gate.hold(
+        HttpMethod::Patch,
+        &format!("/api/items/{id}/tags"),
+        At::Send,
+    );
+    let tag = art.id.0;
+    let adding = spawn_edit(&viewer, move |v| async move {
+        v.add_tag(id.to_string(), TagToAdd::Existing { id: tag })
+            .await
+    });
+    gate.reached(1).await;
+    let removing = spawn_edit(&viewer, move |v| async move {
+        v.remove_tag(id.to_string(), tag).await
+    });
+    gate.release();
+    assert_eq!(adding.await.unwrap(), Ok(()));
+    // The read after the add's answer has the tag; the removal not yet answered holds
+    // it out.
+    gate.reached(2).await;
+    let changed = field_of(&before, "changed").value;
+    let state = until(&viewer, "the read after the add", |s| {
+        field_of(s, "changed").value != changed
+    })
+    .await;
+    assert!(tag_names(&state).is_empty(), "{:?}", tag_names(&state));
+    gate.release();
+    assert_eq!(removing.await.unwrap(), Ok(()));
+    assert!(owner.item(id).await.unwrap().tags.is_empty());
+    assert!(tag_names(&viewer.state()).is_empty());
 }

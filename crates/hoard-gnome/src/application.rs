@@ -139,6 +139,10 @@ pub struct App {
     start_failure: RefCell<Option<SharingFailure>>,
     /// Whether the shell says the user may administer the library.
     administer: Cell<bool>,
+    /// Whether the shell says the user may edit items.
+    edit: Cell<bool>,
+    /// Set once the app is quitting, while the edits on their way are waited for.
+    quitting: Cell<bool>,
     /// Keeps the app running while the server stops, with its window hidden.
     hold: RefCell<Option<gio::ApplicationHoldGuard>>,
     /// Events that arrived while others were being handled.
@@ -177,6 +181,8 @@ impl App {
             sharing: RefCell::new((false, Vec::new())),
             start_failure: RefCell::new(None),
             administer: Cell::new(false),
+            edit: Cell::new(false),
+            quitting: Cell::new(false),
             hold: RefCell::new(None),
             queue: RefCell::new(VecDeque::new()),
             busy: Cell::new(false),
@@ -323,7 +329,7 @@ impl App {
     pub fn activate(self: &Rc<Self>) {
         // A launch while the server stops for quitting changes nothing: the window
         // stays hidden and the app quits as it was told.
-        if *self.supervisor.borrow().state() == LibraryState::Quitting {
+        if self.quitting.get() || *self.supervisor.borrow().state() == LibraryState::Quitting {
             return;
         }
         let first = !self.started.replace(true);
@@ -742,8 +748,13 @@ impl App {
         }
     }
 
-    /// Keeps the window's size, hides the window and stops the server, then quits.
+    /// Keeps the window's size, hides the window, waits for the edits on their way and stops
+    /// the server, then quits.
     fn quit_now(self: &Rc<Self>) {
+        // Quit twice during the wait for the edits sends one `Event::Quit`.
+        if self.quitting.replace(true) {
+            return;
+        }
         // Nothing is written after the cache is removed.
         if let Some(window) = &*self.window.borrow() {
             window.stop_fetches();
@@ -761,7 +772,17 @@ impl App {
             window.hide();
         }
         self.close_share();
-        self.handle(Event::Quit);
+        // The edits on their way are waited for, two seconds at most, before the library
+        // is stopped; the main loop runs meanwhile.
+        let app = self.clone();
+        glib::spawn_future_local(async move {
+            crate::pending::app()
+                .wait_idle(async {
+                    glib::timeout_future(crate::pending::QUIT_WAIT).await;
+                })
+                .await;
+            app.handle(Event::Quit);
+        });
     }
 
     /// The development copy's item to reopen; none in the app.
@@ -977,6 +998,7 @@ impl App {
                     window.shell_changed(&state);
                 }
                 app.administer.set(state.abilities.administer);
+                app.edit.set(state.abilities.edit);
                 app.update_share_enabled();
             }
         });
@@ -1175,7 +1197,7 @@ impl App {
     /// Opens Keyboard Shortcuts over the window.
     fn show_shortcuts(self: &Rc<Self>) {
         if let Some(window) = &*self.window.borrow() {
-            dialogs::shortcuts().present(Some(window.widget()));
+            dialogs::shortcuts(self.edit.get()).present(Some(window.widget()));
         }
     }
 

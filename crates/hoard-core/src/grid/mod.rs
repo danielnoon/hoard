@@ -612,21 +612,36 @@ impl Inner {
 }
 
 impl Data {
+    /// Asks for the pages to be read again with the same snapshot. A page whose refresh
+    /// read is already out may have been read before this change, so it is read once
+    /// more after that read answers.
+    fn ask_refresh(&mut self, pages: impl IntoIterator<Item = u32>) {
+        for page in pages {
+            if self.refresh.contains(&page) && self.items.in_flight.contains(&page) {
+                self.refresh_again.insert(page);
+            } else {
+                self.refresh.insert(page);
+            }
+        }
+    }
+
     /// Does what a reaction to a notice asks; `holding` is the pages the notice's items
     /// are loaded in, if all are.
     fn apply(&mut self, reaction: Reaction, holding: Option<std::collections::BTreeSet<u32>>) {
         match reaction {
             Reaction::Ignore => {}
+            // With a viewer open nothing moves: this device's change is met as another's,
+            // the loaded pages of the items it names read again in place.
+            Reaction::ReloadNow if !self.viewers.is_empty() => match holding {
+                Some(pages) => self.ask_refresh(pages),
+                None => self.state.may_have_changed = true,
+            },
             // While the first reads are out, one more reload waits for them.
-            // With a viewer open nothing moves: this device's change is another's.
-            Reaction::ReloadNow if !self.viewers.is_empty() => {
-                self.state.may_have_changed = true;
-            }
             Reaction::ReloadNow if self.learning() => self.reload_pending = true,
             Reaction::ReloadNow => self.begin_generation(true),
             Reaction::RefreshLoaded => {
                 if let Some(pages) = holding {
-                    self.refresh.extend(pages);
+                    self.ask_refresh(pages);
                 }
             }
             Reaction::MayHaveChanged => self.state.may_have_changed = true,
@@ -648,6 +663,10 @@ impl Data {
         }
         self.list_mut(kind).in_flight.remove(&page);
         let refreshing = kind == ListKind::Items && self.refresh.remove(&page);
+        // A page evicted meanwhile is not loaded, and is not read again.
+        if self.refresh_again.remove(&page) && refreshing && self.items.pages.contains_key(&page) {
+            self.refresh.insert(page);
+        }
         let answer = match answer {
             Ok(answer) => answer,
             Err(error) => {

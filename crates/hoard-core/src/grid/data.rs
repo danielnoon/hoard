@@ -82,6 +82,15 @@ pub(super) enum Job {
     },
 }
 
+/// What an answer says to forget of the order kept for the place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Forget {
+    /// The order the place refused, as its sort's text, if it is still the one kept.
+    Order(String),
+    /// The place is gone: whatever order it has.
+    Any,
+}
+
 pub(super) struct Data {
     pub state: GridState,
     /// Counts the changes of `state`, from 1.
@@ -100,6 +109,9 @@ pub(super) struct Data {
     pub nudge: bool,
     /// The order asked for, sent with each read; `None` is the place's default.
     pub requested: Option<Sort>,
+    /// `requested` was set by the app and no read of the place's items has answered in
+    /// it: a refusal of it fails the grid.
+    pub just_set: bool,
     pub has_children: bool,
     pub has_items: bool,
     pub children: List,
@@ -185,6 +197,7 @@ impl Data {
             viewers: BTreeSet::new(),
             nudge: false,
             requested,
+            just_set: false,
             has_children: matches!(
                 place,
                 Place::Collections | Place::Tags | Place::Collection { .. } | Place::Tag { .. }

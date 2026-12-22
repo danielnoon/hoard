@@ -256,7 +256,7 @@ impl Data {
 
     /// Begins a generation of the search's results or of the place again, without
     /// reading what the place and the fields already told.
-    fn begin_generation_keeping_place(&mut self, keep_tiles: bool) {
+    pub(super) fn begin_generation_keeping_place(&mut self, keep_tiles: bool) {
         let (info, fields) = (self.info, self.fields);
         self.begin_generation(keep_tiles);
         if info == Step::Done {
@@ -340,11 +340,13 @@ impl Data {
         })
     }
 
-    /// Takes the end of a search's first read, unless a later search was set.
-    pub(super) fn search_answered(&mut self, seq: u64, outcome: SearchOutcome) {
+    /// Takes the end of a search's first read, unless a later search was set. Returns
+    /// whether the library refused the text of the search set.
+    pub(super) fn search_answered(&mut self, seq: u64, outcome: SearchOutcome) -> bool {
         if seq != self.search_seq || self.state.search.is_none() {
-            return;
+            return false;
         }
+        let refused = matches!(outcome, SearchOutcome::Check(_));
         match outcome {
             SearchOutcome::Found(read, answer) => {
                 self.search_out = false;
@@ -355,7 +357,8 @@ impl Data {
                 self.items = List::default();
                 self.apply_mode();
                 let generation = self.generation;
-                self.answered(generation, ListKind::Items, 0, Ok(answer));
+                // A search's answer says nothing of the place's order.
+                let _ = self.answered(generation, ListKind::Items, 0, Ok(answer));
                 // What touched the search while its first read was out.
                 let after = std::mem::take(&mut self.after_install);
                 if after.reload {
@@ -378,6 +381,7 @@ impl Data {
                 self.failure_is_search = true;
             }
         }
+        refused
     }
 }
 

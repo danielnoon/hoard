@@ -105,8 +105,8 @@ workspace.
 
 ## State
 
-Approved by the owner, 2026-12-22. Step 1 (#29, `hoard-query`) is built and tested.
+Approved by the owner, 2026-12-22. Steps 1 to 5 (#29, #145, #146, #147, #161) are built; `tests/grid.rs` passes.
 
 ## Next step
 
-Step 2 (`kept.rs`).
+Step 6 (the viewer's thumbnail, #168), then the design files.

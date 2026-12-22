@@ -597,7 +597,9 @@ before any request) and `HoardCore`:
   been read, as a custom field only once the fields have.
   `set_order` reads the place's lists again and keeps the place's read and the fields
   already read, unless the grid has failed, `may_have_changed`, or waits to reload for
-  this device's own change: then it reads everything again.
+  this device's own change, or what it holds of the place or the fields may be wrong (a
+  read of one failed, or a search was installed or ended while the grid
+  `may_have_changed` or waited to reload): then it reads everything again.
   - **A kept order the place refuses.** When the first read of the items is refused as
     `invalid_request` in an order the place was read in before or that came from
     `kept.json` (its field was deleted, or its collection became smart), the grid reads
@@ -606,7 +608,8 @@ before any request) and `HoardCore`:
     an order just set that the place refuses fails the grid as `Refused`. A collection or
     tag found `Gone` has its kept order forgotten; the recent searches made in it stay
     (owner's choice, 2026-12-19). An order kept meanwhile by another grid is not the one
-    refused and stays; a failure to save is not an error.
+    refused and stays; a failure to save is not an error. A search that had failed stays
+    failed over the fallback: the failure is the search's.
   - **Search.** `set_search(Some(GridSearch { text, everywhere }))` shows the items a
     query matches in place of the place's own, flat (`children_count` 0), and
     `set_search(None)` shows the place again in its kept order (a generation of the
@@ -669,8 +672,8 @@ before any request) and `HoardCore`:
     the library and `forget_searches()` empties them; each save is at once, and one that
     fails is `GridError::Failed`. A search kept before the library answered is dropped
     from them when the library refuses its text (`invalid_query`, or a query too long to
-    send); a saved query that is wrong, or any other failure, drops nothing (owner's
-    choice, 2026-12-19). They are `recent_searches` in `kept.json`, an entry
+    send), even if the search was since left or its grid dropped; a saved query that is
+    wrong, or any other failure, drops nothing (owner's choice, 2026-12-19). They are `recent_searches` in `kept.json`, an entry
     per search of `text`, `place` (as for `orders`) and `everywhere`; a file with none still
     loads, and an entry whose place this build does not know is left out.
   - **Tiles are one space, the children first, then the items.** `show(first, count)`

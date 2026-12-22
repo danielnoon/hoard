@@ -117,40 +117,9 @@ Approved by the owner, 2026-12-22. Built: 57888f1b, e98594aa, 5b187001. finish-s
 - Step 5: reviewed on Opus: 4 defects, 6 missing tests, 1 hardening. All to be fixed as
   under Next step.
 
+The five review fixes are built, each with a test (implementer, 2026-12-22). Not yet
+checked by the orchestrator or by CI.
+
 ## Next step
 
-The implementer makes these review fixes, test first, then reports:
-
-1. **`set_order` after a failed or stale place read** (review 1). `Step::Done` means
-   answered, not read. `Data` gains `place_stale: bool`: what is held of the place or the
-   fields is not known to be as the library has it. Set by a failed read of the info or
-   the fields, and by `begin_generation_keeping_place` when `may_have_changed` or
-   `reload_pending` was set as it began. A full `begin_generation` clears it, a keeping
-   one carries it over. Move the body of `set_order`'s `mutate` into a method of `Data`;
-   it reads the lists alone only when `place_stale` is false too. Unit tests on `Data`:
-   each condition alone (failure, `reload_pending`, `may_have_changed`, a failed info, a
-   failed fields read, `may_have_changed` then a search installed and left) gives a full
-   read; none gives a light one. Integration: fields fail once, then `set_order` offers
-   the custom field.
-2. **A refused search leaves the recents whatever the user did since** (review 2).
-   `search_answered` goes back to returning nothing. `run_search` drops the search on any
-   `SearchOutcome::Check`, before the `stopped` check and before `mutate`, so the list is
-   right when the state is announced; and once more after `mutate`, for a `keep_search`
-   that came in between. Say both reasons in a comment. Tests: kept, then the search left
-   while its read is held, then refused: gone from the list. A text too long to send,
-   kept, is gone too.
-3. **The fallback keeps a search's failure** (review 3). In `drop_refused_order`, when
-   `failure_is_search`, `failure` and that flag survive `begin_generation`. Test the
-   sequence: the place's first items read held, a search that fails, then the 400: still
-   `Failed` with `SearchAnswer::Failed`; after `set_search(None)` the place is shown in
-   its default order.
-4. **A suggestion inside an escape of an open quote** (review 4). In
-   `crates/hoard-core/src/query/mod.rs`, `replaced` for an unterminated string runs to
-   the real cursor: the later of `editing.end` and the cursor's byte. Correct its
-   comment. Test with `"a\|"b`.
-5. **Missing tests**: a tag found gone forgets its order; an order another grid kept
-   while the refused read was out stays; `keep_search`'s second look, made a small
-   method of `Data` and unit tested; `records::read` takes the thumbnail from a default
-   version that is not the page's first.
-
-Bring core.md to match where it says less than this.
+The orchestrator checks the review fixes, pushes and reads CI.

@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
@@ -51,6 +52,7 @@ class CoreStartupTest {
         assertTrue(error is IllegalStateException)
         assertEquals("no core", error!!.message)
         assertTrue(startup.ready)
+        assertNull(startup.made)
     }
 
     @Test
@@ -64,8 +66,10 @@ class CoreStartupTest {
         }
         inside.await()
         assertFalse(startup.ready)
+        assertNull(startup.made)
         go.countDown()
         assertEquals(1, startup.await())
+        assertEquals(1, startup.made)
     }
 
     @Test

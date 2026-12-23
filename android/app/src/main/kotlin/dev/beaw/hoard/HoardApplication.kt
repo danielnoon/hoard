@@ -51,10 +51,11 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
     /**
      * [okHttp] for the requests the app sends itself: the image loader's, the player's and
      * Open in another app's. The core sees the answers to its own requests; it is told of these.
+     * They come from pages that have the core; with none made there is nothing to tell.
      */
     val reportingOkHttp: OkHttpClient by lazy {
         okHttp.newBuilder()
-            .addInterceptor(AnswerReporter { url, status -> core.answered(url, status.toUShort()) })
+            .addInterceptor(AnswerReporter { url, status -> coreStartup.made?.answered(url, status.toUShort()) })
             .build()
     }
 

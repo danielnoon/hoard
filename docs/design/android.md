@@ -745,7 +745,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
 
 - **HTTP:** one OkHttp client, shared three ways (what the app sends itself goes through
   `reportingOkHttp`, the same client with an `AnswerReporter`, which tells the core of each
-  answer, `HoardCore.answered`): it implements the core's HTTP trait,
+  answer, `HoardCore.answered`, through `CoreStartup.made`: with no core made there is
+  nothing to tell): it implements the core's HTTP trait,
   and it backs the image loader and the media player. The trait's shape, and what its
   implementation must do, is in [core.md](core.md#the-http-trait).
 - **Core updates:** each listener the core offers is wrapped once as a Flow

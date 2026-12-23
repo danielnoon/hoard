@@ -239,7 +239,16 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   the answers to the requests it sends itself (`AnswerReporter`, below). While the banner is
   the page, a tab switch calls `retryNow` once (`retryOnActivity`), so the banner does not
   wait out the core's backoff, which doubles to 30 s, when nothing is being asked of the
-  library (owner, 2026-12-16). `pageOverViewer(connection)` is the rule for a place opened
+  library (owner, 2026-12-16). Nor does it wait for the person to do anything: while the
+  connection is `Retrying` and the app is on screen (`repeatOnLifecycle(STARTED)`, in
+  `HoardNavigation`), `checkWhileRetrying` asks the library's `GET /api/server-info` at once
+  and then 2 seconds after each check, and an answer ends `Retrying` as any other does (owner,
+  2026-12-22). `LibraryCheck` sends it, through `reportingOkHttp` with a 5-second limit, a new
+  connection each time (a kept one may be dead without saying so) and a dispatcher of its own
+  (so it does not queue behind thumbnails that hang). It is a request of its own and not a
+  `retryNow`, which cannot cut short an attempt that is hanging and would undo the backoff
+  from a server that opens the stream and drops it. In the background nothing is checked, and
+  the core's backoff runs alone. `pageOverViewer(connection)` is the rule for a place opened
   over a viewer: the banner whenever `Retrying`, else the place, which says itself that it
   could not load. `LibraryFrameLogic` (over
   the core, and the same `LocalNetworkGate` as pairing) combines `ShellModel.states()` and

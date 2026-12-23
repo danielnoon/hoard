@@ -8,6 +8,7 @@ import coil3.gif.AnimatedImageDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.http.AnswerReporter
+import dev.beaw.hoard.http.LibraryCheck
 import dev.beaw.hoard.http.OkHttpHttpClient
 import dev.beaw.hoard.secrets.KeystoreCipher
 import dev.beaw.hoard.secrets.KeystoreSecretStore
@@ -53,6 +54,9 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
             .addInterceptor(AnswerReporter { url, status -> core.answered(url, status.toUShort()) })
             .build()
     }
+
+    /** Asks a library that is being tried again whether it is back, over [reportingOkHttp]. */
+    val libraryCheck: LibraryCheck by lazy { LibraryCheck(reportingOkHttp) }
 
     /** The thumbnails the library answered 404 for, never asked for again in this process. */
     val missingThumbnails = MissingThumbnails()

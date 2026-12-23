@@ -45,6 +45,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.entryProvider
@@ -113,7 +115,13 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
     // The grids are the activity's, so the viewer reaches those of the library under it.
     val grids: GridsViewModel = viewModel { GridsViewModel(core) }
     // The frame's state is the activity's too: every page shows the same connection.
-    val frame = viewModel { LibraryViewModel(frameOver(core, context.applicationContext)) }
+    val libraryCheck = (context.applicationContext as HoardApplication).libraryCheck
+    val frame = viewModel { LibraryViewModel(frameOver(core, context.applicationContext), libraryCheck::ask) }
+    // Only while the app is on screen: nobody sees the banner otherwise, and it costs battery.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, frame) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { frame.keepChecking() }
+    }
     val inLibrary = Library in backStack
     LaunchedEffect(inLibrary) { if (!inLibrary) grids.closeAll() }
     // The grids of the places over a viewer are kept while their pages are on the stack.

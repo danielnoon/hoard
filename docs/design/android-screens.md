@@ -500,7 +500,9 @@ and the navigation stay.
   "Can’t reach Home library. Trying again…". It slides away with the bar as the grid
   scrolls down and returns with it (owner, 2026-12-16;
   [decision 0073](../decisions/0073-the-android-connection-banner-sits-above-the-bar.md)).
-  It has no button; the app keeps trying by itself. Tiles not yet loaded stay
+  It has no button; the app keeps trying by itself, every few seconds while it is on
+  screen, so the banner goes soon after the library is back with nothing touched (owner,
+  2026-12-22). Tiles not yet loaded stay
   empty wells.
 - **Can’t reach** (3) is shown on opening the app, or a library, that does not answer.
   The app keeps trying behind it, and Try again tries at once. The avatar still leads

@@ -276,7 +276,7 @@ mod bus_tests {
     }
 
     impl Bus {
-        fn start() -> Bus {
+        async fn start() -> Bus {
             let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::STDOUT_PIPE);
             launcher.set_child_setup(|| {
                 let _ = rustix::process::set_parent_process_death_signal(Some(Signal::KILL));
@@ -287,7 +287,8 @@ mod bus_tests {
                 .expect("dbus-daemon runs");
             let stdout = daemon.stdout_pipe().expect("piped");
             let address = gio::DataInputStream::new(&stdout)
-                .read_line_utf8(gio::Cancellable::NONE)
+                .read_line_utf8_future(glib::Priority::DEFAULT)
+                .await
                 .expect("reads its output")
                 .expect("the bus says its address")
                 .to_string();
@@ -364,6 +365,14 @@ mod bus_tests {
         glib::Variant::tuple_from_iter([code.to_variant(), results.end()])
     }
 
+    /// Runs `run`, and fails the test if it takes [`HANG`].
+    async fn bounded(run: impl Future<Output = ()>) {
+        match future::select(pin!(run), glib::timeout_future(HANG)).await {
+            Either::Left(_) => {}
+            Either::Right(_) => panic!("the test hung"),
+        }
+    }
+
     /// Runs `test` against a portal that answers each call with `portal`, whose
     /// `RequestBackground` returns a value of the type `handle_type`.
     fn with_portal_returning(
@@ -374,8 +383,8 @@ mod bus_tests {
         let context = glib::MainContext::new();
         context
             .with_thread_default(|| {
-                context.block_on(async {
-                    let bus = Bus::start();
+                context.block_on(bounded(async {
+                    let bus = Bus::start().await;
                     let server = bus.connect().await;
                     let xml = format!(
                         "<node><interface name='{BACKGROUND}'>\
@@ -418,17 +427,8 @@ mod bus_tests {
                         )
                         .await
                         .expect("takes the portal's name");
-                    let client = bus.connect().await;
-                    match futures_util::future::select(
-                        std::pin::pin!(test(client)),
-                        glib::timeout_future(HANG),
-                    )
-                    .await
-                    {
-                        futures_util::future::Either::Left(_) => {}
-                        futures_util::future::Either::Right(_) => panic!("the test hung"),
-                    }
-                });
+                    test(bus.connect().await).await;
+                }));
             })
             .expect("a context of the test's own");
     }
@@ -527,8 +527,13 @@ mod bus_tests {
 
     #[test]
     fn a_portal_that_never_answers_is_no_portal_once_the_limit_has_passed() {
+        let (send, received) = futures_channel::oneshot::channel();
+        let send = RefCell::new(Some(send));
         with_portal(
-            |call| {
+            move |call| {
+                if let Some(send) = send.borrow_mut().take() {
+                    let _ = send.send(());
+                }
                 let path = call.token_path();
                 call.return_handle(&path);
             },
@@ -538,6 +543,8 @@ mod bus_tests {
                 let ask = async { request(&client, false).await.expect("asks") };
                 assert_eq!(within(limit, ask).await, System::NoPortal);
                 assert!(started.elapsed() >= limit);
+                // The request reached the portal, however late on a slow machine.
+                received.await.expect("the portal got the request");
             },
         );
     }

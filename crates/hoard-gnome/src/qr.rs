@@ -8,7 +8,7 @@ use adw::prelude::*;
 use qrcode::{Color, QrCode};
 
 /// The code's side, in application pixels.
-const SIZE: i32 = 260;
+pub const SIZE: i32 = 260;
 /// The white square's corner radius, in pixels.
 const RADIUS: f64 = 12.0;
 /// The blank border around the modules, in modules.

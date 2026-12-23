@@ -109,15 +109,13 @@ pub struct App {
     window: RefCell<Option<Window>>,
     /// The upload list's last state, once the core is made.
     uploads: RefCell<Option<UploadListState>>,
-    /// The line last given to Background Apps.
-    status: RefCell<Option<String>>,
-    /// How many lines were given to it: a refusal of an earlier one forgets nothing.
-    statuses_asked: Cell<u64>,
+    /// The line given to Background Apps.
+    status: RefCell<background::StatusLine>,
     /// Whether the question before a quit is open.
     asking: Cell<bool>,
     /// What the system last said about background running; none has answered yet at
     /// first, which counts as no portal.
-    system: Cell<System>,
+    system: RefCell<background::Heard>,
     /// Started with `--background`: the first activation builds no window.
     windowless: Cell<bool>,
     /// Whether the library has been started: it is, once, at the first activation.
@@ -172,10 +170,11 @@ impl App {
             made: Arc::new(Mutex::new(None)),
             window: RefCell::new(None),
             uploads: RefCell::new(None),
-            status: RefCell::new(None),
-            statuses_asked: Cell::new(0),
+            status: RefCell::default(),
             asking: Cell::new(false),
-            system: Cell::new(background::initial(Profile::current())),
+            system: RefCell::new(background::Heard::new(background::initial(
+                Profile::current(),
+            ))),
             windowless: Cell::new(false),
             started: Cell::new(false),
             shown: Cell::new(0),
@@ -498,30 +497,25 @@ impl App {
     }
 
     /// Gives Background Apps the line for the library's state now, unless it was the last
-    /// one given.
+    /// one given; none while quitting.
     fn set_status(self: &Rc<Self>) {
         let line = background::status_line(
             self.supervisor.borrow().state(),
             self.sharing.borrow().on(),
             self.uploads.borrow().as_ref(),
         );
-        if self.status.borrow().as_ref() == Some(&line) {
+        let Some(line) = line else {
             return;
-        }
-        // Kept when asked, so that a line asked for before the portal answered this one
-        // is still given to it.
-        *self.status.borrow_mut() = Some(line.clone());
-        let asked = self.statuses_asked.get() + 1;
-        self.statuses_asked.set(asked);
+        };
+        let Some(asked) = self.status.borrow_mut().ask(&line) else {
+            return;
+        };
         let app = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            // Forgotten if the portal did not take it, so that the next change tries
-            // again.
             if !portal::set_status(&line).await
                 && let Some(app) = app.upgrade()
-                && app.statuses_asked.get() == asked
             {
-                app.status.borrow_mut().take();
+                app.status.borrow_mut().refused(asked);
             }
         });
     }
@@ -535,7 +529,8 @@ impl App {
         }
         // Closing that quits asks first, with the window still up.
         let run = self.settings.borrow().background().run;
-        let close = background::on_close(run, &self.system.get(), self.supervisor.borrow().state());
+        let system = self.system.borrow().system();
+        let close = background::on_close(run, &system, self.supervisor.borrow().state());
         if close == Close::Quit && self.unsent() > 0 {
             self.quit();
             return;
@@ -559,11 +554,12 @@ impl App {
             return;
         }
         let shown = self.shown.get();
+        let asked = self.system.borrow_mut().ask();
         let app = self.clone();
         glib::spawn_future_local(async move {
             let at_login = app.settings.borrow().background().at_login;
             let system = portal::request_background(at_login).await;
-            app.apply(system);
+            app.apply(asked, system);
             // Opened again while the portal answered: nothing to hide or quit.
             if app.shown.get() != shown {
                 return;
@@ -579,21 +575,24 @@ impl App {
         });
     }
 
-    /// Keeps what the system said and shows it in an open Preferences.
-    fn apply(&self, system: System) {
-        self.system.set(system);
-        self.show_switches();
+    /// Keeps the answer to request `asked`, unless a later one was made, and shows it in
+    /// an open Preferences.
+    fn apply(&self, asked: u64, system: System) {
+        if self.system.borrow_mut().answered(asked, system) {
+            self.show_switches();
+        }
     }
 
-    /// Asks the Background portal with the stored Start at Login, keeps its answer and
-    /// then calls `then` with it.
+    /// Asks the Background portal with the stored Start at Login, keeps its answer if no
+    /// later request was made, and calls `then` with it.
     fn ask_portal(self: &Rc<Self>, then: impl FnOnce(&Rc<App>, &System) + 'static) {
+        let asked = self.system.borrow_mut().ask();
         let app = self.clone();
         glib::spawn_future_local(async move {
             let at_login = app.settings.borrow().background().at_login;
             let system = portal::request_background(at_login).await;
             then(&app, &system);
-            app.apply(system);
+            app.apply(asked, system);
         });
     }
 
@@ -610,7 +609,7 @@ impl App {
             let shown = background::switches(
                 Profile::current(),
                 self.settings.borrow().background(),
-                &self.system.get(),
+                &self.system.borrow().system(),
             );
             preferences.show_switches(&shown);
         }
@@ -927,6 +926,10 @@ impl App {
                 } else {
                     self.change_sharing(sharing::Known::library_gone);
                 }
+                if !sharing::available(&state) {
+                    self.close_share();
+                }
+                self.update_share_enabled();
                 if let Some(window) = &*self.window.borrow() {
                     window.draw(&state);
                 }
@@ -1114,7 +1117,9 @@ impl App {
     }
 
     fn share_enabled(&self) -> bool {
-        self.core.borrow().is_some() && self.administer.get()
+        self.core.borrow().is_some()
+            && self.administer.get()
+            && sharing::available(self.supervisor.borrow().state())
     }
 
     fn set_share_enabled(&self, enabled: bool) {
@@ -1182,9 +1187,10 @@ impl App {
             } {
                 eprintln!("hoard-gnome: sharing could not be turned on again: {failure:?}");
             }
-            app.change_sharing(|known| match &answer {
-                Ok(state) => known.reopened(ticket, Ok(state)),
-                Err(failure) => known.reopened(ticket, Err(failure.clone())),
+            let present = model.state();
+            app.change_sharing(|known| {
+                let answer = answer.as_ref().map_err(Clone::clone);
+                known.reopened(ticket, answer, &present);
             });
         });
     }
@@ -1217,6 +1223,7 @@ impl App {
         };
         let weak = Rc::downgrade(self);
         let start_failure = self.sharing.borrow().start_failure().cloned();
+        let shared = model.clone();
         let share = Rc::new(ShareDialog::new(
             model,
             start_failure,
@@ -1245,7 +1252,8 @@ impl App {
         share.dialog().connect_closed(move |_| {
             if let Some(app) = weak.upgrade() {
                 app.share.borrow_mut().take();
-                app.sharing.borrow_mut().dialog_closed();
+                let present = shared.state();
+                app.change_sharing(|known| known.dialog_closed(&present));
             }
         });
         share.dialog().present(Some(&parent));

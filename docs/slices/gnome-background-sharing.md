@@ -137,47 +137,10 @@ No new dependency.
 
 ## State
 
-Approved by the owner, 2026-12-22. Built, steps 1 to 6 (2026-12-23). The crate's tests and
-clippy pass locally; CI has not run.
-
-Two points for the review:
-
-- The dialog's first draw is from `model.state()` as it opens, so that it does not show
-  off before the first told state.
-- A flip answered after the dialog closed reaches `Known` from the command's result
-  (`on_flipped`), since no more states are told.
+Approved by the owner, 2026-12-22. Built, steps 1 to 6, and the nine points of the review
+and the added check (2026-12-23). The crate's tests and clippy pass locally; CI has not run.
 
 ## Next step
 
-The review (Opus) and the orchestrator's look at the running app, 2026-12-23. Fix these:
-
-1. **The sentence for a link too long for a code** is squeezed into a column one word wide in
-   the running app. It takes the card's width, or the code's at least (the stack's page is
-   not to be narrower than the code), wrapped and centred.
-2. **The Share dialog and a library that is not there**, the added acceptance check above.
-   `gnome-screens.md` already says it; `share_enabled` and `perform(Draw)` are the places.
-3. **Portal answers out of order**: requests are numbered, and only the latest one's answer is
-   applied; an earlier one that times out later changes nothing. The rule is GTK-free and
-   tested. What waits on its own request (`then` in `ask_portal`, `close_window`) still goes on
-   with the answer it got.
-4. **`Flip`** can stay pending: `ask(true)`, told on settled, told off settled, `answered(true)`.
-   A settled state that agrees with what was asked, told since `ask`, ends the flip at the
-   answer. That sequence is a test.
-5. **The status line while quitting**: none is set in `Quitting`, so a library that never ran
-   is not said to run. `status_line` gives an `Option`, or the caller skips it; the unit test
-   that asserts "Library running" for it changes.
-6. **`Known` and the dialog's end**: when the dialog closes, `Known` is told the model's present
-   state (`model.state()`), so that a state queued but not yet handled is not lost; and a
-   reopen's answer that comes after its ticket was withdrawn has `Known` told the model's
-   present state in place of being dropped, while the library is still the one it was made for.
-   Tests for the sequences in `Known`.
-7. **Portal tests**: the fake bus's start, its connections and `RequestName` are bounded by
-   `HANG` too, and the limit test asserts that the fake got the request.
-8. **`set_status`**: move the rule for the line asked, taken or refused into a small GTK-free
-   type with tests of A, B, A and of a refusal with and without another line asked meanwhile.
-9. `gnome.md`: a library that fails after the window was closed but before the portal answered
-   quits, rather than staying; and whatever the points above change.
-
-Seen by the orchestrator, headless, on a7f497d9: the Address rows are the same objects after New
-Code; the switch goes off and on without jumping back; after four kills Preferences says
-"Stopped" and sharing "Off".
+The orchestrator: push and read CI; see headless the sentence for a link too long for a
+code, and the Share dialog closing when the library stops.

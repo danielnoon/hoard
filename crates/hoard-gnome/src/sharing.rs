@@ -4,6 +4,7 @@
 use hoard_core::sharing::{CodeView, SharingFailure, SharingState};
 
 use crate::strings;
+use crate::supervisor::LibraryState;
 
 /// The port the app's bundled server listens on when sharing is on: the server's
 /// default, which the app does not change (issue #51).
@@ -109,6 +110,12 @@ pub fn code_failure_reason(code: &CodeView, failed_here: Option<&str>) -> String
         .to_owned()
 }
 
+/// Whether the Share dialog may be open: not while the library is stopped or could not
+/// start, and not while quitting. A restart, automatic or asked for, is a start.
+pub fn available(library: &LibraryState) -> bool {
+    matches!(library, LibraryState::Starting { .. } | LibraryState::Ready)
+}
+
 /// What the app knows of sharing, for Preferences, Background Apps and the dialog.
 #[derive(Default)]
 pub struct Known {
@@ -121,6 +128,7 @@ pub struct Known {
     start_failure: Option<SharingFailure>,
     /// The ticket of the reopen whose answer is waited for.
     reopen: Option<u64>,
+    /// Counts the times the library became ready: a reopen's ticket is its number.
     tickets: u64,
 }
 
@@ -130,8 +138,8 @@ impl Known {
     pub fn library_ready(&mut self, remembered: bool) -> Option<u64> {
         self.library_gone();
         self.ready = true;
+        self.tickets += 1;
         if remembered {
-            self.tickets += 1;
             self.reopen = Some(self.tickets);
         }
         self.reopen
@@ -145,10 +153,21 @@ impl Known {
         };
     }
 
-    /// The `answer` to the reopen of `ticket`. A reopen that failed leaves sharing off
-    /// whatever the state says, since the server was started closed.
-    pub fn reopened(&mut self, ticket: u64, answer: Result<&SharingState, SharingFailure>) {
+    /// The `answer` to the reopen of `ticket`, with the model's `present` state. A reopen
+    /// that failed leaves sharing off whatever the state says, since the server was
+    /// started closed. Once a newer state has withdrawn the ticket the answer is out of
+    /// date, and the present state is taken; an earlier library's changes nothing.
+    pub fn reopened(
+        &mut self,
+        ticket: u64,
+        answer: Result<&SharingState, SharingFailure>,
+        present: &SharingState,
+    ) {
+        if ticket != self.tickets {
+            return;
+        }
         if self.reopen != Some(ticket) {
+            self.told(present);
             return;
         }
         self.reopen = None;
@@ -180,8 +199,10 @@ impl Known {
         }
     }
 
-    /// The dialog, which shows the start-up failure, was closed.
-    pub fn dialog_closed(&mut self) {
+    /// The dialog, which shows the start-up failure, was closed with the model in the
+    /// `present` state. No more states are told, and one may still be on its way.
+    pub fn dialog_closed(&mut self, present: &SharingState) {
+        self.told(present);
         self.start_failure = None;
     }
 
@@ -205,6 +226,9 @@ pub struct Flip {
     answer: Option<bool>,
     /// The last told state's switch, when that state was settled.
     settled: Option<bool>,
+    /// Whether a settled state told since the flip, and before its answer, had what was
+    /// asked.
+    agreed: bool,
 }
 
 impl Flip {
@@ -212,12 +236,13 @@ impl Flip {
     pub fn ask(&mut self, on: bool) {
         self.asked = Some(on);
         self.answer = None;
+        self.agreed = false;
     }
 
     /// The command answered with the switch `on`.
     pub fn answered(&mut self, on: bool) {
         self.answer = Some(on);
-        if self.settled == Some(on) {
+        if self.settled == Some(on) || self.agreed {
             self.asked = None;
         }
     }
@@ -233,6 +258,7 @@ impl Flip {
         if self.answer.is_some() && self.settled.is_some() {
             self.asked = None;
         }
+        self.agreed |= self.settled.is_some() && self.settled == self.asked;
     }
 
     /// What the switch shows instead of the told state, while the flip is not over.
@@ -438,7 +464,7 @@ mod tests {
         assert_eq!(known.library_ready(false), None);
         assert_eq!(knows(&known), (false, 0, None));
         let ticket = known.library_ready(true).expect("a reopen to make");
-        known.reopened(ticket, Ok(&state(true, false)));
+        known.reopened(ticket, Ok(&state(true, false)), &state(false, false));
         assert_eq!(knows(&known), (true, 1, None));
         // A library that is ready again forgets all of it.
         known.library_ready(false);
@@ -449,14 +475,14 @@ mod tests {
     fn a_reopen_that_fails_leaves_sharing_off_whatever_the_state_says() {
         let mut known = Known::default();
         let ticket = known.library_ready(true).unwrap();
-        known.reopened(ticket, Ok(&failed(true)));
+        known.reopened(ticket, Ok(&failed(true)), &state(false, false));
         assert_eq!(knows(&known), (false, 0, Some(&SharingFailure::PortInUse)));
 
         let ticket = known.library_ready(true).unwrap();
         let failure = SharingFailure::Failed {
             detail: "no runtime".to_owned(),
         };
-        known.reopened(ticket, Err(failure.clone()));
+        known.reopened(ticket, Err(failure.clone()), &state(false, false));
         assert_eq!(knows(&known), (false, 0, Some(&failure)));
     }
 
@@ -465,29 +491,51 @@ mod tests {
         let mut known = Known::default();
         let ticket = known.library_ready(true).unwrap();
         known.library_gone();
-        known.reopened(ticket, Ok(&state(true, false)));
+        known.reopened(ticket, Ok(&state(true, false)), &state(false, false));
         assert_eq!(knows(&known), (false, 0, None));
         // Nor does it after the library came back and another was asked.
         let next = known.library_ready(true).unwrap();
         assert_ne!(next, ticket);
-        known.reopened(ticket, Ok(&state(true, false)));
+        known.reopened(ticket, Ok(&state(true, false)), &state(false, false));
         assert_eq!(knows(&known), (false, 0, None));
-        known.reopened(next, Ok(&state(true, false)));
+        known.reopened(next, Ok(&state(true, false)), &state(false, false));
         assert!(known.on());
     }
 
     #[test]
-    fn a_reopen_answered_after_a_newer_settled_state_was_told_changes_nothing() {
+    fn a_reopen_answered_after_a_newer_settled_state_was_told_takes_the_present_one() {
         let mut known = Known::default();
         let ticket = known.library_ready(true).unwrap();
         // A state still changing is not newer than the reopen's answer.
         known.told(&state(false, true));
-        known.reopened(ticket, Ok(&state(true, false)));
+        known.reopened(ticket, Ok(&state(true, false)), &state(false, false));
         assert!(known.on());
 
         let ticket = known.library_ready(true).unwrap();
         known.told(&state(false, false));
-        known.reopened(ticket, Ok(&state(true, false)));
+        // Turned on since, which no one was told.
+        known.reopened(ticket, Ok(&state(false, false)), &state(true, false));
+        assert_eq!(knows(&known), (true, 1, None));
+    }
+
+    #[test]
+    fn a_reopen_of_an_earlier_library_does_not_take_the_present_state() {
+        let mut known = Known::default();
+        let ticket = known.library_ready(true).unwrap();
+        known.library_ready(false);
+        known.reopened(ticket, Ok(&state(true, false)), &state(true, false));
+        assert_eq!(knows(&known), (false, 0, None));
+    }
+
+    #[test]
+    fn a_dialog_that_closes_leaves_the_present_state_known() {
+        let mut known = Known::default();
+        known.library_ready(false);
+        // Turned on in the dialog, with that state still on its way.
+        known.dialog_closed(&state(true, false));
+        assert_eq!(knows(&known), (true, 1, None));
+        known.library_gone();
+        known.dialog_closed(&state(true, false));
         assert_eq!(knows(&known), (false, 0, None));
     }
 
@@ -509,9 +557,9 @@ mod tests {
     fn the_start_up_failure_is_forgotten_when_the_dialog_closes() {
         let mut known = Known::default();
         let ticket = known.library_ready(true).unwrap();
-        known.reopened(ticket, Ok(&failed(false)));
+        known.reopened(ticket, Ok(&failed(false)), &state(false, false));
         assert!(known.start_failure().is_some());
-        known.dialog_closed();
+        known.dialog_closed(&state(false, false));
         assert_eq!(known.start_failure(), None);
     }
 
@@ -580,5 +628,34 @@ mod tests {
         assert_eq!(rows(&on, None), rows(&renewed, None));
         assert_eq!(rows(&state(false, true), Some(true)), Rows::Spinner);
         assert_eq!(rows(&state(false, false), None), Rows::None);
+    }
+
+    #[test]
+    fn a_settled_state_that_agreed_with_what_was_asked_ends_the_flip_at_its_answer() {
+        let mut flip = Flip::default();
+        flip.ask(true);
+        flip.told(&state(true, false));
+        flip.told(&state(false, false));
+        flip.answered(true);
+        assert_eq!(flip.pending(), None);
+        // One told before the flip does not count.
+        flip.told(&state(true, false));
+        flip.told(&state(false, false));
+        flip.ask(true);
+        flip.answered(true);
+        assert_eq!(flip.pending(), Some(true));
+    }
+
+    #[test]
+    fn sharing_is_out_of_reach_only_while_the_library_is_not_there() {
+        use crate::supervisor::Failure;
+        assert!(available(&LibraryState::Ready));
+        // An automatic restart is a start.
+        for shown in [false, true] {
+            assert!(available(&LibraryState::Starting { shown }));
+        }
+        assert!(!available(&LibraryState::Stopped));
+        assert!(!available(&LibraryState::CouldNotStart(Failure::Other)));
+        assert!(!available(&LibraryState::Quitting));
     }
 }

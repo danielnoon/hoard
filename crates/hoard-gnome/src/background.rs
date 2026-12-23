@@ -10,6 +10,72 @@ use crate::settings::Background;
 use crate::strings;
 use crate::supervisor::LibraryState;
 
+/// What the system last said about background running. Its requests are numbered, so
+/// that one answered or given up on late does not undo a later one's answer.
+pub struct Heard {
+    system: System,
+    asked: u64,
+}
+
+impl Heard {
+    pub fn new(initial: System) -> Heard {
+        Heard {
+            system: initial,
+            asked: 0,
+        }
+    }
+
+    /// A request is being made: the number its answer is given with.
+    pub fn ask(&mut self) -> u64 {
+        self.asked += 1;
+        self.asked
+    }
+
+    /// Keeps `system`, the answer to request `number`, if that is the latest one; whether
+    /// it did.
+    pub fn answered(&mut self, number: u64, system: System) -> bool {
+        let latest = number == self.asked;
+        if latest {
+            self.system = system;
+        }
+        latest
+    }
+
+    pub fn system(&self) -> System {
+        self.system
+    }
+}
+
+/// The line given to Background Apps.
+#[derive(Default)]
+pub struct StatusLine {
+    /// The last one asked for, unless the portal refused it.
+    line: Option<String>,
+    asked: u64,
+}
+
+impl StatusLine {
+    /// The number to give `line` with, or none if it is the last one asked for. It counts
+    /// as given from now, so that a line asked before the portal answered is compared
+    /// with this one.
+    pub fn ask(&mut self, line: &str) -> Option<u64> {
+        if self.line.as_deref() == Some(line) {
+            return None;
+        }
+        self.line = Some(line.to_owned());
+        self.asked += 1;
+        Some(self.asked)
+    }
+
+    /// The portal did not take the line of `number`: it is forgotten, so that the next
+    /// change tries again, unless another was asked meanwhile.
+    pub fn refused(&mut self, number: u64) {
+        if number == self.asked {
+            self.line = None;
+        }
+    }
+}
+
 /// What closing the window does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Close {
@@ -113,18 +179,19 @@ pub fn switches(profile: Profile, settings: Background, system: &System) -> Swit
 
 /// The line Background Apps shows while Hoard has no window: that the library is stopped
 /// or starting, else the files being added while there are any, else whether the library
-/// is shared.
+/// is shared. None while quitting, when there is nothing left to say.
 pub fn status_line(
     library: &LibraryState,
     shared: bool,
     uploads: Option<&UploadListState>,
-) -> String {
-    match library {
+) -> Option<String> {
+    let line = match library {
+        LibraryState::Quitting => return None,
         LibraryState::Stopped | LibraryState::CouldNotStart(_) => {
             strings::background_library_stopped().to_owned()
         }
         LibraryState::Starting { .. } => strings::background_library_starting().to_owned(),
-        _ => {
+        LibraryState::Ready => {
             if let Some(line) = uploads.and_then(progress::background_line) {
                 line
             } else if shared {
@@ -133,7 +200,8 @@ pub fn status_line(
                 strings::background_library_running().to_owned()
             }
         }
-    }
+    };
+    Some(line)
 }
 
 #[cfg(test)]
@@ -272,8 +340,14 @@ mod tests {
 
     #[test]
     fn the_status_line_says_the_library_runs_and_whether_it_is_shared() {
-        assert_eq!(status_line(&RUNNING, false, None), "Library running");
-        assert_eq!(status_line(&RUNNING, true, None), "Shared on the network");
+        assert_eq!(
+            status_line(&RUNNING, false, None).as_deref(),
+            Some("Library running")
+        );
+        assert_eq!(
+            status_line(&RUNNING, true, None).as_deref(),
+            Some("Shared on the network")
+        );
     }
 
     #[test]
@@ -294,13 +368,19 @@ mod tests {
             busy: finished < 12,
         };
         let busy = state(UploadRowState::Waiting, 7);
-        assert_eq!(status_line(&RUNNING, true, Some(&busy)), "Adding 5 files");
+        assert_eq!(
+            status_line(&RUNNING, true, Some(&busy)).as_deref(),
+            Some("Adding 5 files")
+        );
         let idle = state(UploadRowState::Added { item: None }, 12);
         assert_eq!(
-            status_line(&RUNNING, true, Some(&idle)),
-            "Shared on the network"
+            status_line(&RUNNING, true, Some(&idle)).as_deref(),
+            Some("Shared on the network")
         );
-        assert_eq!(status_line(&RUNNING, false, Some(&idle)), "Library running");
+        assert_eq!(
+            status_line(&RUNNING, false, Some(&idle)).as_deref(),
+            Some("Library running")
+        );
     }
 
     #[test]
@@ -309,16 +389,19 @@ mod tests {
             LibraryState::Stopped,
             LibraryState::CouldNotStart(Failure::Other),
         ] {
-            assert_eq!(status_line(&library, true, None), "Library stopped");
+            assert_eq!(
+                status_line(&library, true, None).as_deref(),
+                Some("Library stopped")
+            );
         }
         for shown in [false, true] {
             let library = LibraryState::Starting { shown };
-            assert_eq!(status_line(&library, true, None), "Starting the library");
+            assert_eq!(
+                status_line(&library, true, None).as_deref(),
+                Some("Starting the library")
+            );
         }
-        assert_eq!(
-            status_line(&LibraryState::Quitting, false, None),
-            "Library running"
-        );
+        assert_eq!(status_line(&LibraryState::Quitting, false, None), None);
     }
 
     #[test]
@@ -350,5 +433,41 @@ mod tests {
             on_close(true, &initial(Profile::App), &RUNNING),
             Close::Hide
         );
+    }
+
+    #[test]
+    fn only_the_latest_request_has_its_answer_applied() {
+        let mut heard = Heard::new(System::NoPortal);
+        let first = heard.ask();
+        let second = heard.ask();
+        // An earlier one answers while the latest is out, and again after it.
+        assert!(!heard.answered(first, System::Refused));
+        assert_eq!(heard.system(), System::NoPortal);
+        assert!(heard.answered(second, ALLOWED));
+        assert!(!heard.answered(first, System::NoPortal));
+        assert_eq!(heard.system(), ALLOWED);
+    }
+
+    #[test]
+    fn a_line_is_asked_when_it_differs_from_the_last_one_asked() {
+        let mut line = StatusLine::default();
+        assert!(line.ask("a").is_some());
+        assert_eq!(line.ask("a"), None);
+        assert!(line.ask("b").is_some());
+        // The portal has not answered for "b" yet: "a" again is still asked.
+        assert!(line.ask("a").is_some());
+    }
+
+    #[test]
+    fn a_refused_line_is_forgotten_unless_another_was_asked_meanwhile() {
+        let mut line = StatusLine::default();
+        let asked = line.ask("a").unwrap();
+        line.refused(asked);
+        assert!(line.ask("a").is_some());
+
+        let first = line.ask("b").unwrap();
+        line.ask("a").unwrap();
+        line.refused(first);
+        assert_eq!(line.ask("a"), None);
     }
 }

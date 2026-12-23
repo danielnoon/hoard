@@ -85,9 +85,10 @@ keep running but be invisible to Background Apps and unstoppable from it. See
 What the app does today. The Background Apps line, set while the app has no window, is
 "Library stopped" when the library stopped or could not start, "Starting the library"
 while it starts, else "Adding 5 files" while the upload list is busy, else "Shared on the
-network" while sharing is on, else "Library running". It is given to the portal only when
-it differs from the last one given; one the portal does not take is forgotten, unless
-another was given meanwhile, so that the next change tries again.
+network" while sharing is on, else "Library running"; none is set while quitting. It is
+given to the portal only when it differs from the last one given; one the portal does not
+take is forgotten, unless another was given meanwhile, so that the next change tries again
+(`StatusLine` in `background.rs`).
 
 - **Where things are** (`paths.rs`). The library is `hoard/library` in GLib's user data
   directory; the core's store (the paired libraries and what the device keeps) is
@@ -166,8 +167,10 @@ another was given meanwhile, so that the next change tries again.
   library stopped or not started, it quits at once. Otherwise it asks the portal
   ([below](#background-permission)) with the stored Start at Login and then does what
   `on_close` says: hide (set the status line through `SetStatus`) when the system allows
-  it or there is no portal, quit when it refuses. A launch that shows the window while
-  the portal is being asked cancels the quit.
+  it or there is no portal, quit when it refuses. It goes by the library's state when
+  the answer comes, so a library that fails after the window was closed and before the
+  portal answered quits rather than stays. A launch that shows the window while the portal
+  is being asked cancels the quit.
   Ctrl+W is the `win.close` action: with a dialog open it closes the top one with
   `AdwDialog::close`, as its close button does (an alert dialog gives its close
   response), not as Escape, which first leaves a subpage or a list of suggestions; with
@@ -215,7 +218,10 @@ background running is off
   `autostart`; response 0 with `background` true is allowed, `background` false or
   response 1 is refused, and an error, any other response, or a `Response` that is not
   `(ua{sv})` is "no portal". So is a request not answered within 30 seconds, the bus and
-  the call included; the portal's own dialog is left open. `SetStatus` is called the same
+  the call included; the portal's own dialog is left open. Requests are numbered, and
+  only the latest one's answer is kept and shown (`Heard` in `background.rs`): an earlier
+  one answered or given up on later changes nothing, though what waits on it, the
+  windowless start or a close, goes on with the answer it got. `SetStatus` is called the same
   way and its errors only logged. The calls are tested against a fake portal on a private
   bus ([tooling.md](tooling.md#build-environment)).
 - Every request passes the current "start windowless at login" setting as `autostart`.
@@ -260,16 +266,23 @@ permission while the app runs, and starting windowless at login.
 `sharing.rs` holds the rules without GTK. `Known` is what the app knows of sharing, for
 Preferences' row, the Background Apps line and the dialog: whether it is on, the
 addresses, and why it could not be turned on again at start. It changes with the library
-becoming ready or going away, with the answer to the reopen at start (ignored once the
-library went away or a newer settled state was told), with the states the dialog's
-listener is told while the library is ready, and with the dialog closing, which forgets
-the start-up failure. A flip answered after the dialog closed is taken from the command's
-result, since no more states are told.
+becoming ready or going away, with the answer to the reopen at start, with the states the
+dialog's listener is told while the library is ready, and with the dialog closing, which
+takes the model's present state (a state told but not yet handled is not lost) and forgets
+the start-up failure. A reopen answered after a newer settled state was told takes the
+model's present state instead; one of a library that has gone changes nothing. A flip
+answered after the dialog closed is taken from the command's result, since no more states
+are told.
+
+While the library is stopped or could not start (`sharing::available`), an open dialog is
+closed and the `app.share` action is disabled, which takes away the menu's item and
+Preferences' row. A restart is a start, so an automatic one leaves the dialog open.
 
 The dialog (`share_dialog.rs`) draws the states its listener is told, after the model's
 state at the moment it opens. A command's result only stores the switch and ends the
 flip: `Flip` keeps what the person asked for until a settled told state agrees with the
-answer, or one is told after it, so the switch does not jump back. The Address rows are
+answer, one is told after it, or one told since the flip already had what was asked, so
+the switch does not jump back and does not stay waiting. The Address rows are
 rebuilt only when they differ (`Rows`), which keeps the focus in one while a code is
 renewed.
 

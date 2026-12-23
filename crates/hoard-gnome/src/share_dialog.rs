@@ -187,7 +187,8 @@ impl ShareDialog {
             .label(strings::code_too_long())
             .wrap(true)
             .max_width_chars(30)
-            .halign(gtk::Align::Center)
+            // Never narrower than the code, whose place it takes.
+            .width_request(qr::SIZE)
             .justify(gtk::Justification::Center)
             .build();
         // As tall as the square whichever it holds, so the card keeps its height.

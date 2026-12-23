@@ -165,10 +165,12 @@ Kotlin is not built here: the CI job `android` builds it and runs its tests.
 
 ## State
 
-Approved by the owner, 2026-12-23. Steps 1 to 9 are built with their unit tests
-(`grid/departed.rs`, `grid/departed/tests.rs`).
+Approved by the owner, 2026-12-23. All steps are built, with their tests and `core.md`.
+Beyond the plan: a page is also held while a leaving and a returning command are both
+out, whatever its total (their changes hide each other in it); the observers are told
+`Failed` when the task that sends an item's commands panics, so that no grid counts a
+command as out for good; a page with an item whose command is out is not evicted.
 
 ## Next step
 
-The integration tests of step 10 in `tests/viewer.rs` and `tests/grid.rs`, then step 11,
-`docs/design/core.md`.
+The orchestrator's check and review.

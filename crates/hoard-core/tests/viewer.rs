@@ -5,18 +5,20 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hoard_api::{
-    CollectionId, CollectionItemsChange, FieldChange, FieldType, FieldValue, InviteRequest,
-    ItemFieldSet, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Kind, NewCollection,
-    NewField, NewTag, Role, TagChoice,
+    CollectionId, CollectionItemsChange, FieldChange, FieldType, FieldValue, GridQuery,
+    InviteRequest, ItemFieldSet, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Kind,
+    NewCollection, NewField, NewTag, Role, TagChoice,
 };
-use hoard_core::api::{ApiClient, ThumbnailSize};
-use hoard_core::grid::{GridFailure, GridModel, GridStatus, ItemKind, Tile};
+use hoard_core::api::{ApiClient, GridPlace, ThumbnailSize};
+use hoard_core::grid::{
+    GridFailure, GridListener, GridModel, GridState, GridStatus, ItemKind, Tile,
+};
 use hoard_core::http::HttpMethod;
 use hoard_core::http::testing::{At, GatedClient, HANG};
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::TextUnits;
 use hoard_core::secrets::MemorySecretStore;
-use hoard_core::shell::Place;
+use hoard_core::shell::{Place, ShellModel};
 use hoard_core::upload_queue::TagToAdd;
 use hoard_core::viewer::{
     DetailsField, DetailsValue, EditError, FieldKind, ItemViewer, ValueProblem, ViewerState,
@@ -2260,4 +2262,340 @@ async fn a_title_edit_shows_at_once_where_there_are_no_details_and_is_put_back_i
         title(s).as_deref() == Some("Trashed")
     })
     .await;
+}
+
+// A grid under an open viewer (docs/design/core.md, "An item's state").
+
+/// Records every state the grid announces.
+#[derive(Default)]
+struct GridStates(Mutex<Vec<GridState>>);
+
+impl GridListener for GridStates {
+    fn on_change(&self, state: GridState) -> Result<(), hoard_core::listener::ListenerError> {
+        self.0.lock().unwrap().push(state);
+        Ok(())
+    }
+}
+
+impl GridStates {
+    fn of(grid: &GridModel) -> Arc<GridStates> {
+        let states = Arc::new(GridStates::default());
+        grid.watch(states.clone());
+        states
+    }
+
+    fn assert_no_pill(&self) {
+        let states = self.0.lock().unwrap();
+        assert!(states.iter().all(|state| !state.may_have_changed));
+    }
+}
+
+/// The ids of the items the library holds in `place`, in its default order.
+async fn held(client: &ApiClient, place: GridPlace) -> Vec<String> {
+    let query = GridQuery {
+        offset: 0,
+        limit: 500,
+        sort: None,
+        until: None,
+    };
+    let range = client.grid(place, query).await.unwrap();
+    range.items.iter().map(|item| item.id.to_string()).collect()
+}
+
+fn tile_id(tile: &Tile) -> Option<&str> {
+    match tile {
+        Tile::Item { item } => Some(&item.id),
+        _ => None,
+    }
+}
+
+/// Waits until the tiles from the first are the items `ids`.
+async fn until_holds(grid: &GridModel, ids: &[String]) {
+    until_grid(grid, "the library's items", |grid| {
+        let tiles = grid.tiles(0, ids.len() as u64 + 1);
+        grid.state().item_count == Some(ids.len() as u64)
+            && tiles
+                .iter()
+                .map(tile_id)
+                .eq(ids.iter().map(|id| Some(id.as_str())))
+    })
+    .await;
+}
+
+/// Steps to `position` and waits for its item, which must be `id`.
+async fn step_to(viewer: &ItemViewer, position: u64, id: &str) -> ViewerState {
+    viewer.go(position);
+    let state = until(viewer, "the item at the position", |s| {
+        s.position == Some(position) && s.item.is_some()
+    })
+    .await;
+    assert_eq!(current(&state), id, "at {position}");
+    state
+}
+
+/// Has every notice sent so far met by the grid, whose tile `tile` is loaded: they are met
+/// in order, and the title set here shows with the last.
+async fn notices_met(client: &ApiClient, grid: &GridModel, tile: u64) {
+    let id = tile_id(&grid.tiles(tile, 1)[0]).unwrap().parse().unwrap();
+    let title = format!("met {tile}");
+    set(client, id, "title", FieldValue::Text(title.clone())).await;
+    until_grid(grid, "the notices met", |g| tile_titled(g, tile, &title)).await;
+}
+
+/// 250 items in the library, a grid of `place` with its first tiles read and a viewer at
+/// its first item; the ids the grid holds, in order.
+struct Run {
+    harness: Harness,
+    desktop: Desktop,
+    shell: Arc<ShellModel>,
+    grid: Arc<GridModel>,
+    viewer: Arc<ItemViewer>,
+    ids: Vec<String>,
+}
+
+async fn run_of(place: Place, of: GridPlace) -> Run {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    for _ in 0..250 {
+        let id = harness.add_item().await;
+        if place == Place::Trash {
+            change(&owner, id, None, Some(true)).await;
+        }
+    }
+    let ids = held(&owner, of).await;
+    assert_eq!(ids.len(), 250);
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(place, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 10);
+    loaded(&grid, 0, 200).await;
+    let viewer = grid.open(0);
+    ready(&viewer).await;
+    wait_for_stream(&desktop).await;
+    let shell = desktop.core.shell();
+    Run {
+        harness,
+        desktop,
+        shell,
+        grid,
+        viewer,
+        ids,
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Act {
+    Trash,
+    Mark,
+    Restore,
+    Delete,
+}
+
+/// Goes through a grid of `place` with a viewer, doing `acts` in turn to the first items,
+/// then drops the viewer.
+async fn going_through(place: Place, of: GridPlace, acts: [Act; 4]) {
+    let run = run_of(place, of).await;
+    let (grid, viewer, ids) = (&run.grid, run.viewer.clone(), &run.ids);
+    let states = GridStates::of(grid);
+    assert_eq!(
+        grid.tiles(200, 1),
+        [Tile::Waiting],
+        "a page not read before"
+    );
+    for (position, act) in acts.into_iter().enumerate() {
+        step_to(&viewer, position as u64, &ids[position]).await;
+        let id = ids[position].clone();
+        match act {
+            Act::Trash => run.shell.move_to_trash(id).await,
+            Act::Mark => run.shell.mark_triaged(id).await,
+            Act::Restore => run.shell.restore(id).await,
+            Act::Delete => run.shell.delete_for_good(id).await,
+        }
+        .unwrap();
+    }
+    for (position, id) in ids.iter().enumerate() {
+        let state = step_to(&viewer, position as u64, id).await;
+        assert_eq!(state.count, Some(250));
+        assert_eq!(state.has_next, position < 249);
+    }
+    let owner = run.harness.owner();
+    notices_met(&owner, grid, 249).await;
+    assert_eq!(grid.state().item_count, Some(250));
+
+    drop(run.viewer);
+    drop(viewer);
+    grid.show(0, 250);
+    let left = held(&owner, of).await;
+    assert_eq!(left, ids[4..]);
+    until_holds(grid, &left).await;
+    states.assert_no_pill();
+}
+
+#[tokio::test]
+async fn items_trashed_on_the_way_through_all_shift_nothing() {
+    going_through(Place::All, GridPlace::All, [Act::Trash; 4]).await;
+}
+
+#[tokio::test]
+async fn items_marked_on_the_way_through_the_inbox_shift_nothing() {
+    let acts = [Act::Mark, Act::Trash, Act::Mark, Act::Mark];
+    going_through(Place::Inbox, GridPlace::Inbox, acts).await;
+}
+
+#[tokio::test]
+async fn items_restored_and_deleted_on_the_way_through_the_trash_shift_nothing() {
+    let acts = [Act::Restore, Act::Delete, Act::Restore, Act::Delete];
+    going_through(Place::Trash, GridPlace::Trash, acts).await;
+}
+
+#[tokio::test]
+async fn a_departed_item_is_stepped_back_to_and_an_undo_puts_it_back_in_the_run() {
+    let run = run_of(Place::Inbox, GridPlace::Inbox).await;
+    let (shell, viewer, ids) = (&run.shell, &run.viewer, &run.ids);
+    let states = GridStates::of(&run.grid);
+    shell.move_to_trash(ids[0].clone()).await.unwrap();
+    shell.mark_triaged(ids[1].clone()).await.unwrap();
+    shell.move_to_trash(ids[2].clone()).await.unwrap();
+    shell.delete_for_good(ids[2].clone()).await.unwrap();
+    shell.move_to_trash(ids[3].clone()).await.unwrap();
+    step_to(viewer, 4, &ids[4]).await;
+    for (position, status) in [
+        (0, ViewerStatus::Trashed),
+        (1, ViewerStatus::Ready),
+        (2, ViewerStatus::Gone),
+        (3, ViewerStatus::Trashed),
+    ] {
+        step_to(viewer, position, &ids[position as usize]).await;
+        until(viewer, "its status", |s| s.status == status).await;
+    }
+    assert_eq!(viewer.state().tile_after, Some(0));
+
+    // The undo of three of them, seen by the viewer on the last.
+    shell.restore(ids[0].clone()).await.unwrap();
+    shell.return_to_inbox(ids[1].clone()).await.unwrap();
+    shell.restore(ids[3].clone()).await.unwrap();
+    assert_eq!(viewer.state().tile_after, Some(2));
+    ready(viewer).await;
+    for (position, id) in ids.iter().enumerate() {
+        step_to(viewer, position as u64, id).await;
+    }
+    notices_met(&run.harness.owner(), &run.grid, 249).await;
+    states.assert_no_pill();
+}
+
+#[tokio::test]
+async fn the_grid_reloads_when_its_last_viewer_is_dropped_and_keeps_its_tiles_until_then() {
+    let run = run_of(Place::All, GridPlace::All).await;
+    let (grid, ids) = (&run.grid, &run.ids);
+    let states = GridStates::of(grid);
+    let other = grid.open(7);
+    ready(&other).await;
+    run.shell.move_to_trash(ids[0].clone()).await.unwrap();
+    run.shell.move_to_trash(ids[5].clone()).await.unwrap();
+    notices_met(&run.harness.owner(), grid, 9).await;
+    let reads = run
+        .desktop
+        .gate
+        .hold(HttpMethod::Get, "/api/places/all/items", At::Send);
+
+    // Another viewer is open: the departed stay, as they would not in a reload.
+    drop(run.viewer);
+    assert_eq!(grid.state().item_count, Some(250));
+    assert_eq!(tile_id(&grid.tiles(0, 1)[0]), Some(ids[0].as_str()));
+
+    drop(other);
+    let left: Vec<String> = [&ids[1..5], &ids[6..]].concat();
+    let shown = |grid: &GridModel| -> Vec<Option<String>> {
+        let tiles = grid.tiles(0, 10);
+        tiles
+            .iter()
+            .map(|t| tile_id(t).map(str::to_owned))
+            .collect()
+    };
+    let first: Vec<Option<String>> = left[..10].iter().cloned().map(Some).collect();
+    assert_eq!(grid.state().item_count, Some(248));
+    assert_eq!(shown(grid), first, "before anything is read");
+    // The reload's first read is out, and what is shown stays.
+    reads.reached(1).await;
+    assert_eq!(shown(grid), first);
+    reads.open();
+    grid.show(0, 248);
+    until_holds(grid, &left).await;
+    assert_eq!(held(&run.harness.owner(), GridPlace::All).await, left);
+    states.assert_no_pill();
+}
+
+#[tokio::test]
+async fn the_tile_after_is_the_one_the_grid_then_holds_for_the_item() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let mut items = Vec::new();
+    for _ in 0..4 {
+        items.push(harness.add_item().await);
+    }
+    let mut made = Vec::new();
+    for (name, parent) in [("Hands", None), ("Left", Some(0)), ("Right", Some(0))] {
+        let parent = parent.map(|at: usize| made[at]);
+        let new = NewCollection {
+            name: name.into(),
+            parent,
+            smart: None,
+        };
+        made.push(owner.make_collection(new).await.unwrap().id);
+    }
+    let filed = CollectionItemsChange {
+        add: items.clone(),
+        ..Default::default()
+    };
+    owner.change_collection_items(made[0], filed).await.unwrap();
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    let path = format!("/api/collections/{}/items", made[0].0);
+    let reads = desktop.gate.hold(HttpMethod::Get, &path, At::Send);
+    let grid = desktop
+        .core
+        .grid(Place::Collection { id: made[0].0 }, 0, TextUnits::Utf8)
+        .unwrap();
+    let viewer = grid.open(0);
+    reads.reached(1).await;
+    assert_eq!(viewer.state().tile_after, None, "the count is not known");
+    reads.open();
+    let state = ready(&viewer).await;
+    assert_eq!((state.tile, state.tile_after), (Some(2), Some(2)));
+
+    let trash = async |at: usize| shell.move_to_trash(items[at].to_string()).await.unwrap();
+    let tiles = |at: u64| {
+        viewer.go(at);
+        let state = viewer.state();
+        assert_eq!(state.tile, Some(2 + at), "the run's tile stays");
+        state.tile_after
+    };
+    trash(1).await;
+    // Before the departed one, the departed itself, and after it.
+    assert_eq!(
+        [0, 1, 2, 3].map(tiles),
+        [Some(2), Some(3), Some(3), Some(4)]
+    );
+    trash(3).await;
+    assert_eq!(tiles(3), Some(3), "the last departed: the last tile");
+    // The grid then holds it.
+    assert_eq!(tiles(2), Some(3));
+    let again = grid.open(2);
+    trash(0).await;
+    trash(2).await;
+    assert_eq!([0, 1, 2, 3].map(tiles), [None; 4], "no item is left");
+    drop(again);
+    shell.restore(items[2].to_string()).await.unwrap();
+    let after = tiles(2).unwrap();
+    drop(viewer);
+    until_grid(&grid, "the item at its tile", |grid| {
+        let tiles = grid.tiles(after, 1);
+        grid.state().item_count == Some(1)
+            && tiles.first().and_then(tile_id) == Some(items[2].to_string().as_str())
+    })
+    .await;
+
+    let one = desktop.core.viewer(items[0].to_string()).unwrap();
+    until(&one, "in the Trash", |s| s.status == ViewerStatus::Trashed).await;
+    assert_eq!(one.state().tile_after, None);
 }

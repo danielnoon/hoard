@@ -512,7 +512,9 @@ fn one_item_leaving_while_another_returns_ends_the_same_in_every_order() {
             world.notice();
             world.take(3, Change::Restore);
             world.take(60, Change::MoveToTrash);
-            world.look(130);
+            // Their page is read again, with one before the other.
+            world.named(5, 2);
+            world.follow();
             world
         },
         7,
@@ -850,4 +852,29 @@ fn a_search_whose_first_read_is_out_at_an_answer_is_read_again() {
     data.search_out = true;
     data.command_answered(id(3), Change::MoveToTrash, &Ok(()));
     assert!(data.after_install.reload);
+}
+
+#[test]
+fn an_item_that_comes_back_elsewhere_may_have_changed_the_grid() {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    for change in [Change::MoveToTrash, Change::Restore] {
+        world.take(3, change);
+        world.apply(3);
+        world.answer(3);
+    }
+    // In a grid ordered by Changed it comes first.
+    let mut tiles: Vec<Tile> = (0..100).filter(|n| *n != 3).map(tile).collect();
+    tiles.insert(0, tile(3));
+    let answered = Answer {
+        total: 250,
+        until: Some(UNTIL),
+        tiles,
+        orders: None,
+    };
+    let read = world.reads.iter().find(|read| read.page == 0);
+    let asked = read.map(|read| (read.generation, read.departures));
+    let asked = asked.expect("its page is read again");
+    world.data.answered(asked, ListKind::Items, 0, Ok(answered));
+    assert!(world.data.state.may_have_changed);
+    assert_eq!(world.data.tile_at(3), tile(3), "nothing moved");
 }

@@ -572,9 +572,11 @@ Built by `gnome-search-suggestions` and not yet seen on a screen (2026-12-22):
 
 - The popover's child is the list, a separator and the hint. The headings are the list's
   row headers, so that a row's index is its suggestion's.
-- Its width is the entry's whole width, padding included, measured as the rows show, so
-  a change of the window's width closes it. A name too long for the entry widens the
-  popover: the rows are not cut.
+- Its width is the entry's whole width, padding included. It follows the entry: when the
+  entry moves or changes width with the popover open, or had no width yet as the rows
+  showed (a search bar still opening), it is placed again after the next frame.
+- A name, parent or alias too long for that width is cut with an ellipsis; the count
+  stays whole.
 - The rows shown stay until the answer for the newer text replaces them. Tab pressed
   meanwhile does nothing and is still taken.
 - Moving the cursor with it open asks again; it never opens it.

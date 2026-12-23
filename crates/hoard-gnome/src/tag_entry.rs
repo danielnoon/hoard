@@ -1201,7 +1201,6 @@ impl Inner {
     }
 }
 
-/// A label of `text` with the bytes `bold` in bold; the text is shown as it is.
 /// The last row: the typed name as a tag that does not exist yet.
 fn new_row(name: &str) -> gtk::Box {
     let row = gtk::Box::builder().spacing(8).build();

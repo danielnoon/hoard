@@ -72,8 +72,8 @@ pub fn key_action(open: bool, key: gdk::Key, state: gdk::ModifierType) -> KeyAct
         return KeyAction::Pass;
     }
     match key {
-        gdk::Key::Up => KeyAction::Choose { down: false },
-        gdk::Key::Down => KeyAction::Choose { down: true },
+        gdk::Key::Up | gdk::Key::KP_Up => KeyAction::Choose { down: false },
+        gdk::Key::Down | gdk::Key::KP_Down => KeyAction::Choose { down: true },
         gdk::Key::Tab if !state.contains(gdk::ModifierType::SHIFT_MASK) => KeyAction::Complete,
         gdk::Key::Escape => KeyAction::Close,
         _ => KeyAction::Pass,
@@ -98,6 +98,11 @@ pub fn has_headings(rows: &[Suggestion]) -> bool {
     rows.iter().any(is_field) && !rows.iter().all(is_field)
 }
 
+/// Whether the entry's text and cursor, `now`, are still the ones `asked` about.
+fn unmoved(asked: (&str, u32), now: (&str, u32)) -> bool {
+    asked == now
+}
+
 /// The rows shown, and what they are for.
 pub struct Rows {
     pub text: String,
@@ -109,16 +114,27 @@ pub struct Rows {
 impl Rows {
     /// The row chosen, if the rows are for `text` and `cursor`.
     fn chosen_for(&self, text: &str, cursor: u32) -> Option<&Suggestion> {
-        (self.text == text && self.cursor == cursor)
+        unmoved((&self.text, self.cursor), (text, cursor))
             .then(|| self.suggestions.get(self.chosen))
             .flatten()
     }
+}
+
+fn rectangle(bounds: &gtk::graphene::Rect) -> gdk::Rectangle {
+    gdk::Rectangle::new(
+        bounds.x() as i32,
+        bounds.y() as i32,
+        bounds.width() as i32,
+        bounds.height() as i32,
+    )
 }
 
 /// The popover of suggestions hung from the search entry.
 pub struct SearchSuggestions {
     entry: gtk::Entry,
     popover: gtk::Popover,
+    /// Holds the popover's content to the entry's width.
+    clamp: adw::Clamp,
     list: gtk::ListBox,
     focus: gtk::EventControllerFocus,
     editor: RefCell<Option<Arc<QueryEditor>>>,
@@ -127,8 +143,10 @@ pub struct SearchSuggestions {
     /// one is dropped.
     generation: Cell<u64>,
     complete: Box<dyn Fn(Completion)>,
-    /// The window's surface, whose width is watched while the entry is realized.
-    watched: RefCell<Option<(gdk::Surface, glib::SignalHandlerId)>>,
+    /// The entry's rectangle in the window that the popover was last placed for.
+    placed: Cell<Option<gdk::Rectangle>>,
+    /// The entry's frame clock, followed while the entry is realized.
+    followed: RefCell<Option<(gdk::FrameClock, glib::SignalHandlerId)>>,
 }
 
 impl SearchSuggestions {
@@ -146,8 +164,6 @@ impl SearchSuggestions {
         let hint = gtk::Label::builder()
             .label(strings::search_suggestions_hint())
             .wrap(true)
-            // So that the hint takes the list's width rather than setting the popover's.
-            .max_width_chars(20)
             .xalign(0.0)
             .margin_start(14)
             .margin_end(14)
@@ -159,12 +175,17 @@ impl SearchSuggestions {
         content.append(&list);
         content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         content.append(&hint);
+        let clamp = adw::Clamp::builder()
+            .unit(adw::LengthUnit::Px)
+            .child(&content)
+            .build();
         let popover = gtk::Popover::builder()
             .autohide(false)
             .has_arrow(false)
             .focusable(false)
             .position(gtk::PositionType::Bottom)
-            .child(&content)
+            .halign(gtk::Align::Start)
+            .child(&clamp)
             .css_classes(["menu"])
             .build();
         popover.set_parent(entry);
@@ -173,13 +194,15 @@ impl SearchSuggestions {
         let this = Rc::new(SearchSuggestions {
             entry: entry.clone(),
             popover,
+            clamp,
             list,
             focus,
             editor: RefCell::new(None),
             rows: RefCell::new(None),
             generation: Cell::new(0),
             complete: Box::new(complete),
-            watched: RefCell::new(None),
+            placed: Cell::new(None),
+            followed: RefCell::new(None),
         });
         this.connect();
         this
@@ -235,38 +258,63 @@ impl SearchSuggestions {
                 }
             }
         });
-        // The width is measured as the rows show, so a window that changes width closes
-        // them.
+        // The entry may move or change width with the popover open, or have none yet as
+        // the rows show (a search bar still opening): each frame painted is looked at.
         self.entry.connect_realize({
             let this = Rc::downgrade(self);
             move |entry| {
-                let Some(this) = this.upgrade() else {
+                let (Some(this), Some(clock)) = (this.upgrade(), entry.frame_clock()) else {
                     return;
                 };
-                let Some(surface) = entry.native().and_then(|native| native.surface()) else {
-                    return;
-                };
-                let id = surface.connect_width_notify({
+                let id = clock.connect_after_paint({
                     let this = Rc::downgrade(&this);
                     move |_| {
                         if let Some(this) = this.upgrade() {
-                            this.close();
+                            this.follow();
                         }
                     }
                 });
-                *this.watched.borrow_mut() = Some((surface, id));
+                *this.followed.borrow_mut() = Some((clock, id));
             }
         });
         self.entry.connect_unrealize({
             let this = Rc::downgrade(self);
             move |_| {
                 if let Some(this) = this.upgrade()
-                    && let Some((surface, id)) = this.watched.borrow_mut().take()
+                    && let Some((clock, id)) = this.followed.borrow_mut().take()
                 {
-                    surface.disconnect(id);
+                    clock.disconnect(id);
                 }
             }
         });
+    }
+
+    /// The entry's rectangle in the window.
+    fn in_window(&self) -> Option<gdk::Rectangle> {
+        let bounds = self.entry.compute_bounds(&self.entry.root()?)?;
+        Some(rectangle(&bounds))
+    }
+
+    /// Puts the popover under the entry, at its start edge and width: the entry's whole
+    /// rectangle, its padding included.
+    fn place(&self) {
+        let Some(bounds) = self.entry.compute_bounds(&self.entry) else {
+            return;
+        };
+        let bounds = rectangle(&bounds);
+        self.clamp.set_maximum_size(bounds.width());
+        self.clamp.set_tightening_threshold(bounds.width());
+        self.clamp.set_width_request(bounds.width());
+        self.popover.set_pointing_to(Some(&bounds));
+        self.placed.set(self.in_window());
+    }
+
+    /// Places the popover again when the entry is no longer where it was placed for.
+    fn follow(&self) {
+        if self.popover.is_visible() && self.in_window() != self.placed.get() {
+            self.place();
+            self.popover.present();
+        }
     }
 
     /// What suggests, made with `TextUnits::Chars`.
@@ -299,7 +347,12 @@ impl SearchSuggestions {
             let text = this.entry.text().to_string();
             let cursor = this.entry.position().max(0) as u32;
             let found = editor.suggest(text.clone(), cursor, SUGGESTED).await;
-            if this.generation.get() != generation || !this.focus.contains_focus() {
+            let now = this.entry.text();
+            let at = this.entry.position().max(0) as u32;
+            if this.generation.get() != generation
+                || !this.focus.contains_focus()
+                || !unmoved((&text, cursor), (&now, at))
+            {
                 return;
             }
             match found {
@@ -413,18 +466,7 @@ impl SearchSuggestions {
         }
         self.list.invalidate_headers();
         self.select(0);
-        // The entry's whole rectangle, its padding included: its start edge and width.
-        let Some(bounds) = self.entry.compute_bounds(&self.entry) else {
-            return;
-        };
-        let (width, height) = (bounds.width() as i32, bounds.height() as i32);
-        self.list.set_width_request(width);
-        self.popover.set_pointing_to(Some(&gdk::Rectangle::new(
-            bounds.x() as i32,
-            bounds.y() as i32,
-            width,
-            height,
-        )));
+        self.place();
         let was_open = self.popover.is_visible();
         self.popover.popup();
         // A `GtkEntry` has no layout manager to lay the popover out again.
@@ -565,6 +607,13 @@ mod tests {
     }
 
     #[test]
+    fn the_keypads_up_and_down_choose_too() {
+        let open = |key| key_action(true, key, none());
+        assert_eq!(open(gdk::Key::KP_Up), KeyAction::Choose { down: false });
+        assert_eq!(open(gdk::Key::KP_Down), KeyAction::Choose { down: true });
+    }
+
+    #[test]
     fn with_it_closed_every_key_passes() {
         for key in [
             gdk::Key::Up,
@@ -612,6 +661,13 @@ mod tests {
         assert!(!has_headings(&fields));
         assert!(!has_headings(&[]));
         assert!(has_headings(&[tags[0].clone(), fields[0].clone()]));
+    }
+
+    #[test]
+    fn an_answer_is_for_the_text_and_cursor_it_was_asked_with() {
+        assert!(unmoved(("ske", 3), ("ske", 3)));
+        assert!(!unmoved(("ske", 3), ("sket", 3)));
+        assert!(!unmoved(("ske", 3), ("ske", 1)));
     }
 
     #[test]

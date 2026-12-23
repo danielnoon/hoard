@@ -845,7 +845,10 @@ The search's suggestions (`search_suggestions.rs`: the rules without widgets, th
 text and cursor when it runs, since inside `changed` the cursor has not moved; each
 change and each closing takes a number, and an answer for an older number is dropped.
 `GtkEntry` has no layout manager for a popover child, so the popover is `present()`ed
-again when its rows change while it shows. `Content` asks it for each key of the entry
+again when its rows change while it shows. An `AdwClamp` holds its content to the
+entry's width, and `halign` start puts it at the entry's start edge. After each frame
+painted (the entry's `GdkFrameClock`, `after-paint`; no tick callback, which would keep
+the clock running) it is placed again if the entry's rectangle in the window changed. `Content` asks it for each key of the entry
 first, and writes a completion with `syncing` set, then takes the text once. The row
 widgets both share are in `suggestions.rs`. While a page stands in the grid's place its
 view is unmapped, so a bubble-phase key controller on the window starts the search

@@ -15,9 +15,13 @@ pub fn bold_bytes(shown: &str, bold: TextSpan) -> Option<(usize, usize)> {
     (start != end).then(|| (byte(start), byte(end)))
 }
 
-/// A label of a row, the bytes `bold` in bold, dimmed when `dim`.
+/// A label of `text` with the bytes `bold` in bold, dimmed when `dim`; the text is shown
+/// as it is, cut with an ellipsis when the row is narrower than it.
 pub fn label(text: &str, bold: Option<(usize, usize)>, dim: bool) -> gtk::Label {
-    let label = gtk::Label::builder().label(text).build();
+    let label = gtk::Label::builder()
+        .label(text)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .build();
     if dim {
         label.add_css_class("dim-label");
     }
@@ -64,7 +68,10 @@ pub fn tag_row(suggestion: &Suggestion) -> gtk::Box {
         }
     }
     row.append(&gtk::Box::builder().hexpand(true).build());
-    row.append(&label(&item_count.to_string(), None, true));
+    let count = label(&item_count.to_string(), None, true);
+    // The count stays whole.
+    count.set_ellipsize(gtk::pango::EllipsizeMode::None);
+    row.append(&count);
     row
 }
 

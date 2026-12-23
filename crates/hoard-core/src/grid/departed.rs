@@ -34,6 +34,15 @@ impl Holds {
             Holds::Trash => matches!(change, Change::Restore | Change::DeleteForGood),
         }
     }
+
+    /// Whether `change` can bring an item in.
+    fn gains_by(self, change: Change) -> bool {
+        match self {
+            Holds::NotTrashed => change == Change::Restore,
+            Holds::Inbox => matches!(change, Change::Restore | Change::ReturnToInbox),
+            Holds::Trash => change == Change::MoveToTrash,
+        }
+    }
 }
 
 /// What this device's commands made of a departed item.
@@ -74,6 +83,9 @@ pub(super) struct Departed {
     item: ItemId,
     tile: Tile,
     state: ItemState,
+    /// Its last command got no answer, and the library may have made the change: the
+    /// next notice of it is not the grid's own to leave alone.
+    uncertain: bool,
 }
 
 /// This device's commands on one item, not yet answered.
@@ -82,6 +94,10 @@ pub(super) struct Out {
     changes: Vec<Change>,
     /// A notice of the item was left alone, for the answer to account for.
     left_alone: bool,
+    /// The grid held the item from before its present reads, when a command was taken or
+    /// a generation began: while it is not loaded, whether those reads count it is not
+    /// known.
+    stray: bool,
 }
 
 impl Data {
@@ -97,13 +113,18 @@ impl Data {
 
     /// The position in the run of an item loaded in this generation.
     pub(super) fn position_of(&self, item: ItemId) -> Option<u64> {
+        self.position_in(item, |loaded| loaded.fresh)
+    }
+
+    /// The position of an item in the pages that are `of` a kind.
+    fn position_in(&self, item: ItemId, of: impl Fn(&Loaded) -> bool) -> Option<u64> {
         let id = item.to_string();
         self.items.pages.iter().find_map(|(page, loaded)| {
             let at = loaded
                 .tiles
                 .iter()
                 .position(|tile| matches!(tile, Tile::Item { item } if item.id == id));
-            at.filter(|_| loaded.fresh)
+            at.filter(|_| of(loaded))
                 .map(|at| u64::from(*page) * PAGE + at as u64)
         })
     }
@@ -171,6 +192,7 @@ impl Data {
                 });
             } else {
                 leaving |= self.leaving(*item);
+                returning |= self.strays_by(*item, |change| holds.gains_by(change));
             }
         }
         if self.library_total() == Some(total) {
@@ -180,13 +202,21 @@ impl Data {
         }
     }
 
-    /// Whether the item is loaded and a command out would take it out.
+    /// Whether a command out would take the item out, which is loaded or may be counted.
     fn leaving(&self, item: ItemId) -> bool {
         let holds = self.holds();
+        self.commands.get(&item).is_some_and(|out| {
+            out.changes.iter().any(|change| holds.loses_by(*change))
+                && (out.stray || self.position_of(item).is_some())
+        })
+    }
+
+    /// Whether the item is a stray, not loaded, with a command out that is `of` a kind.
+    fn strays_by(&self, item: ItemId, of: impl Fn(Change) -> bool) -> bool {
         self.commands
             .get(&item)
-            .is_some_and(|out| out.changes.iter().any(|change| holds.loses_by(*change)))
-            && self.position_of(item).is_some()
+            .is_some_and(|out| out.stray && out.changes.iter().any(|change| of(*change)))
+            && self.position_of(item).is_none()
     }
 
     /// The tile the grid will hold for the item at `position` once its last viewer is
@@ -199,7 +229,14 @@ impl Data {
 
     /// A command on `item` was taken, and is not sent yet.
     pub(super) fn command_taken(&mut self, item: ItemId, change: Change) {
-        self.commands.entry(item).or_default().changes.push(change);
+        let held = self.departed_at(item).is_some() || self.position_in(item, |_| true).is_some();
+        let stray = held && self.departed_at(item).is_none() && self.position_of(item).is_none();
+        if !held {
+            self.accounted.remove(&item);
+        }
+        let out = self.commands.entry(item).or_default();
+        out.changes.push(change);
+        out.stray |= stray;
     }
 
     /// A command on `item` was answered.
@@ -210,9 +247,10 @@ impl Data {
         result: &Result<(), StateError>,
     ) {
         self.held.clear();
-        let mut left_alone = false;
+        let (mut left_alone, mut stray) = (false, false);
         if let Some(out) = self.commands.get_mut(&item) {
             left_alone = std::mem::take(&mut out.left_alone);
+            stray = out.stray;
             if let Some(at) = out.changes.iter().position(|taken| *taken == change) {
                 out.changes.remove(at);
             }
@@ -224,11 +262,23 @@ impl Data {
         let well = result.is_ok();
         let watched = !self.viewers.is_empty();
         let position = self.position_of(item);
+        let departed = self.departed_at(item);
+        if well && (stray || position.is_some() || departed.is_some()) {
+            self.accounted.insert(item);
+        } else if matches!(result, Err(StateError::NoAnswer { .. })) {
+            self.accounted.remove(&item);
+        }
+        if let Some(at) = departed
+            && let Some(departed) = self.departed.get_mut(&at)
+        {
+            departed.uncertain =
+                matches!(result, Err(StateError::NoAnswer { .. })) || (departed.uncertain && !well);
+        }
         if well && self.search_out {
             // The search's first read may be from before the change.
             self.after_install.reload = true;
         }
-        if well && let Some(at) = self.departed_at(item) {
+        if well && let Some(at) = departed {
             let departed = self.departed.get_mut(&at).expect("it departed");
             departed.state = departed.state.after(change);
             if departed.state.belongs(holds) {
@@ -249,16 +299,22 @@ impl Data {
                     item,
                     tile: self.items.get(at).cloned().unwrap_or(Tile::Waiting),
                     state: ItemState::default().after(change),
+                    uncertain: false,
                 };
                 self.departed.insert(at, departed);
                 self.count_departure();
             } else {
                 self.apply(Reaction::ReloadNow, None);
             }
-        } else if well && position.is_none() && self.learning() {
-            // The first reads may be from before the change.
+        } else if well
+            && position.is_none()
+            && (self.learning() || (stray && (holds.loses_by(change) || holds.gains_by(change))))
+        {
+            // This generation's reads may be from before the change. The reload waits
+            // for the first of them.
             self.reload_pending = true;
-        } else if left_alone {
+        } else if left_alone && !(well && stray && position.is_none()) {
+            // A stray's change that takes nothing out is in the reads to come.
             let holding = self.pages_holding(&[item]);
             self.apply(Reaction::ReloadNow, holding);
         }
@@ -272,8 +328,10 @@ impl Data {
     }
 
     /// Does what a notice of changed items asks, `mine` being this grid's device. Under
-    /// an open viewer this device's own is left alone for the items that departed, and
-    /// for those that a command out would take out, whose answer accounts for them.
+    /// an open viewer this device's own is left alone for the items that departed, unless
+    /// what became of one is uncertain, for those that a command out would take out and
+    /// for strays, whose answer accounts for them, and for those not loaded whose command
+    /// was accounted for: its notice comes after a reload that read what it says.
     pub(super) fn items_changed(
         &mut self,
         items: &[ItemId],
@@ -296,10 +354,17 @@ impl Data {
         }
         let mut left = Vec::new();
         for item in items {
-            if self.departed_at(*item).is_none() && !self.leaving(*item) {
-                left.push(*item);
-            } else if let Some(out) = self.commands.get_mut(item) {
+            let departed = self.departed_at(*item);
+            let awaited =
+                departed.is_some() || self.leaving(*item) || self.strays_by(*item, |_| true);
+            if awaited && let Some(out) = self.commands.get_mut(item) {
                 out.left_alone = true;
+            } else if let Some(departed) = departed.and_then(|at| self.departed.get_mut(&at)) {
+                if std::mem::take(&mut departed.uncertain) {
+                    left.push(*item);
+                }
+            } else if self.position_of(*item).is_some() || !self.accounted.contains(item) {
+                left.push(*item);
             }
         }
         if !left.is_empty() || items.is_empty() {
@@ -316,6 +381,7 @@ impl Data {
         if !self.viewers.is_empty() || self.departed.is_empty() {
             return;
         }
+        self.mark_strays();
         let mut pages: BTreeMap<u32, Loaded> = BTreeMap::new();
         for (page, loaded) in std::mem::take(&mut self.items.pages) {
             for (at, tile) in loaded.tiles.into_iter().enumerate() {
@@ -342,9 +408,26 @@ impl Data {
         self.apply(Reaction::ReloadNow, None);
     }
 
-    /// A new generation: nothing has departed from it, and its reads come after every
-    /// notice so far. The commands stay out.
+    /// Marks the items held or departed that have a command out, before a generation that
+    /// may count them or not.
+    fn mark_strays(&mut self) {
+        let held: Vec<ItemId> = (self.commands.keys().copied())
+            .filter(|item| {
+                self.departed_at(*item).is_some() || self.position_in(*item, |_| true).is_some()
+            })
+            .collect();
+        for item in held {
+            if let Some(out) = self.commands.get_mut(&item) {
+                out.stray = true;
+            }
+        }
+    }
+
+    /// Before a new generation, while the pages are still the last one's: nothing has
+    /// departed from it, and its reads come after every notice so far. The commands stay
+    /// out.
     pub(super) fn forget_departed(&mut self) {
+        self.mark_strays();
         self.departed.clear();
         self.held.clear();
         for out in self.commands.values_mut() {

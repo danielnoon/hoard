@@ -522,8 +522,23 @@ start one item late for each item that left before it. So:
 - **A range asked for before a departure or a return was recorded and answered after
   it** is dropped and asked for again at once. A read that failed is met as a failure
   whenever it was asked for.
-- **A reload, a new order or a search the app asks for** forgets the departed, as the
-  drop of the last viewer does.
+- **Every new generation forgets the departed**, as the drop of the last viewer does: a
+  reload, a new order or a search the app asks for, a reload that waited for the first
+  reads or for a stray's answer (below), one after a search is installed, and the one
+  after a refused order. What an open viewer steps to after one that keeps the place's
+  order is not settled (`vm-viewer-run`).
+- **A stray** is an item with a command not yet answered that the grid held from before
+  its present reads: its page was not read again yet when the command was taken, or a
+  generation began with the command out for an item held or departed. Whether the new
+  reads count it is not known. While it is not loaded, its command counts as one that
+  may change the total, and the notice of it is left alone; its answer, well, reloads the
+  grid once the first reads have landed, where the change can take the item out or bring
+  it in. Loaded before the answer, it departs as any other. An item the grid never held
+  reloads nothing. The late notice of a command answered well, for an item the grid had
+  accounted for and holds no more, is left alone too.
+- **A departed item whose command got no answer** (`NoAnswer`) is uncertain, since the
+  library may have brought it back: its next notice is met as another device's, unless a
+  command answered well came first.
 - **When the last viewer of the grid is dropped**, a grid with departed items forgets
   them, positions and count becoming what the library holds, and reloads at once,
   keeping what is shown, moved up, until the new tiles answer, as for any change of this

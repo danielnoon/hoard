@@ -1,7 +1,7 @@
 //! A grid's cached state and the rules that decide what to read next: pure, so that
 //! they are tested without a server (docs/design/core.md, "Bindings").
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use hoard_api::{ItemId, Place as ApiPlace, Sort};
 
@@ -169,6 +169,9 @@ pub(super) struct Data {
     pub departures: u64,
     /// This device's commands on items' states not yet answered.
     pub commands: HashMap<ItemId, Out>,
+    /// The items whose last command was answered well and is in what the grid holds, or
+    /// in the reads to come: its notice may come late.
+    pub accounted: HashSet<ItemId>,
     /// Pages of items not to ask for until a command is answered.
     pub held: BTreeSet<u32>,
 }
@@ -249,6 +252,7 @@ impl Data {
             departed: BTreeMap::new(),
             departures: 0,
             commands: HashMap::new(),
+            accounted: HashSet::new(),
             held: BTreeSet::new(),
         };
         data.derive();
@@ -276,6 +280,7 @@ impl Data {
     /// Starts reading the place over. Counts and the pages stay as they are, stale,
     /// unless `keep_tiles` is false, which clears the tiles.
     pub(super) fn begin_generation(&mut self, keep_tiles: bool) {
+        self.forget_departed();
         self.generation += 1;
         self.reload_pending = false;
         self.orphans += self.children.in_flight.len() + self.items.in_flight.len();
@@ -297,7 +302,6 @@ impl Data {
         }
         self.refresh.clear();
         self.refresh_again.clear();
-        self.forget_departed();
         if matches!(self.place(), Place::Collection { .. } | Place::Tag { .. }) {
             self.info = Step::Todo;
         }

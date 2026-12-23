@@ -176,7 +176,23 @@ accounted for, and the three additions above are accepted. The review has run (o
 extra-large model, on 0775b8dd; by reading only): no blocking defect; its findings are the
 round below.
 
+The round, 2026-12-23: item 2, the tests of item 3 and the grid's part of item 1 are
+built, with their part of `core.md`. Beyond the round's words: the grid remembers the
+items whose command was answered well (`Data::accounted`), since the notice can come after
+the reload the answer began and would show the pill.
+
+**Open question, item 1's last sentence and item 4's viewer.** A viewer does skip items
+after a new generation: it keeps its position and the item it shows, while the run closes
+up. Seen against a real server: on item 210 of 250 with its page stale, moved to the Trash,
+`next()` shows item 212; with items 0 to 2 departed and the viewer on 5, a reload the app
+asks for makes `next()` show item 9. Recommended: a reload in the same order under an open
+viewer keeps the departed at their positions, and a stray answered well departs at the
+position it was held at, so that nothing moves until the last viewer is dropped.
+
 ## Next step
+
+The question above is answered, then built with an integration test through a viewer; the
+sentence "is not settled" in `core.md` goes.
 
 The implementer builds the review's round, test first, then the orchestrator pushes,
 reads CI and closes the slice.

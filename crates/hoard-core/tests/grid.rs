@@ -1946,8 +1946,14 @@ async fn an_order_just_set_and_refused_fails_the_grid() {
         s.status == GridStatus::Ready && s.sortable.iter().any(|f| f.key == "mood")
     })
     .await;
+    wait_for_stream(&desktop).await;
+    // The deletion's notice has this device's grid read the fields again. That read is
+    // held until the order is set: once it answered, the order would not be offered.
+    let fields = desktop.gate.hold(HttpMethod::Get, "/api/fields", At::Send);
     owner.delete_field(field).await.unwrap();
+    fields.reached(1).await;
     grid.set_order(by("mood")).unwrap();
+    fields.open();
     let state = until(&grid, "a failure", |s| {
         matches!(s.status, GridStatus::Failed { .. })
     })

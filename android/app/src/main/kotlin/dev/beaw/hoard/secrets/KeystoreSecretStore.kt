@@ -16,13 +16,15 @@ import java.util.logging.Logger
  * a space (docs/design/android.md, "Platform pieces").
  *
  * The entries are read once, here, and held in memory. Each change writes the whole file
- * to `<name>.tmp` and renames it over [file]. A file that does not parse is moved aside
+ * to `<name>.tmp`, renames it over [file] and syncs the directory. A file that does not parse is moved aside
  * to `<name>.damaged` and the store starts empty. A token that cannot be decrypted, as
  * after the Keystore's key is lost, reads as `null`.
  */
 class KeystoreSecretStore(
     private val file: File,
     private val cipher: TokenCipher,
+    /** Makes the rename durable: syncs the directory that holds [file]. */
+    private val syncDirectory: (File) -> Unit = ::fsyncDirectory,
 ) : SecretStore {
 
     /** Sealed tokens by key, as in the file. */
@@ -117,6 +119,8 @@ class KeystoreSecretStore(
                 out.fd.sync()
             }
             Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            // The rename has happened: the store and the file agree, whatever the sync does.
+            syncDirectory(file.parentFile)
         } catch (error: IOException) {
             temporary.delete()
             throw SecretStoreException.Failed("could not write ${file.name}: $error")
@@ -125,5 +129,20 @@ class KeystoreSecretStore(
 
     private companion object {
         val log: Logger = Logger.getLogger(KeystoreSecretStore::class.java.name)
+    }
+}
+
+/** Syncs [directory] to disk so a rename in it survives a power loss; a failure is logged. */
+private fun fsyncDirectory(directory: File) {
+    try {
+        val fd = android.system.Os.open(directory.path, android.system.OsConstants.O_RDONLY, 0)
+        try {
+            android.system.Os.fsync(fd)
+        } finally {
+            android.system.Os.close(fd)
+        }
+    } catch (error: android.system.ErrnoException) {
+        Logger.getLogger(KeystoreSecretStore::class.java.name)
+            .warning("could not sync ${directory.name}: $error")
     }
 }

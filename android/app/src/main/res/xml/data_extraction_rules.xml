@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and newer. The core's files (files/core) are not backed up or transferred:
+     the device tokens never leave the device, and a restored copy would hold a library's
+     state without the token that goes with it (docs/design/android.md, "Backup"). -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="core/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="core/" />
+    </device-transfer>
+</data-extraction-rules>

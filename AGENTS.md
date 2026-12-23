@@ -39,6 +39,9 @@ fixed before the slice closes.
   plan each slice and `finish-slice` to check and close each one.
 - Something unplanned comes up mid-track: use the `detour` skill.
 - A decision or the direction changes: use the `pivot` skill, before writing more code.
+- A pull request of yours merged, a track's or any other: clean up after it, by step 5
+  of the `run-track` skill. Its build output is gone from the disk before the session
+  is done.
 - A milestone's last slice merged, or the owner asks for cleanup: use the `hygiene` skill.
 
 A new track gets a fresh session. When an orchestrator has been compacted more than

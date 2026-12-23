@@ -197,6 +197,11 @@ Properties of the owner's setup, not of the project, as the sessions of M0 met t
 
 - A session runs inside the container, in its own worktree under `.claude/worktrees/`
   (git-ignored).
+- Each worktree has its own `target/`, and build output is what fills the disk: on
+  2026-12-23 the worktrees' `target/` folders held 10 to 78 GB each, the app had kept
+  three finished worktrees for reuse with theirs intact, and the disk was full with a
+  session still building. A session deletes its build output once its pull request
+  has merged (`run-track`, "After the merge").
 - A session's shell command can be refused for what it contains, not for what it does.
   Four M0 sessions had commands refused that mixed git with other commands, long
   pipelines or heredocs, or that named `.github`; on 2026-12-08 the same kinds of

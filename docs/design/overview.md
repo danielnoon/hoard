@@ -112,7 +112,7 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Grid** | The items of one place or one search, as tiles, in one order. |
 | **Viewer** | One item filling the window or screen, reached from a grid and stepping through that grid's items. |
 | **Details** | What is known about an item, shown beside or over the viewer: title, description, tags, collections, fields, files. |
-| **Trash** | Where deleted items wait until an admin empties it. |
+| **Trash** | Where deleted items wait until an admin deletes them for good, one at a time or by emptying it. |
 | **Sensitive** | A flag on an item that hides it unless the user is allowed and has opted in on that device. |
 | **User** | A person, with a role. |
 | **Role** | Viewer, editor or admin: a bundle of capabilities. |

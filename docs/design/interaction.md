@@ -50,8 +50,13 @@ view-models and in both apps.
 - The top level of collections and the top level of tags are lists of folder tiles with
   no items of their own. They are not places: a search started there looks everywhere.
 - The number on a folder tile counts what is in it and beneath it.
-- The Inbox is a place from M2, to browse. Marking as triaged arrives in M3. The Trash
-  place arrives in M3, with the action that fills it.
+- The Inbox is a place from M2. On GNOME, M2 also marks an item triaged, moves one to
+  the Trash, and shows the Trash as a place, with Restore, deleting one item for good
+  and Empty, each on one item at a time
+  ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md));
+  `design-gnome-trash-inbox` details them here and in
+  [gnome-screens.md](gnome-screens.md). The same over a selection is M3's. On Android
+  all of it arrives in M4.
 
 ### Grids
 
@@ -84,8 +89,8 @@ view-models and in both apps.
 - A search scoped to a smart collection runs as its saved query and the typed one
   together, `(saved) (typed)`, since the server has no scope for one (issue #84); a
   mistake is marked in the typed text, and one in the saved part is the collection's
-  own. The Trash offers no search until it has a query key: the Trash place arrives in
-  M3, whose design slice decides (owner, 2026-12-10, with `vm-library`;
+  own. The Trash offers no search until it has a query key, in M2 too; whether it gets
+  one is for M3's design slices (owner, 2026-12-10, with `vm-library`;
   [decision 0052](../decisions/0052-a-smart-collections-search-combines-its-query.md)).
 - The grid follows the query as it is typed (GNOME) or when it is submitted (Android).
   While a query is incomplete or wrong, the last good result stays on screen, and the
@@ -236,7 +241,7 @@ M2 is detailed below; the rest is the starting point of M3's and M4's design sli
 | Area | What it is for | GNOME | Android |
 |---|---|---|---|
 | Getting in | Reaching a library | The bundled library needs nothing. M2 | Pairing: scan or link, confirm. M2 |
-| Places | Moving between All, Inbox, Tags, collections, Trash | Sidebar; deeper levels in the content under a path bar. M2 (Trash M3) | Navigation bar; back goes up. M2 (Trash, from the account list: M4) |
+| Places | Moving between All, Inbox, Tags, collections, Trash | Sidebar; deeper levels in the content under a path bar. M2 | Navigation bar; back goes up. M2 (Trash, from the account list: M4) |
 | Grid | Looking through a place | M2 | M2 |
 | Search | Finding by query | Text, scope, suggestions: M2. Chips builder, saving: M3 | Text, scope, suggestions: M2. Chips, saving: M4 |
 | Viewer | Looking at or playing one item | Image, video, sound: M2. Pages, versions, attachments, rotate and crop: M3 | Image, video, sound: M2. The rest: M4 |
@@ -244,8 +249,8 @@ M2 is detailed below; the rest is the starting point of M3's and M4's design sli
 | Adding | Getting files into the library | Choosers for files and folders, drop, paste, options, the upload list: M2. By address, several files as one item: M3 | Share to Hoard, pick files, by address, the upload list: M4 |
 | Selection | Acting on many items | A mode with an action bar: M3 | Long press starts it: M4 |
 | Reshaping | Combining items into one, splitting one, attaching a file, adding a version | From a selection and from details: M3 | M4 |
-| Triage | Emptying the Inbox | M3 | M4 |
-| Trash | Restoring; emptying (admin) | M3 | M4 |
+| Triage | Emptying the Inbox | Marking one item triaged, from the viewer and the grid: M2. Over a selection: M3 | M4 |
+| Trash | Moving to it; restoring; deleting for good, one item or all of it (admin) | One item at a time, and Empty: M2. Over a selection: M3 | M4 |
 | Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Renaming, moving, ordering, deleting, drag and drop, smart collections: M3 ([below](#collections-and-the-tag-manager)) | M4 |
 | Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A screen from the main menu: M3 ([below](#collections-and-the-tag-manager)) | From the account list: M4 |
 | Slideshow | Playing a collection, a search or a selection | M3 | M4 |

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hoard_core::api::ClientError;
-use hoard_core::http::testing::{At, GatedClient, RequestGate};
+use hoard_core::http::testing::{At, GatedClient, HANG, RequestGate};
 use hoard_core::http::{
     HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse, OpenResponse, ReqwestHttpClient,
     ResponseBody, StreamTimeouts,
@@ -323,7 +323,7 @@ async fn readable(harness: &Harness, link: &str) -> bool {
     }
 }
 
-const SOON: Duration = Duration::from_secs(5);
+const SOON: Duration = HANG;
 
 #[tokio::test]
 async fn the_switch_and_the_code_follow_each_other() {
@@ -1015,6 +1015,7 @@ async fn another_admin_device_turning_sharing_off_is_followed() {
         .link;
     let (laptop, _dir) = another_device(&harness).await;
     laptop.pair(invite, "Laptop".into()).await.unwrap();
+    let withdrawn = desktop.gate.hold(HttpMethod::Delete, "", At::Answer);
     let turned = laptop
         .active_client()
         .unwrap()
@@ -1030,6 +1031,9 @@ async fn another_admin_device_turning_sharing_off_is_followed() {
             !s.on && s.code == CodeView::None
         })
         .await;
+    // The model shows no code first, and withdraws it at the server after.
+    withdrawn.reached(1).await;
+    withdrawn.open();
     assert!(!readable(&harness, &link).await, "the code is withdrawn");
     harness.stop().await;
 }

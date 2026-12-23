@@ -12,7 +12,7 @@ use hoard_api::{
 use hoard_core::api::{ApiClient, ThumbnailSize};
 use hoard_core::grid::{GridFailure, GridModel, GridStatus, ItemKind, Tile};
 use hoard_core::http::HttpMethod;
-use hoard_core::http::testing::{At, GatedClient};
+use hoard_core::http::testing::{At, GatedClient, HANG};
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::TextUnits;
 use hoard_core::secrets::MemorySecretStore;
@@ -27,7 +27,7 @@ mod support;
 use support::scratch::Scratch;
 use support::{Counting, Harness, count};
 
-const SOON: Duration = Duration::from_secs(5);
+const SOON: Duration = HANG;
 
 struct Desktop {
     core: Arc<HoardCore>,

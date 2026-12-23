@@ -576,20 +576,21 @@ mod tests {
     }
 
     /// A listener on a free port, served by an empty router whose closed connections get
-    /// `deadline`.
+    /// `deadline`. A half request is not ended before that: the head timeout is [`HANG`].
     async fn serving(deadline: Duration) -> Sharing {
         let sharing = Sharing::new(0);
         sharing.open().await.unwrap();
-        sharing
-            .serve(Router::new(), Limits::default(), deadline)
-            .await;
+        let limits = Limits {
+            header_read: HANG,
+            ..Limits::default()
+        };
+        sharing.serve(Router::new(), limits, deadline).await;
         sharing
     }
 
     /// Far past every limit here: a bound that turns a hang into a failure.
     const HANG: Duration = Duration::from_secs(600);
 
-    /// Shorter than the head timeout, which would otherwise end a half request first.
     const DEADLINE: Duration = Duration::from_secs(10);
 
     /// A connection that has sent part of a request head, accepted by the server.
@@ -611,7 +612,8 @@ mod tests {
         stream
     }
 
-    /// Waits for the server to end `stream`.
+    /// Waits for the server to end `stream`. For the real clock: the paused one would
+    /// jump to [`HANG`] if the kernel delivered the close a moment late.
     async fn ended(stream: &mut TcpStream) {
         use tokio::io::AsyncReadExt;
         let mut buffer = [0; 256];
@@ -624,11 +626,12 @@ mod tests {
             .expect("the server ended the connection");
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_close_whose_caller_is_dropped_still_closes() {
         let sharing = serving(DEADLINE).await;
         let port = sharing.port();
         let mut stream = half_a_request(&sharing).await;
+        tokio::time::pause();
         let started = tokio::time::Instant::now();
         // Polled once, then dropped, as a handler is when its client goes away.
         tokio::select! {
@@ -656,23 +659,27 @@ mod tests {
             "stopping did not wait for the closed listener ({elapsed:?})"
         );
         // Ended already, since stopping waited for it: a hang bound, not a wait.
+        tokio::time::resume();
         ended(&mut stream).await;
-        assert_eq!(started.elapsed(), elapsed);
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn the_deadline_ends_the_connections_of_a_closed_listener() {
         let sharing = serving(DEADLINE).await;
         let mut stream = half_a_request(&sharing).await;
+        tokio::time::pause();
         let started = tokio::time::Instant::now();
         sharing.close().await;
-        ended(&mut stream).await;
+        // Waits for the closed listener's connections.
+        sharing.stop().await;
         // A test of the drain deadline, on the paused clock.
         let elapsed = started.elapsed();
         assert!(
             elapsed >= DEADLINE && elapsed < DEADLINE + Duration::from_secs(1),
             "{elapsed:?}"
         );
+        tokio::time::resume();
+        ended(&mut stream).await;
     }
 
     #[tokio::test]

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use hoard_api::{CollectionId, GridQuery, Item, ItemId, Kind, NewCollection, NewTag, SmartQuery};
 use hoard_core::api::{ApiClient, GridPlace};
-use hoard_core::http::testing::{At, GatedClient, RequestGate};
+use hoard_core::http::testing::{At, GatedClient, HANG, RequestGate};
 use hoard_core::http::{
     HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead,
     OpenResponse, ReqwestHttpClient, ResponseBody, StreamTimeouts,
@@ -30,7 +30,7 @@ mod support;
 use support::Harness;
 use support::scratch::Scratch;
 
-const SOON: Duration = Duration::from_secs(10);
+const SOON: Duration = HANG;
 
 /// The bundled client behind a [`GatedClient`] the tests hold PATCHes and the making of
 /// uploads with, with a way to fail PATCHes and a way to lose a commit's answer.
@@ -548,13 +548,14 @@ fn upload_of(url: &str) -> UploadId {
 }
 
 async fn gone(owner: &ApiClient, id: &UploadId) -> bool {
-    for _ in 0..200 {
+    let deadline = tokio::time::Instant::now() + SOON;
+    while tokio::time::Instant::now() < deadline {
         if owner.upload_state(id).await.is_err() {
             return true;
         }
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces that the upload is gone; 200 tries bound it"
+            reason = "a poll: nothing announces that the upload is gone; SOON bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }

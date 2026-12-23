@@ -323,8 +323,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   real core with canned HTTP) makes the `GridModel` for a place, offers its states as a
   Flow, `views()`, of `GridView` (the state, the `GridPage` to draw by `gridPage`, and
   `shownSomething`), `show`, `tiles`, `reload` and `refresh` (a reload the user asked
-  for: running from the call, read from `GridState.refreshing` under the core's lock, until
-  a state without it, and a `Failed` status then comes once on `failures`; `GridView.pulling`
+  for: running from the call until the core's present state, read under `GridLogic`'s own
+  lock, is without `GridState.refreshing`, and a `Failed` status then comes once on
+  `failures`, also when the reload failed before `refresh` returned; `GridView.pulling`
   drives the pull indicator, which a quiet reload does not). Nothing is drawn for the
   first second of a count with none, restarted each time the count starts over
   (`COUNT_SLOW_MS`, a function the logic is given so a test needs no clock), then a

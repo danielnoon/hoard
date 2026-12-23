@@ -1,9 +1,16 @@
-//! A scratch directory for tests. Used by the unit tests and, as
-//! the doc-hidden `hoard_server::scratch`, by the other crates' integration tests.
+//! What tests share: a scratch directory, and how long a wait may last. Used by the unit
+//! tests and, as the doc-hidden `hoard_server::scratch`, by the integration tests and the
+//! other crates' tests.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+/// How long a test waits for something before it calls the wait a hang
+/// (docs/design/tooling.md, "Tests and time"). Nothing is measured against it: it is long
+/// enough that a machine that stalls for seconds, as CI's do, does not reach it.
+pub const HANG: Duration = Duration::from_secs(60);
 
 /// A fresh, empty directory under the system temporary directory, removed on drop.
 ///

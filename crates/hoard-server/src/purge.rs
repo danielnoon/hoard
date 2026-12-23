@@ -282,7 +282,6 @@ fn announce(events: &Events, batch: &Batch, device: Option<i64>) {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
 
     use hoard_api::{Kind, ServerEvent};
     use tokio::io::AsyncWriteExt;
@@ -294,7 +293,7 @@ mod tests {
     use crate::events::Next;
     use crate::items::{self, NewAttachment, NewItem, NewVersion};
     use crate::jobs::Happened;
-    use crate::scratch::Scratch;
+    use crate::scratch::{HANG, Scratch};
     use crate::thumbnails::{Size, Thumbnails};
     use hoard_api::AttachmentRole;
 
@@ -696,9 +695,9 @@ mod tests {
         });
         let mut seen = Vec::new();
         loop {
-            let next = tokio::time::timeout(Duration::from_secs(5), subscription.next())
+            let next = tokio::time::timeout(HANG, subscription.next())
                 .await
-                .expect("the sentinel came within five seconds")
+                .expect("the sentinel came in time")
                 .expect("the hub is open");
             if let Next::Event(published) = next {
                 if matches!(&published.event, ServerEvent::ItemsChanged { items, .. } if items == &[sentinel])

@@ -21,8 +21,14 @@ pub use memory::MemoryHttpClient;
 pub use script::{RecordedRequest, Route, Step};
 pub use server::ScriptedServer;
 
-/// Every case finishes within this, or fails.
-const CASE_LIMIT: Duration = Duration::from_secs(15);
+/// How long a test waits for something before it calls the wait a hang
+/// (docs/design/tooling.md, "Tests and time"). Nothing is measured against it: it is long
+/// enough that a machine that stalls for seconds, as CI's do, does not reach it.
+pub const HANG: Duration = Duration::from_secs(60);
+
+/// Every case finishes within this, or fails: longer than any one wait in a case, so that
+/// the wait's own message is the one seen.
+const CASE_LIMIT: Duration = Duration::from_secs(150);
 
 /// Why a contract case did not pass.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]

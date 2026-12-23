@@ -78,6 +78,7 @@ mod tests {
 
     use super::*;
     use crate::events::Update;
+    use crate::http::testing::HANG;
     use crate::http::{
         HttpClient, HttpError, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead,
         OpenResponse, ResponseBody, StreamTimeouts,
@@ -154,7 +155,7 @@ mod tests {
         let client = ApiClient::anonymous(Arc::new(Revoked), "http://x".to_owned());
         let key = ("lib".to_owned(), 1);
         let (ended, mut updates) = streams.subscribe(&core, key.clone(), client.clone());
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(HANG, async {
             while let Some(update) = updates.next().await {
                 if matches!(update, Update::Connection(Connection::Ended { .. })) {
                     return;
@@ -170,7 +171,7 @@ mod tests {
         assert!(!Arc::ptr_eq(&ended, &fresh));
         // The new stream starts `Connecting`; it may have tried and ended before the
         // first read, so its attempt is shown by its own `Ended`, read on `later`.
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(HANG, async {
             loop {
                 match later.next().await {
                     Some(Update::Connection(Connection::Connecting)) => {}
@@ -202,7 +203,7 @@ mod tests {
             })) => Some(next_attempt_in),
             _ => None,
         };
-        let waited = tokio::time::timeout(Duration::from_secs(10), async {
+        let waited = tokio::time::timeout(HANG, async {
             loop {
                 if let Some(wait) = waits(updates.next().await) {
                     return wait;

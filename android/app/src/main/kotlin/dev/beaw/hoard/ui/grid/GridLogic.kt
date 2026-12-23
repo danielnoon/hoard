@@ -263,7 +263,7 @@ class GridLogic(
                     last = event
                     shown = shown || (event.search?.resultsShown != false &&
                         (event.status is GridStatus.Ready || event.status is GridStatus.Empty))
-                    noteRefresh(event)
+                    noteRefresh()
                     emit(GridView(event, gridPage(event, place, slow, shown), shown, running.get()))
                 } else if (event is Slow && event.epoch == epoch && counting) {
                     slow = true
@@ -275,11 +275,25 @@ class GridLogic(
 
     private class Slow(val epoch: Int)
 
-    /** Ends the refresh the user asked for when its reads have answered, reporting a failure once. */
-    private fun noteRefresh(state: GridState) {
-        if (!state.refreshing && running.compareAndSet(true, false)) {
-            (state.status as? GridStatus.Failed)?.let { reports.trySend(RefreshFailed(reasonOf(it.reason))) }
+    /** Makes the start of a refresh and a look at whether it is over one at a time. */
+    private val refreshLock = Any()
+
+    /**
+     * Ends the refresh the user asked for once its reads have answered, reporting a failure
+     * once. It looks at the core's state as it is now: one that was announced may be from
+     * before the refresh.
+     */
+    private fun noteRefresh() = synchronized(refreshLock) {
+        if (!running.get()) return@synchronized
+        val state = try {
+            model.state()
+        } catch (e: IllegalStateException) {
+            // Closed meanwhile.
+            return@synchronized
         }
+        if (state.refreshing) return@synchronized
+        running.set(false)
+        (state.status as? GridStatus.Failed)?.let { reports.trySend(RefreshFailed(reasonOf(it.reason))) }
     }
 
     @Volatile
@@ -396,9 +410,14 @@ class GridLogic(
 
     /** A reload the user asked for, whose failure is reported once in [failures]. */
     fun refresh() {
-        reload()
-        // Set under the core's lock by the reload, so it is seen even if the states are not.
-        running.set(!closed && model.state().refreshing)
+        if (closed) return
+        synchronized(refreshLock) {
+            reload()
+            running.set(true)
+        }
+        // The reads may have answered already, as they do at once with no network, and their
+        // state may have been announced before the refresh counted as running.
+        noteRefresh()
     }
 
     /** Whether a refresh the user asked for is running. */

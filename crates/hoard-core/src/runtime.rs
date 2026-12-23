@@ -232,6 +232,7 @@ mod tests {
 
     use super::*;
     use crate::api::ClientError;
+    use crate::http::testing::HANG;
 
     /// Polls a future on the calling thread, which runs no tokio runtime.
     fn wait_for<F: Future>(future: F) -> F::Output {
@@ -330,14 +331,12 @@ mod tests {
     impl Watched {
         /// Bounds that turn a hang into a failure.
         fn wait_started(&self) {
-            self.started
-                .recv_timeout(Duration::from_secs(5))
-                .expect("the task starts");
+            self.started.recv_timeout(HANG).expect("the task starts");
         }
 
         fn wait_dropped(&self) {
             self.dropped
-                .recv_timeout(Duration::from_secs(5))
+                .recv_timeout(HANG)
                 .expect("the task's future is dropped");
         }
     }
@@ -372,8 +371,7 @@ mod tests {
             slept.send(()).unwrap();
         });
         // A bound that turns a hang into a failure; the hour itself takes no time.
-        woke.recv_timeout(Duration::from_secs(30))
-            .expect("the hour passes at once");
+        woke.recv_timeout(HANG).expect("the hour passes at once");
         drop(task);
         assert_eq!(
             core.block_on(async {
@@ -401,7 +399,7 @@ mod tests {
         go_tx.send(()).unwrap();
         // A bound that turns a hang into a failure.
         dropped
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(HANG)
             .expect("dropping the core on its own thread returns");
     }
 

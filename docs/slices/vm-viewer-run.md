@@ -165,8 +165,8 @@ Kotlin is not built here: the CI job `android` builds it and runs its tests.
 
 ## State
 
-Planned. Not approved.
+Approved by the owner, 2026-12-23. Nothing is built yet.
 
 ## Next step
 
-The owner approves the plan.
+The implementer builds steps 1 to 11, in order.

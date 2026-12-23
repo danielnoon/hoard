@@ -68,6 +68,9 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 | Whether the Trash can be searched, and by which query key | M3's design slices ([interaction.md](interaction.md#search)) |
 | Who owns a grid's selection; how a large selection is named for a bulk operation; how a selection follows a result that changes | Selection and bulk operations, M3 ([gnome.md](gnome.md#grid)) |
 | Whether the C# bindings, a grid of 100k items, playback of the whole set and the Store's certification hold on Windows | The four Windows spikes, M3 ([windows.md](windows.md#open)) |
-| How the server on Windows is told to stop, who may open its pipe, and where a packaged app's library lives | `server-on-windows` and `spike-windows-package`, M3 ([windows.md](windows.md#open)) |
+| How the server on Windows is told to stop, and its pipe; which networks the Windows firewall rules cover | `server-on-windows` and `spike-windows-package`, M3 ([windows.md](windows.md#open)) |
+| What happens when an app and a library are of different versions, now that the Store updates a friend's app by itself | Not scheduled; before the first release to friends ([windows.md](windows.md#open)) |
+| Whether a library should outlive the desktop app that hosts it | Not scheduled (issue #322) |
+| How a session checks Windows code before it pushes | The owner, with `server-on-windows` ([windows.md](windows.md#building-and-checking)) |
 | The Windows app's screens, and what the interaction model says of a third app | `design-windows`, M3 ([windows.md](windows.md)) |
 | Other languages: a file per locale, plural rules, how a translator works | Not scheduled ([strings.md](strings.md#open), issue #22) |

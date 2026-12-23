@@ -1,4 +1,4 @@
-# 0087: The Windows app decodes pictures in Rust, plays through FFmpegInteropX, and keeps tokens in Credential Manager
+# 0087: The Windows app decodes pictures in Rust and plays through FFmpegInteropX
 
 - Date: 2026-12-23
 - Status: Accepted
@@ -24,9 +24,6 @@ Checked on 2026-12-23; nothing was run on Windows:
   the standard player control from such a stream; few people maintain it.
   **LibVLCSharp** 3.10.2 (LGPL-2.1 or later, VideoLAN's) has an official WinUI control,
   about 140 MB of libVLC, and reports of blocking reads on app-supplied streams.
-- **Tokens.** Credential Manager holds a generic credential of up to 2,560 bytes per
-  Windows user; `PasswordVault` roams with the Microsoft account. Every store on
-  Windows can be read by any program running as the same user.
 
 ## Decision
 
@@ -38,8 +35,9 @@ Owner's choices, 2026-12-23:
 - **Video and audio play through FFmpegInteropX**, confirmed by a spike that plays one
   file of every format in the set, seeking, through the app's own stream. LibVLCSharp
   is the fallback if the spike fails. The stock player alone is not used.
-- **Device tokens are kept in Credential Manager**, one generic credential per paired
-  library, kept on that PC only, over a file encrypted with DPAPI.
+
+Both are one decision: Hoard brings its own decoders to Windows and relies on none of
+the system's.
 
 ## Consequences
 
@@ -55,4 +53,5 @@ Owner's choices, 2026-12-23:
   [dependencies.md](../design/dependencies.md) ruled it out for the server, which has
   ffmpeg; the client has no such program to ask.
 - The app ships decoders for H.264, HEVC and AAC in its player's FFmpeg as well as in
-  the server's.
+  the server's. The player's is loaded into the app; what the LGPL asks of that inside
+  a package the Store signs has not been read.

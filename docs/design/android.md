@@ -746,7 +746,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
 ## Scope
 
 1. **Basic** (alongside the basic GNOME app): pair with a server, browse, search, view.
-2. **Parity**: everything the desktop app does, including organizing, bulk operations,
+2. **Parity**: everything the GNOME app does, including organizing, bulk operations,
    slideshows and administration.
 
 ## Platform pieces

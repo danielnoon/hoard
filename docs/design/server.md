@@ -559,7 +559,9 @@ Built by the track `formats-server` ([roadmap](../ROADMAP.md#m2-basic-clients)).
   and the type its uploader declared decide nothing.
 - **Why these.** They are what Android's documents promise on every device from Android
   12, the app's minimum, and what the GNOME runtime decodes
-  ([gnome.md](gnome.md#images)). Read on 2026-12-16, in Android's supported-formats page
+  ([gnome.md](gnome.md#images)). Windows promises less, and the Windows app will meet
+  the set with decoders of its own
+  ([decision 0087](../decisions/0087-how-the-windows-app-shows-media.md)). Read on 2026-12-16, in Android's supported-formats page
   and the Android 16 compatibility definition: JPEG, PNG, GIF and WebP pictures on every
   version and 8-bit AVIF from Android 12; H.264 Baseline and Main, HEVC Main, VP8 and
   VP9 decoders, and AV1 Main at 8 and 10 bits (required from Android 14; a software
@@ -2277,7 +2279,7 @@ makes it processing and calls it the same way, with no device.
 
 ## Listening
 
-- A local socket is always available to the desktop app on the same machine. It is a
+- A local socket is always available to a desktop app on the same machine. It is a
   Unix socket, `server.sock` in the library directory unless `--socket <path>` puts it
   elsewhere (owner's choice, 2026-12-08). It is created readable and writable by the
   server's user only (mode 0600) before it accepts a connection, which is what lets the
@@ -2292,7 +2294,7 @@ makes it processing and calls it the same way, with no device.
   one. On Windows it will be a named pipe ([below](#on-windows)).
 - A **network listener** serves the same API, with the same router, over plain HTTP.
   `hoard-server serve` opens it at start, after the socket; with `--local-only` it
-  starts closed, which is how the desktop app starts its bundled server. Either way an
+  starts closed, which is how a desktop app starts its bundled server. Either way an
   admin opens and closes it while the server runs, with `PUT /api/sharing`, which is
   what the app's Share on the Network switch does; `GET /api/sharing` says whether it
   is open and where it can be reached. A change is announced on every event stream as
@@ -2380,11 +2382,13 @@ The server will run on Windows, bundled in the Windows app
 tests it there today**; the `server-on-windows` slice does that, taking issue #33. What
 was found Unix-only by reading the code on 2026-12-23, for that slice to answer:
 
-- **The local endpoint.** A named pipe, named from the library's path, in
-  `local_endpoint`, and in the `invite` command's client. Whoever connects is the
-  library's owner ([auth.md](auth.md#local-trust-and-bootstrap)), so the pipe must be
-  one only the same Windows user can open; the mode 0600 that says so on a socket has
-  no meaning there. reqwest 0.13.5 has `windows_named_pipe` for the client's side.
+- **The local endpoint.** A named pipe in `local_endpoint`, and in the `invite`
+  command's client. Whoever connects is the library's owner
+  ([auth.md](auth.md#local-trust-and-bootstrap)), and the mode 0600 that keeps others
+  out of a socket has no meaning for a pipe; neither has the device and inode by which
+  the server knows its socket file. What the pipe must hold to is in
+  [windows.md](windows.md#the-local-pipe). reqwest 0.13.5 has `windows_named_pipe` for
+  the client's side.
 - **Stopping.** `serve` stops on SIGTERM and SIGINT. Windows has Ctrl-C for a console
   and nothing for a child with no window; the app needs a stop the server can drain
   on ([windows.md](windows.md#starting-and-watching-the-server)).
@@ -2393,7 +2397,14 @@ was found Unix-only by reading the code on 2026-12-23, for that slice to answer:
   file cannot be renamed over or deleted as on Unix.
 - **Syncing a directory** after a rename, in the blob store and the uploads, is opening
   it as a file, which Windows refuses.
-- **`adopt`** counts hard links and falls back when a rename crosses devices.
+- **`adopt`** counts hard links.
+- **Uploads** write at an offset through Unix's `FileExt`.
+- **Files in use.** On Windows a file another program holds open cannot be renamed
+  over or deleted: ffmpeg reading a blob, or a virus scanner or indexer holding a new
+  file for a moment. Which of the store's renames and the purge's removals that reaches
+  has not been traced.
+- **File names.** A name a Linux library accepts (`a:b?.jpg`, `CON`, a trailing dot)
+  cannot be written on Windows, by an export or by a client saving a file.
 - **Free space and the not-writable check** use rustix (`statvfs`, `access`).
 - **The library's default name** is read from `/proc/sys/kernel/hostname`.
 - **`ffmpeg` and `ffprobe`** are found on the `PATH` by bare names; the Windows app

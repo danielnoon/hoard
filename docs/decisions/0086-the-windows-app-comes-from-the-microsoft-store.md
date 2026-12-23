@@ -1,4 +1,4 @@
-# 0086: The Windows app is an MSIX from the Microsoft Store, stays in the tray, and ships an LGPL ffmpeg
+# 0086: The Windows app is an MSIX from the Microsoft Store, stays in the tray, ships an LGPL ffmpeg, and its library is removed with it
 
 - Date: 2026-12-23
 - Status: Accepted
@@ -38,7 +38,12 @@ Checked on 2026-12-23; nothing was built or submitted:
 Owner's choices, 2026-12-23:
 
 - **An MSIX delivered through the Microsoft Store**, over a signed or unsigned installer
-  on GitHub Releases and over both. A trial submission comes first.
+  on GitHub Releases and over both.
+- **If the Store refuses the app, what to do is decided then**, over keeping the app
+  able to run outside a package from the start.
+- **The library is removed with the app**, as the GNOME app's is, so that the apps
+  behave alike. The owner wants the app to warn of it where it can, and the rule looked
+  at again later (issue #322).
 - **The app stays in the notification area and can start at sign-in**, supervising the
   server as the GNOME app does, over a Windows service and over a server that stops
   with the window.
@@ -50,11 +55,14 @@ Owner's choices, 2026-12-23:
 
 - No certificate, no cost and no warning, if the Store certifies the app. That is not
   known until a build is submitted; each release is reviewed, which slows a fix.
-- A developer account in the owner's name, a privacy policy page and a listing are the
-  owner's to set up.
-- The app is kept able to run unpackaged, so that an installer on GitHub Releases stays
-  a cheap fallback.
-- The library must live where uninstalling the app does not delete it
+- A trial submission comes before anything is built on the Store's answer.
+- A developer account, a privacy policy page and a listing are the owner's to set up.
+  An individual's account has its identity checked, and the listing shows a publisher
+  name, which the owner chooses.
+- A friend who uninstalls the app loses the library it hosted. A packaged app runs no
+  code when it is uninstalled, so it cannot warn at that moment
   ([windows.md](../design/windows.md#packaging)).
+- Which networks the firewall rules open the listener on is still the owner's to
+  decide.
 - A library on a PC that sleeps is unreachable, and the app has to say so.
 - Each release owes ffmpeg's licence: the texts, the credit, and the exact source.

@@ -791,7 +791,7 @@ the desktop (issue #72), is M3's. So is everything
 
 ## M3: GNOME complete, Windows basic
 
-Two parts, run side by side, that share no code but the server and the core.
+Two parts, run side by side. They meet in the server and the core, which both change.
 
 ### GNOME complete
 
@@ -810,37 +810,47 @@ import, and the wtag importer are built here too.
 A Windows client, for friends the owner gives Hoard to
 ([decision 0084](decisions/0084-hoard-gets-a-windows-client.md)); its design is
 [windows.md](design/windows.md), written on 2026-12-23 with nothing built. This part
-ends with a basic Windows app in the Microsoft Store: its own library with the tray
-icon and sharing, browsing, search, viewing and playing, adding, editing details, the
-Inbox and the Trash one item at a time, and pairing with another library. That is what
-the GNOME app of M2 does, and pairing.
+ends with a basic Windows app submitted to the Microsoft Store: its own library with
+the tray icon and sharing, browsing, search, viewing and playing, adding, editing
+details, the Inbox and the Trash one item at a time, and pairing with another library.
+That is what the GNOME app of M2 does, and pairing.
 
-It begins with spikes and a design slice, which may run in parallel. None of the
-spikes' code is kept, and none starts before a release of `uniffi-bindgen-cs` supports
-the pinned UniFFI ([windows.md](design/windows.md#building-the-core-in)):
+Its first slices are named here, ahead of the rule that a later milestone stays coarse:
+they wait on nothing M2 builds, and what they find decides how the rest is cut
+([decision 0084](decisions/0084-hoard-gets-a-windows-client.md)). Their order is by
+what each stands on:
 
-- `spike-windows-bindings` (large): C# bindings generated from `hoard-core` on CI's
-  Windows runner, driven from a console program against a server. It brings the
-  `windows` job to CI and the Windows target to cargo-deny.
+- `server-on-windows` (large; takes issue #33): the server builds, runs and passes its
+  tests on Windows: the named pipe and [who may open it](design/windows.md#the-local-pipe),
+  stopping, file permissions, ffmpeg's place. It brings the `windows` job to CI and the
+  Windows target to cargo-deny. It needs no C#.
+- `spike-windows-package` (large; after `server-on-windows`): an MSIX holding the
+  server and ffmpeg behind a throwaway window, its firewall rules, its start at sign-in
+  and its link scheme, and a trial submission to the Store. The owner opens the
+  developer account first. It needs no bindings.
+- `spike-windows-playback` (medium): one file of every video and audio format in the
+  set through FFmpegInteropX and a stream of the spike's own, with LibVLCSharp tried if
+  it fails. It needs no bindings and no Hoard server.
+- `spike-windows-bindings` (large; after `server-on-windows`, and after a release of
+  `uniffi-bindgen-cs` supports the pinned UniFFI,
+  [decision 0088](decisions/0088-uniffi-upgrades-wait-for-both-generators.md)): C#
+  bindings generated on CI's Windows runner and driven from a console program against
+  the server. Its first question is how the core is made from C#
+  ([windows.md](design/windows.md#building-the-core-in)).
 - `spike-windows-grid` (large; after `spike-windows-bindings`): 100,000 tiles in
   `ItemsView` with pictures decoded in Rust, measured on the owner's Windows machine.
-- `spike-windows-playback` (medium; after `spike-windows-bindings`): one file of every
-  video and audio format in the set through FFmpegInteropX and the app's own stream,
-  with LibVLCSharp tried if it fails.
-- `spike-windows-package` (large; after `spike-windows-bindings`): an MSIX holding a
-  server and ffmpeg, its firewall rules, its start at sign-in and its link scheme, and
-  a trial submission to the Store. The owner opens the developer account first.
 - `design-windows` (extra large; a design slice): `windows-screens.md` and its mockups,
-  the Windows part of [interaction.md](design/interaction.md), and the catalog's third
-  generated file. Its grid and its player wait for those two spikes' findings.
+  the Windows part of [interaction.md](design/interaction.md), and the format of the
+  catalog's third generated file. Its grid and its player wait for those spikes'
+  findings; the rest does not.
 
-Then the server on Windows (`server-on-windows`, large, takes issue #33: the named
-pipe and who may open it, stopping, file permissions, ffmpeg's place, the server's
-tests on Windows), `hoard-windows` (the HTTP client, the server's supervision, picture
-decoding, the secret store), and the app's screens, built to the approved design. Those
-are cut into slices and tracks when the spikes and the design are in.
+A spike's programs are thrown away; the CI job, the cargo-deny target and what each
+spike writes into [windows.md](design/windows.md) are kept.
 
-It shares one need with the GNOME part: pairing a desktop app with another library.
+Then the Rust the app needs beside the core (proposed as a crate, `hoard-windows`: the
+HTTP client, the server's supervision, picture decoding, the secret store), and the
+app's screens, built to the approved design. Those are cut into slices and tracks when
+the spikes and the design are in.
 
 ## M4: Android and Windows parity
 

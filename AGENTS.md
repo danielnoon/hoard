@@ -60,7 +60,7 @@ Design discussion happens in its own session and ends in a document, not in code
   claiming anything works.
 - Locally, run what is aimed at the code you are changing: a named test, a test file,
   one crate's tests or lints, a formatter, a generator, the build of an app you need to
-  see.
+  see. Windows code builds only in CI's `windows` job: push, and read its run.
 - A test waits for the state or event it checks, never for a fixed time. What to use in
   a sleep's place: `docs/design/tooling.md`, "Tests and time".
 - State plainly what was not verified. GUI behaviour on a phone or desktop usually needs

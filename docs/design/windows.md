@@ -1,27 +1,31 @@
 # Windows app
 
-Written in C# with WinUI 3, over C# bindings generated from `hoard-core`, with the work
-that is not interface kept in Rust beside the core. For Windows 11 on x64. It runs its
-own library, as the GNOME app does, and pairs with other libraries
+Written in C# with WinUI 3, over C# bindings generated from `hoard-core`. For Windows 11
+on x64. It runs its own library, as the GNOME app does, and pairs with other libraries
 ([decision 0084](../decisions/0084-hoard-gets-a-windows-client.md)).
 
-**Nothing here is built.** This file was written on 2026-12-23 from documentation and
-release pages; no line of it has run on Windows. Each section says what the owner
-chose, what is **Proposed** (a starting point the owner has not confirmed) and what a
-spike must find. The slices that build each part replace this with what they observed,
-as [gnome.md](gnome.md) and [android.md](android.md) did.
+**Nothing here is built.** This file was written on 2026-12-23 from documentation,
+release pages and a reading of Hoard's code; no line of it has run on Windows. Each
+section says what the owner chose, what is **Proposed** (a starting point the owner has
+not confirmed) and what a spike must find. The slices that build each part replace this
+with what they observed, as [gnome.md](gnome.md) and [android.md](android.md) did.
 
 This file is the engineering. What a person sees, screen by screen, will be
 `windows-screens.md`, written by the `design-windows` slice
-([roadmap](../ROADMAP.md#m3-gnome-complete-windows-basic)); until it is approved no
-screen is built ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
+([roadmap](../ROADMAP.md#windows-basic)); until it is approved no screen of the app is
+built ([decision 0016](../decisions/0016-app-design-before-app-code.md)). A spike's
+throwaway window is not one, as M0's were not.
+
+The apps behave alike wherever the platform allows (owner, 2026-12-23). Where this file
+does not say otherwise, what [gnome.md](gnome.md) says of the GNOME app's behaviour is
+the starting point for the Windows app's.
 
 ## Who it is for
 
 Friends the owner gives it to, who are not developers. Some host a library on their own
-PC; some connect to someone else's. So, unlike the other two apps:
+PC; some connect to someone else's. That asks three things of it:
 
-- Installing and updating must need no instructions and show no security warning.
+- Installing and updating need no instructions and show no security warning.
 - The PC is not the owner's to look at. What goes wrong has to be readable in the app
   and copyable out of it.
 - A PC sleeps, and its user signs out. A library on it is not always on.
@@ -32,38 +36,49 @@ card are judged on the real machine.
 
 ## Targets
 
-- Windows 11, x64 (owner's choice, 2026-12-23). The lowest Windows 11 release is the
-  first slice's to name, from what Windows App SDK supports and what is still serviced.
-  Not Windows 10. ARM64 when someone needs it; an x64 build runs emulated there.
-- .NET 10, the long-term release (10.0.16 seen 2026-12-23, supported until
-  2028-11-14). Whether the app is compiled ahead of time (Native AOT) is open: Windows
-  App SDK supports it, with bugs still open.
+- Windows 11, x64 (owner's choice, 2026-12-23). The first slice that builds the app
+  names the lowest Windows 11 release, from what Windows App SDK supports and what
+  Microsoft still services. Not Windows 10. ARM64 when someone needs it; an x64 build
+  runs emulated there.
+- **Proposed**: .NET 10, the long-term release (10.0.16 seen 2026-12-23, supported
+  until 2028-11-14), shipped inside the package: the Store has no .NET framework
+  package for an app to depend on. Whether the app is compiled ahead of time (Native
+  AOT) is open: Windows App SDK supports it, with bugs still open.
 - Windows App SDK 2.7.2 seen (2026-12-08). Its 2.x line is serviced until 2027-04-29,
   so the app follows its releases; Dependabot's NuGet entry raises them.
 
 ## The parts
 
+**Proposed**, all of this section: the owner chose C# with WinUI 3, and that pictures
+are decoded in Rust; where the line between C# and Rust falls otherwise is the
+author's, for `spike-windows-bindings` to try.
+
 | Part | Language | Holds |
 |---|---|---|
 | The app, in `windows/` | C#, XAML | Windows, pages, controls, navigation, the tray icon, the player, the settings; the core's listeners; the manifest and the package |
-| `hoard-windows`, a crate | Rust | Everything else the app needs that is not interface: the HTTP client, the bundled server's supervision, picture decoding, the secret store. Exports its surface through UniFFI, beside `hoard-core`'s |
+| `hoard-windows`, a crate | Rust | What the app needs that is not interface: making the core with its HTTP client, the bundled server's supervision, picture decoding, the secret store. Exports its surface through UniFFI, beside `hoard-core`'s |
 | `hoard-core` | Rust | As for every client: the API client and the view-models |
 | `hoard-server.exe`, with `ffmpeg.exe` and `ffprobe.exe` | Rust; bundled | The library, as a child process |
 
-**Proposed**: the split between C# and `hoard-windows`. The reasons for it:
+The reasons for keeping that much in Rust:
 
-- The core's Rust-only pieces are exactly what a desktop app needs and a binding cannot
-  reach: `ReqwestHttpClient`, the client of the local endpoint, the readiness probe
-  ([core.md](core.md#platform-seams)). The GNOME app links them. A C# `HttpClient`
-  implementation would be a third client to hold to the
-  [HTTP contract](core.md#the-contract), and would cross the binding at every chunk.
-- Supervising the server is logic, with tests, that the GNOME app already has in Rust
-  ([gnome.md](gnome.md#starting-and-watching-the-server)). What the two share is the
-  slice's to extract.
-- Foreign traits are the least-used part of the C# generator. With HTTP and secrets in
-  Rust, C# implements listeners only.
+- A desktop app needs `ReqwestHttpClient`, which the bindings do not export: the GNOME
+  app links it as Rust ([core.md](core.md#implementations)). Its client of the local
+  endpoint is `unix_socket`, compiled on Unix only; its Windows counterpart, over
+  reqwest's `windows_named_pipe`, would sit beside it in `hoard-core`.
+- The alternative is the HTTP trait implemented in C#. That is a third client to hold
+  to the [HTTP contract](core.md#the-contract), and `HttpClient` and `ResponseBody` are
+  async foreign traits, called at every chunk: the part of a third-party generator
+  least worth leaning on. The listeners are foreign traits too, but plain ones.
+- Supervising the server is logic with tests. The GNOME app has it in Rust, with its
+  readiness probe ([gnome.md](gnome.md#starting-and-watching-the-server)), written
+  against GLib and Unix; what the two apps can share is for the slice to find.
 
-The C# side never calls the server itself and holds no token.
+With this split the C# side never calls the server itself and holds no token.
+
+It has a cost the spike must look at first: `hoard-windows` hands the app objects that
+`hoard-core` defines, so two crates export through UniFFI into one library, which the
+C# generator may or may not do well.
 
 ## Building the core in
 
@@ -71,9 +86,9 @@ The bindings are generated by `uniffi-bindgen-cs` (NordSecurity, MPL-2.0), a
 third-party generator, from the built library, as UniFFI's own generator does for
 Kotlin ([core.md](core.md#bindings)). Seen on 2026-12-23: v0.12.1, for UniFFI 0.32.2;
 the workspace pins 0.33.0, and the generator's upgrade is its pull request 198, open.
-**No Windows code starts before a release of the generator supports the pinned
-UniFFI.** From then on the pin moves only when both generators support the new version
-([decision 0085](../decisions/0085-the-windows-client-is-winui-3-in-c-sharp.md)).
+Nothing is generated for C# before a release of the generator supports the pinned
+UniFFI, and the pin moves only to a version both generators support
+([decision 0088](../decisions/0088-uniffi-upgrades-wait-for-both-generators.md)).
 
 - The generator needs .NET 8 or later and unsafe blocks, and uses `LibraryImport`.
 - Async functions become `Task`s; a listener is a C# class implementing the generated
@@ -84,63 +99,80 @@ UniFFI.** From then on the pin moves only when both generators support the new v
 - How the generator's version is pinned and run (a tool crate, as
   `hoard-uniffi-bindgen` is, or its released binary) is the spike's.
 
-**Spike `spike-windows-bindings`**: generate C# from `hoard-core` in the Windows job,
-and from a console program make a core, connect to a server and follow a grid's
-listener. It finds whether every exported shape generates and runs.
+**Spike `spike-windows-bindings`**: generate C# in the Windows job and, from a console
+program, make a core, connect to a server and follow a grid's listener. In order, it
+finds:
+
+1. How the core is made from C#: through a second exporting crate, as
+   [proposed](#the-parts), or with the HTTP traits implemented in C#.
+2. Whether every exported shape generates and runs.
+3. What the program talks to: the server on Windows over its pipe, once
+   `server-on-windows` has it, which needs no token.
 
 ## Packaging
 
 An MSIX, delivered through the Microsoft Store, which signs it and updates it
 ([decision 0086](../decisions/0086-the-windows-app-comes-from-the-microsoft-store.md)).
-A full-trust packaged desktop app (`runFullTrust`), with Windows App SDK as a framework
-dependency. The package identity follows the application ID, `dev.beaw.Hoard`.
+A full-trust packaged desktop app, with Windows App SDK as a framework dependency.
 
-The manifest declares:
-
-- the app, and `hoard-server.exe`, `ffmpeg.exe` and `ffprobe.exe` inside the package;
-- a start-at-sign-in task ([below](#the-bundled-servers-lifetime));
-- the `hoard` link scheme, for `hoard://pair`
-  ([decision 0036](../decisions/0036-pairing-links-use-the-apps-own-scheme.md));
-- firewall rules for the server's listener, so that turning sharing on raises no
-  Windows prompt. A prompt answered without administrator rights makes block rules,
-  which stay.
+- **Its identity** is assigned by the Store when the name is reserved. `dev.beaw.Hoard`
+  stays the application ID everywhere else.
+- **`runFullTrust`** is a restricted capability, justified to the Store at submission.
+- **The package holds** the app, `hoard-server.exe`, `ffmpeg.exe`, `ffprobe.exe` and
+  their libraries, as files.
+- **The manifest declares** a start-at-sign-in task
+  ([below](#the-bundled-servers-lifetime)), and the `hoard` link scheme, for
+  `hoard://pair` ([decision 0036](../decisions/0036-pairing-links-use-the-apps-own-scheme.md)).
+- **Firewall.** The manifest can declare rules for the server's listener, so that
+  turning sharing on raises no Windows prompt; a prompt answered without administrator
+  rights makes block rules, which stay. Which network profiles a rule covers is the
+  owner's to decide, on what `spike-windows-package` finds, and starts at private
+  networks only: the listener is plain HTTP on every interface
+  ([decision 0034](../decisions/0034-the-listener-binds-every-interface.md)), and a
+  rule for public networks would open it on any Wi-Fi the PC joins. Tailscale's
+  interface may count as public, which is the hard case.
 
 The Store's side is the owner's: a developer account, free for an individual, with
-their identity checked; a privacy policy page, which the Store requires of a desktop
-app; the listing. Whether the listing is private to named Microsoft accounts or public
-and reached by its link is chosen at the first submission; public cannot go back to
-private.
+their identity checked; a publisher name, which the listing shows; a privacy policy
+page, which the Store requires of a desktop app; the listing. Whether the listing is
+private to named Microsoft accounts or public and reached by its link is chosen at the
+first submission; public cannot go back to private.
 
-**The fallback**, if certification refuses the app: an installer on GitHub Releases
-(Velopack 1.2.161, MIT, seen 2026-12-23), signed with a certificate the owner buys. So
-the app must run unpackaged too: nothing in it may need package identity without an
-unpackaged path beside it.
+**If the Store refuses the app**, what to do is put to the owner then (owner's choice,
+2026-12-23, over keeping the app able to run unpackaged from the start). The route seen
+on 2026-12-23 is an installer on GitHub Releases (Velopack 1.2.161, MIT) signed with a
+bought certificate. Until then nothing is built twice for it.
 
-**Where the library lives.** Open. A packaged app's new files under AppData go to the
-package's own place and are deleted with the app, and a friend's library must not be.
-**Proposed**: a folder of its own in the user's profile, outside AppData, named in the
-app's settings, and never removed by an uninstall. The per-device store
-([core.md](core.md#platform-seams)) and the picture cache are the app's own and may be
-deleted with it.
+**Where the library lives.** In the app's own data, and removed with the app, as on
+GNOME ([gnome.md](gnome.md#the-bundled-servers-lifetime); owner's choice, 2026-12-23,
+so that the apps behave alike). A packaged app's files under AppData go to the
+package's own place, which Windows deletes when the app is uninstalled; the server, a
+child in the package, writes there too. The owner wants the app to warn of this where
+it can, and the rule looked at again (issue #322). A packaged app runs no code when it
+is uninstalled, so the warning's place is the design slice's to find.
 
-**Spike `spike-windows-package`**, with a trial submission to the Store:
+Uninstalling leaves the Credential Manager's entries behind, and the libraries the PC
+was paired with still list the device.
+
+**Spike `spike-windows-package`**, after `server-on-windows`, with a trial submission
+to the Store. It needs no bindings:
 
 1. The packaged app starts the server, and the server starts ffmpeg. Where each one's
-   files land, and what survives an update and an uninstall.
-2. Another device reaches the library over the local network and over Tailscale with
-   the manifest's firewall rules alone. Tailscale's interface may count as a public
-   network.
+   files land, and what an update and an uninstall do to them.
+2. Another device reaches the library over the local network and over Tailscale, and
+   under which firewall rules.
 3. Starting at sign-in with no window; the tray icon; `hoard://pair` opening the app.
-4. An update from the Store while the server is running.
+4. An update from the Store while the server is running, and whether an app that never
+   exits is ever updated.
 5. A clean Windows 11 with Smart App Control on.
-6. What certification says of a bundled server and ffmpeg.
+6. What certification says of a bundled server, ffmpeg and the capabilities asked for.
 7. How a build from CI reaches the owner's Windows machine before it is in the Store:
    a package flight, or a test certificate the machine trusts.
 
 ## The bundled server's lifetime
 
-The user never manages the server. The rules are the GNOME app's
-([gnome.md](gnome.md#the-bundled-servers-lifetime),
+The user never manages the server. When the app has a library of its own, the rules are
+the GNOME app's ([gnome.md](gnome.md#the-bundled-servers-lifetime),
 [decision 0002](../decisions/0002-app-supervises-bundled-server.md)), with Windows'
 means (owner's choice, 2026-12-23, over a Windows service):
 
@@ -153,6 +185,9 @@ means (owner's choice, 2026-12-23, over a Windows service):
 - The app can start at sign-in, without a window. The user can turn that off in
   Windows' own settings, and the app cannot turn it back on.
 
+An app that only pairs with other libraries runs no server and has nothing to keep
+alive; what closing its window does is the design slice's.
+
 The library is reachable only while its user is signed in and the PC is awake. The app
 says so where sharing is turned on. Whether it may hold the PC awake while it is
 plugged in is the design slice's to put to the owner.
@@ -163,26 +198,46 @@ Win32 call by hand draws it is asked when it is built.
 ### Starting and watching the server
 
 **Proposed**, following [gnome.md](gnome.md#starting-and-watching-the-server) point for
-point; what differs on Windows:
+point. The restart limit, the readiness deadline, the exit codes and the last lines of
+the server's output kept for Copy details are the same. What differs on Windows:
 
 | On GNOME | On Windows |
 |---|---|
-| A Unix socket in the library, mode 0600 | A named pipe, named from the library's path, that only the same Windows user may open ([server.md](server.md#listening)) |
+| A Unix socket in the library, mode 0600 | A named pipe ([below](#the-local-pipe)) |
 | The socket's peer is checked to be the child (`SO_PEERCRED`) | The pipe's server process is checked to be the child |
-| `PR_SET_PDEATHSIG`, so a crashed app leaves no server | A job object that ends the server when the app's process ends |
-| SIGTERM to stop, a kill after 15 seconds | A stop the server can drain on: Windows has no SIGTERM for a windowless child. **Proposed**: the server stops when its standard input closes, which a crashed app causes too |
+| SIGTERM to stop, a kill after 15 seconds | Windows has no SIGTERM for a child with no window. The server, asked by a flag, stops and drains when its standard input closes; the app closes it to stop the server, and a crashed app closes it too |
+| `PR_SET_PDEATHSIG`, so a crashed app leaves no server | The same closed input. A job object that kills the server with the app would cut the drain short; whether one backs it up, after a delay, is the slice's |
 | `ffmpeg` from the runtime, on the `PATH` | The bundled programs, their folder given to the server |
 
-The restart limit, the readiness deadline, the exit codes and the last lines of the
-server's output kept for Copy details are the same. The server is started with no
-console window.
+The server is started with a hidden console, not detached from one: detached, each
+`ffmpeg` it runs would open a console window. The stop is asked for by a flag because a
+server run by hand or by a test may have no standard input at all.
+
+### The local pipe
+
+Whoever connects to the local endpoint is the library's owner, with no token
+([auth.md](auth.md#local-trust-and-bootstrap)). On Unix a socket file of mode 0600 in
+the library says who may. A pipe has none of that, so `server-on-windows` must hold to
+all of these, and its review checks each:
+
+- **An access list naming the server's own user.** A pipe's default lets others in.
+  Administrators and the system can still connect, as root can on Linux.
+- **No remote clients.** A pipe can be reached from another machine unless it refuses.
+- **The first instance only.** Pipe names are global to the machine: another program
+  can make the name first and wait for the app. The server asks to be the first
+  instance of its name and fails otherwise.
+- **The client checks whom it reached**, at every connection and not only at the
+  readiness probe: the pipe's server process is the child it started. The core's HTTP
+  client connects again whenever it needs to.
+- **A name made from the library's path** by a hash: a pipe's name holds no path and is
+  short.
 
 ## The server on Windows
 
 The server's Unix assumptions are listed in [server.md](server.md#on-windows). They are
 closed by the `server-on-windows` slice, which takes issue #33, and whose tests run in
-the Windows job. It is sized large: who may open the local endpoint is a security
-check, since whoever connects is the library's owner ([auth.md](auth.md)).
+the Windows job. It needs no C# and no bindings, so it is the first Windows slice. It
+is sized large for [the pipe](#the-local-pipe).
 
 ### ffmpeg
 
@@ -205,10 +260,10 @@ x265, which Hoard never asks for.
 ## Connecting
 
 As on GNOME, the bundled library is listed first and needs no token; the core reaches
-it through `hoard-windows`'s client of the named pipe. Unlike the GNOME app of M2, the
-basic Windows app pairs with other libraries too, by link or by typed code, through the
-core's pairing ([auth.md](auth.md#pairing)), and can be used with no library of its own
-at all. Whether a new install starts a library or asks first is the design slice's.
+it over the pipe. Unlike the GNOME app of M2, the basic Windows app pairs with other
+libraries too, by link or by typed code, through the core's pairing
+([auth.md](auth.md#pairing)), and can be used with no library of its own at all.
+Whether a new install starts a library or asks first is the design slice's.
 
 The core's HTTP is `ReqwestHttpClient`, as on GNOME: plain HTTP, no proxy
 ([core.md](core.md#implementations)). When TLS is chosen (issue #31), reqwest's rustls
@@ -218,8 +273,8 @@ default reads Windows' certificate store.
 
 Windows Credential Manager, one generic credential per paired library, kept on that PC
 only (owner's choice, 2026-12-23,
-[decision 0087](../decisions/0087-how-the-windows-app-shows-media-and-keeps-tokens.md)).
-It implements the core's `SecretStore`, in `hoard-windows`.
+[decision 0089](../decisions/0089-windows-device-tokens-are-kept-in-credential-manager.md)).
+It implements the core's `SecretStore`.
 
 - The persistence is local. The Rust keyring store for Windows defaults to one that
   roams in a domain profile, and `PasswordVault` roams with the Microsoft account: a
@@ -234,10 +289,11 @@ Which crate or call writes it is asked when it is built.
 
 ## Images
 
-The app decodes pictures itself, in `hoard-windows`, and gives the interface pixels
-(owner's choice, 2026-12-23). Windows' own decoders are not used for anything Hoard
-loads: WebP and AVIF depend there on Store extensions a user can remove and CI's
-runners lack.
+The app decodes pictures itself, in Rust, and gives the interface pixels (owner's
+choice, 2026-12-23,
+[decision 0087](../decisions/0087-how-the-windows-app-shows-media.md)). Windows' own
+decoders are not used for anything Hoard loads: WebP and AVIF depend there on Store
+extensions a user can remove and CI's runners lack.
 
 **Proposed** shape, for the grid spike to measure:
 
@@ -249,8 +305,9 @@ runners lack.
 - Decoding off the interface's thread, to BGRA, with a request cancelled when its tile
   scrolls away.
 - AVIF through dav1d (BSD-2-Clause), by the `image` crate's `avif-native` feature;
-  WebP, animated WebP and GIF through `image`'s own decoders. dav1d is built with meson
-  and nasm; that build for MSVC is untried.
+  WebP, animated WebP and GIF through `image`'s own decoders. That feature looks for an
+  installed dav1d through pkg-config, and dav1d is built with meson and nasm: getting
+  one built for MSVC is the untried part.
 - An animation is played by the app from decoded frames.
 
 ## Video and audio
@@ -266,7 +323,11 @@ The stock player alone is not used: it does not promise the set.
   ([decision 0065](../decisions/0065-gnome-playback-reads-through-the-apps-own-source.md)).
 - The spike plays one file of every video and audio format in
   [the set](server.md#the-set), with seeking, on a clean Windows 11, and names what
-  fails. It also says whether the player's FFmpeg and the server's can be one copy.
+  fails. It needs no bindings: a stream over any HTTP server that serves ranges will
+  do. It also says whether the player's FFmpeg and the server's can be one copy.
+- The player's FFmpeg is LGPL and loaded into the app, unlike the server's, which is
+  run. What the LGPL asks there (that a user can replace the library) inside a package
+  the Store signs is unexamined; VLC ships in the Store this way. The spike reads it.
 - A decoder that fails says so, as everywhere
   ([decision 0072](../decisions/0072-a-decoder-that-fails-on-a-file-says-so.md)).
 - Playing out of sight, and the system's media controls, are the design slice's.
@@ -289,43 +350,62 @@ filled by position, or the control wants every item up front.
 The app's text comes from the strings catalog ([strings.md](strings.md)), by a third
 generated file. Windows writes in sentence case, as the catalog does, so nothing is
 derived. The file's format, a `windows` override beside `gnome` and `android`, and line
-endings in the generated-file check are the `design-windows` slice's to settle with
-the first screen.
+endings in the generated-file check are settled by the `design-windows` slice and built
+with the first screen.
 
 ## Building and checking
 
 Nothing Windows is built on the owner's machine: WinUI builds only on Windows, and the
-full check is CI's anyway ([tooling.md](tooling.md#windows)). One `windows` job, on
-GitHub's Windows runner, run when a change can affect it
-([decision 0085](../decisions/0085-the-windows-client-is-winui-3-in-c-sharp.md)):
+full check is CI's anyway. One `windows` job, on GitHub's Windows runner, run when a
+change can affect it
+([decision 0085](../decisions/0085-the-windows-client-is-winui-3-in-c-sharp.md);
+[tooling.md](tooling.md#windows) has its paths). What it runs grows with the slices:
 
-- the server's, the core's and `hoard-windows`'s tests, on Windows;
-- the bindings generated, and the app built with MSBuild;
-- the pinned ffmpeg checked for what the server names;
-- the package, uploaded as an artifact.
+| From | The job runs |
+|---|---|
+| `server-on-windows` | `hoard-server`'s, `hoard-api`'s and `hoard-query`'s tests on Windows, and `hoard-core`'s once its Unix-only tests are ported; cargo-deny judges the Windows target |
+| `spike-windows-bindings` | The bindings generated and a C# program built with MSBuild |
+| The first app slice | `hoard-windows`'s tests, the app, the pinned ffmpeg checked for what the server names, and the package, uploaded as an artifact |
+
+`hoard-gnome`, `hoard-dev` and `xtask` are not built on Windows: the first needs GTK,
+and all three have Unix-only code.
 
 What CI cannot show: its runners are Windows Server with a software graphics card and
 no Store extensions, so playback and the look of the real system are the owner's eyes
-on a real machine. **Proposed**, for when there are screens: a smoke test that drives
-the app with FlaUI (5.0.0 seen, MIT) and uploads screenshots; whether a runner has a
-desktop to capture is to be proved first.
+on a real machine. The server builds `image` with its `nasm` feature, so the runner
+needs the `nasm` program; whether it has one is unchecked.
+
+**Open, to put to the owner with the first Windows slice**: how a session checks
+Windows code before pushing, since nothing aimed at it runs locally and each try is a
+CI run. Two things were not asked: `cargo check --target x86_64-pc-windows-msvc` for
+one crate in the dev container, which downloads no Microsoft SDK but fails for a crate
+whose build compiles C; and keeping the app's C# logic in a plain .NET library whose
+tests run on Linux.
+
+**Proposed**, for when there are screens: a smoke test that drives the app with FlaUI
+(5.0.0 seen, MIT) and uploads screenshots; whether a runner has a desktop to capture is
+to be proved first.
 
 ## Scope
 
 The basic app, built alongside M3, is what the GNOME app of M2 does
-([gnome.md](gnome.md#scope)) and pairing with other libraries. Parity with the GNOME
-app follows alongside Android's, in M4.
+([roadmap](../ROADMAP.md#windows-basic)) and pairing with other libraries. Parity with
+the GNOME app follows alongside Android's, in M4.
 
 ## Open
 
 | Question | Where it is answered |
 |---|---|
-| Whether every shape the core exports generates and runs in C# | `spike-windows-bindings` |
+| How the core is made from C#, and whether every shape it exports generates and runs | `spike-windows-bindings` |
 | Whether `ItemsView` holds 100,000 items, and the cost of pictures decoded in Rust | `spike-windows-grid` |
-| Whether FFmpegInteropX plays the whole set through the app's stream | `spike-windows-playback` |
-| Whether the Store certifies the app; where the library lives; firewall rules over Tailscale; how a CI build reaches a test machine | `spike-windows-package` |
-| How the server is told to stop, and who may open its pipe | `server-on-windows` |
+| Whether FFmpegInteropX plays the whole set through the app's stream; what the LGPL asks of a player's FFmpeg in a Store package | `spike-windows-playback` |
+| Whether the Store certifies the app; where a packaged app's files land; which firewall profiles; whether a running app is updated; how a CI build reaches a test machine | `spike-windows-package`; the firewall's profiles are then the owner's |
+| How the server is told to stop; the pipe, to [its requirements](#the-local-pipe) | `server-on-windows` |
+| What happens when the app and a library are of different versions: the Store updates a friend's app on its own schedule and cannot go back, and a library it hosts is migrated by whatever the Store installs | Not scheduled; before the first release to friends |
+| Whether a library should outlive its app, and where the app warns that it does not | Issue #322; the warning's place, `design-windows` |
+| How a session checks Windows code before pushing | The owner, with the first Windows slice |
+| What to do if the Store refuses the app | The owner, after the trial submission |
 | The lowest Windows 11 release; Native AOT | The first slice that builds the app |
 | The tray icon's library, the credential store's crate, the smoke test's library | Asked of the owner by the slice that adds each |
-| Private audience or public by link | The owner, at the first Store submission |
+| Private audience or public by link; the publisher's name | The owner, at the first Store submission |
 | Every screen | `design-windows` |

@@ -95,14 +95,19 @@ else "Library running"; it is given to the portal only when it differs from the 
 - **The process** (`server_process.rs`). A `gio::Subprocess` running `hoard-server serve
   --library <dir> --local-only`, with standard error piped. A child setup sets
   `PR_SET_PDEATHSIG` to SIGTERM (rustix), so the server stops if the app dies, even by
-  SIGKILL; the main thread spawns it, which is the thread the signal follows. Each line
+  SIGKILL; the main thread spawns it, which is the thread the signal follows. A line
+  longer than 4096 bytes is cut there, on a character boundary, with "…" after it; no more
+  of a line is held. Each line
   the server writes is passed on to the app's own standard error and the last 50 are
   kept, across restarts, for Copy Details, which copies the app's version, the server's
   (`hoard-server --version`, run each time), why the last start failed when the app
   knows more than the server said (a program that would not run, a core that could not
-  be made), and those lines; About's Troubleshooting page shows the same. Its exit is
-  reported once its standard error is read to the end, with its status (none when a
-  signal killed it) and how long it ran.
+  be made, a server that did not answer), and those lines; About's Troubleshooting page
+  shows the same. The pipe is read when it is ready, while the exit is waited for beside
+  it. Its exit is reported as soon as it is seen, once what the pipe then holds is read
+  (64 KiB at most, a pipe's capacity), with its status (none when a signal killed it) and
+  how long it ran: a child of the server's that holds standard error open is not waited
+  for.
 - **The supervisor** (`supervisor.rs`). A state machine with no GTK and no processes:
   the app feeds it what happened and does what it answers. Its states are what the
   window draws: starting (the page shown once a second has passed), ready, could not
@@ -111,16 +116,19 @@ else "Library running"; it is given to the portal only when it differs from the 
     a row is zero.
   - On a fresh start, a server that exits, or cannot be run, before it answers could
     not start; the reason is its exit status's ([server.md](server.md)), and anything
-    else is "Hoard's server could not start". An exit whose status names a reason is
-    could not start on a fresh start even if the core was made: only a server that never
-    served exits with one, so what answered on the socket was another server holding
-    the library (the app does not check whose the socket is).
+    else is "Hoard's server could not start".
   - A server that exits after it answered, or while it is being started again, is an
     exit in a row: it is started again while the count is at most 3, and the fourth
     is "The Library Stopped". A run of 60 seconds before the exit resets the count.
   - A core that cannot be made (below) could not start too: the server is sent
     SIGTERM, and killed if it has not gone in 15 seconds. Try Again meanwhile is a
     fresh start drawn as starting at once, whose server runs once that one has exited.
+  - A server whose core is not made five minutes after it was run (`ANSWER_DEADLINE`) is
+    stopped in the same way, on a first start and on a restart, and the library could not
+    start with "Hoard's server could not start"; Copy Details says the server did not
+    answer. A restarted server stopped so is not an exit in a row. The time is long
+    because a database upgrade runs in it.
+  - A starting page on screen stays when the server exits and is started again.
   - Quitting sends a running server SIGTERM and quits once it has exited; one still
     running after 15 seconds (it drains for up to 10) is killed and the app quits. One
     still being run is told once it runs. With no server running it quits at once. An
@@ -130,9 +138,12 @@ else "Library running"; it is given to the portal only when it differs from the 
     `quit_now`).
   - Try Again while a server runs does nothing. A result for an earlier server than
     the current one, which each start numbers, is ignored.
-- **Making the core.** Once the server runs, a plain thread asks it for
-  `server_info` over the socket every 100 ms, on a small runtime of its own (the
-  core's `Core`), and gives up when that server exits. The first time it answers, the
+- **Making the core.** Once the server runs, a plain thread waits, every 100 ms, on a
+  small runtime of its own (the core's `Core`), and gives up when that server exits. It
+  first connects to the socket until the process that listens on it is the app's own
+  server (`answers_as`: the peer's pid, `SO_PEERCRED` through gio, is the server's), so
+  that another server holding the library is never asked and never taken for this one;
+  from then it asks for `server_info` over the socket. The first time it answers, the
   same thread makes `HoardCore` with the reqwest client, `MemorySecretStore` (issue
   #72), the store directory and a client bound to the socket; the result crosses to the
   main loop over a oneshot channel, and the app logs the library's name and starts
@@ -154,6 +165,10 @@ else "Library running"; it is given to the portal only when it differs from the 
   `on_close` says: hide (set the status line through `SetStatus`) when the system allows
   it or there is no portal, quit when it refuses. A launch that shows the window while
   the portal is being asked cancels the quit.
+  Ctrl+W is the `win.close` action: with a dialog open it closes the top one with
+  `AdwDialog::close`, which does what Escape does (an alert dialog gives its close
+  response), and with none it closes the window. Keyboard Shortcuts and About each open
+  once.
   The `app.quit` action, on Ctrl+Q and from Background Apps, is `quit`: with files
   waiting or uploading (`progress::quit_body`) it brings the window up if it is hidden
   and presents an `AdwAlertDialog` "Stop Adding Files?", "Keep Open" (default, and what
@@ -161,7 +176,8 @@ else "Library running"; it is given to the portal only when it differs from the 
   window does nothing and a second quit presents the window again. Stop and Close, or
   nothing unsent, runs `quit_now`: it hides the window, holds the application and lets
   the supervisor stop the server; the app quits when it says so. A launch while it stops
-  does nothing: the window stays hidden. Launching while the app is windowless presents
+  does nothing: the window stays hidden. Once `quit_now` has begun, a further quit does
+  nothing either: it asks no question, shows no window and writes nothing. Launching while the app is windowless presents
   the window and drops the hold.
 - **Starting windowless.** `hoard-gnome --background` (the command the portal is given
   for starting at login) registers the application first. If another instance holds the

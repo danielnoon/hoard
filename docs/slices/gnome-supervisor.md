@@ -146,8 +146,11 @@ No new dependency and no new feature of one: the peer's pid comes from gio.
 
 ## State
 
-Approved by the owner, 2026-12-22. Steps 1 to 3 done.
+Approved by the owner, 2026-12-22. Steps 1 to 5 built (2026-12-22): `cargo test -p
+hoard-gnome`, the server's `--lib` tests matching `tests::a_` and `--test binary`, and
+`cargo clippy --all-targets` for both crates pass on this machine. `gnome-screens.md`
+matches what was built.
 
 ## Next step
 
-Step 4, `hoard-server` `StartError::failure`, then the design files.
+The orchestrator: push and read CI, the headless look at #141 and #140, review.

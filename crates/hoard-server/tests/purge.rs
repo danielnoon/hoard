@@ -1,4 +1,5 @@
-//! Emptying the Trash: `POST /api/trash/empty` and the `purge` job it enqueues; and the
+//! Emptying the Trash: `POST /api/trash/empty` and the `purge` job it enqueues; deleting
+//! one item in it: `DELETE /api/items/{id}` (docs/design/server.md, "Trash"); and the
 //! `reconcile` job opening a library enqueues (docs/design/server.md, "Jobs"). What a
 //! batch deletes and which blobs go with it is tested in `purge`'s unit tests.
 
@@ -6,14 +7,15 @@ mod support;
 
 use std::time::Duration;
 
-use hoard_api::{Kind, Role};
+use hoard_api::{ItemId, Kind, Role};
 use hoard_server::blobs::BlobId;
-use hoard_server::events::Next;
+use hoard_server::events::{Next, Subscription};
 use hoard_server::items::{self, NewItem, NewVersion};
+use hoard_server::thumbnails::Size;
 use hoard_server::{ServeOptions, Server};
 use hyper::Method;
 use serde_json::{Value, json};
-use support::{HANG, ItemSpec, Scratch, TestServer};
+use support::{HANG, ItemSpec, Paired, Reply, Scratch, TestServer};
 
 /// How long a test waits for a job.
 const JOB_WAIT: Duration = HANG;
@@ -319,6 +321,417 @@ async fn a_blob_a_commit_adopts_again_is_not_removed_under_it() {
     let reply = server.get(&format!("/api/items/{new}/files/{blob}")).await;
     assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(reply.body.as_ref(), bytes);
+}
+
+// Deleting one item.
+
+fn path_of(item: ItemId) -> String {
+    format!("/api/items/{item}")
+}
+
+/// Asks to delete `item` for good over the socket, as the owner.
+async fn delete(server: &TestServer, item: ItemId) -> Reply {
+    server.request(Method::DELETE, &path_of(item)).await
+}
+
+/// Asks the same in a task of its own, in process, as `paired`'s device.
+fn delete_in_task(
+    server: &TestServer,
+    paired: &Paired,
+    item: ItemId,
+) -> tokio::task::JoinHandle<Reply> {
+    let device = server.device(paired);
+    tokio::spawn(async move { device.send(Method::DELETE, &path_of(item), None).await })
+}
+
+/// The answer of a request in a task.
+async fn answer(request: tokio::task::JoinHandle<Reply>) -> Reply {
+    tokio::time::timeout(HANG, request)
+        .await
+        .expect("the request was answered")
+        .unwrap()
+}
+
+/// Waits until `count` removals are waiting at the store's gate, which a pin holds.
+async fn removals_waiting(server: &TestServer, count: usize) {
+    tokio::time::timeout(
+        HANG,
+        server
+            .state()
+            .blobs
+            .waiting()
+            .wait_for(|waiting| waiting.removals == count),
+    )
+    .await
+    .expect("the removals are counted waiting at the gate")
+    .unwrap();
+}
+
+/// Each `items_changed` published until now, with whether it is hidden: what comes
+/// before a sentinel published now.
+async fn notices(server: &TestServer, hub: &mut Subscription) -> Vec<(Value, bool)> {
+    let sentinel = server.publish_sentinel();
+    let mut seen = Vec::new();
+    let reading = async {
+        loop {
+            let Some(Next::Event(published)) = hub.next().await else {
+                continue;
+            };
+            let event = serde_json::to_value(&published.event).unwrap();
+            if event["type"] != "items_changed" {
+                continue;
+            }
+            if event["items"] == json!([sentinel]) {
+                return;
+            }
+            seen.push((event, published.hidden));
+        }
+    };
+    tokio::time::timeout(HANG, reading)
+        .await
+        .expect("the sentinel came");
+    seen
+}
+
+/// The notice that `item` left the Trash for good, by `device`.
+fn gone(item: ItemId, device: i64) -> Value {
+    json!({
+        "type": "items_changed", "items": [item.to_string()], "places": ["trash"],
+        "device": device,
+    })
+}
+
+fn write_thumbnails(server: &TestServer, blob: &BlobId) {
+    for size in Size::ALL {
+        server.write_thumbnail(blob, size, b"thumb");
+    }
+}
+
+/// Whether the blob's file, small thumbnail and large thumbnail are there.
+fn has_files(server: &TestServer, blob: &BlobId) -> [bool; 3] {
+    let state = server.state();
+    [
+        state.blobs.local_path(blob).is_some(),
+        state.thumbnails.path(blob, Size::Small).is_some(),
+        state.thumbnails.path(blob, Size::Large).is_some(),
+    ]
+}
+
+/// Lets the user see sensitive items, on this device of theirs.
+async fn let_see_sensitive(server: &TestServer, paired: &Paired) {
+    let path = format!("/api/users/{}", paired.user.id);
+    let reply = server
+        .send(Method::PATCH, &path, json!({"sensitive_granted": true}))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    let reply = server
+        .device(paired)
+        .send(
+            Method::PATCH,
+            "/api/me/device",
+            Some(json!({"shows_sensitive": true})),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+}
+
+#[tokio::test]
+async fn deleting_a_trashed_item_removes_it_and_the_files_nothing_else_refers_to() {
+    let server = TestServer::start().await;
+    let (only, shared) = (b"only its own".as_slice(), b"shared".as_slice());
+    let item = server
+        .add_item(
+            ItemSpec::default()
+                .bytes(only, None)
+                .attachment(shared, None)
+                .trashed_at(1),
+        )
+        .await;
+    let other = server
+        .add_item(ItemSpec::default().bytes(shared, None))
+        .await;
+    let (only, shared) = (BlobId::of(only), BlobId::of(shared));
+    write_thumbnails(&server, &only);
+    write_thumbnails(&server, &shared);
+
+    let reply = delete(&server, item).await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    assert!(reply.body.is_empty(), "{reply:?}");
+    assert_eq!(has_files(&server, &only), [false; 3]);
+    assert_eq!(has_files(&server, &shared), [true; 3]);
+    let reply = server.get(&path_of(item)).await;
+    assert_eq!(reply.status, 404, "{reply:?}");
+    assert_eq!(server.get(&path_of(other)).await.status, 200);
+    assert_eq!(server.sql_integer("SELECT count(*) FROM blobs").await, 1);
+
+    // Gone, it is not found again.
+    let reply = delete(&server, item).await;
+    assert_eq!(reply.status, 404, "{reply:?}");
+    assert_eq!(reply.json()["code"], "not_found");
+}
+
+#[tokio::test]
+async fn an_item_that_is_not_in_the_trash_is_not_deleted() {
+    let server = TestServer::start().await;
+    let bytes = b"not in the Trash";
+    let item = server
+        .add_item(ItemSpec::default().bytes(bytes, None))
+        .await;
+    write_thumbnails(&server, &BlobId::of(bytes));
+    let mut hub = server.hub().subscribe(None);
+
+    let reply = delete(&server, item).await;
+    assert_eq!(reply.status, 409, "{reply:?}");
+    assert_eq!(reply.json()["code"], "not_trashed");
+    assert_eq!(server.get(&path_of(item)).await.status, 200);
+    assert_eq!(server.sql_integer("SELECT count(*) FROM blobs").await, 1);
+    assert_eq!(has_files(&server, &BlobId::of(bytes)), [true; 3]);
+    assert_eq!(notices(&server, &mut hub).await, vec![]);
+}
+
+#[tokio::test]
+async fn an_item_that_is_not_there_or_is_hidden_from_the_caller_is_not_found() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let hidden = server
+        .add_item(ItemSpec::default().sensitive().trashed_at(1))
+        .await;
+    // Hidden and not in the Trash: not found too, which says nothing of it.
+    let untrashed = server.add_item(ItemSpec::default().sensitive()).await;
+    for item in [ItemId::new_v7(1, [7; 10]), hidden, untrashed] {
+        let reply = answer(delete_in_task(&server, &admin, item)).await;
+        assert_eq!(reply.status, 404, "{reply:?}");
+        assert_eq!(reply.json()["code"], "not_found");
+    }
+    assert_eq!(server.sql_integer("SELECT count(*) FROM items").await, 2);
+
+    let_see_sensitive(&server, &admin).await;
+    let mut hub = server.hub().subscribe(None);
+    let reply = answer(delete_in_task(&server, &admin, hidden)).await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(server.sql_integer("SELECT count(*) FROM items").await, 1);
+    // Told only to those who see sensitive items.
+    assert_eq!(
+        notices(&server, &mut hub).await,
+        vec![(gone(hidden, admin.device.id), true)]
+    );
+}
+
+#[tokio::test]
+async fn deleting_an_item_needs_empty_trash() {
+    let server = TestServer::start().await;
+    let editor = server.pair("Ed", Role::Editor).await;
+    let bytes = b"kept from an editor";
+    let item = server
+        .add_item(ItemSpec::default().bytes(bytes, None).trashed_at(1))
+        .await;
+
+    let reply = answer(delete_in_task(&server, &editor, item)).await;
+    assert_eq!(reply.status, 403, "{reply:?}");
+    assert_eq!(reply.json()["code"], "forbidden");
+    let reply = server
+        .network(None)
+        .send(Method::DELETE, &path_of(item), None)
+        .await;
+    assert_eq!(reply.status, 401, "{reply:?}");
+    assert_eq!(reply.json()["code"], "unauthenticated");
+
+    assert_eq!(server.get(&path_of(item)).await.status, 200);
+    assert!(
+        server
+            .state()
+            .blobs
+            .local_path(&BlobId::of(bytes))
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn a_deleted_item_is_announced_once_with_the_device_that_asked() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let ready = server.add_item(ItemSpec::default().trashed_at(1)).await;
+    let processing = server
+        .add_item(ItemSpec::default().processing().trashed_at(2))
+        .await;
+    let mut hub = server.hub().subscribe(None);
+    for item in [ready, processing] {
+        let reply = answer(delete_in_task(&server, &admin, item)).await;
+        assert_eq!(reply.status, 204, "{reply:?}");
+    }
+    assert_eq!(
+        notices(&server, &mut hub).await,
+        vec![
+            (gone(ready, admin.device.id), false),
+            (gone(processing, admin.device.id), false),
+        ]
+    );
+    assert_eq!(server.sql_integer("SELECT count(*) FROM items").await, 0);
+}
+
+/// As `a_blob_a_commit_adopts_again_is_not_removed_under_it`, for one item.
+#[tokio::test]
+async fn a_blob_a_commit_adopts_again_is_not_removed_by_a_delete_that_waits() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let bytes = b"named again while its item is deleted";
+    let blob = BlobId::of(bytes);
+    let old = server
+        .add_item(ItemSpec::default().bytes(bytes, None).trashed_at(1))
+        .await;
+    write_thumbnails(&server, &blob);
+    let state = server.state().clone();
+
+    let pin = state.blobs.pin().await;
+    let file = server.library().join("arrived");
+    std::fs::write(&file, bytes).unwrap();
+    let stored = state.blobs.adopt(&file).await.unwrap();
+    assert_eq!(stored.id, blob);
+    let request = delete_in_task(&server, &admin, old);
+    removals_waiting(&server, 1).await;
+    state
+        .database
+        .write(move |tx| {
+            let owner = hoard_server::accounts::users::owner(tx)?;
+            let new = NewItem {
+                pages: vec![NewVersion {
+                    blob: stored,
+                    file_name: None,
+                    media_type: None,
+                    kind: Kind::Image,
+                }],
+                attachments: vec![],
+            };
+            Ok::<_, rusqlite::Error>(items::create(tx, &new, owner.id).unwrap())
+        })
+        .await
+        .unwrap();
+    drop(pin);
+
+    let reply = answer(request).await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(server.get(&path_of(old)).await.status, 404);
+    assert_eq!(has_files(&server, &blob), [true; 3]);
+    assert_eq!(server.sql_integer("SELECT count(*) FROM blobs").await, 1);
+}
+
+#[tokio::test]
+async fn an_item_restored_while_its_delete_waits_is_kept() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let bytes = b"restored in time";
+    let item = server
+        .add_item(ItemSpec::default().bytes(bytes, None).trashed_at(1))
+        .await;
+
+    let pin = server.state().blobs.pin().await;
+    let request = delete_in_task(&server, &admin, item);
+    removals_waiting(&server, 1).await;
+    let reply = server
+        .send(Method::PATCH, &path_of(item), json!({"trashed": false}))
+        .await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    drop(pin);
+
+    let reply = answer(request).await;
+    assert_eq!(reply.status, 409, "{reply:?}");
+    assert_eq!(reply.json()["code"], "not_trashed");
+    assert_eq!(server.get(&path_of(item)).await.status, 200);
+    assert!(
+        server
+            .state()
+            .blobs
+            .local_path(&BlobId::of(bytes))
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn an_item_a_purge_took_first_is_not_found_and_named_once() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let item = server.add_item(ItemSpec::default().trashed_at(1)).await;
+    let mut hub = server.hub().subscribe(None);
+
+    // The gate serves in the order asked: the purge, then the delete.
+    let pin = server.state().blobs.pin().await;
+    let reply = server.device(&admin).send(Method::POST, EMPTY, None).await;
+    assert_eq!(reply.status, 202, "{reply:?}");
+    removals_waiting(&server, 1).await;
+    let request = delete_in_task(&server, &admin, item);
+    removals_waiting(&server, 2).await;
+    drop(pin);
+
+    let reply = answer(request).await;
+    assert_eq!(reply.status, 404, "{reply:?}");
+    assert_eq!(reply.json()["code"], "not_found");
+    settled(&server).await;
+    assert_eq!(
+        notices(&server, &mut hub).await,
+        vec![(gone(item, admin.device.id), false)]
+    );
+}
+
+#[tokio::test]
+async fn a_delete_whose_request_is_dropped_still_finishes() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let bytes = b"deleted for no one";
+    let blob = BlobId::of(bytes);
+    let item = server
+        .add_item(ItemSpec::default().bytes(bytes, None).trashed_at(1))
+        .await;
+    write_thumbnails(&server, &blob);
+    let mut hub = server.hub().subscribe(None);
+
+    let pin = server.state().blobs.pin().await;
+    let request = delete_in_task(&server, &admin, item);
+    removals_waiting(&server, 1).await;
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+    // The request is gone; its work waits on, and a stopping server waits for it.
+    assert_eq!(server.state().in_flight.count(), 1);
+    assert_eq!(server.state().blobs.waiting().borrow().removals, 1);
+    drop(pin);
+    tokio::time::timeout(HANG, server.state().in_flight.wait_empty())
+        .await
+        .expect("the delete finished");
+
+    assert_eq!(server.get(&path_of(item)).await.status, 404);
+    assert_eq!(has_files(&server, &blob), [false; 3]);
+    assert_eq!(
+        notices(&server, &mut hub).await,
+        vec![(gone(item, admin.device.id), false)]
+    );
+}
+
+#[tokio::test]
+async fn an_item_whose_file_cannot_be_removed_is_deleted_all_the_same() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let bytes = b"stuck";
+    let blob = BlobId::of(bytes);
+    let item = server
+        .add_item(ItemSpec::default().bytes(bytes, None).trashed_at(1))
+        .await;
+    write_thumbnails(&server, &blob);
+    // A directory in the file's place cannot be removed as a file, by any user.
+    let file = server.state().blobs.local_path(&blob).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let mut hub = server.hub().subscribe(None);
+
+    let reply = answer(delete_in_task(&server, &admin, item)).await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    assert!(file.is_dir(), "the removal failed");
+    // The rest is still removed.
+    assert_eq!(has_files(&server, &blob), [false; 3]);
+    assert_eq!(server.get(&path_of(item)).await.status, 404);
+    assert_eq!(server.sql_integer("SELECT count(*) FROM blobs").await, 0);
+    assert_eq!(
+        notices(&server, &mut hub).await,
+        vec![(gone(item, admin.device.id), false)]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

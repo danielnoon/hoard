@@ -63,8 +63,8 @@ impl utoipa::PartialSchema for Binary {
 
 impl utoipa::ToSchema for Binary {}
 
-/// Counts detached handler tasks (commits, upload writes, and `write_and_publish`) in
-/// flight so [`crate::Server::run_draining_for`] can wait for them before closing the
+/// Counts detached handler tasks (commits, upload writes, deleting an item for good, and
+/// `write_and_publish`) in flight so [`crate::Server::run_draining_for`] can wait for them before closing the
 /// database (docs/design/server.md).
 #[derive(Clone, Debug)]
 pub struct InFlight {
@@ -192,7 +192,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(items::trash))
         .routes(routes!(items::commit))
         .routes(routes!(items::processing))
-        .routes(routes!(items::get, items::change))
+        .routes(routes!(items::get, items::change, trash::delete))
         .routes(routes!(items::change_tags))
         .routes(routes!(items::change_fields))
         .routes(routes!(trash::empty))

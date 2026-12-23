@@ -63,6 +63,7 @@ impl ApiFailure {
             | ErrorCode::PortInUse
             | ErrorCode::NotSharing
             | ErrorCode::InUse
+            | ErrorCode::NotTrashed
             | ErrorCode::UploadIncomplete => StatusCode::CONFLICT,
             ErrorCode::OffsetMismatch => StatusCode::CONFLICT,
             ErrorCode::CodeUsed
@@ -173,6 +174,7 @@ mod tests {
             (ErrorCode::UploadExpired, StatusCode::GONE),
             (ErrorCode::NotMedia, StatusCode::GONE),
             (ErrorCode::NotConvertible, StatusCode::GONE),
+            (ErrorCode::NotTrashed, StatusCode::CONFLICT),
             (ErrorCode::UploadIncomplete, StatusCode::CONFLICT),
             (ErrorCode::UploadTooLarge, StatusCode::PAYLOAD_TOO_LARGE),
             (

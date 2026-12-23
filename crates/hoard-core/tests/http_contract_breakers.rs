@@ -198,16 +198,18 @@ async fn reporting_a_lost_connection_as_the_end_fails() {
 
 #[tokio::test]
 async fn ignoring_release_fails() {
-    for case in [
-        "release_closes_an_unread_body",
-        "release_ends_a_waiting_read",
-        "dropped_read_then_release_closes",
-    ] {
+    let fails = |case| {
         let client = BreaksBodies(MemoryHttpClient::new(), |body| {
             Arc::new(IgnoresRelease(body)) as Arc<dyn ResponseBody>
         });
-        expect_failure(case, "within", client).await;
-    }
+        expect_failure(case, "within", client)
+    };
+    // Together, since each takes the whole of the limit it runs into.
+    tokio::join!(
+        fails("release_closes_an_unread_body"),
+        fails("release_ends_a_waiting_read"),
+        fails("dropped_read_then_release_closes"),
+    );
 }
 
 #[tokio::test]

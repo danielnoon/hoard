@@ -28,7 +28,8 @@ pub mod tags;
 pub mod thumbnails;
 pub mod uploads;
 
-/// A scratch directory for tests, here for the integration tests of other crates.
+/// A scratch directory and a hang bound for tests, here for the integration tests of
+/// other crates.
 #[doc(hidden)]
 pub mod scratch;
 

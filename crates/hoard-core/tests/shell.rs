@@ -10,7 +10,7 @@ use hoard_api::{
 use hoard_core::api::{ApiClient, ClientError, GridPlace};
 use hoard_core::grid::GridStatus;
 use hoard_core::http::HttpMethod;
-use hoard_core::http::testing::{At, GatedClient};
+use hoard_core::http::testing::{At, GatedClient, HANG};
 use hoard_core::libraries::{BUNDLED_ID, HoardCore, LibraryRole};
 use hoard_core::listener::ListenerError;
 use hoard_core::query::TextUnits;
@@ -68,7 +68,7 @@ impl ShellListener for Recorder {
     }
 }
 
-const SOON: Duration = Duration::from_secs(5);
+const SOON: Duration = HANG;
 
 fn connected(state: &ShellState) -> bool {
     state.connection == ShellConnection::Connected

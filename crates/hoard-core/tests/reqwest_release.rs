@@ -7,9 +7,8 @@ use std::future::Future;
 use std::pin::pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
-use std::time::Duration;
 
-use hoard_core::http::testing::{Route, ScriptedServer};
+use hoard_core::http::testing::{HANG, Route, ScriptedServer};
 use hoard_core::http::{HttpClient, HttpMethod, HttpRequest, ReqwestHttpClient, StreamTimeouts};
 
 #[tokio::test]
@@ -18,8 +17,9 @@ async fn release_closes_even_when_the_waiting_read_is_dropped_unpolled() {
         .await
         .unwrap();
     let timeouts = StreamTimeouts {
-        head: Duration::from_secs(10),
-        idle: Duration::from_secs(10),
+        head: HANG,
+        // Long past the hang bound, so that only the release can close the connection.
+        idle: HANG * 60,
     };
     let opened = ReqwestHttpClient::new()
         .open(
@@ -41,7 +41,7 @@ async fn release_closes_even_when_the_waiting_read_is_dropped_unpolled() {
     }
     let connection = server.requests()[0].connection;
     server
-        .wait_for_close(connection, Duration::from_secs(2))
+        .wait_for_close(connection, HANG)
         .await
         .expect("release closes the connection");
     drop(opened);
@@ -81,7 +81,7 @@ async fn a_unix_socket_client_reaches_a_server_on_the_socket() {
     let response = ReqwestHttpClient::unix_socket(&path)
         .send(
             HttpRequest::new(HttpMethod::Get, "http://localhost/api/me"),
-            Duration::from_secs(5),
+            HANG,
         )
         .await
         .unwrap();

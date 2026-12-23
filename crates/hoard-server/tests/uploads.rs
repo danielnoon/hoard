@@ -12,7 +12,7 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::{Body, Bytes, Frame};
 use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
-use support::{Reply, TestServer};
+use support::{HANG, Reply, TestServer};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::sync::mpsc;
@@ -212,15 +212,16 @@ impl Client {
         .await
     }
 
-    /// Waits, up to five seconds, until the upload's offset is `offset`.
+    /// Waits, up to [`HANG`], until the upload's offset is `offset`.
     async fn reaches(&self, path: &str, offset: u64) {
-        for _ in 0..500 {
+        let deadline = std::time::Instant::now() + HANG;
+        while std::time::Instant::now() < deadline {
             if self.offset(path).await == offset {
                 return;
             }
             #[allow(
                 clippy::disallowed_methods,
-                reason = "a poll: nothing announces the upload's offset; 500 tries bound it"
+                reason = "a poll: nothing announces the upload's offset; HANG bounds it"
             )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -899,7 +900,7 @@ async fn the_hourly_sweep_timer_deletes_an_expired_upload() {
     tokio::task::yield_now().await;
     tokio::time::resume();
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + HANG;
     loop {
         if client.head(&path).await.status == 404 {
             break;
@@ -910,7 +911,7 @@ async fn the_hourly_sweep_timer_deletes_an_expired_upload() {
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the hourly sweep; the 5 s deadline above bounds it"
+            reason = "a poll: nothing announces the hourly sweep; the deadline above bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }

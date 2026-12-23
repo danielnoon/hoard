@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use hoard_api::{ItemId, Kind};
 use hoard_core::api::ApiClient;
-use hoard_core::http::testing::GatedClient;
+use hoard_core::http::testing::{GatedClient, HANG};
 use hoard_core::http::{HttpClient, ReqwestHttpClient};
 use hoard_server::items::{self, NewItem, NewVersion};
 use hoard_server::{ServeOptions, Server};
@@ -501,7 +501,7 @@ impl hoard_core::http::ResponseBody for CountedBody {
 /// The items the next `items_changed` on `notices` names, within five seconds.
 pub async fn next_change(notices: &mut hoard_server::events::Subscription) -> Vec<ItemId> {
     loop {
-        let next = tokio::time::timeout(std::time::Duration::from_secs(5), notices.next())
+        let next = tokio::time::timeout(HANG, notices.next())
             .await
             .expect("a notice arrived")
             .expect("the server is running");

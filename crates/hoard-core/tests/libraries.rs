@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use hoard_api::{API_VERSION, ServerInfo};
 use hoard_core::api::{ApiClient, ClientError};
-use hoard_core::http::testing::{MemoryHttpClient, Route, ScriptedServer};
+use hoard_core::http::testing::{HANG, MemoryHttpClient, Route, ScriptedServer};
 use hoard_core::http::{
     HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead, OpenResponse,
     ReqwestHttpClient, StreamTimeouts,
@@ -82,13 +82,14 @@ impl Recorder {
 
     /// Waits until the last state the listener was told is `core`'s.
     async fn settled(&self, core: &HoardCore) {
-        for _ in 0..500 {
+        let deadline = tokio::time::Instant::now() + HANG;
+        while tokio::time::Instant::now() < deadline {
             if self.seen().last() == Some(&core.state()) {
                 return;
             }
             #[allow(
                 clippy::disallowed_methods,
-                reason = "a poll: nothing announces that the listener was told the core's state; 500 tries bound it"
+                reason = "a poll: nothing announces that the listener was told the core's state; HANG bounds it"
             )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -965,7 +966,7 @@ async fn the_secret_store_is_called_with_the_libraries_lock_released() {
         let _ = done.send((client, grid));
     });
     // A time limit is how a deadlock shows: the thread never answers.
-    let answered = finished.recv_timeout(Duration::from_secs(10));
+    let answered = finished.recv_timeout(HANG);
     assert_eq!(
         answered,
         Ok((true, true)),
@@ -1056,7 +1057,7 @@ async fn pairing_an_address_again_revokes_the_device_it_replaces() {
     // The revoke is sent in the background: poll until the first token is refused.
     let refused = Arc::new(AtomicBool::new(false));
     let seen = refused.clone();
-    tokio::time::timeout(Duration::from_secs(15), async move {
+    tokio::time::timeout(HANG, async move {
         loop {
             if matches!(
                 first.me().await,
@@ -1099,7 +1100,7 @@ async fn a_revoke_that_fails_changes_nothing_about_the_new_pairing() {
     assert_eq!(two.device_name, "Two");
     assert_eq!(core.state().libraries, [two]);
     // The best-effort revoke is answered 503 in the background; wait for that.
-    tokio::time::timeout(Duration::from_secs(15), rigged.answered.notified())
+    tokio::time::timeout(HANG, rigged.answered.notified())
         .await
         .expect("the revoke was never sent");
     assert_eq!(core.state().libraries.len(), 1);

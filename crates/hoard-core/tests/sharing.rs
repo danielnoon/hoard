@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hoard_core::api::ClientError;
-use hoard_core::http::testing::{At, GatedClient, RequestGate};
+use hoard_core::http::testing::{At, GatedClient, HANG, RequestGate};
 use hoard_core::http::{
     HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse, OpenResponse, ReqwestHttpClient,
     ResponseBody, StreamTimeouts,
@@ -323,7 +323,7 @@ async fn readable(harness: &Harness, link: &str) -> bool {
     }
 }
 
-const SOON: Duration = Duration::from_secs(5);
+const SOON: Duration = HANG;
 
 #[tokio::test]
 async fn the_switch_and_the_code_follow_each_other() {

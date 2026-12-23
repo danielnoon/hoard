@@ -1131,7 +1131,10 @@ and cancellation on 2026-12-08
 - A 3xx is returned as a response; the platform never follows it.
 - The platform sends a request at most once. The one exception is a request it knows
   was never written, such as one whose pooled connection was found closed before use.
-  Every other retry, and every reconnect of a stream, is the core's. (The Android app's
+  Android's client adds one more: a `GET` or `HEAD` that went out on a kept connection
+  and lost it before an answer's head came is sent once more, on a new connection
+  ([android.md](android.md#the-http-trait-in-kotlin)). It is safe to repeat, and the
+  server closing an idle connection cannot otherwise be told from it. Every other retry, and every reconnect of a stream, is the core's. (The Android app's
   check of a library that does not answer is a request of the app's own, not a retry:
   [android.md](android.md).)
 

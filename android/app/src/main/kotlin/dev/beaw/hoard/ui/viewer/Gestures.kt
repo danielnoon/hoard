@@ -9,6 +9,13 @@ import kotlin.math.max
 /** How far a finger moves before a drag means anything, in dp: the first 8 dp decide. */
 const val DRAG_SLOP_DP = 8f
 
+/**
+ * How far down the media is dragged, in dp, for letting go to close the viewer: the distance
+ * past which Material lets go of a sheet or a swiped row (`BottomSheetDefaults`,
+ * `SwipeToDismissBoxDefaults`).
+ */
+const val CLOSE_DISTANCE_DP = 56f
+
 /** How fast a downward fling closes the viewer whatever its distance, in dp a second. */
 const val FLICK_DP_PER_S = 1000f
 
@@ -78,13 +85,79 @@ fun dragAction(intent: DragIntent, detailsOpen: Boolean, detailsSheet: Boolean, 
 
 /**
  * Whether letting go of the media dragged [offsetY] pixels down, moving at [velocityY] pixels a
- * second, closes the viewer: a downward flick of [flickVelocity] or faster, or past a third of
- * the [windowHeight] unless flung back up. Otherwise it returns.
+ * second, closes the viewer: a downward flick of [flickVelocity] or faster, or past
+ * [distance] ([CLOSE_DISTANCE_DP]) unless flung back up. Otherwise it returns.
  */
-fun closes(offsetY: Float, windowHeight: Float, velocityY: Float, flickVelocity: Float): Boolean = when {
+fun closes(offsetY: Float, distance: Float, velocityY: Float, flickVelocity: Float): Boolean = when {
     velocityY >= flickVelocity -> true
     velocityY <= -flickVelocity -> false
-    else -> offsetY > windowHeight / 3f
+    else -> offsetY > distance
+}
+
+/** What the viewer does with one move of a finger on the media, per [Swipe.moved]. */
+enum class SwipeMove {
+    /** Undecided: seen, and left for the pager and the picture to see too. */
+    Watch,
+
+    /** Not the viewer's, until every finger lifts: the pager's, or a pinch. */
+    Leave,
+
+    /** The viewer's, which nothing else sees, and does nothing. */
+    Hold,
+
+    /** The viewer's: the media follows the finger. */
+    Follow,
+
+    /** The viewer's: opens the details, then holds. */
+    OpenDetails,
+
+    /** The viewer's: closes the details, then holds. */
+    CloseDetails,
+}
+
+/**
+ * One gesture on the media, from the first finger down until every finger is up. Its first
+ * [slopPx] decide what it is, and it stays that: an up or down swipe is the viewer's to its
+ * end, whatever way the finger goes on, so the pager does not move under it; a sideways one is
+ * the pager's to its end. A [mouse] drag does nothing, so it is held and does not page.
+ */
+class Swipe(private val slopPx: Float, private val mouse: Boolean = false) {
+    private var x = 0f
+    private var y = 0f
+    private var decided: SwipeMove? = null
+
+    /** Whether the media has followed the finger, and so is to be let go of ([SwipeMove.Follow]). */
+    val follows: Boolean get() = decided == SwipeMove.Follow
+
+    /** Whether the gesture is the viewer's, so nothing else sees the rest of it. */
+    val holds: Boolean get() = decided == SwipeMove.Follow || decided == SwipeMove.Hold
+
+    /** The finger moved by [dx] and [dy] pixels, with [fingers] on the media and the details as they are now. */
+    fun moved(dx: Float, dy: Float, fingers: Int, detailsOpen: Boolean, detailsSheet: Boolean): SwipeMove {
+        decided?.let { return it }
+        // A second finger before the slop is a pinch.
+        if (fingers > 1) return SwipeMove.Leave.also { decided = it }
+        x += dx
+        y += dy
+        val intent = dragIntent(x, y, slopPx)
+        if (intent == DragIntent.None) return SwipeMove.Watch
+        val move = when {
+            mouse -> SwipeMove.Hold
+            else -> when (dragAction(intent, detailsOpen, detailsSheet, zoomed = false)) {
+                DragAction.Page -> SwipeMove.Leave
+                DragAction.CloseViewer -> SwipeMove.Follow
+                DragAction.OpenDetails -> SwipeMove.OpenDetails
+                DragAction.CloseDetails -> SwipeMove.CloseDetails
+                DragAction.Nothing -> SwipeMove.Hold
+            }
+        }
+        // The details open or close once; the rest of the swipe is held.
+        decided = if (move == SwipeMove.OpenDetails || move == SwipeMove.CloseDetails) SwipeMove.Hold else move
+        return move
+    }
+
+    /** How far the finger went before the swipe was decided, for the media to catch up with. */
+    val decidedAt: Pair<Float, Float> get() = x to y
 }
 
 /** How far the media has shrunk with a drag [offsetY] down a window [windowHeight] high: to 60 % at its height. */

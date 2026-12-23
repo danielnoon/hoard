@@ -679,6 +679,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     // Text on the black takes the dark scheme's colour, as on a surface.
     HoardTheme(dark = true) { CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
         val slop = with(density) { DRAG_SLOP_DP.dp.toPx() }
+        val closeDistance = with(density) { CLOSE_DISTANCE_DP.dp.toPx() }
         val flick = with(density) { FLICK_DP_PER_S.dp.toPx() }
         Box(
             Modifier
@@ -739,7 +740,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                             slopPx = slop,
                             onDrag = { delta -> scope.launch { drag.snapTo(drag.value + delta) } },
                             onRelease = { velocityY ->
-                                if (closes(drag.value.y, size.height.toFloat(), velocityY, flick)) {
+                                if (velocityY != null && closes(drag.value.y, closeDistance, velocityY, flick)) {
                                     close()
                                 } else {
                                     scope.launch { drag.animateTo(Offset.Zero, tween(200)) }
@@ -896,11 +897,12 @@ private fun FetchFailure.text(): Int = when (this) {
 }
 
 /**
- * A drag that starts downwards follows the finger, and its release closes or returns; one that
- * starts upwards opens the details, and one downwards with the details open as a sheet closes them
- * ([dragAction]); one that starts sideways is left to the pager, and the first [slopPx] decide. A mouse drag past the
- * slop is taken and does nothing, so it does not page. A second finger before then is a pinch,
- * Telephoto's.
+ * The viewer's swipes on the media, by [Swipe]'s rules: one down follows the finger ([onDrag]),
+ * one up opens the details, and one down with the details open as a sheet closes them. Once a
+ * swipe is the viewer's, every finger's moves are taken before the pager and the picture see
+ * them, until all are up. A swipe the media followed ends in exactly one [onRelease]: with the
+ * finger's speed when it lifts, or with null when the gesture is taken away (Android's own
+ * gesture, a call, the screen changing under it), after which the media returns.
  */
 private fun Modifier.swipeToClose(
     enabled: () -> Boolean,
@@ -909,60 +911,49 @@ private fun Modifier.swipeToClose(
     onDetails: (open: Boolean) -> Unit,
     slopPx: Float,
     onDrag: (Offset) -> Unit,
-    onRelease: (velocityY: Float) -> Unit,
+    onRelease: (velocityY: Float?) -> Unit,
 ): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         if (!enabled()) return@awaitEachGesture
-        val mouse = down.type == PointerType.Mouse
-        var intent = DragIntent.None
-        var total = Offset.Zero
+        val swipe = Swipe(slopPx, mouse = down.type == PointerType.Mouse)
         val velocity = VelocityTracker()
         velocity.addPointerInputChange(down)
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val change = event.changes.firstOrNull { it.id == down.id }
-            if (change == null || !change.pressed) {
-                if (intent == DragIntent.Close && !mouse) onRelease(velocity.calculateVelocity().y)
-                return@awaitEachGesture
-            }
-            if (intent == DragIntent.None && event.changes.count { it.pressed } > 1) return@awaitEachGesture
-            val delta = change.positionChange()
-            if (intent == DragIntent.None) {
-                total += delta
-                intent = dragIntent(total.x, total.y, slopPx)
-                // A swipe up opens the details, and a swipe down with them open closes them, not the viewer.
-                if (!mouse) {
-                    when (dragAction(intent, detailsOpen(), detailsSheet(), zoomed = false)) {
-                        DragAction.OpenDetails -> {
-                            change.consume()
-                            onDetails(true)
-                            return@awaitEachGesture
+        var released = false
+        try {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id }
+                val move = if (change != null && change.pressed && !released) {
+                    val delta = change.positionChange()
+                    val decidedNow = !swipe.follows
+                    val move = swipe.moved(delta.x, delta.y, event.changes.count { it.pressed }, detailsOpen(), detailsSheet())
+                    when (move) {
+                        SwipeMove.Follow -> {
+                            velocity.addPointerInputChange(change)
+                            onDrag(if (decidedNow) Offset(swipe.decidedAt.first, swipe.decidedAt.second) else delta)
                         }
-                        DragAction.CloseDetails -> {
-                            change.consume()
-                            onDetails(false)
-                            return@awaitEachGesture
-                        }
+                        SwipeMove.OpenDetails -> onDetails(true)
+                        SwipeMove.CloseDetails -> onDetails(false)
                         else -> Unit
                     }
+                    move
+                } else {
+                    if (!released && swipe.follows) {
+                        released = true
+                        // Compose ends a gesture taken away with an up already consumed.
+                        val lifted = change != null && !change.isConsumed
+                        onRelease(if (lifted) velocity.calculateVelocity().y else null)
+                    }
+                    released = true
+                    if (swipe.holds) SwipeMove.Hold else SwipeMove.Leave
                 }
-                if (intent == DragIntent.Close && !mouse) {
-                    change.consume()
-                    velocity.addPointerInputChange(change)
-                    onDrag(total)
-                    continue
-                }
+                if (move == SwipeMove.Leave) return@awaitEachGesture
+                if (move != SwipeMove.Watch) event.changes.forEach { it.consume() }
+                if (event.changes.none { it.pressed }) return@awaitEachGesture
             }
-            when {
-                mouse && intent != DragIntent.None -> change.consume()
-                intent == DragIntent.Close -> {
-                    change.consume()
-                    velocity.addPointerInputChange(change)
-                    onDrag(delta)
-                }
-                intent == DragIntent.Page || intent == DragIntent.Up -> return@awaitEachGesture
-            }
+        } finally {
+            if (!released && swipe.follows) onRelease(null)
         }
     }
 }

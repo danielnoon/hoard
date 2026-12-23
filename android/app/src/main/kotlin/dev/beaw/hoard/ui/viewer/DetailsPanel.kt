@@ -370,6 +370,25 @@ class DetailsSheetState(initial: SheetStop) {
         return (windowPx - (insetPx + offset)).coerceIn(0f, windowPx / 2f)
     }
 
+    /**
+     * Brings the sheet to where [open] says: closed, or the stop it is open at, else the one it
+     * opens at. An animation cut short leaves the sheet between two stops with the nearer as its
+     * target, so it is at rest only where its place is that stop's too.
+     */
+    suspend fun follow(open: Boolean, hasHalf: Boolean) {
+        val target = drag.targetValue
+        val to = if (open && target != SheetStop.Closed) target else initialStop(open, hasHalf)
+        if (target != to || !restsAt(to)) drag.animateTo(to)
+    }
+
+    /** Whether the sheet lies at [stop], or will once it is laid out. */
+    private fun restsAt(stop: SheetStop): Boolean =
+        drag.offset.isNaN() || drag.offset == drag.anchors.positionOf(stop)
+
+    /** Whether the sheet lies shut, with nothing moving it. */
+    val shut: Boolean
+        get() = drag.settledValue == SheetStop.Closed && drag.targetValue == SheetStop.Closed && restsAt(SheetStop.Closed)
+
     /** Whether any of the sheet is shown or on its way. */
     val showing: Boolean get() = drag.currentValue != SheetStop.Closed || drag.targetValue != SheetStop.Closed
 }
@@ -433,18 +452,13 @@ fun DetailsSheet(
     val openNow by rememberUpdatedState(open)
     val closed by rememberUpdatedState(onClosed)
     // Opened or closed by the viewer; dragged shut by the person.
-    LaunchedEffect(open, hasHalf) {
-        if (!open) {
-            if (drag.targetValue != SheetStop.Closed) drag.animateTo(SheetStop.Closed)
-        } else if (drag.targetValue == SheetStop.Closed) {
-            drag.animateTo(if (hasHalf) SheetStop.Half else SheetStop.Full)
-        }
-    }
+    LaunchedEffect(open, hasHalf) { state.follow(open, hasHalf) }
     LaunchedEffect(drag) {
-        var was = drag.settledValue
-        snapshotFlow { drag.settledValue }.collect {
-            if (it == SheetStop.Closed && was != SheetStop.Closed && openNow) closed()
-            was = it
+        // Also when it is caught on its way open and let go shut, before it ever came to a stop.
+        var was = state.shut
+        snapshotFlow { state.shut }.collect { shut ->
+            if (shut && !was && openNow) closed()
+            was = shut
         }
     }
     BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))) {

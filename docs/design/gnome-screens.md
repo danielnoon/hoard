@@ -1635,6 +1635,9 @@ the menu item; the owner of the bundled library is one ([auth.md](auth.md)).
   out or is used. **When a device uses it**, a toast in the dialog names the device,
   "“Pixel 9” was added", and a new code takes its place (6), so devices can be added
   one after another. The dialog does not close.
+- **If the library stops or cannot start**, the dialog closes, and it cannot be opened (the
+  menu's item and Preferences' row are gone) until the library is being started again. An
+  automatic restart leaves it open (owner, 2026-12-23).
 - The main window shows no sign that the library is shared (owner, 2026-12-08).
   Background Apps and Preferences say it.
 - Focus starts on the switch. Escape closes the dialog; sharing stays as it was set.

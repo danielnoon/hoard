@@ -134,8 +134,10 @@ The owner chose on 2026-12-23, by the question tool, the recommended option of e
 
 ## State
 
-Planned on 2026-12-23. The owner answered the eight design questions above; the plan
-itself is not yet approved.
+Approved by the owner, 2026-12-23.
+
+Planned on 2026-12-23. The owner answered the eight design questions above, then
+approved the plan by the question tool.
 
 Read for the track: decisions 0081, 0082, 0049, 0016; the roadmap; `interaction.md`;
 `gnome-screens.md` (the window, a grid, the viewer, the details' saving and failures,
@@ -162,4 +164,4 @@ What the reading found that the design stands on:
 
 ## Next step
 
-Get the plan approved by the owner; then write the design, step 2 onward.
+Write the design, step 2 of the plan onward.

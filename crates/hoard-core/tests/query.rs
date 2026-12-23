@@ -7,7 +7,7 @@ use std::time::Duration;
 use hoard_api::{ErrorCode, FieldType, NewField, NewTag, SearchQuery, TagChange, TagId};
 use hoard_core::api::{ApiClient, ClientError};
 use hoard_core::grid::GridModel;
-use hoard_core::http::testing::RequestGate;
+use hoard_core::http::testing::{HANG, RequestGate};
 use hoard_core::http::{
     HttpClient, HttpError, HttpRequest, HttpResponse, OpenResponse, ReqwestHttpClient,
     StreamTimeouts,
@@ -140,7 +140,7 @@ async fn tapped(
 /// Suggests until a suggestion reads no fields: the library's stream is connected, and
 /// what was read is kept.
 async fn kept(editor: &QueryEditor, tap: &Tap) {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = tokio::time::Instant::now() + HANG;
     loop {
         let before = tap.reads();
         editor.suggest("ra".into(), 2, 8).await.unwrap();
@@ -289,7 +289,7 @@ async fn a_word_is_completed_with_field_keys_after_the_tags_and_a_new_field_need
         .unwrap();
     // The editor keeps the fields while the stream is connected, and drops them when the
     // notice arrives: suggest until it has.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = tokio::time::Instant::now() + HANG;
     let found = loop {
         let found = editor.suggest("RA".into(), 2, 8).await.unwrap();
         if shown(&found).contains(&"rarity") {
@@ -366,7 +366,7 @@ async fn the_fields_are_kept_while_the_stream_is_connected_and_dropped_when_they
         .await
         .unwrap();
     // The notice comes over the stream: the suggestion that has it has the key.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = tokio::time::Instant::now() + HANG;
     loop {
         let found = editor.suggest("ra".into(), 2, 8).await.unwrap();
         if shown(&found).contains(&"rarity") {
@@ -389,7 +389,7 @@ async fn the_fields_are_kept_while_the_stream_is_connected_and_dropped_when_they
 /// Waits until `grid`, on the stream the editor shares, has met a `fields_changed`, which
 /// the editor's own subscription then holds too.
 async fn noticed(grid: &GridModel) {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = tokio::time::Instant::now() + HANG;
     while !grid.state().may_have_changed {
         assert!(
             tokio::time::Instant::now() < deadline,
@@ -456,7 +456,7 @@ async fn a_slow_answer_read_before_a_change_does_not_overwrite_the_list_read_aft
     let grid = core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     kept(&editor, &tap).await;
     // Empty library: the grid is Empty, and has taken its share of the stream.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = tokio::time::Instant::now() + HANG;
     while matches!(grid.state().status, hoard_core::grid::GridStatus::Loading) {
         assert!(
             tokio::time::Instant::now() < deadline,
@@ -474,7 +474,7 @@ async fn a_slow_answer_read_before_a_change_does_not_overwrite_the_list_read_aft
     // A grid made now reads the fields, `rarity` among them, before the read is held;
     // it too tells of the next notice.
     let later = core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = tokio::time::Instant::now() + HANG;
     while !later.state().sortable.iter().any(|f| f.key == "rarity") {
         assert!(tokio::time::Instant::now() < deadline, "no fields read");
         #[allow(
@@ -544,7 +544,7 @@ async fn a_switch_of_library_closes_the_stream_the_editor_held_for_the_old_one()
 }
 
 async fn wait_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = tokio::time::Instant::now() + HANG;
     while !done() {
         assert!(tokio::time::Instant::now() < deadline, "{what} never came");
         #[allow(
@@ -569,7 +569,7 @@ async fn the_fields_are_read_again_after_the_stream_dropped() {
     // of the fields that follows (every attempt is counted, a failed one too) is the
     // connection state's doing.
     harness.pause().await;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let deadline = tokio::time::Instant::now() + HANG;
     while tap.reads() == reads {
         let _ = editor.suggest("ra".into(), 2, 8).await;
         assert!(

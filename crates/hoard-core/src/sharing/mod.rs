@@ -633,7 +633,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::http::testing::{At, GatedClient};
+    use crate::http::testing::{At, GatedClient, HANG};
     use crate::http::{
         HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead,
         OpenResponse, ResponseBody, StreamTimeouts,
@@ -747,10 +747,7 @@ mod tests {
         // The stream is refused and ends; the task, still watching, lets it go.
         let started = std::time::Instant::now();
         while held.strong_count() > 0 {
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "the ended stream is still held"
-            );
+            assert!(started.elapsed() < HANG, "the ended stream is still held");
             #[allow(
                 clippy::disallowed_methods,
                 reason = "a poll: nothing announces that the last share was dropped"
@@ -786,7 +783,7 @@ mod tests {
         read.release();
         // Sentinel: the task ends. Whatever it did after its read came back, it did
         // before it ended.
-        tokio::time::timeout(Duration::from_secs(10), task)
+        tokio::time::timeout(HANG, task)
             .await
             .expect("the task ended")
             .unwrap();

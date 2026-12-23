@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.beaw.hoard.core.ConnectionEnd
@@ -21,15 +22,21 @@ import dev.beaw.hoard.flows.states
 import dev.beaw.hoard.net.holdsLocalNetwork
 import dev.beaw.hoard.net.isLocal
 import dev.beaw.hoard.ui.pairing.LocalNetworkGate
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.beaw.hoard.ui.grid.GridView
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
@@ -60,6 +67,13 @@ data class FrameState(
      * ([LibraryFrameLogic.localWithoutPermission]).
      */
     fun pageFor(grid: GridView?, local: Boolean) = pageForGrid(shell.connection, grid, local, address)
+
+    /** The page for a place of [library] opened over a viewer ([pageOverViewer]). */
+    fun pageOver(library: String): FramePage =
+        if (shell.library == library) pageOverViewer(shell.connection) else FramePage.None
+
+    /** The shown library's name: as the shell read it, else as its entry kept it. */
+    val libraryName get() = shell.name.ifEmpty { entry?.name.orEmpty() }
 }
 
 /**
@@ -133,8 +147,36 @@ class LibraryFrameLogic(
     fun retryNow() = shell.retryNow()
 }
 
-/** The frame's [FrameState], kept across rotation and the commands that need a scope. */
-class LibraryViewModel(private val logic: LibraryFrameLogic) : ViewModel() {
+/** How long after one check of a library that does not answer the next is made. */
+private val CHECK_PAUSE = 2.seconds
+
+/**
+ * Asks the library of [states] whether it answers, with [check] and its address, at once and
+ * then [pause] after each check, for as long as it is being tried again; never otherwise. The
+ * core hears of an answer and ends `Retrying`, so the banner goes with nothing touched, where
+ * the core's own attempts may be 30 seconds apart.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+suspend fun checkWhileRetrying(states: Flow<FrameState>, pause: Duration, check: suspend (address: String) -> Unit) =
+    states
+        .map { s -> s.address.takeIf { s.shell.connection is ShellConnection.Retrying && it.isNotEmpty() } }
+        // A failed attempt of the core's own is a new `Retrying`, which must not start this over.
+        .distinctUntilChanged()
+        .collectLatest { address ->
+            while (address != null) {
+                check(address)
+                delay(pause)
+            }
+        }
+
+/**
+ * The frame's [FrameState], kept across rotation and the commands that need a scope. One for
+ * the activity, so every page that shows the connection reads the same state.
+ */
+class LibraryViewModel(
+    private val logic: LibraryFrameLogic,
+    private val check: suspend (address: String) -> Unit,
+) : ViewModel() {
     /**
      * Writing what the device keeps syncs a file, so it is off the main thread, in order:
      * a switch queued after a keep happens after it. A scope that outlives the composition.
@@ -147,6 +189,9 @@ class LibraryViewModel(private val logic: LibraryFrameLogic) : ViewModel() {
     init {
         logic.states().onEach { state = it }.launchIn(viewModelScope)
     }
+
+    /** [checkWhileRetrying] over [state], until cancelled: for while the app is on screen. */
+    suspend fun keepChecking() = checkWhileRetrying(snapshotFlow { state }, CHECK_PAUSE, check)
 
     /** Keeps [keep], the place shown, then shows the library [id]. */
     fun switch(id: String, keep: LastShown?) {

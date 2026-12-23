@@ -651,6 +651,7 @@ mod tests {
 
     use super::*;
     use crate::events::EventStream;
+    use crate::http::testing::HANG;
     use crate::http::{
         HttpClient, HttpError, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead,
         OpenResponse, ResponseBody, StreamTimeouts,
@@ -751,7 +752,7 @@ mod tests {
         states: &mut tokio::sync::mpsc::UnboundedReceiver<ShellState>,
         ok: impl Fn(&ShellState) -> bool,
     ) {
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(HANG, async {
             while let Some(state) = states.recv().await {
                 if ok(&state) {
                     return;
@@ -789,6 +790,59 @@ mod tests {
         shell.unwatch(id);
     }
 
+    /// A shell over `server`, whose stream was refused and which waits an hour to try again.
+    async fn retrying(
+        server: &Arc<Server>,
+        name: &str,
+    ) -> (
+        Arc<HoardCore>,
+        Arc<ShellModel>,
+        tokio::sync::mpsc::UnboundedReceiver<ShellState>,
+    ) {
+        let core = core_over(server.clone(), name).await;
+        let hour = EventSettings {
+            first_wait: Duration::from_secs(3600),
+            longest_wait: Duration::from_secs(3600),
+        };
+        let shell = ShellModel::with_events(core.parts().0, core.parts().1, hour);
+        let (tx, mut states) = tokio::sync::mpsc::unbounded_channel();
+        shell.watch(Arc::new(Watcher(tx)));
+        until(&mut states, |s| {
+            matches!(s.connection, ShellConnection::Retrying { .. })
+        })
+        .await;
+        (core, shell, states)
+    }
+
+    #[tokio::test]
+    async fn any_answer_from_the_library_ends_retrying_though_the_backoff_is_an_hour() {
+        let server = Arc::new(Server::default());
+        let (core, _shell, mut states) = retrying(&server, "answer").await;
+        server.up.store(true, Ordering::SeqCst);
+        // A request of another part of the app, and a refusal: the library answered.
+        let client = core.active_client().unwrap();
+        assert!(client.fields().await.is_err());
+        until(&mut states, |s| s.connection == ShellConnection::Connected).await;
+    }
+
+    #[tokio::test]
+    async fn an_answer_the_app_reports_ends_retrying_and_a_gateways_failure_does_not() {
+        let server = Arc::new(Server::default());
+        let (core, shell, mut states) = retrying(&server, "reported").await;
+        server.up.store(true, Ordering::SeqCst);
+        // Something in front of the library says that it does not answer; and another
+        // address is not this library.
+        core.answered("http://localhost/api/items/1".into(), 502);
+        core.answered("http://localhost:1/api/items/1".into(), 200);
+        core.answered("http://elsewhere/api/items/1".into(), 200);
+        assert!(matches!(
+            shell.state().connection,
+            ShellConnection::Retrying { .. }
+        ));
+        core.answered("http://localhost/api/items/1".into(), 200);
+        until(&mut states, |s| s.connection == ShellConnection::Connected).await;
+    }
+
     #[tokio::test]
     async fn the_handle_is_held_while_watched_and_gone_after_the_last_unwatch() {
         let server = Arc::new(Server::default());
@@ -803,7 +857,7 @@ mod tests {
         until(&mut states, |s| s.connection != ShellConnection::Connecting).await;
         assert!(shell.inner.retry.lock().unwrap().is_some());
         shell.unwatch(id);
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(HANG, async {
             while shell.inner.retry.lock().unwrap().is_some() {
                 tokio::task::yield_now().await;
             }
@@ -910,13 +964,10 @@ mod tests {
         /// Waits until `n` reads of `me` have been made.
         async fn me_reads(&self, n: usize) {
             let mut seen = self.read.subscribe();
-            tokio::time::timeout(
-                Duration::from_secs(10),
-                seen.wait_for(|_| self.at("me").len() >= n),
-            )
-            .await
-            .expect("the reads were made")
-            .unwrap();
+            tokio::time::timeout(HANG, seen.wait_for(|_| self.at("me").len() >= n))
+                .await
+                .expect("the reads were made")
+                .unwrap();
         }
     }
 

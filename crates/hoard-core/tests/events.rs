@@ -6,6 +6,7 @@ use std::time::Duration;
 use hoard_api::{ErrorCode, ItemStateChange, Place, ServerEvent};
 use hoard_core::api::ClientError;
 use hoard_core::events::{Connection, EventSettings, EventStream, Subscription, Update};
+use hoard_core::http::testing::HANG;
 use hoard_core::pairing;
 use hoard_core::runtime::Core;
 use hoard_core::secrets::MemorySecretStore;
@@ -19,7 +20,7 @@ const SETTINGS: EventSettings = EventSettings {
 };
 
 async fn next(updates: &mut Subscription) -> Option<Update> {
-    tokio::time::timeout(Duration::from_secs(10), updates.next())
+    tokio::time::timeout(HANG, updates.next())
         .await
         .expect("an update arrives")
 }

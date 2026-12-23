@@ -15,7 +15,7 @@ use tokio::sync::{Semaphore, broadcast, mpsc};
 use super::*;
 use crate::db::{self, Database};
 use crate::events::Events;
-use crate::scratch::Scratch;
+use crate::scratch::{HANG, Scratch};
 use crate::thumbnails::Thumbnails;
 
 /// What one attempt of a scripted job does.
@@ -89,9 +89,9 @@ impl Scripted {
         J::from((self.number, label))
     }
 
-    /// The next attempt to begin, within five seconds.
+    /// The next attempt to begin.
     async fn next_run(&mut self) -> Run {
-        tokio::time::timeout(Duration::from_secs(5), self.runs.recv())
+        tokio::time::timeout(HANG, self.runs.recv())
             .await
             .expect("an attempt began")
             .unwrap()
@@ -393,9 +393,9 @@ async fn rows(database: &Database) -> Vec<Row> {
         .unwrap()
 }
 
-/// The next event, within five seconds.
+/// The next event.
 async fn next_event(events: &mut broadcast::Receiver<Event>) -> Event {
-    tokio::time::timeout(Duration::from_secs(5), events.recv())
+    tokio::time::timeout(HANG, events.recv())
         .await
         .expect("an event arrived")
         .unwrap()
@@ -711,7 +711,7 @@ async fn a_job_that_finishes_within_the_stop_deadline_completes() {
     // which a stop that gave up would not.
     let script_running = script.script.clone();
     let stopping = tokio::spawn(async move {
-        jobs.stop(Duration::from_secs(5)).await.unwrap();
+        jobs.stop(HANG).await.unwrap();
         script_running.running.load(Ordering::SeqCst)
     });
     assert_eq!(
@@ -760,9 +760,9 @@ async fn a_job_that_gives_up_when_asked_to_stop_is_requeued_at_once() {
     let mut script = Scripted::new([Step::StopWhenAsked]);
     enqueue(&database, script.job::<Plain>("polite")).await;
     script.next_run().await;
-    // An hour's deadline, which the job's giving up must not wait for: the hang bound is
-    // five seconds.
-    tokio::time::timeout(Duration::from_secs(5), jobs.stop(Duration::from_secs(3600)))
+    // An hour's deadline, which the job's giving up must not wait for: [`HANG`] is far
+    // shorter.
+    tokio::time::timeout(HANG, jobs.stop(Duration::from_secs(3600)))
         .await
         .expect("the stop did not wait for the deadline")
         .unwrap();
@@ -815,7 +815,7 @@ async fn a_job_of_a_kind_no_one_registered_is_failed_while_every_kind_is_busy() 
     busy.next_run().await;
     let script = Scripted::new([]);
     let id = enqueue(&database, script.job::<Unregistered>("unknown")).await;
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + HANG;
     loop {
         let rows = rows(&database).await;
         let row = rows.iter().find(|row| row.id == id).unwrap();
@@ -825,7 +825,7 @@ async fn a_job_of_a_kind_no_one_registered_is_failed_while_every_kind_is_busy() 
         assert!(Instant::now() < deadline, "still {row:?}");
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces that the unknown job failed; a 5 s deadline bounds it"
+            reason = "a poll: nothing announces that the unknown job failed; the deadline above bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -927,10 +927,10 @@ async fn endings(database: &Database) -> Vec<(String, Option<String>)> {
         .unwrap()
 }
 
-/// The next change to items or refusal on the hub, within five seconds.
+/// The next change to items or refusal on the hub.
 async fn next_change(hub: &mut crate::events::Subscription) -> hoard_api::ServerEvent {
     loop {
-        let next = tokio::time::timeout(Duration::from_secs(5), hub.next())
+        let next = tokio::time::timeout(HANG, hub.next())
             .await
             .expect("a change arrived")
             .unwrap();
@@ -1024,7 +1024,7 @@ async fn a_requeue_is_no_ending() {
     enqueue(&database, script.job::<Ending>("stopped")).await;
     script.next_run().await;
     // The stop returns once the job's end is written down.
-    jobs.stop(Duration::from_secs(5)).await.unwrap();
+    jobs.stop(HANG).await.unwrap();
     let rows = rows(&database).await;
     assert_eq!((rows[0].state.as_str(), rows[0].attempts), ("queued", 0));
     assert_eq!(endings(&database).await, []);

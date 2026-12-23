@@ -12,7 +12,7 @@ use crate::http::{
 };
 
 /// A test waits for a count within this, or panics: a hang becomes a failure.
-const LIMIT: Duration = Duration::from_secs(10);
+const LIMIT: Duration = super::HANG;
 
 #[derive(Debug, Default, Clone, Copy)]
 struct Counts {
@@ -47,7 +47,7 @@ impl RequestGate {
     }
 
     /// Waits until `n` requests in all have arrived, however many have gone on since. Not
-    /// for a test on tokio's paused clock: the 10 s limit would elapse at once, since the
+    /// for a test on tokio's paused clock: the limit would elapse at once, since the
     /// clock auto-advances while the test waits.
     pub async fn reached(&self, n: usize) {
         self.wait(n, |counts| counts.arrived).await;
@@ -215,7 +215,7 @@ mod tests {
     use super::super::{MemoryHttpClient, Route, ScriptedServer};
     use super::*;
 
-    const TIMEOUT: Duration = Duration::from_secs(5);
+    const TIMEOUT: Duration = super::LIMIT;
 
     async fn gated() -> (Arc<GatedClient>, ScriptedServer) {
         let server = ScriptedServer::start(vec![

@@ -1184,7 +1184,9 @@ and cancellation on 2026-12-08
 - A 3xx is returned as a response; the platform never follows it.
 - The platform sends a request at most once. The one exception is a request it knows
   was never written, such as one whose pooled connection was found closed before use.
-  Every other retry, and every reconnect of a stream, is the core's.
+  Every other retry, and every reconnect of a stream, is the core's. (The Android app's
+  check of a library that does not answer is a request of the app's own, not a retry:
+  [android.md](android.md).)
 
 **How a response ends.**
 
@@ -1252,7 +1254,7 @@ and cancellation on 2026-12-08
   `hold_opens`, the `open`s. Each rule returns a `RequestGate`: `reached(n)` waits for
   the `n`th request to arrive, `release()` lets one go, `open()` lets every one go,
   `passed(n)` waits for `n` to have gone; `release()` frees one of several held, not
-  necessarily the earliest. A wait that does not end in 10 s panics, on tokio's timer, so
+  necessarily the earliest. A wait that does not end in `HANG` (60 s) panics, on tokio's timer, so
   the gate is not for `start_paused` tests. They
   are not exported through the bindings.
 - **`OkHttpHttpClient`**, in the Android app, is Android's. How it meets the contract,
@@ -1324,7 +1326,8 @@ shipped app never enables.
 
   A case starts its own scripted server, drives the client it was given, and reports
   what broke the contract. It runs on a tokio runtime of the testing module's own; the
-  caller only awaits it. Every case finishes within 15 seconds.
+  caller only awaits it. Every case finishes within 150 seconds, a bound on a hang; most take
+  a few.
 - **From Rust**, `hoard-core`'s tests (`tests/http_contract.rs`) run every case
   against `MemoryHttpClient` and `ReqwestHttpClient` through these functions, one test
   per case and client, and check that the list of tests matches
@@ -1423,6 +1426,25 @@ server that accepts and drops at once is still backed off from (owner's choice,
 (owner's choice, 2026-12-15). A stream that ends or is lost, a 5xx, a refused
 connection, an answer that is not `text/event-stream` and a body silent past the idle
 limit are all retried.
+
+**An answer to any other request says that the server is reachable** (owner's choice,
+2026-12-22). A client of a listed library tells its stream (`events::shared::Answers`)
+of each answer below 500, a refusal included; a 5xx is not counted, since a proxy sends
+one for a server that does not answer. While the stream is `Retrying` it becomes
+`Connecting` at once, and its next attempt is made without waiting. An attempt that fails
+after such an answer came during it is made again at once, and no `Retrying` is
+published for it: it says nothing of the server as it is now. That is done once, and again
+after a wait no answer cut short (`retry_now` ending it counts) or a stream that stayed
+open for the longest wait. In between, an answer still clears `Retrying` until the next
+attempt fails, and that attempt comes after the first wait (1 second) when the last did
+not open, so a server that has gone again is noticed soon. When the last stream opened and
+dropped, the wait runs on, up to its 30 seconds: every reconnection reads everything
+again, so a server that answers requests and drops the stream is still backed off from.
+The app sends
+some requests of the core's making itself (thumbnails, a player's), and says so with
+`HoardCore::answered(url, status)`, which finds the library by its address (a
+scheme's own port written or not) and ignores any other.
+
 An event whose `data` is not a `ServerEvent` is skipped; its `id` still counts for
 resuming. An `id` whose value holds a byte outside printable ASCII (0x20 to 0x7E) is
 ignored, so the last ID stays what it was: the ID goes back in a header, and the HTML
@@ -1436,7 +1458,8 @@ again, until the server's buffer has moved past it and it sends `reset`.
 
 `EventStream::subscribe` gives a `Subscription`; its `next()` returns `Update`s: a
 `ServerEvent`, or a `Connection` state, which is the shell's one connection fact
-([interaction.md](interaction.md#the-shell)): `Connecting`, `Connected`, `Retrying`
+([interaction.md](interaction.md#the-shell)): `Connecting` (the first attempt, or reachable
+with the stream not open yet), `Connected`, `Retrying`
 (with the error and the wait), `Ended` (with the error). The first update is the
 state when subscribing, and `next()` gives `None` once `Ended` was read, or once the
 `EventStream` was dropped or its task stopped and every update was read. Updates travel

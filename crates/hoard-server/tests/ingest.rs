@@ -14,7 +14,7 @@ use hyper::body::Bytes;
 use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
-use support::{ItemSpec, Paired, Reply, TestServer};
+use support::{HANG, ItemSpec, Paired, Reply, TestServer};
 use tokio::net::{TcpStream, UnixStream};
 
 const OFFSET_TYPE: &str = "application/offset+octet-stream";
@@ -532,7 +532,7 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
     let before = server.sql_integer(changed).await;
     // The probe of the new item has finished, so its notices are not mistaken for the
     // commit's.
-    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    let deadline = std::time::Instant::now() + HANG;
     while server.sql_integer("SELECT count(*) FROM jobs").await > 0 {
         assert!(
             std::time::Instant::now() < deadline,
@@ -563,7 +563,7 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
     // are not the commit's. The sentinel is published after the commit replied, so
     // anything the commit told would come before it.
     let sentinel = server.publish_sentinel();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(HANG, async {
         loop {
             let Next::Event(published) = published.next().await.expect("the hub is open") else {
                 continue;
@@ -578,7 +578,7 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
         }
     })
     .await
-    .expect("the sentinel came within five seconds");
+    .expect("the sentinel came");
 }
 
 #[tokio::test]
@@ -841,7 +841,7 @@ async fn start_patch(server: &TestServer, paired: &Paired, id: &str, first: &[u8
     chunks.send(Bytes::copy_from_slice(first)).await.unwrap();
     // Until the server has written them: the PATCH is running.
     let file = server.upload_file(id);
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + HANG;
     loop {
         if std::fs::metadata(&file).unwrap().len() == first.len() as u64 {
             break;
@@ -853,7 +853,7 @@ async fn start_patch(server: &TestServer, paired: &Paired, id: &str, first: &[u8
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces that the server wrote the first bytes; the 5 s deadline above bounds it"
+            reason = "a poll: nothing announces that the server wrote the first bytes; the deadline above bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -1220,10 +1220,11 @@ async fn shutdown_waits_for_an_in_flight_commit_before_closing_the_database() {
         async {
             let _ = stopped.await;
         },
-        Duration::from_secs(5),
+        // Long past any hang bound: the stop must end with the commit, not at the deadline.
+        Duration::from_secs(3600),
     ));
     // Let the initial reconcile finish so it is not waiting on the blob gate.
-    tokio::time::timeout(Duration::from_secs(20), async {
+    tokio::time::timeout(HANG, async {
         loop {
             if let Some(Next::Event(published)) = hub.next().await
                 && let ServerEvent::Job { kind, happened, .. } = published.event
@@ -1276,13 +1277,10 @@ async fn shutdown_waits_for_an_in_flight_commit_before_closing_the_database() {
     drop(in_process);
 
     stop.send(()).unwrap();
-    tokio::time::timeout(
-        Duration::from_secs(5),
-        draining.wait_for(|draining| *draining),
-    )
-    .await
-    .expect("shutdown exited serve and entered in-flight drain")
-    .unwrap();
+    tokio::time::timeout(HANG, draining.wait_for(|draining| *draining))
+        .await
+        .expect("shutdown exited serve and entered in-flight drain")
+        .unwrap();
     assert!(
         !server_task.is_finished(),
         "shutdown did not wait for the in-flight commit"
@@ -1291,7 +1289,7 @@ async fn shutdown_waits_for_an_in_flight_commit_before_closing_the_database() {
     // Release the gate so the commit finishes before the database closes.
     drop(removal);
     drop(state);
-    tokio::time::timeout(Duration::from_secs(5), server_task)
+    tokio::time::timeout(HANG, server_task)
         .await
         .expect("server stopped once the commit finished")
         .unwrap()

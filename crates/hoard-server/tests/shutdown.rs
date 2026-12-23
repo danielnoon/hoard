@@ -8,13 +8,10 @@ use hoard_api::{ItemId, Place, Role};
 use hoard_server::events::{BUFFER, ItemsChange};
 use hoard_server::library::Library;
 use hoard_server::{DRAIN_DEADLINE, ServeOptions, Server};
-use support::{Scratch, TestServer};
+use support::{HANG, Scratch, TestServer};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpSocket, UnixStream};
 use tokio::sync::oneshot;
-
-/// Far past every limit here: a bound that turns a hang into a failure.
-const HANG: Duration = Duration::from_secs(600);
 
 #[tokio::test(start_paused = true)]
 async fn a_stalled_request_does_not_hold_shutdown_past_the_deadline() {
@@ -118,7 +115,8 @@ async fn an_idle_network_connection_does_not_hold_shutdown() {
     .unwrap();
     let port = server.state().sharing.port();
     let (stop, stopped) = oneshot::channel::<()>();
-    let deadline = Duration::from_secs(3);
+    // Long past any hang bound, so that a stop which waited for it shows as a hang.
+    let deadline = Duration::from_secs(3600);
     let task = tokio::spawn(server.run_draining_for(
         async {
             let _ = stopped.await;
@@ -145,21 +143,15 @@ async fn an_idle_network_connection_does_not_hold_shutdown() {
         .await
         .unwrap();
 
-    // A test of the drain deadline itself: an idle connection must not be waited on up to
-    // the 3 s deadline.
-    let started = std::time::Instant::now();
+    // An idle connection must not be waited on up to the deadline.
     stop.send(()).unwrap();
-    tokio::time::timeout(deadline, task)
+    tokio::time::timeout(HANG, task)
         .await
-        .expect("the server stopped within the deadline")
+        .expect("the server stopped without waiting on an idle connection")
         .unwrap()
         .unwrap();
-    assert!(
-        started.elapsed() < deadline,
-        "an idle connection was waited on"
-    );
     // The server closed the idle connection rather than leaving it to the deadline.
-    tokio::time::timeout(Duration::from_secs(5), connection)
+    tokio::time::timeout(HANG, connection)
         .await
         .expect("the connection was closed")
         .unwrap()
@@ -198,15 +190,12 @@ async fn an_in_flight_task_does_not_hold_shutdown_past_the_deadline() {
     ));
 
     stop.send(()).unwrap();
-    tokio::time::timeout(
-        Duration::from_secs(5),
-        draining.wait_for(|draining| *draining),
-    )
-    .await
-    .expect("shutdown entered the in-flight drain")
-    .unwrap();
+    tokio::time::timeout(HANG, draining.wait_for(|draining| *draining))
+        .await
+        .expect("shutdown entered the in-flight drain")
+        .unwrap();
     drop(state);
-    tokio::time::timeout(Duration::from_secs(5), task)
+    tokio::time::timeout(HANG, task)
         .await
         .expect("the server stopped at the drain deadline despite an in-flight task")
         .unwrap()
@@ -284,7 +273,7 @@ async fn flood(server: &TestServer, reader: &mut support::EventStream, count: us
     }
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_stream_that_is_not_read_does_not_hold_the_stop() {
     for over_tcp in [false, true] {
         let server = TestServer::sharing().await;
@@ -310,11 +299,15 @@ async fn a_stream_that_is_not_read_does_not_hold_the_stop() {
         };
         let mut reader = server.events(None).await;
         flood(&server, &mut reader, count).await;
+        // Paused only for the stop, which waits on no client: the clock would jump past a
+        // limit if the kernel delivered something over TCP a moment late.
+        tokio::time::pause();
         let stopping = tokio::time::Instant::now();
         server.stop().await;
         // A test against the drain deadline, on the paused clock.
         let elapsed = stopping.elapsed();
         assert!(elapsed < DRAIN_DEADLINE, "over TCP {over_tcp}: {elapsed:?}");
+        tokio::time::resume();
     }
 }
 
@@ -334,7 +327,7 @@ async fn a_stream_asked_for_while_the_listener_stops_ends_at_once_with_nothing()
     // The head ends now, after the listener began to stop.
     stream.write_all(b"\r\n").await.unwrap();
     let mut sent = String::new();
-    tokio::time::timeout(Duration::from_secs(5), stream.read_to_string(&mut sent))
+    tokio::time::timeout(HANG, stream.read_to_string(&mut sent))
         .await
         .expect("the stream ended at once")
         .unwrap();

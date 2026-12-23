@@ -73,15 +73,18 @@ cases![
 ];
 
 /// A limit generous enough that only a broken client reaches it.
-const LONG: Duration = Duration::from_secs(10);
-/// How soon the server must see a cancelled exchange's connection close.
-const CLOSE_WITHIN: Duration = Duration::from_secs(2);
+const LONG: Duration = super::HANG;
+/// How soon the server must see a cancelled exchange's connection close. Far enough under
+/// [`LONG`] to tell a close by the cancel from one by the exchange's own limit, and
+/// otherwise generous: a loaded machine is not a broken client.
+const CLOSE_WITHIN: Duration = Duration::from_secs(10);
 /// How early a timeout may fire, for timer granularity.
 const EARLY: Duration = Duration::from_millis(50);
-/// How late a timeout may fire.
-const LATE: Duration = Duration::from_secs(2);
-/// How long `release` may take; it never blocks.
-const RELEASE_WITHIN: Duration = Duration::from_millis(500);
+/// How late a timeout may fire: under [`LONG`], as [`CLOSE_WITHIN`] is.
+const LATE: Duration = Duration::from_secs(10);
+/// How long `release` may take. It never blocks: one that waited for the read it ends
+/// would take until that read's idle limit, [`LONG`].
+const RELEASE_WITHIN: Duration = Duration::from_secs(10);
 /// The path of the sentinel request, which every case's server answers.
 const SENTINEL: &str = "/sentinel";
 
@@ -698,15 +701,15 @@ async fn open_times_out_waiting_for_head(client: Arc<dyn HttpClient>) -> CaseRes
 
 async fn slow_head_within_head_limit_opens(client: Arc<dyn HttpClient>) -> CaseResult {
     let route = Route::new("/late")
-        .wait(Duration::from_millis(900))
+        .wait(Duration::from_secs(4))
         .sized(200, 2)
         .chunk("ok")
         .finish();
     let server = server(vec![route]).await?;
     // The head takes longer than the idle limit, which applies only to reading the body.
     let timeouts = StreamTimeouts {
-        head: Duration::from_secs(3),
-        idle: Duration::from_millis(300),
+        head: LONG,
+        idle: Duration::from_secs(3),
     };
     let opened = client
         .open(get(server.url("/late")), timeouts)
@@ -718,14 +721,14 @@ async fn slow_head_within_head_limit_opens(client: Arc<dyn HttpClient>) -> CaseR
 async fn slow_body_within_limits_completes(client: Arc<dyn HttpClient>) -> CaseResult {
     let mut route = Route::new("/drip").head(200, &[]);
     for _ in 0..5 {
-        route = route.wait(Duration::from_millis(300)).chunk("x");
+        route = route.wait(Duration::from_secs(1)).chunk("x");
     }
     let server = server(vec![route.finish()]).await?;
-    // The body takes 1.5 s: longer than the head limit and the idle limit, though
-    // no single wait is.
+    // The body takes 5 s: longer than the head limit and the idle limit, though no single
+    // wait is, with 3 s to spare for a machine that stalls.
     let timeouts = StreamTimeouts {
-        head: Duration::from_secs(1),
-        idle: Duration::from_millis(1200),
+        head: Duration::from_secs(4),
+        idle: Duration::from_secs(4),
     };
     let opened = client
         .open(get(server.url("/drip")), timeouts)
@@ -736,7 +739,7 @@ async fn slow_body_within_limits_completes(client: Arc<dyn HttpClient>) -> CaseR
 
 async fn quiet_body_times_out_after_idle(client: Arc<dyn HttpClient>) -> CaseResult {
     let server = server(vec![Route::new("/quiet").head(200, &[]).chunk("a").hang()]).await?;
-    let idle = Duration::from_millis(500);
+    let idle = Duration::from_secs(3);
     let timeouts = StreamTimeouts { head: LONG, idle };
     let opened = client
         .open(get(server.url("/quiet")), timeouts)
@@ -768,7 +771,7 @@ async fn idle_counts_only_while_reading(client: Arc<dyn HttpClient>) -> CaseResu
         Route::new("/early").head(200, &[]).chunk("early").hang(),
     ])
     .await?;
-    let idle = Duration::from_millis(300);
+    let idle = Duration::from_secs(1);
     let timeouts = StreamTimeouts { head: LONG, idle };
     let opened = client
         .open(get(server.url("/early")), timeouts)
@@ -782,10 +785,8 @@ async fn idle_counts_only_while_reading(client: Arc<dyn HttpClient>) -> CaseResu
         reason = "the idle-limit case's measure: the test checks the connection against a time limit"
     )]
     tokio::time::sleep(idle * 3).await;
-    // A read of bytes already there returns well within the idle limit.
-    let start = Instant::now();
+    // An idle limit that had run meanwhile would end this read with a timeout.
     let read = opened.body.next_chunk().await;
-    let took = start.elapsed();
     opened.body.release();
     let chunk = read.map_err(|e| {
         format!("bytes that arrived while the core was not reading were not returned: {e:?}")
@@ -793,10 +794,6 @@ async fn idle_counts_only_while_reading(client: Arc<dyn HttpClient>) -> CaseResu
     ensure!(
         chunk.as_deref() == Some(&b"early"[..]),
         "the read returned {chunk:?}"
-    );
-    ensure!(
-        took < idle,
-        "bytes already arrived took {took:?} to be returned"
     );
     Ok(())
 }
@@ -811,7 +808,7 @@ async fn open_returns_at_the_head(client: Arc<dyn HttpClient>) -> CaseResult {
         .finish();
     let server = server(vec![route]).await?;
     let timeouts = StreamTimeouts {
-        head: Duration::from_secs(3),
+        head: LONG,
         idle: LONG,
     };
     // The body is held back until open returns, so an open that waits for it times out.

@@ -13,6 +13,7 @@ use hoard_api::{API_VERSION, ApiError, ErrorCode, QueryMistake, ServerInfo};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::events::shared::Answers;
 use crate::http::{HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse};
 use crate::pairing;
 use crate::runtime::TaskFailed;
@@ -156,6 +157,8 @@ pub struct ApiClient {
     http: Arc<dyn HttpClient>,
     base: String,
     token: Option<DeviceToken>,
+    /// Told of every answer but the event stream's own, which the stream follows itself.
+    answers: Option<Answers>,
 }
 
 impl fmt::Debug for ApiClient {
@@ -175,6 +178,7 @@ impl ApiClient {
             http,
             base: "http://localhost".to_owned(),
             token: None,
+            answers: None,
         }
     }
 
@@ -185,6 +189,7 @@ impl ApiClient {
             http,
             base: base.trim_end_matches('/').to_owned(),
             token: None,
+            answers: None,
         }
     }
 
@@ -194,6 +199,7 @@ impl ApiClient {
             http,
             base: base.trim_end_matches('/').to_owned(),
             token: Some(token),
+            answers: None,
         }
     }
 
@@ -208,6 +214,14 @@ impl ApiClient {
         match secrets.get(pairing::token_key(&base))? {
             Some(token) => Ok(ApiClient::with_token(http, base, DeviceToken::new(token))),
             None => Err(ClientError::NotPaired),
+        }
+    }
+
+    /// The client, telling `answers` whenever the server answers it.
+    pub(crate) fn telling(self, answers: Answers) -> ApiClient {
+        ApiClient {
+            answers: Some(answers),
+            ..self
         }
     }
 
@@ -283,6 +297,9 @@ impl ApiClient {
     /// Sends `request` and returns the response if its status is a success.
     async fn exchange_request(&self, request: HttpRequest) -> Result<HttpResponse, ClientError> {
         let response = self.http.send(request, REQUEST_TIMEOUT).await?;
+        if let Some(answers) = &self.answers {
+            answers.note(response.head.status);
+        }
         if (200..300).contains(&response.head.status) {
             return Ok(response);
         }

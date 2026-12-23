@@ -734,12 +734,12 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   searches the library accepted; the viewer's thumbnail follows its item; the query
   cursor inside an operator or an escape. Takes issues #29, #145, #146, #147, #161 and
   #168.
-- [ ] `gnome-supervisor` (medium; after `gnome-new-collection`): the bundled server's
+- [x] `gnome-supervisor` (medium; after `gnome-new-collection`): the bundled server's
   supervision bounds a server that never answers, sees an exit at once, caps a line of
   its output, checks the server is its own child, keeps the starting page across a
   restart and words each exit truly; settings are written safely; dialogs and a second
   quit behave. Takes issues #132, #133, #134, #135, #136, #137, #139, #140 and #141.
-- [ ] `gnome-background-sharing` (medium; after `gnome-supervisor`): the Background
+- [x] `gnome-background-sharing` (medium; after `gnome-supervisor`): the Background
   portal's calls time out, are checked and tested, and Preferences and Background Apps
   show the present state; the owner sees Start at Login start Hoard windowless; the
   Share dialog draws only the listener's states, keeps its rows, says when a link cannot

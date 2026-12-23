@@ -99,6 +99,7 @@ jobs:
       # ffmpeg: the probe tests make their media with it, and the probe runs ffprobe.
       # nasm builds rav1e's assembly, which the AVIF encoder needs to be fast. The GTK
       # and libadwaita development packages are what hoard-gnome compiles against.
+      # dbus-daemon runs the private bus of its portal tests.
       # `builder` is for the steps that build and test: some tests (file permissions)
       # behave differently as root, which a container job runs as.
       - name: Install the build environment
@@ -111,7 +112,7 @@ jobs:
             ca-certificates build-essential pkg-config curl rustup \
             libgtk-4-dev libadwaita-1-dev ffmpeg nasm util-linux \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            libgstreamer-plugins-bad1.0-dev
+            libgstreamer-plugins-bad1.0-dev dbus-daemon
           useradd --create-home builder
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

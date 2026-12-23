@@ -31,12 +31,12 @@ use crate::portal::{self, System};
 use crate::preferences::Preferences;
 use crate::profile::Profile;
 use crate::progress;
-use crate::server_process::{Lines, ServerProcess};
+use crate::server_process::{Lines, ServerProcess, answers_as};
 use crate::settings::{Background, Settings};
 use crate::share_dialog::ShareDialog;
 use crate::sharing;
 use crate::strings;
-use crate::supervisor::{Action, Event, LibraryState, Supervisor};
+use crate::supervisor::{ANSWER_DEADLINE, Action, Event, LibraryState, Supervisor};
 use crate::viewer::wheel::ScrollWheel;
 use crate::window::Window;
 
@@ -109,13 +109,13 @@ pub struct App {
     window: RefCell<Option<Window>>,
     /// The upload list's last state, once the core is made.
     uploads: RefCell<Option<UploadListState>>,
-    /// The line last given to Background Apps.
-    status: RefCell<Option<String>>,
+    /// The line given to Background Apps.
+    status: RefCell<background::StatusLine>,
     /// Whether the question before a quit is open.
     asking: Cell<bool>,
     /// What the system last said about background running; none has answered yet at
     /// first, which counts as no portal.
-    system: Cell<System>,
+    system: RefCell<background::Heard>,
     /// Started with `--background`: the first activation builds no window.
     windowless: Cell<bool>,
     /// Whether the library has been started: it is, once, at the first activation.
@@ -132,11 +132,13 @@ pub struct App {
     preferences: RefCell<Option<Rc<Preferences>>>,
     /// The open Share With Other Devices.
     share: RefCell<Option<Rc<ShareDialog>>>,
-    /// What the app knows of sharing: whether it is on, and the addresses.
-    sharing: RefCell<(bool, Vec<String>)>,
-    /// Why the listener could not be reopened when the library last became ready; the
-    /// dialog shows it when it next opens.
-    start_failure: RefCell<Option<SharingFailure>>,
+    /// Whether Keyboard Shortcuts is open, and whether About is open or on its way: each
+    /// opens once.
+    shortcuts_open: Cell<bool>,
+    about_open: Cell<bool>,
+    /// What the app knows of sharing: whether it is on, the addresses, and why it could
+    /// not be turned on again at the last start.
+    sharing: RefCell<sharing::Known>,
     /// Whether the shell says the user may administer the library.
     administer: Cell<bool>,
     /// Whether the shell says the user may edit items.
@@ -168,9 +170,11 @@ impl App {
             made: Arc::new(Mutex::new(None)),
             window: RefCell::new(None),
             uploads: RefCell::new(None),
-            status: RefCell::new(None),
+            status: RefCell::default(),
             asking: Cell::new(false),
-            system: Cell::new(background::initial(Profile::current())),
+            system: RefCell::new(background::Heard::new(background::initial(
+                Profile::current(),
+            ))),
             windowless: Cell::new(false),
             started: Cell::new(false),
             shown: Cell::new(0),
@@ -178,8 +182,9 @@ impl App {
             login_requests: Cell::new(0),
             preferences: RefCell::new(None),
             share: RefCell::new(None),
-            sharing: RefCell::new((false, Vec::new())),
-            start_failure: RefCell::new(None),
+            shortcuts_open: Cell::new(false),
+            about_open: Cell::new(false),
+            sharing: RefCell::default(),
             administer: Cell::new(false),
             edit: Cell::new(false),
             quitting: Cell::new(false),
@@ -255,7 +260,9 @@ impl App {
             .activate({
                 let app = Rc::downgrade(self);
                 move |_: &adw::Application, _, _| {
-                    if let Some(app) = app.upgrade() {
+                    if let Some(app) = app.upgrade()
+                        && !app.quitting.get()
+                    {
                         app.show_window();
                         if let Some(window) = &*app.window.borrow() {
                             window.show_inbox();
@@ -268,12 +275,15 @@ impl App {
             .activate({
                 let app = Rc::downgrade(self);
                 move |_: &adw::Application, _, _| {
-                    if let Some(app) = app.upgrade() {
+                    if let Some(app) = app.upgrade()
+                        && !app.quitting.get()
+                    {
                         app.show_window();
                         // The list opens once the window is up.
                         let app = Rc::downgrade(&app);
                         glib::idle_add_local_once(move || {
                             if let Some(app) = app.upgrade()
+                                && !app.quitting.get()
                                 && let Some(window) = &*app.window.borrow()
                             {
                                 window.show_uploads();
@@ -300,7 +310,7 @@ impl App {
             ("app.shortcuts", &["<Control>question"]),
             ("win.main-menu", &["F10"]),
             ("win.toggle-sidebar", &["F9"]),
-            ("window.close", &["<Control>w"]),
+            ("win.close", &["<Control>w"]),
             ("win.reload", &["F5", "<Control>r"]),
             ("win.add-files", &["<Control>o"]),
             ("win.add-with-options", &["<Shift><Control>o"]),
@@ -341,8 +351,7 @@ impl App {
                 // stay: quit cleanly, unless the window was shown meanwhile.
                 if windowless
                     && app.shown.get() == shown
-                    && background::on_close(app.settings.borrow().background().run, system)
-                        == Close::Quit
+                    && !background::may_stay(app.settings.borrow().background().run, system)
                 {
                     app.quit();
                 }
@@ -364,6 +373,9 @@ impl App {
     /// Presents the window, building it if there is none, and lets go of the hold that
     /// kept the app running without one.
     fn show_window(self: &Rc<Self>) {
+        if self.quitting.get() {
+            return;
+        }
         self.shown.set(self.shown.get() + 1);
         self.background_hold.borrow_mut().take();
         if let Some(window) = &*self.window.borrow() {
@@ -484,19 +496,26 @@ impl App {
         self.set_status();
     }
 
-    /// Gives Background Apps the line for the library's state now, unless it has it.
+    /// Gives Background Apps the line for the library's state now, unless it was the last
+    /// one given; none while quitting.
     fn set_status(self: &Rc<Self>) {
-        let line = background::status_line(self.sharing.borrow().0, self.uploads.borrow().as_ref());
-        if self.status.borrow().as_ref() == Some(&line) {
+        let line = background::status_line(
+            self.supervisor.borrow().state(),
+            self.sharing.borrow().on(),
+            self.uploads.borrow().as_ref(),
+        );
+        let Some(line) = line else {
             return;
-        }
+        };
+        let Some(asked) = self.status.borrow_mut().ask(&line) else {
+            return;
+        };
         let app = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            // Kept only once the portal has taken it, so that the next change tries again.
-            if portal::set_status(&line).await
+            if !portal::set_status(&line).await
                 && let Some(app) = app.upgrade()
             {
-                *app.status.borrow_mut() = Some(line);
+                app.status.borrow_mut().refused(asked);
             }
         });
     }
@@ -510,7 +529,9 @@ impl App {
         }
         // Closing that quits asks first, with the window still up.
         let run = self.settings.borrow().background().run;
-        if background::on_close(run, &self.system.get()) == Close::Quit && self.unsent() > 0 {
+        let system = self.system.borrow().system();
+        let close = background::on_close(run, &system, self.supervisor.borrow().state());
+        if close == Close::Quit && self.unsent() > 0 {
             self.quit();
             return;
         }
@@ -526,16 +547,19 @@ impl App {
         self.background_hold
             .borrow_mut()
             .get_or_insert_with(|| self.application.hold());
-        if !self.settings.borrow().background().run {
+        // Where no answer of the portal's would keep Hoard, it is not asked.
+        let close = background::on_close(run, &System::NoPortal, self.supervisor.borrow().state());
+        if close == Close::Quit {
             self.quit();
             return;
         }
         let shown = self.shown.get();
+        let asked = self.system.borrow_mut().ask();
         let app = self.clone();
         glib::spawn_future_local(async move {
             let at_login = app.settings.borrow().background().at_login;
             let system = portal::request_background(at_login).await;
-            app.apply(system);
+            app.apply(asked, system);
             // Opened again while the portal answered: nothing to hide or quit.
             if app.shown.get() != shown {
                 return;
@@ -543,28 +567,32 @@ impl App {
             // Read first: a `Ref` held through the match would still be alive when
             // `quit` borrows the settings mutably.
             let run = app.settings.borrow().background().run;
-            match background::on_close(run, &system) {
+            let close = background::on_close(run, &system, app.supervisor.borrow().state());
+            match close {
                 Close::Quit => app.quit(),
                 Close::Hide => app.hide_into_background(),
             }
         });
     }
 
-    /// Keeps what the system said and shows it in an open Preferences.
-    fn apply(&self, system: System) {
-        self.system.set(system);
-        self.show_switches();
+    /// Keeps the answer to request `asked`, unless a later one was made, and shows it in
+    /// an open Preferences.
+    fn apply(&self, asked: u64, system: System) {
+        if self.system.borrow_mut().answered(asked, system) {
+            self.show_switches();
+        }
     }
 
-    /// Asks the Background portal with the stored Start at Login, keeps its answer and
-    /// then calls `then` with it.
+    /// Asks the Background portal with the stored Start at Login, keeps its answer if no
+    /// later request was made, and calls `then` with it.
     fn ask_portal(self: &Rc<Self>, then: impl FnOnce(&Rc<App>, &System) + 'static) {
+        let asked = self.system.borrow_mut().ask();
         let app = self.clone();
         glib::spawn_future_local(async move {
             let at_login = app.settings.borrow().background().at_login;
             let system = portal::request_background(at_login).await;
             then(&app, &system);
-            app.apply(system);
+            app.apply(asked, system);
         });
     }
 
@@ -581,7 +609,7 @@ impl App {
             let shown = background::switches(
                 Profile::current(),
                 self.settings.borrow().background(),
-                &self.system.get(),
+                &self.system.borrow().system(),
             );
             preferences.show_switches(&shown);
         }
@@ -681,8 +709,8 @@ impl App {
         preferences.draw(self.supervisor.borrow().state());
         preferences.show_share_row(self.share_enabled());
         {
-            let (on, addresses) = &*self.sharing.borrow();
-            preferences.show_sharing(*on, addresses);
+            let known = self.sharing.borrow();
+            preferences.show_sharing(known.on(), known.addresses());
         }
         preferences.dialog().connect_closed({
             let app = weak;
@@ -695,6 +723,8 @@ impl App {
         preferences.dialog().present(Some(window.widget()));
         *self.preferences.borrow_mut() = Some(preferences);
         self.show_switches();
+        // The permission may have changed in Settings since it was last asked.
+        self.ask_portal(|_, _| {});
     }
 
     /// How many files are waiting or uploading.
@@ -705,6 +735,10 @@ impl App {
     /// Quits, after asking when files are waiting or uploading: the window comes up to
     /// ask if it is hidden.
     fn quit(self: &Rc<Self>) {
+        // Asked for again once it has begun: nothing is asked or written.
+        if self.quitting.get() {
+            return;
+        }
         let body = self.uploads.borrow().as_ref().and_then(progress::quit_body);
         let Some(body) = body else {
             self.quit_now();
@@ -856,6 +890,14 @@ impl App {
         match action {
             Action::Spawn { generation } => self.spawn(generation),
             Action::MakeCore { generation } => self.make_core(generation),
+            Action::NoAnswer => {
+                let detail = format!(
+                    "the server was not ready within {} minutes",
+                    ANSWER_DEADLINE.as_secs() / 60
+                );
+                eprintln!("hoard-gnome: {detail}");
+                *self.detail.borrow_mut() = Some(detail);
+            }
             Action::Terminate => {
                 if let Some((_, process)) = &*self.process.borrow() {
                     process.terminate();
@@ -882,14 +924,21 @@ impl App {
                 if state == LibraryState::Ready {
                     self.reopen_sharing();
                 } else {
-                    // Without the library nothing is shared.
-                    self.set_known_sharing(false, &[]);
+                    self.change_sharing(sharing::Known::library_gone);
                 }
+                if !sharing::available(&state) {
+                    self.close_share();
+                }
+                self.update_share_enabled();
                 if let Some(window) = &*self.window.borrow() {
                     window.draw(&state);
                 }
                 if let Some(preferences) = &*self.preferences.borrow() {
                     preferences.draw(&state);
+                }
+                // Only while there is no window is the line Background Apps'.
+                if self.background_hold.borrow().is_some() {
+                    self.set_status();
                 }
             }
         }
@@ -939,13 +988,23 @@ impl App {
     /// Waits on a thread of its own for the server of `generation` to answer, and makes
     /// the core there if it is not made yet. Core futures never run on the GLib context.
     fn make_core(self: &Rc<Self>, generation: u64) {
+        // With no process id that server has exited, and its exit is on its way.
+        let pid = self
+            .process
+            .borrow()
+            .as_ref()
+            .filter(|(of, _)| *of == generation)
+            .and_then(|(_, process)| process.pid());
+        let Some(pid) = pid else {
+            return;
+        };
         let (send, made) = futures_channel::oneshot::channel::<Made>();
         let socket = self.paths.socket();
         let store = self.paths.store.clone();
         let live = self.live.clone();
         let slot = self.made.clone();
         std::thread::spawn(move || {
-            if let Some(made) = wait_and_make(&socket, &store, &live, generation, &slot) {
+            if let Some(made) = wait_and_make(&socket, pid, &store, &live, generation, &slot) {
                 let _ = send.send(made);
             }
         });
@@ -1058,7 +1117,9 @@ impl App {
     }
 
     fn share_enabled(&self) -> bool {
-        self.core.borrow().is_some() && self.administer.get()
+        self.core.borrow().is_some()
+            && self.administer.get()
+            && sharing::available(self.supervisor.borrow().state())
     }
 
     fn set_share_enabled(&self, enabled: bool) {
@@ -1076,62 +1137,61 @@ impl App {
         self.set_share_enabled(self.share_enabled());
     }
 
-    /// Keeps what is known of sharing, and shows it in an open Preferences and, while
-    /// there is no window, in Background Apps.
-    fn set_known_sharing(self: &Rc<Self>, on: bool, addresses: &[String]) {
-        {
+    /// Makes `change` to what is known of sharing, and shows what it changed in an open
+    /// Preferences and, while there is no window, in Background Apps.
+    fn change_sharing<R>(self: &Rc<Self>, change: impl FnOnce(&mut sharing::Known) -> R) -> R {
+        let (result, on, addresses, changed) = {
             let mut known = self.sharing.borrow_mut();
-            if known.0 == on && known.1 == addresses {
-                return;
+            let before = (known.on(), known.addresses().to_vec());
+            let result = change(&mut known);
+            let (on, addresses) = (known.on(), known.addresses().to_vec());
+            let changed = before != (on, addresses.clone());
+            (result, on, addresses, changed)
+        };
+        if changed {
+            if let Some(preferences) = &*self.preferences.borrow() {
+                preferences.show_sharing(on, &addresses);
             }
-            *known = (on, addresses.to_vec());
+            if self.background_hold.borrow().is_some() {
+                self.set_status();
+            }
         }
-        if let Some(preferences) = &*self.preferences.borrow() {
-            preferences.show_sharing(on, addresses);
-        }
-        if self.background_hold.borrow().is_some() {
-            self.set_status();
-        }
+        result
     }
 
     /// The library is ready, and its server always starts closed to the network: opens
     /// the listener when the switch is remembered on. A failure leaves the library
     /// running locally and the stored switch as it is.
     fn reopen_sharing(self: &Rc<Self>) {
-        self.set_known_sharing(false, &[]);
-        self.start_failure.borrow_mut().take();
+        let remembered = self.settings.borrow().sharing();
+        let Some(ticket) = self.change_sharing(|known| known.library_ready(remembered)) else {
+            return;
+        };
         let Some(core) = self.core.borrow().clone() else {
             return;
         };
-        if !self.settings.borrow().sharing() {
-            return;
-        }
         let Ok(model) = core.sharing() else {
             return;
         };
         let app = self.clone();
         glib::spawn_future_local(async move {
-            let failure = match model.set_sharing(true).await {
-                Ok(state) => {
-                    let (on, addresses) = sharing::known_after_reopen(
-                        state.on,
-                        &state.addresses,
-                        state.failure.is_some(),
-                    );
-                    app.set_known_sharing(on, &addresses);
-                    state.failure
-                }
-                Err(error) => {
-                    app.set_known_sharing(false, &[]);
-                    Some(SharingFailure::Failed {
-                        detail: error.to_string(),
-                    })
-                }
-            };
-            if let Some(failure) = failure {
+            let answer = model
+                .set_sharing(true)
+                .await
+                .map_err(|error| SharingFailure::Failed {
+                    detail: error.to_string(),
+                });
+            if let Some(failure) = match &answer {
+                Ok(state) => state.failure.as_ref(),
+                Err(failure) => Some(failure),
+            } {
                 eprintln!("hoard-gnome: sharing could not be turned on again: {failure:?}");
-                *app.start_failure.borrow_mut() = Some(failure);
             }
+            let present = model.state();
+            app.change_sharing(|known| {
+                let answer = answer.as_ref().map_err(Clone::clone);
+                known.reopened(ticket, answer, &present);
+            });
         });
     }
 
@@ -1162,24 +1222,29 @@ impl App {
             },
         };
         let weak = Rc::downgrade(self);
+        let start_failure = self.sharing.borrow().start_failure().cloned();
+        let shared = model.clone();
         let share = Rc::new(ShareDialog::new(
             model,
-            self.start_failure.borrow().clone(),
+            start_failure,
             {
                 let app = weak.clone();
                 move |state| {
                     if let Some(app) = app.upgrade() {
-                        app.set_known_sharing(state.on, &state.addresses);
+                        app.change_sharing(|known| known.told(state));
                     }
                 }
             },
             {
                 let app = weak.clone();
                 move |state| {
-                    if let Some(app) = app.upgrade()
-                        && let Err(error) = app.settings.borrow_mut().set_sharing(state.on)
-                    {
+                    let Some(app) = app.upgrade() else { return };
+                    if let Err(error) = app.settings.borrow_mut().set_sharing(state.on) {
                         eprintln!("hoard-gnome: could not keep the settings: {error}");
+                    }
+                    // Closed before the answer, the dialog is told no more states.
+                    if app.share.borrow().is_none() {
+                        app.change_sharing(|known| known.told(state));
                     }
                 }
             },
@@ -1187,7 +1252,8 @@ impl App {
         share.dialog().connect_closed(move |_| {
             if let Some(app) = weak.upgrade() {
                 app.share.borrow_mut().take();
-                app.start_failure.borrow_mut().take();
+                let present = shared.state();
+                app.change_sharing(|known| known.dialog_closed(&present));
             }
         });
         share.dialog().present(Some(&parent));
@@ -1196,19 +1262,48 @@ impl App {
 
     /// Opens Keyboard Shortcuts over the window.
     fn show_shortcuts(self: &Rc<Self>) {
-        if let Some(window) = &*self.window.borrow() {
-            dialogs::shortcuts(self.edit.get()).present(Some(window.widget()));
+        let window = self.window.borrow();
+        let Some(window) = window.as_ref() else {
+            return;
+        };
+        if self.shortcuts_open.replace(true) {
+            return;
         }
+        let dialog = dialogs::shortcuts(self.edit.get());
+        dialog.connect_closed({
+            let app = Rc::downgrade(self);
+            move |_| {
+                if let Some(app) = app.upgrade() {
+                    app.shortcuts_open.set(false);
+                }
+            }
+        });
+        dialog.present(Some(window.widget()));
     }
 
     /// Opens About over the window, with the details Copy Details copies.
     fn show_about(self: &Rc<Self>) {
+        if self.about_open.replace(true) {
+            return;
+        }
         let app = self.clone();
         glib::spawn_future_local(async move {
             let details = app.details().await;
-            if let Some(window) = &*app.window.borrow() {
-                dialogs::about(&details).present(Some(window.widget()));
-            }
+            let window = app.window.borrow();
+            let Some(window) = window.as_ref() else {
+                app.about_open.set(false);
+                return;
+            };
+            let dialog = dialogs::about(&details);
+            dialog.connect_closed({
+                let app = Rc::downgrade(&app);
+                move |_| {
+                    if let Some(app) = app.upgrade() {
+                        app.about_open.set(false);
+                    }
+                }
+            });
+            dialog.present(Some(window.widget()));
         });
     }
 
@@ -1249,9 +1344,11 @@ fn details(server_version: &str, detail: Option<&str>, lines: &Lines) -> String 
 
 /// On a plain thread: asks the server over `socket` every [`ASK_EVERY`] until it
 /// answers, while the server of `generation` runs; then makes the core into `slot`
-/// unless it is made. None if that server exited first.
+/// unless it is made. A socket that the process `pid` does not listen on is another
+/// server's, which is not asked. None if the server of `generation` exited first.
 fn wait_and_make(
     socket: &Path,
+    pid: i32,
     store: &Path,
     live: &AtomicU64,
     generation: u64,
@@ -1262,13 +1359,18 @@ fn wait_and_make(
         Err(error) => return Some(Err(format!("could not start a runtime: {error}"))),
     };
     let client = ApiClient::local(Arc::new(ReqwestHttpClient::unix_socket(socket)));
+    let mut ours = false;
     loop {
         if live.load(Ordering::SeqCst) != generation {
             return None;
         }
-        let client = client.clone();
-        if let Ok(Ok(_)) = runtime.block_on(async move { client.server_info().await }) {
-            break;
+        // Once it has been this server's, it is not looked at again.
+        ours = ours || answers_as(socket, pid);
+        if ours {
+            let client = client.clone();
+            if let Ok(Ok(_)) = runtime.block_on(async move { client.server_info().await }) {
+                break;
+            }
         }
         #[allow(
             clippy::disallowed_methods,

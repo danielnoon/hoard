@@ -1073,6 +1073,16 @@ pub fn background_library_running() -> &'static str {
     "Library running"
 }
 
+/// Background Apps, the line shown under Hoard's name while it has no window and the library stopped or could not start
+pub fn background_library_stopped() -> &'static str {
+    "Library stopped"
+}
+
+/// Background Apps, the line shown under Hoard's name while it has no window and the library is starting
+pub fn background_library_starting() -> &'static str {
+    "Starting the library"
+}
+
 /// Shown by the system when Hoard asks to run in the background: why it asks
 pub fn background_reason() -> &'static str {
     "Keep the library reachable while the window is closed"
@@ -1150,6 +1160,11 @@ pub fn code_expires(count: u64) -> String {
     } else {
         format!("Works once, for the next {count} minutes")
     }
+}
+
+/// GNOME Share With Other Devices, shown where the QR code would be when the link is too long for one
+pub fn code_too_long() -> &'static str {
+    "This link is too long for a code. Copy it instead."
 }
 
 /// GNOME Share With Other Devices, the button that copies the pairing link

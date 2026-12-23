@@ -510,14 +510,18 @@ Pictures: [search](mockups/gnome/search.png),
   searching, Escape, and taking keys typed in the grid.
 - Ctrl+F, or a printable key typed while the grid has focus, puts the cursor in it; the
   key typed is entered. Ctrl+F with a search already shown selects its text.
+  While a page stands in the grid's place (No Results, an empty place, one that could not
+  load), such a key does so wherever the focus is in the window, except in a text field, a
+  menu, a dialog or the viewer.
   A key typed with a search shown leaves its scope as it is; Ctrl+F and Shift+Ctrl+F set it.
 - The grid follows the text 150 ms after the last key
   ([search-typing](mockups/gnome/search-typing.png) (3)), and at once on Enter.
 - Escape, in order: closes the suggestions if they are open; otherwise ends the search,
   empties the entry and returns to the place with focus in the grid. The clear button
   ends the search and leaves the cursor in the entry.
-- Enter searches for the text as it stands and moves focus to the grid. Down, with no
-  suggestions open, moves focus to the grid as well.
+- Enter searches and moves focus to the grid, completing the suggestion chosen first
+  when they are open ([below](#suggestions)). Down, with no suggestions open, moves
+  focus to the grid as well.
 
 ### Scope
 
@@ -563,14 +567,35 @@ parent is the entry ([search-typing](mockups/gnome/search-typing.png) (2)).
   (`tag-symbolic`, or none for a field), the completion with the typed part in bold, a
   dimmed second part (a tag's parent as "in anatomy"; "also called sketchbook" when an
   alias matched) and, at its end, how many items carry the tag.
-- A last, dimmed row says "Tab completes, Enter searches for what is typed".
+- A last, dimmed row says "Tab completes, Enter completes and searches".
 - Up and Down move through the rows from the entry, which keeps the cursor; the row
-  chosen is highlighted as hovering one is. Tab or a
-  click completes the word and adds a space. Enter searches without completing. With
-  no suggestions open, Tab moves focus as it does anywhere.
+  chosen is highlighted as hovering one is. The first row is chosen as soon as the list
+  shows, and Up and Down go round (owner, 2026-12-22). Tab or a
+  click completes the word and adds a space, or uses the one that follows; a search key,
+  such as `rating:`, gets none, since its value must touch the colon. With no
+  suggestions open, Tab moves focus as it does anywhere.
+- Enter completes the row chosen as Tab does, then searches and moves focus to the grid
+  (owner, 2026-12-23). A search key completed this way keeps the cursor in the entry,
+  since its value comes next. To search for exactly what is typed, Escape closes the
+  list first.
 - It closes when there is nothing to suggest, on Escape, and when the entry loses
-  focus. It never opens over a mistake's reason, because the reason is not there
-  ([below](#a-mistake)).
+  focus. While it is open it covers the line above the results, a mistake's reason
+  there ([below](#a-mistake)) included.
+
+Built by `gnome-search-suggestions`, seen under headless Weston at 1200, 760, 640 and
+400 px and not yet on a desktop (2026-12-22):
+
+- The popover's child is the list, a separator and the hint. The headings are the list's
+  row headers, so that a row's index is its suggestion's.
+- Its width is the entry's whole width, padding included. It follows the entry: when the
+  entry moves or changes width with the popover open, or had no width yet as the rows
+  showed (a search bar still opening), it is placed again after the next frame. It
+  closes when the window crosses 700 or 500 sp, where the entry changes its place.
+- A name, parent or alias too long for that width is cut with an ellipsis; the count
+  stays whole.
+- The rows shown stay until the answer for the newer text replaces them. Tab pressed
+  meanwhile does nothing and is still taken; Enter searches for the text as it stands.
+- Moving the cursor with it open asks again; it never opens it.
 
 ### The line above the results
 

@@ -209,10 +209,11 @@ from these.
   its undo. Restore says nothing: the Trash is its way back.
 - **It shows at once.** In a grid the item is marked as on its way and is gone when the
   library has answered; the grid keeps its place and shows no pill, since it is the
-  user's own doing. In the viewer the next item shows at once, or the one before at the
-  end of the run, or the grid when there is no other.
+  user's own doing. In the viewer the next item still in the run shows at once, or
+  the nearest before it at the end of the run, or the grid when there is no other.
 - **The viewer moves on only when the item left what is being gone through:** always
-  for the Trash, a restore and a delete; for a mark, when the run is the Inbox's.
+  for a move to the Trash, and for a restore or a delete made in the Trash; for a
+  mark, when the run is the Inbox's.
   Otherwise it stays on the item, which no longer offers the action.
 - **The run being viewed does not move**, as for [an edit](#editing-in-the-details):
   positions and the count stay while the viewer is open, and the item acted on keeps

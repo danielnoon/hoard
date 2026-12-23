@@ -726,7 +726,7 @@ An `AdwHeaderBar` over the top of the media
 | Title | `AdwWindowTitle` | The item's title, or its file name; under it "12 of 1204" (digits ungrouped, as the grid's count is). An item opened by itself (Show on an upload) has no second line |
 | Mark as Triaged, for someone who may triage, while the item is in the Inbox and not in the Trash | Button | `object-select-symbolic`, "Mark as Triaged" ([item-actions](mockups/gnome/item-actions.png) (5)) |
 | Move to Trash, for someone who may triage, while the item is not in the Trash | Button | `user-trash-symbolic`, "Move to Trash" (6) |
-| Restore, for someone who may triage, while the item is in the Trash | Button with the label "Restore" and no icon | ([trash-viewer](mockups/gnome/trash-viewer.png) (1)) |
+| Restore, for someone who may triage, in the [Trash's viewer](#the-trashs-viewer), while the item is in the Trash | Button with the label "Restore" and no icon | ([trash-viewer](mockups/gnome/trash-viewer.png) (1)) |
 | Details | `GtkToggleButton` | `sidebar-show-right-symbolic`, "Details" |
 | Item menu | `GtkMenuButton` | `view-more-symbolic`, "Item Menu" |
 | Window controls | The header bar's own; in the details pane's header while that is open beside the media | |
@@ -835,7 +835,7 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 | Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
-| Move to Trash; for an item in the Trash, for an admin, Delete Permanently… | Delete, with the focus on the media or the header; in the details it is the row's own key |
+| Move to Trash; in the Trash's viewer, for an admin, Delete Permanently… | Delete, with the focus on the media or the header; in the details it is the row's own key |
 | Mark as Triaged | Ctrl+M, with the focus anywhere on the page, the details included |
 
 - **F9** opens and closes the details, in either layout, with the focus anywhere on the
@@ -1472,8 +1472,17 @@ Trash, with Restore and the two actions that destroy, is [below](#the-trash).
   for one that is not. Ctrl+M on an item that is not in the Inbox does nothing.
 - The header's buttons sit before Details, the check mark first
   (`object-select-symbolic`, then `user-trash-symbolic`). They show once the item is
-  read, hide with the header over the media as its other buttons do, and are absent on
-  a state page that has no item to act on (This Item Is Gone, In the Trash).
+  read, and hide with the header over the media as its other buttons do.
+- **A state page offers none of this.** On This Item Is Gone and on
+  [In the Trash](#in-the-viewer) the header has no button for the item's state, the
+  item menu has no section for it, and Delete and Ctrl+M do nothing. In the Trash has
+  its own button, Restore, and nothing there deletes: Delete Permanently… is offered
+  in the Trash itself.
+- **Before the item is read** the viewer goes by the place it was opened from, as a
+  tile does: Ctrl+M acts in a run of the Inbox and does nothing elsewhere, and Delete
+  moves the item to the Trash, or in the Trash asks to delete it. The library changes
+  nothing for an item already in the state asked for.
+- **A held key acts once.** Delete and Ctrl+M do not repeat.
 - **Delete** acts with the focus in the grid, or in the viewer on the media or the
   header. With the focus in the details it is the row's own key, as it is in the search
   entry. **Ctrl+M** acts from anywhere on the viewer's page, the details included: text
@@ -1490,7 +1499,8 @@ Trash, with Restore and the two actions that destroy, is [below](#the-trash).
   ([item-actions](mockups/gnome/item-actions.png) (3, 8)): "“hands-ref-07.png” moved to
   Trash", "“hands-ref-07.png” marked as triaged". The item is named by its title, or
   its file name; one with neither reads "Item moved to Trash", "Item marked as
-  triaged". It is an `AdwToast` with its usual five seconds and the button "Undo".
+  triaged". It is an `AdwToast` with its usual five seconds and the button "Undo". It shows at
+  once, with the action, and does not wait for the library's answer.
 - **Undo** restores the item from the Trash, or puts it back in the Inbox. Putting an
   item back in the Inbox has no other way in M2
   ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)):
@@ -1521,9 +1531,9 @@ Trash, with Restore and the two actions that destroy, is [below](#the-trash).
 ### In the viewer
 
 - **The viewer shows the next item at once** (owner, 2026-12-23), without waiting for
-  the library: the item after the one acted on, or the one before when it was the last.
-  When it was the only item, or was opened by itself (Show on an upload), the viewer
-  goes back to the grid.
+  the library: the nearest item after the one acted on that has not itself left the run, or
+  failing that the nearest before it. When there is none, or the item was opened by
+  itself (Show on an upload), the viewer goes back to the grid.
 - **Only when the item leaves what is being gone through.** Move to Trash always does.
   Mark as Triaged does when the viewer was opened from the Inbox or a search of it;
   opened from anywhere else the item stays in that place, so the viewer stays on it,
@@ -1541,7 +1551,8 @@ Trash, with Restore and the two actions that destroy, is [below](#the-trash).
     the item back in place, with no toast.
   - The same page shows when another device moves the open item to the Trash.
 - **Undo, in the viewer, also shows the item again**: the viewer goes back to its
-  position. From the grid it only puts the item back.
+  position. That is so in the viewer the action was made in, while it is still open.
+  From the grid, and from a viewer opened since, it only puts the item back.
 - **A video or a sound** that is moved to the Trash stops, as at any step.
 - **With the details open**, the focus stays on the same control across the step, as it
   does for Page Down ([From item to item](#from-item-to-item)): Ctrl+T, type the tags,
@@ -1565,6 +1576,10 @@ longer dimmed: the item is still where it was, to be stepped back to.
 
 - An item with neither title nor file name is "the item" in these: "Couldn't move the
   item to the Trash".
+- A failure's toast takes the place of whatever toast shows, as any newer toast does.
+- **An action that fails after its Undo was pressed says nothing**, and neither does
+  that Undo: the item is where the user wanted it. An Undo says that it failed only
+  when the action it undoes was carried out.
 - Nothing is tried again by itself, and nothing is kept for when the library is back,
   as for an edit.
 
@@ -1656,8 +1671,9 @@ has no key.
 stepping through the Trash in its order.
 
 - **The header** has "Restore" (1) where Move to Trash and Mark as Triaged are
-  elsewhere: a button with its label, since no icon says it. The buttons follow the
-  item and not the place, so every item in the Trash has it and no other has.
+  elsewhere: a button with its label, since no icon says it. It shows for each item
+  the Trash's viewer has read. A restored item, stepped back to, has Move to Trash in
+  its place; one deleted is [This Item Is Gone](#states-1), with no button.
 - **The item menu** (2) ends with Restore and, for an admin, Delete Permanently…
   (Delete).
 - **The details only show** (3), for everyone, in [the form that takes no
@@ -1694,7 +1710,10 @@ For an admin, the button at the end of the row above the Trash's grid.
 - **The library then empties it in the background**, a batch at a time
   ([server.md](server.md#trash)). While it does, the row shows progress where the
   button was (2): an `AdwSpinner` and "Emptying… 500 of 2140", or "Emptying…" until the
-  first batch is counted. The grid reloads, in place, as each batch goes.
+  first batch is counted. The grid reloads, in place, as each batch goes. With a
+  viewer open over the Trash nothing moves, as for any change then: an item deleted
+  meanwhile is [This Item Is Gone](#states-1) when stepped to, and the grid offers
+  its pill once the viewer is closed.
 - The progress is shown in the Trash and nowhere else (owner, 2026-12-23), to everyone
   who sees the Trash, whichever device asked: the core follows the library's job
   ([core.md](core.md#an-items-state)). It cannot be cancelled. Restore and Delete
@@ -1706,8 +1725,9 @@ For an admin, the button at the end of the row above the Trash's grid.
   Trash" in a toast, with Try Again where that can help, which does not ask again. An
   emptying that began and then failed says "The Trash could not be emptied completely"
   in a toast to an admin, with no button; the row has Empty Trash… again.
-- Quitting Hoard while the Trash is emptied stops the library, and the emptying with
-  it; what is left stays in the Trash.
+- Quitting Hoard while the Trash is emptied stops the library between two batches.
+  The emptying is not given up: the library goes on with it when it next starts
+  ([server.md](server.md#jobs)), asking nothing, and the row shows it again.
 
 ### The narrow window
 
@@ -1719,7 +1739,9 @@ narrow window.
   not fit.
 - **The viewer's header** (2) keeps its buttons at every width; the title is what is
   cut, with an ellipsis.
-- **The two dialogs** become sheets from the bottom, as every `AdwDialog` does (3).
+- **The two dialogs** stay centred over the window (3): an `AdwAlertDialog` floats at
+  every width and is never a sheet from the bottom. Their two buttons sit one above
+  the other when they do not fit side by side, the destructive one on top.
 - A toast is as wide as the window allows, and its title is cut before its button is.
 
 ## Adding
@@ -2200,7 +2222,8 @@ Interface Guidelines. Nothing was run; each is what the source or the page says.
 - `AdwMultiLayoutView` with `AdwBottomSheet` is the documented way to turn a pane at
   the end into a sheet. `AdwBottomSheet` does not adapt by itself.
 - `AdwDialog` becomes a sheet from the bottom when the window is at most 450 px wide
-  or 360 px high.
+  or 360 px high. `AdwAlertDialog` does not: its presentation mode is set to floating
+  (`src/adw-alert-dialog.ui` of libadwaita's `main`, read 2026-12-23).
 - The HIG asks an app to work at 360 px wide. It advises a maximum width for a grid;
   this grid fills the window because the owner asked for that (2026-12-08).
 

@@ -434,7 +434,10 @@ pub enum StateError {
   triage meets it, since for anyone else the library answers a 404 for a trashed item.
   In it `item` keeps its id and title and has no file, and `details` are `None`. A
   notice naming the item reads it again, as for `Gone`, and the viewer is `Ready` once
-  it is out of the Trash.
+  it is out of the Trash. Until an app's own slice draws it (GNOME's
+  `gnome-item-states`, Android's in M4), the app shows `Trashed` as it shows `Gone`:
+  `vm-item-states` adds that arm where each app matches the status, and changes
+  nothing else in an app.
 
 **The rules.**
 
@@ -455,10 +458,14 @@ pub enum StateError {
 6. **Nothing is tried again and nothing is kept.** A command lives in memory until it
    is answered.
 
-**The grids, with no viewer open.** Nothing new: the library's notice of the change
-carries this device, so each grid it touches reloads at once, keeping what is on
-screen in place ([Bindings](#bindings), "What may have changed"). The tile is gone
-with that reload.
+**The grids, with no viewer open.** The library's notice of the change carries this
+device, so each grid it touches reloads at once, keeping what is on screen in place
+([Bindings](#bindings), "What may have changed"). The tile is gone with that reload.
+The library sends no notice when it changed nothing, the item being already in the
+state asked for, nor when the item is gone, so the notice is not all a grid goes by:
+when a command is answered well or with `Gone`, each grid of that library with no
+viewer open that still holds the item, loaded, in a place the command takes it out
+of, reloads the same way.
 
 **A grid under an open viewer** does not reload, so that the run being gone through
 does not move (owner, 2026-12-23). It must still read on correctly: the library's
@@ -481,21 +488,38 @@ start one item late for each item that left before it. So:
   holds departed items and is read again (a change from elsewhere, or after the cache
   dropped it) keeps them where they are.
 - **An undo takes the item out of the departed**: `restore` or `return_to_inbox`
-  answered well for a departed item of a grid that it would come back into.
-- **The notice that follows from this device** changes nothing in a grid that has
-  accounted for every item it names. Any other notice is met as it is today.
+  answered well for a departed item of a grid that it would come back into. The item
+  is taken to be where it was, which is so in every order but Changed (below).
+- **The library's notice of the command** comes on the stream, and may come before the
+  command's answer. One that carries this device and names only items with a command
+  of this device not yet answered, or answered and accounted for, changes nothing in a
+  grid under an open viewer. Any other notice is met as it is today.
+- **A range asked for before a departure was recorded and answered after it** is
+  dropped and asked for again.
+- **A reload, a new order or a search the app asks for** forgets the departed, as the
+  drop of the last viewer does.
 - **When the last viewer of the grid is dropped**, a grid with departed items forgets
   them, positions and count becoming what the library holds, and reloads at once,
   keeping what is shown in place, as for any change of this device's own.
   `may_have_changed` is not set for them, so no pill shows.
-- **`ViewerState::tile`** counts no departed item before the viewer's position, so it
-  is the tile the grid holds for the item once the viewer is dropped, which is when an
-  app scrolls to it. `position` and `count` are the run's, departed items included.
+- **`ViewerState::tile`** is as it was: the tile the grid holds for the item while the
+  viewer is open, departed items included, as `position` and `count` are, so the
+  difference of `tile` and `position` stays what an app may rely on today (Android
+  finds a neighbour's tile by it).
+- **`ViewerState` gains `tile_after: Option<u64>`**: the tile the grid will hold for
+  the item once its last viewer is dropped, counting no departed item before it. For
+  an item that is itself departed it is the tile that takes its position, or the last
+  tile when it was the last. An app that leaves the viewer scrolls to it and puts its
+  focus there.
 - **What the core cannot tell has left** is not departed: an item marked triaged while
   viewed in a search or a smart collection whose query asks for the Inbox, an edit
   that takes an item out of the tag or the search it is viewed in, and any change from
-  another device. The grid `may_have_changed`, as today, and ranges read afterwards
-  under the viewer are shifted (issue #315).
+  another device. Nor does it follow an item that moves or arrives: in a grid ordered
+  by Changed every change of state, an undo included, takes the item to an end of the
+  order ([data-model.md](data-model.md#state)); and an undo may put an item back into
+  a grid that does not hold it as departed, its viewer having been opened since. The
+  grid `may_have_changed`, as today, and ranges read afterwards under the viewer are
+  shifted (issue #315).
 
 **Emptying.** `ShellState::emptying` is made from the `job` events of kind `purge` on
 the shell's stream, whichever device asked for the emptying:
@@ -503,14 +527,18 @@ the shell's stream, whichever device asked for the emptying:
 - `started` makes it `Running` with nothing done, and `progress` gives `done` and
   `total`. `retrying` and `requeued` leave it `Running` as it was.
 - `succeeded` makes it `No`, unless another `purge` job is known and not ended.
-  `failed` makes it `Failed`, which stays until an emptying next starts or the active
-  library changes.
+  `failed` makes it `Failed`, which stays until an emptying next starts, the active
+  library changes, or the stream is reset or connected anew.
 - `empty_trash()` answered well makes it `Running` at once, from the job the library
   answered, so nothing waits for `started`.
 - A `reset` and a new connection make it `No`: an emptying still under way says so
   with its next event.
 - The Trash's grid needs nothing for it: each batch's notice carries the device that
   asked, whose grid reloads in place, and others' grids read `may_have_changed`.
+  Under an open viewer the asking device's grid meets it as another's too, as it
+  meets any notice it has not accounted for: nothing is departed by an emptying.
+- A library stopped while it empties takes the job up again when it next starts
+  ([server.md](server.md#jobs)), and says so with `started`.
 
 **In the developer client:** `hoard-dev` has a command for each call already but the
 delete, which `delete-one-item` adds; `vm-item-states` adds none unless one is missing

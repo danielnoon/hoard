@@ -136,7 +136,8 @@ its own session; how many run at once is the owner's call.
   `item-states` is the core's, two slices of subtle work in the shell, the viewer and
   the grid, and waits for the design and for `delete-one-item`, whose call its delete
   uses; `gnome-trash-inbox` is the app's three slices and waits for `item-states`.
-  `item-states` meets no GNOME track. `gnome-trash-inbox` meets `gnome-suggestions`,
+  `item-states` touches the two apps only where each matches the viewer's status, one
+  arm apiece. `gnome-trash-inbox` meets `gnome-suggestions`,
   `backlog-gnome` and `formats-clients` in the GNOME window, grid and viewer: of each
   such pair, one runs after the other even where the table lets both start.
 - `formats-server`, `vm-formats` and `formats-clients` build
@@ -465,31 +466,37 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   its first poll and sent in order; the abilities `triage` and `delete_for_good`;
   `ShellState::emptying`, made from the `purge` job's events; the viewer's item saying
   whether it is in the Inbox and in the Trash, and `ViewerStatus::Trashed` apart from
-  `Gone`. A command in the developer client for any call that has none.
+  `Gone`, which each app shows as it shows `Gone` until its own slice. A command in the developer client for any call that has none.
 - [ ] `vm-viewer-run` (large; after `vm-item-states`): a grid under an open viewer
   keeps each item this device took out as departed, at its position, reads on past it
-  with nothing skipped or shown twice, takes it back at an undo, and forgets the
+  with nothing skipped or shown twice, takes it back at an undo, meets its own
+  command's notice whichever of notice and answer comes first, and forgets the
   departed and reloads in place when its last viewer is dropped, with no pill;
-  `ViewerState::tile` counts no departed item
-  ([core.md](design/core.md#an-items-state), "A grid under an open viewer").
+  `ViewerState::tile_after` says where the item will be then; a grid with no viewer
+  reloads at a command's answer when no notice did it
+  ([core.md](design/core.md#an-items-state), "The grids, with no viewer open" and "A
+  grid under an open viewer", which also says what is not followed: issue #315).
 - [ ] `gnome-item-states` (medium; after `vm-viewer-run`): Move to Trash and Mark as
   Triaged, on a tile and in the viewer, with their keys, toasts and Undo, what the grid
-  and the viewer do after, the page In the Trash, each failure, what each role sees,
+  and the viewer do after, the page In the Trash with its Restore, each failure, what each role sees,
   the two keys in Keyboard Shortcuts and the wait at quitting: all of
-  [An item's state](design/gnome-screens.md#an-items-state) and what it adds to the
+  [An item's state](design/gnome-screens.md#an-items-state) and, for an item that is
+  not in the Trash, what it adds to the
   [tile's menu](design/gnome-screens.md#the-tiles-menu), the viewer's
   [header](design/gnome-screens.md#header), [item menu](design/gnome-screens.md#the-two-menus)
   and [states](design/gnome-screens.md#states-1).
 - [ ] `gnome-trash-place` (medium; after `gnome-item-states`): the Trash is a place in
   the sidebar for someone who may see it, with its header, its grid and order, the row
   above the grid with its count, its empty state, its tile's menu, Restore, and its
-  viewer with details that only show
+  viewer with details that only show: what the tile's menu, the viewer's header and
+  its item menu hold for an item in the Trash, but Delete Permanently…
   ([The Trash](design/gnome-screens.md#the-trash): Its grid, Restore, The Trash's
-  viewer, The narrow window).
+  viewer, The narrow window (1, 2)). [gnome.md](design/gnome.md) no longer says that
+  the app never shows the Trash.
 - [ ] `gnome-delete-for-good` (medium; after `gnome-trash-place`): for an admin, Delete
   Permanently on an item in the Trash and Empty Trash with its progress, each asking
-  first, and what each says when it fails
-  ([Delete Permanently](design/gnome-screens.md#delete-permanently),
+  first at any width, with the Delete key in the Trash, and what each says when it
+  fails ([Delete Permanently](design/gnome-screens.md#delete-permanently),
   [Empty Trash](design/gnome-screens.md#empty-trash)).
 
 ### Development copy

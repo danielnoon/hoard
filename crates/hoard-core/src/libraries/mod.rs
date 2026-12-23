@@ -279,11 +279,32 @@ impl Shared {
         client
     }
 
-    fn client(&self, entry: &Entry) -> Result<ApiClient, ClientError> {
-        match (&self.bundled, entry.record.bundled) {
-            (Some(local), true) => Ok(ApiClient::local(local.clone())),
-            _ => ApiClient::paired(self.http.clone(), entry.record.id.clone(), &*self.secrets),
+    /// The answer to a request the app sent itself, for the library whose address `url`
+    /// is under.
+    fn answered(&self, url: &str, status: u16) {
+        let key = {
+            let state = self.state.lock().expect("libraries lock");
+            state
+                .entries
+                .iter()
+                .find(|e| {
+                    url.strip_prefix(e.record.address.as_str())
+                        .is_some_and(|path| path.starts_with('/'))
+                })
+                .map(|e| (e.record.id.clone(), e.device_id))
+        };
+        if let Some(key) = key {
+            self.streams.answers(key).note(status);
         }
+    }
+
+    fn client(&self, entry: &Entry) -> Result<ApiClient, ClientError> {
+        let client = match (&self.bundled, entry.record.bundled) {
+            (Some(local), true) => ApiClient::local(local.clone()),
+            _ => ApiClient::paired(self.http.clone(), entry.record.id.clone(), &*self.secrets)?,
+        };
+        let key = (entry.record.id.clone(), entry.device_id);
+        Ok(client.telling(self.streams.answers(key)))
     }
 }
 
@@ -453,6 +474,15 @@ impl HoardCore {
         let id = self.shared.listeners.add(listener);
         self.shared.wake.notify_one();
         id
+    }
+
+    /// Told by the app of the answer to a request it sent itself: one the core made and
+    /// the app's own HTTP client sent, such as a thumbnail's or a player's. `url` is the
+    /// request's and `status` the answer's. It says that the library at that address
+    /// answers, as an answer to one of the core's own requests does; an address of no
+    /// library here is ignored.
+    pub fn answered(&self, url: String, status: u16) {
+        self.shared.answered(&url, status);
     }
 
     pub fn unwatch_libraries(&self, id: u64) {

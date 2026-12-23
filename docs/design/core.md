@@ -1371,6 +1371,21 @@ server that accepts and drops at once is still backed off from (owner's choice,
 (owner's choice, 2026-12-15). A stream that ends or is lost, a 5xx, a refused
 connection, an answer that is not `text/event-stream` and a body silent past the idle
 limit are all retried.
+
+**An answer to any other request says that the server is reachable** (owner's choice,
+2026-12-22). A client of a listed library tells its stream (`events::shared::Answers`)
+of each answer below 500, a refusal included; a 5xx is not counted, since a proxy sends
+one for a server that does not answer. While the stream is `Retrying` it becomes
+`Connecting` at once, and its next attempt is made without waiting. An attempt that fails
+after such an answer came during it is made again at once, and no `Retrying` is
+published for it: it says nothing of the server as it is now. Only one wait or attempt in
+a row is hurried this way, until a wait has run in full or a stream has stayed open for
+the longest wait, so a server that answers requests and drops the stream is still backed
+off from; `Retrying` is cleared all the same, until the next attempt fails. The app sends
+some requests of the core's making itself (thumbnails, a player's), and says so with
+`HoardCore::answered(url, status)`, which finds the library by its address and ignores
+any other.
+
 An event whose `data` is not a `ServerEvent` is skipped; its `id` still counts for
 resuming. An `id` whose value holds a byte outside printable ASCII (0x20 to 0x7E) is
 ignored, so the last ID stays what it was: the ID goes back in a header, and the HTML
@@ -1384,7 +1399,8 @@ again, until the server's buffer has moved past it and it sends `reset`.
 
 `EventStream::subscribe` gives a `Subscription`; its `next()` returns `Update`s: a
 `ServerEvent`, or a `Connection` state, which is the shell's one connection fact
-([interaction.md](interaction.md#the-shell)): `Connecting`, `Connected`, `Retrying`
+([interaction.md](interaction.md#the-shell)): `Connecting` (the first attempt, or reachable
+with the stream not open yet), `Connected`, `Retrying`
 (with the error and the wait), `Ended` (with the error). The first update is the
 state when subscribing, and `next()` gives `None` once `Ended` was read, or once the
 `EventStream` was dropped or its task stopped and every update was read. Updates travel

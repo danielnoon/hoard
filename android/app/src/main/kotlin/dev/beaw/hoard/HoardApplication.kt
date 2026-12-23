@@ -7,6 +7,7 @@ import coil3.SingletonImageLoader
 import coil3.gif.AnimatedImageDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import dev.beaw.hoard.core.HoardCore
+import dev.beaw.hoard.http.AnswerReporter
 import dev.beaw.hoard.http.OkHttpHttpClient
 import dev.beaw.hoard.secrets.KeystoreCipher
 import dev.beaw.hoard.secrets.KeystoreSecretStore
@@ -43,6 +44,16 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
             .build()
     }
 
+    /**
+     * [okHttp] for the requests the app sends itself: the image loader's, the player's and
+     * Open in another app's. The core sees the answers to its own requests; it is told of these.
+     */
+    val reportingOkHttp: OkHttpClient by lazy {
+        okHttp.newBuilder()
+            .addInterceptor(AnswerReporter { url, status -> core.answered(url, status.toUShort()) })
+            .build()
+    }
+
     /** The thumbnails the library answered 404 for, never asked for again in this process. */
     val missingThumbnails = MissingThumbnails()
 
@@ -68,14 +79,14 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
     val playbackFiles = PlaybackFiles()
 
     /**
-     * The image loader, over the app's one [okHttp] (so the request's own headers are the
+     * The image loader, over [reportingOkHttp] (so the request's own headers are the
      * core's), with Coil's default memory and disk caches; an animated GIF or WebP is decoded
      * by Android's `ImageDecoder`, so it plays.
      */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { okHttp }))
+                add(OkHttpNetworkFetcherFactory(callFactory = { reportingOkHttp }))
                 add(AnimatedImageDecoder.Factory())
             }
             .build()
@@ -83,11 +94,11 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
     /** Asks for the local-network permission on behalf of whichever activity is showing. */
     val localNetworkAsker = dev.beaw.hoard.net.LocalNetworkAsker()
 
-    /** The core's HTTP client over [okHttp], which Open in another app streams files through too. */
+    /** The core's HTTP client over [okHttp]. */
     private val http: OkHttpHttpClient by lazy { OkHttpHttpClient(okHttp) }
 
     /** Fetches an item's file into the cache for another app to open. */
-    val openElsewhere: OpenElsewhere by lazy { OpenElsewhere(http, cacheDir) }
+    val openElsewhere: OpenElsewhere by lazy { OpenElsewhere(OkHttpHttpClient(reportingOkHttp), cacheDir) }
 
     val core: HoardCore by lazy {
         HoardCore(

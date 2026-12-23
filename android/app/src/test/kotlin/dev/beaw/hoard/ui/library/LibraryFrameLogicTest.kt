@@ -14,6 +14,7 @@ import dev.beaw.hoard.ui.pairing.LocalNetworkGate
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -109,6 +110,30 @@ class LibraryFrameLogicTest {
         // The states themselves never ask the network; the page that needs it does, when it is drawn.
         assertEquals(0, askedIsLocal.get())
         logic.retryNow()
+    }
+
+    @Test
+    fun an_answer_from_the_library_ends_the_banner_on_every_page_though_the_stream_is_still_down() {
+        http.streamUp = true
+        pair("10.0.0.5")
+        val library = id("10.0.0.5")
+        val seen = collect()
+        waitUntil { seen.any { it.shell.connection == ShellConnection.Connected } }
+        http.streamUp = false
+        http.cut.complete(Unit)
+        waitUntil { seen.lastOrNull()?.pageFor(view(true), false) == FramePage.Banner }
+        // A place opened over a viewer shows it from the same state; another library's does not.
+        assertEquals(FramePage.Banner, seen.last { it.pageFor(view(true), false) == FramePage.Banner }.pageOver(library))
+        assertEquals(FramePage.None, seen.last().pageOver(id("10.0.0.6")))
+
+        // The stream's next attempt hangs, and a thumbnail arrives, by the app's own client.
+        http.holdStream = CompletableDeferred()
+        val before = seen.size
+        core.answered("$library/api/items/1/files/ab/thumbnails/256", 200u)
+        waitUntil { seen.drop(before).any { it.shell.connection == ShellConnection.Connecting } }
+        val after = seen.drop(before).first { it.shell.connection == ShellConnection.Connecting }
+        assertEquals(FramePage.None, after.pageFor(view(true), false))
+        assertEquals(FramePage.None, after.pageOver(library))
     }
 
     @Test

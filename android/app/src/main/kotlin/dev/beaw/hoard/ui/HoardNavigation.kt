@@ -112,6 +112,8 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
     val backStack = rememberNavBackStack(start)
     // The grids are the activity's, so the viewer reaches those of the library under it.
     val grids: GridsViewModel = viewModel { GridsViewModel(core) }
+    // The frame's state is the activity's too: every page shows the same connection.
+    val frame = viewModel { LibraryViewModel(frameOver(core, context.applicationContext)) }
     val inLibrary = Library in backStack
     LaunchedEffect(inLibrary) { if (!inLibrary) grids.closeAll() }
     // The grids of the places over a viewer are kept while their pages are on the stack.
@@ -302,12 +304,9 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                     )
                 }
                 entry<Library> {
-                    val model = viewModel {
-                        LibraryViewModel(frameOver(core, context.applicationContext))
-                    }
                     val search = viewModel { SearchViewModel(core, grids) }
                     LibraryFrame(
-                        model = model,
+                        model = frame,
                         grids = grids,
                         search = search,
                         missing = (context.applicationContext as HoardApplication).missingThumbnails,
@@ -349,6 +348,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                 entry<PlaceOver> { key ->
                     PlaceOverScreen(
                         key,
+                        frame.state,
                         grids,
                         missing = (context.applicationContext as HoardApplication).missingThumbnails,
                         tileSizes = (context.applicationContext as HoardApplication).tileSizes,

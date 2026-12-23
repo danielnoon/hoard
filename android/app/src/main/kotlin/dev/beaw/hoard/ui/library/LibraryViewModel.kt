@@ -60,6 +60,13 @@ data class FrameState(
      * ([LibraryFrameLogic.localWithoutPermission]).
      */
     fun pageFor(grid: GridView?, local: Boolean) = pageForGrid(shell.connection, grid, local, address)
+
+    /** The page for a place of [library] opened over a viewer ([pageOverViewer]). */
+    fun pageOver(library: String): FramePage =
+        if (shell.library == library) pageOverViewer(shell.connection) else FramePage.None
+
+    /** The shown library's name: as the shell read it, else as its entry kept it. */
+    val libraryName get() = shell.name.ifEmpty { entry?.name.orEmpty() }
 }
 
 /**
@@ -133,7 +140,10 @@ class LibraryFrameLogic(
     fun retryNow() = shell.retryNow()
 }
 
-/** The frame's [FrameState], kept across rotation and the commands that need a scope. */
+/**
+ * The frame's [FrameState], kept across rotation and the commands that need a scope. One for
+ * the activity, so every page that shows the connection reads the same state.
+ */
 class LibraryViewModel(private val logic: LibraryFrameLogic) : ViewModel() {
     /**
      * Writing what the device keeps syncs a file, so it is off the main thread, in order:

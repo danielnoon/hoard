@@ -68,7 +68,7 @@ impl Hold {
         let closed = self.closed.lock().unwrap();
         let (guard, result) = self
             .opened
-            .wait_timeout_while(closed, Duration::from_secs(30), |closed| *closed)
+            .wait_timeout_while(closed, HANG, |closed| *closed)
             .unwrap();
         assert!(!result.timed_out(), "the listener was never let go");
         drop(guard);

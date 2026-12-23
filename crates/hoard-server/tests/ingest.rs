@@ -578,7 +578,7 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
         }
     })
     .await
-    .expect("the sentinel came within five seconds");
+    .expect("the sentinel came");
 }
 
 #[tokio::test]

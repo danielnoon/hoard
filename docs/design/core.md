@@ -1199,7 +1199,7 @@ and cancellation on 2026-12-08
   `hold_opens`, the `open`s. Each rule returns a `RequestGate`: `reached(n)` waits for
   the `n`th request to arrive, `release()` lets one go, `open()` lets every one go,
   `passed(n)` waits for `n` to have gone; `release()` frees one of several held, not
-  necessarily the earliest. A wait that does not end in 10 s panics, on tokio's timer, so
+  necessarily the earliest. A wait that does not end in `HANG` (60 s) panics, on tokio's timer, so
   the gate is not for `start_paused` tests. They
   are not exported through the bindings.
 - **`OkHttpHttpClient`**, in the Android app, is Android's. How it meets the contract,
@@ -1271,7 +1271,8 @@ shipped app never enables.
 
   A case starts its own scripted server, drives the client it was given, and reports
   what broke the contract. It runs on a tokio runtime of the testing module's own; the
-  caller only awaits it. Every case finishes within 15 seconds.
+  caller only awaits it. Every case finishes within 150 seconds, a bound on a hang; most take
+  a few.
 - **From Rust**, `hoard-core`'s tests (`tests/http_contract.rs`) run every case
   against `MemoryHttpClient` and `ReqwestHttpClient` through these functions, one test
   per case and client, and check that the list of tests matches

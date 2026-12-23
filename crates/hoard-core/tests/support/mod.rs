@@ -498,7 +498,7 @@ impl hoard_core::http::ResponseBody for CountedBody {
     }
 }
 
-/// The items the next `items_changed` on `notices` names, within five seconds.
+/// The items the next `items_changed` on `notices` names.
 pub async fn next_change(notices: &mut hoard_server::events::Subscription) -> Vec<ItemId> {
     loop {
         let next = tokio::time::timeout(HANG, notices.next())

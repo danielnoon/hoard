@@ -89,7 +89,7 @@ impl Scripted {
         J::from((self.number, label))
     }
 
-    /// The next attempt to begin, within five seconds.
+    /// The next attempt to begin.
     async fn next_run(&mut self) -> Run {
         tokio::time::timeout(HANG, self.runs.recv())
             .await
@@ -393,7 +393,7 @@ async fn rows(database: &Database) -> Vec<Row> {
         .unwrap()
 }
 
-/// The next event, within five seconds.
+/// The next event.
 async fn next_event(events: &mut broadcast::Receiver<Event>) -> Event {
     tokio::time::timeout(HANG, events.recv())
         .await
@@ -927,7 +927,7 @@ async fn endings(database: &Database) -> Vec<(String, Option<String>)> {
         .unwrap()
 }
 
-/// The next change to items or refusal on the hub, within five seconds.
+/// The next change to items or refusal on the hub.
 async fn next_change(hub: &mut crate::events::Subscription) -> hoard_api::ServerEvent {
     loop {
         let next = tokio::time::timeout(HANG, hub.next())

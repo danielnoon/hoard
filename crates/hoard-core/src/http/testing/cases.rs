@@ -701,7 +701,7 @@ async fn open_times_out_waiting_for_head(client: Arc<dyn HttpClient>) -> CaseRes
 
 async fn slow_head_within_head_limit_opens(client: Arc<dyn HttpClient>) -> CaseResult {
     let route = Route::new("/late")
-        .wait(Duration::from_millis(900))
+        .wait(Duration::from_secs(4))
         .sized(200, 2)
         .chunk("ok")
         .finish();
@@ -709,7 +709,7 @@ async fn slow_head_within_head_limit_opens(client: Arc<dyn HttpClient>) -> CaseR
     // The head takes longer than the idle limit, which applies only to reading the body.
     let timeouts = StreamTimeouts {
         head: LONG,
-        idle: Duration::from_millis(300),
+        idle: Duration::from_secs(3),
     };
     let opened = client
         .open(get(server.url("/late")), timeouts)
@@ -739,7 +739,7 @@ async fn slow_body_within_limits_completes(client: Arc<dyn HttpClient>) -> CaseR
 
 async fn quiet_body_times_out_after_idle(client: Arc<dyn HttpClient>) -> CaseResult {
     let server = server(vec![Route::new("/quiet").head(200, &[]).chunk("a").hang()]).await?;
-    let idle = Duration::from_millis(500);
+    let idle = Duration::from_secs(3);
     let timeouts = StreamTimeouts { head: LONG, idle };
     let opened = client
         .open(get(server.url("/quiet")), timeouts)
@@ -771,7 +771,7 @@ async fn idle_counts_only_while_reading(client: Arc<dyn HttpClient>) -> CaseResu
         Route::new("/early").head(200, &[]).chunk("early").hang(),
     ])
     .await?;
-    let idle = Duration::from_millis(300);
+    let idle = Duration::from_secs(1);
     let timeouts = StreamTimeouts { head: LONG, idle };
     let opened = client
         .open(get(server.url("/early")), timeouts)

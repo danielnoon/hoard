@@ -32,7 +32,8 @@ pub enum LibraryState {
     Starting { shown: bool },
     /// The server answered and the core is made.
     Ready,
-    /// A fresh start failed before the server answered.
+    /// A fresh start failed before the server answered, or a server, after a restart
+    /// too, was not ready by its deadline.
     CouldNotStart(Failure),
     /// The server exited more times in a row than it is started again.
     Stopped,
@@ -91,7 +92,7 @@ pub enum Action {
     /// made already; report [`Event::CoreMade`] or [`Event::CoreFailed`]. Give up
     /// without a report once that server has exited.
     MakeCore { generation: u64 },
-    /// Keep for Copy Details that the server did not answer.
+    /// Keep for Copy Details that the server was not ready in time.
     NoAnswer,
     /// Send the server SIGTERM.
     Terminate,

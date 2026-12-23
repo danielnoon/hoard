@@ -102,7 +102,7 @@ else "Library running"; it is given to the portal only when it differs from the 
   kept, across restarts, for Copy Details, which copies the app's version, the server's
   (`hoard-server --version`, run each time), why the last start failed when the app
   knows more than the server said (a program that would not run, a core that could not
-  be made, a server that did not answer), and those lines; About's Troubleshooting page
+  be made, a server that was not ready in time), and those lines; About's Troubleshooting page
   shows the same. The pipe is read when it is ready, while the exit is waited for beside
   it. Its exit is reported as soon as it is seen, once what the pipe then holds is read
   (64 KiB at most, a pipe's capacity), with its status (none when a signal killed it) and
@@ -125,8 +125,8 @@ else "Library running"; it is given to the portal only when it differs from the 
     fresh start drawn as starting at once, whose server runs once that one has exited.
   - A server whose core is not made five minutes after it was run (`ANSWER_DEADLINE`) is
     stopped in the same way, on a first start and on a restart, and the library could not
-    start with "Hoard's server could not start"; Copy Details says the server did not
-    answer. A restarted server stopped so is not an exit in a row. The time is long
+    start with "Hoard's server could not start"; Copy Details says the server was not
+    ready. A restarted server stopped so is not an exit in a row. The time is long
     because a database upgrade runs in it.
   - A starting page on screen stays when the server exits and is started again.
   - Quitting sends a running server SIGTERM and quits once it has exited; one still
@@ -166,8 +166,9 @@ else "Library running"; it is given to the portal only when it differs from the 
   it or there is no portal, quit when it refuses. A launch that shows the window while
   the portal is being asked cancels the quit.
   Ctrl+W is the `win.close` action: with a dialog open it closes the top one with
-  `AdwDialog::close`, which does what Escape does (an alert dialog gives its close
-  response), and with none it closes the window. Keyboard Shortcuts and About each open
+  `AdwDialog::close`, as its close button does (an alert dialog gives its close
+  response), not as Escape, which first leaves a subpage or a list of suggestions; with
+  none it closes the window. Keyboard Shortcuts and About each open
   once.
   The `app.quit` action, on Ctrl+Q and from Background Apps, is `quit`: with files
   waiting or uploading (`progress::quit_body`) it brings the window up if it is hidden

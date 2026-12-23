@@ -235,8 +235,11 @@ mod tests {
     use std::os::unix::net::UnixListener;
     use std::path::PathBuf;
     use std::process::Command;
+    use std::sync::mpsc::{self, RecvTimeoutError};
+    use std::thread;
 
     use hoard_core::http::testing::HANG;
+    use rustix::process::{Pid, kill_process};
 
     use super::*;
 
@@ -348,8 +351,11 @@ mod tests {
         });
         // Opening waits for the child to read, so it is alive until here. Released
         // before anything is asserted, so that a failure leaves no process behind.
-        fs::write(&fifo, "go\n").unwrap();
+        let (written, released) = mpsc::channel();
+        thread::spawn(move || written.send(fs::write(&fifo, "go\n")));
+        let released = released.recv_timeout(HANG);
         fs::remove_dir_all(&dir).unwrap();
+        released.expect("the child reads the FIFO").unwrap();
         assert_eq!(
             exit.expect("the exit does not wait for the child").code,
             Some(3)
@@ -357,6 +363,55 @@ mod tests {
         let mut expected: Vec<String> = (1..=40).map(|i| format!("line {i}")).collect();
         expected.push("last".to_owned());
         assert_eq!(kept(&lines), expected);
+    }
+
+    #[test]
+    fn a_child_that_goes_on_writing_does_not_hold_up_the_exit() {
+        let dir = scratch("writes");
+        let pid_file = dir.join("pid");
+        let lines = Rc::new(RefCell::new(Lines::default()));
+        let script = format!("yes >&2 & echo $! > '{}'; wait", pid_file.display());
+        // Stops the child once the test is over, however it ends, and after `HANG`: a
+        // drain with no limit blocks the main context, where no timeout of its own could
+        // fire.
+        let (done, over) = mpsc::channel::<()>();
+        let watchdog = thread::spawn({
+            let pid_file = pid_file.clone();
+            move || {
+                let hung = over.recv_timeout(HANG) == Err(RecvTimeoutError::Timeout);
+                if let Some(pid) = written_pid(&pid_file) {
+                    let _ = kill_process(pid, Signal::KILL);
+                }
+                hung
+            }
+        });
+        // The server's process is kept, and with it the pipe, until the child is stopped.
+        let (_process, exit) = run(async {
+            let (process, exited) = ServerProcess::spawn(&sh(&script), lines.clone()).unwrap();
+            let exited = glib::spawn_future_local(exited);
+            // Once the child writes and its process id is known.
+            glib::future_with_timeout(HANG, async {
+                while kept(&lines).is_empty() || written_pid(&pid_file).is_none() {
+                    glib::timeout_future(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("the child writes");
+            process.terminate();
+            (process, glib::future_with_timeout(HANG, exited).await)
+        });
+        drop(done);
+        let hung = watchdog.join().unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(!hung, "the exit waited for the child to stop writing");
+        let exit = exit.expect("the exit comes").unwrap();
+        assert_eq!(exit.code, None);
+    }
+
+    /// The process id a script wrote to `path`, once it is all there.
+    fn written_pid(path: &Path) -> Option<Pid> {
+        let text = fs::read_to_string(path).ok()?;
+        Pid::from_raw(text.strip_suffix('\n')?.parse().ok()?)
     }
 
     /// The lines `chunks`, read one after another, make.

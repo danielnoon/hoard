@@ -484,15 +484,16 @@ impl StartError {
 /// keeps for the database at `path`, stop it being written. Asking opens no file.
 fn database_cannot_be_written(path: &Path) -> bool {
     use rustix::fs::{Access, access};
-    let directory = path
-        .parent()
-        .is_some_and(|directory| access(directory, Access::WRITE_OK | Access::EXEC_OK).is_err());
-    directory
+    // What is not there is not what stops the writing.
+    let refused = |path: &Path, wanted| {
+        access(path, wanted).is_err_and(|error| error != rustix::io::Errno::NOENT)
+    };
+    path.parent()
+        .is_some_and(|directory| refused(directory, Access::WRITE_OK | Access::EXEC_OK))
         || ["", "-wal", "-shm"].into_iter().any(|suffix| {
             let mut file = path.as_os_str().to_owned();
             file.push(suffix);
-            access(file, Access::READ_OK | Access::WRITE_OK)
-                .is_err_and(|error| error != rustix::io::Errno::NOENT)
+            refused(Path::new(&file), Access::READ_OK | Access::WRITE_OK)
         })
 }
 
@@ -644,6 +645,11 @@ mod tests {
         assert_eq!(cannot_open(&database), None);
         fs::create_dir(&database).unwrap();
         assert_eq!(cannot_open(&database), None);
+        // A directory that is not there is not one that cannot be written.
+        assert_eq!(
+            cannot_open(&scratch.path().join("none").join("hoard.db")),
+            None
+        );
     }
 
     #[test]

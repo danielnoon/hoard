@@ -261,7 +261,9 @@ impl App {
             .activate({
                 let app = Rc::downgrade(self);
                 move |_: &adw::Application, _, _| {
-                    if let Some(app) = app.upgrade() {
+                    if let Some(app) = app.upgrade()
+                        && !app.quitting.get()
+                    {
                         app.show_window();
                         if let Some(window) = &*app.window.borrow() {
                             window.show_inbox();
@@ -274,12 +276,15 @@ impl App {
             .activate({
                 let app = Rc::downgrade(self);
                 move |_: &adw::Application, _, _| {
-                    if let Some(app) = app.upgrade() {
+                    if let Some(app) = app.upgrade()
+                        && !app.quitting.get()
+                    {
                         app.show_window();
                         // The list opens once the window is up.
                         let app = Rc::downgrade(&app);
                         glib::idle_add_local_once(move || {
                             if let Some(app) = app.upgrade()
+                                && !app.quitting.get()
                                 && let Some(window) = &*app.window.borrow()
                             {
                                 window.show_uploads();
@@ -871,7 +876,7 @@ impl App {
             Action::MakeCore { generation } => self.make_core(generation),
             Action::NoAnswer => {
                 let detail = format!(
-                    "the server did not answer within {} minutes",
+                    "the server was not ready within {} minutes",
                     ANSWER_DEADLINE.as_secs() / 60
                 );
                 eprintln!("hoard-gnome: {detail}");

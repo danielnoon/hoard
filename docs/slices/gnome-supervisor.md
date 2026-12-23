@@ -153,22 +153,8 @@ matches what was built.
 
 ## Next step
 
-The review (Opus, 2026-12-23) found no acceptance check broken. Fix these, then close:
-
-1. Ctrl+W closes the top dialog as its close button does (an alert gets its close response);
-   it does not do what Escape does, which first leaves a subpage or a list of suggestions.
-   Say so in `gnome-screens.md` (Keys), `gnome.md` (Closing and quitting) and the comment
-   above `win.close`.
-2. The `show-inbox` and `show-uploads` actions do nothing once `quitting` is set.
-3. The detail kept for Copy Details reads "the server was not ready within 5 minutes", true
-   also of a server that answered while its core was still being made; `gnome.md` with it.
-4. `database_cannot_be_written`: a directory that does not exist is not "cannot be written",
-   as for the files.
-5. Tests in `server_process.rs`: a child that goes on writing after the server exits does not
-   hold the exit up (it fails with the 64 KiB limit removed); the wait on the FIFO in the
-   existing test is bounded by `HANG`.
-6. Stale comments: `LibraryState::CouldNotStart` and the one in `window.rs`'s `library_view`
-   say "a fresh start"; a restart that hits the deadline gets there too.
+The review's (Opus, 2026-12-23) six points are fixed (2026-12-23); close the slice. It
+found no acceptance check broken.
 
 Seen by the orchestrator, headless, on 4eb21b97 (2026-12-23): Shortcuts and About opened
 twice are one dialog each; `win.close` closes Share over Preferences, then Preferences, then

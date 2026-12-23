@@ -107,7 +107,8 @@ fn library_view(
             (Shown::Nothing, None)
         }
         (LibraryState::Starting { shown: true }, false) => (Shown::Starting, None),
-        // A fresh start (Try Again, Start Again) that failed says why on its page.
+        // A start that failed, fresh or a restart past its deadline, says why on its
+        // page.
         (LibraryState::CouldNotStart(_), _) => (Shown::CouldNotStart, None),
         (LibraryState::Stopped, false) => (Shown::Stopped, None),
     })
@@ -1984,7 +1985,8 @@ impl Window {
         });
         window.add_action(&reload);
 
-        // Ctrl+W: the top dialog closes as Escape closes it, and with none the window.
+        // Ctrl+W: the top dialog closes as its close button closes it (Escape first leaves a
+        // subpage or a list of suggestions), and with none the window closes.
         let close = gio::SimpleAction::new("close", None);
         close.connect_activate({
             let window = window.downgrade();

@@ -154,8 +154,9 @@ The library follows the desktop's light or dark style. The viewer is always dark
 | Close the open dialog, or the window when there is none | Ctrl+W |
 | Quit Hoard | Ctrl+Q |
 
-Ctrl+W on a dialog does what Escape does there; on "Stop Adding Files?" that is Keep Open
-(owner, 2026-12-22, issue #141). A dialog that is open already is not opened again.
+Ctrl+W closes a dialog as its close button does (owner, 2026-12-22, issue #141); on "Stop
+Adding Files?" that is Keep Open. Unlike Escape, it does not first leave a subpage or a
+list of suggestions. A dialog that is open already is not opened again.
 
 F10 with the sidebar over the grid and hidden slides the sidebar in first, then opens
 the menu.

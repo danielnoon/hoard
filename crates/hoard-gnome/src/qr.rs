@@ -151,6 +151,12 @@ mod tests {
     }
 
     #[test]
+    fn a_link_too_long_for_a_code_has_no_modules() {
+        // The largest code holds under 3000 bytes.
+        assert!(modules(&"a".repeat(3000)).is_none());
+    }
+
+    #[test]
     fn the_square_has_whole_pixels_per_module_with_the_quiet_zone_inside() {
         // A pairing link makes a code of 41 modules; with a quiet zone of 4 on each
         // side it is 49 units across.

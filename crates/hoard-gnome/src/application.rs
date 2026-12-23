@@ -138,11 +138,9 @@ pub struct App {
     /// opens once.
     shortcuts_open: Cell<bool>,
     about_open: Cell<bool>,
-    /// What the app knows of sharing: whether it is on, and the addresses.
-    sharing: RefCell<(bool, Vec<String>)>,
-    /// Why the listener could not be reopened when the library last became ready; the
-    /// dialog shows it when it next opens.
-    start_failure: RefCell<Option<SharingFailure>>,
+    /// What the app knows of sharing: whether it is on, the addresses, and why it could
+    /// not be turned on again at the last start.
+    sharing: RefCell<sharing::Known>,
     /// Whether the shell says the user may administer the library.
     administer: Cell<bool>,
     /// Whether the shell says the user may edit items.
@@ -187,8 +185,7 @@ impl App {
             share: RefCell::new(None),
             shortcuts_open: Cell::new(false),
             about_open: Cell::new(false),
-            sharing: RefCell::new((false, Vec::new())),
-            start_failure: RefCell::new(None),
+            sharing: RefCell::default(),
             administer: Cell::new(false),
             edit: Cell::new(false),
             quitting: Cell::new(false),
@@ -505,7 +502,7 @@ impl App {
     fn set_status(self: &Rc<Self>) {
         let line = background::status_line(
             self.supervisor.borrow().state(),
-            self.sharing.borrow().0,
+            self.sharing.borrow().on(),
             self.uploads.borrow().as_ref(),
         );
         if self.status.borrow().as_ref() == Some(&line) {
@@ -713,8 +710,8 @@ impl App {
         preferences.draw(self.supervisor.borrow().state());
         preferences.show_share_row(self.share_enabled());
         {
-            let (on, addresses) = &*self.sharing.borrow();
-            preferences.show_sharing(*on, addresses);
+            let known = self.sharing.borrow();
+            preferences.show_sharing(known.on(), known.addresses());
         }
         preferences.dialog().connect_closed({
             let app = weak;
@@ -928,8 +925,7 @@ impl App {
                 if state == LibraryState::Ready {
                     self.reopen_sharing();
                 } else {
-                    // Without the library nothing is shared.
-                    self.set_known_sharing(false, &[]);
+                    self.change_sharing(sharing::Known::library_gone);
                 }
                 if let Some(window) = &*self.window.borrow() {
                     window.draw(&state);
@@ -1136,62 +1132,60 @@ impl App {
         self.set_share_enabled(self.share_enabled());
     }
 
-    /// Keeps what is known of sharing, and shows it in an open Preferences and, while
-    /// there is no window, in Background Apps.
-    fn set_known_sharing(self: &Rc<Self>, on: bool, addresses: &[String]) {
-        {
+    /// Makes `change` to what is known of sharing, and shows what it changed in an open
+    /// Preferences and, while there is no window, in Background Apps.
+    fn change_sharing<R>(self: &Rc<Self>, change: impl FnOnce(&mut sharing::Known) -> R) -> R {
+        let (result, on, addresses, changed) = {
             let mut known = self.sharing.borrow_mut();
-            if known.0 == on && known.1 == addresses {
-                return;
+            let before = (known.on(), known.addresses().to_vec());
+            let result = change(&mut known);
+            let (on, addresses) = (known.on(), known.addresses().to_vec());
+            let changed = before != (on, addresses.clone());
+            (result, on, addresses, changed)
+        };
+        if changed {
+            if let Some(preferences) = &*self.preferences.borrow() {
+                preferences.show_sharing(on, &addresses);
             }
-            *known = (on, addresses.to_vec());
+            if self.background_hold.borrow().is_some() {
+                self.set_status();
+            }
         }
-        if let Some(preferences) = &*self.preferences.borrow() {
-            preferences.show_sharing(on, addresses);
-        }
-        if self.background_hold.borrow().is_some() {
-            self.set_status();
-        }
+        result
     }
 
     /// The library is ready, and its server always starts closed to the network: opens
     /// the listener when the switch is remembered on. A failure leaves the library
     /// running locally and the stored switch as it is.
     fn reopen_sharing(self: &Rc<Self>) {
-        self.set_known_sharing(false, &[]);
-        self.start_failure.borrow_mut().take();
+        let remembered = self.settings.borrow().sharing();
+        let Some(ticket) = self.change_sharing(|known| known.library_ready(remembered)) else {
+            return;
+        };
         let Some(core) = self.core.borrow().clone() else {
             return;
         };
-        if !self.settings.borrow().sharing() {
-            return;
-        }
         let Ok(model) = core.sharing() else {
             return;
         };
         let app = self.clone();
         glib::spawn_future_local(async move {
-            let failure = match model.set_sharing(true).await {
-                Ok(state) => {
-                    let (on, addresses) = sharing::known_after_reopen(
-                        state.on,
-                        &state.addresses,
-                        state.failure.is_some(),
-                    );
-                    app.set_known_sharing(on, &addresses);
-                    state.failure
-                }
-                Err(error) => {
-                    app.set_known_sharing(false, &[]);
-                    Some(SharingFailure::Failed {
-                        detail: error.to_string(),
-                    })
-                }
-            };
-            if let Some(failure) = failure {
+            let answer = model
+                .set_sharing(true)
+                .await
+                .map_err(|error| SharingFailure::Failed {
+                    detail: error.to_string(),
+                });
+            if let Some(failure) = match &answer {
+                Ok(state) => state.failure.as_ref(),
+                Err(failure) => Some(failure),
+            } {
                 eprintln!("hoard-gnome: sharing could not be turned on again: {failure:?}");
-                *app.start_failure.borrow_mut() = Some(failure);
             }
+            app.change_sharing(|known| match &answer {
+                Ok(state) => known.reopened(ticket, Ok(state)),
+                Err(failure) => known.reopened(ticket, Err(failure.clone())),
+            });
         });
     }
 
@@ -1222,24 +1216,28 @@ impl App {
             },
         };
         let weak = Rc::downgrade(self);
+        let start_failure = self.sharing.borrow().start_failure().cloned();
         let share = Rc::new(ShareDialog::new(
             model,
-            self.start_failure.borrow().clone(),
+            start_failure,
             {
                 let app = weak.clone();
                 move |state| {
                     if let Some(app) = app.upgrade() {
-                        app.set_known_sharing(state.on, &state.addresses);
+                        app.change_sharing(|known| known.told(state));
                     }
                 }
             },
             {
                 let app = weak.clone();
                 move |state| {
-                    if let Some(app) = app.upgrade()
-                        && let Err(error) = app.settings.borrow_mut().set_sharing(state.on)
-                    {
+                    let Some(app) = app.upgrade() else { return };
+                    if let Err(error) = app.settings.borrow_mut().set_sharing(state.on) {
                         eprintln!("hoard-gnome: could not keep the settings: {error}");
+                    }
+                    // Closed before the answer, the dialog is told no more states.
+                    if app.share.borrow().is_none() {
+                        app.change_sharing(|known| known.told(state));
                     }
                 }
             },
@@ -1247,7 +1245,7 @@ impl App {
         share.dialog().connect_closed(move |_| {
             if let Some(app) = weak.upgrade() {
                 app.share.borrow_mut().take();
-                app.start_failure.borrow_mut().take();
+                app.sharing.borrow_mut().dialog_closed();
             }
         });
         share.dialog().present(Some(&parent));

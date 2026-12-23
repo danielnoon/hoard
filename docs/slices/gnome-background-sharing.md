@@ -135,4 +135,4 @@ portal tests, `dbus-daemon` in CI and `tooling.md`.
 
 ## Next step
 
-Step 4: `sharing.rs`, then steps 5 and 6.
+Step 6: the design files.

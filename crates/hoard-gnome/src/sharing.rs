@@ -1,7 +1,7 @@
 //! The rules and texts of sharing, without GTK (docs/design/gnome-screens.md, Share With
 //! Other Devices).
 
-use hoard_core::sharing::{CodeView, SharingFailure};
+use hoard_core::sharing::{CodeView, SharingFailure, SharingState};
 
 use crate::strings;
 
@@ -109,13 +109,157 @@ pub fn code_failure_reason(code: &CodeView, failed_here: Option<&str>) -> String
         .to_owned()
 }
 
-/// What the app knows of sharing after a reopen at start: the server was started closed
-/// to the network, so a reopen that failed leaves it off whatever the state says.
-pub fn known_after_reopen(on: bool, addresses: &[String], failed: bool) -> (bool, Vec<String>) {
-    if failed {
-        (false, Vec::new())
-    } else {
-        (on, addresses.to_vec())
+/// What the app knows of sharing, for Preferences, Background Apps and the dialog.
+#[derive(Default)]
+pub struct Known {
+    /// Whether the library is ready: what is told while it is not is of a server that
+    /// is gone.
+    ready: bool,
+    on: bool,
+    addresses: Vec<String>,
+    /// Why the listener could not be reopened when the library last became ready.
+    start_failure: Option<SharingFailure>,
+    /// The ticket of the reopen whose answer is waited for.
+    reopen: Option<u64>,
+    tickets: u64,
+}
+
+impl Known {
+    /// The library became ready, its server closed to the network: forgets everything,
+    /// and with the switch `remembered` on gives the ticket of a reopen to make.
+    pub fn library_ready(&mut self, remembered: bool) -> Option<u64> {
+        self.library_gone();
+        self.ready = true;
+        if remembered {
+            self.tickets += 1;
+            self.reopen = Some(self.tickets);
+        }
+        self.reopen
+    }
+
+    /// Without the library nothing is shared.
+    pub fn library_gone(&mut self) {
+        *self = Known {
+            tickets: self.tickets,
+            ..Known::default()
+        };
+    }
+
+    /// The `answer` to the reopen of `ticket`. A reopen that failed leaves sharing off
+    /// whatever the state says, since the server was started closed.
+    pub fn reopened(&mut self, ticket: u64, answer: Result<&SharingState, SharingFailure>) {
+        if self.reopen != Some(ticket) {
+            return;
+        }
+        self.reopen = None;
+        let failure = match answer {
+            Ok(state) => match &state.failure {
+                None => {
+                    self.on = state.on;
+                    self.addresses = state.addresses.clone();
+                    return;
+                }
+                Some(failure) => failure.clone(),
+            },
+            Err(failure) => failure,
+        };
+        self.on = false;
+        self.addresses.clear();
+        self.start_failure = Some(failure);
+    }
+
+    /// The model told `state`. A settled one is newer than a reopen still unanswered.
+    pub fn told(&mut self, state: &SharingState) {
+        if !self.ready {
+            return;
+        }
+        self.on = state.on;
+        self.addresses = state.addresses.clone();
+        if !state.changing {
+            self.reopen = None;
+        }
+    }
+
+    /// The dialog, which shows the start-up failure, was closed.
+    pub fn dialog_closed(&mut self) {
+        self.start_failure = None;
+    }
+
+    pub fn on(&self) -> bool {
+        self.on
+    }
+
+    pub fn addresses(&self) -> &[String] {
+        &self.addresses
+    }
+
+    pub fn start_failure(&self) -> Option<&SharingFailure> {
+        self.start_failure.as_ref()
+    }
+}
+
+/// What was asked of the switch, from the flip until the told states show its answer.
+#[derive(Default)]
+pub struct Flip {
+    asked: Option<bool>,
+    answer: Option<bool>,
+    /// The last told state's switch, when that state was settled.
+    settled: Option<bool>,
+}
+
+impl Flip {
+    /// The person flipped the switch to `on`.
+    pub fn ask(&mut self, on: bool) {
+        self.asked = Some(on);
+        self.answer = None;
+    }
+
+    /// The command answered with the switch `on`.
+    pub fn answered(&mut self, on: bool) {
+        self.answer = Some(on);
+        if self.settled == Some(on) {
+            self.asked = None;
+        }
+    }
+
+    /// The command did not get its answer.
+    pub fn failed(&mut self) {
+        self.asked = None;
+    }
+
+    /// The model told `state`.
+    pub fn told(&mut self, state: &SharingState) {
+        self.settled = (!state.changing).then_some(state.on);
+        if self.answer.is_some() && self.settled.is_some() {
+            self.asked = None;
+        }
+    }
+
+    /// What the switch shows instead of the told state, while the flip is not over.
+    pub fn pending(&self) -> Option<bool> {
+        self.asked
+    }
+}
+
+/// The Address rows the dialog holds.
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+pub enum Rows {
+    #[default]
+    None,
+    Spinner,
+    Addresses(Vec<String>),
+}
+
+impl Rows {
+    /// The rows for `layout` over the state's `addresses`.
+    pub fn of(layout: Layout, addresses: &[String]) -> Rows {
+        if layout.spinner_row {
+            Rows::Spinner
+        } else if layout.addresses {
+            Rows::Addresses(addresses.to_vec())
+        } else {
+            Rows::None
+        }
     }
 }
 
@@ -261,13 +405,180 @@ mod tests {
         assert_eq!(card(false, &ready, false), Card::Working);
     }
 
+    const ADDRESS: &str = "http://100.101.12.7:4673";
+
+    fn state(on: bool, changing: bool) -> SharingState {
+        SharingState {
+            on,
+            changing,
+            addresses: if on {
+                vec![ADDRESS.to_owned()]
+            } else {
+                Vec::new()
+            },
+            failure: None,
+            code: CodeView::None,
+        }
+    }
+
+    fn failed(on: bool) -> SharingState {
+        SharingState {
+            failure: Some(SharingFailure::PortInUse),
+            ..state(on, false)
+        }
+    }
+
+    fn knows(known: &Known) -> (bool, usize, Option<&SharingFailure>) {
+        (known.on(), known.addresses().len(), known.start_failure())
+    }
+
     #[test]
-    fn a_failed_reopen_leaves_sharing_off_whatever_the_state_says() {
-        let addresses = vec!["http://a:1".to_owned()];
-        assert_eq!(
-            known_after_reopen(true, &addresses, false),
-            (true, addresses.clone())
-        );
-        assert_eq!(known_after_reopen(true, &addresses, true), (false, vec![]));
+    fn a_ready_library_is_reopened_only_with_the_switch_remembered_on() {
+        let mut known = Known::default();
+        assert_eq!(known.library_ready(false), None);
+        assert_eq!(knows(&known), (false, 0, None));
+        let ticket = known.library_ready(true).expect("a reopen to make");
+        known.reopened(ticket, Ok(&state(true, false)));
+        assert_eq!(knows(&known), (true, 1, None));
+        // A library that is ready again forgets all of it.
+        known.library_ready(false);
+        assert_eq!(knows(&known), (false, 0, None));
+    }
+
+    #[test]
+    fn a_reopen_that_fails_leaves_sharing_off_whatever_the_state_says() {
+        let mut known = Known::default();
+        let ticket = known.library_ready(true).unwrap();
+        known.reopened(ticket, Ok(&failed(true)));
+        assert_eq!(knows(&known), (false, 0, Some(&SharingFailure::PortInUse)));
+
+        let ticket = known.library_ready(true).unwrap();
+        let failure = SharingFailure::Failed {
+            detail: "no runtime".to_owned(),
+        };
+        known.reopened(ticket, Err(failure.clone()));
+        assert_eq!(knows(&known), (false, 0, Some(&failure)));
+    }
+
+    #[test]
+    fn a_reopen_answered_after_the_library_went_away_changes_nothing() {
+        let mut known = Known::default();
+        let ticket = known.library_ready(true).unwrap();
+        known.library_gone();
+        known.reopened(ticket, Ok(&state(true, false)));
+        assert_eq!(knows(&known), (false, 0, None));
+        // Nor does it after the library came back and another was asked.
+        let next = known.library_ready(true).unwrap();
+        assert_ne!(next, ticket);
+        known.reopened(ticket, Ok(&state(true, false)));
+        assert_eq!(knows(&known), (false, 0, None));
+        known.reopened(next, Ok(&state(true, false)));
+        assert!(known.on());
+    }
+
+    #[test]
+    fn a_reopen_answered_after_a_newer_settled_state_was_told_changes_nothing() {
+        let mut known = Known::default();
+        let ticket = known.library_ready(true).unwrap();
+        // A state still changing is not newer than the reopen's answer.
+        known.told(&state(false, true));
+        known.reopened(ticket, Ok(&state(true, false)));
+        assert!(known.on());
+
+        let ticket = known.library_ready(true).unwrap();
+        known.told(&state(false, false));
+        known.reopened(ticket, Ok(&state(true, false)));
+        assert_eq!(knows(&known), (false, 0, None));
+    }
+
+    #[test]
+    fn a_state_told_while_the_library_is_down_changes_nothing() {
+        let mut known = Known::default();
+        known.told(&state(true, false));
+        assert_eq!(knows(&known), (false, 0, None));
+        known.library_ready(false);
+        known.told(&state(true, false));
+        assert_eq!(knows(&known), (true, 1, None));
+        known.library_gone();
+        assert_eq!(knows(&known), (false, 0, None));
+        known.told(&state(true, false));
+        assert_eq!(knows(&known), (false, 0, None));
+    }
+
+    #[test]
+    fn the_start_up_failure_is_forgotten_when_the_dialog_closes() {
+        let mut known = Known::default();
+        let ticket = known.library_ready(true).unwrap();
+        known.reopened(ticket, Ok(&failed(false)));
+        assert!(known.start_failure().is_some());
+        known.dialog_closed();
+        assert_eq!(known.start_failure(), None);
+    }
+
+    #[test]
+    fn a_flip_is_kept_until_a_told_state_agrees_with_its_answer() {
+        let mut flip = Flip::default();
+        flip.told(&state(false, false));
+        assert_eq!(flip.pending(), None);
+        flip.ask(true);
+        flip.told(&state(false, true));
+        assert_eq!(flip.pending(), Some(true));
+        // Answered, with the state that says so still on its way: the switch stays.
+        flip.answered(true);
+        assert_eq!(flip.pending(), Some(true));
+        flip.told(&state(true, true));
+        assert_eq!(flip.pending(), Some(true));
+        flip.told(&state(true, false));
+        assert_eq!(flip.pending(), None);
+    }
+
+    #[test]
+    fn a_flip_whose_state_was_told_first_is_over_when_answered() {
+        let mut flip = Flip::default();
+        flip.ask(true);
+        flip.told(&state(true, false));
+        assert_eq!(flip.pending(), Some(true));
+        flip.answered(true);
+        assert_eq!(flip.pending(), None);
+    }
+
+    #[test]
+    fn a_flip_is_over_at_a_settled_state_told_after_its_answer() {
+        let mut flip = Flip::default();
+        flip.ask(true);
+        flip.answered(true);
+        // Turned off again from elsewhere.
+        flip.told(&state(false, false));
+        assert_eq!(flip.pending(), None);
+    }
+
+    #[test]
+    fn a_flip_that_failed_is_over() {
+        let mut flip = Flip::default();
+        flip.ask(true);
+        flip.failed();
+        assert_eq!(flip.pending(), None);
+    }
+
+    #[test]
+    fn the_address_rows_are_the_same_while_the_addresses_are() {
+        let rows = |state: &SharingState, pending| {
+            let layout = layout(
+                state.on,
+                state.changing,
+                !state.addresses.is_empty(),
+                pending,
+            );
+            Rows::of(layout, &state.addresses)
+        };
+        let on = state(true, false);
+        let renewed = SharingState {
+            code: CodeView::Making,
+            ..on.clone()
+        };
+        assert_eq!(rows(&on, None), Rows::Addresses(on.addresses.clone()));
+        assert_eq!(rows(&on, None), rows(&renewed, None));
+        assert_eq!(rows(&state(false, true), Some(true)), Rows::Spinner);
+        assert_eq!(rows(&state(false, false), None), Rows::None);
     }
 }

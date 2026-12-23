@@ -15,7 +15,7 @@ use hoard_core::sharing::{
 };
 
 use crate::qr;
-use crate::sharing::{self, Card};
+use crate::sharing::{self, Card, Flip, Rows};
 use crate::strings;
 
 /// The dialog's width, in application pixels; its height is its content's, and the
@@ -26,6 +26,10 @@ const WIDTH: i32 = 520;
 const WORKING: &str = "working";
 const READY: &str = "ready";
 const FAILED: &str = "failed";
+
+/// The code's place: the square, or the sentence for a link too long for one.
+const CODE: &str = "code";
+const TOO_LONG: &str = "too-long";
 
 /// What the model tells the main loop.
 enum Told {
@@ -64,19 +68,22 @@ struct Inner {
     setting: Cell<bool>,
     group: adw::PreferencesGroup,
     address_rows: RefCell<Vec<adw::ActionRow>>,
+    /// What those rows are, so that they are rebuilt only when that changes.
+    rows: RefCell<Rows>,
     failure_row: adw::ActionRow,
     failure_in_group: Cell<bool>,
     off_page: gtk::Box,
     add_group: adw::PreferencesGroup,
     card: gtk::Stack,
     qr: qr::Code,
+    code_place: gtk::Stack,
     shown_link: RefCell<Option<String>>,
     expires: gtk::Label,
     /// When the shown code runs out, in milliseconds since the epoch.
     expires_at: Cell<i64>,
     state: RefCell<SharingState>,
-    /// What the person asked of the switch while the server has not answered.
-    pending: Cell<Option<bool>>,
+    /// What the person asked of the switch, until the told states show the answer.
+    flip: RefCell<Flip>,
     /// A New Code or Try Again that got no answer.
     code_failed: Cell<bool>,
     /// That one's error, when the core could not run it.
@@ -108,7 +115,7 @@ fn spinner() -> adw::Spinner {
 
 impl ShareDialog {
     /// Builds the dialog over `model` and starts watching it. `failure` is shown until
-    /// the switch is next used; `on_change` is given each state the dialog draws and
+    /// the switch is next used; `on_change` is given each state the model tells and
     /// `on_flipped` the result of each flip of the switch.
     pub fn new(
         model: Arc<SharingModel>,
@@ -176,7 +183,18 @@ impl ShareDialog {
             .orientation(gtk::Orientation::Vertical)
             .spacing(12)
             .build();
-        ready.append(qr.widget());
+        let too_long = gtk::Label::builder()
+            .label(strings::code_too_long())
+            .wrap(true)
+            .max_width_chars(30)
+            .halign(gtk::Align::Center)
+            .justify(gtk::Justification::Center)
+            .build();
+        // As tall as the square whichever it holds, so the card keeps its height.
+        let code_place = gtk::Stack::builder().vhomogeneous(true).build();
+        code_place.add_named(qr.widget(), Some(CODE));
+        code_place.add_named(&too_long, Some(TOO_LONG));
+        ready.append(&code_place);
         ready.append(&expires);
         ready.append(&buttons);
 
@@ -273,17 +291,19 @@ impl ShareDialog {
             setting: Cell::new(false),
             group,
             address_rows: RefCell::new(Vec::new()),
+            rows: RefCell::default(),
             failure_row,
             failure_in_group: Cell::new(false),
             off_page,
             add_group,
             card,
             qr,
+            code_place,
             shown_link: RefCell::new(None),
             expires,
             expires_at: Cell::new(0),
             state: RefCell::new(model.state()),
-            pending: Cell::new(None),
+            flip: RefCell::default(),
             code_failed: Cell::new(false),
             code_error: RefCell::new(None),
             failed_reason,
@@ -389,33 +409,47 @@ impl ShareDialog {
 }
 
 impl Inner {
-    /// The model's `state` is drawn and passed on.
+    /// The model told `state`: it is passed on and drawn.
     fn apply(self: &Rc<Self>, state: SharingState) {
         (self.on_change)(&state);
-        *self.state.borrow_mut() = state;
-        self.draw();
+        self.change_flip(|flip| {
+            flip.told(&state);
+            *self.state.borrow_mut() = state;
+        });
     }
 
-    /// The person flipped the switch to `on`: asks the model, and shows the answer.
-    fn flip(self: &Rc<Self>, on: bool) {
-        self.pending.set(Some(on));
-        self.extra.borrow_mut().take();
+    /// Makes `change` to the flip and draws; the focus goes back to the switch once the
+    /// flip is over.
+    fn change_flip(self: &Rc<Self>, change: impl FnOnce(&mut Flip)) {
+        let ended = {
+            let mut flip = self.flip.borrow_mut();
+            let was_pending = flip.pending().is_some();
+            change(&mut flip);
+            was_pending && flip.pending().is_none()
+        };
         self.draw();
+        if ended {
+            self.switch.grab_focus();
+        }
+    }
+
+    /// The person flipped the switch to `on`: asks the model. What it becomes is told to
+    /// the listener.
+    fn flip(self: &Rc<Self>, on: bool) {
+        self.extra.borrow_mut().take();
+        self.change_flip(|flip| flip.ask(on));
         let inner = self.clone();
         glib::spawn_future_local(async move {
-            let result = inner.model.set_sharing(on).await;
-            inner.pending.set(None);
-            match result {
+            match inner.model.set_sharing(on).await {
                 Ok(state) => {
                     (inner.on_flipped)(&state);
-                    inner.apply(state);
+                    inner.change_flip(|flip| flip.answered(state.on));
                 }
                 Err(error) => {
                     inner.fail(&error);
-                    inner.draw();
+                    inner.change_flip(Flip::failed);
                 }
             }
-            inner.switch.grab_focus();
         });
     }
 
@@ -425,14 +459,11 @@ impl Inner {
         self.code_error.replace(None);
         let inner = self.clone();
         glib::spawn_future_local(async move {
-            match inner.model.new_code().await {
-                Ok(state) => inner.apply(state),
-                Err(error) => {
-                    inner.code_failed.set(true);
-                    inner.code_error.replace(Some(error.to_string()));
-                    inner.draw();
-                }
+            if let Err(error) = inner.model.new_code().await {
+                inner.code_failed.set(true);
+                inner.code_error.replace(Some(error.to_string()));
             }
+            inner.draw();
         });
     }
 
@@ -457,8 +488,8 @@ impl Inner {
             .set_label(&strings::code_expires(u64::from(left)));
     }
 
-    /// Shows the state, and what the person asked of the switch before it answered,
-    /// then fits the dialog's height to it.
+    /// Shows the told state, and what the person asked of the switch while it does not
+    /// show the answer yet, then fits the dialog's height to it.
     fn draw(self: &Rc<Self>) {
         self.lay_out();
         self.fit();
@@ -480,7 +511,7 @@ impl Inner {
 
     fn lay_out(self: &Rc<Self>) {
         let state = self.state.borrow().clone();
-        let pending = self.pending.get();
+        let pending = self.flip.borrow().pending();
         let layout = sharing::layout(
             state.on,
             state.changing,
@@ -493,45 +524,27 @@ impl Inner {
         self.setting.set(false);
         self.switch.set_sensitive(layout.sensitive);
 
-        for row in self.address_rows.borrow_mut().drain(..) {
-            self.group.remove(&row);
+        let rows = Rows::of(layout, &state.addresses);
+        if *self.rows.borrow() != rows {
+            self.build_rows(rows);
         }
-        if self.failure_in_group.replace(false) {
-            self.group.remove(&self.failure_row);
-        }
-        let mut rows = Vec::new();
-        if layout.spinner_row {
-            let row = adw::ActionRow::builder()
-                .title(strings::address())
-                .css_classes(["property"])
-                .build();
-            row.add_suffix(&spinner());
-            rows.push(row);
-        } else if layout.addresses {
-            rows.extend(
-                state
-                    .addresses
-                    .iter()
-                    .map(|address| self.address_row(address)),
-            );
-        }
-        for row in &rows {
-            self.group.add(row);
-        }
-        *self.address_rows.borrow_mut() = rows;
 
         let failure = if layout.spinner_row || pending.is_some() {
             None
         } else {
             self.extra.borrow().clone().or(state.failure.clone())
         };
-        if let Some(failure) = failure {
-            self.failure_row
-                .set_subtitle(&glib::markup_escape_text(&sharing::failure_reason(
-                    &failure,
-                )));
-            self.group.add(&self.failure_row);
-            self.failure_in_group.set(true);
+        match failure {
+            Some(failure) => {
+                self.failure_row
+                    .set_subtitle(&glib::markup_escape_text(&sharing::failure_reason(
+                        &failure,
+                    )));
+                if !self.failure_in_group.replace(true) {
+                    self.group.add(&self.failure_row);
+                }
+            }
+            None => self.remove_failure_row(),
         }
 
         self.off_page.set_visible(!on);
@@ -546,7 +559,10 @@ impl Inner {
                     self.expires_at.set(*expires_at);
                     self.show_minutes();
                     if self.shown_link.borrow().as_deref() != Some(link) {
-                        self.qr.show(qr::modules(link));
+                        let modules = qr::modules(link);
+                        let place = if modules.is_some() { CODE } else { TOO_LONG };
+                        self.code_place.set_visible_child_name(place);
+                        self.qr.show(modules);
                         *self.shown_link.borrow_mut() = Some(link.clone());
                     }
                 }
@@ -561,6 +577,41 @@ impl Inner {
                 self.card.set_visible_child_name(FAILED);
             }
             Card::Working => self.card.set_visible_child_name(WORKING),
+        }
+    }
+
+    /// Replaces the Address rows with `rows`. The failure row goes with them, to be added
+    /// again after the new ones.
+    fn build_rows(self: &Rc<Self>, rows: Rows) {
+        self.remove_failure_row();
+        for row in self.address_rows.borrow_mut().drain(..) {
+            self.group.remove(&row);
+        }
+        let built: Vec<adw::ActionRow> = match &rows {
+            Rows::None => Vec::new(),
+            Rows::Spinner => {
+                let row = adw::ActionRow::builder()
+                    .title(strings::address())
+                    .css_classes(["property"])
+                    .build();
+                row.add_suffix(&spinner());
+                vec![row]
+            }
+            Rows::Addresses(addresses) => addresses
+                .iter()
+                .map(|address| self.address_row(address))
+                .collect(),
+        };
+        for row in &built {
+            self.group.add(row);
+        }
+        *self.address_rows.borrow_mut() = built;
+        *self.rows.borrow_mut() = rows;
+    }
+
+    fn remove_failure_row(&self) {
+        if self.failure_in_group.replace(false) {
+            self.group.remove(&self.failure_row);
         }
     }
 

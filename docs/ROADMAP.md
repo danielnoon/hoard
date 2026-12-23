@@ -66,7 +66,8 @@ its own session; how many run at once is the owner's call.
 | `gnome-editing` | `vm-item-editing`, `gnome-details-tags`, `gnome-details-text`, `gnome-details-picks` | `design-gnome-editing`, `gnome-adding`, `source-text` |
 | `design-gnome-trash-inbox` | `design-gnome-trash-inbox` | `gnome-viewer` |
 | `delete-one-item` | `delete-one-item` | `backlog-server-storage` |
-| `gnome-trash-inbox` | `vm-item-states`, `gnome-item-states`, `gnome-trash-place`, `gnome-delete-for-good` | `design-gnome-trash-inbox`, `delete-one-item` |
+| `item-states` | `vm-item-states`, `vm-viewer-run` | `design-gnome-trash-inbox`, `delete-one-item` |
+| `gnome-trash-inbox` | `gnome-item-states`, `gnome-trash-place`, `gnome-delete-for-good` | `item-states` |
 | `gnome-dev-copy` | `design-gnome-dev-copy`, `gnome-dev-profile`, `dev-seed`, `gnome-dev-run` | `gnome-adding` |
 | `items-ready` | `items-ready`, `upload-waits-ready` | nothing |
 | `formats-server` | `format-set`, `refused-files`, `convert-pictures`, `convert-video-and-sound` | `backlog-server-storage` |
@@ -119,23 +120,25 @@ its own session; how many run at once is the owner's call.
   changes the server's fields and items and the records the core reads them into: it
   is small, and waits for `backlog-server-storage`, which is in the same files of the
   API.
-- `design-gnome-trash-inbox`, `delete-one-item` and `gnome-trash-inbox` build
-  [decision 0081](decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md): the
-  GNOME app acts on the Inbox and the Trash in M2, one item at a time.
+- `design-gnome-trash-inbox`, `delete-one-item`, `item-states` and `gnome-trash-inbox`
+  build [decision 0081](decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md):
+  the GNOME app acts on the Inbox and the Trash in M2, one item at a time.
   `design-gnome-trash-inbox` is a design slice, like `design-gnome-editing`: it ends in
   design files the owner approves, writes no app code and runs beside any track, and
-  no slice of `gnome-trash-inbox` starts before it is approved
+  no slice of the two build tracks starts before it is approved
   ([decision 0016](decisions/0016-app-design-before-app-code.md)). `delete-one-item`
   is the one thing the server lacks
   ([decision 0082](decisions/0082-one-trashed-item-can-be-deleted-for-good.md)); it
   touches the server's items, purge and API, which no track in flight changes, and may
-  start at once, beside the design. `gnome-trash-inbox` waits for both, since its
-  first slice builds the core's commands the design settles, the delete among them.
-  It meets `gnome-suggestions`, `backlog-gnome` and `formats-clients` in the GNOME
-  window, grid and viewer: of each such pair, one runs after the other even where the
-  table lets both start. The approved design may cut its three GNOME slices
-  differently; the roadmap's lines are then rewritten in the design slice's pull
-  request.
+  start at once, beside the design. The design cut the build in two (owner,
+  2026-12-23,
+  [decision 0083](decisions/0083-how-the-gnome-app-acts-on-one-items-state.md)):
+  `item-states` is the core's, two slices of subtle work in the shell, the viewer and
+  the grid, and waits for the design and for `delete-one-item`, whose call its delete
+  uses; `gnome-trash-inbox` is the app's three slices and waits for `item-states`.
+  `item-states` meets no GNOME track. `gnome-trash-inbox` meets `gnome-suggestions`,
+  `backlog-gnome` and `formats-clients` in the GNOME window, grid and viewer: of each
+  such pair, one runs after the other even where the table lets both start.
 - `formats-server`, `vm-formats` and `formats-clients` build
   [decision 0071](decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md):
   Hoard takes only media, in a fixed set of formats, and the server converts into it
@@ -455,21 +458,39 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   for both apps
   ([decision 0081](decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)).
 - [ ] `vm-item-states` (large; after `design-gnome-trash-inbox`, `delete-one-item`):
-  the core changes an item's state as [core.md](design/core.md) gives it after the
-  design slice: commands that move an item to the Trash, restore it, mark it triaged
-  and delete it for good, and one that empties the Trash and follows its job, each
-  answering with a typed reason when it fails; the viewer and the grid under it
-  meeting this device's own change as they meet another device's; the shell's
-  abilities to triage and to delete for good. A command for each in the developer
-  client where it has none.
-- [ ] `gnome-item-states` (medium; after `vm-item-states`): Move to Trash and Mark as
-  Triaged, from the viewer and from an item in the grid, as the design slice gives
-  them in [gnome-screens.md](design/gnome-screens.md).
+  the core changes an item's state as
+  [core.md](design/core.md#an-items-state) gives it: the shell's commands that move an
+  item to the Trash, restore it, mark it triaged, put it back in the Inbox, delete it
+  for good and ask for the Trash to be emptied, each answering a `StateError`, taken at
+  its first poll and sent in order; the abilities `triage` and `delete_for_good`;
+  `ShellState::emptying`, made from the `purge` job's events; the viewer's item saying
+  whether it is in the Inbox and in the Trash, and `ViewerStatus::Trashed` apart from
+  `Gone`. A command in the developer client for any call that has none.
+- [ ] `vm-viewer-run` (large; after `vm-item-states`): a grid under an open viewer
+  keeps each item this device took out as departed, at its position, reads on past it
+  with nothing skipped or shown twice, takes it back at an undo, and forgets the
+  departed and reloads in place when its last viewer is dropped, with no pill;
+  `ViewerState::tile` counts no departed item
+  ([core.md](design/core.md#an-items-state), "A grid under an open viewer").
+- [ ] `gnome-item-states` (medium; after `vm-viewer-run`): Move to Trash and Mark as
+  Triaged, on a tile and in the viewer, with their keys, toasts and Undo, what the grid
+  and the viewer do after, the page In the Trash, each failure, what each role sees,
+  the two keys in Keyboard Shortcuts and the wait at quitting: all of
+  [An item's state](design/gnome-screens.md#an-items-state) and what it adds to the
+  [tile's menu](design/gnome-screens.md#the-tiles-menu), the viewer's
+  [header](design/gnome-screens.md#header), [item menu](design/gnome-screens.md#the-two-menus)
+  and [states](design/gnome-screens.md#states-1).
 - [ ] `gnome-trash-place` (medium; after `gnome-item-states`): the Trash is a place in
-  the sidebar for those who may see it, with its grid, its order, its empty state and
-  its viewer, and Restore on an item.
+  the sidebar for someone who may see it, with its header, its grid and order, the row
+  above the grid with its count, its empty state, its tile's menu, Restore, and its
+  viewer with details that only show
+  ([The Trash](design/gnome-screens.md#the-trash): Its grid, Restore, The Trash's
+  viewer, The narrow window).
 - [ ] `gnome-delete-for-good` (medium; after `gnome-trash-place`): for an admin, Delete
-  on an item in the Trash and Empty Trash with its progress, each asking first.
+  Permanently on an item in the Trash and Empty Trash with its progress, each asking
+  first, and what each says when it fails
+  ([Delete Permanently](design/gnome-screens.md#delete-permanently),
+  [Empty Trash](design/gnome-screens.md#empty-trash)).
 
 ### Development copy
 

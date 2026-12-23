@@ -30,7 +30,7 @@ be planned with no design question left open.
       this list.
 - [ ] Mockups of these are in `docs/design/mockups/gnome/`, each with its render and
       its callouts cited from the text, the gallery regenerated, and the map
-      (`map/gnome`) and the mockups that draw the sidebar or the two menus agreeing
+      (`map/gnome`), `library` and the legends of the two menus' pictures agreeing
       with the text. Shown by `git status` after `render.py` reporting nothing changed.
 - [ ] [interaction.md](../design/interaction.md) says what acting on an item's state is
       in the model both apps share and what the shell, a grid and the viewer need from
@@ -41,8 +41,8 @@ be planned with no design question left open.
 - [ ] The row for this slice is gone from the open questions of
       [README.md](../design/README.md), and nothing the four build slices depend on is
       marked Open or Proposed. Shown by `grep`.
-- [ ] The roadmap lines of `vm-item-states`, `gnome-item-states`, `gnome-trash-place`
-      and `gnome-delete-for-good` name the sections each builds, recut if the design
+- [ ] The roadmap lines of `vm-item-states`, `vm-viewer-run`, `gnome-item-states`,
+      `gnome-trash-place` and `gnome-delete-for-good` name the sections each builds, recut if the design
       asks for it, and the reviewer, given those lines and the design, finds no question
       a plan of each would have to put to the owner.
 - [ ] A decision record holds what the owner chose where it changes a design or a
@@ -162,6 +162,40 @@ What the reading found that the design stands on:
 - The shell has `see_trash` (`triage`) and `administer`; nothing yet says `empty_trash`.
 - The description row saves on Ctrl+Enter, so that key is not free for triage.
 
+Written on 2026-12-23: in `gnome-screens.md` the sections An item's state and The
+Trash, with the sidebar, the tile's menu, the grid's and the viewer's keys, the
+viewer's header, item menu and states, the details in the Trash, Keyboard Shortcuts,
+reasons in words, what the core is asked for and what is left to the build; in
+`interaction.md` Acting on an item's state, GNOME's Inbox and Trash, and what the
+shell, a grid and the viewer need from the core; in `core.md` An item's state; six
+mockups (`item-actions`, `viewer-trashed`, `trash`, `trash-states`, `trash-viewer`,
+`item-states-narrow`), with `library`, the map and two legends brought into line;
+decision 0083; the roadmap's lines; the open question's row. Issue #315 filed for the
+flaw the design found and closes only in part.
+
+Found in writing it: the library's snapshot does not hold positions still when an item
+leaves a place, so a run that does not move needs the core's grid to keep departed
+items and read on past them. Put to the owner again with the design.
+
+Approved by the owner on 2026-12-23, by the question tool: the design and the
+mockups; keeping the run still, knowing what it asks of the core; and the build cut
+into two tracks, `item-states` (`vm-item-states`, `vm-viewer-run`) and
+`gnome-trash-inbox` (its three GNOME slices).
+
+A change to the plan, told to the owner with the approval: only `library` and `trash`
+draw the sidebar's Trash row; the other pictures of the sidebar are left as they are,
+and `gnome-screens.md` says so.
+
+Settled by the session in writing the design, and listed to the owner at approval:
+Ctrl+M marks triaged, Delete moves to the Trash, and in the Trash Delete is Delete
+Permanently; Restore has no key and no toast; the Trash's header shows its name where
+the search is; the row above its grid holds the count and Empty Trash. Settled by the
+session and not listed: the tile dims while its action is on its way; Undo in the
+viewer goes back to the item; one toast at a time; the wording of the toasts, the
+dialogs and the failures; the commands are the shell's; `TrashEmptying` and when it is
+`Failed`.
+
 ## Next step
 
-Write the design, step 2 of the plan onward.
+`finish-slice`, step 5: the review on the extra-large model over the diff from
+`d75d2eaa^`, then sort and fix its findings, tick the checks and close.

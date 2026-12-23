@@ -238,8 +238,10 @@ temporary copy here and the callers would not change.
   blob with no row is harmless leftover, which the reconcile job of `trash-purge` finds;
   a row with no blob is a bug.
 - **Whether a blob may be removed is decided against the database**, by the `purge` and
-  `reconcile` jobs, which must hold to what ingest does at the same moment: a blob that
-  an ingest has just found "already stored" and is about to reference must not be
+  `reconcile` jobs, by the request that deletes [one trashed item](#trash) and by the
+  jobs that [refuse](#from-a-file-to-a-ready-item) an item, which must hold to what
+  ingest does at the same moment: a blob that an ingest has just found
+  "already stored" and is about to reference must not be
   removed under it. The store's [gate](#blob-store) keeps the two apart (owner's choice,
   2026-12-09, over having the commit's write check that each file is still there, which
   would lose that upload; [decision
@@ -368,7 +370,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   enqueues `thumbnails`, so each finds a job pending and
   `thumbnails` is the one that makes the item ready, its first notice carrying the
   device that committed it: that device reloads at once, others read "may have
-  changed". No `items_changed` names a processing item but `purge`'s, so nothing about
+  changed". No `items_changed` names a processing item but one that says it was deleted
+  from the Trash ([Events](#events)), so nothing about
   a tile changes after it appears. Each item's own jobs end and announce it, so a second item sharing
   a blob whose thumbnails exist is announced as the first was (issue #108). A job
   requeued by a stop or a crash leaves the item processing until it ends; an item
@@ -400,9 +403,10 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   each `blobs` row they referred to that no version, attachment or [upload](#uploads)
   refers to; remove those blobs' files and both thumbnails; drop the guard; publish
   `items_changed` with the batch's ready items, places `trash` and the asking device, the
-  sensitive ones in a notice of their own with `hidden`. Its processing items are
+  sensitive ones in a notice of their own with `hidden`. `purge::delete_for_good` holds
+  this order, for this job and for deleting [one item](#trash). Its processing items are
   named in those notices too, after the ready ones (`purge::Batch::processing`, with
-  each one's sensitivity), the only `items_changed` that names a processing item, so that an
+  each one's sensitivity), so that an
   upload waiting for one reads it at once and finds it gone (owner's choice,
   2026-12-17, issue #198); an item hidden while processing from an uploader who does
   not see sensitive items still leaves that upload waiting until its stream next
@@ -1468,10 +1472,11 @@ served, so the uploader and Show reach it. Its tags and collections are written 
 commit and show once it is ready. Becoming ready sets neither the changed date nor
 changed by: it is not an edit. `PATCH /api/items/{id}` changes the other states of a
 processing item and leaves it processing. No `items_changed` names a processing item
-but the Trash's emptying: its commit, its probe and any edit to it (its states, tags,
-fields or collections) publish nothing about it, and the notice that makes it ready is
-its first, or the `item_refused` that refuses it its only one. The Trash's emptying
-purges a trashed processing item too, naming it in its notice ([Jobs](#jobs)).
+but one that says it was deleted from the Trash: its commit, its probe and any edit to
+it (its states, tags, fields or collections) publish nothing about it, and
+the notice that makes it ready is its first, or the `item_refused` that refuses it its only one. Emptying the Trash
+([Jobs](#jobs)) and deleting [one item](#trash) in it delete a trashed processing item
+too, naming it in their notices.
 
 `GET /api/items/processing` (`empty_trash`, operation `processing_items`) answers
 `{"count": n}`, `hoard_api::ProcessingItems`: how many items have `processing` set, in
@@ -1770,7 +1775,7 @@ a `GridRange` of its matches:
 
 ### Trash
 
-Built by `trash-purge`, in `api::trash` ([decision
+Built by `trash-purge` and `delete-one-item`, in `api::trash` ([decision
 0049](../decisions/0049-the-trash-is-emptied-by-a-job-behind-a-gate.md)). The Trash's grid
 is under [Grids](#grids); like every grid it leaves out a [processing](#items) item.
 A processing item reaches the Trash only by `PATCH /api/items/{id}`; the `purge` job
@@ -1785,20 +1790,24 @@ asking device, and answers 202 `{"job": <id>}`, `hoard_api::TrashEmptying`. The 
 progress comes as `job` events and each batch it deletes as `items_changed`
 ([Events](#events)).
 
-`DELETE /api/items/{id}` (`empty_trash`; operation `delete_item`; slice
-`delete-one-item`, [decision
+`DELETE /api/items/{id}` (`empty_trash`; operation `delete_item`; [decision
 0082](../decisions/0082-one-trashed-item-can-be-deleted-for-good.md)) deletes for good
 one item that is in the Trash, and answers 204 once it is gone. It is no job: under the
-store's `Removal`, one write deletes the item as a [`purge`](#jobs) batch of one does,
-through the same code (its pages, versions, attachments, tags, collection memberships
-and field values, then each `blobs` row it referred to that no version, attachment or
+store's `Removal`, one write (`purge::one`) deletes the item as a [`purge`](#jobs) batch
+of one, through the code the job's batches use, `purge::delete_for_good` (its
+pages, versions, attachments, tags, collection memberships and field values, then each
+`blobs` row it referred to that no version, attachment or
 [upload](#uploads) refers to); those blobs' files and thumbnails are removed, the guard
 dropped, and `items_changed` published with the item, places `trash` and the asking
-device, `hidden` for a sensitive item. A processing item in the Trash is deleted and
-named in the notice, as `purge` names one. An item that is not in the Trash is
-`not_trashed`, and nothing is deleted: deleting for good is always a second step after
-the Trash. An ID that is no item, or a sensitive item for a caller who does not see
-them, is `not_found`. A file that cannot be removed is logged and left for
+device, `hidden` for a sensitive item. This runs in a task of its own counted in
+`AppState::in_flight`, as a commit does, so a request dropped meanwhile still finishes
+and a stopping server waits for it within `DRAIN_DEADLINE`. A processing item in the
+Trash is deleted and named in the notice, as `purge` names one. An item
+that is not in the Trash is `not_trashed`, and nothing is deleted: deleting for good is
+always a second step after the Trash. The write decides, so an item restored while the request waits for the
+`Removal` is kept. An ID that is no item (one [refused](#from-a-file-to-a-ready-item) or
+purged included), or a sensitive item for a caller who does not see them, is
+`not_found`. A file that cannot be removed is logged and left for
 [`reconcile`](#jobs); the item is gone all the same. The Trash has Restore and Delete on
 an item and Empty for all of it ([interaction.md](interaction.md)).
 
@@ -2041,7 +2050,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `items::State::places` before and after, which says All when not trashed, the Inbox when
   not trashed and in it, the Trash when trashed; `hidden` is whether the items were
   sensitive both before and after. No `items_changed` names a [processing](#items) item
-  but `purge`'s: each other publisher below leaves one out. `PATCH /api/items/{id}` does so now, and so does
+  but those of the `purge` job and of `DELETE /api/items/{id}`: each other publisher
+  below leaves one out. `PATCH /api/items/{id}` does so now, and so does
   `POST /api/items` ([Ingest](#ingest)) for an item it found; the `probe` job does so
   with `device: None`, the item's places and its sensitivity as `hidden`, when it
   changed something of a ready item; whichever of an item's `probe` and `thumbnails`
@@ -2049,6 +2059,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   so that device reloads at once and others read "may have changed". The `purge` job publishes once per batch with
   the device that asked for the emptying and places `trash`, its sensitive items in a
   notice of their own, its processing items named beside the ready ones ([Jobs](#jobs)).
+  `DELETE /api/items/{id}` ([Trash](#trash)) publishes one the same way, naming its item,
+  ready or processing, once its files are removed.
   A refused item is announced with `events.item_refused(Refusal { item, reason, device,
   hidden })`, by the `probe` that refuses it once its files are removed, or by the
   runner after the write that ends a `probe` failed for good, `hidden` its sensitivity;
@@ -2413,7 +2425,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `crates/hoard-server/migrations/` | The numbered migrations |
 | `hoard_server::thumbnails` | The [thumbnails](#derivatives): `Thumbnails` (the files in `derivatives/`: `open`, `path`, `write`, `remove`, `list`; `AppState` and the jobs' `Context` hold one), `Size`, and the `MakeThumbnails` job with its pipeline in `thumbnails::make` and its sources in `thumbnails::decode` |
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `enqueue_unless_pending`, `kinds()` (every kind the server works) and the runner, `Jobs` |
-| `hoard_server::purge` | Emptying the Trash: the `Purge` job and `batch`, one batch's write ([Jobs](#jobs)). `api::trash` has `POST /api/trash/empty` |
+| `hoard_server::purge` | Deleting items in the Trash for good: the `Purge` job that empties it and `batch`, one batch's write ([Jobs](#jobs)); `one`, the write that deletes [one item](#trash); `delete_for_good`, the order of gate, write, files and notices both keep. `api::trash` has `POST /api/trash/empty` and `DELETE /api/items/{id}` |
 | `hoard_server::reconcile` | The `Reconcile` job, which holds stored files and deletes thumbnails no row names, puts back held files a row names, folder by folder, and deletes files held for 30 days ([Jobs](#jobs)) |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |

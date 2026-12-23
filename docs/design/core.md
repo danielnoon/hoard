@@ -64,7 +64,9 @@ platform, and leaves rendering and navigation to each toolkit.
   the version with `original: true`, and a refused item's read as `ClientError`'s words:
   `refused with 410 (NotMedia): ...` or `(NotConvertible)`.
   `empty_trash` (`POST /api/trash/empty`) answers the `purge` job's ID, and `hoard-dev
-  empty-trash` prints it. The two media operations are not calls: `file_request` and
+  empty-trash` prints it. `delete_item` (`DELETE /api/items/{id}`) deletes for good one
+  item that is in the Trash, one that is not being refused `not_trashed`, and `hoard-dev
+  item-delete <id>` calls it. The two media operations are not calls: `file_request` and
   `thumbnail_request` (`ThumbnailSize::Small` or `Large`, 256 or 512 pixels) build the
   `GET` request, with the `Authorization` header when the client holds a token, and send
   nothing, because the platform's image and video loaders fetch the bytes

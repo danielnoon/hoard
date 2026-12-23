@@ -20,36 +20,36 @@ An admin can delete for good one item that is in the Trash, with
 
 Server, each shown by a named test in `crates/hoard-server` against a scratch library:
 
-- [ ] A trashed item is deleted: 204 with no body; the item then reads 404; the file and
+- [x] A trashed item is deleted: 204 with no body; the item then reads 404; the file and
       both thumbnails of a blob nothing else refers to are gone when the answer arrives,
       and a blob another item refers to keeps its row, file and thumbnails.
-- [ ] An item not in the Trash is 409 `not_trashed`, and the item, its rows and files stay.
-- [ ] An ID that is no item is 404 `not_found`; so is a trashed sensitive item for an
+- [x] An item not in the Trash is 409 `not_trashed`, and the item, its rows and files stay.
+- [x] An ID that is no item is 404 `not_found`; so is a trashed sensitive item for an
       admin who does not see sensitive items, and it stays; an admin who sees them
       deletes it.
-- [ ] An editor is 403 `forbidden` and a request with no token 401, and nothing is deleted.
-- [ ] One `items_changed` is published, with the item, places `["trash"]` and the asking
+- [x] An editor is 403 `forbidden` and a request with no token 401, and nothing is deleted.
+- [x] One `items_changed` is published, with the item, places `["trash"]` and the asking
       device; hidden for a sensitive item. A processing item in the Trash is deleted and
       named the same way.
-- [ ] A blob a commit adopts again while the delete waits at the gate keeps its file.
-- [ ] An item restored while the delete waits at the gate is kept, and the answer is
+- [x] A blob a commit adopts again while the delete waits at the gate keeps its file.
+- [x] An item restored while the delete waits at the gate is kept, and the answer is
       `not_trashed`.
-- [ ] A delete that waits behind a `purge` job which takes the same item answers
+- [x] A delete that waits behind a `purge` job which takes the same item answers
       `not_found`; the item is named in one notice only.
-- [ ] A request dropped while it waits at the gate still finishes: the item and its files
+- [x] A request dropped while it waits at the gate still finishes: the item and its files
       go and the notice is published; and the task counts in `AppState::in_flight`.
-- [ ] A blob whose file cannot be removed: 204, the item gone, the notice published.
-- [ ] The existing tests of `purge` and of refusing an item (`tests/purge.rs`,
+- [x] A blob whose file cannot be removed: 204, the item gone, the notice published.
+- [x] The existing tests of `purge` and of refusing an item (`tests/purge.rs`,
       `purge`'s unit tests, `tests/probe.rs`) pass with their assertions unchanged.
 
 The rest:
 
-- [ ] `crates/hoard-api/openapi.json` has the operation `delete_item` and the code
+- [x] `crates/hoard-api/openapi.json` has the operation `delete_item` and the code
       `not_trashed`, and is what `cargo xtask openapi` writes.
-- [ ] `ApiClient::delete_item` sends a `DELETE` with no body; against a real server it
+- [x] `ApiClient::delete_item` sends a `DELETE` with no body; against a real server it
       is refused `(409, NotTrashed)` before the item is trashed and deletes it after,
       over the socket and over TCP (`crates/hoard-core/tests/api_client.rs`).
-- [ ] `hoard-dev item-delete <id>` parses, and calls it.
+- [x] `hoard-dev item-delete <id>` parses, and calls it.
 - [ ] CI's full check passes on the pull request's head commit.
 
 ## Out of scope
@@ -146,8 +146,10 @@ Run, each narrowed and under `timeout`: `cargo test -p hoard-server --lib purge`
 
 Approved by the owner, 2026-12-23.
 
-Nothing built yet. The draft pull request is danielnoon/hoard#313.
+Built, all nine steps, 2026-12-23; the narrowed tests and lints pass locally. CI has not
+run on it. The draft pull request is danielnoon/hoard#313.
 
 ## Next step
 
-Step 1 of the plan: `ErrorCode::NotTrashed` and its status.
+The orchestrator checks and reviews the slice, pushes, and reads CI's full check on the
+head commit.

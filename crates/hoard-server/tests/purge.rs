@@ -753,9 +753,13 @@ async fn a_stopping_server_waits_for_a_delete_in_progress() {
     let state = server.state();
     let mut hub = state.events.subscribe(None);
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let running = tokio::spawn(server.run(async {
-        let _ = stopped.await;
-    }));
+    let running = tokio::spawn(server.run_draining_for(
+        async {
+            let _ = stopped.await;
+        },
+        // Long past any hang bound: the stop must end with the delete, not at the deadline.
+        Duration::from_secs(3600),
+    ));
     // The reconcile at the start takes the gate too, so it ends first.
     let reconciled = async {
         loop {

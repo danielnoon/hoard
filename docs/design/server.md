@@ -2253,8 +2253,8 @@ The steps, in this order:
    write's error is answered, so the client can retry `POST /api/items` without
    re-uploading the bytes (owner's choice, 2026-12-14, issue #96). `reconcile`,
    `purge` and the [delete of one item](#trash) keep blobs named by live
-   `uploads.blob_id` rows until those uploads are committed, deleted, or swept as expired. The file is stored before the row that names
-   it commits ([above](#what-the-code-around-the-store-must-hold-to)).
+   `uploads.blob_id` rows until those uploads are committed, deleted, or swept as
+   expired. The file is stored before the row that names it commits ([above](#what-the-code-around-the-store-must-hold-to)).
 
 `added` makes the item [processing](#items): it is in no list until its `probe` and
 `thumbnails` jobs have ended, and `thumbnails`, which the probe's end enqueues,

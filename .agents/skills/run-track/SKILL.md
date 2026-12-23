@@ -116,6 +116,27 @@ can show still goes under "Not verified".
 
 ## 5. After the merge
 
-Remove the worktree and delete the branch. If that was the last unticked slice of its
-milestone, use the `hygiene` skill, whether or not another milestone's tracks are still
-running.
+A merged track leaves nothing of its own on the owner's disk. When the owner or another
+session says the pull request merged, confirm it (`gh pr view --json state,mergedAt`),
+then, in this order:
+
+1. **Stop what this session started**: the development copy, servers, emulators, Gradle
+   daemons (`./gradlew --stop`), background commands.
+2. **Delete the worktree's build output**, by name: `target/`, `android/.gradle/`,
+   `android/.kotlin/`, `android/build/`, `android/app/build/`, `.flatpak-builder/` and
+   `flatpak/build-dir/`. Name them: `git clean -X` run in the main checkout would
+   delete every session's worktree.
+3. **Delete what this session made outside the worktree**: its files in the scratch
+   directory, scratch libraries and servers' data, screenshots and logs, the images
+   already attached to the pull request.
+4. **Remove the worktree and delete the branch.** A session cannot remove the worktree
+   it runs in: tell the owner the session is ready to archive, which removes it.
+
+Done when `du -sh` of the worktree is back to the size of its source, and you have told
+the owner that figure and what, if anything, you left and why.
+
+A track that ends without a merge (closed, or handed to a fresh session) does steps 1
+to 3 as well; a hand-off keeps the worktree and the branch.
+
+If that was the last unticked slice of its milestone, use the `hygiene` skill, whether
+or not another milestone's tracks are still running.

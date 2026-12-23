@@ -448,7 +448,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `neighbourTile` are its rules. `Gestures.kt` (no Android types, `GesturesTest`) holds the gesture rules:
   `dragIntent` (the first 8 dp decide: sideways pages, down closes, up opens the
   details), `dragAction` (what a decided drag does: up opens the details, down with the sheet open
-  closes it rather than the viewer, down with the pane open closes the viewer, nothing while zoomed in), `closes` (past a third of the height or a flick of 1,000 dp/s), `dragScale`,
+  closes it rather than the viewer, down with the pane open closes the viewer, nothing while zoomed in), `Swipe` (one gesture from the first finger to the last: decided once, then the viewer's or the pager's to its end), `closes` (past `CLOSE_DISTANCE_DP`, 56 dp, or a flick of 1,000 dp/s), `dragScale`,
   `dragBackdrop`, `doubleTap` (full size, or twice the fit when full size is smaller),
   `zoomLimit` (four times full size, or twice the fit when that is more, from `fitScale`),
   `prevNextShown`, `idleHidesBars` (a still pointer does not hide the bars under the More
@@ -461,7 +461,10 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   second; Ctrl with the wheel zooms, and Telephoto takes no keys, since Left and Right
   page), the pages beside it their tile's thumbnail. Zoomed in, the pager and the swipe down
   are off, so a drag only pans. The swipe down is the viewer's own `pointerInput` in the
-  initial pass over the pager; a second finger before the 8 dp is Telephoto's pinch. The
+  initial pass over the pager; a second finger before the 8 dp is Telephoto's pinch. Once an
+  up or down swipe is decided it takes every finger's moves until all are up, so neither the
+  pager nor the picture moves under it, and one the media followed always ends in a close or
+  a return, a gesture Android takes away being a return. The
   media grows from its tile and shrinks back into it by hand, from the tile's bounds in
   `LocalTileSpots` and the thumbnail's shape (no `SharedTransitionLayout`): the exit runs
   from `onRemove` once popped, after `GridHolder.reveal` has scrolled the tile into view; a
@@ -494,7 +497,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `DetailsSheet`, a sheet of our own over `AnchoredDraggable` (anchors `Closed`, `Half` and
   `Full`, `Half` only from 480 dp high, 640 dp wide at most), with a nested scroll connection
   so a drag up on the contents moves the sheet first and a pull down from their top moves it
-  down; the media's box is laid out above the sheet's top (`DetailsSheetState.mediaBottom`,
+  down; `DetailsSheetState.follow` brings it to the stop the details' state says from wherever
+  an animation cut short left it, it is taken off the screen only once it lies shut, and a
+  finger that brings it to the other stop changes the details' state; the media's box is laid out above the sheet's top (`DetailsSheetState.mediaBottom`,
   read in the layout phase), so the picture is fitted into what is left and the viewer's own
   size, origin and grow and shrink follow that box (at the stop the sheet opens at, so the grow
   starts from the right size). The media box is one `Row` child in both layouts, so crossing 840 dp does not make
@@ -811,6 +816,19 @@ How it meets [the contract](core.md#the-contract):
   network or the tailnet), and OkHttp's read, write and call timeouts off. It takes an
   `OkHttpClient` to derive from, so the image loader and the media player can later share
   its pool.
+- **A read on a dead connection is sent again, once.** The server closes a connection
+  idle for 30 seconds ([server.md](server.md#listening)) and every one when it stops, and
+  OkHttp does not look whether a kept connection is still open before it sends a `GET` on
+  it. With retries off that `GET` fails as `ConnectionLost` ("unexpected end of stream"),
+  which a screen shows as "The library did not answer" (seen on the owner's phone as an
+  item that would not load once, 2026-12-22; `ClosedConnectionTest`). So a `GET` or `HEAD`
+  that lost a connection an earlier request had opened, before an answer's head came, is
+  sent once more, within the same time limit, after the pool's other idle connections are
+  dropped. A request that changes something, one that opened its own connection, and the
+  second try are not sent again. The app's `OkHttpClient` also keeps an idle connection
+  for 20 seconds rather than OkHttp's five minutes, so that most are gone before the
+  server closes them; that alone is not enough, since the clock it counts by stands still
+  while the phone sleeps.
 - **A 503 is not resent.** OkHttp sends a request again when it is answered by a 503
   with `Retry-After: 0`, and no setting stops it (`RetryAndFollowUpInterceptor`, OkHttp
   5.5.1; its 408 retry does obey `retryOnConnectionFailure`). The suite's
@@ -866,8 +884,7 @@ How it meets [the contract](core.md#the-contract):
   with a network interceptor that stripped `content-encoding` added for one run,
   `compressed_response_arrives_decoded` failed with the raw gzip bytes: the case does
   exercise OkHttp's decoding.
-- **Not observed:** whether a stale pooled connection, with retries off, reaches the
-  core as `ConnectionLost`; nothing in the suite provokes one. A TLS handshake has no
+- **Not observed:** a TLS handshake has no
   limit of its own: with `readTimeout` off, a stalled one is bounded by the call's
   limit, not the 10-second connect limit (issue #39).
 

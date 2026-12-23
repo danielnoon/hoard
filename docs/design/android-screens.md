@@ -660,7 +660,7 @@ the media on a gradient, under the status bar:
 | Do this | With |
 |---|---|
 | Previous, next | Swipe right, left |
-| Back to the grid | Back, or swipe the media down: it follows the finger, shrinks, and past a third of the screen's height or with a flick it closes; let go sooner and it returns |
+| Back to the grid | Back, or swipe the media down: it follows the finger, shrinks, and past 56 dp, the distance at which Material lets go of a sheet, or with a flick it closes; let go sooner and it returns |
 | Details | Swipe up on the media, or the button |
 | Hide or show the bars | Tap |
 | Zoom a picture | Pinch; double tap; drag to pan |
@@ -682,7 +682,10 @@ the media on a gradient, under the status bar:
     gives the other gestures back.
   - A drag that starts sideways belongs to the pager; one that starts downwards closes;
     one that starts upwards opens the details. The first 8 dp decide, and the gesture
-    keeps its meaning until the finger lifts.
+    keeps its meaning until the finger lifts: an up or down swipe that goes on sideways
+    does not change item, and a sideways one that goes on up or down does nothing else.
+    However a gesture ends, the media and the sheet come to rest open or closed, never in
+    between (owner, 2026-12-22).
   - With the details sheet open, a drag on the sheet moves the sheet, and a swipe down
     on the media closes the sheet, not the viewer.
   - A drag that starts on a video's seek bar seeks.

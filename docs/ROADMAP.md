@@ -75,7 +75,7 @@ its own session; how many run at once is the owner's call.
 | `android-search` | `android-search` | `android-library` |
 | `android-viewer` | `android-viewer`, `android-details`, `android-playback`, `android-background-playback` | `android-library` |
 | `android-viewer-fixes` | `android-viewer-fixes`, `android-banner` | `android-viewer` |
-| `android-release` | `android-release-build` | `android-viewer`, `android-viewer-fixes`, `backlog-android` |
+| `android-release` | `android-release-build` | `android-viewer`, `android-viewer-fixes`, `backlog-android`, `pairing-addresses` |
 | `backlog-flaky` | `flaky-tests`, `waits-core-models`, `waits-core-runtime`, `waits-server` | nothing |
 | `backlog-waits-lint` | `waits-lint` | `backlog-flaky` |
 | `backlog-tooling` | `tooling-pins` | `android-pairing` |
@@ -87,6 +87,7 @@ its own session; how many run at once is the owner's call.
 | `backlog-core` | `uploads-hardening`, `core-libraries`, `dev-client-hardening`, `grid-and-query` | `items-ready`, `vm-formats` |
 | `backlog-gnome` | `gnome-supervisor`, `gnome-background-sharing` | `gnome-adding` |
 | `backlog-android` | `android-pairing-hardening`, `android-screens` | `android-viewer` |
+| `pairing-addresses` | `prove-and-addresses`, `core-pairing-addresses`, `core-address-choice`, `android-addresses` | `backlog-android`, `backlog-core` |
 
 - A backlog track's "Starts after" keeps it from running beside a feature track that
   changes the same code: the GNOME and Android ones run after their app's feature
@@ -142,6 +143,16 @@ its own session; how many run at once is the owner's call.
   developer client. It meets `gnome-editing`, `formats-clients` and `backlog-gnome` in
   those files: of each such pair, one runs after the other even where the table lets
   both start.
+- `pairing-addresses` builds
+  [decision 0080](decisions/0080-a-pairing-code-carries-every-address.md): a code
+  carries every address, and a library proves itself before it gets a token. It runs
+  through the server, the core and the Android app in one track, since each slice
+  stands on the one before and the pairing they change cannot be half done: a server
+  that makes the new link and an app that reads the old one do not pair. It waits for
+  `backlog-android`, which changes the same pairing code in the Android app. Every
+  device is paired again once it merges. The GNOME app has no slice: the Share dialog
+  draws whatever link the server makes, and the owner scanning its denser code is part
+  of `android-addresses`.
 - Tracks meet each other in `Cargo.lock`, `docs/design/dependencies.md`, the checked-in
   OpenAPI document, the numbered migrations, the decision index, `strings/catalog.toml`
   and the files generated from it, and each app's tracks in its manifest, its build
@@ -527,6 +538,38 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   on the owner's phone: the keep rules for JNA and the bindings, the ABIs that ship, and
   a run on a 16 KB system if one can be had ([android.md](design/android.md#open)).
   Takes issues #12, #13 and #14.
+
+### Pairing over every address
+
+Takes issue #298. The design is [auth.md](design/auth.md#proving-the-library),
+[server.md](design/server.md#listening), [core.md](design/core.md#addresses) and
+[android.md](design/android.md#network).
+
+- [ ] `prove-and-addresses` (large; after `backlog-core`): the server's links name
+  every address the listener reports, as `to`; `server-info` gives the library's ID;
+  `POST /api/prove` answers a challenge with the hash keyed by the device's token hash,
+  and for an unknown device with one that matches no one; `GET /api/me` gives the
+  listener's addresses. Large for the proof, a security check of Hoard's own.
+- [ ] `core-pairing-addresses` (medium; after `prove-and-addresses`): the core reads
+  the new link and says an older one needs the library updated; `look` and `pair` ask
+  every address at once and go on at the one chosen; a library is kept by its ID with
+  all its addresses, in `libraries.json` version 2, version 1 read as it is; the
+  developer client follows.
+- [ ] `core-address-choice` (large; after `core-pairing-addresses`): a paired library's
+  address is chosen by proof before any request carries the token, again when a
+  request cannot connect and when the platform says the network changed; a failed
+  proof with the library's ID is no longer paired; the addresses in `me` are kept; the
+  platform's gate holds addresses back and the connection says which. BLAKE3 joins the
+  core. Large for the race and for the rule that no token goes to an address that has
+  not passed.
+- [ ] `android-addresses` (medium; after `core-address-choice`): the app's gate holds
+  back local addresses without the permission, the prompt comes when nothing else
+  answered, at pairing and later, and the app says when the network changed; No answer
+  names every address tried; an older library's link has its page; what is cached is
+  kept across addresses. The owner pairs from the Share dialog's code at home with
+  Tailscale off, opens the library away with it on, and back
+  ([the local network](design/android-screens.md#the-local-network)). What issue #14
+  leaves to observe is tried where the owner's devices allow.
 
 ### Backlog
 

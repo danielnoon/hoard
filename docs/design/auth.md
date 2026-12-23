@@ -129,16 +129,24 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   a QR code and a link. Opening it in a client creates the user and pairs that device.
 - **Add a device (existing user):** a signed-in device shows a QR code and the same
   code as a link; the new device scans or opens it and is paired to the same user.
-- The code payload includes the server's address, so nothing is typed.
+- The code payload includes every address the server reports, so nothing is typed and
+  a device can pair over whichever of them it can reach.
 - A client shows what a code carries before using it: the library's name, the user and
   the role, which it asks the server for. Reading a code does not consume it, and
   neither does a server that cannot be reached ([interaction.md](interaction.md#pairing)).
 - A code is 128 random bits written as 32 lowercase hex characters (read in either
   case); the server keeps only its BLAKE3 hash, as for tokens. Its link, which the QR
   code holds too, is
-  `hoard://pair?at=<base URL, percent-encoded>&code=<code>`, with the first address the
-  [network listener](server.md#listening) reports as `at`; a full URL leaves room for
-  an `https://` address later. Android opens an app from a link to a self-hosted server
+  `hoard://pair?to=<base URL, percent-encoded>&to=<another>&code=<code>`, with one `to`
+  for each address the [network listener](server.md#listening) reports, in its order,
+  Tailscale's first; a full URL leaves room for an `https://` address later. It has no
+  `at`, the one address a link carried before, so an app from before refuses it as not
+  a Hoard code, and a link with `at` and no `to` is an older library's, which a client
+  says needs updating (owner's choice, 2026-12-22, over a link older apps could read;
+  [decision 0080](../decisions/0080-a-pairing-code-carries-every-address.md)). A client
+  asks every address at once and pairs over the one it would [choose](#choosing-an-address).
+  Pairing is not [proved](#proving-the-library): the new device has no token yet, and
+  a code works once, for a short time. Android opens an app from a link to a self-hosted server
   only through a scheme of the app's own, and any installed app can claim such a
   scheme; that is accepted because a code works once, for a short time, and its maker
   learns which device used it (owner's choice, 2026-12-09;
@@ -179,6 +187,54 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   is not the risk, and each listener's cap on open connections bounds what a peer can
   hold open (owner's choice, 2026-12-13, with `server-connections`;
   [server.md](server.md#listening)).
+
+## Proving the library
+
+A device keeps addresses that exist on other networks too: `192.168.1.20` is someone
+else's machine in another house, perhaps another Hoard. So a device never sends its
+token over plain HTTP to an address that has not just proved it is the device's library
+(owner's choice, 2026-12-22, over comparing the library's ID, over no check and over
+HTTPS with a pinned certificate;
+[decision 0080](../decisions/0080-a-pairing-code-carries-every-address.md)).
+
+- `POST /api/prove` takes no credential: `{"device": <the device's ID>, "challenge":
+  "<64 hex>"}`, 32 random bytes the device makes for this one request. The answer is
+  `{"library_id", "proof"}`: `proof` is the BLAKE3 keyed hash, as 64 hex characters, of
+  a fixed label followed by the challenge's bytes, keyed by the hash of the device's
+  token, which the server keeps and the device can compute from its token. The token
+  itself is not sent.
+- The device computes the same and compares in constant time. A match means the
+  machine answering holds the hash of this device's token: the address is the
+  library's, and the token may be sent there.
+- A device the library does not know gets an answer of the same shape, keyed by a
+  secret the server makes when it starts and tells no one, so the answer says nothing
+  of which devices exist and matches for no one.
+- **No match, with the device's own `library_id`** means the library no longer knows
+  this device: it was removed, and its token's hash with it. The client says so ("No
+  longer paired") without sending the token. The ID is not proved, so a machine that
+  lies can make a client say this while it is on that machine's network, and no more.
+- **No match, with any other answer** (another ID, something that is not Hoard, an
+  error) means the address is not this library's here. It is treated as no answer.
+- A library too old to have the operation cannot be used by a client that asks for
+  it: the client says the library needs updating.
+- An `https://` address needs no proof: the certificate says who answers.
+- What a proof does not do: it encrypts nothing. Someone on the same network can read
+  the token from the requests that follow, or pass the challenge on to the library and
+  read the token after. That is the local network
+  [decision 0034](../decisions/0034-the-listener-binds-every-interface.md) accepted.
+
+### Choosing an address
+
+A client asks every address it has for a library the same small request at once: the
+proof for a paired library, `server-info` when looking at a code. Each has a 3-second
+limit. From the first that passes, the client waits up to 1 second for any listed
+before it, then uses the earliest-listed that passed, so the Tailscale address is used
+whenever it answers about as fast as the local one. When none passes there is no
+answer (owner's choice, 2026-12-22, over trying one after another). A client chooses
+again when it starts, when a request cannot connect or runs out of time, and when the
+platform says the network changed. It reads the library's current addresses
+(`addresses`, in `GET /api/me`) each time it connects, and keeps those in place of the
+ones it had ([core.md](core.md#platform-seams)).
 
 ## Local trust and bootstrap
 
@@ -232,7 +288,7 @@ matter here; [server.md](server.md#http-api) has the rest.
 
 | Operation | Requires | Does |
 |---|---|---|
-| `GET /api/me` | `own_account` | The user, this device, the role's capabilities and `sees_sensitive`, so that a client leaves out what the user may not do |
+| `GET /api/me` | `own_account` | The user, this device, the role's capabilities and `sees_sensitive`, so that a client leaves out what the user may not do; and `addresses`, where the network listener can be reached now, as `GET /api/sharing` gives them, empty over the local socket while it is closed, so that a device [keeps them current](#choosing-an-address) |
 | `PATCH /api/me/device` | `own_account` | Renames this device; turns sensitive items on or off for it |
 | `GET /api/devices` | `own_account` | The user's own devices, the local one first |
 | `DELETE /api/devices/{id}` | `own_account` | Revokes one of the user's own devices, this one included; another user's is `not_found` |
@@ -245,6 +301,7 @@ matter here; [server.md](server.md#http-api) has the rest.
 | `PUT /api/sharing` | `administer` | Opens or closes the network listener (`{"on": true}`); `port_in_use` when another program has its port. Answered over the listener it closes too |
 | `POST /api/invites` | `administer` | `{"name", "role"}`: makes an invite for a new user and answers `{id, code, link, expires_at}`, the only time the code is shown. `name_taken`, `not_sharing` |
 | `POST /api/me/codes` | `own_account` | Makes an add-a-device code for the asking user, in the same shape. `not_sharing` |
+| `POST /api/prove` | none | `{"device", "challenge"}`: answers `{library_id, proof}`, by which a device knows [the library](#proving-the-library) before it sends its token. An unknown device gets an answer that matches for no one |
 | `POST /api/codes/read` | none | `{"code"}`: what the code carries (`kind`, `library_name`, `user_name`, `role`, `expires_at`), without using it. `not_found`, `code_used`, `code_expired` |
 | `POST /api/codes/use` | none | `{"code", "device_name"}`: uses the code once and answers `{token, user, device, library_name}`; the same refusals, and `name_taken` for an invite |
 | `GET /api/codes/{id}` | `own_account` | The state of a code the user made: kind, `expires_at`, `state`, and when it was used and by which device's name. Another user's code is `not_found` |
@@ -260,14 +317,17 @@ matter here; [server.md](server.md#http-api) has the rest.
 | `GET /api/items/processing` | `empty_trash` | The number of items still processing, in every place and whoever may see them: `{count}`, nothing else ([server.md](server.md#items)) |
 | `POST /api/trash/empty` | `empty_trash` | Enqueues the `purge` job that deletes for good every item trashed up to now, and the files nothing else refers to; 202 with `{job}` ([server.md](server.md#trash)) |
 
-`read` and `use` take no credential, since the new device has none; nor does `OPTIONS
-/api/uploads`. Every request under `/api/uploads` but OPTIONS carries `Tus-Resumable:
+`read` and `use` take no credential, since the new device has none; nor do `prove`,
+which comes before the token, and `OPTIONS /api/uploads`. Every request under `/api/uploads` but OPTIONS carries `Tus-Resumable:
 1.0.0` ([server.md](server.md#uploads)).
 
 ## Network
 
-- Clients reach the server over Tailscale today. A public domain is a possible later
-  deployment.
+- Clients reach the server over Tailscale or on its local network. A client knows
+  nothing of Tailscale: it has a list of addresses and prefers them in the order the
+  server gave. Any tunnel, or HTTPS in front, works the same once its address is in the
+  list, which today only Tailscale's and the main network's are (issue #51). A public
+  domain is a possible later deployment.
 - The server speaks plain HTTP and relies on the overlay for encryption. Clients accept
   HTTP or HTTPS. Putting HTTPS in front is supported, not required.
 - The bundled desktop server accepts only local connections until the user turns on
@@ -276,11 +336,13 @@ matter here; [server.md](server.md#http-api) has the rest.
   no TCP listener exists. The host's firewall is not relied on: on the owner's Bazzite
   the default zone admits high ports on every interface, the tailnet's included
   ([gnome.md](gnome.md#observed-on-the-owners-desktop)). The listener binds every
-  IPv4 interface, and a code carries the Tailscale address before a local-network one
-  ([server.md](server.md#listening)). A standalone server listens from the start.
+  IPv4 interface, and a code carries every address it reports, the Tailscale one before
+  a local-network one ([server.md](server.md#listening)). A standalone server listens from the start.
 - When a server is reached at an address on the local network, nothing encrypts the
-  plain HTTP, and Android asks for the local-network permission before the app can
-  reach it; a refusal looks like a timeout
+  plain HTTP: the token crosses that network in the clear, only when no address listed
+  before it answered, and only after the library [proved itself](#proving-the-library)
+  there. Android asks for the local-network permission before the app can
+  reach such an address; a refusal looks like a timeout
   ([decision 0013](../decisions/0013-local-network-permission-when-needed.md),
   [android.md](android.md#network)).
 - A client keeps a list of paired servers with one active. On the desktop, the bundled

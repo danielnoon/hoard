@@ -75,7 +75,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0031](0031-gnome-design-changes-three-points.md) | GNOME has four tile sizes, gathers files in Add With Options, and makes collections in M2 | Accepted |
 | [0032](0032-slices-run-in-tracks.md) | Slices run in tracks: an orchestrator plans, a subagent implements, one pull request per track | Accepted |
 | [0033](0033-models-by-role.md) | In a track, the model follows the role: Opus orchestrates, Sonnet implements, the reviewer is one size above | Accepted |
-| [0034](0034-the-listener-binds-every-interface.md) | The network listener binds every interface; codes carry the Tailscale address first | Accepted |
+| [0034](0034-the-listener-binds-every-interface.md) | The network listener binds every interface; codes carry the Tailscale address first | Accepted; the one address in a code is superseded by 0080 |
 | [0035](0035-a-standalone-server-listens-by-default.md) | A server listens on the network by default; the desktop app opts out | Accepted |
 | [0036](0036-pairing-links-use-the-apps-own-scheme.md) | Pairing links use the app's own scheme, `hoard://pair` | Accepted |
 | [0037](0037-item-ids-are-uuidv7.md) | Item IDs are version-7 UUIDs, and the page-and-version structure is confirmed | Accepted |
@@ -120,3 +120,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0077](0077-an-items-source-is-any-text.md) | An item's source is any text, a link when it is a web address | Accepted |
 | [0078](0078-a-development-copy-of-the-gnome-app.md) | A development copy of the GNOME app, for iterating; CI's Flatpak stays the check | Accepted |
 | [0079](0079-a-folders-walk-takes-only-media-extensions.md) | A folder's walk takes only files with a media extension; a path given on its own is always sent | Accepted |
+| [0080](0080-a-pairing-code-carries-every-address.md) | A pairing code carries every address, and a library proves itself before it gets a token | Accepted |

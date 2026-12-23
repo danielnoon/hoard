@@ -86,8 +86,9 @@ code in `hoard_server::db`
   drain deadline that asks for the database afterwards gets an error.
 - The library's identity is the one row of the `library` table: a random 128-bit ID as
   32 lowercase hex characters, and when the library was created. Migration 0001 writes
-  it (owner's choice, 2026-12-08, over starting with no table). What reports it beyond
-  the log is left to `pairing`.
+  it (owner's choice, 2026-12-08, over starting with no table). `GET /api/server-info`
+  and [a proof](auth.md#proving-the-library) report it, so that a client knows a
+  library by more than its address.
 
 ### Migrations
 
@@ -1234,7 +1235,10 @@ several times slower.
   parsing or time crate on either side).
 - Edits are operations (add this tag, remove that one), never whole-object replacement.
 - `GET /api/server-info` returns
-  `{"api_version": 1, "server_version": "0.0.0", "library_name": "lounge"}`.
+  `{"api_version": 1, "server_version": "0.0.0", "library_name": "lounge",
+  "library_id": "<32 hex>"}`. `library_id` is [the library's identity](#database-access),
+  which a client keeps at pairing and knows the library by, whatever address it is
+  reached at.
   `api_version` is `hoard_api::API_VERSION`, one integer raised only by a change that
   breaks existing clients; an addition does not raise it. A client built for version N
   that meets a server reporting more than N says to update the app, and one reporting
@@ -2308,17 +2312,21 @@ makes it processing and calls it the same way, with no device.
   interfaces is left to a settings option later (issue #51). Every connection to it is a network
   peer, from whatever address, loopback included: it proves who it is with a device's
   token.
-- The addresses it reports, and that a pairing code carries, are found without listing
-  interfaces: the local address the operating system would use to reach Tailscale's
+- The addresses it reports, all of which a pairing code carries
+  ([decision 0080](../decisions/0080-a-pairing-code-carries-every-address.md)), are
+  found without listing interfaces: the local address the operating system would use to reach Tailscale's
   `100.100.100.100`, when that is a Tailscale address (100.64.0.0/10), then the one it
   would use to reach the internet (`192.0.2.1`), unless that is loopback, unspecified or
   the Tailscale one again. No packet is sent: a UDP socket is connected and its local
   address read (`network::addresses`). A route that does not exist leaves its address
   out, so an open listener can report none. Each is a base URL,
-  `http://100.101.102.103:4673`, with the port bound. Tailscale comes first, so a device
-  paired where Tailscale runs sends its token over the encrypted overlay (owner's
-  choice, 2026-12-09). A device paired at a local-network address sends its token in
-  the clear on that network, which is accepted.
+  `http://100.101.102.103:4673`, with the port bound. Tailscale comes first, and a
+  client prefers the addresses in the order given, so a device that can reach the
+  Tailscale address sends its token over the encrypted overlay (owner's choice,
+  2026-12-09). A device that reaches only a local-network address sends its token in
+  the clear on that network, which is accepted, and only after the library has
+  [proved itself](auth.md#proving-the-library) there. Another tunnel's address, or an
+  `https://` name in front, is not found this way (issue #51).
 - **Slow clients and the cap** (owner's choices, 2026-12-13, with `server-connections`).
   Both listeners close a connection that takes more than 30 seconds to send a request
   head (`connections::HEADER_READ_TIMEOUT`), which also closes a keep-alive connection
@@ -2481,7 +2489,7 @@ that token or none; `port()` is the port the listener binds. `device(&paired)` o
 a network peer, which needs no listener open and lets a test say what the listener
 vouched for. `TestServer::sharing` fixes the listener's reported address to
 `http://127.0.0.1:<port>` (`Sharing::fix_addresses`, for tests), so a test can follow a
-pairing link's `at` to the listener whatever routes the machine has; `Sharing::fix_loopback`
+pairing link's address to the listener whatever routes the machine has; `Sharing::fix_loopback`
 does the same for a listener opened on port 0, naming the port it got, which the core's
 test harness uses so that no two tests need the same free port; `backdate_code(id,
 expires_at)` moves a code's expiry, as `backdate_seen` does a device's last seen. A test of an operation covers its refusals: no

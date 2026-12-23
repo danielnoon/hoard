@@ -119,9 +119,9 @@ with `avdmanager create avd -n hoard-api37 -k "system-images;android-37.0;google
 `hoard-server serve --library <dir> --port <port>` on the host (4673 may be taken by
 another worktree's server), make links with `hoard-server invite --library <dir> --name
 <name> --role <role>` and `hoard-dev device-code --socket <dir>/server.sock`, and
-`adb reverse tcp:<port> tcp:<port>`. A link carries the server's tailnet or LAN
-address; change its `at` to `http%3A%2F%2F127.0.0.1%3A<port>` (loopback needs no
-local-network permission) and open it with `adb shell am start -a
+`adb reverse tcp:<port> tcp:<port>`. A link carries the server's tailnet and LAN
+addresses, one `to` each; replace them with one `to=http%3A%2F%2F127.0.0.1%3A<port>`
+(loopback needs no local-network permission) and open it with `adb shell am start -a
 android.intent.action.VIEW -d '<link>'`, or type it with `adb shell input text` (quote it;
 wait a few seconds for a long one). `adb reverse tcp:<other> tcp:<port>` gives a second
 address for the same server, and a port with no reverse is "No answer".

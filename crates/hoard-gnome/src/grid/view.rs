@@ -816,6 +816,11 @@ impl GridPage {
         self.grid.clone()
     }
 
+    /// Whether the grid itself shows, rather than a page in its place.
+    pub fn shows_grid(&self) -> bool {
+        self.stack.visible_child_name().as_deref() == Some(GRID)
+    }
+
     /// Puts the keyboard's focus in the grid.
     pub fn focus(&self) {
         self.view.grab_focus();

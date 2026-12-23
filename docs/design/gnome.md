@@ -82,9 +82,12 @@ keep running but be invisible to Background Apps and unstoppable from it. See
 
 ### Starting and watching the server
 
-What the app does today. The Background Apps line is "Adding 5 files" while the upload
-list is busy and the app has no window, else "Shared on the network" while sharing is on,
-else "Library running"; it is given to the portal only when it differs from the last.
+What the app does today. The Background Apps line, set while the app has no window, is
+"Library stopped" when the library stopped or could not start, "Starting the library"
+while it starts, else "Adding 5 files" while the upload list is busy, else "Shared on the
+network" while sharing is on, else "Library running". It is given to the portal only when
+it differs from the last one given; one the portal does not take is forgotten, unless
+another was given meanwhile, so that the next change tries again.
 
 - **Where things are** (`paths.rs`). The library is `hoard/library` in GLib's user data
   directory; the core's store (the paired libraries and what the device keeps) is
@@ -156,10 +159,11 @@ else "Library running"; it is given to the portal only when it differs from the 
   Details only while its server is the one running.
 - **Closing and quitting** (`application.rs`, `background.rs`, `progress.rs`). The
   window's close request, from its close button and Ctrl+W, first asks the question
-  below when closing would quit (Run in Background off, or the system last said it
-  refuses) and files are waiting or uploading; the window stays up under the question.
-  Otherwise it keeps the window's size, hides the window and holds the application.
-  With Run in Background off it quits at once. Otherwise it asks the portal
+  below when closing would quit (`on_close`: the library stopped or could not start, Run
+  in Background off, or the system last said it refuses) and files are waiting or
+  uploading; the window stays up under the question. Otherwise it keeps the window's
+  size, hides the window and holds the application. With Run in Background off, or the
+  library stopped or not started, it quits at once. Otherwise it asks the portal
   ([below](#background-permission)) with the stored Start at Login and then does what
   `on_close` says: hide (set the status line through `SetStatus`) when the system allows
   it or there is no portal, quit when it refuses. A launch that shows the window while
@@ -183,20 +187,21 @@ else "Library running"; it is given to the portal only when it differs from the 
   for starting at login) registers the application first. If another instance holds the
   name it exits 0 and changes nothing; otherwise it starts the library with no window,
   holds the application and sets the status line, and asks the portal. When the answer
-  is one `on_close` turns into quit (the system refuses, or Run in Background is off)
+  does not let it stay (`may_stay`: the system refuses, or Run in Background is off)
   and no window was shown meanwhile, it quits as a close would, stopping the library
-  cleanly. A later launch builds the window over the running library.
+  cleanly. A library that stops or cannot start with no window leaves Hoard in Background
+  Apps, saying so. A later launch builds the window over the running library.
 - **Preferences** (`preferences.rs`). An `AdwPreferencesDialog` the app keeps while it
   is open, so that the library's state (`Action::Draw`) and the portal's answers redraw
-  it. Flipping Run in Background stores it (turning it off also turns Start at Login
+  it. Opening it asks the portal, so that a permission changed in Settings shows. Flipping Run in Background stores it (turning it off also turns Start at Login
   off) and asks the portal again; flipping Start at Login stores it and asks, and turns it
   off again if the answer to that latest flip does not grant `autostart` and it is still
   on; an answer to an earlier flip changes nothing.
 
 ### Background permission
 
-The app asks the Background portal (`RequestBackground`) at startup and again each time
-its window is about to close. If background running is refused, closing the window stops
+The app asks the Background portal (`RequestBackground`) at startup, again each time
+its window is about to close, and each time Preferences opens. If background running is refused, closing the window stops
 the server cleanly and quits the app instead of hiding it, and the preferences say that
 background running is off
 ([decision 0010](../decisions/0010-quit-on-close-when-background-refused.md)).
@@ -208,8 +213,11 @@ background running is off
   so that a quick answer is not missed; the returned handle is subscribed too if it
   differs. The request carries a reason, `commandline` `hoard-gnome --background` and
   `autostart`; response 0 with `background` true is allowed, `background` false or
-  response 1 is refused, and an error or any other response is "no portal".
-  `SetStatus` is called the same way and its errors only logged.
+  response 1 is refused, and an error, any other response, or a `Response` that is not
+  `(ua{sv})` is "no portal". So is a request not answered within 30 seconds, the bus and
+  the call included; the portal's own dialog is left open. `SetStatus` is called the same
+  way and its errors only logged. The calls are tested against a fake portal on a private
+  bus ([tooling.md](tooling.md#build-environment)).
 - Every request passes the current "start windowless at login" setting as `autostart`.
   The portal rewrites the app's autostart entry on every granted request, so a request
   without it turns the setting off.
@@ -246,6 +254,24 @@ HTTP listener, `org.gnome.Platform//51`) was run on Bazzite 45 with GNOME Shell 
 
 Not observed: the exact time of the kill, what the Settings switch writes, changing the
 permission while the app runs, and starting windowless at login.
+
+## Sharing in the app
+
+`sharing.rs` holds the rules without GTK. `Known` is what the app knows of sharing, for
+Preferences' row, the Background Apps line and the dialog: whether it is on, the
+addresses, and why it could not be turned on again at start. It changes with the library
+becoming ready or going away, with the answer to the reopen at start (ignored once the
+library went away or a newer settled state was told), with the states the dialog's
+listener is told while the library is ready, and with the dialog closing, which forgets
+the start-up failure. A flip answered after the dialog closed is taken from the command's
+result, since no more states are told.
+
+The dialog (`share_dialog.rs`) draws the states its listener is told, after the model's
+state at the moment it opens. A command's result only stores the switch and ends the
+flip: `Flip` keeps what the person asked for until a settled told state agrees with the
+answer, or one is told after it, so the switch does not jump back. The Address rows are
+rebuilt only when they differ (`Rows`), which keeps the focus in one while a code is
+renewed.
 
 ## Connecting
 

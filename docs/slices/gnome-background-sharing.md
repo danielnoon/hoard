@@ -130,9 +130,16 @@ No new dependency.
 
 ## State
 
-Approved by the owner, 2026-12-22. Step 1 done (2026-12-23): `portal.rs` with its fake
-portal tests, `dbus-daemon` in CI and `tooling.md`.
+Approved by the owner, 2026-12-22. Built, steps 1 to 6 (2026-12-23). The crate's tests and
+clippy pass locally; CI has not run.
+
+Two points for the review:
+
+- The dialog's first draw is from `model.state()` as it opens, so that it does not show
+  off before the first told state.
+- A flip answered after the dialog closed reaches `Known` from the command's result
+  (`on_flipped`), since no more states are told.
 
 ## Next step
 
-Step 6: the design files.
+The orchestrator: push and read CI, see #163's focus and #164's look headless, review.

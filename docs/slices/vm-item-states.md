@@ -141,6 +141,36 @@ Built, 2026-12-23: steps 1 to 8. The Rust tests named by the plan pass locally, 
 compiled here: the CI job `android` builds them, and the check of both apps stays open
 until it has.
 
+Orchestrator, 2026-12-23: the diff was read against the plan, every changed file is
+accounted for, core.md matches. The review has run (one pass, extra-large model, on
+c8b04345): no blocking defect; its findings are the round below.
+
 ## Next step
 
-The orchestrator's: push, read CI (the job `android` above all), and the review.
+One round from the review, all in files this slice changed, each test first:
+
+1. `shell/emptying.rs` and core.md: the behaviour stays; the rule is written down. After
+   `failed`, any event of another emptying but an unknown happening, or an answer of
+   `empty_trash`, replaces `Failed`: `started`, `progress`, `retrying` and `requeued`
+   make it `Running`, and `succeeded` makes it `No` (that emptying took everything
+   trashed before it), or `Running` with another job known. Tests: `(1 started)
+   (2 started) (1 failed) (2 succeeded)` ends at `No`; `(1 failed) (2 retrying)` at
+   `Running`; `failed` of a job never known at `Failed`.
+2. `viewer/mod.rs` `take_edit`: a title edit taken while the item shown has no `details`
+   (`Trashed`, or not read yet) shows in `ViewerItem::title` at once, as `title_held`
+   gives it. The read after its answer puts back what failed.
+3. core.md, Emptying: the job's events are followed only while a listener watches the
+   shell; with none, `empty_trash` leaves it `Running` until the next watch connects.
+4. `states.rs`: a panic in a send or an observer must not leave the item's queue behind,
+   its futures waiting for ever. A guard in the sender's task drops the item's queue when
+   the task unwinds, so that each waiting future answers `Failed` and a later command
+   starts a new sender. It must not touch the queue at the normal end, where a new one
+   may already be there. `answer_of`'s comment and detail follow. Test: a client that
+   panics once.
+5. Tests: `empty_trash` held at a gate over a switch away and back does not make it
+   `Running` (`tests/shell.rs`); a `Trashed` item's `kind` and `thumbnail` are those it
+   had; the read again at a command's answer in a viewer over a grid, its stream held
+   (`tests/viewer.rs`).
+6. `StateError::NoLibrary`'s comment: no library, or one with no token kept.
+
+Then: CI on the new head, and the close-out.

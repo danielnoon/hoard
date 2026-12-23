@@ -139,12 +139,15 @@ Run, each narrowed and under `timeout`: `cargo test -p hoard-server --lib purge`
 
 ## Decisions made here
 
-- None yet beyond decision 0082, which settled the design.
+- Issue #264 stays out of this slice (owner, 2026-12-23): it changes how a commit stores
+  files, not how an item is deleted. Decision 0082 settled the rest of the design.
 
 ## State
 
-Planned; waiting for the owner's approval.
+Approved by the owner, 2026-12-23.
+
+Nothing built yet. The draft pull request is danielnoon/hoard#313.
 
 ## Next step
 
-The owner approves the plan; then dispatch the implementer.
+Step 1 of the plan: `ErrorCode::NotTrashed` and its status.

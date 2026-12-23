@@ -3,6 +3,8 @@
 package dev.beaw.hoard.ui.pairing
 
 import dev.beaw.hoard.core.pairingLinkAddress
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** What the screen is to do about a text read from the camera. */
 sealed interface ScanEvent {
@@ -84,4 +86,17 @@ class ScanState(private val now: () -> Long) {
     fun resume() {
         acting = false
     }
+}
+
+/**
+ * Runs [action], for the code [text] of [scan], in this scope, called from the analysis
+ * thread. When the scope is cancelled before the action starts (a rotation), even before
+ * this is called, the code is forgotten, so it does not stay ignored nor the scan stopped.
+ */
+fun CoroutineScope.actOn(scan: ScanState, text: String, action: () -> Unit) {
+    var started = false
+    launch {
+        started = true
+        action()
+    }.invokeOnCompletion { if (!started) scan.forget(text) }
 }

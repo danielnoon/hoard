@@ -1,6 +1,10 @@
 package dev.beaw.hoard.ui.pairing
 
 import dev.beaw.hoard.testing.PAIRING_LINK
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -109,6 +113,38 @@ class ScannerTest {
     fun a_code_whose_action_never_ran_can_act_again() {
         scan.read(PAIRING_LINK)
         scan.forget(PAIRING_LINK)
+        assertFalse(scan.acting)
+        assertEquals(ScanEvent.Pairing(PAIRING_LINK), scan.readAll(listOf(PAIRING_LINK)))
+    }
+
+    @Test
+    fun an_action_that_ran_leaves_the_code_acted_on() {
+        var ran = 0
+        scan.read(PAIRING_LINK)
+        CoroutineScope(Job() + Dispatchers.Unconfined).actOn(scan, PAIRING_LINK) { ran++ }
+        assertEquals(1, ran)
+        assertTrue(scan.acting)
+    }
+
+    @Test
+    fun a_code_read_as_the_screen_goes_is_forgotten() {
+        // The scope is gone already, and in the second case goes before the action starts.
+        val gone = CoroutineScope(Job() + Dispatchers.Unconfined).apply { cancel() }
+        scan.read(PAIRING_LINK)
+        gone.actOn(scan, PAIRING_LINK) { error("ran") }
+        assertFalse(scan.acting)
+
+        val queue = mutableListOf<Runnable>()
+        val going = CoroutineScope(Job() + object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                queue.add(block)
+            }
+        })
+        assertEquals(ScanEvent.Pairing(PAIRING_LINK), scan.readAll(listOf(PAIRING_LINK)))
+        going.actOn(scan, PAIRING_LINK) { error("ran") }
+        assertTrue(scan.acting)
+        going.cancel()
+        while (queue.isNotEmpty()) queue.removeAt(0).run()
         assertFalse(scan.acting)
         assertEquals(ScanEvent.Pairing(PAIRING_LINK), scan.readAll(listOf(PAIRING_LINK)))
     }

@@ -9,7 +9,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -42,21 +41,19 @@ class CoreStartupTest {
         assertSame(core, startup.await())
         assertEquals(1, runs.get())
         assertTrue(thread, thread.startsWith("core-maker"))
-        assertTrue(startup.ready)
     }
 
     @Test
-    fun a_failure_is_rethrown_by_await_and_counts_as_ready() = runBlocking {
+    fun a_failure_is_rethrown_by_await_and_leaves_no_core() = runBlocking {
         val startup = CoreStartup<Any>(scope, dispatcher) { throw IllegalStateException("no core") }
         val error = runCatching { startup.await() }.exceptionOrNull()
         assertTrue(error is IllegalStateException)
         assertEquals("no core", error!!.message)
-        assertTrue(startup.ready)
         assertNull(startup.made)
     }
 
     @Test
-    fun it_is_not_ready_while_the_maker_runs() = runBlocking {
+    fun there_is_no_core_while_the_maker_runs() = runBlocking {
         val inside = java.util.concurrent.CountDownLatch(1)
         val go = java.util.concurrent.CountDownLatch(1)
         val startup = CoreStartup(scope, dispatcher) {
@@ -65,7 +62,6 @@ class CoreStartupTest {
             1
         }
         inside.await()
-        assertFalse(startup.ready)
         assertNull(startup.made)
         go.countDown()
         assertEquals(1, startup.await())

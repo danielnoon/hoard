@@ -28,9 +28,6 @@ class CoreStartup<T>(
         if (deferred.isCancelled) deferred = start()
     }
 
-    /** The core is made, or making it failed: [await] will not wait. */
-    val ready: Boolean get() = deferred.isCompleted
-
     /** The core if it is made; null while it is being made, or when making it failed. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val made: T? get() = deferred.let { if (it.isCompleted && !it.isCancelled) it.getCompleted() else null }

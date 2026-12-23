@@ -135,11 +135,14 @@ class LinkViewModel(
 
     fun open(link: String) {
         handle[LINK] = link
+        // The newest link wins, over an earlier one's answer the screen has not shown too.
+        outcome = null
         run(replace = true) { link to pairing.look(link, ask) }
     }
 
     override fun consume() {
-        handle.remove<String>(LINK)
+        // Only the link answered: a newer one's answer is still to come.
+        if (outcome?.first == handle.get<String>(LINK)) handle.remove<String>(LINK)
         super.consume()
     }
 

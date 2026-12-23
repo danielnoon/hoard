@@ -162,7 +162,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `onCreate`, so no code constructs it on the main thread: `OkHttpHttpClient` over that
   client, `KeystoreSecretStore` in the no-backup directory, and `files/core` as the
   core's store directory. `MainActivity` keeps Android's splash screen up (an
-  `OnPreDrawListener` on `android.R.id.content`, returning `CoreStartup.ready`) and calls
+  `OnPreDrawListener` on `android.R.id.content`, returning `drawn`) and calls
   `setContent`, and creates the ViewModels that read the core, only after
   `CoreStartup.await()` returns it; a link that arrives before then (by `onNewIntent`, or at a cold start) is
   held in `pendingLink`, saved with the activity's state so a restore keeps it, and opened
@@ -703,7 +703,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   decides what a read text means: a pairing link once, then nothing until `resume()`,
   and the text last acted on not again until a frame without it has been read (kept
   across `resume()`); other text the not-Hoard's note for three seconds from its first
-  showing. `ScannerViewModel` holds it, so a rotation does not act again, and the screen
+  showing. `ScannerViewModel` holds it, so a rotation does not act again (a code read just as the
+  screen goes, which nothing acted on, is forgotten: `actOn`), and the screen
   calls `resume()` whenever no look is in flight. The analyzer reads `ScanState.acting`
   first and decodes nothing while a code is acted on. `ImageAnalysis` asks for about
   1280x720 (`ResolutionSelector`, `FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER`); a
@@ -711,7 +712,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   cases' `targetRotation` to the display's, because a 180 degree turn does not recreate
   the activity. `cameraPage(granted, prompting, failed)` decides between the picture,
   the refused page and the camera-failed page (`CameraPicture` reports a failure to
-  bind; Try again binds again); the frame shrinks in a short window. A pairing
+  bind, or an error in the camera's state; CameraX keeps that state across binds, so an
+  error already there when the camera is bound counts only if it still stands 3 seconds
+  later; Try again binds again); the frame shrinks in a short window. A pairing
   link (one among the codes of a frame wins) vibrates (`HapticFeedbackType.Confirm`, no permission) and `ScannerViewModel` looks
   at it with the local-network ask while the picture dims; back during the look cancels
   it and scanning resumes. The camera permission is asked on entering, once per entry,

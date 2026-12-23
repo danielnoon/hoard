@@ -70,6 +70,27 @@ class LinkViewModelTest {
     }
 
     @Test
+    fun a_newer_link_replaces_an_answer_not_shown_yet_and_stays_saved() = runBlocking {
+        val handle = SavedStateHandle()
+        val model = model(handle)
+        val newer = PAIRING_LINK.replace("ab".repeat(16), "cd".repeat(16))
+        http.holdPath = null
+        model.open(PAIRING_LINK)
+        until { model.outcome != null && !model.working }
+
+        http.holdPath = "/api/server-info"
+        model.open(newer)
+        assertNull(model.outcome)
+        // The screen was already about to consume the first answer.
+        model.consume()
+        assertEquals(newer, handle.get<String>("link"))
+
+        http.release.complete(Unit)
+        until { model.outcome != null }
+        assertEquals(newer, model.outcome!!.first)
+    }
+
+    @Test
     fun a_cancelled_look_leaves_no_link() = runBlocking {
         val handle = SavedStateHandle()
         val model = model(handle)

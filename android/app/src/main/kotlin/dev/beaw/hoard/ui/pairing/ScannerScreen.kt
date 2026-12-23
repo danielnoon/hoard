@@ -89,7 +89,6 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import zxingcpp.BarcodeReader
 
@@ -188,25 +187,15 @@ fun ScannerScreen(
         val onTexts: (List<String>) -> Unit = { texts ->
             // Called on the analysis thread; the screen acts on the main one.
             scan.readAll(texts)?.let { event ->
-                scope.launch {
-                    when (event) {
-                        is ScanEvent.Pairing -> {
-                            // Cancelled before it acts (a rotation): the code must not stay ignored.
-                            var acted = false
-                            try {
-                                ensureActive()
-                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                                acted = true
-                                onLink(event.text)
-                            } finally {
-                                if (!acted) scan.forget(event.text)
-                            }
-                        }
-                        ScanEvent.NotHoards -> {
-                            note = true
-                            delay(NOTE_MILLIS)
-                            note = false
-                        }
+                when (event) {
+                    is ScanEvent.Pairing -> scope.actOn(scan, event.text) {
+                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                        onLink(event.text)
+                    }
+                    ScanEvent.NotHoards -> scope.launch {
+                        note = true
+                        delay(NOTE_MILLIS)
+                        note = false
                     }
                 }
             }
@@ -409,6 +398,21 @@ private fun ScannerPage(
     }
 }
 
+/** How long an error the camera had before it was bound may stand before it counts. */
+private const val STALE_ERROR_MILLIS = 3_000L
+
+/** Whether [state] says the camera cannot be had. A recoverable error that CameraX retries does not. */
+private fun cameraLost(state: CameraState): Boolean {
+    val error = state.error ?: return false
+    return state.type == CameraState.Type.CLOSED ||
+        error.code in setOf(
+            CameraState.ERROR_CAMERA_IN_USE,
+            CameraState.ERROR_MAX_CAMERAS_IN_USE,
+            CameraState.ERROR_CAMERA_DISABLED,
+            CameraState.ERROR_CAMERA_FATAL_ERROR,
+        )
+}
+
 /**
  * The camera, bound to the composition's lifecycle for as long as this is composed:
  * CameraX's picture, and each frame read for QR codes by zxing-cpp on one background
@@ -496,23 +500,21 @@ private fun CameraPicture(
             // bindToLifecycle does not throw when another app holds the camera, it is disabled
             // or too many are open: CameraX reports it here.
             val states = camera.cameraInfo.cameraState
+            // The state is the camera's, kept across binds, and observing delivers it at once:
+            // an error an earlier bind ended with says nothing of this one.
+            var watching = false
             val failure = Observer<CameraState> { state ->
-                val error = state.error ?: return@Observer
-                val lost = state.type == CameraState.Type.CLOSED ||
-                    error.code in setOf(
-                        CameraState.ERROR_CAMERA_IN_USE,
-                        CameraState.ERROR_MAX_CAMERAS_IN_USE,
-                        CameraState.ERROR_CAMERA_DISABLED,
-                        CameraState.ERROR_CAMERA_FATAL_ERROR,
-                    )
-                // A recoverable error that CameraX retries is not a failure.
-                if (lost) {
-                    Log.w("Pairing", "The camera reported an error: ${error.code}")
+                if (watching && cameraLost(state)) {
+                    Log.w("Pairing", "The camera reported an error: ${state.error?.code}")
                     currentFailed()
                 }
             }
             watched = states to failure
             states.observeForever(failure)
+            watching = true
+            // Still the same error after a while, with nothing new reported: it is this bind's too.
+            delay(STALE_ERROR_MILLIS)
+            states.value?.let(failure::onChanged)
             awaitCancellation()
         } catch (e: CancellationException) {
             throw e

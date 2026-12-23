@@ -100,7 +100,10 @@ platform, and leaves rendering and navigation to each toolkit.
 
   Edits to the item the viewer shows (its tags, title, description and field values) are
   built (`vm-item-editing`), as [Editing an item](#editing-an-item) designs them
-  ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). Selection and
+  ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). Changing an
+  item's state (the Inbox, the Trash) is designed and not built:
+  [An item's state](#an-items-state)
+  ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)). Selection and
   slideshow sequencing and timing are added in M3. Each comes after its design slice
   ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
 - The tus client the upload queue drives (`hoard_core::uploads`): bounded chunks,
@@ -342,6 +345,180 @@ mark; the mark for a value that changed elsewhere, which the app finds by compar
 value a row began from with the state's; the messages; how long a save may take before
 a spinner shows; and the count of its commands not yet answered, which is what quitting
 waits for.
+
+### An item's state
+
+Designed for both apps by `design-gnome-trash-inbox`
+([interaction.md](interaction.md#acting-on-an-items-state),
+[decision 0083](../decisions/0083-how-the-gnome-app-acts-on-one-items-state.md)), and
+not built yet: `vm-item-states` builds the commands and what the state gives,
+`vm-viewer-run` the grid under an open viewer. GNOME is its first user
+([gnome-screens.md](gnome-screens.md#an-items-state)). Android's screens, designed in
+M4, and M3's selection are to need nothing changed here, only added. The server is used
+as it is: `PATCH /api/items/{id}`, `DELETE /api/items/{id}`, `POST /api/trash/empty` and
+the `purge` job's events ([server.md](server.md#trash)).
+
+**The commands** are the `ShellModel`'s, since they are true of the library and not of
+a screen: a tile's menu has no viewer, and a selection will have neither. They are
+async and answer a typed error, as the viewer's edits do. Each names its item by id, the
+string `ViewerItem::id` and a tile give (text that is no id answers `Gone`), acts in the
+active library, and answers once the library has.
+
+```rust
+#[uniffi::export]
+impl ShellModel {
+    pub async fn move_to_trash(&self, item: String) -> Result<(), StateError>;
+    /// Out of the Trash, back to where it was.
+    pub async fn restore(&self, item: String) -> Result<(), StateError>;
+    /// Out of the Inbox.
+    pub async fn mark_triaged(&self, item: String) -> Result<(), StateError>;
+    /// Back into the Inbox: the undo of `mark_triaged`, which an app offers nowhere else
+    /// in M2.
+    pub async fn return_to_inbox(&self, item: String) -> Result<(), StateError>;
+    /// Deletes for good an item that is in the Trash, with the files nothing else uses.
+    pub async fn delete_for_good(&self, item: String) -> Result<(), StateError>;
+    /// Asks the library to empty the Trash. Answers when the library has taken the
+    /// request, not when the Trash is empty: `ShellState::emptying` follows the work.
+    pub async fn empty_trash(&self) -> Result<(), StateError>;
+}
+
+#[derive(uniffi::Error)]
+pub enum StateError {
+    /// The core has no library to ask.
+    NoLibrary,
+    /// A 403: the role may not triage, or may not delete for good.
+    NotAllowed,
+    /// A 404: the item is no more, or is not seen.
+    Gone,
+    /// `not_trashed`: `delete_for_good` of an item that is not in the Trash.
+    NotInTrash,
+    /// May pass: no connection, a time limit, a lost connection, a 5xx.
+    NoAnswer { detail: String },
+    /// Anything else.
+    Failed { detail: String },
+}
+```
+
+- Each is one request: `PATCH /api/items/{id}` with `trashed: true`, `trashed: false`,
+  `inbox: false` or `inbox: true`; `DELETE /api/items/{id}`; `POST /api/trash/empty`.
+  The core checks nothing first. The library changes nothing for an item already in
+  the state asked for, and the command answers well.
+- An app offers Try Again for `NoAnswer` and `Failed`, and for no other.
+- There is no command over several items. M3's design adds what its selection needs.
+
+**What the state gives for it.**
+
+- `ShellState::abilities` gains `triage` (mark triaged, move to the Trash, restore:
+  `triage`) and `delete_for_good` (delete one trashed item, empty the Trash:
+  `empty_trash`). `see_trash` stays, and is the capability `triage` too: they are named
+  apart because a screen asks what it means to do. Both follow a `me_changed`.
+- `ShellState::emptying` says whether the Trash is being emptied:
+
+  ```rust
+  pub enum TrashEmptying {
+      No,
+      /// `total` is `None` until the library has counted. Both count only what every
+      /// user may know of ([server.md](server.md#jobs)), so they can be fewer than the
+      /// Trash's grid holds.
+      Running { done: u64, total: Option<u64> },
+      /// The last emptying gave up before it was done.
+      Failed,
+  }
+  ```
+
+- `ViewerItem` gains `in_inbox` and `trashed`, each `None` from the grid's tile and
+  until the item is read, then what the library holds. They follow every read of the
+  item, so a change of state made anywhere shows in them.
+- `ViewerStatus` gains `Trashed`: the item is read, is in the Trash, and the viewer's
+  grid is not the Trash. It was `Gone`, which is now a 404 alone. Only someone who may
+  triage meets it, since for anyone else the library answers a 404 for a trashed item.
+  In it `item` keeps its id and title and has no file, and `details` are `None`. A
+  notice naming the item reads it again, as for `Gone`, and the viewer is `Ready` once
+  it is out of the Trash.
+
+**The rules.**
+
+1. **Named by its item**, for the reason an edit is
+   ([Editing an item](#editing-an-item), rule 1): a command's future may first be
+   polled after the app has stepped.
+2. **Taken at its first poll, and the core's from then.** Dropping the future stops
+   waiting for the answer and does not stop the command. A step, a dropped viewer and
+   a dropped grid cancel nothing.
+3. **In order.** Commands to one item are sent one at a time, in the order taken, so
+   an undo is sent after what it undoes. They do not wait for that item's edits, which
+   change other parts of it, and `empty_trash` waits for nothing.
+4. **Nothing is shown before the answer by the core.** The state changes with the
+   reads that follow: an app that wants the item to look gone at once (GNOME dims a
+   tile, and steps the viewer) does that itself, and undoes it when the command fails.
+5. **The item is read again** when its command is answered and a viewer's state shows
+   it, whatever the answer.
+6. **Nothing is tried again and nothing is kept.** A command lives in memory until it
+   is answered.
+
+**The grids, with no viewer open.** Nothing new: the library's notice of the change
+carries this device, so each grid it touches reloads at once, keeping what is on
+screen in place ([Bindings](#bindings), "What may have changed"). The tile is gone
+with that reload.
+
+**A grid under an open viewer** does not reload, so that the run being gone through
+does not move (owner, 2026-12-23). It must still read on correctly: the library's
+snapshot does not hold positions still when an item leaves a place
+([server.md](server.md#grids)), so a range read later at the run's own offset would
+start one item late for each item that left before it. So:
+
+- **The core tells its grids what it did.** When a command is answered well, every grid
+  of that library with a viewer open learns the item and the change, in the core, not
+  from the notice. A grid that holds the item, loaded, and that the item leaves by the
+  change, keeps it as **departed**. An item leaves: every grid but the Trash's when it
+  is moved to the Trash; the Trash's grid when it is restored or deleted; the Inbox's
+  grid, and a search of the Inbox in the scope of the Inbox, when it is marked triaged.
+- **A departed item keeps its position and its tile**, and the grid's count stays. The
+  viewer steps onto it as onto any position and reads it: an item in the Trash is
+  `Trashed`, one deleted `Gone`, one triaged or restored `Ready`.
+- **Ranges read from then on are asked for at the position less the departed items
+  before it**, and laid at the positions of the run, around the departed ones. The
+  total the library answers is held against the count less the departed. A page that
+  holds departed items and is read again (a change from elsewhere, or after the cache
+  dropped it) keeps them where they are.
+- **An undo takes the item out of the departed**: `restore` or `return_to_inbox`
+  answered well for a departed item of a grid that it would come back into.
+- **The notice that follows from this device** changes nothing in a grid that has
+  accounted for every item it names. Any other notice is met as it is today.
+- **When the last viewer of the grid is dropped**, a grid with departed items forgets
+  them, positions and count becoming what the library holds, and reloads at once,
+  keeping what is shown in place, as for any change of this device's own.
+  `may_have_changed` is not set for them, so no pill shows.
+- **`ViewerState::tile`** counts no departed item before the viewer's position, so it
+  is the tile the grid holds for the item once the viewer is dropped, which is when an
+  app scrolls to it. `position` and `count` are the run's, departed items included.
+- **What the core cannot tell has left** is not departed: an item marked triaged while
+  viewed in a search or a smart collection whose query asks for the Inbox, an edit
+  that takes an item out of the tag or the search it is viewed in, and any change from
+  another device. The grid `may_have_changed`, as today, and ranges read afterwards
+  under the viewer are shifted (issue #315).
+
+**Emptying.** `ShellState::emptying` is made from the `job` events of kind `purge` on
+the shell's stream, whichever device asked for the emptying:
+
+- `started` makes it `Running` with nothing done, and `progress` gives `done` and
+  `total`. `retrying` and `requeued` leave it `Running` as it was.
+- `succeeded` makes it `No`, unless another `purge` job is known and not ended.
+  `failed` makes it `Failed`, which stays until an emptying next starts or the active
+  library changes.
+- `empty_trash()` answered well makes it `Running` at once, from the job the library
+  answered, so nothing waits for `started`.
+- A `reset` and a new connection make it `No`: an emptying still under way says so
+  with its next event.
+- The Trash's grid needs nothing for it: each batch's notice carries the device that
+  asked, whose grid reloads in place, and others' grids read `may_have_changed`.
+
+**In the developer client:** `hoard-dev` has a command for each call already but the
+delete, which `delete-one-item` adds; `vm-item-states` adds none unless one is missing
+then.
+
+**What stays in the app:** the dimmed tile; stepping the viewer after a command; the
+toasts, their Undo and which toast is the latest; the two questions before a delete;
+and the count of commands not yet answered, which quitting waits for with the edits'.
 
 ## What stays out
 

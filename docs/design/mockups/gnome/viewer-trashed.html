@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: the viewer on an item that is in the Trash</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.going { opacity: .45; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--window-bg); border-radius: 15px 15px 0 0; box-shadow: 0 0 0 1px var(--border), 0 -6px 22px rgba(0,0,0,.25); display: flex; flex-direction: column; }
+.sheet::before { content: ""; position: absolute; left: 50%; top: 6px; width: 36px; height: 4px; margin-left: -18px; border-radius: 99px; background: var(--fill-hover); }
+.toast span.t { overflow: hidden; text-overflow: ellipsis; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="48">
+<div class="stage">
+<div class="mock" style="padding:6px;overflow:visible"><div class="win dark sm" style="width:760px;height:500px;background:#111"><div class="content" style="background:#111"><div class="body" style="display:grid;place-items:center"><div class="status compact" style="padding-top:44px"><i data-i="trash"></i><h2>In the Trash</h2><p>This item was moved to the Trash</p><span class="btn pill raised" style="height:38px;padding:0 22px;margin-top:8px">Restore</span></div><span class="btn osd circular" style="position:absolute;left:18px;top:50%;width:44px;height:44px"><i data-i="left"></i></span><span class="btn osd circular" style="position:absolute;right:18px;top:50%;width:44px;height:44px"><i data-i="right"></i></span><div class="headerbar" style="position:absolute;left:0;right:0;top:0;background:linear-gradient(rgba(0,0,0,.55),transparent)"><span class="btn"><i data-i="left"></i></span><span class="title" style="font-size:14px">hands-ref-07.png<small>12 of 1204</small></span><span class="btn"><i data-i="sidebar-end"></i></span><span class="btn"><i data-i="more-v"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div></div></div></div><b class="co" style="left:470px;top:330px">1</b><b class="co" style="left:470px;top:20px">2</b><b class="co" style="left:90px;top:262px">3</b></div>
+</div>
+<ol class="notes">
+  <li>An item moved to the Trash from the viewer keeps its position in the run, and says so when it is stepped back to. Restore brings it back in place. The same page shows when another device trashes the open item. Someone who may not triage sees This Item Is Gone instead.</li>
+  <li>The title and the position stay; the header has no button to act on the item, and the details show nothing.</li>
+  <li>Previous and next keep working.</li>
+</ol>
+</body>
+</html>

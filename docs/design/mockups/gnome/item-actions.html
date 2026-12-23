@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: Move to Trash and Mark as Triaged, on a tile and in the viewer</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.going { opacity: .45; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--window-bg); border-radius: 15px 15px 0 0; box-shadow: 0 0 0 1px var(--border), 0 -6px 22px rgba(0,0,0,.25); display: flex; flex-direction: column; }
+.sheet::before { content: ""; position: absolute; left: 50%; top: 6px; width: 36px; height: 4px; margin-left: -18px; border-radius: 99px; background: var(--fill-hover); }
+.toast span.t { overflow: hidden; text-overflow: ellipsis; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="48">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;gap:26px;padding:6px;overflow:visible;align-items:flex-start"><div class="panel"><p class="cap">In the Inbox: a tile's menu, a tile on its way out, and the toast</p><div class="win sm" style="width:760px;height:540px"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><div class="center" style="gap:6px"><div class="entry" style="width:380px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:18px"><div class="grid" style="--cols:4;--gap:12px"><div class="tile"><div class="ph" style="--h:148;--l:60%;width:100%;aspect-ratio:4/3"></div></div><div class="tile"><div class="ph" style="--h:201;--l:66%;width:100%;aspect-ratio:3/2"></div></div><div class="tile going"><div class="ph" style="--h:254;--l:72%;width:100%;aspect-ratio:1"></div></div><div class="tile"><div class="ph" style="--h:307;--l:60%;width:100%;aspect-ratio:16/9"></div></div><div class="tile"><div class="ph" style="--h:0;--l:66%;width:100%;aspect-ratio:5/4"></div></div><div class="tile focus"><div class="ph" style="--h:53;--l:72%;width:100%;aspect-ratio:4/3"></div></div><div class="tile"><div class="ph" style="--h:106;--l:60%;width:100%;aspect-ratio:3/2"></div></div><div class="tile"><div class="ph" style="--h:159;--l:66%;width:100%;aspect-ratio:2/1"></div></div><div class="tile"><div class="ph" style="--h:212;--l:72%;width:100%;aspect-ratio:1"></div></div><div class="tile"><div class="ph" style="--h:265;--l:60%;width:100%;aspect-ratio:4/3"></div></div><div class="tile"><div class="ph" style="--h:318;--l:66%;width:100%;aspect-ratio:16/9"></div></div><div class="tile"><div class="ph" style="--h:11;--l:72%;width:100%;aspect-ratio:3/2"></div></div></div><div class="popover" style="left:270px;top:186px;width:260px"><div class="menu-item hover">Open</div><div class="menu-item">Details<span class="accel">Alt+Return</span></div><div class="menu-sep"></div><div class="menu-item">Copy<span class="accel">Ctrl+C</span></div><div class="menu-item">Open in Another App…</div><div class="menu-sep"></div><div class="menu-item">Mark as Triaged<span class="accel">Ctrl+M</span></div><div class="menu-item">Move to Trash<span class="accel">Delete</span></div></div><div class="toast" style=""><span class="t">“hands-ref-06.png” moved to Trash</span><span class="btn">Undo</span></div></div></div></div></div><div class="panel"><p class="cap">The viewer, on an item that is in the Inbox</p><div class="win dark sm" style="width:760px;height:540px;background:#111"><div class="content" style="background:#111"><div class="body" style="display:grid;place-items:center"><div class="media" style="--h:28;width:520px;height:400px"></div><span class="btn osd circular" style="position:absolute;left:18px;top:50%;width:44px;height:44px"><i data-i="left"></i></span><span class="btn osd circular" style="position:absolute;right:18px;top:50%;width:44px;height:44px"><i data-i="right"></i></span><div class="headerbar" style="position:absolute;left:0;right:0;top:0;background:linear-gradient(rgba(0,0,0,.55),transparent)"><span class="btn"><i data-i="left"></i></span><span class="title" style="font-size:14px">hands-ref-08.png<small>13 of 1204</small></span><span class="btn"><i data-i="check"></i></span><span class="btn"><i data-i="trash"></i></span><span class="btn"><i data-i="sidebar-end"></i></span><span class="btn active"><i data-i="more-v"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="popover" style="right:44px;top:46px;width:250px"><div class="menu-item">Copy<span class="accel">Ctrl+C</span></div><div class="menu-item">Open in Another App…</div><div class="menu-sep"></div><div class="menu-item">Fullscreen<span class="accel">F11</span></div><div class="menu-sep"></div><div class="menu-item">Mark as Triaged<span class="accel">Ctrl+M</span></div><div class="menu-item">Move to Trash<span class="accel">Delete</span></div></div><div class="toast" style=""><span class="t">“hands-ref-07.png” marked as triaged</span><span class="btn">Undo</span></div></div></div></div></div><b class="co" style="left:236px;top:470px">1</b><b class="co" style="left:236px;top:438px">2</b><b class="co" style="left:560px;top:512px">3</b><b class="co" style="left:560px;top:120px">4</b><b class="co" style="left:1355px;top:12px">5</b><b class="co" style="left:1396px;top:12px">6</b><b class="co" style="left:1232px;top:228px">7</b><b class="co" style="left:1350px;top:512px">8</b></div>
+</div>
+<ol class="notes">
+  <li>Move to Trash, in the tile's menu, for someone who may triage. Delete does the same for the focused tile. Nothing is asked.</li>
+  <li>Mark as Triaged, which the tile's menu has only in the Inbox and in a search of it: a tile does not know whether its item is in the Inbox. Ctrl+M does the same.</li>
+  <li>A toast says what was done, with Undo, for five seconds. A newer action's toast takes its place.</li>
+  <li>The tile dims as soon as the action is chosen and takes no input; when the library has answered the grid reloads without it, keeping its place, and the focus stays at that position.</li>
+  <li>Mark as Triaged in the viewer's header, only while the item is in the Inbox, wherever it was opened from.</li>
+  <li>Move to Trash in the viewer's header. Delete does the same while the focus is not in the details.</li>
+  <li>The item menu ends with the same two actions.</li>
+  <li>After either, the viewer shows the next item at once: here the twelfth was marked, and the thirteenth shows. The position and the count do not change while the viewer is open. Undo also goes back to the item.</li>
+</ol>
+</body>
+</html>

@@ -89,8 +89,12 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
 - **Header:** the title "Hoard". At its end the main menu, a `GtkMenuButton` with
   `open-menu-symbolic`, tooltip "Main Menu", F10 ([Main menu](#the-main-menu)).
 - **First section, no heading** (1): All (`view-grid-symbolic`), Inbox
-  (`inbox-symbolic`), Tags (`tag-symbolic`). The Inbox's count is a label in the row's
-  suffix, shown while it is above zero: `AdwSidebar` has no count of its own.
+  (`inbox-symbolic`), Tags (`tag-symbolic`) and, for someone who may see it, Trash
+  (`user-trash-symbolic`; [The Trash](#the-trash), [trash](mockups/gnome/trash.png)
+  (1)). The Inbox's count is a label in the row's
+  suffix, shown while it is above zero: `AdwSidebar` has no count of its own. The Trash
+  has no count. Of the pictures, [library](mockups/gnome/library.png) and
+  [trash](mockups/gnome/trash.png) draw its row; the others leave it out.
 - **Second section, "Collections"** (2): the top-level collections in the library's
   order, a regular one with `collection-symbolic` and a smart one with
   `folder-loupe-symbolic`. The heading's suffix (`AdwSidebarSection:suffix`) is a
@@ -113,7 +117,8 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   (owner, 2026-12-11).
 - When the collections change, the chosen collection stays chosen under its present
   name. When it is gone, or the collections are not known after the active library
-  changes, All is chosen.
+  changes, All is chosen. The Trash's row goes when the user's role no longer lets
+  them see it, and All is chosen if the Trash was.
 - `drag-motion-activate` is off: a drag held over a row does not change place, because
   in M2 the whole window is one drop target.
 - **Foot:** upload progress, only while there is any, in the bottom bar of the
@@ -129,7 +134,7 @@ In order ([library](mockups/gnome/library.png) (4 to 6)):
 | Add | `AdwSplitButton` | `list-add-symbolic`, "Add Files"; the arrow, "More Ways to Add" |
 | Scope switch, over 700 sp while a search in a place is shown | `AdwToggleGroup` ([Scope](#scope)), at the start to balance View Options at the end (owner, 2026-12-12) | |
 | Upload progress, only under 700 sp and while files are added | `GtkMenuButton` holding a ring the app draws (`progress_widgets.rs`) | "Adding Files" |
-| Search, as the header's title widget | Custom entry ([Search](#search)); under 500 sp an `AdwWindowTitle` with the place's name | |
+| Search, as the header's title widget | Custom entry ([Search](#search)); under 500 sp, and in the Trash at any width, an `AdwWindowTitle` with the place's name | |
 | Search button, only under 500 sp | `GtkToggleButton` | `system-search-symbolic`, "Search" |
 | View options | `GtkMenuButton` | `view-sort-descending-symbolic`, "View Options" |
 | Window controls | The header bar's own | |
@@ -290,6 +295,8 @@ top level of Tags. All and the Inbox have none.
 | Open it with the details shown | Alt+Enter |
 | The tile's menu | Shift+F10 or the Menu key |
 | Copy the focused item | Ctrl+C |
+| Move the focused item to the Trash; in the Trash, for an admin, delete it for good, after asking | Delete |
+| Mark the focused item as triaged, in the Inbox | Ctrl+M |
 | Up to the parent place (none at a top-level collection, All, the Inbox or Tags) | Alt+Up |
 | Back, forward | Alt+Left, Alt+Right |
 | Search here; search everywhere | Ctrl+F, or typing; Shift+Ctrl+F |
@@ -321,12 +328,19 @@ A `GtkPopoverMenu` at the pointer, or at the tile when opened from the keyboard
 | Copy (Ctrl+C) | Puts the item on the clipboard: an image as a picture and as a file, anything else as a file |
 | Open in Another App… | Hands the file Hoard shows to the system's app chooser |
 | Open Original in Another App… | Only for an item whose file the library converted ([server.md](server.md#formats)): hands the original, as it was added, to the app chooser. Built by `gnome-formats` |
+| Mark as Triaged (Ctrl+M) | In a section of its own with the next, for someone who may triage, and only in the Inbox or a search of it: takes the item out of the Inbox ([An item's state](#an-items-state)) |
+| Move to Trash (Delete) | For someone who may triage: moves the item to the Trash |
+
+In the Trash that last section holds Restore and, for an admin, Delete Permanently…
+(Delete) instead ([The Trash](#the-trash)).
 
 - All three need a file, which is fetched first into the app's cache and removed
   when Hoard quits. Copy copies what Hoard shows, never the original. A fetch that takes more than a second shows a toast that stays,
   "Getting “hands-ref-07.png”…" with "Cancel". Then Copy says "Copied to clipboard" in
   a toast; a fetch that failed says "Couldn't get the file".
-- A folder tile's menu has Open alone. M3 adds its actions to both.
+- A folder tile's menu has Open alone. M3 adds a folder's actions to it, and makes an
+  item's act on the selection when there is one
+  ([What M3's selection grows from](#what-m3s-selection-grows-from)).
 
 Built (`grid/tile.rs`, `grid/view.rs`, `grid/tile_menu.rs`, `item_actions.rs`,
 `originals.rs`): the menu is one `GtkPopoverMenu` per grid, a child of the grid view,
@@ -418,7 +432,8 @@ A `GtkPopover` from the header's button
   order (Title, Description, Artist and the rest, to Pages), then the library's custom
   fields, then Random, with nothing left out or reordered (owner, 2026-12-11, as on
   Android; the mockup draws a shorter list). A regular collection adds "Collection
-  Order" first and starts on it. The list scrolls inside the popover, at most 360 px
+  Order" first and starts on it, and the Trash adds "Date Trashed" first and starts on
+  it, newest first. The list scrolls inside the popover, at most 360 px
   high (owner and orchestrator, 2026-12-11).
 - **Direction** (2): two radio items worded for the field: "Newest First" and "Oldest
   First" for a date, "A to Z" and "Z to A" for text, the source included (owner,
@@ -476,6 +491,7 @@ Pictures: [grid-states](mockups/gnome/grid-states.png). Each page is an
 | Empty smart collection (more: 5) | `folder-loupe-symbolic` | Empty Collection | Nothing matches this collection's search | |
 | A tag nothing carries (more: 6) | `tag-symbolic` | No Items | Nothing is tagged sketch yet | |
 | No tags at all (more: 7) | `tag-symbolic` | No Tags | Tags appear here once items have them | |
+| Empty Trash ([trash-states](mockups/gnome/trash-states.png) (1)) | `user-trash-symbolic` | Trash Is Empty | Items moved to the Trash wait here until they are restored or deleted | |
 | Search, no matches (4) | `system-search-symbolic` | No Results | Nothing in Anatomy matches this search | Search Everywhere, when the search was scoped |
 | Could not load (more: 3) | `dialog-warning-symbolic` | Couldn't Load This Place | The reason in a sentence | Try Again, when trying again can help |
 | The library stopped (6) | | [Starting](#starting) | | |
@@ -683,6 +699,9 @@ An `AdwHeaderBar` over the top of the media
 |---|---|---|
 | Back | A button of the page's own (the header bar's `show-back-button` is off), because the navigation view's hides itself while the page's `can-pop` is off | `go-previous-symbolic`, "Back" |
 | Title | `AdwWindowTitle` | The item's title, or its file name; under it "12 of 1204" (digits ungrouped, as the grid's count is). An item opened by itself (Show on an upload) has no second line |
+| Mark as Triaged, for someone who may triage, while the item is in the Inbox and not in the Trash | Button | `object-select-symbolic`, "Mark as Triaged" ([item-actions](mockups/gnome/item-actions.png) (5)) |
+| Move to Trash, for someone who may triage, while the item is not in the Trash | Button | `user-trash-symbolic`, "Move to Trash" (6) |
+| Restore, for someone who may triage, while the item is in the Trash | Button with the label "Restore" and no icon | ([trash-viewer](mockups/gnome/trash-viewer.png) (1)) |
 | Details | `GtkToggleButton` | `sidebar-show-right-symbolic`, "Details" |
 | Item menu | `GtkMenuButton` | `view-more-symbolic`, "Item Menu" |
 | Window controls | The header bar's own; in the details pane's header while that is open beside the media | |
@@ -764,7 +783,11 @@ language as GStreamer reports it, or "Track 2" when it has none.
 - **Item menu** (4): Copy (Ctrl+C), Open in Another App…, Open Original in Another App…
   for an item that has an original, Fullscreen (F11), which reads
   Leave Fullscreen while fullscreen. Copy and the two Open entries are the
-  [tile's](#the-tiles-menu). Built: a `GtkMenuButton` in the header, packed after the
+  [tile's](#the-tiles-menu). For someone who may triage a last section follows
+  ([item-actions](mockups/gnome/item-actions.png) (7)): Mark as Triaged (Ctrl+M) while
+  the item is in the Inbox, and Move to Trash (Delete); for an item in the Trash it
+  holds Restore and, for an admin, Delete Permanently… (Delete) instead
+  ([An item's state](#an-items-state), [The Trash](#the-trash)). Built: a `GtkMenuButton` in the header, packed after the
   details button's place so it sits between it and the window controls, with the
   actions of the group `viewer` on the page; Copy and Open in Another App… are off
   until the item is ready and has its file, and act on the item shown, whose file is
@@ -787,6 +810,8 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 | Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
+| Move to Trash; for an item in the Trash, for an admin, Delete Permanently… | Delete, with the focus on the media or the header; in the details it is the row's own key |
+| Mark as Triaged | Ctrl+M, with the focus anywhere on the page, the details included |
 
 - **F9** opens and closes the details, in either layout, with the focus anywhere on the
   page. The keys that step or zoom are the media's: with the focus inside the details
@@ -891,6 +916,8 @@ may not sees this one, which only shows
 - File rows: Kind, Size, Length (a video or a sound), then Pages, Versions and
   Attachments only when there are more than one (any, for attachments).
 - A section with nothing in it is left out, heading and all.
+- An item in the Trash shows this form to everyone, someone who may edit included
+  ([The Trash's viewer](#the-trashs-viewer)).
 - Nothing in this form can be edited, and nothing in it says anything could be: a
   control a role does not allow is absent
   ([interaction.md](interaction.md#what-a-role-cannot-do-is-not-shown);
@@ -1324,7 +1351,12 @@ media would be; the header, previous and next stay.
 |---|---|---|---|---|
 | A file this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | It uses HEVC, which this computer has no decoder for; "This computer has no decoder for its format" when the codec has no name | Open in Another App… |
 | Failed to load (3) | `dialog-warning-symbolic` | Couldn't Load This Item | The reason in a sentence | Try Again |
-| Deleted elsewhere while open ([viewer-more](mockups/gnome/viewer-more.png) (2)) | `user-trash-symbolic` | This Item Is Gone | It was deleted from the library | Next Item, or Back to the Grid when there is none |
+| Deleted for good, here or elsewhere, or no longer seen ([viewer-more](mockups/gnome/viewer-more.png) (2)) | `user-trash-symbolic` | This Item Is Gone | It was deleted from the library | Next Item, or Back to the Grid when there is none |
+| In the Trash, and not opened from it: moved there here and stepped back to, or moved there elsewhere while open ([viewer-trashed](mockups/gnome/viewer-trashed.png) (1)) | `user-trash-symbolic` | In the Trash | This item was moved to the Trash | Restore |
+
+The last row is seen only by someone who may triage: for anyone else an item in the
+Trash is gone, and shows the row before it
+([In the viewer](#in-the-viewer)).
 
 Every item's file is in the [set](server.md#formats), which the GNOME runtime decodes,
 so the first row is a failure and not an expected state: a damaged file, or a runtime
@@ -1383,6 +1415,287 @@ Zoom Out stops at fit, and if fit is above 2,000 % that limit is the fit. Ctrl+1
 shows 100 % about the pointer, which is below fit for a picture that fills the room at
 more than its own pixels; a picture shown below fit is centred and does not pan. The
 grid's thumbnail is enlarged to the room until the file arrives.
+
+## An item's state
+
+Pictures: [item-actions](mockups/gnome/item-actions.png),
+[viewer-trashed](mockups/gnome/viewer-trashed.png),
+[item-states-narrow](mockups/gnome/item-states-narrow.png).
+
+Two actions change where one item is, for someone who may triage (`triage`: an editor
+or an admin): **Move to Trash**, and **Mark as Triaged**, which takes the item out of
+the Inbox. Each acts on one item, from its tile or from the viewer, asks nothing, and
+can be undone for as long as its toast shows. The rules both apps share are in
+[interaction.md](interaction.md#acting-on-an-items-state)
+([decision 0083](../decisions/0083-how-the-gnome-app-acts-on-one-items-state.md)). The
+Trash, with Restore and the two actions that destroy, is [below](#the-trash).
+
+### Where the actions are
+
+| Action | On a tile | In the viewer |
+|---|---|---|
+| Move to Trash | [The tile's menu](#the-tiles-menu) ([item-actions](mockups/gnome/item-actions.png) (1)); Delete on the focused tile | A button in the [header](#header) (6); the [item menu](#the-two-menus) (7); Delete |
+| Mark as Triaged | The tile's menu and Ctrl+M, in the Inbox and in a search of the Inbox | A button in the header (5) and the item menu, while the item is in the Inbox; Ctrl+M |
+
+- **A tile does not say whether its item is in the Inbox**, so a tile offers Mark as
+  Triaged only where every item is in it: in the Inbox, and in a search started there
+  while its scope is the Inbox. In All, a collection, a tag, or a search widened to
+  Everywhere, the tile's menu has Move to Trash alone and Ctrl+M does nothing: the item
+  is opened to mark it (owner, 2026-12-23).
+- **In the viewer the item itself says**, so the header's button and the menu's entry
+  are there for an item that is in the Inbox wherever it was opened from, and absent
+  for one that is not. Ctrl+M on an item that is not in the Inbox does nothing.
+- The header's buttons sit before Details, the check mark first
+  (`object-select-symbolic`, then `user-trash-symbolic`). They show once the item is
+  read, hide with the header over the media as its other buttons do, and are absent on
+  a state page that has no item to act on (This Item Is Gone, In the Trash).
+- **Delete** acts with the focus in the grid, or in the viewer on the media or the
+  header. With the focus in the details it is the row's own key, as it is in the search
+  entry. **Ctrl+M** acts from anywhere on the viewer's page, the details included: text
+  being typed is saved to its item first, as at a step
+  ([Saving](#saving)).
+- A folder tile has neither action. Neither is offered, by any of these ways, to
+  someone who may not triage ([Who sees what](#who-sees-what)).
+
+### What follows
+
+- **Nothing is asked.** Moving to the Trash destroys nothing, and neither does marking
+  triaged.
+- **A toast says what was done, with Undo**
+  ([item-actions](mockups/gnome/item-actions.png) (3, 8)): "“hands-ref-07.png” moved to
+  Trash", "“hands-ref-07.png” marked as triaged". The item is named by its title, or
+  its file name; one with neither reads "Item moved to Trash", "Item marked as
+  triaged". It is an `AdwToast` with its usual five seconds and the button "Undo".
+- **Undo** restores the item from the Trash, or puts it back in the Inbox. Putting an
+  item back in the Inbox has no other way in M2
+  ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)):
+  it is offered as the undo of the mark and nowhere else (owner, 2026-12-23).
+- **One toast at a time.** The toast of a newer action takes the place of the one
+  before, whose Undo goes with it: what was trashed earlier is restored from the Trash,
+  and what was triaged earlier stays so. The toast stays its time whatever is shown
+  meanwhile, so an action made in the viewer can be undone from the grid.
+- A step, leaving the viewer and leaving the place cancel none of this: the action is
+  carried through, as an edit is.
+
+### In a grid
+
+- **The tile dims at once**
+  ([item-actions](mockups/gnome/item-actions.png) (4)), to half its opacity, and takes
+  no click, key or menu from then: the action is on its way. When the library has answered, the grid reloads
+  without the item, keeping what is on screen in place; nothing scrolls and no pill
+  shows, since it is the user's own doing
+  ([interaction.md](interaction.md#a-library-that-changes)). If the action fails the
+  tile is as it was.
+- **The focus stays where it was**: on the tile that took the item's position, or on
+  the last tile when the item was the last. So Delete, pressed again once the tile has
+  gone, moves the next item. A place left empty shows its [state](#states).
+- **Undo** reloads the grid the same way, and the item is back where the order puts
+  it.
+- The Inbox's count in the sidebar follows at once.
+
+### In the viewer
+
+- **The viewer shows the next item at once** (owner, 2026-12-23), without waiting for
+  the library: the item after the one acted on, or the one before when it was the last.
+  When it was the only item, or was opened by itself (Show on an upload), the viewer
+  goes back to the grid.
+- **Only when the item leaves what is being gone through.** Move to Trash always does.
+  Mark as Triaged does when the viewer was opened from the Inbox or a search of it;
+  opened from anywhere else the item stays in that place, so the viewer stays on it,
+  the header's check mark and the menu's entry go, and the toast shows.
+- **The run does not move** (owner, 2026-12-23), as it does not for an edit
+  ([A change from another device](#a-change-from-another-device)): the position and the
+  count in the header stay ("13 of 1204" after acting on the twelfth), and the item
+  acted on keeps its position, to be stepped back to.
+  - Stepped back to, an item marked triaged shows as any item does, with nothing left
+    to mark.
+  - Stepped back to, an item moved to the Trash shows the page **In the Trash**
+    ([viewer-trashed](mockups/gnome/viewer-trashed.png) (1)) where the media would be,
+    with the button "Restore"; the header keeps its title and position (2), previous
+    and next stay, and the details show nothing beneath their header. Restore brings
+    the item back in place, with no toast.
+  - The same page shows when another device moves the open item to the Trash.
+- **Undo, in the viewer, also shows the item again**: the viewer goes back to its
+  position. From the grid it only puts the item back.
+- **A video or a sound** that is moved to the Trash stops, as at any step.
+- **With the details open**, the focus stays on the same control across the step, as it
+  does for Page Down ([From item to item](#from-item-to-item)): Ctrl+T, type the tags,
+  Ctrl+M, and the next item's tag entry has the keyboard.
+- **Back in the grid**, the grid has caught up: the items that left are not in it, no
+  pill shows, and the focus is on the tile of the item last shown, scrolled into view.
+  When that item is itself one that left, the focus is on the tile that took its
+  position.
+
+### When it fails
+
+The command answers with a typed reason ([core.md](core.md#an-items-state)). Whatever
+the viewer or the grid did at once is left as it is, except the tile, which is no
+longer dimmed: the item is still where it was, to be stepped back to.
+
+| What happened | The toast | Button |
+|---|---|---|
+| The library did not answer, or failed | "Couldn't move “hands-ref-07.png” to the Trash", "Couldn't mark “hands-ref-07.png” as triaged"; for an Undo, "Couldn't restore “hands-ref-07.png”", "Couldn't put “hands-ref-07.png” back in the Inbox" | Try Again, which sends the same command again |
+| The role no longer allows it | "You can no longer change the Inbox and the Trash of this library" | |
+| The item is gone | None: the grid is reloaded and no longer holds the tile, and the viewer shows [This Item Is Gone](#states-1) | |
+
+- An item with neither title nor file name is "the item" in these: "Couldn't move the
+  item to the Trash".
+- Nothing is tried again by itself, and nothing is kept for when the library is back,
+  as for an edit.
+
+### Who sees what
+
+A control a role does not allow is absent
+([interaction.md](interaction.md#what-a-role-cannot-do-is-not-shown)).
+
+| | May not triage (a viewer) | May triage (an editor) | May also delete for good (an admin) |
+|---|---|---|---|
+| Move to Trash, Mark as Triaged, their keys and toasts | Absent; the keys do nothing | Yes | Yes |
+| The Trash in the sidebar, Restore | Absent | Yes | Yes |
+| Delete Permanently…, Empty Trash…, Delete in the Trash | Absent | Absent; Delete in the Trash does nothing | Yes |
+| An item in the Trash, met in the viewer | [This Item Is Gone](#states-1) | In the Trash, with Restore | The same |
+
+What an editor's Trash lacks is drawn in
+[trash-states](mockups/gnome/trash-states.png) (5). The tests are the shell's abilities `triage` and `delete_for_good`
+([core.md](core.md#an-items-state)), which follow a change of role at once: the
+buttons, the menus' sections and the sidebar's row come and go with them.
+
+### What M3's selection grows from
+
+M2 has no selection ([Pointer](#pointer)), and nothing here stands in for one.
+
+- The tile's menu acts on the tile it was opened for. In M3, opened on a tile that is
+  selected, the same entries act on the whole selection, and on any other tile they
+  act on that tile, as now.
+- Delete and Ctrl+M act on the focused tile. In M3 they act on the selection when
+  there is one.
+- M3's action bar holds the same two actions for the selection, and Restore and Delete
+  Permanently… in the Trash.
+- The toast names the item. Over a selection it gives a count ("12 items moved to
+  Trash") with the same Undo.
+- No button is drawn on a tile (owner, 2026-12-23): a tile's corner is left for M3's
+  selection mark.
+
+## The Trash
+
+Pictures: [trash](mockups/gnome/trash.png),
+[trash-states](mockups/gnome/trash-states.png),
+[trash-viewer](mockups/gnome/trash-viewer.png),
+[item-states-narrow](mockups/gnome/item-states-narrow.png).
+
+A place in the sidebar for someone who may triage, the fourth row of the first section
+([trash](mockups/gnome/trash.png) (1); owner, 2026-12-23). It holds what was moved to
+it until an item is restored, or deleted for good by an admin
+([data-model.md](data-model.md#state)).
+
+### Its grid
+
+A flat [grid](#a-grid) like the Inbox's, with these differences:
+
+- **It cannot be searched** ([interaction.md](interaction.md#search)). The header
+  shows the title "Trash" where the search entry is elsewhere, at every width (2);
+  Ctrl+F, Shift+Ctrl+F and typing in the grid do nothing. The add button stays: files
+  added while the Trash is shown go to the Inbox, as from All.
+- **Order:** most recently trashed first. [View options](#view-options) lists "Date
+  Trashed" first, with "Newest First" and "Oldest First", then every other order.
+- **The row above the grid** (3, 4), 44 sp high as a collection's is: at its start the
+  count, dimmed, "214 items"; at its end, for an admin, the button "Empty Trash…". The
+  row stays above the place's state pages; the button is absent while the Trash is
+  empty.
+- **A tile's menu** (5): Open, Details, Copy, Open in Another App…, Open Original in
+  Another App… as anywhere, then Restore and, for an admin, Delete Permanently…
+  (Delete).
+- **Empty:** "Trash Is Empty" ([States](#states);
+  [trash-states](mockups/gnome/trash-states.png) (1)).
+- It is a place like any other for Back and Forward, for reopening where the app was
+  left, for the New Items pill and for the banner of a library that cannot be reached.
+
+### Restore
+
+On a tile, from its menu; in the viewer, the header's "Restore" and the item menu. It
+has no key.
+
+- The item goes back to every place it was in, and to the Inbox if it had not been
+  triaged ([data-model.md](data-model.md#state)).
+- It behaves as [Move to Trash](#an-items-state) does: the tile dims and the grid
+  reloads without it; the viewer shows the next item and the run does not move.
+  Stepped back to, a restored item shows as any item does, its header offering Move to
+  Trash again.
+- Nothing is asked and no toast shows: the item is simply where it was. A Restore that
+  fails says "Couldn't restore “hands-ref-07.png”", with Try Again where that can
+  help ([When it fails](#when-it-fails)).
+
+### The Trash's viewer
+
+([trash-viewer](mockups/gnome/trash-viewer.png)) The same [viewer](#the-viewer),
+stepping through the Trash in its order.
+
+- **The header** has "Restore" (1) where Move to Trash and Mark as Triaged are
+  elsewhere: a button with its label, since no icon says it. The buttons follow the
+  item and not the place, so every item in the Trash has it and no other has.
+- **The item menu** (2) ends with Restore and, for an admin, Delete Permanently…
+  (Delete).
+- **The details only show** (3), for everyone, in [the form that takes no
+  edits](#details): an item is restored before it is edited (owner, 2026-12-23).
+  Ctrl+T does nothing. A chip still goes to its tag or collection.
+- Copy, the two Open entries, fullscreen, zoom and playback are as anywhere.
+
+### Delete Permanently
+
+For an admin (`empty_trash`), on an item that is in the Trash and nowhere else
+([decision 0082](../decisions/0082-one-trashed-item-can-be-deleted-for-good.md)): the
+tile's menu, the viewer's item menu, and Delete on the focused tile or in the viewer.
+
+- **It asks first** ([trash-states](mockups/gnome/trash-states.png) (3)): an
+  `AdwAlertDialog`, heading "Permanently Delete “hands-ref-07.png”?", body "It will be
+  removed from the library with its files. This can't be undone.", and the responses
+  "Cancel", which is the default and Escape's, and "Delete" in the `destructive`
+  style. An item with neither title nor file name: "Permanently Delete This Item?".
+- Then it behaves as the other actions do: the tile dims and the grid reloads without
+  it; the viewer shows the next item, and the deleted one, stepped back to, is
+  [This Item Is Gone](#states-1). There is no toast and no Undo.
+- A failure says "Couldn't delete “hands-ref-07.png”", with Try Again where that can
+  help, which does not ask again.
+
+### Empty Trash
+
+For an admin, the button at the end of the row above the Trash's grid.
+
+- **It asks first** (4): an `AdwAlertDialog`, heading "Empty the Trash?", body "Every
+  item in the Trash will be permanently deleted with its files. This can't be undone.",
+  "Cancel" as the default, and "Empty Trash" in the `destructive` style. It gives no
+  count: the library also deletes what this user does not see
+  ([server.md](server.md#jobs)).
+- **The library then empties it in the background**, a batch at a time
+  ([server.md](server.md#trash)). While it does, the row shows progress where the
+  button was (2): an `AdwSpinner` and "Emptying… 500 of 2140", or "Emptying…" until the
+  first batch is counted. The grid reloads, in place, as each batch goes.
+- The progress is shown in the Trash and nowhere else (owner, 2026-12-23), to everyone
+  who sees the Trash, whichever device asked: the core follows the library's job
+  ([core.md](core.md#an-items-state)). It cannot be cancelled. Restore and Delete
+  Permanently… keep working meanwhile, and an item restored before its batch is kept.
+- **When it ends** the row is as before: the button again if anything is left (an item
+  trashed after the emptying began), and "Trash Is Empty" beneath the row otherwise.
+  Nothing says that it worked.
+- **When it fails:** a request the library did not take says "Couldn't empty the
+  Trash" in a toast, with Try Again where that can help, which does not ask again. An
+  emptying that began and then failed says "The Trash could not be emptied completely"
+  in a toast to an admin, with no button; the row has Empty Trash… again.
+- Quitting Hoard while the Trash is emptied stops the library, and the emptying with
+  it; what is left stays in the Trash.
+
+### The narrow window
+
+([item-states-narrow](mockups/gnome/item-states-narrow.png)) Nothing is added for a
+narrow window.
+
+- **The Trash** (1): the header's title is already what a narrow header shows. In the
+  row above the grid the count gives way to the button or the progress when both do
+  not fit.
+- **The viewer's header** (2) keeps its buttons at every width; the title is what is
+  cut, with an ellipsis.
+- **The two dialogs** become sheets from the bottom, as every `AdwDialog` does (3).
+- A toast is as wide as the window allows, and its title is cut before its button is.
 
 ## Adding
 
@@ -1696,7 +2009,9 @@ M3 adds whether sensitive items are shown on this computer.
   [interaction.md](interaction.md#gnome-the-m2-flows): the Keyboard table's rows
   (focus, Home and End, Open, Details, the tile's menu on Shift+F10 and Menu, Copy, Back,
   Forward, Up, Reload, tile size, Search here with "Or just start typing" under it,
-  Search everywhere), the viewer's and the media keys. `AdwShortcutLabel` draws a key by
+  Search everywhere), the viewer's and the media keys. For someone who may triage the
+  Library and Viewer sections each list "Move to Trash" (Delete) and "Mark as triaged"
+  (Ctrl+M); they are not listed for anyone else. `AdwShortcutLabel` draws a key by
   its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
   accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,
   libadwaita 1.10), and an item with no accelerator shows "No Shortcut".
@@ -1719,8 +2034,9 @@ What a person sees of it:
   otherwise "Shared on the network" while sharing is on; otherwise "Library running".
 - **Quitting** is Ctrl+Q, or the close button beside Hoard in Background Apps. Both
   stop the library: the window goes at once, and the app stays alive for up to 15
-  seconds while the server drains. An edit to an item's details that is on its way
-  is waited for first, two seconds at most ([Saving](#saving)). Opening Hoard meanwhile does nothing. The main menu
+  seconds while the server drains. An edit to an item's details that is on its way,
+  or a change of an item's state, is waited for first, two seconds at most
+  ([Saving](#saving)). Opening Hoard meanwhile does nothing. The main menu
   has no Quit (owner, 2026-12-08).
 - **Opening Hoard** again from the launcher brings the window back where it was.
 
@@ -1763,6 +2079,7 @@ pattern of these:
 | Starting the library | The folder it is kept in cannot be written to; Another copy of Hoard is using this library; It was last opened by a newer version of Hoard |
 | Sharing | Port 4673 is being used by another app |
 | Saving an edit | The library did not answer; You can no longer edit items in this library; This is not a number |
+| Changing an item's state | You can no longer change the Inbox and the Trash of this library |
 
 ## What this adds to what the core and the server are asked for
 
@@ -1776,6 +2093,7 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 | `vm-sharing`, `sharing`, `pairing` | When the listener cannot be opened, the reason in a form the app can put into words. For an add-a-device code: when it runs out, and the name of the device that used it |
 | `vm-item` | Whether an item is an animated image, for its badge; a file's type's name |
 | `vm-item-editing` | For the item the viewer shows: every field the library has, with its type, its choices, whether it can be edited, its value or none and the address the value opens when it is a web address, in the order the pane shows them. Commands that add a tag by id or by name, remove a tag, set a field and clear a field, each answering when the library has, with a typed reason when it fails. Whether the role may edit items and may make tags. The commands name their item by id. A grid under an open viewer that meets this device's own edit as it meets another device's, in place ([core.md](core.md#editing-an-item)) |
+| `vm-item-states` | Commands that move an item to the Trash, restore it, mark it triaged, put it back in the Inbox, delete it for good and empty the Trash, each naming its item by id and answering with a typed reason when it fails. Whether the role may triage and may delete for good. For the item the viewer shows, whether it is in the Inbox and in the Trash, and a trashed item told from one that is gone. Whether the Trash is being emptied, and how far. A grid under an open viewer that keeps an item this device took out at its position until the viewer closes, reads on correctly past it, and then catches up without a pill ([core.md](core.md#an-items-state)) |
 | `vm-formats` | For an item whose file the library converted, its original: where to fetch it, its name, its type's name and its size. For a file the library refused, which of the two reasons |
 | The GNOME app | The server's last lines of output and both versions, for Copy Details |
 
@@ -1815,6 +2133,14 @@ A slice that finds the design cannot be built as written stops and says so.
   hung from a row inside `AdwBottomSheet`; the pane scrolling a focused row into view
   (built as a `GtkViewport` with `scroll-to-focus`); the on-screen keyboard with the
   sheet open; and the `error` style on the date's entry.
+
+- For [an item's state](#an-items-state) and [the Trash](#the-trash): whether a toast's
+  button can be reached from the keyboard while the focus is on the viewer's media;
+  that a toast shown while the viewer's header is faded is still seen (it is the
+  window's, not the page's); how a tile is dimmed inside a `GtkGridView` whose list
+  items are recycled; a button with a label in the viewer's header beside its icon
+  buttons, at 360 px; and that Delete reaches the grid's and the viewer's key handlers
+  and not a focused header button.
 
 ## Findings this rests on
 

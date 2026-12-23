@@ -1,7 +1,7 @@
 # 0081: The GNOME app acts on the Inbox and the Trash in M2, one item at a time
 
 - Date: 2026-12-22
-- Status: Accepted
+- Status: Accepted; the undo of a mark is set by 0083
 
 ## Context
 

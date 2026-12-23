@@ -174,8 +174,11 @@ take is forgotten, unless another was given meanwhile, so that the next change t
   Ctrl+W is the `win.close` action: with a dialog open it closes the top one with
   `AdwDialog::close`, as its close button does (an alert dialog gives its close
   response), not as Escape, which first leaves a subpage or a list of suggestions; with
-  none it closes the window. Keyboard Shortcuts and About each open
-  once.
+  none it closes the window. Keys pressed in a dialog do not come up to the window (seen
+  with libadwaita 1.10.0, 2026-12-23), so the application's accelerators do nothing
+  there: the window gives each dialog it shows a shortcut controller with Ctrl+W, and
+  Ctrl+Q, Ctrl+? and the others do nothing over a dialog. Keyboard Shortcuts and About
+  each open once.
   The `app.quit` action, on Ctrl+Q and from Background Apps, is `quit`: with files
   waiting or uploading (`progress::quit_body`) it brings the window up if it is hidden
   and presents an `AdwAlertDialog` "Stop Adding Files?", "Keep Open" (default, and what
@@ -258,8 +261,10 @@ HTTP listener, `org.gnome.Platform//51`) was run on Bazzite 45 with GNOME Shell 
 | Can another device reach the child's port over Tailscale? | Yes. A phone on the tailnet reached port 47800 while the app was windowless. `tailscale0` has no firewall zone of its own and falls to Bazzite's default `FedoraWorkstation` zone, which admits TCP 1025–65535 on every interface in it |
 | What happens when the permission is refused? | No prompt in either run. With the permission never set, the portal replied `response=0, background: true` at once and stored "yes"; with it set to "no" (by `flatpak permission-set`), it replied `response=1, background: false`. In the refused run the instance never appeared in Background Apps: after its window closed, app and child were both gone, and neither logged the SIGTERM or SIGINT it handles. By the portal source this is the SIGKILL of the check 5–10 seconds after the window closed |
 
-Not observed: the exact time of the kill, what the Settings switch writes, changing the
-permission while the app runs, and starting windowless at login.
+On 2026-12-23 the owner saw Start at Login work in Hoard's own Flatpak (issue #8).
+
+Not observed: the exact time of the kill, what the Settings switch writes, and changing
+the permission while the app runs.
 
 ## Sharing in the app
 

@@ -2090,6 +2090,13 @@ impl Window {
             }
         });
         window.add_action(&close);
+        // Keys pressed in a dialog do not come up to the window, so the application's
+        // accelerators do nothing there: each dialog gets Ctrl+W for itself.
+        window.connect_visible_dialog_notify(|window| {
+            if let Some(dialog) = window.visible_dialog() {
+                close_with_ctrl_w(&dialog);
+            }
+        });
 
         // Alt+Left, Alt+Right and Alt+Up, and the path bar: where the content goes.
         for (action, go) in [
@@ -2519,6 +2526,29 @@ fn failure_page(
 /// The item the viewer shows: `own`, else `by_id`.
 fn shown_item(own: Option<String>, by_id: Option<String>) -> Option<String> {
     own.or(by_id)
+}
+
+/// Gives `dialog` the shortcut Ctrl+W for the window's `close` action, once: a dialog is
+/// seen again when the one over it closes.
+fn close_with_ctrl_w(dialog: &adw::Dialog) {
+    const NAME: &str = "hoard-close";
+    let controllers = dialog.observe_controllers();
+    let has_it = (0..controllers.n_items())
+        .filter_map(|at| controllers.item(at).and_downcast::<gtk::EventController>())
+        .any(|controller| controller.name().as_deref() == Some(NAME));
+    if has_it {
+        return;
+    }
+    let shortcuts = gtk::ShortcutController::new();
+    shortcuts.set_name(Some(NAME));
+    shortcuts.add_shortcut(gtk::Shortcut::new(
+        Some(gtk::KeyvalTrigger::new(
+            gtk::gdk::Key::w,
+            gtk::gdk::ModifierType::CONTROL_MASK,
+        )),
+        Some(gtk::NamedAction::new("win.close")),
+    ));
+    dialog.add_controller(shortcuts);
 }
 
 #[cfg(test)]

@@ -53,10 +53,10 @@ view-models and in both apps.
 - The Inbox is a place from M2. On GNOME, M2 also marks an item triaged, moves one to
   the Trash, and shows the Trash as a place, with Restore, deleting one item for good
   and Empty, each on one item at a time
-  ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md));
-  `design-gnome-trash-inbox` details them here and in
-  [gnome-screens.md](gnome-screens.md). The same over a selection is M3's. On Android
-  all of it arrives in M4.
+  ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)):
+  [Acting on an item's state](#acting-on-an-items-state), and on GNOME
+  [gnome-screens.md](gnome-screens.md#an-items-state). The same over a selection is
+  M3's. On Android all of it arrives in M4.
 
 ### Grids
 
@@ -180,6 +180,60 @@ is M4's design slice, which starts from these.
 - **Going through a run of items** keeps the details open and, on GNOME, the keyboard
   where it is: enter a tag, step, and type the next item's.
 
+### Acting on an item's state
+
+The rules both apps share (owner, 2026-12-23,
+[decision 0083](../decisions/0083-how-the-gnome-app-acts-on-one-items-state.md)).
+GNOME's screens are in [gnome-screens.md](gnome-screens.md#an-items-state) and
+[its Trash](gnome-screens.md#the-trash); Android's are M4's design slice, which starts
+from these.
+
+- **Who.** Someone whose role may triage marks an item triaged, moves one to the
+  Trash, sees the Trash and restores from it. Only an admin deletes for good, one item
+  or the whole Trash ([auth.md](auth.md)). For anyone else none of it shows
+  ([below](#what-a-role-cannot-do-is-not-shown)).
+- **What.** Four actions on one item, from its place in a grid and from the viewer,
+  and one on the Trash:
+  - **Move to Trash.** The item leaves every place but the Trash.
+  - **Mark as triaged.** The item leaves the Inbox and stays everywhere else. Nothing
+    else takes an item out of the Inbox, and M2 has no lasting way to put one back.
+  - **Restore**, in the Trash. The item is back in every place it was in, the Inbox
+    included if it had not been triaged.
+  - **Delete for good**, in the Trash: the item and the files nothing else uses.
+  - **Empty**, of the Trash: the same for everything in it.
+- **Only what destroys asks first.** Moving to the Trash, marking triaged and restoring
+  act at once. Deleting for good and emptying ask, and say that it cannot be undone.
+- **What a slip could do is followed by a way back.** After Move to Trash and Mark as
+  triaged a short message says what was done and offers to undo it, for a few seconds.
+  The undo of a mark puts that one item back in the Inbox. Only the latest action has
+  its undo. Restore says nothing: the Trash is its way back.
+- **It shows at once.** In a grid the item is marked as on its way and is gone when the
+  library has answered; the grid keeps its place and shows no pill, since it is the
+  user's own doing. In the viewer the next item still in the run shows at once, or
+  the nearest before it at the end of the run, or the grid when there is no other.
+- **The viewer moves on only when the item left what is being gone through:** always
+  for a move to the Trash, and for a restore or a delete made in the Trash; for a
+  mark, when the run is the Inbox's.
+  Otherwise it stays on the item, which no longer offers the action.
+- **The run being viewed does not move**, as for [an edit](#editing-in-the-details):
+  positions and the count stay while the viewer is open, and the item acted on keeps
+  its position. Stepped back to, an item that was triaged or restored shows as it is;
+  one in the Trash says so and offers Restore; one deleted for good is gone. Nothing
+  later in the run is skipped or shown twice for it.
+- **Back in the grid**, the grid has caught up without a pill: what left is not in it,
+  and it is shown at the item last viewed.
+- **The Trash** is a flat grid, most recently trashed first, that cannot be searched.
+  Its viewer is the same viewer; what is offered follows the item, so an item in the
+  Trash offers Restore and deleting, and no other does. Its details only show, for
+  everyone: an item is restored before it is edited.
+- **Emptying is the library's work**, a batch at a time
+  ([server.md](server.md#trash)). Its progress shows in the Trash, on every device that
+  shows the Trash, whichever asked. It cannot be cancelled, and an item restored before
+  its batch is kept.
+- **A failure** leaves the item where it was and says what could not be done, with a
+  way to try again where that can help. **Nothing is tried again by itself**, and
+  nothing waits for the library to come back.
+
 ### A library that changes
 
 A grid can be open while another device adds files or an upload finishes.
@@ -199,6 +253,8 @@ A grid can be open while another device adds files or an upload finishes.
 - What the user did themselves shows at once, without the pill, and what is on screen
   keeps its place.
 - An item that disappears while it is open in the viewer says so and offers the next.
+  One that another device moves to the Trash says that, and offers Restore to someone
+  who may.
 
 ### Waiting, nothing, and trouble
 
@@ -316,7 +372,8 @@ from the narrowest window to the widest, its states and its copy are in
 
 ### The window
 
-- **Sidebar:** All, Inbox with its count, Tags, then the library's top-level
+- **Sidebar:** All, Inbox with its count, Tags, the Trash for someone who may see it
+  ([gnome/trash](mockups/gnome/trash.png) (1)), then the library's top-level
   collections, regular and smart told apart by icon (1, 2). It is flat: what is inside
   a collection or tag is reached in the content, so the sidebar never becomes a tree.
   The row of the top-level place stays selected while the content goes deeper. A plus
@@ -358,6 +415,7 @@ Purpose: look through a place and open something.
 | Larger, smaller tiles | Ctrl+Plus, Ctrl+Minus |
 | Add files; with options; a new collection | Ctrl+O; Shift+Ctrl+O; Shift+Ctrl+N |
 | Paste files or a picture | Ctrl+V, with focus anywhere but a text field |
+| Move the focused item to the Trash; mark it as triaged, in the Inbox | Delete; Ctrl+M |
 | Main menu; shortcuts; preferences | F10; Ctrl+?; Ctrl+comma |
 
 States: [gnome/grid-states](mockups/gnome/grid-states.png). The one that is GNOME's
@@ -392,7 +450,10 @@ The viewer replaces the grid and the sidebar in the same window
 ([gnome/viewer-image](mockups/gnome/viewer-image.png)). Its header has back (1), the
 title or file name and the position in the grid (2), details (3) and the item menu (4):
 Copy, Open in Another App, Open Original in Another App (only for an item whose file
-the library converted), Fullscreen.
+the library converted), Fullscreen. For someone who may triage, the header also has
+Move to Trash and, while the item is in the Inbox, Mark as Triaged, and the menu ends
+with both ([gnome/item-actions](mockups/gnome/item-actions.png) (5 to 7);
+[Inbox and Trash](#inbox-and-trash)).
 
 | Do this | With |
 |---|---|
@@ -401,6 +462,8 @@ the library converted), Fullscreen.
 | First, last | Home, End |
 | Details | F9 |
 | Add tags | Ctrl+T: the details open and the focus is in their tag entry |
+| Move to Trash | Delete, with the focus outside the details |
+| Mark as triaged | Ctrl+M, with the focus anywhere, the details included |
 | Fullscreen | F11; a double-click on the media; on a video also F |
 | Zoom a picture | Ctrl+scroll or pinch at the pointer, or the wheel alone when Preferences gives it to zoom; Ctrl+Plus, Ctrl+Minus; Ctrl+0 fits; Ctrl+1 shows it at full size; dragging pans |
 | Play, pause | Space, a click on the picture |
@@ -432,6 +495,30 @@ the library converted), Fullscreen.
   what an edit that is not saved looks like
   ([gnome/details-states](mockups/gnome/details-states.png)).
 - States: [gnome/viewer-states](mockups/gnome/viewer-states.png).
+
+### Inbox and Trash
+
+Purpose: clear the Inbox, and get rid of what should not be kept, one item at a time
+([Acting on an item's state](#acting-on-an-items-state); each part's detail is in
+[gnome-screens.md](gnome-screens.md#an-items-state)).
+
+- **On a tile**, its menu has Move to Trash, and in the Inbox Mark as Triaged
+  ([gnome/item-actions](mockups/gnome/item-actions.png) (1, 2)); Delete and Ctrl+M do
+  the same for the focused tile. M2 has no selection: M3's uses the same menu and keys.
+- **In the viewer**, two buttons in the header, the item menu and the same keys (5 to
+  7). The viewer shows the next item; Ctrl+T, tags, Ctrl+M goes through an Inbox with
+  the keyboard alone.
+- **A toast** says what was done, with Undo (3, 8).
+- **An item in the Trash**, stepped back to, says so and offers Restore
+  ([gnome/viewer-trashed](mockups/gnome/viewer-trashed.png)).
+- **The Trash** ([gnome/trash](mockups/gnome/trash.png)) is the fourth row of the
+  sidebar. Its header has its name where the search is elsewhere (2); a row above its
+  grid has the count and, for an admin, Empty Trash (3, 4); a tile's menu has Restore
+  and, for an admin, Delete Permanently (5). Its viewer has Restore in the header and
+  details that only show ([gnome/trash-viewer](mockups/gnome/trash-viewer.png)).
+- **Delete Permanently and Empty Trash ask first**
+  ([gnome/trash-states](mockups/gnome/trash-states.png) (3, 4)). While the Trash is
+  emptied, the row above its grid shows how far it is (2).
 
 ### Adding files
 
@@ -642,14 +729,27 @@ the app.
 For the sidebar or navigation bar, and for anything that is true of the whole library.
 
 - The library's name; the user's name and role; what the role can do (add, edit an
-  item's tags and fields, make a tag, make a collection, see the Trash, administer), so
-  that absent controls are absent.
+  item's tags and fields, make a tag, make a collection, see the Trash, triage, delete
+  for good, administer), so that absent controls are absent.
 - The Inbox's count. The top-level collections: id, name, regular or smart.
 - The connection: reachable, or lost and retrying. One fact, shown by every screen in
   its own way. That the bundled server has stopped is the GNOME app's to know, since
   the app supervises it ([gnome.md](gnome.md#the-bundled-servers-lifetime)).
 - A command that makes a regular collection, from a name and the collection it goes
   inside or none, answering with the new collection or why it was refused (GNOME M2).
+- For [an item's state](#acting-on-an-items-state) (GNOME M2, Android M4; built by
+  `vm-item-states`, [core.md](core.md#an-items-state)):
+  - Commands, each naming its item: move to the Trash, restore, mark triaged, put back
+    in the Inbox (the undo of the mark), delete for good. They belong to the library
+    and not to a screen, since a tile has no viewer and a selection will have neither.
+    Each answers once the library has, and says why when it failed: the library did
+    not answer, which may pass; the role does not allow it; the item is gone; the item
+    is not in the Trash, for a delete. One already taken is carried through whatever
+    the app shows next.
+  - A command that asks the library to empty the Trash, answering when the library has
+    taken the request.
+  - Whether the Trash is being emptied, by whichever device, and how far: how many of
+    how many, once the library has counted; and that the last emptying failed.
 
 ### A grid
 
@@ -708,6 +808,11 @@ Given back:
   and the flag is set only if something moved. A change this device made (an item it
   added becoming ready) reloads the grid at once, keeping what is on screen in place, except
   while a viewer is open, when the flag is set instead.
+- While a viewer is open, an item this device took out of the grid (moved to the Trash,
+  restored or deleted from the Trash, marked triaged in the Inbox) keeps its position
+  and the count stays, and what is loaded later is laid around it, with nothing skipped
+  or shown twice. When the viewer closes, the grid drops those items and reloads at
+  once, keeping its place, and the flag is not set for them.
 
 Commands: reload; change query, scope or order.
 
@@ -736,8 +841,10 @@ Selection is not here in M2. It is added in M3, with the
 - Details: title, description, tags and collections (each with its path and id, so it
   can be navigated to), fields with their values, and a summary of the item's files
   (type, size, pages, versions, attachments).
-- State: loading; ready; failed; gone (deleted elsewhere, or trashed and not viewed
-  from the Trash). A file that will not decode is found by the platform's decoder, not
+- For the current item, once it is read: whether it is in the Inbox, and whether it
+  is in the Trash, so that the app offers what fits it.
+- State: loading; ready; failed; in the Trash (and not viewed from the Trash), for
+  someone who may triage; gone (deleted, or no longer seen). A file that will not decode is found by the platform's decoder, not
   the core, and is the platform's failure to show. An item that changes elsewhere is read again in place.
 - Playback (position, volume, speed, track, fullscreen) is the platform's. Whether the
   details pane is open is the app's, remembered by the app.
@@ -841,7 +948,10 @@ The view-model slices of M1 ([roadmap](../ROADMAP.md#done)) were cut from this f
 | `vm-sharing` | Sharing with add-a-device |
 
 M2 adds `vm-item-editing`: the viewer's edits, cut from
-[Editing in the details](#editing-in-the-details) and [The viewer](#the-viewer).
+[Editing in the details](#editing-in-the-details) and [The viewer](#the-viewer); and
+`vm-item-states` and `vm-viewer-run`: the commands that change an item's state with
+what the shell and the viewer say of it, and the grid under an open viewer, cut from
+[Acting on an item's state](#acting-on-an-items-state).
 
 ## What this asks of other slices
 

@@ -121,5 +121,6 @@ What this makes easy, what it makes hard, what must be watched.
 | [0078](0078-a-development-copy-of-the-gnome-app.md) | A development copy of the GNOME app, for iterating; CI's Flatpak stays the check | Accepted |
 | [0079](0079-a-folders-walk-takes-only-media-extensions.md) | A folder's walk takes only files with a media extension; a path given on its own is always sent | Accepted |
 | [0080](0080-a-pairing-code-carries-every-address.md) | A pairing code carries every address, and a library proves itself before it gets a token | Accepted |
-| [0081](0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md) | The GNOME app acts on the Inbox and the Trash in M2, one item at a time | Accepted |
+| [0081](0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md) | The GNOME app acts on the Inbox and the Trash in M2, one item at a time | Accepted; the undo of a mark is set by 0083 |
 | [0082](0082-one-trashed-item-can-be-deleted-for-good.md) | One trashed item can be deleted for good, by an admin, in the request itself | Accepted |
+| [0083](0083-how-the-gnome-app-acts-on-one-items-state.md) | How the GNOME app acts on one item's Inbox and Trash state | Accepted |

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: the viewer in the Trash</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.going { opacity: .45; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--window-bg); border-radius: 15px 15px 0 0; box-shadow: 0 0 0 1px var(--border), 0 -6px 22px rgba(0,0,0,.25); display: flex; flex-direction: column; }
+.sheet::before { content: ""; position: absolute; left: 50%; top: 6px; width: 36px; height: 4px; margin-left: -18px; border-radius: 99px; background: var(--fill-hover); }
+.toast span.t { overflow: hidden; text-overflow: ellipsis; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="48">
+<div class="stage">
+<div class="mock win dark" style="width:1000px;height:600px;background:#111;position:relative;overflow:hidden"><div class="content" style="background:#111"><div class="body" style="display:grid;place-items:center"><div class="media" style="--h:28;width:420px;height:520px"></div><span class="btn osd circular" style="position:absolute;left:18px;top:50%;width:44px;height:44px"><i data-i="left"></i></span><span class="btn osd circular" style="position:absolute;right:18px;top:50%;width:44px;height:44px"><i data-i="right"></i></span><div class="headerbar" style="position:absolute;left:0;right:0;top:0;background:linear-gradient(rgba(0,0,0,.55),transparent)"><span class="btn"><i data-i="left"></i></span><span class="title" style="font-size:14px">Red panda, study 3<small>3 of 214</small></span><span class="btn raised text">Restore</span><span class="btn active"><i data-i="sidebar-end"></i></span><span class="btn active"><i data-i="more-v"></i></span></div><div class="popover" style="right:8px;top:46px;width:260px"><div class="menu-item">Copy<span class="accel">Ctrl+C</span></div><div class="menu-item">Open in Another App…</div><div class="menu-sep"></div><div class="menu-item">Fullscreen<span class="accel">F11</span></div><div class="menu-sep"></div><div class="menu-item">Restore</div><div class="menu-item">Delete Permanently…<span class="accel">Delete</span></div></div></div></div><div class="pane" style="width:300px;background:#2a2a2e"><div class="headerbar"><span class="title">Details</span><div class="winctl"><b><i data-i="close"></i></b></div></div><div style="padding:4px 14px 14px;display:flex;flex-direction:column;gap:16px;overflow:hidden"><div><div style="font-weight:800;font-size:17px">Red panda, study 3</div><div style="color:var(--dim);margin-top:2px">Gesture study from the zoo trip, ink and wash.</div></div><div class="group"><h5>Tags</h5><div class="chips"><span class="chip"><i data-i="tag"></i>red panda</span><span class="chip"><i data-i="tag"></i>sketch</span><span class="chip"><i data-i="tag"></i>ink</span></div></div><div class="group"><h5>Fields</h5><div class="boxed"><div class="arow" style="min-height:40px;padding:6px 12px"><span class="t">Rating</span><span class="v">★★★★☆</span></div><div class="arow" style="min-height:40px;padding:6px 12px"><span class="t">Added</span><span class="v">2 Dec 2026, Daniel</span></div><div class="arow" style="min-height:40px;padding:6px 12px"><span class="t">Changed</span><span class="v">23 Dec 2026, Daniel</span></div></div></div><div class="group"><h5>File</h5><div class="boxed"><div class="arow" style="min-height:40px;padding:6px 12px"><span class="t">Kind</span><span class="v">Image, PNG</span></div><div class="arow" style="min-height:40px;padding:6px 12px"><span class="t">Size</span><span class="v">2480 × 3508, 2.4 MB</span></div></div></div></div></div><b class="co" style="left:507px;top:12px">1</b><b class="co" style="left:408px;top:200px">2</b><b class="co" style="left:980px;top:300px">3</b></div>
+</div>
+<ol class="notes">
+  <li>Opened from the Trash, the viewer steps through the Trash. Its header has Restore, with its label, where Move to Trash and Mark as Triaged are for other items. After Restore the viewer shows the next item.</li>
+  <li>The item menu ends with Restore and, for an admin, Delete Permanently, which asks first; Delete does the same.</li>
+  <li>The details only show, for everyone: an item is restored before it is edited. Changed says when it was moved to the Trash, and by whom.</li>
+</ol>
+</body>
+</html>

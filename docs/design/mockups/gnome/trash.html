@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: the Trash</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.going { opacity: .45; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--window-bg); border-radius: 15px 15px 0 0; box-shadow: 0 0 0 1px var(--border), 0 -6px 22px rgba(0,0,0,.25); display: flex; flex-direction: column; }
+.sheet::before { content: ""; position: absolute; left: 50%; top: 6px; width: 36px; height: 4px; margin-left: -18px; border-radius: 99px; background: var(--fill-hover); }
+.toast span.t { overflow: hidden; text-overflow: ellipsis; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="48">
+<div class="stage">
+<div class="mock win" style="width:1200px;height:760px"><div class="sidebar"><div class="headerbar"><span class="title">Hoard</span><span class="btn"><i data-i="menu"></i></span></div><div class="side-list"><div class="srow"><i data-i="library"></i><span class="label">All</span></div><div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div><div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div><div class="srow selected"><i data-i="trash"></i><span class="label">Trash</span></div><h6>Collections<span class="spacer"></span><i data-i="plus" style="width:14px;height:14px;margin-right:-6px"></i></h6><div class="srow"><i data-i="collection"></i><span class="label">Reference</span></div><div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div><div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div><div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div><div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div><div class="srow"><i data-i="smart"></i><span class="label">Added this month</span></div></div></div><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><span class="title">Trash</span><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:6px 18px 18px"><div class="line" style="height:44px"><span class="dim">214 items</span><span style="flex:1"></span><span class="btn raised text" style="height:32px">Empty Trash…</span></div><div class="grid" style="--cols:5;--gap:12px"><div class="tile"><div class="ph" style="--h:259;--l:60%;width:100%;aspect-ratio:4/3"></div></div><div class="tile"><div class="ph" style="--h:312;--l:66%;width:100%;aspect-ratio:3/2"></div></div><div class="tile"><div class="ph" style="--h:5;--l:72%;width:100%;aspect-ratio:1"></div></div><div class="tile"><div class="ph" style="--h:58;--l:60%;width:100%;aspect-ratio:16/9"></div></div><div class="tile"><div class="ph" style="--h:111;--l:66%;width:100%;aspect-ratio:5/4"></div></div><div class="tile"><div class="ph" style="--h:164;--l:72%;width:100%;aspect-ratio:4/3"></div></div><div class="tile focus"><div class="ph" style="--h:217;--l:60%;width:100%;aspect-ratio:3/2"></div></div><div class="tile"><div class="ph" style="--h:270;--l:66%;width:100%;aspect-ratio:2/1"></div></div><div class="tile"><div class="ph" style="--h:323;--l:72%;width:100%;aspect-ratio:1"></div></div><div class="tile"><div class="ph" style="--h:16;--l:60%;width:100%;aspect-ratio:4/3"></div></div><div class="tile"><div class="ph" style="--h:69;--l:66%;width:100%;aspect-ratio:16/9"></div></div><div class="tile"><div class="ph" style="--h:122;--l:72%;width:100%;aspect-ratio:3/2"></div></div><div class="tile"><div class="ph" style="--h:175;--l:60%;width:100%;aspect-ratio:4/3"></div></div><div class="tile"><div class="ph" style="--h:228;--l:66%;width:100%;aspect-ratio:3/2"></div></div><div class="tile"><div class="ph" style="--h:281;--l:72%;width:100%;aspect-ratio:1"></div></div></div><div class="popover" style="left:330px;top:300px;width:270px"><div class="menu-item hover">Open</div><div class="menu-item">Details<span class="accel">Alt+Return</span></div><div class="menu-sep"></div><div class="menu-item">Copy<span class="accel">Ctrl+C</span></div><div class="menu-item">Open in Another App…</div><div class="menu-sep"></div><div class="menu-item">Restore</div><div class="menu-item">Delete Permanently…<span class="accel">Delete</span></div></div></div></div><b class="co" style="left:236px;top:172px">1</b><b class="co" style="left:770px;top:36px">2</b><b class="co" style="left:372px;top:70px">3</b><b class="co" style="left:1014px;top:70px">4</b><b class="co" style="left:880px;top:470px">5</b></div>
+</div>
+<ol class="notes">
+  <li>The Trash is the fourth row of the sidebar, for someone who may triage. It has no count.</li>
+  <li>The Trash cannot be searched: its header has its name where the search entry is elsewhere. The add button stays, and what is added goes to the Inbox.</li>
+  <li>The row above the grid: how many items the Trash holds. They are ordered most recently trashed first; View Options lists Date Trashed first.</li>
+  <li>Empty Trash, for an admin. It asks first (trash-states).</li>
+  <li>A tile's menu in the Trash ends with Restore and, for an admin, Delete Permanently, which asks first. Delete on the focused tile is Delete Permanently. Restore has no key.</li>
+</ol>
+</body>
+</html>

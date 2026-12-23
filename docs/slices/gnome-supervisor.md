@@ -146,8 +146,8 @@ No new dependency and no new feature of one: the peer's pid comes from gio.
 
 ## State
 
-Approved by the owner, 2026-12-22. Step 1 done.
+Approved by the owner, 2026-12-22. Steps 1 and 2 done.
 
 ## Next step
 
-Step 2, `server_process.rs`.
+Step 3, `application.rs` (and `window.rs` for `win.close`).

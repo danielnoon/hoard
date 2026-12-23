@@ -390,7 +390,7 @@ impl ShellModel {
 
 #[derive(uniffi::Error)]
 pub enum StateError {
-    /// The core has no library to ask.
+    /// The core has no library to ask, or keeps no token for the one it has.
     NoLibrary,
     /// A 403: the role may not triage, or may not delete for good.
     NotAllowed,
@@ -450,7 +450,8 @@ pub enum StateError {
    polled after the app has stepped.
 2. **Taken at its first poll, and the core's from then.** Dropping the future stops
    waiting for the answer and does not stop the command. A step, a dropped viewer and
-   a dropped grid cancel nothing.
+   a dropped grid cancel nothing. Should the task that sends an item's commands panic,
+   those not yet answered answer `Failed` and a later one is sent as usual.
 3. **In order.** Commands to one item are sent one at a time, in the order taken, so
    an undo is sent after what it undoes. They do not wait for that item's edits, which
    change other parts of it, and `empty_trash` waits for nothing.
@@ -534,13 +535,20 @@ the shell's stream, whichever device asked for the emptying:
 - `succeeded` makes it `No`, unless another `purge` job is known and not ended: it is
   then `Running` with nothing done and no total, since the figures were the ended
   job's.
-  `failed` makes it `Failed`, which stays until an emptying next starts, the active
-  library changes, or the stream is reset or connected anew.
+  `failed` makes it `Failed`, of a job not known before too. That stays until the
+  library or the stream says more: any event of another emptying but a happening this
+  build does not know, an answer of `empty_trash()`, a change of the active library, a
+  reset or a new connection. So with another job known, `started`, `progress`,
+  `retrying` and `requeued` of it make the state `Running`, and its `succeeded` makes it
+  `No`, since that emptying took everything trashed before it, or `Running` with a third
+  known.
 - A happening this build does not know changes nothing.
 - `empty_trash()` answered well makes it `Running` at once, from the job the library
   answered, so nothing waits for `started`. The answer may come after the job's own
   events: one whose job has already ended, or that was asked for before the latest
   connection, reset or change of library, changes nothing.
+- The events are followed only while a listener watches the shell. With none,
+  `empty_trash()` answered well leaves it `Running` until the next watch connects.
 - A `reset` and a new connection make it `No`: an emptying still under way says so
   with its next event.
 - The Trash's grid needs nothing for it: each batch's notice carries the device that
@@ -1124,7 +1132,8 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
     is `NotAllowed`, a 404 `Gone`, a 400 `Refused`, no connection, a time limit, a lost
     connection or a 5xx `NoAnswer`, anything else `Failed`. `ViewerItem::title` follows
     `details.title`, else the file's name; on a step to an item with a title edit out, the
-    tile's item takes the edit's title at once. `field_kind(key, fields)` is the kind
+    tile's item takes the edit's title at once, and so does an item with no `details` (in
+    the Trash, or not read yet) when the edit is taken. `field_kind(key, fields)` is the kind
     `set_field` takes for a key.
   - `watch(listener)` and `unwatch(id)` take a `ViewerListener` as the grid's do. Dropping
     the viewer stops its tasks and starts no read; the edits it took are still sent.

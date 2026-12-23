@@ -497,6 +497,14 @@ impl Inner {
             {
                 edit::apply(details, &effect);
                 data.follow_title();
+            } else if data.shown() == Some(id)
+                && let Some(item) = &data.state.item
+            {
+                // No details for the title to follow: in the Trash, or not read yet.
+                let title = data.title_held(id, item.title.clone());
+                if let Some(item) = &mut data.state.item {
+                    item.title = title;
+                }
             }
         });
         if start {

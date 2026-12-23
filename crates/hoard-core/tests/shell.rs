@@ -1663,3 +1663,54 @@ async fn an_emptying_shows_running_then_no_whichever_device_asked() {
     }
     harness.stop().await;
 }
+
+#[tokio::test]
+async fn an_emptying_answered_after_a_switch_away_and_back_does_not_show_running() {
+    let first = Harness::local_only(0).await;
+    let second = Harness::start().await;
+    let desktop = desktop(&first).await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.shell.watch(recorder.clone());
+    recorder.until("read", SOON, connected).await;
+    let mut notices = first.notices();
+    let gate = desktop.gate.as_ref().unwrap();
+    let emptied = gate.hold(HttpMethod::Post, "/api/trash/empty", At::Answer);
+    let emptying = taken(desktop.shell.empty_trash()).await;
+    emptied.reached(1).await;
+    // The job ends before the switch, so no event of it comes after the way back.
+    tokio::time::timeout(SOON, async {
+        loop {
+            let next = notices.next().await.expect("the server is running");
+            if let hoard_server::events::Next::Event(published) = next
+                && let hoard_api::ServerEvent::Job { kind, happened, .. } = published.event
+                && kind == "purge"
+                && happened == hoard_api::JobHappened::Succeeded
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("the job did not end");
+
+    let link = second.owner().device_code().await.unwrap().link;
+    let library = desktop.core.pair(link, "Phone".into()).await.unwrap();
+    recorder
+        .until("the other library", SOON, |s| {
+            connected(s) && s.library.as_deref() == Some(library.id.as_str())
+        })
+        .await;
+    desktop.core.switch(BUNDLED_ID.into()).unwrap();
+    recorder
+        .until("the bundled library again", SOON, |s| {
+            connected(s) && s.library.as_deref() == Some(BUNDLED_ID)
+        })
+        .await;
+
+    emptied.open();
+    assert_eq!(emptying.await, Ok(()));
+    // What the answer does to the state is done before the command is answered.
+    assert_eq!(desktop.shell.state().emptying, TrashEmptying::No);
+    first.stop().await;
+    second.stop().await;
+}

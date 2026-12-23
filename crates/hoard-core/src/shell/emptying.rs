@@ -61,7 +61,8 @@ impl Emptying {
     /// The library answered a request made at `asked` with the job `job`, whose events
     /// may have come first.
     pub(super) fn answered(&mut self, asked: u64, job: i64) {
-        if asked == self.starts && !self.ended.contains(&job) && self.running.insert(job) {
+        if asked == self.starts && !self.ended.contains(&job) {
+            self.running.insert(job);
             self.run();
         }
     }
@@ -188,6 +189,37 @@ mod tests {
         let mut emptying = after(&[(1, failed())]);
         emptying.answered(emptying.asked(), 2);
         assert_eq!(emptying.shown(), running(0, None));
+    }
+
+    #[test]
+    fn a_failure_is_replaced_by_the_next_event_of_another_emptying() {
+        let fails = [(1, started()), (2, started()), (1, failed())];
+        assert_eq!(after(&fails).shown(), TrashEmptying::Failed);
+        // The other took everything trashed before it.
+        let mut emptying = after(&fails);
+        emptying.happened(2, &JobHappened::Succeeded);
+        assert_eq!(emptying.shown(), TrashEmptying::No);
+        // With a third known, that one is still under way.
+        let mut emptying = after(&fails);
+        emptying.happened(3, &retrying());
+        emptying.happened(2, &JobHappened::Succeeded);
+        assert_eq!(emptying.shown(), running(0, None));
+
+        // An answer, though its job is known already.
+        let mut emptying = after(&fails);
+        emptying.answered(emptying.asked(), 2);
+        assert_eq!(emptying.shown(), running(0, None));
+
+        for (next, shown) in [
+            (retrying(), running(0, None)),
+            (JobHappened::Requeued, running(0, None)),
+            (progress(3, 9), running(3, Some(9))),
+            (JobHappened::Unknown, TrashEmptying::Failed),
+        ] {
+            // The job that failed was never known before.
+            let emptying = after(&[(1, failed()), (2, next.clone())]);
+            assert_eq!(emptying.shown(), shown, "{next:?}");
+        }
     }
 
     #[test]

@@ -16,7 +16,7 @@ use crate::runtime::Core;
 /// Why a command on an item's state, or on the Trash, was not done.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
 pub enum StateError {
-    /// The core has no library to ask.
+    /// The core has no library to ask, or keeps no token for the one it has.
     NoLibrary,
     /// A 403: the role may not triage, or may not delete for good.
     NotAllowed,
@@ -164,40 +164,13 @@ impl ItemStates {
                 answer,
             });
         if start {
-            core.spawn_detached(self.clone().send(key));
+            core.spawn_detached(send(Sending {
+                states: self.clone(),
+                key,
+                ended: false,
+            }));
         }
         wait
-    }
-
-    /// Sends the commands of one item one at a time until none is left.
-    async fn send(self: Arc<Self>, key: (Library, ItemId)) {
-        let (library, item) = &key;
-        loop {
-            let (client, change) = {
-                let mut queues = self.queues.lock().expect("states lock");
-                match queues.get(&key).and_then(VecDeque::front) {
-                    Some(next) => (next.client.clone(), next.change),
-                    None => {
-                        queues.remove(&key);
-                        return;
-                    }
-                }
-            };
-            let result = change.send(&client, *item).await.map_err(StateError::from);
-            for observer in self.observers() {
-                observer.answered(library, *item, change, &result);
-            }
-            let done = self
-                .queues
-                .lock()
-                .expect("states lock")
-                .get_mut(&key)
-                .and_then(VecDeque::pop_front);
-            if let Some(done) = done {
-                // Nobody may be waiting any more.
-                let _ = done.answer.send(result);
-            }
-        }
     }
 
     /// The observers that still live.
@@ -217,18 +190,87 @@ impl ItemStates {
     }
 }
 
-/// The answer to a command; the wait ends unanswered only when the core stopped.
+/// The queue of one item while its sender runs. When the sender ends by a panic, or with
+/// the core, the queue goes with it: its futures are answered `Failed`, and a later
+/// command starts a new sender.
+struct Sending {
+    states: Arc<ItemStates>,
+    key: (Library, ItemId),
+    /// The sender took its queue out itself; one there now is another sender's.
+    ended: bool,
+}
+
+impl Drop for Sending {
+    fn drop(&mut self) {
+        if self.ended {
+            return;
+        }
+        // Not `expect`: a second panic while unwinding would end the app.
+        let left = match self.states.queues.lock() {
+            Ok(mut queues) => queues.remove(&self.key),
+            Err(_) => None,
+        };
+        // With the lock released: this wakes the futures that wait.
+        drop(left);
+    }
+}
+
+/// Sends the commands of one item one at a time until none is left.
+async fn send(mut sending: Sending) {
+    let states = sending.states.clone();
+    let key = sending.key.clone();
+    let (library, item) = &key;
+    loop {
+        let (client, change) = {
+            let mut queues = states.queues.lock().expect("states lock");
+            match queues.get(&key).and_then(VecDeque::front) {
+                Some(next) => (next.client.clone(), next.change),
+                None => {
+                    queues.remove(&key);
+                    sending.ended = true;
+                    return;
+                }
+            }
+        };
+        let result = change.send(&client, *item).await.map_err(StateError::from);
+        for observer in states.observers() {
+            observer.answered(library, *item, change, &result);
+        }
+        let done = states
+            .queues
+            .lock()
+            .expect("states lock")
+            .get_mut(&key)
+            .and_then(VecDeque::pop_front);
+        if let Some(done) = done {
+            // Nobody may be waiting any more.
+            let _ = done.answer.send(result);
+        }
+    }
+}
+
+/// The answer to a command; the wait ends unanswered only when the task that sends it
+/// panicked or the core stopped.
 pub(crate) async fn answer_of(wait: Answer) -> Result<(), StateError> {
     wait.await.unwrap_or_else(|_| {
         Err(StateError::Failed {
-            detail: "the core stopped".into(),
+            detail: "the task that sent it panicked, or the core stopped".into(),
         })
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use tokio::sync::Semaphore;
+
     use super::*;
+    use crate::http::testing::HANG;
+    use crate::http::{
+        HttpClient, HttpRequest, HttpResponse, HttpResponseHead, OpenResponse, StreamTimeouts,
+    };
 
     fn refused(status: u16, code: ErrorCode) -> StateError {
         ClientError::Refused {
@@ -266,5 +308,61 @@ mod tests {
         ] {
             assert!(matches!(failed, StateError::Failed { .. }), "{failed:?}");
         }
+    }
+
+    /// A library that answers each request with a 204 once `go` lets it through, but for
+    /// the first, at which it panics.
+    struct PanicsOnce {
+        go: Semaphore,
+        sent: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl HttpClient for PanicsOnce {
+        async fn send(&self, _: HttpRequest, _: Duration) -> Result<HttpResponse, HttpError> {
+            self.go.acquire().await.unwrap().forget();
+            assert!(self.sent.fetch_add(1, Ordering::SeqCst) > 0, "the first");
+            Ok(HttpResponse {
+                head: HttpResponseHead {
+                    status: 204,
+                    headers: Vec::new(),
+                },
+                body: Vec::new(),
+            })
+        }
+
+        async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
+            std::future::pending().await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_panic_in_a_send_fails_the_items_commands_and_a_later_one_is_sent() {
+        let http = Arc::new(PanicsOnce {
+            go: Semaphore::new(0),
+            sent: AtomicUsize::new(0),
+        });
+        let core = Core::new().unwrap();
+        let states = Arc::new(ItemStates::default());
+        let item = ItemId::new_v7(1, [7; 10]);
+        let take = || {
+            let client = ApiClient::local(http.clone());
+            let library = ("lib".to_owned(), 1);
+            let answer = states.take(&core, client, library, item, Change::DeleteForGood);
+            tokio::time::timeout(HANG, answer_of(answer))
+        };
+        // The second waits for its turn when the first panics.
+        let (first, second) = (take(), take());
+        http.go.add_permits(1);
+        for answer in [first.await, second.await] {
+            let answer = answer.expect("the command is answered");
+            assert!(
+                matches!(answer, Err(StateError::Failed { .. })),
+                "{answer:?}"
+            );
+        }
+        let later = take();
+        http.go.add_permits(1);
+        assert_eq!(later.await.expect("the command is answered"), Ok(()));
     }
 }

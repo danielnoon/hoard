@@ -35,6 +35,7 @@ struct Desktop {
     gate: Arc<GatedClient>,
     requests: Arc<Mutex<Vec<String>>>,
     bodies: Arc<Mutex<Vec<String>>>,
+    fail_once: Arc<Mutex<Option<String>>>,
     _urls: Arc<Mutex<Vec<String>>>,
     _dir: Scratch,
 }
@@ -65,6 +66,7 @@ async fn desktop(harness: &Harness) -> Desktop {
     let secrets = Arc::new(MemorySecretStore::new());
     let tap = Counting::new(&harness.socket);
     let (open, urls) = (tap.open.clone(), tap.urls.clone());
+    let fail_once = tap.fail_once.clone();
     let (gate, requests, bodies) = (tap.gate.clone(), tap.requests.clone(), tap.bodies.clone());
     let core = core_in(&dir, harness, &secrets, Some(tap)).await;
     Desktop {
@@ -73,6 +75,7 @@ async fn desktop(harness: &Harness) -> Desktop {
         gate,
         requests,
         bodies,
+        fail_once,
         _urls: urls,
         _dir: dir,
     }
@@ -2086,7 +2089,8 @@ async fn an_item_in_the_trash_is_trashed_but_in_the_trashs_grid_and_ready_once_r
     grid.show(0, 1);
     loaded(&grid, 0, 1).await;
     let over = grid.open(0);
-    ready(&over).await;
+    let before = ready(&over).await.item.expect("the item");
+    assert!(before.thumbnail.is_some());
     wait_for_stream(&desktop).await;
     // A title edit is held, so that it is not answered while the item goes.
     let edits = desktop.gate.hold(
@@ -2105,6 +2109,8 @@ async fn an_item_in_the_trash_is_trashed_but_in_the_trashs_grid_and_ready_once_r
     let state = until(&over, "in the Trash", trashed).await;
     let item = state.item.clone().expect("the item");
     assert_eq!(item.id, id.to_string());
+    assert_eq!(item.kind, before.kind);
+    assert_eq!(item.thumbnail, before.thumbnail);
     assert_eq!(item.title.as_deref(), Some("Otter"), "the edit's title");
     assert!(item.file.is_none() && item.cover.is_none() && item.original.is_none());
     assert!(item.subtitles.is_empty());
@@ -2175,4 +2181,83 @@ async fn a_viewer_reads_its_item_again_at_a_commands_answer_with_no_notice() {
     shell.move_to_trash(id.to_string()).await.unwrap();
     shell.delete_for_good(id.to_string()).await.unwrap();
     until(&viewer, "gone", |s| s.status == ViewerStatus::Gone).await;
+}
+
+#[tokio::test]
+async fn a_viewer_over_a_grid_reads_its_item_again_at_a_commands_answer_with_no_notice() {
+    let harness = Harness::local_only(0).await;
+    let id = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    // No notice reaches the grid or the viewer.
+    let _opens = desktop.gate.hold_opens();
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    let viewer = grid.open(0);
+    ready(&viewer).await;
+    let shell = desktop.core.shell();
+    shell.mark_triaged(id.to_string()).await.unwrap();
+    until(&viewer, "triaged", |s| state_of(s).0 == Some(false)).await;
+    shell.move_to_trash(id.to_string()).await.unwrap();
+    until(&viewer, "in the Trash", |s| {
+        s.status == ViewerStatus::Trashed
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_title_edit_shows_at_once_where_there_are_no_details_and_is_put_back_if_it_fails() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    set(&owner, id, "title", FieldValue::Text("Before".into())).await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 1);
+    loaded(&grid, 0, 1).await;
+    let title = |state: &ViewerState| state.item.as_ref().expect("an item").title.clone();
+    let path = format!("/api/items/{id}/fields");
+    let edits = desktop.gate.hold(HttpMethod::Patch, &path, At::Send);
+    let named = |v: Arc<ItemViewer>, name: &'static str| async move {
+        v.set_field(id.to_string(), "title".into(), text(name))
+            .await
+    };
+
+    // An item not read yet.
+    let reads = desktop
+        .gate
+        .hold(HttpMethod::Get, &format!("/api/items/{id}"), At::Send);
+    let viewer = grid.open(0);
+    reads.reached(1).await;
+    let loading = spawn_edit(&viewer, |v| named(v, "Loading"));
+    edits.reached(1).await;
+    assert_eq!(viewer.state().details, None);
+    assert_eq!(title(&viewer.state()).as_deref(), Some("Loading"));
+    edits.release();
+    assert_eq!(loading.await.unwrap(), Ok(()));
+    reads.open();
+    ready(&viewer).await;
+
+    // One in the Trash.
+    change(&owner, id, None, Some(true)).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    until(&viewer, "in the Trash", |s| {
+        s.status == ViewerStatus::Trashed
+    })
+    .await;
+    let trashed = spawn_edit(&viewer, |v| named(v, "Trashed"));
+    edits.reached(2).await;
+    assert_eq!(title(&viewer.state()).as_deref(), Some("Trashed"));
+    edits.open();
+    assert_eq!(trashed.await.unwrap(), Ok(()));
+
+    // And one that fails.
+    *desktop.fail_once.lock().unwrap() = Some(path);
+    assert!(matches!(
+        named(viewer.clone(), "Failed").await,
+        Err(EditError::NoAnswer { .. })
+    ));
+    until(&viewer, "the title put back", |s| {
+        title(s).as_deref() == Some("Trashed")
+    })
+    .await;
 }

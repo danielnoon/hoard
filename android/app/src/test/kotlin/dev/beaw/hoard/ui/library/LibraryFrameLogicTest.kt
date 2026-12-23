@@ -14,11 +14,16 @@ import dev.beaw.hoard.ui.pairing.LocalNetworkGate
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,6 +114,77 @@ class LibraryFrameLogicTest {
         // The states themselves never ask the network; the page that needs it does, when it is drawn.
         assertEquals(0, askedIsLocal.get())
         logic.retryNow()
+    }
+
+    @Test
+    fun an_answer_from_the_library_ends_the_banner_on_every_page_though_the_stream_is_still_down() {
+        http.streamUp = true
+        pair("10.0.0.5")
+        val library = id("10.0.0.5")
+        val seen = collect()
+        waitUntil { seen.any { it.shell.connection == ShellConnection.Connected } }
+        http.streamUp = false
+        http.cut.complete(Unit)
+        waitUntil { seen.lastOrNull()?.pageFor(view(true), false) == FramePage.Banner }
+        // A place opened over a viewer shows it from the same state; another library's does not.
+        assertEquals(FramePage.Banner, seen.last { it.pageFor(view(true), false) == FramePage.Banner }.pageOver(library))
+        assertEquals(FramePage.None, seen.last().pageOver(id("10.0.0.6")))
+
+        // The stream's next attempt hangs, and a thumbnail arrives, by the app's own client.
+        http.holdStream = CompletableDeferred()
+        val before = seen.size
+        core.answered("$library/api/items/1/files/ab/thumbnails/256", 200u)
+        waitUntil { seen.drop(before).any { it.shell.connection == ShellConnection.Connecting } }
+        val after = seen.drop(before).first { it.shell.connection == ShellConnection.Connecting }
+        assertEquals(FramePage.None, after.pageFor(view(true), false))
+        assertEquals(FramePage.None, after.pageOver(library))
+    }
+
+    @Test
+    fun the_banner_ends_by_itself_once_the_library_is_back_with_nothing_touched() {
+        http.streamUp = true
+        pair("10.0.0.5")
+        val seen = collect()
+        waitUntil { seen.any { it.shell.connection == ShellConnection.Connected } }
+        http.streamUp = false
+        http.cut.complete(Unit)
+        waitUntil { seen.lastOrNull()?.pageFor(view(true), false) == FramePage.Banner }
+        // The stream's own attempt hangs, so only a check can say the library is back.
+        http.holdStream = CompletableDeferred()
+        val before = seen.size
+        val asked = CopyOnWriteArrayList<String>()
+        scope.launch {
+            checkWhileRetrying(logic.states(), 1.milliseconds) { address ->
+                asked.add(address)
+                // Away for the first two checks, then back.
+                if (asked.size == 3) core.answered("$address/api/server-info", 200u)
+            }
+        }
+        waitUntil { seen.drop(before).any { it.shell.connection == ShellConnection.Connecting } }
+        assertEquals(List(3) { id("10.0.0.5") }, asked.take(3))
+        val after = seen.drop(before).first { it.shell.connection == ShellConnection.Connecting }
+        assertEquals(FramePage.None, after.pageFor(view(true), false))
+    }
+
+    @Test
+    fun a_library_is_checked_only_while_it_is_retrying() {
+        pair("10.0.0.5")
+        val now = logic.initial()
+        // Set by hand: the shell reads which library is shown only once it is watched.
+        fun with(connection: ShellConnection) =
+            now.copy(shell = now.shell.copy(library = id("10.0.0.5"), connection = connection))
+        val states = Channel<FrameState>(Channel.UNLIMITED)
+        val asked = AtomicInteger()
+        states.trySend(with(ShellConnection.Connected))
+        states.trySend(with(ShellConnection.Retrying(1000uL)))
+        val done = scope.launch {
+            checkWhileRetrying(states.consumeAsFlow(), 1.milliseconds) { asked.incrementAndGet() }
+        }
+        waitUntil { asked.get() >= 3 }
+        // It returns once the states end only if the checks stopped with the retrying.
+        states.trySend(with(ShellConnection.Connected))
+        states.close()
+        runBlocking { withTimeout(20_000) { done.join() } }
     }
 
     @Test

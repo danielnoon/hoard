@@ -258,11 +258,23 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   held, else Can't reach; `Ended(DeviceRevoked)` is No longer paired and any other
   `Ended` Couldn't open. `shownSomething` is whether the grid of the place shown, whichever it is, has shown
   anything (`GridView.shownSomething`: Ready or Empty at least once since the grid was
-  made). While the banner is the page, a tab switch, or the shown grid's status reaching Ready
-  or Empty from something else (a request that succeeded), calls `retryNow` once
-  (`retryOnActivity`, `gridRequestSucceeded`), so the banner does not wait out the core's
-  backoff, which doubles to 30 s and starts at that cap after a stream that lived under 30 s
-  (owner, 2026-12-16). `LibraryFrameLogic` (over
+  made). Any answer from the library ends `Retrying` in the core, and so the banner on every
+  page at once ([core.md](core.md#listeners); owner, 2026-12-22); the app tells the core of
+  the answers to the requests it sends itself (`AnswerReporter`, below). While the banner is
+  the page, a tab switch calls `retryNow` once (`retryOnActivity`), so the banner does not
+  wait out the core's backoff, which doubles to 30 s, when nothing is being asked of the
+  library (owner, 2026-12-16). Nor does it wait for the person to do anything: while the
+  connection is `Retrying` and the app is on screen (`repeatOnLifecycle(STARTED)`, in
+  `HoardNavigation`), `checkWhileRetrying` asks the library's `GET /api/server-info` at once
+  and then 2 seconds after each check, and an answer ends `Retrying` as any other does (owner,
+  2026-12-22). `LibraryCheck` sends it, through `reportingOkHttp` with a 5-second limit, a new
+  connection each time (a kept one may be dead without saying so) and a dispatcher of its own
+  (so it does not queue behind thumbnails that hang). It is a request of its own and not a
+  `retryNow`, which cannot cut short an attempt that is hanging and would undo the backoff
+  from a server that opens the stream and drops it. In the background nothing is checked, and
+  the core's backoff runs alone. `pageOverViewer(connection)` is the rule for a place opened
+  over a viewer: the banner whenever `Retrying`, else the place, which says itself that it
+  could not load. `LibraryFrameLogic` (over
   the core, and the same `LocalNetworkGate` as pairing) combines `ShellModel.states()` and
   `HoardCore.libraries()` into `FrameState`, asks the gate while the connection is failing,
   logs a refusal that ended the connection once under the tag `Library`, and does
@@ -275,7 +287,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   back after a failure runs even when cancelled), its outcome (`ForgetReport`) kept for
   the screen showing to act on (`ForgetEffect`, by `forgetAction`: a snackbar, or the
   first pairing screen with a `Notice` when no library is left), consumed once acted on. `LibraryViewModel` wraps the frame's
-  logic per entry. The place the frame opens at is `startPlace(shell.lastShown())` (any
+  logic, one for the activity, whose state the frame and the places over a viewer read. The place the frame opens at is `startPlace(shell.lastShown())` (any
   place of the four tabs at its position; the Trash opens All), kept by
   `keepLastShown(place, position)` (the core's position of the first tile in view,
   `GridHolder.firstPosition`) when the place shown changes and at `ON_STOP`. `StatusPage` (`ui/StatusPage.kt`) is the
@@ -367,7 +379,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   the tile shows its kind's icon; any other failure is `broken_image` until the grid's
   next reload, which is a count (`GridHolder.reloads`) that ends it. The image loader is
   `HoardApplication`'s `SingletonImageLoader.Factory`: Coil's `OkHttpNetworkFetcherFactory`
-  over the app's one `OkHttpClient`, with Coil's default memory and disk caches, and
+  over the app's `reportingOkHttp`, with Coil's default memory and disk caches, and
   Coil's `AnimatedImageDecoder` (Android's `ImageDecoder`), so an animated GIF or WebP
   plays. An item tile opens the viewer (`GridArea`'s `onOpenItem`, a position among the
   grid's items) and tells `LocalTileSpots` where it is in the window and which thumbnail it
@@ -493,7 +505,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   toggles. A chip pushes `PlaceOver` (only while its viewer is on top), a page of the
   navigation like `Settings`, not an overlay (Navigation 3 draws only one overlay at a time, so
   one pushed over the viewer's was never seen): `PlaceOverScreen` (`ui/library/PlaceOver.kt`)
-  is `PlacePage` (nested, no search) full-window over the grid from `GridsViewModel`
+  is `PlacePage` (nested, no search, with the connection's banner) full-window over the grid from `GridsViewModel`
   (`attach` while drawn), and a folder tile pushes another `PlaceOver`, an item tile a
   `Viewer` over it. The viewer under it leaves composition but stays on the stack:
   `ViewerExits.onStack` tells `leave` not to run its exit.
@@ -501,7 +513,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `MediaSessionService` declared for media playback (`foregroundServiceType="mediaPlayback"`,
   `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` and `WAKE_LOCK`, the session
   service's intent filter; no notification permission is asked for, as a media session's
-  notification is exempt), over the app's one `OkHttpClient` (`OkHttpDataSource` under a
+  notification is exempt), over the app's `reportingOkHttp` (`OkHttpDataSource` under a
   `ResolvingDataSource`). It plays on out of sight: it takes audio focus
   (`setAudioAttributes(…, true)`: a call pauses and its end resumes, another player pauses
   for good), pauses when headphones are unplugged (`setHandleAudioBecomingNoisy`), and holds a
@@ -731,7 +743,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
 
 ## Platform pieces
 
-- **HTTP:** one OkHttp client, shared three ways: it implements the core's HTTP trait,
+- **HTTP:** one OkHttp client, shared three ways (what the app sends itself goes through
+  `reportingOkHttp`, the same client with an `AnswerReporter`, which tells the core of each
+  answer, `HoardCore.answered`): it implements the core's HTTP trait,
   and it backs the image loader and the media player. The trait's shape, and what its
   implementation must do, is in [core.md](core.md#the-http-trait).
 - **Core updates:** each listener the core offers is wrapped once as a Flow

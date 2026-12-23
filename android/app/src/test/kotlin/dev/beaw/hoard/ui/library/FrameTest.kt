@@ -9,8 +9,6 @@ import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.core.ShellState
 import dev.beaw.hoard.core.GridState
-import dev.beaw.hoard.core.EmptyKind
-import dev.beaw.hoard.core.GridFailure
 import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.ui.grid.GridPage
 import dev.beaw.hoard.ui.grid.GridView
@@ -241,15 +239,10 @@ class FrameTest {
     }
 
     @Test
-    fun a_grid_request_succeeded_when_it_reaches_ready_or_empty_from_something_else() {
-        val empty = GridStatus.Empty(EmptyKind.Place)
-        val failed = GridStatus.Failed(GridFailure.NoAnswer, true)
-        assertEquals(true, gridRequestSucceeded(GridStatus.Loading, GridStatus.Ready))
-        assertEquals(true, gridRequestSucceeded(failed, GridStatus.Ready))
-        assertEquals(true, gridRequestSucceeded(failed, empty))
-        assertEquals(false, gridRequestSucceeded(GridStatus.Ready, GridStatus.Ready))
-        assertEquals(false, gridRequestSucceeded(GridStatus.Ready, empty))
-        assertEquals(false, gridRequestSucceeded(GridStatus.Ready, failed))
-        assertEquals(false, gridRequestSucceeded(null, GridStatus.Ready))
+    fun a_place_over_a_viewer_shows_the_banner_when_the_librarys_own_pages_do() {
+        for (c in listOf(ShellConnection.NoLibrary, ShellConnection.Connecting, ShellConnection.Connected, retrying)) {
+            assertEquals("$c", page(c, since = true), pageOverViewer(c))
+        }
+        assertEquals(FramePage.Banner, pageOverViewer(retrying))
     }
 }

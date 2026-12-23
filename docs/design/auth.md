@@ -19,7 +19,7 @@ of capabilities; operations check capabilities, never role names. A capability i
 | `arrange_collections` | Rename, move, reorder and delete collections; change a smart collection's query (owner's choice, 2026-12-09) | | yes | yes |
 | `manage_tags` | Rename, move, merge or delete tags | | | yes |
 | `define_fields` | Define custom fields | | | yes |
-| `empty_trash` | Empty the Trash | | | yes |
+| `empty_trash` | Empty the Trash; delete one trashed item for good | | | yes |
 | `export_import` | Export and import | | | yes |
 | `administer` | Manage users, invites and devices; server settings | | | yes |
 | `own_account` | See who they are; list and revoke their own devices; add a device for themselves; name this device and turn sensitive items on or off for it | yes | yes | yes |
@@ -331,6 +331,7 @@ matter here; [server.md](server.md#http-api) has the rest.
 | `GET /api/items/{id}/files/{blob}/thumbnails/{size}` | `view` | The thumbnail made from the file, `image/avif`, `size` 256 or 512; `not_found` for an item that has none, and for a processing item until it is made |
 | `POST /api/items` | `edit_items` | Commits finished uploads of the caller's, with tags and collections, into an item in the Inbox (201 `added`), or onto the item that holds the file already (200 `existing`, `restored`, or `hidden` naming none) ([server.md](server.md#the-commit)). A tag name no tag has needs `create_tags_and_collections` as well. `upload_expired`, `upload_incomplete` |
 | `GET /api/items/processing` | `empty_trash` | The number of items still processing, in every place and whoever may see them: `{count}`, nothing else ([server.md](server.md#items)) |
+| `DELETE /api/items/{id}` | `empty_trash` | Deletes for good one item that is in the Trash, and the files nothing else refers to; 204. `not_trashed` for an item that is not in it ([server.md](server.md#trash)) |
 | `POST /api/trash/empty` | `empty_trash` | Enqueues the `purge` job that deletes for good every item trashed up to now, and the files nothing else refers to; 202 with `{job}` ([server.md](server.md#trash)) |
 
 `read` and `use` take no credential, since the new device has none; nor do `prove`,

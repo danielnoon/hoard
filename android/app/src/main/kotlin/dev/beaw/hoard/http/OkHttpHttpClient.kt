@@ -11,6 +11,7 @@ import dev.beaw.hoard.core.OpenResponse
 import dev.beaw.hoard.core.ResponseBody
 import dev.beaw.hoard.core.StreamTimeouts
 import java.io.IOException
+import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.SocketTimeoutException
 import java.util.Locale
@@ -33,6 +34,7 @@ import okhttp3.EventListener
 import okhttp3.Headers
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
@@ -73,25 +75,27 @@ class OkHttpHttpClient(
         .build()
 
     override suspend fun send(request: HttpRequest, timeout: java.time.Duration): HttpResponse {
-        val exchange = newExchange(request)
         return withLimit(timeout, "the response did not arrive within $timeout") {
-            exchange.blocking {
-                exchange.call.execute().use { response ->
-                    HttpResponse(response.head(), response.body.bytes())
+            exchanging(request) { exchange ->
+                exchange.blocking {
+                    exchange.call.execute().use { response ->
+                        HttpResponse(response.head(), response.body.bytes())
+                    }
                 }
             }
         }
     }
 
     override suspend fun open(request: HttpRequest, timeouts: StreamTimeouts): OpenResponse {
-        val exchange = newExchange(request)
         // A response that arrives as the call is cancelled or times out must be closed,
         // wherever between the reading thread and here the cancellation lands.
         val arrived = AtomicReference<Response?>()
-        val response = try {
+        val (exchange, response) = try {
             withLimit(timeouts.head, "the head did not arrive within ${timeouts.head}") {
-                exchange.blocking(onDiscard = Response::close) {
-                    exchange.call.execute().also(arrived::set)
+                exchanging(request) { exchange ->
+                    exchange to exchange.blocking(onDiscard = Response::close) {
+                        exchange.call.execute().also(arrived::set)
+                    }
                 }
             }
         } catch (e: Throwable) {
@@ -105,6 +109,25 @@ class OkHttpHttpClient(
             throw CancellationException("open was cancelled as the head arrived")
         }
         return opened
+    }
+
+    /**
+     * Runs [work] on an exchange of [request], and once more on a new one when the first went
+     * out on a kept connection that turned out to be dead ([Exchange.foundDead]): the server
+     * closes one idle for 30 seconds or when it stops, which OkHttp does not look for before a
+     * GET. Only for a request that is safe to repeat. The other idle connections were kept as
+     * long, so they are dropped first, and the second try is not spent on another dead one.
+     */
+    private suspend fun <T> exchanging(request: HttpRequest, work: suspend (Exchange) -> T): T {
+        val first = newExchange(request)
+        try {
+            return work(first)
+        } catch (e: HttpException.ConnectionLost) {
+            val repeatable = request.method == HttpMethod.GET || request.method == HttpMethod.HEAD
+            if (!repeatable || !first.foundDead) throw e
+        }
+        client.connectionPool.evictAll()
+        return work(newExchange(request))
     }
 
     private fun newExchange(request: HttpRequest): Exchange {
@@ -196,6 +219,9 @@ private class Exchange(val call: Call, val state: CallState, private val executo
     @Volatile
     var released = false
 
+    /** Whether the call, now failed, was sent on a connection kept from an earlier one, and no answer's head came. */
+    val foundDead: Boolean get() = state.connected && !state.opened && !state.answered
+
     /**
      * Runs [work] on the client's blocking dispatcher and waits for it. If the waiting coroutine is
      * cancelled, the call is cancelled, which ends the work; its result is then passed
@@ -236,19 +262,36 @@ private class Exchange(val call: Call, val state: CallState, private val executo
     }
 }
 
-/** Whether a call ever had a connection: a failure before it is `Connect`, after it `ConnectionLost`. */
+/** How far a call came. */
 private class CallState {
+    /** It had a connection: a failure before it is `Connect`, after it `ConnectionLost`. */
     @Volatile
     var connected = false
+
+    /** It opened a connection of its own, rather than being given one kept from an earlier call. */
+    @Volatile
+    var opened = false
+
+    /** The head of its answer came. */
+    @Volatile
+    var answered = false
 }
 
 /**
- * Marks a call's [CallState] connected once OkHttp hands it a connection, which is after
+ * Keeps a call's [CallState]: connected once OkHttp hands it a connection, which is after
  * connecting and TLS. Added to each call, beside any listener the base client has.
  */
 private class ConnectionTracker(private val state: CallState) : EventListener() {
     override fun connectionAcquired(call: Call, connection: Connection) {
         state.connected = true
+    }
+
+    override fun connectEnd(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy, protocol: Protocol?) {
+        state.opened = true
+    }
+
+    override fun responseHeadersEnd(call: Call, response: Response) {
+        state.answered = true
     }
 }
 

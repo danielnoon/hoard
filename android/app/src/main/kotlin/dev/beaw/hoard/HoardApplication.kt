@@ -34,7 +34,8 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
     /**
      * The app's one OkHttp client, which the core's client, the image loader and the player
      * share: no proxy (a proxy set for the network would carry the device's token to
-     * somewhere that is not the library), no redirects, a 10-second connect limit.
+     * somewhere that is not the library), no redirects, a 10-second connect limit, and idle
+     * connections kept for less than the 30 seconds after which the server closes them.
      */
     val okHttp: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -42,6 +43,7 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
             .followRedirects(false)
             .followSslRedirects(false)
             .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .connectionPool(okhttp3.ConnectionPool(5, 20, java.util.concurrent.TimeUnit.SECONDS))
             .build()
     }
 

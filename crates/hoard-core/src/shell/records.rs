@@ -130,6 +130,8 @@ impl From<CollectionKind> for ShellCollectionKind {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ShellConnection {
     NoLibrary,
+    /// The first attempt is under way, or the library answers and its event stream is not
+    /// open again yet.
     Connecting,
     Connected,
     /// Lost or not opened; another attempt comes after the wait.

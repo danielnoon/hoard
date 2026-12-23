@@ -287,10 +287,9 @@ impl Shared {
             state
                 .entries
                 .iter()
-                .find(|e| {
-                    url.strip_prefix(e.record.address.as_str())
-                        .is_some_and(|path| path.starts_with('/'))
-                })
+                .filter(|e| is_under(url, &e.record.address))
+                // One library may be served under a path of another's address.
+                .max_by_key(|e| e.record.address.len())
                 .map(|e| (e.record.id.clone(), e.device_id))
         };
         if let Some(key) = key {
@@ -305,6 +304,57 @@ impl Shared {
         };
         let key = (entry.record.id.clone(), entry.device_id);
         Ok(client.telling(self.streams.answers(key)))
+    }
+}
+
+/// `address` as a client that leaves out a scheme's own port writes it.
+fn without_default_port(address: &str) -> String {
+    let (scheme, rest) = address.split_once("://").unwrap_or(("", address));
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let port = match scheme {
+        "http" => ":80",
+        "https" => ":443",
+        _ => return address.to_owned(),
+    };
+    format!(
+        "{scheme}://{}{path}",
+        host.strip_suffix(port).unwrap_or(host)
+    )
+}
+
+/// Whether `url` is under the library's `address`, with the scheme's own port written in
+/// either or not.
+fn is_under(url: &str, address: &str) -> bool {
+    without_default_port(url)
+        .strip_prefix(&without_default_port(address))
+        .is_some_and(|path| path.starts_with('/'))
+}
+
+#[cfg(test)]
+mod address_tests {
+    use super::is_under;
+
+    #[test]
+    fn a_url_is_under_its_librarys_address_with_the_default_port_written_or_not() {
+        for (url, address) in [
+            ("http://10.0.0.5:4673/api/me", "http://10.0.0.5:4673"),
+            ("http://10.0.0.5/api/me", "http://10.0.0.5:80"),
+            ("http://10.0.0.5:80/api/me", "http://10.0.0.5:80"),
+            ("https://h.example/api/me", "https://h.example:443"),
+            ("http://[fd00::1]/api/me", "http://[fd00::1]:80"),
+            ("http://h/lib/api/me", "http://h:80/lib"),
+        ] {
+            assert!(is_under(url, address), "{url} {address}");
+        }
+        for (url, address) in [
+            ("http://10.0.0.5:4673/api/me", "http://10.0.0.5:467"),
+            ("http://10.0.0.5:8080/api/me", "http://10.0.0.5:80"),
+            ("https://h/api/me", "https://h:80"),
+            ("https://h/api/me", "http://h:80"),
+            ("http://10.0.0.50/api/me", "http://10.0.0.5:80"),
+        ] {
+            assert!(!is_under(url, address), "{url} {address}");
+        }
     }
 }
 

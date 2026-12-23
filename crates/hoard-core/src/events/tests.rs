@@ -1183,6 +1183,34 @@ async fn answers_do_not_keep_a_stream_that_drops_at_once_from_being_backed_off_f
 }
 
 #[tokio::test]
+async fn an_answer_soon_has_an_unopened_stream_tried_again_each_time() {
+    // The library answers now and then and does not let the stream open: each answer clears
+    // `Retrying`, so an attempt that would bring it back must not be an hour away.
+    let platform = Platform::new((0..5).map(|_| refused()).collect());
+    let core = Core::paused();
+    let settings = EventSettings {
+        first_wait: Duration::from_secs(1),
+        longest_wait: Duration::from_secs(3600),
+    };
+    let events = EventStream::start_hooked(&core, client(&platform), settings, |shared| {
+        shared.answered();
+    });
+    let mut updates = events.subscribe();
+    platform.open_gate();
+    waits(&mut updates, 5).await;
+    let at = platform.opened_at.lock().unwrap()[..5].to_vec();
+    let gaps: Vec<Duration> = at.windows(2).map(|two| two[1] - two[0]).collect();
+    // The first at once, the later ones after the first wait, not after 2, 4 and 8 seconds.
+    assert!(gaps[0] < Duration::from_millis(100), "{gaps:?}");
+    for gap in &gaps[1..] {
+        assert!(
+            (Duration::from_millis(790)..Duration::from_millis(1100)).contains(gap),
+            "{gaps:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn an_attempt_that_fails_after_an_answer_came_during_it_is_made_again_at_once() {
     // As on a phone: the attempt began while the library was away and fails after it is back.
     let platform = Platform::new(vec![refused(), stream(vec![Read::Silent])]);

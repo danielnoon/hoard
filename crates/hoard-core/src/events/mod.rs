@@ -152,6 +152,19 @@ impl Publisher {
         let _ = self.updates.send(Update::Connection(connection));
     }
 
+    /// Publishes `Retrying`, unless `answers` is given and the server answered since it
+    /// was that many; whether it did. The count is read under the lock it changes under,
+    /// so no answer falls between the two.
+    fn set_retrying(&self, retrying: Connection, answers: Option<u64>) -> bool {
+        let mut latest = self.shared.connection.lock().expect("connection lock");
+        if answers.is_some_and(|seen| seen != self.shared.answers.load(Ordering::SeqCst)) {
+            return false;
+        }
+        *latest = retrying.clone();
+        let _ = self.updates.send(Update::Connection(retrying));
+        true
+    }
+
     fn send_event(&self, event: ServerEvent) {
         let _ = self.updates.send(Update::Event(event));
     }
@@ -216,9 +229,10 @@ impl EventStream {
 
     /// Told that the server answered a request other than the stream's own. While the
     /// stream is `Retrying` it becomes `Connecting` at once, and the next attempt is made
-    /// without waiting; but of the waits in a row, only one is cut short this way until
-    /// one has run in full or a stream has stayed open, so that a server that answers
-    /// requests and drops the stream is still backed off from.
+    /// without waiting. Until a wait has not been cut short this way, or a stream has
+    /// stayed open, later answers do less: after an attempt that did not open, the wait is
+    /// cut to the first wait; after a stream that opened and dropped it runs on, so that a
+    /// server that answers requests and drops the stream is still backed off from.
     pub(crate) fn answered(&self) {
         self.shared.answered();
     }
@@ -375,11 +389,11 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
     let mut may_hurry = true;
     loop {
         let answers = shared.shared.answers.load(Ordering::SeqCst);
-        let mut opened_once = false;
+        let mut did_open = false;
         let error = match client.events(last_id.as_deref()).await {
             Ok(mut body) => {
                 shared.set_connection(Connection::Connected);
-                opened_once = true;
+                did_open = true;
                 let opened = tokio::time::Instant::now();
                 let error = read(&mut body, &mut last_id, &shared).await;
                 // A server that accepts and drops at once keeps being backed off from:
@@ -396,13 +410,6 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
             shared.set_connection(Connection::Ended { error });
             return;
         }
-        // The server answered while this attempt was failing: the attempt says nothing of
-        // the server as it is now (one begun while a phone had no network fails seconds
-        // after it is back), so another is made at once and nothing is published.
-        if !opened_once && may_hurry && shared.shared.answers.load(Ordering::SeqCst) != answers {
-            may_hurry = false;
-            continue;
-        }
         let next_attempt_in = jitter.apply(wait);
         // Registered before `Retrying` is published, so a press or an answer made on
         // seeing it is not lost.
@@ -410,15 +417,33 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
         retry.as_mut().enable();
         let mut answer = pin!(shared.shared.answer.notified());
         answer.as_mut().enable();
-        shared.set_connection(Connection::Retrying {
-            error,
-            next_attempt_in,
-        });
+        let published = shared.set_retrying(
+            Connection::Retrying {
+                error,
+                next_attempt_in,
+            },
+            (!did_open && may_hurry).then_some(answers),
+        );
+        if !published {
+            // The server answered while this attempt was failing: the attempt says nothing
+            // of the server as it is now (one begun while a phone had no network fails
+            // seconds after it is back), so another is made at once.
+            may_hurry = false;
+            continue;
+        }
         #[cfg(test)]
         if let Some(hook) = &shared.shared.after_retrying {
             hook(&shared.shared);
         }
-        let answer = may_hurry.then_some(answer);
+        // An answer clears `Retrying`, which only a failed attempt brings back should the
+        // server go again, so that attempt must not be far off; but every reconnection
+        // reads everything again, so a stream that opens and drops is not hurried twice.
+        let not_before = match (may_hurry, did_open) {
+            (true, _) => Some(Duration::ZERO),
+            (false, false) => Some(settings.first_wait),
+            (false, true) => None,
+        };
+        let answer = not_before.map(|not_before| (answer, not_before));
         may_hurry = !wait_or_retry(retry, answer, next_attempt_in).await;
         wait = wait.saturating_mul(2).min(settings.longest_wait);
     }
@@ -431,12 +456,12 @@ fn is_final(error: &ClientError) -> bool {
         if (400..500).contains(status) && !matches!(status, 408 | 429))
 }
 
-/// Waits `wait`, or until `retry_now` is called, or until `answer` when it is given;
-/// whether it was the answer that ended the wait. Not tokio's `select!`, which the
-/// Android build leaves out.
+/// Waits `wait`, or until `retry_now` is called, or, when `answer` is given, until it has
+/// come and its duration has passed; whether it was the answer that ended the wait. Not
+/// tokio's `select!`, which the Android build leaves out.
 async fn wait_or_retry(
     mut retry: Pin<&mut Notified<'_>>,
-    mut answer: Option<Pin<&mut Notified<'_>>>,
+    answer: Option<(Pin<&mut Notified<'_>>, Duration)>,
     wait: Duration,
 ) -> bool {
     #[allow(
@@ -444,12 +469,22 @@ async fn wait_or_retry(
         reason = "the event stream's backoff before it retries"
     )]
     let mut slept = pin!(tokio::time::sleep(wait));
+    let mut hurried = pin!(async move {
+        let Some((answer, not_before)) = answer else {
+            return std::future::pending().await;
+        };
+        let began = tokio::time::Instant::now();
+        answer.await;
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "the shortest wait an answer may leave, part of the backoff"
+        )]
+        tokio::time::sleep_until(began + not_before).await;
+    });
     std::future::poll_fn(|cx| {
         if slept.as_mut().poll(cx).is_ready() || retry.as_mut().poll(cx).is_ready() {
             Poll::Ready(false)
-        } else if let Some(answer) = &mut answer
-            && answer.as_mut().poll(cx).is_ready()
-        {
+        } else if hurried.as_mut().poll(cx).is_ready() {
             Poll::Ready(true)
         } else {
             Poll::Pending

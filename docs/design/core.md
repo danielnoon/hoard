@@ -1378,13 +1378,17 @@ of each answer below 500, a refusal included; a 5xx is not counted, since a prox
 one for a server that does not answer. While the stream is `Retrying` it becomes
 `Connecting` at once, and its next attempt is made without waiting. An attempt that fails
 after such an answer came during it is made again at once, and no `Retrying` is
-published for it: it says nothing of the server as it is now. Only one wait or attempt in
-a row is hurried this way, until a wait has run in full or a stream has stayed open for
-the longest wait, so a server that answers requests and drops the stream is still backed
-off from; `Retrying` is cleared all the same, until the next attempt fails. The app sends
+published for it: it says nothing of the server as it is now. That is done once, and again
+after a wait no answer cut short (`retry_now` ending it counts) or a stream that stayed
+open for the longest wait. In between, an answer still clears `Retrying` until the next
+attempt fails, and that attempt comes after the first wait (1 second) when the last did
+not open, so a server that has gone again is noticed soon. When the last stream opened and
+dropped, the wait runs on, up to its 30 seconds: every reconnection reads everything
+again, so a server that answers requests and drops the stream is still backed off from.
+The app sends
 some requests of the core's making itself (thumbnails, a player's), and says so with
-`HoardCore::answered(url, status)`, which finds the library by its address and ignores
-any other.
+`HoardCore::answered(url, status)`, which finds the library by its address (a
+scheme's own port written or not) and ignores any other.
 
 An event whose `data` is not a `ServerEvent` is skipped; its `id` still counts for
 resuming. An `id` whose value holds a byte outside printable ASCII (0x20 to 0x7E) is

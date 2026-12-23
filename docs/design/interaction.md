@@ -486,7 +486,7 @@ Share With Other Devices, from the main menu
   network listener and a row says where it can be reached (2, 3). Off closes it again;
   paired devices stay paired. If the listener cannot be opened, the switch returns to
   off and a row says why (7). Each address the library can be reached at is shown,
-  Tailscale's first, and the first is put in the code ([server.md](server.md#listening)).
+  Tailscale's first, and the code holds them all ([server.md](server.md#listening)).
 - **Add a Device**, shown while sharing is on: a code as a QR and, by Copy Link, as a
   link (4, 5). It pairs one new device to the same user, works once and for a short
   time, and is replaced when used or expired. The dialog stays open and names the
@@ -515,9 +515,11 @@ succeeded once ([android/pairing](mockups/android/pairing.png)).
    as it is in view (3). Camera refused: the screen says so and offers the link and the
    system's settings
    ([android/pairing-permissions](mockups/android/pairing-permissions.png) (4)).
-3. **Checking the code:** the app asks the library what the code carries (4). This is
-   the first time the phone reaches the library, so when the address is on the local
-   network, Android's local-network prompt comes up here
+3. **Checking the code:** the app asks the library what the code carries (4), at
+   every address in the code at once, and goes on with the one that answers
+   ([auth.md](auth.md#choosing-an-address)). This is the first time the phone reaches
+   the library, so when the only addresses left to try are on the local network,
+   Android's local-network prompt comes up here
    ([android.md](android.md#network),
    [android/pairing-permissions](mockups/android/pairing-permissions.png) (1)). A
    progress indicator shows over the screen the code came from. Asking does not use the
@@ -531,9 +533,10 @@ What can go wrong ([android/pairing-errors](mockups/android/pairing-errors.png))
 step 3 or, for the first, at Pair as well:
 
 - A code that was used, has expired or is not Hoard's (1).
-- No answer from the address. The code is not used up, so Try again can succeed (2).
+- No answer from any of the code's addresses. The code is not used up, so Try again
+  can succeed (2).
 - The local-network permission missing, which Android makes look like a timeout, so the
-  app checks the permission to tell the two apart
+  app does not try a local address without it, and says so when nothing else answered
   ([android/pairing-permissions](mockups/android/pairing-permissions.png) (2, 3)).
 
 ### Browsing
@@ -797,16 +800,20 @@ that would interrupt one.
 
 ### Libraries and pairing
 
-- The paired libraries: name, address, the user and device names there; which is
-  active; switch; rename this device; forget, which also revokes this device's token
+- The paired libraries: name, the address in use and all that are kept, the user and
+  device names there; which is active; switch; rename this device; forget, which also revokes this device's token
   when the library can be reached. On the desktop the bundled library is the first and
   needs no pairing.
 - Pairing (Android M2): take a scanned code or a link; **look at it without using it**,
   which asks the library (library name, user, role, whether it adds a user or a device,
-  when it runs out; the address is in the code); pair with a device name. Looking and
+  when it runs out; the addresses are in the code, and the look says which answered);
+  pair with a device name. Looking and
   pairing each end well or as one of: used, expired, not a Hoard code, no answer, the
   app or the library too old; pairing also: device name taken or not valid. Whether the
-  local-network permission is missing is the platform's to find out.
+  local-network permission is missing is the platform's to find out: it tells the core
+  which addresses not to ask meanwhile, and the core says which were left out. The
+  platform also says when the network changed, so the core chooses an address again
+  ([core.md](core.md#addresses)).
 - Sharing (GNOME M2): whether the bundled server's network listener is on, and where it
   can be reached, or why it could not be turned on; turn it on and off. While sharing
   is on and the screen is watching, an add-a-device code is kept ready (as a link; the

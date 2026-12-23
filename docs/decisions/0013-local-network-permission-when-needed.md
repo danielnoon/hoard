@@ -1,7 +1,7 @@
 # 0013: The Android app asks for the local-network permission only for a local server
 
 - Date: 2026-12-07
-- Status: Accepted
+- Status: Accepted; when the prompt comes for a code of several addresses is set by 0080
 
 ## Context
 

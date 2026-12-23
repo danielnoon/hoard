@@ -381,9 +381,9 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <ol><li>First run. The camera is asked for when Scan a code is tapped, not before.</li>
   <li>For a link received as text. A pairing link tapped in another app opens Hoard and goes straight to checking it.</li>
   <li>The scanner reads the code as soon as it is in view. Close returns to the first screen; the other button is the torch, present when the phone has one.</li>
-  <li>The library is asked what the code is for, without using it. When its address is on the local network and Hoard may not reach that yet, Android's prompt appears here (the next picture).</li>
+  <li>The library is asked what the code is for, without using it. It is asked at every address in the code at once. When only addresses on the local network are left to try and Hoard may not reach that yet, Android's prompt appears here (the next picture).</li>
   <li>One field. Paste fills it from the clipboard, which Android announces with its own toast. Continue is available once the text is a pairing link; anything else says “This isn’t a Hoard pairing link” under the field, after Paste or the keyboard's Done key.</li>
-  <li>What the code says: the library's name and address, and who this phone will be.</li>
+  <li>What the code says: the library's name and the address that answered, and who this phone will be.</li>
   <li>The name this phone will have among the library's devices, filled in with its model.</li>
   <li>Pair uses the code, shows progress in the button, and opens the library at All.</li>
   <li>An invite makes a new user with the name and role its maker chose, and pairs this phone as their first device.</li>
@@ -391,7 +391,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 </section>
 <section class="phone"><h3>Android: the two permissions pairing can need<small>android/pairing-permissions.html</small></h3>
 <div class="pic"><img src="android/pairing-permissions.png" alt="Android: the two permissions pairing can need" loading="lazy"></div>
-<ol><li>When the address in the code is on the local network and Hoard does not hold Android's permission for it, Android's own prompt comes up over the scanner while the code is checked. Its wording is Android's (drawn from memory here). Someone who reaches the library over Tailscale never sees it.</li>
+<ol><li>When no address in the code that needs no permission answered, one of them is on the local network and Hoard does not hold Android's permission for it, Android's own prompt comes up over the scanner while the code is checked. Its wording is Android's (drawn from memory here). Someone who reaches the library over Tailscale never sees it.</li>
   <li>Refused: the app says what is missing, in place of a timeout. Allow shows Android's prompt again.</li>
   <li>Once Android no longer shows its prompt, which as a rule is after a second refusal, the button reads Open settings and opens Hoard's page in Android's settings. Returning with the permission granted carries on with the code.</li>
   <li>The camera is asked for when Scan a code is tapped. Refused, the scanner says so; Allow camera asks again and reads Open settings once Android no longer asks. Paste a link instead is always there.</li></ol>
@@ -399,7 +399,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <section class="phone"><h3>Android: when pairing does not work<small>android/pairing-errors.html</small></h3>
 <div class="pic"><img src="android/pairing-errors.png" alt="Android: when pairing does not work" loading="lazy"></div>
 <ol><li>A code that was used, has expired (“It has expired. A code works for a short time.”) or is not Hoard's (“This isn’t a Hoard pairing code”). Nothing was paired.</li>
-  <li>No answer from the address in the code. The code is not used up, so Try again can succeed. When the address is local and the permission is missing, the page of the permissions picture is shown in place of this one.</li>
+  <li>No answer from any address in the code. The code is not used up, so Try again can succeed. When one of them is local and the permission is missing, the page of the permissions picture is shown in place of this one.</li>
   <li>The library speaks a newer version than this app, or an older one (“Home library needs updating”, “It runs an older version of Hoard than this app works with”).</li>
   <li>An invite whose name someone took since it was made. The invite stays unused.</li>
   <li>A device name the library refuses is said under the field, and the code stays unused. Pair is unavailable while the field is empty.</li>

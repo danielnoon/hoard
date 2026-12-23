@@ -37,7 +37,9 @@ class ScannerTest {
         assertNull(scan.read(PAIRING_LINK))
         assertNull(scan.read("https://example.com"))
         scan.resume()
-        // The code is still in view: it acts again only after a frame without it.
+        // It acts again only once it has been out of view for a second.
+        scan.readAll(emptyList())
+        clock = 1_000
         scan.readAll(emptyList())
         assertEquals(ScanEvent.Pairing(PAIRING_LINK), scan.read(PAIRING_LINK))
     }
@@ -77,18 +79,46 @@ class ScannerTest {
     }
 
     @Test
-    fun a_frame_without_the_code_lets_it_act_again() {
+    fun a_second_of_frames_without_the_code_lets_it_act_again() {
         scan.read(PAIRING_LINK)
         scan.resume()
         assertNull(scan.readAll(listOf(PAIRING_LINK)))
         assertNull(scan.readAll(emptyList()))
+        clock = 1_000
+        assertNull(scan.readAll(emptyList()))
         assertEquals(ScanEvent.Pairing(PAIRING_LINK), scan.readAll(listOf(PAIRING_LINK)))
+    }
+
+    @Test
+    fun frames_too_blurred_to_read_do_not_let_a_code_in_view_act_again() {
+        scan.read(PAIRING_LINK)
+        scan.resume()
+        // Never a second without it, though the frames without it add up to more.
+        repeat(5) {
+            assertNull(scan.readAll(emptyList()))
+            clock += 999
+            assertNull(scan.readAll(emptyList()))
+            assertNull(scan.readAll(listOf(PAIRING_LINK)))
+        }
+    }
+
+    @Test
+    fun the_time_away_from_the_scanner_does_not_count_as_the_code_gone() {
+        scan.read(PAIRING_LINK)
+        scan.resume()
+        assertNull(scan.readAll(emptyList()))
+        clock = 60_000
+        scan.resume()
+        assertNull(scan.readAll(emptyList()))
+        assertNull(scan.readAll(listOf(PAIRING_LINK)))
     }
 
     @Test
     fun a_frame_of_other_texts_also_lets_it_act_again() {
         scan.read(PAIRING_LINK)
         scan.resume()
+        scan.readAll(listOf("https://example.com"))
+        clock = 1_000
         scan.readAll(listOf("https://example.com"))
         assertEquals(ScanEvent.Pairing(PAIRING_LINK), scan.readAll(listOf(PAIRING_LINK)))
     }

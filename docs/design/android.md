@@ -701,8 +701,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `STRATEGY_KEEP_ONLY_LATEST`, on one background executor, whose analyzer is zxing-cpp's
   `BarcodeReader` asked for `QR_CODE` only. `ScanState` (no Android types, `ScannerTest`)
   decides what a read text means: a pairing link once, then nothing until `resume()`,
-  and the text last acted on not again until a frame without it has been read (kept
-  across `resume()`); other text the not-Hoard's note for three seconds from its first
+  and the text last acted on not again until the frames have been without it for a second
+  (`GONE_MILLIS`; kept across `resume()`, which starts that second over); other text the not-Hoard's note for three seconds from its first
   showing. `ScannerViewModel` holds it, so a rotation does not act again (a code read just as the
   screen goes, which nothing acted on, is forgotten: `actOn`), and the screen
   calls `resume()` whenever no look is in flight. The analyzer reads `ScanState.acting`

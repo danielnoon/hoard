@@ -202,8 +202,9 @@ link is the filled button, "Pair with a link".
   under the top bar, and a soft dark band behind the hint and the note, so Close, Torch
   and the hint can be read over a bright picture such as a code on a white page (owner,
   2026-12-18, issue #174).
-- **A code is acted on once:** the code last acted on is not acted on again until a
-  frame without it has been read, so returning to the scanner with a used or expired
+- **A code is acted on once:** the code last acted on is not acted on again until it has
+  been out of view for a second (owner, 2026-12-22: one frame may only be blurred), so
+  returning to the scanner with a used or expired
   code still in view does not bring its page straight back; a different code is acted
   on at once (owner, 2026-12-18, issue #175). A rotation does not act on it again, nor
   vibrate again. The vibration follows the system's touch feedback: with it off there

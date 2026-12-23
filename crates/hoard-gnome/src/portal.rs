@@ -2,9 +2,12 @@
 //! permission).
 
 use std::cell::RefCell;
+use std::pin::pin;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
+use futures_util::future::{self, Either};
 use gtk::glib::prelude::*;
 use gtk::{gio, glib};
 
@@ -15,6 +18,9 @@ const DESTINATION: &str = "org.freedesktop.portal.Desktop";
 const OBJECT: &str = "/org/freedesktop/portal/desktop";
 const BACKGROUND: &str = "org.freedesktop.portal.Background";
 const REQUEST: &str = "org.freedesktop.portal.Request";
+
+/// How long the portal is waited for: the bus, the call and its `Response` together.
+const ANSWER_LIMIT: Duration = Duration::from_secs(30);
 
 /// What the system says about running in the background.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,18 +59,46 @@ pub fn read_response(code: u32, results: &glib::VariantDict) -> System {
     }
 }
 
+/// What `ask` answers, or [`System::NoPortal`] once `limit` has passed without it.
+async fn within(limit: Duration, ask: impl Future<Output = System>) -> System {
+    match future::select(pin!(ask), glib::timeout_future(limit)).await {
+        Either::Left((system, _)) => system,
+        Either::Right(_) => System::NoPortal,
+    }
+}
+
+/// What a `Response` with these `parameters` says, whatever they are.
+fn answered(parameters: &glib::Variant) -> System {
+    if parameters.type_().as_str() != "(ua{sv})" {
+        return System::NoPortal;
+    }
+    let results = glib::VariantDict::new(Some(&parameters.child_value(1)));
+    parameters
+        .child_value(0)
+        .get::<u32>()
+        .map_or(System::NoPortal, |code| read_response(code, &results))
+}
+
 /// Asks the portal whether Hoard may run in the background, and to start it at login
-/// without a window when `autostart`. A request that fails is [`System::NoPortal`].
+/// without a window when `autostart`. A request that fails, or is not answered within
+/// 30 seconds, is [`System::NoPortal`].
 pub async fn request_background(autostart: bool) -> System {
     if !Profile::current().background() {
         return System::Refused;
     }
-    request(autostart).await.unwrap_or(System::NoPortal)
+    within(ANSWER_LIMIT, async {
+        match gio::bus_get_future(gio::BusType::Session).await {
+            Ok(connection) => request(&connection, autostart)
+                .await
+                .unwrap_or(System::NoPortal),
+            Err(_) => System::NoPortal,
+        }
+    })
+    .await
 }
 
-async fn request(autostart: bool) -> Result<System, glib::Error> {
+async fn request(connection: &gio::DBusConnection, autostart: bool) -> Result<System, glib::Error> {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
-    let connection = gio::bus_get_future(gio::BusType::Session).await?;
     let token = format!("hoard{}", COUNTER.fetch_add(1, Ordering::Relaxed));
     let unique = connection.unique_name().unwrap_or_default();
     let path = request_path(&unique, &token);
@@ -81,9 +115,7 @@ async fn request(autostart: bool) -> Result<System, glib::Error> {
             None,
             gio::DBusSignalFlags::NONE,
             move |signal| {
-                let code = signal.parameters.child_value(0).get::<u32>();
-                let results = glib::VariantDict::new(Some(&signal.parameters.child_value(1)));
-                let system = code.map_or(System::NoPortal, |code| read_response(code, &results));
+                let system = answered(signal.parameters);
                 if let Some(send) = send.borrow_mut().take() {
                     let _ = send.send(system);
                 }
@@ -113,7 +145,8 @@ async fn request(autostart: bool) -> Result<System, glib::Error> {
         )
         .await?;
     // An old portal does not use the path the token gives.
-    if let Some(returned) = handle.child_value(0).str()
+    if handle.type_().as_str() == "(o)"
+        && let Some(returned) = handle.child_value(0).str()
         && returned != path
     {
         subscriptions.push(subscribe(returned));
@@ -132,26 +165,31 @@ pub async fn set_status(message: &str) -> bool {
     }
     let result = async {
         let connection = gio::bus_get_future(gio::BusType::Session).await?;
-        let options = glib::VariantDict::new(None);
-        options.insert("message", message);
-        connection
-            .call_future(
-                Some(DESTINATION),
-                OBJECT,
-                BACKGROUND,
-                "SetStatus",
-                Some(&glib::Variant::tuple_from_iter([options.end()])),
-                None,
-                gio::DBusCallFlags::NONE,
-                -1,
-            )
-            .await
+        status(&connection, message).await
     }
     .await;
     if let Err(error) = &result {
         eprintln!("hoard-gnome: could not set the status: {}", error.message());
     }
     result.is_ok()
+}
+
+async fn status(connection: &gio::DBusConnection, message: &str) -> Result<(), glib::Error> {
+    let options = glib::VariantDict::new(None);
+    options.insert("message", message);
+    connection
+        .call_future(
+            Some(DESTINATION),
+            OBJECT,
+            BACKGROUND,
+            "SetStatus",
+            Some(&glib::Variant::tuple_from_iter([options.end()])),
+            None,
+            gio::DBusCallFlags::NONE,
+            -1,
+        )
+        .await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -213,5 +251,351 @@ mod tests {
             System::NoPortal
         );
         assert_eq!(read_response(9, &results(None, None)), System::NoPortal);
+    }
+}
+
+/// A fake `org.freedesktop.portal.Desktop` on a private bus of its own.
+#[cfg(test)]
+mod bus_tests {
+    use std::ffi::OsStr;
+    use std::time::Instant;
+
+    use gtk::gio::prelude::DataInputStreamExtManual;
+    use hoard_core::http::testing::HANG;
+    use rustix::process::Signal;
+
+    use super::*;
+
+    const REQUESTED: &str = "/org/freedesktop/portal/desktop/request/other/handle";
+
+    /// A `dbus-daemon` of the test's own, killed when dropped, or with the test's process
+    /// if that aborts.
+    struct Bus {
+        daemon: gio::Subprocess,
+        address: String,
+    }
+
+    impl Bus {
+        fn start() -> Bus {
+            let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::STDOUT_PIPE);
+            launcher.set_child_setup(|| {
+                let _ = rustix::process::set_parent_process_death_signal(Some(Signal::KILL));
+            });
+            let argv = ["dbus-daemon", "--session", "--nofork", "--print-address"];
+            let daemon = launcher
+                .spawn(&argv.map(OsStr::new))
+                .expect("dbus-daemon runs");
+            let stdout = daemon.stdout_pipe().expect("piped");
+            let address = gio::DataInputStream::new(&stdout)
+                .read_line_utf8(gio::Cancellable::NONE)
+                .expect("reads its output")
+                .expect("the bus says its address")
+                .to_string();
+            Bus { daemon, address }
+        }
+
+        async fn connect(&self) -> gio::DBusConnection {
+            gio::DBusConnection::for_address_future(
+                &self.address,
+                gio::DBusConnectionFlags::AUTHENTICATION_CLIENT
+                    | gio::DBusConnectionFlags::MESSAGE_BUS_CONNECTION,
+                None,
+            )
+            .await
+            .expect("connects to the private bus")
+        }
+    }
+
+    impl Drop for Bus {
+        fn drop(&mut self) {
+            self.daemon.force_exit();
+            let _ = self.daemon.wait(gio::Cancellable::NONE);
+        }
+    }
+
+    /// A method call the fake portal got.
+    struct Call {
+        connection: gio::DBusConnection,
+        caller: String,
+        method: String,
+        parameters: glib::Variant,
+        invocation: gio::DBusMethodInvocation,
+    }
+
+    impl Call {
+        /// The options of a `RequestBackground`.
+        fn options(&self) -> glib::VariantDict {
+            glib::VariantDict::new(Some(&self.parameters.child_value(1)))
+        }
+
+        /// The path the caller's token gives.
+        fn token_path(&self) -> String {
+            let token = self.options().lookup::<String>("handle_token");
+            request_path(&self.caller, &token.unwrap().expect("a token"))
+        }
+
+        fn respond(&self, path: &str, parameters: &glib::Variant) {
+            respond(&self.connection, &self.caller, path, parameters);
+        }
+
+        /// Returns `path` as the Request's handle.
+        fn return_handle(self, path: &str) {
+            let path = glib::variant::ObjectPath::try_from(path).expect("a path");
+            self.invocation.return_value(Some(&(path,).to_variant()));
+        }
+    }
+
+    fn respond(
+        connection: &gio::DBusConnection,
+        caller: &str,
+        path: &str,
+        parameters: &glib::Variant,
+    ) {
+        connection
+            .emit_signal(Some(caller), path, REQUEST, "Response", Some(parameters))
+            .expect("the fake emits");
+    }
+
+    /// The parameters of a `Response`.
+    fn response(code: u32, background: bool, autostart: bool) -> glib::Variant {
+        let results = glib::VariantDict::new(None);
+        results.insert("background", background);
+        results.insert("autostart", autostart);
+        glib::Variant::tuple_from_iter([code.to_variant(), results.end()])
+    }
+
+    /// Runs `test` against a portal that answers each call with `portal`, whose
+    /// `RequestBackground` returns a value of the type `handle_type`.
+    fn with_portal_returning(
+        handle_type: &str,
+        portal: impl Fn(Call) + 'static,
+        test: impl AsyncFnOnce(gio::DBusConnection),
+    ) {
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                context.block_on(async {
+                    let bus = Bus::start();
+                    let server = bus.connect().await;
+                    let xml = format!(
+                        "<node><interface name='{BACKGROUND}'>\
+                         <method name='RequestBackground'>\
+                         <arg type='s' direction='in'/><arg type='a{{sv}}' direction='in'/>\
+                         <arg type='{handle_type}' direction='out'/></method>\
+                         <method name='SetStatus'><arg type='a{{sv}}' direction='in'/></method>\
+                         </interface></node>"
+                    );
+                    let interface = gio::DBusNodeInfo::for_xml(&xml)
+                        .expect("the XML is right")
+                        .lookup_interface(BACKGROUND)
+                        .expect("the interface is there");
+                    server
+                        .register_object(OBJECT, &interface)
+                        .method_call(
+                            move |connection, caller, _, _, method, parameters, invocation| {
+                                portal(Call {
+                                    connection,
+                                    caller: caller.expect("a caller").to_owned(),
+                                    method: method.to_owned(),
+                                    parameters,
+                                    invocation,
+                                });
+                            },
+                        )
+                        .build()
+                        .expect("registers");
+                    // Owned before the client asks.
+                    server
+                        .call_future(
+                            Some("org.freedesktop.DBus"),
+                            "/org/freedesktop/DBus",
+                            "org.freedesktop.DBus",
+                            "RequestName",
+                            Some(&(DESTINATION, 0u32).to_variant()),
+                            None,
+                            gio::DBusCallFlags::NONE,
+                            -1,
+                        )
+                        .await
+                        .expect("takes the portal's name");
+                    let client = bus.connect().await;
+                    match futures_util::future::select(
+                        std::pin::pin!(test(client)),
+                        glib::timeout_future(HANG),
+                    )
+                    .await
+                    {
+                        futures_util::future::Either::Left(_) => {}
+                        futures_util::future::Either::Right(_) => panic!("the test hung"),
+                    }
+                });
+            })
+            .expect("a context of the test's own");
+    }
+
+    fn with_portal(portal: impl Fn(Call) + 'static, test: impl AsyncFnOnce(gio::DBusConnection)) {
+        with_portal_returning("o", portal, test);
+    }
+
+    /// Answers with `response` on the token's path, before the call returns.
+    fn answering(response: glib::Variant) -> impl Fn(Call) {
+        move |call| {
+            let path = call.token_path();
+            call.respond(&path, &response);
+            call.return_handle(&path);
+        }
+    }
+
+    fn asked(response: glib::Variant, expected: System) {
+        with_portal(answering(response), async |client| {
+            assert_eq!(request(&client, true).await.expect("asks"), expected);
+        });
+    }
+
+    #[test]
+    fn a_response_before_the_call_returns_is_heard_on_the_tokens_path() {
+        asked(response(0, true, true), System::Allowed { autostart: true });
+    }
+
+    #[test]
+    fn granted_without_autostart_and_refused() {
+        asked(
+            response(0, true, false),
+            System::Allowed { autostart: false },
+        );
+        asked(response(0, false, false), System::Refused);
+        asked(response(1, false, false), System::Refused);
+    }
+
+    #[test]
+    fn a_response_on_another_path_the_call_returns_is_heard() {
+        with_portal(
+            |call| {
+                let (connection, caller) = (call.connection.clone(), call.caller.clone());
+                call.return_handle(REQUESTED);
+                // Sent again until the client, which subscribes after the call returns,
+                // has heard it.
+                glib::source::timeout_source_new(
+                    Duration::from_millis(5),
+                    None,
+                    glib::Priority::DEFAULT,
+                    move || {
+                        respond(&connection, &caller, REQUESTED, &response(0, true, false));
+                        glib::ControlFlow::Continue
+                    },
+                )
+                .attach(Some(&glib::MainContext::ref_thread_default()));
+            },
+            async |client| {
+                assert_eq!(
+                    request(&client, false).await.expect("asks"),
+                    System::Allowed { autostart: false }
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn a_response_of_another_type_is_no_portal_at_once() {
+        for parameters in [
+            ("nonsense",).to_variant(),
+            (0u32,).to_variant(),
+            (0u32, "nonsense").to_variant(),
+        ] {
+            asked(parameters, System::NoPortal);
+        }
+    }
+
+    #[test]
+    fn a_handle_that_is_no_object_path_is_not_subscribed() {
+        with_portal_returning(
+            "s",
+            |call| {
+                let path = call.token_path();
+                call.respond(&path, &response(0, true, true));
+                call.invocation
+                    .return_value(Some(&("nonsense",).to_variant()));
+            },
+            async |client| {
+                assert_eq!(
+                    request(&client, true).await.expect("asks"),
+                    System::Allowed { autostart: true }
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn a_portal_that_never_answers_is_no_portal_once_the_limit_has_passed() {
+        with_portal(
+            |call| {
+                let path = call.token_path();
+                call.return_handle(&path);
+            },
+            async |client| {
+                let limit = Duration::from_millis(200);
+                let started = Instant::now();
+                let ask = async { request(&client, false).await.expect("asks") };
+                assert_eq!(within(limit, ask).await, System::NoPortal);
+                assert!(started.elapsed() >= limit);
+            },
+        );
+    }
+
+    #[test]
+    fn the_request_sends_its_options() {
+        let sent = Rc::new(RefCell::new(None));
+        let kept = sent.clone();
+        with_portal(
+            move |call| {
+                *kept.borrow_mut() = Some(call.parameters.clone());
+                answering(response(0, true, true))(call);
+            },
+            async |client| {
+                request(&client, true).await.expect("asks");
+            },
+        );
+        let parameters = sent.borrow_mut().take().expect("asked");
+        assert_eq!(parameters.child_value(0).str(), Some(""));
+        let options = glib::VariantDict::new(Some(&parameters.child_value(1)));
+        let flag = |key: &str| options.lookup::<bool>(key).unwrap();
+        assert_eq!(flag("autostart"), Some(true));
+        assert_eq!(flag("dn-activatable"), Some(false));
+        assert_eq!(
+            options.lookup::<Vec<String>>("commandline").unwrap(),
+            Some(vec!["hoard-gnome".to_owned(), "--background".to_owned()])
+        );
+        let text = |key: &str| options.lookup::<String>(key).unwrap().unwrap();
+        assert!(text("handle_token").starts_with("hoard"));
+        assert_eq!(text("reason"), strings::background_reason());
+    }
+
+    #[test]
+    fn the_status_is_set_and_a_refusal_of_it_is_an_error() {
+        let messages = Rc::new(RefCell::new(Vec::new()));
+        let kept = messages.clone();
+        with_portal(
+            move |call| {
+                assert_eq!(call.method, "SetStatus");
+                let options = glib::VariantDict::new(Some(&call.parameters.child_value(0)));
+                let message = options.lookup::<String>("message").unwrap().unwrap();
+                let refuse = message == "refuse me";
+                kept.borrow_mut().push(message);
+                if refuse {
+                    call.invocation.return_dbus_error(
+                        "org.freedesktop.portal.Error.NotAllowed",
+                        "outside a sandbox",
+                    );
+                } else {
+                    call.invocation.return_value(None);
+                }
+            },
+            async |client| {
+                status(&client, "Library running").await.expect("sets");
+                let error = status(&client, "refuse me").await.expect_err("refused");
+                assert!(error.message().contains("outside a sandbox"));
+            },
+        );
+        assert_eq!(*messages.borrow(), ["Library running", "refuse me"]);
     }
 }

@@ -130,8 +130,9 @@ No new dependency.
 
 ## State
 
-Approved by the owner, 2026-12-22.
+Approved by the owner, 2026-12-22. Step 1 done (2026-12-23): `portal.rs` with its fake
+portal tests, `dbus-daemon` in CI and `tooling.md`.
 
 ## Next step
 
-The implementer begins at step 1.
+Step 2: `background.rs`, then steps 3 to 6.

@@ -280,7 +280,7 @@ mod tests {
     use std::path::PathBuf;
 
     use axum::Extension;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
     use tokio::net::{TcpListener, TcpStream, UnixStream};
     use tokio::sync::{mpsc, oneshot};
     use tokio::task::JoinHandle;
@@ -300,11 +300,35 @@ mod tests {
     enum Transport {
         Tcp,
         Socket,
+        /// In process, for a test on the paused clock. The kernel may deliver what a real
+        /// socket carries, its close included, a moment late; the runtime is idle
+        /// meanwhile, so the clock would jump to the next timer.
+        Memory,
     }
 
     enum Address {
         Tcp(u16),
         Socket(PathBuf),
+        Memory(mpsc::UnboundedSender<DuplexStream>),
+    }
+
+    /// Takes the server's ends of the connections made to [`Address::Memory`].
+    struct MemoryListener(mpsc::UnboundedReceiver<DuplexStream>);
+
+    impl axum::serve::Listener for MemoryListener {
+        type Io = DuplexStream;
+        type Addr = ();
+
+        async fn accept(&mut self) -> (DuplexStream, ()) {
+            match self.0.recv().await {
+                Some(io) => (io, ()),
+                None => std::future::pending().await,
+            }
+        }
+
+        fn local_addr(&self) -> std::io::Result<()> {
+            Ok(())
+        }
     }
 
     /// A listener served by `serve` with a router that answers `GET /` with `hello`,
@@ -377,6 +401,19 @@ mod tests {
                     ));
                     (Address::Socket(path), task)
                 }
+                Transport::Memory => {
+                    let (dial, dialled) = mpsc::unbounded_channel();
+                    let task = tokio::spawn(serve(
+                        MemoryListener(dialled),
+                        router,
+                        Peer::Local,
+                        limits,
+                        stopped,
+                        deadline,
+                        count,
+                    ));
+                    (Address::Memory(dial), task)
+                }
             };
             Served {
                 address,
@@ -395,6 +432,11 @@ mod tests {
                     Box::new(TcpStream::connect(("127.0.0.1", *port)).await.unwrap())
                 }
                 Address::Socket(path) => Box::new(UnixStream::connect(path).await.unwrap()),
+                Address::Memory(dial) => {
+                    let (ours, servers) = tokio::io::duplex(1024);
+                    dial.send(servers).unwrap();
+                    Box::new(ours)
+                }
             }
         }
 
@@ -426,6 +468,7 @@ mod tests {
                 let refused = match &self.address {
                     Address::Tcp(port) => TcpStream::connect(("127.0.0.1", *port)).await.is_err(),
                     Address::Socket(path) => UnixStream::connect(path).await.is_err(),
+                    Address::Memory(dial) => dial.is_closed(),
                 };
                 if refused {
                     return;
@@ -516,42 +559,35 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_slow_request_head_is_closed_after_the_timeout() {
-        for transport in [Transport::Tcp, Transport::Socket] {
-            let mut served = Served::start(transport, Limits::default()).await;
-            let mut stream = served.connect().await;
-            let started = Instant::now();
-            stream
-                .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n")
-                .await
-                .unwrap();
-            let sent = read_to_end(&mut stream).await;
-            // A test of the time limit itself, on the paused clock.
-            let elapsed = started.elapsed();
-            assert!(about_the_timeout(elapsed), "{transport:?}: {elapsed:?}");
-            // Closed with no response at all.
-            assert!(sent.is_empty(), "{transport:?}: {sent:?}");
-            served.stop().await;
-        }
+        let mut served = Served::start(Transport::Memory, Limits::default()).await;
+        let mut stream = served.connect().await;
+        let started = Instant::now();
+        stream
+            .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n")
+            .await
+            .unwrap();
+        let sent = read_to_end(&mut stream).await;
+        // A test of the time limit itself, on the paused clock.
+        let elapsed = started.elapsed();
+        assert!(about_the_timeout(elapsed), "{elapsed:?}");
+        // Closed with no response at all.
+        assert!(sent.is_empty(), "{sent:?}");
+        served.stop().await;
     }
 
     #[tokio::test(start_paused = true)]
     async fn an_idle_keep_alive_connection_is_closed_after_the_timeout() {
-        for transport in [Transport::Tcp, Transport::Socket] {
-            let mut served = Served::start(transport, Limits::default()).await;
-            let mut stream = served.connect().await;
-            stream.write_all(GET).await.unwrap();
-            let answer = read_hello(&mut stream).await;
-            assert!(
-                answer.starts_with("HTTP/1.1 200"),
-                "{transport:?}: {answer:?}"
-            );
-            let answered = Instant::now();
-            let after = read_to_end(&mut stream).await;
-            let elapsed = answered.elapsed();
-            assert!(about_the_timeout(elapsed), "{transport:?}: {elapsed:?}");
-            assert!(!after.contains("hello"), "{transport:?}: {after:?}");
-            served.stop().await;
-        }
+        let mut served = Served::start(Transport::Memory, Limits::default()).await;
+        let mut stream = served.connect().await;
+        stream.write_all(GET).await.unwrap();
+        let answer = read_hello(&mut stream).await;
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer:?}");
+        let answered = Instant::now();
+        let after = read_to_end(&mut stream).await;
+        let elapsed = answered.elapsed();
+        assert!(about_the_timeout(elapsed), "{elapsed:?}");
+        assert!(!after.contains("hello"), "{after:?}");
+        served.stop().await;
     }
 
     #[tokio::test(start_paused = true)]
@@ -560,25 +596,20 @@ mod tests {
             max_open: 2,
             ..Limits::default()
         };
-        for transport in [Transport::Tcp, Transport::Socket] {
-            let mut served = Served::start(transport, limits).await;
-            // Two connections that send nothing: the head timeout ends them.
-            let _first = served.connect().await;
-            let _second = served.connect().await;
-            let started = Instant::now();
-            let mut third = served.dial().await;
-            third.write_all(GET).await.unwrap();
-            let answer = read_hello(&mut third).await;
-            // A test of the cap against the time limit that frees a place under it: the
-            // third is answered only once the others have been closed.
-            let elapsed = started.elapsed();
-            assert!(about_the_timeout(elapsed), "{transport:?}: {elapsed:?}");
-            assert!(
-                answer.starts_with("HTTP/1.1 200"),
-                "{transport:?}: {answer:?}"
-            );
-            served.stop().await;
-        }
+        let mut served = Served::start(Transport::Memory, limits).await;
+        // Two connections that send nothing: the head timeout ends them.
+        let _first = served.connect().await;
+        let _second = served.connect().await;
+        let started = Instant::now();
+        let mut third = served.dial().await;
+        third.write_all(GET).await.unwrap();
+        let answer = read_hello(&mut third).await;
+        // A test of the cap against the time limit that frees a place under it: the
+        // third is answered only once the others have been closed.
+        let elapsed = started.elapsed();
+        assert!(about_the_timeout(elapsed), "{elapsed:?}");
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer:?}");
+        served.stop().await;
     }
 
     #[test]

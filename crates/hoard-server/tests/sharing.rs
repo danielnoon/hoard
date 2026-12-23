@@ -228,22 +228,27 @@ async fn sharing_is_an_admins() {
     server.stop().await;
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn closing_sharing_ends_its_event_streams_at_once() {
     let server = TestServer::sharing().await;
     let sam = server.pair("Sam", Role::Viewer).await;
     let mut stream = server.tcp(Some(&sam.token)).events(None).await;
     assert_eq!(stream.status, 200);
     stream.quiet(&server).await;
+    // Paused only while no TCP is waited on: the clock would jump past a limit if the
+    // kernel delivered something a moment late.
+    tokio::time::pause();
     let closed = tokio::time::Instant::now();
     let reply = server
         .send(Method::PUT, "/api/sharing", json!({"on": false}))
         .await;
     assert_eq!(reply.status, 200, "{reply:?}");
-    stream.ends().await;
+    // Stopping waits for the closed listener's connections.
+    server.stop().await;
     // A test against the drain deadline, on the paused clock: the stream was not left to it.
     assert!(closed.elapsed() < hoard_server::DRAIN_DEADLINE);
-    server.stop().await;
+    tokio::time::resume();
+    stream.ends().await;
 }
 
 #[tokio::test]

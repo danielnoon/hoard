@@ -61,5 +61,7 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 | R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship; release signing | `android-release-build` ([android.md](android.md#open), issues #12 and #13) |
 | A tailnet subnet router in front of a LAN address, and Android 16, observed on a phone | Not scheduled ([not observed](android.md#observed-on-the-owners-phone), issue #14) |
 | Starting windowless at login through the Background portal, not yet observed | The owner, at a next login ([gnome.md](gnome.md#background-permission), issue #8) |
+| How one item in the grid is acted on with no selection; what the viewer shows after its item is trashed or triaged; whether the Trash's own viewer and details differ; what the core's viewer and grid offer for these, for both apps | `design-gnome-trash-inbox` ([interaction.md](interaction.md#places), [decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)) |
+| Whether the Trash can be searched, and by which query key | M3's design slices ([interaction.md](interaction.md#search)) |
 | Who owns a grid's selection; how a large selection is named for a bulk operation; how a selection follows a result that changes | Selection and bulk operations, M3 ([gnome.md](gnome.md#grid)) |
 | Other languages: a file per locale, plural rules, how a translator works | Not scheduled ([strings.md](strings.md#open), issue #22) |

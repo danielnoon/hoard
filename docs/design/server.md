@@ -1783,8 +1783,24 @@ items trashed up to that moment (the request's millisecond: an item trashed late
 that same millisecond, or under a wall clock stepped back, is purged too), with the
 asking device, and answers 202 `{"job": <id>}`, `hoard_api::TrashEmptying`. The job's
 progress comes as `job` events and each batch it deletes as `items_changed`
-([Events](#events)). Deleting one item for good is not offered: the Trash has Restore
-and Empty only ([interaction.md](interaction.md)).
+([Events](#events)).
+
+`DELETE /api/items/{id}` (`empty_trash`; operation `delete_item`; slice
+`delete-one-item`, [decision
+0082](../decisions/0082-one-trashed-item-can-be-deleted-for-good.md)) deletes for good
+one item that is in the Trash, and answers 204 once it is gone. It is no job: under the
+store's `Removal`, one write deletes the item as a [`purge`](#jobs) batch of one does,
+through the same code (its pages, versions, attachments, tags, collection memberships
+and field values, then each `blobs` row it referred to that no version, attachment or
+[upload](#uploads) refers to); those blobs' files and thumbnails are removed, the guard
+dropped, and `items_changed` published with the item, places `trash` and the asking
+device, `hidden` for a sensitive item. A processing item in the Trash is deleted and
+named in the notice, as `purge` names one. An item that is not in the Trash is
+`not_trashed`, and nothing is deleted: deleting for good is always a second step after
+the Trash. An ID that is no item, or a sensitive item for a caller who does not see
+them, is `not_found`. A file that cannot be removed is logged and left for
+[`reconcile`](#jobs); the item is gone all the same. The Trash has Restore and Delete on
+an item and Empty for all of it ([interaction.md](interaction.md)).
 
 ### Errors
 
@@ -1827,6 +1843,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `upload_expired` | 410 | The upload is past its time and is being deleted |
 | `not_media` | 410 | `GET /api/items/{id}` of an item refused in the last 30 days because its file is not media Hoard takes ([Refusing](#from-a-file-to-a-ready-item)) |
 | `not_convertible` | 410 | `GET /api/items/{id}` of an item refused in the last 30 days because the library could not read or convert its file |
+| `not_trashed` | 409 | `DELETE /api/items/{id}` of an item that is not in the Trash ([Trash](#trash)) |
 | `upload_incomplete` | 409 | A commit names an upload whose offset is short of its length |
 | `upload_too_large` | 413 | The upload's length exceeds the maximum (`i64::MAX`) or the free space on the library's disk |
 | `unsupported_media_type` | 415 | A PATCH's `Content-Type` is not `application/offset+octet-stream` |

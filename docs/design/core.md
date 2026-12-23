@@ -360,7 +360,8 @@ waits for.
   ([decision 0012](../decisions/0012-streamed-responses-are-pulled.md)).
 - **Secure storage** for device tokens is supplied by the platform, behind the
   `SecretStore` trait (`get`, `set`, `remove` by a string key), which Kotlin can
-  implement. The core keeps a library's token under `pairing::token_key(base URL)`.
+  implement. The core keeps a library's token under `pairing::token_key(id)`, the id
+  being the library entry's (below).
   `MemorySecretStore` serves tests; the developer client keeps its tokens in a JSON file
   readable by the user only (mode 0600), `tokens.json` in its own configuration
   directory (`$XDG_CONFIG_HOME/hoard-dev`, an empty or relative one ignored, else
@@ -376,10 +377,15 @@ waits for.
   last shown, the order chosen per place, recent searches, the list of paired
   libraries) is a directory the platform supplies
   ([interaction.md](interaction.md#a-grid)). The paired libraries are
-  `libraries.json` in it: a version, the active library's id and, per library, its base
-  URL, its name, the user's and the device's names, the device's id and the user's role
-  there (as last read; a file written before roles were kept has none, and its version
-  stays 1). It is written
+  `libraries.json` in it: a version (2), the active library's id and, per library, the
+  library's ID, its addresses in the order the library gave them, its name, the user's
+  and the device's names, the device's id and the user's role there (as last read). A
+  file of version 1, from before a library had more than one address
+  ([decision 0080](../decisions/0080-a-pairing-code-carries-every-address.md)), is
+  read: each of its libraries is kept with its one address and no library ID, and stays
+  so until it is paired again (owner's choice, 2026-12-22, over such a device learning
+  the other addresses by itself); the file is written as version 2 at the next change.
+  It is written
   to a temporary file named for the process and the write, renamed over the old one,
   and the directory is synced after; a file that does not parse is
   moved aside to `libraries.json.damaged` and the device starts with no libraries. A file
@@ -401,6 +407,38 @@ waits for.
   or is of another version is moved aside to `kept.json.damaged` and nothing is kept.
   Forgetting a library removes its entry; a failure to do so is not an error. Both
   files use one private helper for the load and the write.
+- <a id="addresses"></a>**A library's addresses.** A paired library has one or more
+  addresses, and the core chooses which to use: when the library is first needed, when
+  a request cannot connect or runs out of time, and when the platform calls
+  `HoardCore::network_changed()`. Choosing is
+  [auth.md's rule](auth.md#choosing-an-address): every address asked at once through
+  `HttpClient::send` with a 3-second limit, the earliest-listed that passed within
+  1 second of the first. For a plain-HTTP address the request is
+  [the proof](auth.md#proving-the-library), so the token is never part of choosing, and
+  no client holding the token is made for an address that has not passed; an
+  `https://` address is asked `server-info` and must give the library's ID (any
+  answer, for a library with no ID kept). Every
+  client of that library, the event stream's and the uploader's included, then uses the
+  chosen address. When the choice changes while connected, requests in flight end as
+  they will, the event stream is opened again at the new address, as after any
+  reconnect, and what the apps were given to load files from
+  ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)) is given
+  again with the new address, through the listeners that gave it. A 401 at a
+  plain-HTTP address is `DeviceRevoked` only after the address proves itself again;
+  else an address is chosen again. When every address has answered or run out of time,
+  none passed and one failed its proof with the library's own ID, the connection ends
+  as `DeviceRevoked`; a library with no ID kept cannot tell that from no answer. That
+  end, unlike others, is not for good: `network_changed()` and the next start choose
+  again. Anything else that does not pass, an address with no `prove` included, is no
+  answer: the shell is `Retrying` and each retry chooses again. Each time the shell
+  reads `GET /api/me` for a library that has an ID, the core merges the `addresses` it
+  gives into the ones it keeps, by [auth.md's rule](auth.md#choosing-an-address); a
+  library with no ID kept stays at its one address. The platform may hold addresses back through an `AddressGate`
+  (`async fn may_ask(address) -> bool`, given when the core is made; none means all may
+  be asked): Android's holds back a local address while the app lacks the
+  local-network permission ([android.md](android.md#network)), and
+  `ShellConnection::Retrying` says which addresses were held back, so the app can say
+  so. The keyed hash is BLAKE3's ([dependencies.md](dependencies.md)).
 - **State updates** go to the UI through listener callbacks. Kotlin wraps them as Flows;
   the GTK app receives them over channels on the main loop.
 
@@ -428,17 +466,23 @@ libraries, and the view-models that follow hang off it. Making it fails with
 called inside an async runtime (it reads the bundled server before it answers). The
 secret store is never called with the libraries' state locked, so a store that calls
 back into `HoardCore` does not deadlock. The exported surface so far is
-`core_version()`, which no app calls any more, `pairing_link_address(text)` (the normalized
-address a pairing link names, or `None` for text that is not one, so an app can tell a link
-before any request) and `HoardCore`:
+`core_version()`, which no app calls any more, `pairing_link(text)` (`None` for text
+that is not a pairing link; `Addresses`, the normalized addresses the link names, in
+its order, so an app can tell a link, and which addresses it may need a permission for,
+before any request; or `OlderLibrary` for a link with `at` and no `to`, which an app
+lets through as a link and `look` answers with `UpdateServer`, asking nothing) and
+`HoardCore`:
 
-- `state()` is a `LibrariesState`: `libraries` (`LibraryEntry`: `id`, `name`, `address`,
+- `state()` is a `LibrariesState`: `libraries` (`LibraryEntry`: `id`, `name`, `address`
+  (the one in use, or the first kept while none is), `addresses` (all that are kept;
+  none for the bundled library, whose `address` is as it was),
   `user_name`, `device_name`, `bundled`, `role`: the user's role there, `None` for a
   library kept before roles were, and `needs_pairing`: a paired library whose token this
   device no longer holds, so it is to be paired again; read when the core is made, false
   once paired, true when a client cannot be made for want of a token; owner's choice,
   2026-12-18, with `core-libraries`) and the `active` id. A paired library's `id`
-  is its base URL; the bundled one's is `"bundled"`, it is listed first, read from the
+  is the library's ID, which `server-info` gives at pairing, or its base URL for one
+  kept from before libraries had IDs; the bundled one's is `"bundled"`, it is listed first, read from the
   server's information and `me` when the core is made, never stored and never
   forgotten (`LibraryError::CannotForget`). With no active library stored, the bundled
   one, or the first, is active. The role is set at pairing from the code's user, for the
@@ -449,15 +493,24 @@ before any request) and `HoardCore`:
   information and `me` (owner's choice, 2026-12-18, with `core-libraries`).
 - `watch_libraries(listener)` and `unwatch_libraries(id)`; the listener is told the
   current state at once, then each change, as below.
-- `look(link)` gives a `CodeLook` (library name, address, user's name, role, kind,
-  expiry) and uses nothing up; `pair(link, device_name)` uses the code, keeps the token
-  under `pairing::token_key` and makes the library active; both fail with a
+- `look(link)` gives a `CodeLook` (library name and ID, the address that answered,
+  `replaces`: the id of the library entry pairing would replace, if any, user's name,
+  role, kind, expiry) and uses nothing up; `pair(link, device_name)` uses
+  the code, keeps the token under `pairing::token_key`, keeps every address the link
+  names and makes the library active. Each asks `server-info` of every address the link
+  names at once and goes on at the one [chosen](#addresses); an address the platform's
+  `AddressGate` holds back is left out. `pair` chooses for itself, so it may go over
+  another address than the one the look showed; the library paired is the one at the
+  address `pair` chose. Both fail with a
   `PairingError`: `Used`, `Expired`, `NotAHoardCode` (also a withdrawn or unknown code,
   and text that is no link), `NoAnswer`, `UpdateApp`, `UpdateServer`, `NameTaken`,
   `InvalidDeviceName`, `Unreadable` (an answer the core could not read), `Storage`
   (this device could not keep the token or the list of libraries) and `Failed` (an
   internal error, or another refusal) (owner's choice, 2026-12-18, with
-  `core-libraries`). Pairing an address already listed replaces its entry and token,
+  `core-libraries`). `NoAnswer` carries the addresses that were asked and those held
+  back, so an app can ask for what holds them and try again. Pairing a library already
+  listed, by its ID, or by an address for one kept without an ID, replaces its entry
+  and token (what `kept.json` holds for an entry without an ID moves to the new id),
   then revokes the device the old token stood for there, best effort (owner's choice,
   2026-12-18, with `core-libraries`).
 - `switch(id)`, `rename_this_device(id, name)` (answers the updated `LibraryEntry`) and
@@ -512,7 +565,7 @@ before any request) and `HoardCore`:
   (`create_tags_and_collections`), `see_trash` (`triage`), `administer`
   (`administer`), `edit` (change an item's tags and fields: `edit_items`) and
   `make_tags` (`create_tags_and_collections`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
-  { next_attempt_in_ms }` or `Ended { reason }`, the reason `DeviceRevoked` (a 401) or
+  { next_attempt_in_ms, held_back }` (the addresses the platform's [gate](#addresses) held back at the last choice) or `Ended { reason }`, the reason `DeviceRevoked` (a 401) or
   `Refused { status, detail }`: an end reaches Kotlin as a state, not as an error.
   `watch(listener)` and `unwatch(id)` take a `ShellListener`; while at least one
   listener watches, one task holds a share of the active library's event stream, the

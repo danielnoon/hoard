@@ -1604,7 +1604,7 @@ the menu item; the owner of the bundled library is one ([auth.md](auth.md)).
   under the switch gives the **Address** (3), with a flat `edit-copy-symbolic` button,
   tooltip "Copy", and the toast "Address copied to clipboard". There is one such row
   for each address the server reports, Tailscale's first
-  ([server.md](server.md#listening)). Until the listener is open the row holds an
+  ([server.md](server.md#listening)); the code under them holds them all. Until the listener is open the row holds an
   `AdwSpinner` in the address's place.
 - Turning it off closes the listener at once, without asking. Paired devices stay
   paired and work again when it is back on.

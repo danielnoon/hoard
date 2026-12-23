@@ -250,8 +250,8 @@ Top bar: back, "Pair with this library?". Then:
 
 | Part | Component | Holds |
 |---|---|---|
-| What the code says | A tonal card of two `ListItem`s | `dns`, the library's name, and its address as "100.101.12.7, port 4673". `person`, the user's name, and under it "This device becomes one of Daniel’s devices" for a code from a device, or "You’ll join as a new user, an editor" for an invite ("a viewer", "an admin"; with a role the app does not know, "You’ll join as a new user") |
-| Already paired ([pairing-errors](mockups/android/pairing-errors.png) (6)) | `info` and text, only when this phone is already paired with a library at that address | This device is already paired with Home library as Daniel. Pairing again replaces that. |
+| What the code says | A tonal card of two `ListItem`s | `dns`, the library's name, and the address that answered as "100.101.12.7, port 4673". `person`, the user's name, and under it "This device becomes one of Daniel’s devices" for a code from a device, or "You’ll join as a new user, an editor" for an invite ("a viewer", "an admin"; with a role the app does not know, "You’ll join as a new user") |
+| Already paired ([pairing-errors](mockups/android/pairing-errors.png) (6)) | `info` and text, only when this phone is already paired with that library | This device is already paired with Home library as Daniel. Pairing again replaces that. |
 | The device's name | `OutlinedTextField`, label "Name of this device", filled in with the phone's model (`Build.MODEL`) | Supporting text: How this device is listed among the library’s devices |
 | Pair | `Button`, filled, full width, at the bottom | Pair |
 
@@ -272,14 +272,17 @@ Top bar: back, "Pair with this library?". Then:
 Android 17 lets an app reach an address on the local network only with the user's
 permission, and a refusal looks like a timeout ([android.md](android.md#network)).
 
-- **When it is asked.** The app knows the address before it sends anything: it is in
-  the code. When the address is local and the app does not hold
-  `ACCESS_LOCAL_NETWORK`, it asks Android for it before the first request, so
-  Android's prompt appears over the scanner, over Pair with a link, or over whatever
-  a link from another app was opened on, while the code is checked (owner,
-  2026-12-09). There is no screen of Hoard's own before it. Granted,
-  the check carries on by itself. Someone who reaches their library over Tailscale is
-  never asked.
+- **When it is asked.** The app knows the addresses before it sends anything: they
+  are in the code, usually a Tailscale one and a local one. The addresses that need no
+  permission are asked first, for 3 seconds
+  ([auth.md](auth.md#choosing-an-address)). When none of them answers, the code holds
+  a local address and the app does not hold `ACCESS_LOCAL_NETWORK`, it asks Android
+  for it then, and tries the local address once it is granted; a code that holds only
+  local addresses is asked about before the first request. Android's prompt appears
+  over the scanner, over Pair with a link, or over whatever a link from another app
+  was opened on, while the code is checked (owner, 2026-12-09 and 2026-12-22). There
+  is no screen of Hoard's own before it. Granted, the check carries on by itself.
+  Someone who reaches their library over Tailscale is never asked.
 - **Refused:** a page in place of the confirmation: `cloud_off`, "Hoard can’t reach
   your network", "Home library is on the local network, and Android lets Hoard reach it
   only with your permission" (with the address in place of the name when the name is
@@ -288,11 +291,19 @@ permission, and a refusal looks like a timeout ([android.md](android.md#network)
   refusal, by the rule for every runtime permission), the button reads "Open settings"
   and opens Hoard's page in Android's settings; returning with the permission granted
   carries on with the same code.
-- **Later, not only in pairing.** Whenever a request to a local address times out, the
-  app checks whether it holds the permission. If it does not, the page above is shown
-  in place of "Can’t reach Home library" or "No answer from the library", with its
-  second button reading "Try again" outside pairing. A permission taken away in
-  Android's settings is found this way.
+- **Later, not only in pairing.** Whenever a library answers at none of its addresses
+  and a local one was not tried because the app does not hold the permission, the page
+  above is shown in place of "Can’t reach Home library" or "No answer from the
+  library", with its second button reading "Try again" outside pairing. Android's
+  prompt comes from the page's Allow, not by itself. This is where someone who paired
+  over Tailscale is first asked, at home with Tailscale off. A permission taken away
+  in Android's settings is found this way too. The page is shown only while the phone
+  is on Wi-Fi or Ethernet: on mobile data no local address can be the library's, and
+  the page is Can’t reach. On someone else's Wi-Fi it is shown though allowing will
+  not help there, which is accepted (owner, 2026-12-22, with
+  [decision 0080](../decisions/0080-a-pairing-code-carries-every-address.md), over
+  showing it whenever a local address was skipped and over a second button on Can’t
+  reach).
 - What counts as a local address is the rule `android-local-network` writes
   ([android.md](android.md#network)); this file needs only its answer.
 
@@ -307,7 +318,8 @@ a title, a body and buttons. Nothing was paired in any of them.
 | The code was used (1) | `warning` | This code can’t be used | It was used already. A code works once. | Scan another code |
 | The code has expired | `warning` | This code can’t be used | It has expired. A code works for a short time. | Scan another code |
 | A link that is not Hoard's, from another app | `warning` | This code can’t be used | This isn’t a Hoard pairing code | Scan another code |
-| No answer (2) | `cloud_off` | No answer from the library | Nothing answered at 192.168.1.20, port 4673. Check that the library is running and shared, and that this device is on its network. | Try again; Scan another code |
+| No answer (2) | `cloud_off` | No answer from the library | Nothing answered at 100.101.12.7 or 192.168.1.20, port 4673. Check that the library is running and shared, and that this device is on its network or has Tailscale on. | Try again; Scan another code |
+| A code from a library older than the app, which has one address (`at`) | `update` | The library needs updating | It runs an older version of Hoard than this app works with | Scan another code |
 | The library is newer than the app (3) | `update` | Update Hoard to pair | Home library is newer than this app | Scan another code |
 | The library is older than the app | `update` | Home library needs updating | It runs an older version of Hoard than this app works with | Scan another code |
 | An invite whose name was taken since (4) | `person` | Mika is already taken | Someone in Home library already has that name. Ask whoever invited you for a new invite. | Scan another code |
@@ -321,8 +333,10 @@ a title, a body and buttons. Nothing was paired in any of them.
   link from another app it opens the scanner over what the link was opened on; on a
   device with no camera it reads "Try another link" there and opens Pair with a link
   (owner, 2026-12-10).
-- No answer does not use the code up, so Try again can succeed. Its body names the
-  address because that is the one thing the person can check.
+- No answer does not use the code up, so Try again can succeed. Its body names every
+  address that was tried, because that is the one thing the person can check: the
+  hosts joined by "or", and the port once when they share it ("at 100.101.12.7, port
+  4673, or hoard.example, port 443" when they do not).
 - "The reason in a sentence" is, for the core's `Unreadable` and `Failed`, one sentence:
   "The library answered in a way Hoard didn’t understand", with the core's detail
   written to the log (owner, 2026-12-10). `Storage` has its own row above.
@@ -525,8 +539,8 @@ and the navigation stay.
   empty wells.
 - **Can’t reach** (3) is shown on opening the app, or a library, that does not answer.
   The app keeps trying behind it, and Try again tries at once. The avatar still leads
-  to the other libraries. When the address is local and the permission is missing,
-  [the local network's page](#the-local-network) is shown in its place.
+  to the other libraries. When a local address was not tried because the permission is
+  missing, [the local network's page](#the-local-network) is shown in its place.
 - **No longer paired** (4) is shown when the library refuses this phone's token,
   because the phone was removed from the library's devices (owner, 2026-12-09). Pair
   again opens the scanner; pairing with the same library replaces the old pairing.
@@ -892,7 +906,7 @@ to bottom:
 |---|---|---|
 | Who you are (1) | `ListItem` with the avatar at 40 dp | The user's name in the library being shown; under it the role and this phone's name there, as "Admin, on Pixel 11 Pro" ("Editor", "Viewer"; "On Pixel 11 Pro" for a role the app does not know) |
 | Heading | | Libraries |
-| Each paired library (2) | `ListItem` with `dns` | Its name; under it its address; `check` at the end of the one being shown |
+| Each paired library (2) | `ListItem` with `dns` | Its name; under it the address in use, or its first while none is; `check` at the end of the one being shown |
 | Pair (3) | `ListItem` with `qr_code_scanner` | Pair with another library |
 | A divider | | |
 | Settings (4) | `ListItem` with `settings` | Settings |
@@ -921,7 +935,7 @@ follows the system, and tile size is in view options.
 | Part | Component | Holds |
 |---|---|---|
 | Heading | | The library's name |
-| Where and who (1) | `ListItem` with `dns`, not a button | The address; under it "You are Daniel, an admin" ("an editor", "a viewer"; "You are Daniel" for a role the app does not know) |
+| Where and who (1) | `ListItem` with `dns`, not a button | The address in use, or its first while none is; under it "You are Daniel, an admin" ("an editor", "a viewer"; "You are Daniel" for a role the app does not know) |
 | Name (2) | `ListItem` with `devices` | "This device’s name"; under it the name |
 | Forget (3) | `ListItem` with `close`, in the error colour | Forget this library |
 
@@ -1029,7 +1043,7 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 | `vm-search` | The recent searches it already keeps are the last ten submitted in each library, each with its scope, the same text listed once, with a command that forgets them |
 | `vm-item` | A file's type's name ([the desktop asks the same](gnome-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)) |
 | `vm-formats` | For an item whose file the library converted, its original: where to fetch it, its name, its type's name and its size |
-| `vm-libraries` | Nothing new for pairing: looking at a code gives its address, which the app compares with the paired libraries to say "already paired". What Settings needs beyond it is `vm-shell`'s row, since this slice is built |
+| `vm-libraries` | Nothing new for pairing: looking at a code says which paired library pairing would replace, if any (`replaces`), which is "already paired". What Settings needs beyond it is `vm-shell`'s row, since this slice is built |
 | The strings catalog | A text in sentence case, GNOME's capitals derived from it, with an override where the rule is wrong ([strings.md](strings.md#capitals); settled in `android-foundation`) |
 | The Android app | Tile size, whether the details are open and Repeat belong to the app and are kept in Android's own preferences, which need no library. A slice that wants one for it asks, as for any dependency |
 | `android-release-build` | Google Play asks for a declaration for `ACCESS_LOCAL_NETWORK` from apps that target Android 17 |

@@ -1,7 +1,7 @@
 # 0034: The network listener binds every interface; codes carry the Tailscale address first
 
 - Date: 2026-12-09
-- Status: Accepted
+- Status: Accepted; the one address in a code is superseded by 0080
 
 ## Context
 

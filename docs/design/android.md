@@ -251,11 +251,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `ForgetDialog` is the "Forget <library>?" dialog, for the frame and Settings; the account
   list ends with a divider, Settings and About Hoard.
   The logic has no Android types (`Frame.kt`, `FrameTest`). `framePage(connection,
-  shownSomething, localWithoutPermission, address)` is the rule for what the
+  shownSomething, heldBack, onWifi)` is the rule for what the
   connection shows: `NoLibrary`, `Connecting` and `Connected` leave the place alone; a
   `Retrying` is the banner (`FramePage.Banner`) once the library has answered since it was
-  shown, else the local-network page when the address is local and the permission is not
-  held, else Can't reach; `Ended(DeviceRevoked)` is No longer paired and any other
+  shown, else the local-network page when an address was held back for want of the
+  permission and the phone is on Wi-Fi or Ethernet, else Can't reach; `Ended(DeviceRevoked)` is No longer paired and any other
   `Ended` Couldn't open. `shownSomething` is whether the grid of the place shown, whichever it is, has shown
   anything (`GridView.shownSomething`: Ready or Empty at least once since the grid was
   made). Any answer from the library ends `Retrying` in the core, and so the banner on every
@@ -321,8 +321,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `Place` shown. A grid is closed only when its place is on no tab's stack (`retain`) and no
   page draws it (`attach`/`release`, from each page's `DisposableEffect`), so a page that is
   leaving always reads an open grid. The page for a connection is computed for each page
-  from its own grid (`pageForGrid`); whether it is the local network's (`LibraryFrameLogic.localWithoutPermission`)
-  is asked, off the main thread, only while retrying with the shown grid having shown nothing.
+  from its own grid (`pageForGrid`); whether it is the local network's is read from the connection's `held_back` and the
+  default network's transport.
   The place the app opened at (`start`, with whether it is settled) is saved across a turn
   and process death, so only that place can be lost. The account list is drawn once by the
   frame, placed by the avatar's bounds in the window, not by each page's search bar.
@@ -689,8 +689,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   have, replacing the page. The back-stack rules are plain functions over a list of keys (`ui/pairing/PairingStack.kt`, tested by `PairingStackTest`). The logic (the error-to-page mapping, "already paired", an
   address in words, the look and pair calls) is `ui/pairing/Pairing.kt`, with no Android
   types, so `PairingTest` runs it on the host's JVM over the real core with canned HTTP.
-  `pairing_link_address(text)` from the core tells a pairing link from other text and
-  gives its address before any request. The detail of a failure that has no page of its
+  `pairing_link(text)` from the core tells a pairing link from other text, gives its
+  addresses before any request, and says when it is an older library's. The detail of a failure that has no page of its
   own ("Couldn't pair") is logged under the tag `Pairing` (issue #159).
 - **The scanner** (`ui/pairing/ScannerScreen.kt`, `Scanner.kt`). CameraX 1.7.0
   (`ProcessCameraProvider.awaitInstance`, `bindToLifecycle` to the composition's
@@ -914,7 +914,7 @@ with a software AES-GCM cipher in place of the Keystore's; `KeystoreCipherTest`,
 The app holds `INTERNET` from OkHttp's Android artifact, whose manifest declares it, and
 declares `ACCESS_LOCAL_NETWORK` itself.
 
-The server may be reached over plain HTTP at whatever address its pairing code carries,
+The server may be reached over plain HTTP at whatever addresses its pairing code carries,
 so the app permits cleartext traffic for every host, through a network security config,
 `res/xml/network_security_config.xml`, named by the application's
 `android:networkSecurityConfig`. It covers the `httpTesting` build's scripted server on
@@ -932,9 +932,13 @@ not test the attribute.
 
 **Local-network permission.** Android 17 blocks an app that targets 37 from addresses on
 the local network until the user grants `ACCESS_LOCAL_NETWORK`. The app declares the
-permission and shows the system prompt only when the server it pairs with is at a
-local address: a private or link-local address, or a name that resolves to one
-([decision 0013](../decisions/0013-local-network-permission-when-needed.md)).
+permission and shows the system prompt only when a library can be reached at nothing
+but a local address: a private or link-local address, or a name that resolves to one
+([decision 0013](../decisions/0013-local-network-permission-when-needed.md)). A code
+holds every address of its library, usually a Tailscale one and a local one, so the
+prompt comes only when the addresses that need no permission did not answer (owner's
+choice, 2026-12-22, over prompting for any code that holds a local address;
+[decision 0080](../decisions/0080-a-pairing-code-carries-every-address.md)).
 
 **The rule for a local address** (owner's choice, 2026-12-10, `android-local-network`):
 an IPv4 address in 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 169.254.0.0/16, or an
@@ -947,12 +951,15 @@ resolve is not asked about; its request fails as no answer.
 **How the app asks.** `net/LocalNetwork.kt` holds the rule (`isLocalAddress` by bytes;
 `isLocal(baseUrl)`, which tests a literal address directly and resolves a name on the IO
 dispatcher, a failure to resolve being not local) and `holdsLocalNetwork` (held below
-API 37, where it is not enforced). `Pairing.look` and `Pairing.pair` take an `ask`
-function and a `LocalNetworkGate` (the two checks, passed in): when the code's address is
-local and the permission is not held, `ask` runs before any request, and a refusal is
-`Problem.LocalNetwork`; a `NoAnswer` at a local address without the permission becomes
-`Problem.LocalNetwork` too (`mustAskFirst` and `problemAfterFailure` are the plain
-decisions, tested on the host). `ask` is `LocalNetworkAsker.ask`, held by the
+API 37, where it is not enforced). The app gives the core an `AddressGate`
+([core.md](core.md#addresses)) that holds back a local address while the permission is
+not held, so the core asks only the others and its `NoAnswer` names what was held
+back. `Pairing.look` and `Pairing.pair` take an `ask` function: on a `NoAnswer` with
+addresses held back, `ask` runs and the call is made again, now with the local
+addresses; a refusal, or a second `NoAnswer` with the permission still not held, is
+`Problem.LocalNetwork`. A code whose every address is local is asked about before any
+request, as nothing else can answer. The decisions are plain functions, tested on the
+host. `ask` is `LocalNetworkAsker.ask`, held by the
 application so a prompt in flight survives the activity being recreated; the activity's
 `RequestPermission` launcher attaches to it and answers it, and the activity reports
 `started`, `stopped` and, on destroy, `detach` with whether it is finishing. The asker prompts only while
@@ -974,9 +981,21 @@ relative position of nearby devices?", with Allow and Don’t allow (the Nearby 
 wording). After two refusals the next request is answered at once with no prompt.
 
 - A server reached at its Tailscale address needs no permission.
-- A blocked connection is not refused. It fails when the client's own connect timeout
-  runs out (5 seconds in the spike). When a local address times out, the app checks
-  whether it holds the permission, so it can say which of the two happened.
+- A blocked connection is not refused. It fails when the client's own time limit
+  runs out (5 seconds in the spike), which is why a local address is not asked at all
+  without the permission: the core is told to hold it back, and says it did, so the
+  app can say which of the two happened.
+- **The network changing.** The app registers a default-network callback with
+  `ConnectivityManager` and calls `HoardCore.networkChanged()` when the default network
+  changes or its VPN comes or goes, so the core
+  [chooses an address again](auth.md#choosing-an-address): at home with Tailscale off
+  the local one, away with it on the Tailscale one. A paired library that answers at no
+  address, with a local one held back, shows the local network's page
+  ([android-screens.md](android-screens.md#the-local-network)).
+- Pictures and playback are given the address in use by the core, and given it again
+  when it changes; a player is not left holding an address and the token across a
+  change of network. What they cache is kept under a key that does not name the
+  address, so a library reached at another address finds what it already has.
 - When the prompt appears, and what the app shows after a refusal, are in
   [android-screens.md](android-screens.md#the-local-network).
 

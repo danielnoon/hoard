@@ -562,19 +562,21 @@ parent is the entry ([search-typing](mockups/gnome/search-typing.png) (2)).
   chosen is highlighted as hovering one is. The first row is chosen as soon as the list
   shows, and Up and Down go round (owner, 2026-12-22). Tab or a
   click completes the word and adds a space, or uses the one that follows; a search key,
-  such as `rating:`, gets none, since its value must touch the colon. Enter searches without completing. With
-  no suggestions open, Tab moves focus as it does anywhere.
+  such as `rating:`, gets none, since its value must touch the colon. Enter searches
+  without completing. With no suggestions open, Tab moves focus as it does anywhere.
 - It closes when there is nothing to suggest, on Escape, and when the entry loses
-  focus. It never opens over a mistake's reason, because the reason is not there
-  ([below](#a-mistake)).
+  focus. While it is open it covers the line above the results, a mistake's reason
+  there ([below](#a-mistake)) included.
 
-Built by `gnome-search-suggestions` and not yet seen on a screen (2026-12-22):
+Built by `gnome-search-suggestions`, seen under headless Weston at 1200, 760, 640 and
+400 px and not yet on a desktop (2026-12-22):
 
 - The popover's child is the list, a separator and the hint. The headings are the list's
   row headers, so that a row's index is its suggestion's.
 - Its width is the entry's whole width, padding included. It follows the entry: when the
   entry moves or changes width with the popover open, or had no width yet as the rows
-  showed (a search bar still opening), it is placed again after the next frame.
+  showed (a search bar still opening), it is placed again after the next frame. It
+  closes when the window crosses 700 or 500 sp, where the entry changes its place.
 - A name, parent or alias too long for that width is cut with an ellipsis; the count
   stays whole.
 - The rows shown stay until the answer for the newer text replaces them. Tab pressed

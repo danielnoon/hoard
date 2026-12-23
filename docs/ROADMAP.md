@@ -302,7 +302,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   2026-12-10: the first slice with something to move there), and a search as an entry in
   back and forward. Takes issue #88. Suggestions are `gnome-search-suggestions`
   (owner, 2026-12-11).
-- [ ] `gnome-search-suggestions` (medium; after `gnome-search`):
+- [x] `gnome-search-suggestions` (medium; after `gnome-search`):
   [suggestions](design/gnome-screens.md#suggestions): the popover hung from the entry,
   Up and Down, Tab completing, and Escape closing it first. Takes issue #226.
 - [x] `gnome-viewer` (medium; after `gnome-grid`):

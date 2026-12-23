@@ -222,6 +222,25 @@ async fn calls_every_operation(harness: &Harness, client: &ApiClient, way: Way) 
         (404, ErrorCode::NotFound)
     );
 
+    // Deleting an item for good: only from the Trash.
+    let id = harness.add_item().await;
+    assert_eq!(
+        refusal(client.delete_item(id).await),
+        (409, ErrorCode::NotTrashed)
+    );
+    client
+        .change_item(
+            id,
+            ItemStateChange {
+                trashed: Some(true),
+                ..ItemStateChange::default()
+            },
+        )
+        .await
+        .unwrap();
+    client.delete_item(id).await.unwrap();
+    assert_eq!(refusal(client.item(id).await), (404, ErrorCode::NotFound));
+
     // Emptying the Trash answers the job that does it.
     assert!(client.empty_trash().await.unwrap().job > 0);
 

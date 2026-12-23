@@ -24,6 +24,8 @@ pub mod refuse;
 pub enum Error {
     /// No such item, or one the actor does not see.
     NotFound,
+    /// The item is not in the Trash, where it must be to be deleted for good.
+    NotTrashed,
     /// No such tag, for a tag's grid.
     NoSuchTag,
     /// No such collection, for a collection's grid.
@@ -45,6 +47,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::NotFound => f.write_str("no such item"),
+            Error::NotTrashed => f.write_str("the item is not in the Trash"),
             Error::NoSuchTag => f.write_str("no such tag"),
             Error::NoSuchCollection => f.write_str("no such collection"),
             Error::Invalid(why) => f.write_str(why),
@@ -62,6 +65,7 @@ impl From<Error> for ApiFailure {
             Error::NotFound | Error::NoSuchTag | Error::NoSuchCollection => {
                 ApiFailure::new(ErrorCode::NotFound, error.to_string())
             }
+            Error::NotTrashed => ApiFailure::new(ErrorCode::NotTrashed, error.to_string()),
             Error::Invalid(_) => ApiFailure::new(ErrorCode::InvalidRequest, error.to_string()),
             Error::Random(error) => {
                 tracing::error!("the operating system gave no random bytes: {error}");

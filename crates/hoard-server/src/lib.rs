@@ -381,8 +381,9 @@ impl Server {
         if let Err(error) = network_stopped.await {
             std::panic::resume_unwind(error.into_panic());
         }
-        // Detached handler tasks (commits, upload writes, write-and-publish) are waited
-        // for within what is left of the deadline before the database closes.
+        // Detached handler tasks (commits, upload writes, deleting an item for good,
+        // write-and-publish) are waited for within what is left of the deadline before the
+        // database closes.
         in_flight.begin_drain();
         let started_stopping = stopping.borrow().unwrap_or_else(tokio::time::Instant::now);
         let remaining = deadline.saturating_sub(started_stopping.elapsed());

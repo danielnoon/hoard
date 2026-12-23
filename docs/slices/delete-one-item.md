@@ -144,12 +144,15 @@ Run, each narrowed and under `timeout`: `cargo test -p hoard-server --lib purge`
 
 ## State
 
-Approved by the owner, 2026-12-23.
+Approved by the owner, 2026-12-23. Built in d629a254 and cefd8493; draft pull request
+danielnoon/hoard#313.
 
-Built, all nine steps, 2026-12-23; the narrowed tests and lints pass locally. CI has not
-run on it. The draft pull request is danielnoon/hoard#313.
+- Acceptance checks: rerun by the orchestrator on cefd8493, all pass; `item-delete` also
+  run against a scratch server (409, then deleted with its files, then 404).
+- Scope and documentation: compared with the plan, both match.
+- CI on the pushed head: waiting.
+- Independent review: running; no findings yet.
 
 ## Next step
 
-The orchestrator checks and reviews the slice, pushes, and reads CI's full check on the
-head commit.
+Sort the review's findings, merge `origin/main` in, push, read CI, close the slice.

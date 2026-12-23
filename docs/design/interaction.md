@@ -370,8 +370,8 @@ Purpose: narrow to what a query matches, from wherever one is.
 
 - Ctrl+F or typing in the grid puts the cursor in the entry
   ([gnome/search-typing](mockups/gnome/search-typing.png) (1)). Suggestions appear
-  beneath it; Up and Down choose, Tab completes, Enter searches without completing and
-  puts focus in the grid (2). Tab moves focus as usual when no suggestions are shown.
+  beneath it; Up and Down choose, Tab completes, Enter completes, searches and puts
+  focus in the grid (2). Tab moves focus as usual when no suggestions are shown.
 - The grid follows the query after a short pause in typing (3).
 - Inside a place, the scope switch sits beside the entry
   ([gnome/search](mockups/gnome/search.png) (2)): the place's name, or Everywhere.

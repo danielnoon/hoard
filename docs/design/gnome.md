@@ -894,6 +894,21 @@ Down, Enter, comma, Tab, Backspace and Escape, and the suggestions' popover (aut
 off, its rows not focusable) is only shown. The collections popover reads
 `UploadQueue::collection_tree()` each time it opens.
 
+The search's suggestions (`search_suggestions.rs`: the rules without widgets, then
+`SearchSuggestions`, a popover hung from the search entry, built as the tag entry's) ask
+`QueryEditor::suggest` (`TextUnits::Chars`) from a local future that reads the entry's
+text and cursor when it runs, since inside `changed` the cursor has not moved; each
+change and each closing takes a number, and an answer for an older number is dropped.
+`GtkEntry` has no layout manager for a popover child, so the popover is `present()`ed
+again when its rows change while it shows. An `AdwClamp` holds its content to the
+entry's width, and `halign` start puts it at the entry's start edge. After each frame
+painted (the entry's `GdkFrameClock`, `after-paint`; no tick callback, which would keep
+the clock running) it is placed again if the entry's rectangle in the window changed.
+`Content` asks it for each key of the entry first, and writes a completion with `syncing`
+set, then takes the text once. The row widgets both share are in `suggestions.rs`. While a page stands in the grid's place its
+view is unmapped, so a bubble-phase key controller on the window starts the search
+(`search::typing_starts`).
+
 New Collection (`new_collection.rs`, the rules and words without GTK;
 `new_collection_dialog.rs`, an `AdwDialog` with no header bar laid out as an alert) is
 reached by the window actions `new-collection` (Shift+Ctrl+N and the add menu's last

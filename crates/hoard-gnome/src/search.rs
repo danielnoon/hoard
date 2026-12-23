@@ -41,6 +41,13 @@ pub fn typed_char(key: gdk::Key, state: gdk::ModifierType) -> Option<char> {
         .filter(|c| !c.is_control() && !c.is_whitespace())
 }
 
+/// Whether a key typed anywhere in the window starts a search: a page stands in the
+/// grid's place, neither the viewer nor a dialog is open, and the focus is not on
+/// something that takes the text itself.
+pub fn typing_starts(grid_shown: bool, viewer: bool, dialog: bool, focus_takes_text: bool) -> bool {
+    !(grid_shown || viewer || dialog || focus_takes_text)
+}
+
 /// The mistake to mark: the first by span start whose `unfinished` is false. None while
 /// the check is Good or only Incomplete.
 pub fn shown_mistake(check: &QueryCheck) -> Option<Mistake> {
@@ -275,6 +282,15 @@ mod tests {
         assert_eq!(typed_char(gdk::Key::F1, none()), None);
         assert_eq!(typed_char(gdk::Key::Return, none()), None);
         assert_eq!(typed_char(gdk::Key::Escape, none()), None);
+    }
+
+    #[test]
+    fn typing_starts_a_search_only_on_a_page_with_nothing_over_it() {
+        assert!(typing_starts(false, false, false, false));
+        assert!(!typing_starts(true, false, false, false));
+        assert!(!typing_starts(false, true, false, false));
+        assert!(!typing_starts(false, false, true, false));
+        assert!(!typing_starts(false, false, false, true));
     }
 
     #[test]

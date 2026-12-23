@@ -117,7 +117,7 @@ text = "Inbox"
 label = true
 
 [place_tags]
-note = "GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places; GNOME Add With Options, the title of the tags' group"
+note = "GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places; GNOME Add With Options, the title of the tags' group; GNOME search suggestions, the heading over the tags"
 text = "Tags"
 label = true
 
@@ -484,6 +484,10 @@ label = true
 note = "Android search, the accessibility description and tooltip of the button that empties the field; GNOME search entry, the tooltip of the clear icon at its end"
 text = "Clear"
 label = true
+
+[search_suggestions_hint]
+note = "GNOME search suggestions, the last, dimmed row under the completions of the word being typed"
+text = "Tab completes, Enter completes and searches"
 
 [search_clear_search]
 note = "Android search, the accessibility description and tooltip of the results screen bar's button that ends the search"
@@ -1959,7 +1963,7 @@ text = "Collections"
 label = true
 
 [details_fields]
-note = "Android viewer's details, the heading over the item's fields; GNOME viewer's details, the heading over the item's fields"
+note = "Android viewer's details, the heading over the item's fields; GNOME viewer's details, the heading over the item's fields; GNOME search suggestions, the heading over the search keys"
 text = "Fields"
 label = true
 

@@ -1,7 +1,7 @@
 //! The app's window: the sidebar beside the content, and in the content a page for each
 //! state of the bundled library (docs/design/gnome-screens.md, The window and Starting).
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -35,6 +35,7 @@ use crate::originals::{self, Originals};
 use crate::profile::Profile;
 use crate::progress_widgets::Progress;
 use crate::search::{self, TextChange, Width};
+use crate::search_suggestions::{Completion, SearchSuggestions};
 use crate::settings::WindowSize;
 use crate::sidebar::{self, Place, Sidebar};
 use crate::strings;
@@ -202,6 +203,8 @@ struct Content {
     /// The search entry and its scope switch: one widget each, moved between the
     /// header, the row above the grid and the search bar as the width changes.
     entry: gtk::Entry,
+    /// The completions hung from the entry, set once the content is made.
+    suggestions: OnceCell<Rc<SearchSuggestions>>,
     scope: adw::ToggleGroup,
     /// The scope's first toggle: the name of the place the search started in.
     scope_label: gtk::Label,
@@ -835,6 +838,8 @@ impl Content {
         }
         let focused = self.entry_focused();
         let position = self.entry.position();
+        // Before the entry moves: the popover was measured where it was.
+        self.close_suggestions();
         self.syncing.set(true);
         self.arrange();
         // Under 500 sp a search or the keyboard in the entry has the bar open.
@@ -1028,6 +1033,24 @@ impl Content {
         }
     }
 
+    fn close_suggestions(&self) {
+        if let Some(suggestions) = self.suggestions.get() {
+            suggestions.close();
+        }
+    }
+
+    /// Writes a completion into the entry as one change of its text: with `syncing` set
+    /// around the edit the text between starts nothing, an empty one included.
+    fn complete(self: &Rc<Self>, completion: Completion) {
+        self.syncing.set(true);
+        self.entry.delete_text(completion.start, completion.end);
+        let mut at = completion.start;
+        self.entry.insert_text(&completion.insert, &mut at);
+        self.entry.set_position(completion.cursor);
+        self.syncing.set(false);
+        self.text_changed();
+    }
+
     fn cancel_delay(&self) {
         if let Some(timer) = self.delay.borrow_mut().take() {
             timer.remove();
@@ -1085,7 +1108,13 @@ impl Content {
             (!empty).then(strings::search_clear),
         );
         if self.syncing.get() {
+            // Back, forward and ending a search write the entry.
+            self.close_suggestions();
             return;
+        }
+        match self.suggestions.get() {
+            Some(suggestions) if !empty => suggestions.text_changed(),
+            _ => self.close_suggestions(),
         }
         // The mark is of the text as it was.
         self.entry.set_attributes(&pango::AttrList::new());
@@ -1632,6 +1661,7 @@ impl Window {
             scroll_wheel,
             view_options: view_options.clone(),
             entry: entry.clone(),
+            suggestions: OnceCell::new(),
             scope: scope.clone(),
             scope_label,
             search_box,
@@ -1661,6 +1691,15 @@ impl Window {
             larger: gio::SimpleAction::new("tile-larger", None),
             smaller: gio::SimpleAction::new("tile-smaller", None),
         });
+        let suggestions = SearchSuggestions::new(&entry, {
+            let content = Rc::downgrade(&content);
+            move |completion| {
+                if let Some(content) = content.upgrade() {
+                    content.complete(completion);
+                }
+            }
+        });
+        content.suggestions.get_or_init(|| suggestions);
         content.arrange();
         content.update_actions();
         content.larger.set_enabled(tile_size.larger().is_some());
@@ -1809,6 +1848,42 @@ impl Window {
         window.add_breakpoint(breakpoint);
         window.add_breakpoint(narrowest);
 
+        // A printable key nothing else took, while a page stands in the grid's place: the
+        // grid's own handler cannot serve then, its view being unmapped.
+        let typing = gtk::EventControllerKey::new();
+        typing.connect_key_pressed({
+            let (content, window) = (Rc::downgrade(&content), window.downgrade());
+            move |_, key, _, state| {
+                let (Some(content), Some(window)) = (content.upgrade(), window.upgrade()) else {
+                    return glib::Propagation::Proceed;
+                };
+                let Some(typed) = search::typed_char(key, state) else {
+                    return glib::Propagation::Proceed;
+                };
+                // With no page there is nothing to search.
+                let Some(grid_shown) = content.grid.borrow().as_ref().map(|page| page.shows_grid())
+                else {
+                    return glib::Propagation::Proceed;
+                };
+                let focus_takes_text = gtk::prelude::RootExt::focus(&window).is_some_and(|focus| {
+                    focus.is::<gtk::Text>()
+                        || focus.is::<gtk::TextView>()
+                        || focus.ancestor(gtk::Popover::static_type()).is_some()
+                });
+                if !search::typing_starts(
+                    grid_shown,
+                    content.viewer.borrow().is_some(),
+                    window.visible_dialog().is_some(),
+                    focus_takes_text,
+                ) {
+                    return glib::Propagation::Proceed;
+                }
+                content.typed(typed);
+                glib::Propagation::Stop
+            }
+        });
+        window.add_controller(typing);
+
         // Ctrl+F and Shift+Ctrl+F: the cursor goes to the search entry.
         for (name, everywhere) in [("search", false), ("search-everywhere", true)] {
             let action = gio::SimpleAction::new(name, None);
@@ -1846,13 +1921,20 @@ impl Window {
                 }
             }
         });
-        // Enter searches for the text as it stands and moves to the grid.
+        // Enter completes the suggestion chosen, if any show, then searches at once and
+        // moves to the grid. A key completed keeps the cursor: its value comes next.
         entry.connect_activate({
             let content = Rc::downgrade(&content);
             move |_| {
                 let Some(content) = content.upgrade() else {
                     return;
                 };
+                if let Some(suggestions) = content.suggestions.get()
+                    && suggestions.complete_chosen()
+                {
+                    return;
+                }
+                content.close_suggestions();
                 if content.search_shown() && content.delay.borrow().is_some() {
                     content.cancel_delay();
                     content.set_shown_search();
@@ -1883,10 +1965,16 @@ impl Window {
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         keys.connect_key_pressed({
             let content = Rc::downgrade(&content);
-            move |_, key, _, _| {
+            move |_, key, _, state| {
                 let Some(content) = content.upgrade() else {
                     return glib::Propagation::Proceed;
                 };
+                // The suggestions first, while they are open.
+                if let Some(suggestions) = content.suggestions.get()
+                    && suggestions.key(key, state) == glib::Propagation::Stop
+                {
+                    return glib::Propagation::Stop;
+                }
                 match key {
                     gtk::gdk::Key::Escape => content.end_search(true),
                     gtk::gdk::Key::Down => {
@@ -2193,6 +2281,9 @@ impl Window {
         if let Some(adding) = &*self.content.adding.borrow() {
             adding.set_uploads(core.uploads());
             adding.set_editor(core.query_editor(TextUnits::Chars));
+        }
+        if let Some(suggestions) = self.content.suggestions.get() {
+            suggestions.set_editor(core.query_editor(TextUnits::Chars));
         }
         self.progress.set_uploads(core.uploads());
         let loader = match Thumbnails::new(socket) {

@@ -88,8 +88,14 @@ mod sidebar;
 /// Search, with no widgets.
 mod search;
 
+/// The search entry's suggestions.
+mod search_suggestions;
+
 /// User-facing text, generated from `strings/catalog.toml` by `cargo xtask strings`.
 mod strings;
+
+/// The rows the tag entry's and the search's suggestions share.
+mod suggestions;
 
 /// The window.
 mod window;

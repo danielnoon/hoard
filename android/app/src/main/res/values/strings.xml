@@ -47,7 +47,7 @@
     <string name="place_all">All</string>
     <!-- GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away; Android's navigation bar and rail, the second of the four places -->
     <string name="place_inbox">Inbox</string>
-    <!-- GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places; GNOME Add With Options, the title of the tags' group -->
+    <!-- GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places; GNOME Add With Options, the title of the tags' group; GNOME search suggestions, the heading over the tags -->
     <string name="place_tags">Tags</string>
     <!-- GNOME sidebar, the heading above the top-level collections; GNOME Add With Options, the title of the collections' group -->
     <string name="collections_heading">Collections</string>
@@ -205,6 +205,8 @@
     <string name="search_recent_clear">Clear</string>
     <!-- Android search, the accessibility description and tooltip of the button that empties the field; GNOME search entry, the tooltip of the clear icon at its end -->
     <string name="search_clear">Clear</string>
+    <!-- GNOME search suggestions, the last, dimmed row under the completions of the word being typed -->
+    <string name="search_suggestions_hint">Tab completes, Enter completes and searches</string>
     <!-- Android search, the accessibility description and tooltip of the results screen bar's button that ends the search -->
     <string name="search_clear_search">Clear search</string>
     <!-- Android search and GNOME search and tag entry, a tag suggestion's dimmed second part naming the tag it is under -->
@@ -844,7 +846,7 @@
     <string name="details_tags">Tags</string>
     <!-- Android viewer's details, the heading over the collections' chips -->
     <string name="details_collections">Collections</string>
-    <!-- Android viewer's details, the heading over the item's fields; GNOME viewer's details, the heading over the item's fields -->
+    <!-- Android viewer's details, the heading over the item's fields; GNOME viewer's details, the heading over the item's fields; GNOME search suggestions, the heading over the search keys -->
     <string name="details_fields">Fields</string>
     <!-- Android viewer's details, the heading over the item's file; GNOME viewer's details, the heading over the file's kind, size and length -->
     <string name="details_file">File</string>

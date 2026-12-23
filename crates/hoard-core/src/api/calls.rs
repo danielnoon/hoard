@@ -75,6 +75,7 @@ pub const OPERATIONS: &[&str] = &[
     "terminate_upload",
     "item_file",
     "item_thumbnail",
+    "delete_item",
     "empty_trash",
     "processing_items",
 ];
@@ -458,6 +459,13 @@ impl ApiClient {
     /// as `invalid_query`, with its `mistakes`.
     pub async fn search(&self, query: SearchQuery) -> Result<GridRange, ClientError> {
         self.call(Get, &with_query("/api/search", &query)?, None)
+            .await
+    }
+
+    /// `delete_item`: deletes for good an item that is in the Trash; one that is not is
+    /// refused `not_trashed`.
+    pub async fn delete_item(&self, id: ItemId) -> Result<(), ClientError> {
+        self.call_empty(Delete, &format!("/api/items/{id}"), None)
             .await
     }
 

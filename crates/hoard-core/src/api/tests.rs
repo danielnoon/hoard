@@ -314,6 +314,18 @@ fn a_thumbnail_request_names_its_size_in_pixels() {
 }
 
 #[tokio::test]
+async fn deleting_an_item_sends_a_delete_with_no_body() {
+    let id = ItemId::new_v7(1, [0; 10]);
+    let path = format!("/api/items/{id}");
+    let (server, client) = client_for(vec![json_route(&path, 204, "")]).await;
+    client.delete_item(id).await.unwrap();
+    let request = &server.requests()[0];
+    assert_eq!(request.method, "DELETE");
+    assert!(request.body.is_empty());
+    assert!(request.header_values("content-type").next().is_none());
+}
+
+#[tokio::test]
 async fn emptying_the_trash_posts_with_no_body_and_decodes_the_job() {
     let (server, client) =
         client_for(vec![json_route("/api/trash/empty", 202, r#"{"job":7}"#)]).await;

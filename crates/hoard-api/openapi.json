@@ -1134,6 +1134,56 @@
           }
         ]
       },
+      "delete": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Deletes for good one item that is in the Trash, with its pages, versions, attachments,\ntags, collection memberships and field values, and the files nothing else refers to,\nwhich are gone when this answers. An item that is not in the Trash is `not_trashed`,\nand nothing is deleted; an ID that is no item, or a sensitive item for a caller who\ndoes not see sensitive items, is `not_found`. The deletion is announced on the event\nstream, and finishes even if the request is dropped.",
+        "operationId": "delete_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The item is deleted for good"
+          },
+          "409": {
+            "description": "`not_trashed`: the item is not in the Trash",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "empty_trash"
+            ]
+          }
+        ]
+      },
       "patch": {
         "tags": [
           "items"
@@ -3729,7 +3779,8 @@
           "range_not_satisfiable",
           "stopping",
           "not_media",
-          "not_convertible"
+          "not_convertible",
+          "not_trashed"
         ]
       },
       "Field": {

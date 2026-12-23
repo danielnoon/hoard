@@ -156,6 +156,10 @@ enum Command {
         #[arg(long)]
         trashed: Option<bool>,
     },
+    /// Deletes for good an item that is in the Trash.
+    ItemDelete {
+        id: ItemId,
+    },
     /// How many items are still processing, in every place, hidden or not.
     Processing,
     /// Empties the Trash; prints the `purge` job that does it, whose progress `events`
@@ -689,6 +693,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                 )
                 .await?,
         ),
+        Command::ItemDelete { id } => done(client.delete_item(id).await),
         Command::Processing => value(&client.processing_items().await?),
         Command::EmptyTrash => value(&client.empty_trash().await?),
         Command::Item { id } => value(&client.item(id).await?),
@@ -1792,6 +1797,17 @@ mod tests {
         for good in ["0-4", "7-", "-3", "5-5"] {
             assert_eq!(parse_range(good).as_deref(), Ok(good));
         }
+    }
+
+    #[test]
+    fn item_delete_takes_an_item() {
+        let id = "0195f3c2-0000-7000-8000-000000000000";
+        let cli = Cli::try_parse_from(["hoard-dev", "item-delete", id]).unwrap();
+        match cli.command {
+            Command::ItemDelete { id: item } => assert_eq!(item.to_string(), id),
+            _ => panic!("not item-delete"),
+        }
+        assert!(Cli::try_parse_from(["hoard-dev", "item-delete"]).is_err());
     }
 
     #[test]

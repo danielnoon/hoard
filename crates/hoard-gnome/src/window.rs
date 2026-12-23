@@ -1984,6 +1984,23 @@ impl Window {
         });
         window.add_action(&reload);
 
+        // Ctrl+W: the top dialog closes as Escape closes it, and with none the window.
+        let close = gio::SimpleAction::new("close", None);
+        close.connect_activate({
+            let window = window.downgrade();
+            move |_, _| {
+                if let Some(window) = window.upgrade() {
+                    match window.visible_dialog() {
+                        Some(dialog) => {
+                            dialog.close();
+                        }
+                        None => window.close(),
+                    }
+                }
+            }
+        });
+        window.add_action(&close);
+
         // Alt+Left, Alt+Right and Alt+Up, and the path bar: where the content goes.
         for (action, go) in [
             (&content.back, Content::back as fn(&Rc<Content>)),

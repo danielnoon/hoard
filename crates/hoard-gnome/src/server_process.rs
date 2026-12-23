@@ -389,7 +389,7 @@ mod tests {
             split(&[long.as_bytes()]),
             [format!("{most}…"), "next".into()]
         );
-        assert_eq!(split(&[most.as_bytes(), b"\n"]), [most.clone()]);
+        assert_eq!(split(&[most.as_bytes(), b"\n"]), [most.as_str()]);
         assert_eq!(split(&[most.as_bytes()]), [most]);
     }
 

@@ -31,7 +31,7 @@ use crate::portal::{self, System};
 use crate::preferences::Preferences;
 use crate::profile::Profile;
 use crate::progress;
-use crate::server_process::{Lines, ServerProcess};
+use crate::server_process::{Lines, ServerProcess, answers_as};
 use crate::settings::{Background, Settings};
 use crate::share_dialog::ShareDialog;
 use crate::sharing;
@@ -132,6 +132,10 @@ pub struct App {
     preferences: RefCell<Option<Rc<Preferences>>>,
     /// The open Share With Other Devices.
     share: RefCell<Option<Rc<ShareDialog>>>,
+    /// Whether Keyboard Shortcuts is open, and whether About is open or on its way: each
+    /// opens once.
+    shortcuts_open: Cell<bool>,
+    about_open: Cell<bool>,
     /// What the app knows of sharing: whether it is on, and the addresses.
     sharing: RefCell<(bool, Vec<String>)>,
     /// Why the listener could not be reopened when the library last became ready; the
@@ -178,6 +182,8 @@ impl App {
             login_requests: Cell::new(0),
             preferences: RefCell::new(None),
             share: RefCell::new(None),
+            shortcuts_open: Cell::new(false),
+            about_open: Cell::new(false),
             sharing: RefCell::new((false, Vec::new())),
             start_failure: RefCell::new(None),
             administer: Cell::new(false),
@@ -300,7 +306,7 @@ impl App {
             ("app.shortcuts", &["<Control>question"]),
             ("win.main-menu", &["F10"]),
             ("win.toggle-sidebar", &["F9"]),
-            ("window.close", &["<Control>w"]),
+            ("win.close", &["<Control>w"]),
             ("win.reload", &["F5", "<Control>r"]),
             ("win.add-files", &["<Control>o"]),
             ("win.add-with-options", &["<Shift><Control>o"]),
@@ -364,6 +370,9 @@ impl App {
     /// Presents the window, building it if there is none, and lets go of the hold that
     /// kept the app running without one.
     fn show_window(self: &Rc<Self>) {
+        if self.quitting.get() {
+            return;
+        }
         self.shown.set(self.shown.get() + 1);
         self.background_hold.borrow_mut().take();
         if let Some(window) = &*self.window.borrow() {
@@ -705,6 +714,10 @@ impl App {
     /// Quits, after asking when files are waiting or uploading: the window comes up to
     /// ask if it is hidden.
     fn quit(self: &Rc<Self>) {
+        // Asked for again once it has begun: nothing is asked or written.
+        if self.quitting.get() {
+            return;
+        }
         let body = self.uploads.borrow().as_ref().and_then(progress::quit_body);
         let Some(body) = body else {
             self.quit_now();
@@ -947,13 +960,23 @@ impl App {
     /// Waits on a thread of its own for the server of `generation` to answer, and makes
     /// the core there if it is not made yet. Core futures never run on the GLib context.
     fn make_core(self: &Rc<Self>, generation: u64) {
+        // With no process id that server has exited, and its exit is on its way.
+        let pid = self
+            .process
+            .borrow()
+            .as_ref()
+            .filter(|(of, _)| *of == generation)
+            .and_then(|(_, process)| process.pid());
+        let Some(pid) = pid else {
+            return;
+        };
         let (send, made) = futures_channel::oneshot::channel::<Made>();
         let socket = self.paths.socket();
         let store = self.paths.store.clone();
         let live = self.live.clone();
         let slot = self.made.clone();
         std::thread::spawn(move || {
-            if let Some(made) = wait_and_make(&socket, &store, &live, generation, &slot) {
+            if let Some(made) = wait_and_make(&socket, pid, &store, &live, generation, &slot) {
                 let _ = send.send(made);
             }
         });
@@ -1204,19 +1227,48 @@ impl App {
 
     /// Opens Keyboard Shortcuts over the window.
     fn show_shortcuts(self: &Rc<Self>) {
-        if let Some(window) = &*self.window.borrow() {
-            dialogs::shortcuts(self.edit.get()).present(Some(window.widget()));
+        let window = self.window.borrow();
+        let Some(window) = window.as_ref() else {
+            return;
+        };
+        if self.shortcuts_open.replace(true) {
+            return;
         }
+        let dialog = dialogs::shortcuts(self.edit.get());
+        dialog.connect_closed({
+            let app = Rc::downgrade(self);
+            move |_| {
+                if let Some(app) = app.upgrade() {
+                    app.shortcuts_open.set(false);
+                }
+            }
+        });
+        dialog.present(Some(window.widget()));
     }
 
     /// Opens About over the window, with the details Copy Details copies.
     fn show_about(self: &Rc<Self>) {
+        if self.about_open.replace(true) {
+            return;
+        }
         let app = self.clone();
         glib::spawn_future_local(async move {
             let details = app.details().await;
-            if let Some(window) = &*app.window.borrow() {
-                dialogs::about(&details).present(Some(window.widget()));
-            }
+            let window = app.window.borrow();
+            let Some(window) = window.as_ref() else {
+                app.about_open.set(false);
+                return;
+            };
+            let dialog = dialogs::about(&details);
+            dialog.connect_closed({
+                let app = Rc::downgrade(&app);
+                move |_| {
+                    if let Some(app) = app.upgrade() {
+                        app.about_open.set(false);
+                    }
+                }
+            });
+            dialog.present(Some(window.widget()));
         });
     }
 
@@ -1257,9 +1309,11 @@ fn details(server_version: &str, detail: Option<&str>, lines: &Lines) -> String 
 
 /// On a plain thread: asks the server over `socket` every [`ASK_EVERY`] until it
 /// answers, while the server of `generation` runs; then makes the core into `slot`
-/// unless it is made. None if that server exited first.
+/// unless it is made. A socket that the process `pid` does not listen on is another
+/// server's, which is not asked. None if the server of `generation` exited first.
 fn wait_and_make(
     socket: &Path,
+    pid: i32,
     store: &Path,
     live: &AtomicU64,
     generation: u64,
@@ -1270,13 +1324,18 @@ fn wait_and_make(
         Err(error) => return Some(Err(format!("could not start a runtime: {error}"))),
     };
     let client = ApiClient::local(Arc::new(ReqwestHttpClient::unix_socket(socket)));
+    let mut ours = false;
     loop {
         if live.load(Ordering::SeqCst) != generation {
             return None;
         }
-        let client = client.clone();
-        if let Ok(Ok(_)) = runtime.block_on(async move { client.server_info().await }) {
-            break;
+        // Once it has been this server's, it is not looked at again.
+        ours = ours || answers_as(socket, pid);
+        if ours {
+            let client = client.clone();
+            if let Ok(Ok(_)) = runtime.block_on(async move { client.server_info().await }) {
+                break;
+            }
         }
         #[allow(
             clippy::disallowed_methods,

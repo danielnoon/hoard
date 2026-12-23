@@ -168,6 +168,42 @@ Steps 1 to 8 are built. `cargo test -p hoard-gnome` (498 passed) and
 popover's placing and width at the three window sizes, and typing on a status page in the
 running app, are still to be looked at.
 
+Checked by the orchestrator, 2026-12-22, in a debug build of b6ffe1e3 under headless Weston,
+with keys sent to the app's own key controllers by a temporary hook: at 1200 px and 640 px the
+popover hangs from the entry at its width; the first row is highlighted; Down then Tab
+completed "por" to "Porch " and the search followed; Escape closed the popover, and a second
+Escape ended the search; headings show with both kinds; a key on No Results reached the
+entry. Faults seen there, and by the independent review (which has run), are below.
+
 ## Next step
 
-The orchestrator: push, read CI, take the screenshots, review.
+The implementer fixes these, in this order, then runs the crate's tests and clippy:
+
+1. **The popover is measured before the entry is laid out.** In a window under 500 sp,
+   typing in the grid opens the search bar and enters the character at once, so the rows
+   show while the entry has no width yet: the popover came up 225 px wide, left of the
+   window, and stayed so. Have it follow the entry: split the placing out of `show()` into
+   `place()`, keep the entry's rectangle in the window's coordinates (`compute_bounds`
+   against the root) that it was last placed for, and on the entry's frame clock's
+   `after-paint` (connected on `realize`, disconnected on `unrealize`, in place of the
+   surface's `width` watch) call `place()` again, with `present()`, when the popover is visible and
+   that rectangle has changed. This replaces closing on a change of the window's width.
+   No tick callback: it would keep the clock running.
+2. **A row wider than the entry widens the popover** and, centred as it is by default,
+   moves it off the entry's start edge. Put the popover's content in an `AdwClamp`
+   (unit px) whose `maximum-size` and `tightening-threshold` are the entry's width and
+   whose `width-request` is it too; ellipsize at the end the name, parent and alias labels
+   in `suggestions.rs` (`label`); give the popover `halign` start. The tag entry has no
+   clamp, so its popover keeps its natural width. Drop the hint's `max_width_chars` if the
+   clamp makes it needless.
+3. **An answer for a cursor that has moved opens rows that complete nothing.** After the
+   await, also stop when the entry's text or `position()` is not what was asked for. With
+   the popover closed nothing asks again, which is right: moving the cursor never opens
+   it. Make the check a small pure function with a unit test.
+4. `KP_Up` and `KP_Down` act as Up and Down in `key_action`, with a test.
+5. `tag_entry.rs`: the doc comment left above `new_row` belongs to `label`, which moved.
+6. `gnome-screens.md` and `gnome.md`: bring what they say of the width, of names too long
+   (now cut with an ellipsis) and of closing on a change of width to the above.
+
+Dropped from the review: closing on an input method's preedit. On Wayland the compositor
+takes those keys first, and Escape and Down already behaved so.

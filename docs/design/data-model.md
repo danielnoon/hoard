@@ -275,10 +275,13 @@ included.
   [auth.md](auth.md#sensitive-items).
 - **Trash**: deleting moves an item to the Trash, which records when, for the Trash's
   order. Trashed items are hidden everywhere
-  else and can be restored. Nothing is purged until an admin empties the Trash: then a
-  background job deletes the items trashed up to that moment, with everything that
-  belongs to them, and removes the blobs nothing else refers to. An item restored before
-  the job reaches it is kept ([server.md](server.md#jobs)).
+  else and can be restored. Nothing is purged until an admin says so, in one of two
+  ways. Emptying the Trash: a background job deletes the items trashed up to that
+  moment, with everything that belongs to them, and removes the blobs nothing else
+  refers to. An item restored before the job reaches it is kept
+  ([server.md](server.md#jobs)). Deleting one item for good: the same, for one item that
+  is in the Trash, at once ([server.md](server.md#trash),
+  [decision 0082](../decisions/0082-one-trashed-item-can-be-deleted-for-good.md)).
 
 Beside these, an item is **processing** or **ready**, which the server sets and no one
 changes by hand ([decision

@@ -151,8 +151,11 @@ The library follows the desktop's light or dark style. The viewer is always dark
 | Show or hide the sidebar (narrow window), or the details (viewer) | F9 |
 | Keyboard Shortcuts | Ctrl+? |
 | Preferences | Ctrl+comma |
-| Close the window | Ctrl+W |
+| Close the open dialog, or the window when there is none | Ctrl+W |
 | Quit Hoard | Ctrl+Q |
+
+Ctrl+W on a dialog does what Escape does there; on "Stop Adding Files?" that is Keep Open
+(owner, 2026-12-23, issue #141). A dialog that is open already is not opened again.
 
 F10 with the sidebar over the grid and hidden slides the sidebar in first, then opens
 the menu.
@@ -172,6 +175,11 @@ the place and scroll position last open. Nothing is asked and nothing is set up.
 | The server could not be started | `AdwStatusPage`, `dialog-warning-symbolic`: "The Library Could Not Start", the reason in a sentence, a suggested pill "Try Again" and "Copy Details" (3) |
 | The server stopped while the app ran | The app starts it again by itself, up to three times in a row. With a grid on screen, the grid stays under an `AdwBanner`: "The library stopped. Starting it again…" ([grid-states-more](mockups/gnome/grid-states-more.png) (2)). After the third failure the banner reads "The library stopped" with the button "Start Again"; with nothing on screen, the page (`AdwStatusPage`, `dialog-warning-symbolic`) "The Library Stopped", "Hoard's server closed unexpectedly", "Start Again" and "Copy Details" (4) |
 
+- A server that has not answered five minutes after it was started is stopped, and the
+  library could not start, with the reason "Hoard's server could not start" (owner,
+  2026-12-23, issue #132). The time is long because a database upgrade after an update
+  runs in it, and one that is stopped begins again.
+- The starting page, once shown, stays while the server is started again.
 - Copy Details copies the versions of the app and the server and the server's last
   lines of output, and a toast says "Details copied to clipboard".
 - While the library cannot be reached, tiles already loaded stay; the viewer says

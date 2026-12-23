@@ -458,7 +458,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   [core.md](design/core.md), what the core's viewer, grid and shell offer for these,
   for both apps
   ([decision 0081](decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)).
-- [ ] `vm-item-states` (large; after `design-gnome-trash-inbox`, `delete-one-item`):
+- [x] `vm-item-states` (large; after `design-gnome-trash-inbox`, `delete-one-item`):
   the core changes an item's state as
   [core.md](design/core.md#an-items-state) gives it: the shell's commands that move an
   item to the Trash, restore it, mark it triaged, put it back in the Inbox, delete it

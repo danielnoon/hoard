@@ -501,6 +501,9 @@ Pictures: [search](mockups/gnome/search.png),
   searching, Escape, and taking keys typed in the grid.
 - Ctrl+F, or a printable key typed while the grid has focus, puts the cursor in it; the
   key typed is entered. Ctrl+F with a search already shown selects its text.
+  While a page stands in the grid's place (No Results, an empty place, one that could not
+  load), such a key does so wherever the focus is in the window, except in a text field, a
+  menu, a dialog or the viewer.
   A key typed with a search shown leaves its scope as it is; Ctrl+F and Shift+Ctrl+F set it.
 - The grid follows the text 150 ms after the last key
   ([search-typing](mockups/gnome/search-typing.png) (3)), and at once on Enter.
@@ -556,8 +559,10 @@ parent is the entry ([search-typing](mockups/gnome/search-typing.png) (2)).
   alias matched) and, at its end, how many items carry the tag.
 - A last, dimmed row says "Tab completes, Enter searches for what is typed".
 - Up and Down move through the rows from the entry, which keeps the cursor; the row
-  chosen is highlighted as hovering one is. Tab or a
-  click completes the word and adds a space. Enter searches without completing. With
+  chosen is highlighted as hovering one is. The first row is chosen as soon as the list
+  shows, and Up and Down go round (owner, 2026-12-22). Tab or a
+  click completes the word and adds a space, or uses the one that follows; a search key,
+  such as `rating:`, gets none, since its value must touch the colon. Enter searches without completing. With
   no suggestions open, Tab moves focus as it does anywhere.
 - It closes when there is nothing to suggest, on Escape, and when the entry loses
   focus. It never opens over a mistake's reason, because the reason is not there

@@ -5,7 +5,7 @@
   and [The entry](../design/gnome-screens.md#the-entry); [gnome.md](../design/gnome.md)
   (the engineering, beside the paragraph on `tag_entry.rs`);
   [core.md](../design/core.md), `query_editor`, for reading only
-- Issues taken: none
+- Issues taken: #226
 - Model: medium; the hardest decision left is laying out a `GtkPopover` whose parent is a
   `GtkEntry`, for which step 3 gives the calls to use
 
@@ -36,6 +36,12 @@ word at the cursor, in a popover hung from the entry, and Tab or a click complet
   to 700 sp and under 500 sp: the orchestrator's screenshots under headless Weston.
 - [ ] Add With Options' and the details' tag entry behave as before: their tests pass
   unchanged except for the path of what moved.
+- [ ] Issue #226: while a page other than the grid shows in the library (No Results, an
+  empty place, a failed load, counting), a printable key that nothing else took is
+  entered in the search entry, wherever the focus is in the window. Not with the viewer
+  or a dialog open, not from a popover or a text field, and not Space or a key with Ctrl,
+  Alt or Super. Unit test of the pure rule; whether the key arrives in the running app
+  is the owner's look.
 - [ ] CI is green on the pull request's head commit.
 
 ## Out of scope
@@ -43,8 +49,6 @@ word at the cursor, in a popover hung from the entry, and Tab or a click complet
 - Suggesting values, operators, `or`, `-` or parentheses: issue #101.
 - Matching without regard to accents: issue #215.
 - Grouping digits in the counts ("1,204"): issue #208.
-- Typing on a status page (No Results) reaching the entry: issue #226. It concerns where
-  the keyboard's focus is on those pages, not the suggestions.
 - Recent searches; a second part on a field's row; any change to the core.
 
 ## Plan
@@ -115,16 +119,27 @@ word at the cursor, in a popover hung from the entry, and Tab or a click complet
    - `set_core` gives it an editor made with `TextUnits::Chars`, beside the two there.
    - `set_width` closes it before the entry moves.
 
-5. **Strings** (`strings/catalog.toml`, then the generator, `docs/design/strings.md`): one
+5. **Typing on a status page** (issue #226). When the grid's view is unmapped GTK moves the
+   focus elsewhere, so the view's own key handler cannot serve. Add a bubble-phase
+   `GtkEventControllerKey` on the window (`window.rs`) that calls `Content::typed` with
+   `search::typed_char(key, state)` when `search::typing_starts(...)` allows:
+   `pub fn typing_starts(grid_shown: bool, viewer: bool, dialog: bool, focus_takes_text: bool) -> bool`
+   in `search.rs`. `GridPage` gets `pub fn shows_grid(&self) -> bool` (its stack's visible
+   child is `GRID`); with no page there is nothing to search. `focus_takes_text` is the
+   window's focus being a `gtk::Text`, a `gtk::TextView` or inside a `gtk::Popover`. The
+   grid's own handler stays as it is.
+
+6. **Strings** (`strings/catalog.toml`, then the generator, `docs/design/strings.md`): one
    new string, `search_suggestions_hint`, "Tab completes, Enter searches for what is
    typed". The headings are `place_tags` and `details_fields`; add this use to their
    notes.
 
-6. **CSS**: the rule for `popover.menu list.hoard-suggestions > row:selected` already
+7. **CSS**: the rule for `popover.menu list.hoard-suggestions > row:selected` already
    covers this list; bring its comment up to date. Add only what the hint and the
    headings need.
 
-7. **Docs**: `gnome-screens.md`, Suggestions: what is built, in its "As built" manner;
+8. **Docs**: `gnome-screens.md`, Suggestions: what is built, in its "As built" manner
+   (the decisions below are already in it);
    `gnome.md`: a paragraph on `search_suggestions.rs` and `suggestions.rs` beside the tag
    entry's.
 
@@ -134,18 +149,22 @@ hoard-gnome`, `cargo fmt --all`, each under `timeout`.
 
 ## Decisions made here
 
-Proposed to the owner with this plan:
+By the owner, 2026-12-22, in
+[gnome-screens.md](../design/gnome-screens.md#suggestions):
 
 - The first row is highlighted as soon as the list shows, as the picture has it, and Tab
   completes the row highlighted.
+- Issue #226 is taken into this slice.
 
 Settled by what is already decided: a completed key gets no space, since `rating: 4` is a
 mistake in the query language, and Android's search already does so.
 
 ## State
 
-Awaiting the owner's approval.
+Approved by the owner, 2026-12-22, with issue #226 added.
+
+Nothing is built yet.
 
 ## Next step
 
-The owner approves the plan.
+The implementer starts at step 1.

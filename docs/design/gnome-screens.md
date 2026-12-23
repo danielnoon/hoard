@@ -1628,7 +1628,9 @@ the menu item; the owner of the bundled library is one ([auth.md](auth.md)).
   "Link copied to clipboard") and "New Code", which throws the code away for a fresh
   one. The card keeps the code's height whatever it holds. While a code is being made
   it holds an `AdwSpinner`; if one cannot be made it holds "Couldn't make a code", the
-  reason, and "Try Again", and Copy Link is unavailable.
+  reason, and "Try Again", and Copy Link is unavailable. A link too long for a QR code
+  shows "This link is too long for a code. Copy it instead." where the code would be, with
+  Copy Link and New Code under it (owner, 2026-12-22, issue #164).
 - A code is made when the group first shows, and again by itself whenever one runs
   out or is used. **When a device uses it**, a toast in the dialog names the device,
   "“Pixel 9” was added", and a new code takes its place (6), so devices can be added
@@ -1721,11 +1723,14 @@ What a person sees of it:
 
 - **Closing the window** hides Hoard when Run in Background is on and the system
   allows it, and quits it otherwise
-  ([Closing while files are being added](#closing-while-files-are-being-added)).
+  ([Closing while files are being added](#closing-while-files-are-being-added)). It quits
+  too while the library is stopped or could not start: nothing runs that is worth keeping,
+  and opening Hoard again starts the library afresh (owner, 2026-12-22, issue #149).
   Playback stops either way.
 - **Without a window**, Hoard is in GNOME's Background Apps list with one line of
-  status, set through the Background portal: "Adding 5 files" while files are added;
-  otherwise "Shared on the network" while sharing is on; otherwise "Library running".
+  status, set through the Background portal: "Library stopped" when the library stopped or
+  could not start, "Starting the library" while it starts, "Adding 5 files" while files
+  are added; otherwise "Shared on the network" while sharing is on; otherwise "Library running".
 - **Quitting** is Ctrl+Q, or the close button beside Hoard in Background Apps. Both
   stop the library: the window goes at once, and the app stays alive for up to 15
   seconds while the server drains. An edit to an item's details that is on its way

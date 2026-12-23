@@ -156,8 +156,12 @@ The library follows the desktop's light or dark style. The viewer is always dark
 | Show or hide the sidebar (narrow window), or the details (viewer) | F9 |
 | Keyboard Shortcuts | Ctrl+? |
 | Preferences | Ctrl+comma |
-| Close the window | Ctrl+W |
+| Close the open dialog, or the window when there is none | Ctrl+W |
 | Quit Hoard | Ctrl+Q |
+
+Ctrl+W closes a dialog as its close button does (owner, 2026-12-22, issue #141); on "Stop
+Adding Files?" that is Keep Open. Unlike Escape, it does not first leave a subpage or a
+list of suggestions. A dialog that is open already is not opened again.
 
 F10 with the sidebar over the grid and hidden slides the sidebar in first, then opens
 the menu.
@@ -177,6 +181,11 @@ the place and scroll position last open. Nothing is asked and nothing is set up.
 | The server could not be started | `AdwStatusPage`, `dialog-warning-symbolic`: "The Library Could Not Start", the reason in a sentence, a suggested pill "Try Again" and "Copy Details" (3) |
 | The server stopped while the app ran | The app starts it again by itself, up to three times in a row. With a grid on screen, the grid stays under an `AdwBanner`: "The library stopped. Starting it again…" ([grid-states-more](mockups/gnome/grid-states-more.png) (2)). After the third failure the banner reads "The library stopped" with the button "Start Again"; with nothing on screen, the page (`AdwStatusPage`, `dialog-warning-symbolic`) "The Library Stopped", "Hoard's server closed unexpectedly", "Start Again" and "Copy Details" (4) |
 
+- A server that has not answered five minutes after it was started is stopped, and the
+  library could not start, with the reason "Hoard's server could not start" (owner,
+  2026-12-22, issue #132). The time is long because a database upgrade after an update
+  runs in it, and one that is stopped begins again.
+- The starting page, once shown, stays while the server is started again.
 - Copy Details copies the versions of the app and the server and the server's last
   lines of output, and a toast says "Details copied to clipboard".
 - While the library cannot be reached, tiles already loaded stay; the viewer says
@@ -1979,11 +1988,16 @@ the menu item; the owner of the bundled library is one ([auth.md](auth.md)).
   "Link copied to clipboard") and "New Code", which throws the code away for a fresh
   one. The card keeps the code's height whatever it holds. While a code is being made
   it holds an `AdwSpinner`; if one cannot be made it holds "Couldn't make a code", the
-  reason, and "Try Again", and Copy Link is unavailable.
+  reason, and "Try Again", and Copy Link is unavailable. A link too long for a QR code
+  shows "This link is too long for a code. Copy it instead." where the code would be, with
+  Copy Link and New Code under it (owner, 2026-12-22, issue #164).
 - A code is made when the group first shows, and again by itself whenever one runs
   out or is used. **When a device uses it**, a toast in the dialog names the device,
   "“Pixel 9” was added", and a new code takes its place (6), so devices can be added
   one after another. The dialog does not close.
+- **If the library stops or cannot start**, the dialog closes, and it cannot be opened (the
+  menu's item and Preferences' row are gone) until the library is being started again. An
+  automatic restart leaves it open (owner, 2026-12-23).
 - The main window shows no sign that the library is shared (owner, 2026-12-08).
   Background Apps and Preferences say it.
 - Focus starts on the switch. Escape closes the dialog; sharing stays as it was set.
@@ -2074,11 +2088,14 @@ What a person sees of it:
 
 - **Closing the window** hides Hoard when Run in Background is on and the system
   allows it, and quits it otherwise
-  ([Closing while files are being added](#closing-while-files-are-being-added)).
+  ([Closing while files are being added](#closing-while-files-are-being-added)). It quits
+  too while the library is stopped or could not start: nothing runs that is worth keeping,
+  and opening Hoard again starts the library afresh (owner, 2026-12-22, issue #149).
   Playback stops either way.
 - **Without a window**, Hoard is in GNOME's Background Apps list with one line of
-  status, set through the Background portal: "Adding 5 files" while files are added;
-  otherwise "Shared on the network" while sharing is on; otherwise "Library running".
+  status, set through the Background portal: "Library stopped" when the library stopped or
+  could not start, "Starting the library" while it starts, "Adding 5 files" while files
+  are added; otherwise "Shared on the network" while sharing is on; otherwise "Library running".
 - **Quitting** is Ctrl+Q, or the close button beside Hoard in Background Apps. Both
   stop the library: the window goes at once, and the app stays alive for up to 15
   seconds while the server drains. An edit to an item's details that is on its way,

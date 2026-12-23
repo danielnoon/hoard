@@ -434,6 +434,10 @@
     <string name="location_copied">Location copied to clipboard</string>
     <!-- Background Apps, the line shown under Hoard's name while it has no window and nothing else to say -->
     <string name="background_library_running">Library running</string>
+    <!-- Background Apps, the line shown under Hoard's name while it has no window and the library stopped or could not start -->
+    <string name="background_library_stopped">Library stopped</string>
+    <!-- Background Apps, the line shown under Hoard's name while it has no window and the library is starting -->
+    <string name="background_library_starting">Starting the library</string>
     <!-- Shown by the system when Hoard asks to run in the background: why it asks -->
     <string name="background_reason">Keep the library reachable while the window is closed</string>
     <!-- The description of hoard-gnome's - -background option in - -help -->
@@ -467,6 +471,8 @@
         <item quantity="one">Works once, for the next minute</item>
         <item quantity="other">Works once, for the next %1$d minutes</item>
     </plurals>
+    <!-- GNOME Share With Other Devices, shown where the QR code would be when the link is too long for one -->
+    <string name="code_too_long">This link is too long for a code. Copy it instead.</string>
     <!-- GNOME Share With Other Devices, the button that copies the pairing link -->
     <string name="copy_link">Copy link</string>
     <!-- GNOME Share With Other Devices, the toast after the link is copied -->

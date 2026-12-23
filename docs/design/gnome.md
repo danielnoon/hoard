@@ -82,9 +82,13 @@ keep running but be invisible to Background Apps and unstoppable from it. See
 
 ### Starting and watching the server
 
-What the app does today. The Background Apps line is "Adding 5 files" while the upload
-list is busy and the app has no window, else "Shared on the network" while sharing is on,
-else "Library running"; it is given to the portal only when it differs from the last.
+What the app does today. The Background Apps line, set while the app has no window, is
+"Library stopped" when the library stopped or could not start, "Starting the library"
+while it starts, else "Adding 5 files" while the upload list is busy, else "Shared on the
+network" while sharing is on, else "Library running"; none is set while quitting. It is
+given to the portal only when it differs from the last one given; one the portal does not
+take is forgotten, unless another was given meanwhile, so that the next change tries again
+(`StatusLine` in `background.rs`).
 
 - **Where things are** (`paths.rs`). The library is `hoard/library` in GLib's user data
   directory; the core's store (the paired libraries and what the device keeps) is
@@ -95,14 +99,18 @@ else "Library running"; it is given to the portal only when it differs from the 
 - **The process** (`server_process.rs`). A `gio::Subprocess` running `hoard-server serve
   --library <dir> --local-only`, with standard error piped. A child setup sets
   `PR_SET_PDEATHSIG` to SIGTERM (rustix), so the server stops if the app dies, even by
-  SIGKILL; the main thread spawns it, which is the thread the signal follows. Each line
-  the server writes is passed on to the app's own standard error and the last 50 are
+  SIGKILL; the main thread spawns it, which is the thread the signal follows. A line
+  longer than 4096 bytes is cut there, on a character boundary, with "…" after it; no more
+  of a line is held. Each line the server writes is passed on to the app's own standard error and the last 50 are
   kept, across restarts, for Copy Details, which copies the app's version, the server's
   (`hoard-server --version`, run each time), why the last start failed when the app
   knows more than the server said (a program that would not run, a core that could not
-  be made), and those lines; About's Troubleshooting page shows the same. Its exit is
-  reported once its standard error is read to the end, with its status (none when a
-  signal killed it) and how long it ran.
+  be made, a server that was not ready in time), and those lines; About's Troubleshooting page
+  shows the same. The pipe is read when it is ready, while the exit is waited for beside
+  it. Its exit is reported as soon as it is seen, once what the pipe then holds is read
+  (64 KiB at most, a pipe's capacity), with its status (none when a signal killed it) and
+  how long it ran: a child of the server's that holds standard error open is not waited
+  for.
 - **The supervisor** (`supervisor.rs`). A state machine with no GTK and no processes:
   the app feeds it what happened and does what it answers. Its states are what the
   window draws: starting (the page shown once a second has passed), ready, could not
@@ -111,16 +119,19 @@ else "Library running"; it is given to the portal only when it differs from the 
     a row is zero.
   - On a fresh start, a server that exits, or cannot be run, before it answers could
     not start; the reason is its exit status's ([server.md](server.md)), and anything
-    else is "Hoard's server could not start". An exit whose status names a reason is
-    could not start on a fresh start even if the core was made: only a server that never
-    served exits with one, so what answered on the socket was another server holding
-    the library (the app does not check whose the socket is).
+    else is "Hoard's server could not start".
   - A server that exits after it answered, or while it is being started again, is an
     exit in a row: it is started again while the count is at most 3, and the fourth
     is "The Library Stopped". A run of 60 seconds before the exit resets the count.
   - A core that cannot be made (below) could not start too: the server is sent
     SIGTERM, and killed if it has not gone in 15 seconds. Try Again meanwhile is a
     fresh start drawn as starting at once, whose server runs once that one has exited.
+  - A server whose core is not made five minutes after it was run (`ANSWER_DEADLINE`) is
+    stopped in the same way, on a first start and on a restart, and the library could not
+    start with "Hoard's server could not start"; Copy Details says the server was not
+    ready. A restarted server stopped so is not an exit in a row. The time is long
+    because a database upgrade runs in it.
+  - A starting page on screen stays when the server exits and is started again.
   - Quitting sends a running server SIGTERM and quits once it has exited; one still
     running after 15 seconds (it drains for up to 10) is killed and the app quits. One
     still being run is told once it runs. With no server running it quits at once. An
@@ -130,9 +141,12 @@ else "Library running"; it is given to the portal only when it differs from the 
     `quit_now`).
   - Try Again while a server runs does nothing. A result for an earlier server than
     the current one, which each start numbers, is ignored.
-- **Making the core.** Once the server runs, a plain thread asks it for
-  `server_info` over the socket every 100 ms, on a small runtime of its own (the
-  core's `Core`), and gives up when that server exits. The first time it answers, the
+- **Making the core.** Once the server runs, a plain thread waits, every 100 ms, on a
+  small runtime of its own (the core's `Core`), and gives up when that server exits. It
+  first connects to the socket until the process that listens on it is the app's own
+  server (`answers_as`: the peer's pid, `SO_PEERCRED` through gio, is the server's), so
+  that another server holding the library is never asked and never taken for this one;
+  from then it asks for `server_info` over the socket. The first time it answers, the
   same thread makes `HoardCore` with the reqwest client, `MemorySecretStore` (issue
   #72), the store directory and a client bound to the socket; the result crosses to the
   main loop over a oneshot channel, and the app logs the library's name and starts
@@ -146,14 +160,25 @@ else "Library running"; it is given to the portal only when it differs from the 
   Details only while its server is the one running.
 - **Closing and quitting** (`application.rs`, `background.rs`, `progress.rs`). The
   window's close request, from its close button and Ctrl+W, first asks the question
-  below when closing would quit (Run in Background off, or the system last said it
-  refuses) and files are waiting or uploading; the window stays up under the question.
-  Otherwise it keeps the window's size, hides the window and holds the application.
-  With Run in Background off it quits at once. Otherwise it asks the portal
+  below when closing would quit (`on_close`: the library stopped or could not start, Run
+  in Background off, or the system last said it refuses) and files are waiting or
+  uploading; the window stays up under the question. Otherwise it keeps the window's
+  size, hides the window and holds the application. With Run in Background off, or the
+  library stopped or not started, it quits at once. Otherwise it asks the portal
   ([below](#background-permission)) with the stored Start at Login and then does what
   `on_close` says: hide (set the status line through `SetStatus`) when the system allows
-  it or there is no portal, quit when it refuses. A launch that shows the window while
-  the portal is being asked cancels the quit.
+  it or there is no portal, quit when it refuses. It goes by the library's state when
+  the answer comes, so a library that fails after the window was closed and before the
+  portal answered quits rather than stays. A launch that shows the window while the portal
+  is being asked cancels the quit.
+  Ctrl+W is the `win.close` action: with a dialog open it closes the top one with
+  `AdwDialog::close`, as its close button does (an alert dialog gives its close
+  response), not as Escape, which first leaves a subpage or a list of suggestions; with
+  none it closes the window. Keys pressed in a dialog do not come up to the window (seen
+  with libadwaita 1.10.0, 2026-12-23), so the application's accelerators do nothing
+  there: the window gives each dialog it shows a shortcut controller with Ctrl+W, and
+  Ctrl+Q, Ctrl+? and the others do nothing over a dialog. Keyboard Shortcuts and About
+  each open once.
   The `app.quit` action, on Ctrl+Q and from Background Apps, is `quit`: with files
   waiting or uploading (`progress::quit_body`) it brings the window up if it is hidden
   and presents an `AdwAlertDialog` "Stop Adding Files?", "Keep Open" (default, and what
@@ -161,26 +186,28 @@ else "Library running"; it is given to the portal only when it differs from the 
   window does nothing and a second quit presents the window again. Stop and Close, or
   nothing unsent, runs `quit_now`: it hides the window, holds the application and lets
   the supervisor stop the server; the app quits when it says so. A launch while it stops
-  does nothing: the window stays hidden. Launching while the app is windowless presents
+  does nothing: the window stays hidden. Once `quit_now` has begun, a further quit does
+  nothing either: it asks no question, shows no window and writes nothing. Launching while the app is windowless presents
   the window and drops the hold.
 - **Starting windowless.** `hoard-gnome --background` (the command the portal is given
   for starting at login) registers the application first. If another instance holds the
   name it exits 0 and changes nothing; otherwise it starts the library with no window,
   holds the application and sets the status line, and asks the portal. When the answer
-  is one `on_close` turns into quit (the system refuses, or Run in Background is off)
+  does not let it stay (`may_stay`: the system refuses, or Run in Background is off)
   and no window was shown meanwhile, it quits as a close would, stopping the library
-  cleanly. A later launch builds the window over the running library.
+  cleanly. A library that stops or cannot start with no window leaves Hoard in Background
+  Apps, saying so. A later launch builds the window over the running library.
 - **Preferences** (`preferences.rs`). An `AdwPreferencesDialog` the app keeps while it
   is open, so that the library's state (`Action::Draw`) and the portal's answers redraw
-  it. Flipping Run in Background stores it (turning it off also turns Start at Login
+  it. Opening it asks the portal, so that a permission changed in Settings shows. Flipping Run in Background stores it (turning it off also turns Start at Login
   off) and asks the portal again; flipping Start at Login stores it and asks, and turns it
   off again if the answer to that latest flip does not grant `autostart` and it is still
   on; an answer to an earlier flip changes nothing.
 
 ### Background permission
 
-The app asks the Background portal (`RequestBackground`) at startup and again each time
-its window is about to close. If background running is refused, closing the window stops
+The app asks the Background portal (`RequestBackground`) at startup, again each time
+its window is about to close, and each time Preferences opens. If background running is refused, closing the window stops
 the server cleanly and quits the app instead of hiding it, and the preferences say that
 background running is off
 ([decision 0010](../decisions/0010-quit-on-close-when-background-refused.md)).
@@ -192,8 +219,14 @@ background running is off
   so that a quick answer is not missed; the returned handle is subscribed too if it
   differs. The request carries a reason, `commandline` `hoard-gnome --background` and
   `autostart`; response 0 with `background` true is allowed, `background` false or
-  response 1 is refused, and an error or any other response is "no portal".
-  `SetStatus` is called the same way and its errors only logged.
+  response 1 is refused, and an error, any other response, or a `Response` that is not
+  `(ua{sv})` is "no portal". So is a request not answered within 30 seconds, the bus and
+  the call included; the portal's own dialog is left open. Requests are numbered, and
+  only the latest one's answer is kept and shown (`Heard` in `background.rs`): an earlier
+  one answered or given up on later changes nothing, though what waits on it, the
+  windowless start or a close, goes on with the answer it got. `SetStatus` is called the same
+  way and its errors only logged. The calls are tested against a fake portal on a private
+  bus ([tooling.md](tooling.md#build-environment)).
 - Every request passes the current "start windowless at login" setting as `autostart`.
   The portal rewrites the app's autostart entry on every granted request, so a request
   without it turns the setting off.
@@ -228,8 +261,35 @@ HTTP listener, `org.gnome.Platform//51`) was run on Bazzite 45 with GNOME Shell 
 | Can another device reach the child's port over Tailscale? | Yes. A phone on the tailnet reached port 47800 while the app was windowless. `tailscale0` has no firewall zone of its own and falls to Bazzite's default `FedoraWorkstation` zone, which admits TCP 1025–65535 on every interface in it |
 | What happens when the permission is refused? | No prompt in either run. With the permission never set, the portal replied `response=0, background: true` at once and stored "yes"; with it set to "no" (by `flatpak permission-set`), it replied `response=1, background: false`. In the refused run the instance never appeared in Background Apps: after its window closed, app and child were both gone, and neither logged the SIGTERM or SIGINT it handles. By the portal source this is the SIGKILL of the check 5–10 seconds after the window closed |
 
-Not observed: the exact time of the kill, what the Settings switch writes, changing the
-permission while the app runs, and starting windowless at login.
+On 2026-12-23 the owner saw Start at Login work in Hoard's own Flatpak (issue #8).
+
+Not observed: the exact time of the kill, what the Settings switch writes, and changing
+the permission while the app runs.
+
+## Sharing in the app
+
+`sharing.rs` holds the rules without GTK. `Known` is what the app knows of sharing, for
+Preferences' row, the Background Apps line and the dialog: whether it is on, the
+addresses, and why it could not be turned on again at start. It changes with the library
+becoming ready or going away, with the answer to the reopen at start, with the states the
+dialog's listener is told while the library is ready, and with the dialog closing, which
+takes the model's present state (a state told but not yet handled is not lost) and forgets
+the start-up failure. A reopen answered after a newer settled state was told takes the
+model's present state instead; one of a library that has gone changes nothing. A flip
+answered after the dialog closed is taken from the command's result, since no more states
+are told.
+
+While the library is stopped or could not start (`sharing::available`), an open dialog is
+closed and the `app.share` action is disabled, which takes away the menu's item and
+Preferences' row. A restart is a start, so an automatic one leaves the dialog open.
+
+The dialog (`share_dialog.rs`) draws the states its listener is told, after the model's
+state at the moment it opens. A command's result only stores the switch and ends the
+flip: `Flip` keeps what the person asked for until a settled told state agrees with the
+answer, one is told after it, or one told since the flip already had what was asked, so
+the switch does not jump back and does not stay waiting. The Address rows are
+rebuilt only when they differ (`Rows`), which keeps the focus in one while a code is
+renewed.
 
 ## Connecting
 

@@ -28,7 +28,9 @@ libgtk-4-dev libadwaita-1-dev` in a new one), and its playback against GStreamer
 which CI's `check` job installs too). Running it under cargo also needs the plugins the
 GNOME runtime has: `gstreamer1.0-gtk4` for the video sink, `gstreamer1.0-plugins-good`,
 `gstreamer1.0-plugins-bad` and `gstreamer1.0-libav` for the demuxers and decoders
-(`gstreamer1.0-tools` adds `gst-inspect-1.0` and `gst-launch-1.0`, to look). Toolchains
+(`gstreamer1.0-tools` adds `gst-inspect-1.0` and `gst-launch-1.0`, to look). The GNOME
+app's portal tests run a private bus of their own with `dbus-daemon` (the package of the
+same name, which CI's `check` job installs too); they never touch the session's bus. Toolchains
 live in `~/.rustup` and cargo tools in `~/.cargo/bin`.
 
 The Rust toolchain is pinned to an exact version in `rust-toolchain.toml`; rustup
@@ -421,7 +423,7 @@ cancels the run still in progress for it; a run on `main` is never cancelled.
 | Job | Runs | Does |
 |---|---|---|
 | `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main` |
-| `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest and pulled through `mirror.gcr.io`, with the GTK and libadwaita development packages ([Flatpak](#flatpak)) |
+| `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest and pulled through `mirror.gcr.io`, with the GTK and libadwaita development packages ([Flatpak](#flatpak)) and `dbus-daemon` ([Build environment](#build-environment)) |
 | `deny` | Always | The `deny` step's command, run by cargo-deny's release binary at the version `CARGO_DENY_VERSION` names, against the same `deny.toml` |
 | `android` | When `changes` says so | `cargo xtask android`: builds the debug APK, checks it for 16 KB page size, and runs the HTTP contract suite on the JVM. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
 | `flatpak-sources` | When `changes` says `gnome` | `cargo xtask flatpak-sources`, uploaded as a run artifact |

@@ -8,7 +8,7 @@ use adw::prelude::*;
 use qrcode::{Color, QrCode};
 
 /// The code's side, in application pixels.
-const SIZE: i32 = 260;
+pub const SIZE: i32 = 260;
 /// The white square's corner radius, in pixels.
 const RADIUS: f64 = 12.0;
 /// The blank border around the modules, in modules.
@@ -148,6 +148,12 @@ mod tests {
         assert!(modules.dark.iter().any(|d| *d));
         // The finder pattern's corner is dark.
         assert!(modules.dark(0, 0));
+    }
+
+    #[test]
+    fn a_link_too_long_for_a_code_has_no_modules() {
+        // The largest code holds under 3000 bytes.
+        assert!(modules(&"a".repeat(3000)).is_none());
     }
 
     #[test]

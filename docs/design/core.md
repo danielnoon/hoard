@@ -542,9 +542,8 @@ the shell's stream, whichever device asked for the emptying:
 - A library stopped while it empties takes the job up again when it next starts
   ([server.md](server.md#jobs)), and says so with `started`.
 
-**In the developer client:** `hoard-dev` has a command for each call already but the
-delete, which `delete-one-item` adds; `vm-item-states` adds none unless one is missing
-then.
+**In the developer client:** `hoard-dev` has a command for each call already;
+`vm-item-states` adds none unless one is missing then.
 
 **What stays in the app:** the dimmed tile; stepping the viewer after a command; the
 toasts, their Undo and which toast is the latest; the two questions before a delete;

@@ -2322,11 +2322,13 @@ async fn until_holds(grid: &GridModel, ids: &[String]) {
     .await;
 }
 
-/// Steps to `position` and waits for its item, which must be `id`.
+/// Steps to `position` and waits for its item, which must be `id`, and for the item's
+/// read: hundreds of reads out at once are more connections than the server's socket
+/// queues, and one refused fails the grid's page.
 async fn step_to(viewer: &ItemViewer, position: u64, id: &str) -> ViewerState {
     viewer.go(position);
     let state = until(viewer, "the item at the position", |s| {
-        s.position == Some(position) && s.item.is_some()
+        s.position == Some(position) && s.item.is_some() && s.status != ViewerStatus::Loading
     })
     .await;
     assert_eq!(current(&state), id, "at {position}");

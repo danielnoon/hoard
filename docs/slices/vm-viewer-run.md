@@ -171,6 +171,44 @@ out, whatever its total (their changes hide each other in it); the observers are
 `Failed` when the task that sends an item's commands panics, so that no grid counts a
 command as out for good; a page with an item whose command is out is not evicted.
 
+Orchestrator, 2026-12-23: the diff was read against the plan; every changed file is
+accounted for, and the three additions above are accepted. The review has run (one pass,
+extra-large model, on 0775b8dd; by reading only): no blocking defect; its findings are the
+round below.
+
 ## Next step
 
-The orchestrator's check and review.
+The implementer builds the review's round, test first, then the orchestrator pushes,
+reads CI and closes the slice.
+
+1. **A command on an item whose page is stale.** After a generation begins with its tiles
+   kept, a viewer can show an item of a page not read again yet. A command that takes it
+   out is then not accounted for once the first reads have landed: `position_of` and
+   `leaving` see fresh pages alone, so the page is read without the item, its successor is
+   skipped and the pill shows. The same when the generation begins (a reload, a waiting
+   one, a search installed) after the command was taken. Wanted: a command remembers that
+   its item was held by this grid, stale, when it was taken, or held or departed when a
+   generation began with it out. While such an item is not loaded fresh, the command
+   counts as one that may change the total (`in_doubt`), its notice is left alone, and its
+   answer, well, makes the grid reload as the answer during the first reads does. Loaded
+   fresh before the answer, it departs as any other. An item the grid never held causes no
+   reload. Show too, by a test through a viewer or by the code, what an open viewer then
+   shows and steps to: no item is skipped.
+2. **A departed item whose returning command failed though the library may have made it**
+   (`NoAnswer`): its notice, coming after that answer, is dropped, and the item is then
+   laid twice. Wanted: such a departed item is remembered as uncertain, and its next
+   notice is met as another device's change is. A departed item whose commands were
+   answered well still has its notice left alone.
+3. **Tests across generations.** The randomized test also draws a reload the app asks for,
+   and one waiting for the first reads, with commands out and items departed, and a viewer
+   dropped and opened again; its end holds the same. The guards that keep it from a
+   departed item on an evicted page, and from evicting a page a pending notice names, get
+   a comment that says what they leave out.
+4. **core.md**: every new generation forgets the departed, not only those the app asks
+   for: also a reload that waited for the first reads, one after a search is installed,
+   and a refused order. It says what the viewer shows then. Items 1 and 2 go in too.
+
+Left as they are: a departed item on an evicted page with `Restore` and `MoveToTrash` both
+out, and a returned item's late notice after its page was evicted (over 40 pages loaded and
+an undo far away); they are added to issue #315. An observer that panics after it was told
+is told twice: dropped, since a panic there is a defect of its own.

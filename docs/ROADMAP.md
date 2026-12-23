@@ -64,6 +64,9 @@ its own session; how many run at once is the owner's call.
 | `design-gnome-editing` | `design-gnome-editing` | `gnome-viewer` |
 | `source-text` | `source-text` | `backlog-server-storage` |
 | `gnome-editing` | `vm-item-editing`, `gnome-details-tags`, `gnome-details-text`, `gnome-details-picks` | `design-gnome-editing`, `gnome-adding`, `source-text` |
+| `design-gnome-trash-inbox` | `design-gnome-trash-inbox` | `gnome-viewer` |
+| `delete-one-item` | `delete-one-item` | `backlog-server-storage` |
+| `gnome-trash-inbox` | `vm-item-states`, `gnome-item-states`, `gnome-trash-place`, `gnome-delete-for-good` | `design-gnome-trash-inbox`, `delete-one-item` |
 | `gnome-dev-copy` | `design-gnome-dev-copy`, `gnome-dev-profile`, `dev-seed`, `gnome-dev-run` | `gnome-adding` |
 | `items-ready` | `items-ready`, `upload-waits-ready` | nothing |
 | `formats-server` | `format-set`, `refused-files`, `convert-pictures`, `convert-video-and-sound` | `backlog-server-storage` |
@@ -116,6 +119,23 @@ its own session; how many run at once is the owner's call.
   changes the server's fields and items and the records the core reads them into: it
   is small, and waits for `backlog-server-storage`, which is in the same files of the
   API.
+- `design-gnome-trash-inbox`, `delete-one-item` and `gnome-trash-inbox` build
+  [decision 0081](decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md): the
+  GNOME app acts on the Inbox and the Trash in M2, one item at a time.
+  `design-gnome-trash-inbox` is a design slice, like `design-gnome-editing`: it ends in
+  design files the owner approves, writes no app code and runs beside any track, and
+  no slice of `gnome-trash-inbox` starts before it is approved
+  ([decision 0016](decisions/0016-app-design-before-app-code.md)). `delete-one-item`
+  is the one thing the server lacks
+  ([decision 0082](decisions/0082-one-trashed-item-can-be-deleted-for-good.md)); it
+  touches the server's items, purge and API, which no track in flight changes, and may
+  start at once, beside the design. `gnome-trash-inbox` waits for both, since its
+  first slice builds the core's commands the design settles, the delete among them.
+  It meets `gnome-suggestions`, `backlog-gnome` and `formats-clients` in the GNOME
+  window, grid and viewer: of each such pair, one runs after the other even where the
+  table lets both start. The approved design may cut its three GNOME slices
+  differently; the roadmap's lines are then rewritten in the design slice's pull
+  request.
 - `formats-server`, `vm-formats` and `formats-clients` build
   [decision 0071](decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md):
   Hoard takes only media, in a fixed set of formats, and the server converts into it
@@ -169,6 +189,14 @@ its own session; how many run at once is the owner's call.
 
 ### Server and core
 
+- [ ] `delete-one-item` (large; after `purge-and-media`): `DELETE /api/items/{id}`
+  deletes for good one item that is in the Trash, as
+  [server.md](design/server.md#trash) gives it
+  ([decision 0082](decisions/0082-one-trashed-item-can-be-deleted-for-good.md)): under
+  `empty_trash`, in the request, behind the store's gate and through the `purge`
+  batch's code, with its notice and `not_trashed`; the OpenAPI document; the core's
+  call; a command in the developer client. Large for what it deletes: files, in a
+  race with commits and the `purge` job.
 - [x] `items-ready` (large): an item appears in no list, search or count until it is
   ready ([decision 0057](decisions/0057-an-item-appears-once-its-thumbnails-are-made.md),
   [server.md](design/server.md#items)): the item's processing state, with a migration
@@ -413,6 +441,35 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   it every field has its row, and
   [the narrow sheet](design/gnome-screens.md#editing-in-the-narrow-sheet) is checked
   with all of them.
+- [ ] `design-gnome-trash-inbox` (extra large; after `gnome-item-actions`): a design
+  slice. Acting on one item's Inbox and Trash state is approved, with mockups, in
+  [gnome-screens.md](design/gnome-screens.md): Move to Trash and Mark as Triaged in the
+  viewer and on an item in the grid, with no selection, in a way M3's selection grows
+  from; what the viewer and the grid show once the item has left the place; the Trash
+  in the sidebar for those who may see it, its grid, its empty state and what its
+  viewer and details offer; Restore; Delete for an admin, and Empty Trash with the
+  purge job's progress, each with what it asks before it destroys; the keys; what a
+  role that may not triage, or may not delete, sees; and each failure. It also
+  settles, in [interaction.md](design/interaction.md) and
+  [core.md](design/core.md), what the core's viewer, grid and shell offer for these,
+  for both apps
+  ([decision 0081](decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)).
+- [ ] `vm-item-states` (large; after `design-gnome-trash-inbox`, `delete-one-item`):
+  the core changes an item's state as [core.md](design/core.md) gives it after the
+  design slice: commands that move an item to the Trash, restore it, mark it triaged
+  and delete it for good, and one that empties the Trash and follows its job, each
+  answering with a typed reason when it fails; the viewer and the grid under it
+  meeting this device's own change as they meet another device's; the shell's
+  abilities to triage and to delete for good. A command for each in the developer
+  client where it has none.
+- [ ] `gnome-item-states` (medium; after `vm-item-states`): Move to Trash and Mark as
+  Triaged, from the viewer and from an item in the grid, as the design slice gives
+  them in [gnome-screens.md](design/gnome-screens.md).
+- [ ] `gnome-trash-place` (medium; after `gnome-item-states`): the Trash is a place in
+  the sidebar for those who may see it, with its grid, its order, its empty state and
+  its viewer, and Restore on an item.
+- [ ] `gnome-delete-for-good` (medium; after `gnome-trash-place`): for an admin, Delete
+  on an item in the Trash and Empty Trash with its progress, each asking first.
 
 ### Development copy
 
@@ -710,8 +767,8 @@ Begins with design slices: its screens and flows are detailed and approved befor
 are built.
 
 Tag manager and tag tree, collections and smart collections, filing an item into
-collections from its details, chips builder, selection and bulk operations, Inbox and
-Trash, multi-file items, slideshows, rotate and crop, custom fields, users and devices,
+collections from its details, chips builder, selection and bulk operations (triage and
+the Trash over many items among them), multi-file items, slideshows, rotate and crop, custom fields, users and devices,
 invites and pairing with other libraries, add by URL, export and import, wtag import,
 polish. The server sides of reshaping items, rotate and crop, add by URL, export and
 import, and the wtag importer are built here too.

@@ -18,6 +18,8 @@ import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.DraggableAnchors
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -96,6 +98,8 @@ import dev.beaw.hoard.core.ViewerState
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Locale
+import androidx.compose.runtime.mutableStateOf
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -364,14 +368,88 @@ class DetailsSheetState(initial: SheetStop) {
      * place the viewer grows into.
      */
     fun mediaBottom(windowPx: Float, hasHalf: Boolean): Float {
-        if (!hasHalf) return 0f
+        if (!hasHalf || shut) return 0f
         val offset = drag.offset
-        if (offset.isNaN()) return if (drag.currentValue == SheetStop.Closed) 0f else windowPx / 2f
+        if (offset.isNaN()) return windowPx / 2f
         return (windowPx - (insetPx + offset)).coerceIn(0f, windowPx / 2f)
     }
 
-    /** Whether any of the sheet is shown or on its way. */
-    val showing: Boolean get() = drag.currentValue != SheetStop.Closed || drag.targetValue != SheetStop.Closed
+    /**
+     * Brings the sheet to where [open] says: closed, or the stop it is open at, else the one it
+     * opens at. An animation cut short leaves the sheet between two stops with the nearer as its
+     * target, so it is at rest only where its place is that stop's too.
+     */
+    suspend fun follow(open: Boolean, hasHalf: Boolean) {
+        val target = drag.targetValue
+        val to = if (open && target != SheetStop.Closed) target else initialStop(open, hasHalf)
+        if (target != to || !restsAt(to)) drag.animateTo(to)
+    }
+
+    /** Whether the sheet lies at [stop], or will once it is laid out; within the half pixel a fling may stop short. */
+    private fun restsAt(stop: SheetStop): Boolean =
+        drag.offset.isNaN() || abs(drag.offset - drag.anchors.positionOf(stop)) <= 0.5f
+
+    /** Whether a finger has the sheet by its handle now. */
+    private var held by mutableStateOf(false)
+
+    /** Whether a finger moved the sheet since it last came to rest. */
+    private var byHand = false
+
+    /** The stop the sheet lies at with nothing moving it, or null. */
+    val rest: SheetStop?
+        get() = drag.settledValue.takeIf { !held && it == drag.targetValue && restsAt(it) }
+
+    /** Whether the sheet lies shut. */
+    val shut: Boolean get() = rest == SheetStop.Closed
+
+    /** A finger takes the sheet by its handle, or lets go of it. */
+    fun hold(taken: Boolean) {
+        held = taken
+        if (taken) byHand = true
+    }
+
+    /** Moves the sheet by [delta] pixels with a finger on its contents; how much of it was used. */
+    fun pull(delta: Float): Float = drag.dispatchRawDelta(delta).also { if (it != 0f) byHand = true }
+
+    /**
+     * Lets the sheet go at [velocity], to the stop [fling] takes it to; how much of it was not
+     * used. A sheet the viewer is moving is left to it: a scroll of the contents that ends
+     * meanwhile does not undo a close.
+     */
+    suspend fun letGo(velocity: Float, fling: FlingBehavior): Float {
+        if (drag.isAnimationRunning) return velocity
+        var left = velocity
+        // Within the state's own drag, which is what makes the stop it ends at the settled one.
+        drag.anchoredDrag { anchors ->
+            val scope = object : ScrollScope {
+                override fun scrollBy(pixels: Float): Float {
+                    val from = drag.offset
+                    val to = (from + pixels).coerceIn(anchors.minPosition(), anchors.maxPosition())
+                    dragTo(to)
+                    if (to != from) byHand = true
+                    return to - from
+                }
+            }
+            left = with(fling) { with(scope) { performFling(velocity) } }
+        }
+        return left
+    }
+
+    /**
+     * What the details' state must become now the sheet lies at [stop]: open or closed when a
+     * finger, and not the viewer, brought it to the other of what [open] says; else null.
+     */
+    fun moved(stop: SheetStop, open: Boolean): Boolean? {
+        if (!byHand) return null
+        byHand = false
+        return (stop != SheetStop.Closed).takeIf { it != open }
+    }
+
+    /**
+     * Whether any of the sheet is shown or on its way: until it lies shut, since taking it away
+     * ends what moves it, and leaves it and the media above it where they were.
+     */
+    val showing: Boolean get() = !shut
 }
 
 /**
@@ -379,33 +457,26 @@ class DetailsSheetState(initial: SheetStop) {
  * down from the contents' top moves it down, as Material's does.
  */
 private class SheetScroll(
-    private val state: AnchoredDraggableState<SheetStop>,
+    private val state: DetailsSheetState,
     private val fling: FlingBehavior,
 ) : NestedScrollConnection {
-    private val scrollScope = object : ScrollScope {
-        override fun scrollBy(pixels: Float): Float = state.dispatchRawDelta(pixels)
-    }
-
-    /** Lets the sheet go at [velocity] to the stop it comes to; how much of it was not used. */
-    private suspend fun settle(velocity: Float): Float = with(fling) { with(scrollScope) { performFling(velocity) } }
-
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-        if (available.y < 0f && source == NestedScrollSource.UserInput) Offset(0f, state.dispatchRawDelta(available.y)) else Offset.Zero
+        if (available.y < 0f && source == NestedScrollSource.UserInput) Offset(0f, state.pull(available.y)) else Offset.Zero
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-        if (source == NestedScrollSource.UserInput) Offset(0f, state.dispatchRawDelta(available.y)) else Offset.Zero
+        if (source == NestedScrollSource.UserInput) Offset(0f, state.pull(available.y)) else Offset.Zero
 
     override suspend fun onPreFling(available: Velocity): Velocity {
         val toFling = available.y
-        return if (toFling < 0f && state.offset > (state.anchors.minPosition())) {
-            Velocity(0f, toFling - settle(toFling))
+        return if (toFling < 0f && state.drag.offset > state.drag.anchors.minPosition()) {
+            Velocity(0f, toFling - state.letGo(toFling, fling))
         } else {
             Velocity.Zero
         }
     }
 
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-        settle(available.y)
+        state.letGo(available.y, fling)
         return available
     }
 }
@@ -413,7 +484,7 @@ private class SheetScroll(
 /**
  * The details as a bottom sheet that is not modal (under 840 dp wide): nothing is dimmed and
  * what is behind it stays usable. It is 640 dp wide at most, centred. [open] is the viewer's;
- * [onClosed] says the sheet was dragged shut.
+ * [onMoved] says a finger brought the sheet shut, or open again as it closed.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -421,7 +492,7 @@ fun DetailsSheet(
     state: DetailsSheetState,
     open: Boolean,
     hasHalf: Boolean,
-    onClosed: () -> Unit,
+    onMoved: (open: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -431,21 +502,20 @@ fun DetailsSheet(
     SideEffect { state.measured(insetPx) }
     val drag = state.drag
     val openNow by rememberUpdatedState(open)
-    val closed by rememberUpdatedState(onClosed)
-    // Opened or closed by the viewer; dragged shut by the person.
-    LaunchedEffect(open, hasHalf) {
-        if (!open) {
-            if (drag.targetValue != SheetStop.Closed) drag.animateTo(SheetStop.Closed)
-        } else if (drag.targetValue == SheetStop.Closed) {
-            drag.animateTo(if (hasHalf) SheetStop.Half else SheetStop.Full)
+    val moved by rememberUpdatedState(onMoved)
+    // Opened or closed by the viewer; dragged shut or open by the person.
+    LaunchedEffect(open, hasHalf) { state.follow(open, hasHalf) }
+    val hand = remember { MutableInteractionSource() }
+    LaunchedEffect(state) {
+        hand.interactions.collect {
+            when (it) {
+                is DragInteraction.Start -> state.hold(true)
+                is DragInteraction.Stop, is DragInteraction.Cancel -> state.hold(false)
+            }
         }
     }
-    LaunchedEffect(drag) {
-        var was = drag.settledValue
-        snapshotFlow { drag.settledValue }.collect {
-            if (it == SheetStop.Closed && was != SheetStop.Closed && openNow) closed()
-            was = it
-        }
+    LaunchedEffect(state) {
+        snapshotFlow { state.rest }.collect { stop -> stop?.let { state.moved(it, openNow) }?.let(moved) }
     }
     BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))) {
         val height = constraints.maxHeight.toFloat()
@@ -460,7 +530,7 @@ fun DetailsSheet(
         // A resize keeps the stop the sheet is at, and never closes it.
         SideEffect { if (height > 0f) drag.updateAnchors(anchors, stopAfterResize(drag.targetValue, hasHalf)) }
         val fling = AnchoredDraggableDefaults.flingBehavior(drag, positionalThreshold = { distance -> distance * 0.5f })
-        val connection = remember(drag, fling) { SheetScroll(drag, fling) }
+        val connection = remember(drag, fling) { SheetScroll(state, fling) }
         Surface(
             Modifier
                 .align(Alignment.TopCenter)
@@ -468,7 +538,7 @@ fun DetailsSheet(
                 .fillMaxSize()
                 .offset { IntOffset(0, (if (drag.offset.isNaN()) height else drag.offset).roundToInt()) }
                 .nestedScroll(connection)
-                .anchoredDraggable(drag, Orientation.Vertical, flingBehavior = fling),
+                .anchoredDraggable(drag, Orientation.Vertical, interactionSource = hand, flingBehavior = fling),
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             tonalElevation = 1.dp,

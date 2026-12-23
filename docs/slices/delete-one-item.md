@@ -151,8 +151,35 @@ danielnoon/hoard#313.
   run against a scratch server (409, then deleted with its files, then 404).
 - Scope and documentation: compared with the plan, both match.
 - CI on the pushed head: waiting.
-- Independent review: running; no findings yet.
+- Independent review: run on 9ea42de6..cefd8493; no defect. Its wording and test points
+  are the fix round below, which is not reviewed again. `origin/main` is merged in.
 
 ## Next step
 
-Sort the review's findings, merge `origin/main` in, push, read CI, close the slice.
+The fix round, for the implementer. No behaviour changes.
+
+Wording that this slice made stale:
+
+1. `hoard-server/src/lib.rs`, the drain comment ("commits, upload writes,
+   write-and-publish"): name deleting an item too.
+2. `server.md`, the `serve` row of the command line: the stop also waits for a delete in
+   progress. The re-check under a pin ("a purge that deleted the item") and the comment
+   beside it in `api/media.rs`: a purge or the delete of one item. The line on `reconcile`
+   and `purge` keeping blobs named by `uploads.blob_id`: the delete of one item too.
+3. Rewrap the overlong lines the slice left in `server.md` and in `InFlight`'s comment.
+
+Tests, all in `crates/hoard-server/tests/purge.rs`:
+
+4. A blob still named by an adopted upload's `uploads.blob_id` keeps its file and row when
+   its trashed item is deleted over HTTP.
+5. Two deletes of one item waiting behind one pin: one 204, one 404, one notice.
+6. A stopping server waits for a delete parked at the gate: hold a pin, send the delete,
+   tell the server to stop, wait for `in_flight.draining()`, drop the pin, wait for the
+   server to finish; the library reopened has neither the item nor the file. Keep it
+   within the normal drain deadline, with no fixed wait.
+7. `an_item_a_purge_took_first_is_not_found_and_named_once`: wait for the job's ending
+   event with `until_done`, not `settled`, whose poll `tooling.md` keeps for where nothing
+   announces the end.
+8. `notices`: a hub that ended (`None`) fails the test at once instead of looping.
+
+Then the orchestrator pushes, reads CI and closes the slice.

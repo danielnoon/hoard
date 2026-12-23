@@ -36,7 +36,7 @@ use crate::settings::{Background, Settings};
 use crate::share_dialog::ShareDialog;
 use crate::sharing;
 use crate::strings;
-use crate::supervisor::{Action, Event, LibraryState, Supervisor};
+use crate::supervisor::{ANSWER_DEADLINE, Action, Event, LibraryState, Supervisor};
 use crate::viewer::wheel::ScrollWheel;
 use crate::window::Window;
 
@@ -856,6 +856,14 @@ impl App {
         match action {
             Action::Spawn { generation } => self.spawn(generation),
             Action::MakeCore { generation } => self.make_core(generation),
+            Action::NoAnswer => {
+                let detail = format!(
+                    "the server did not answer within {} minutes",
+                    ANSWER_DEADLINE.as_secs() / 60
+                );
+                eprintln!("hoard-gnome: {detail}");
+                *self.detail.borrow_mut() = Some(detail);
+            }
             Action::Terminate => {
                 if let Some((_, process)) = &*self.process.borrow() {
                     process.terminate();

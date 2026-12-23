@@ -13,6 +13,10 @@ pub const ONE_SECOND: Duration = Duration::from_secs(1);
 /// the requests in progress up to ten seconds.
 pub const QUIT_DEADLINE: Duration = Duration::from_secs(15);
 
+/// How long a server has to answer before it is stopped. Long, because a database
+/// upgrade runs in this time and one that is stopped begins again.
+pub const ANSWER_DEADLINE: Duration = Duration::from_secs(300);
+
 /// A run at least this long before the server exited resets the count of exits in a
 /// row.
 pub const RUN_THAT_RESETS: Duration = Duration::from_secs(60);
@@ -74,6 +78,8 @@ pub enum Event {
     /// The server of `generation`, told to stop because its core could not be made,
     /// has had its time.
     StopDeadline { generation: u64 },
+    /// The server of `generation` has had its time to answer.
+    AnswerDeadline { generation: u64 },
 }
 
 /// What to do, in order.
@@ -85,6 +91,8 @@ pub enum Action {
     /// made already; report [`Event::CoreMade`] or [`Event::CoreFailed`]. Give up
     /// without a report once that server has exited.
     MakeCore { generation: u64 },
+    /// Keep for Copy Details that the server did not answer.
+    NoAnswer,
     /// Send the server SIGTERM.
     Terminate,
     /// Kill the server.
@@ -208,6 +216,7 @@ impl Supervisor {
                     Vec::new()
                 }
             }
+            Event::AnswerDeadline { generation } => self.answer_deadline(generation),
             Event::StopDeadline { generation } => match self.child {
                 Child::Stopping { generation: of, .. } if of == generation => {
                     vec![Action::Kill]
@@ -225,7 +234,9 @@ impl Supervisor {
             Action::Spawn { generation },
             Action::After(ONE_SECOND, Event::OneSecondPassed { generation }),
         ];
-        actions.extend(self.draw(LibraryState::Starting { shown: false }));
+        // A starting page on screen stays there.
+        let shown = self.state == (LibraryState::Starting { shown: true });
+        actions.extend(self.draw(LibraryState::Starting { shown }));
         actions
     }
 
@@ -258,9 +269,11 @@ impl Supervisor {
             // Quit came while it was being run.
             return vec![Action::Terminate];
         }
-        vec![Action::MakeCore {
-            generation: self.generation,
-        }]
+        let generation = self.generation;
+        vec![
+            Action::MakeCore { generation },
+            Action::After(ANSWER_DEADLINE, Event::AnswerDeadline { generation }),
+        ]
     }
 
     fn core_made(&mut self, generation: u64) -> Vec<Action> {
@@ -293,6 +306,20 @@ impl Supervisor {
         actions
     }
 
+    /// A server that has not answered in time could not start, as one whose core
+    /// could not be made.
+    fn answer_deadline(&mut self, generation: u64) -> Vec<Action> {
+        if self.child != (Child::Running { core_made: false }) {
+            return Vec::new();
+        }
+        // Empty for an earlier server's deadline, and while quitting.
+        let failed = self.core_failed(generation);
+        if failed.is_empty() {
+            return failed;
+        }
+        [Action::NoAnswer].into_iter().chain(failed).collect()
+    }
+
     /// The server is gone: it exited with `code`, or never ran.
     fn ended(&mut self, code: Option<i32>) -> Vec<Action> {
         let child = std::mem::replace(&mut self.child, Child::None);
@@ -300,8 +327,6 @@ impl Supervisor {
             self.exited = true;
             return vec![Action::Exit];
         }
-        // A status that names a reason comes only from a server that never served: if
-        // the core was made, another server holding the library answered.
         let reason = code.and_then(ServeFailure::from_code);
         let answered = child == Child::Running { core_made: true };
         match child {
@@ -317,9 +342,9 @@ impl Supervisor {
                     generation: self.generation,
                 }]
             }
-            _ if !self.restarting && (!answered || reason.is_some()) => self.draw(
-                LibraryState::CouldNotStart(reason.map_or(Failure::Other, Failure::Serve)),
-            ),
+            _ if !self.restarting && !answered => self.draw(LibraryState::CouldNotStart(
+                reason.map_or(Failure::Other, Failure::Serve),
+            )),
             Child::Spawning | Child::Running { .. } => {
                 self.in_a_row += 1;
                 if self.in_a_row > RESTARTS {
@@ -378,11 +403,16 @@ mod tests {
         let mut supervisor = Supervisor::new();
         let actions = supervisor.start();
         let generation = spawned(&actions).expect("the first start spawns");
-        assert_eq!(
-            supervisor.handle(Event::Spawned),
-            vec![Action::MakeCore { generation }]
-        );
+        assert_eq!(supervisor.handle(Event::Spawned), waiting(generation));
         (supervisor, generation)
+    }
+
+    /// What a server that runs is answered with.
+    fn waiting(generation: u64) -> Vec<Action> {
+        vec![
+            Action::MakeCore { generation },
+            Action::After(ANSWER_DEADLINE, Event::AnswerDeadline { generation }),
+        ]
     }
 
     /// A supervisor whose server answered and whose core is made.
@@ -495,20 +525,6 @@ mod tests {
     }
 
     #[test]
-    fn a_first_start_that_exits_with_a_reason_could_not_start_even_if_another_server_answered() {
-        // Another server holding the library answers on its socket before this one
-        // exits with the status that says so.
-        let (mut supervisor, _) = ready();
-        assert_eq!(
-            supervisor.handle(exited(Some(3), BRIEF)),
-            vec![Action::Draw(LibraryState::CouldNotStart(Failure::Serve(
-                ServeFailure::InUse
-            )))]
-        );
-        assert!(spawned(&supervisor.handle(Event::TryAgain)).is_some());
-    }
-
-    #[test]
     fn a_first_start_that_cannot_spawn_could_not_start() {
         let mut supervisor = Supervisor::new();
         supervisor.start();
@@ -568,10 +584,7 @@ mod tests {
             supervisor.handle(exited(None, BRIEF)),
             vec![Action::Spawn { generation }]
         );
-        assert_eq!(
-            supervisor.handle(Event::Spawned),
-            vec![Action::MakeCore { generation }]
-        );
+        assert_eq!(supervisor.handle(Event::Spawned), waiting(generation));
         // A fresh start: an exit before the core is made could not start.
         assert_eq!(
             supervisor.handle(exited(Some(3), BRIEF)),
@@ -604,6 +617,101 @@ mod tests {
         );
     }
 
+    /// What a server that did not answer in time is answered with.
+    fn no_answer(generation: u64) -> Vec<Action> {
+        vec![
+            Action::NoAnswer,
+            Action::Terminate,
+            Action::After(QUIT_DEADLINE, Event::StopDeadline { generation }),
+            Action::Draw(LibraryState::CouldNotStart(Failure::Other)),
+        ]
+    }
+
+    #[test]
+    fn a_server_that_has_not_answered_at_its_deadline_is_stopped_and_could_not_start() {
+        let (mut supervisor, generation) = started();
+        assert_eq!(
+            supervisor.handle(Event::AnswerDeadline { generation }),
+            no_answer(generation)
+        );
+        assert_eq!(
+            supervisor.handle(Event::StopDeadline { generation }),
+            vec![Action::Kill]
+        );
+        // Its answer coming late changes nothing.
+        assert!(supervisor.handle(Event::CoreMade { generation }).is_empty());
+        assert!(supervisor.handle(exited(None, BRIEF)).is_empty());
+        assert!(spawned(&supervisor.handle(Event::TryAgain)).is_some());
+    }
+
+    #[test]
+    fn a_restarted_server_that_does_not_answer_could_not_start() {
+        let (mut supervisor, _) = ready();
+        let generation = spawned(&supervisor.handle(exited(Some(1), BRIEF))).unwrap();
+        assert_eq!(supervisor.handle(Event::Spawned), waiting(generation));
+        assert_eq!(
+            supervisor.handle(Event::AnswerDeadline { generation }),
+            no_answer(generation)
+        );
+        // Its exit is not one in a row: nothing is started again.
+        assert!(supervisor.handle(exited(Some(0), BRIEF)).is_empty());
+    }
+
+    #[test]
+    fn a_server_that_answered_is_not_touched_by_its_deadline() {
+        let (mut supervisor, generation) = ready();
+        assert!(
+            supervisor
+                .handle(Event::AnswerDeadline { generation })
+                .is_empty()
+        );
+        assert_eq!(*supervisor.state(), LibraryState::Ready);
+    }
+
+    #[test]
+    fn the_deadline_of_an_earlier_server_is_ignored() {
+        let (mut supervisor, first) = started();
+        supervisor.handle(exited(Some(3), BRIEF));
+        supervisor.handle(Event::TryAgain);
+        supervisor.handle(Event::Spawned);
+        assert!(
+            supervisor
+                .handle(Event::AnswerDeadline { generation: first })
+                .is_empty()
+        );
+        assert_eq!(*supervisor.state(), LibraryState::Starting { shown: false });
+    }
+
+    #[test]
+    fn the_deadline_is_ignored_while_quitting() {
+        let (mut supervisor, generation) = started();
+        supervisor.handle(Event::Quit);
+        assert!(
+            supervisor
+                .handle(Event::AnswerDeadline { generation })
+                .is_empty()
+        );
+        assert_eq!(*supervisor.state(), LibraryState::Quitting);
+    }
+
+    #[test]
+    fn a_starting_page_on_screen_stays_when_the_server_is_started_again() {
+        let (mut supervisor, _) = ready();
+        let generation = spawned(&supervisor.handle(exited(Some(1), BRIEF))).unwrap();
+        supervisor.handle(Event::Spawned);
+        supervisor.handle(Event::OneSecondPassed { generation });
+        assert_eq!(*supervisor.state(), LibraryState::Starting { shown: true });
+        let actions = supervisor.handle(exited(Some(1), BRIEF));
+        assert!(spawned(&actions).is_some(), "{actions:?}");
+        assert!(
+            !actions
+                .iter()
+                .any(|action| matches!(action, Action::Draw(_))),
+            "{actions:?}"
+        );
+        assert_eq!(*supervisor.state(), LibraryState::Starting { shown: true });
+    }
+
     #[test]
     fn a_core_result_for_an_earlier_server_is_ignored() {
         let (mut supervisor, generation) = started();
@@ -630,10 +738,7 @@ mod tests {
             ONE_SECOND,
             Event::OneSecondPassed { generation }
         )));
-        assert_eq!(
-            supervisor.handle(Event::Spawned),
-            vec![Action::MakeCore { generation }]
-        );
+        assert_eq!(supervisor.handle(Event::Spawned), waiting(generation));
         assert_eq!(
             supervisor.handle(Event::CoreMade { generation }),
             vec![Action::Draw(LibraryState::Ready)]

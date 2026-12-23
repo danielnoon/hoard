@@ -52,7 +52,7 @@ class ViewerLogicTest {
         count: ULong? = 1204uL,
         tile: ULong? = 14uL,
         hasNext: Boolean = true,
-    ) = ViewerState(position, count, tile, position != 0uL, hasNext, item, status, null)
+    ) = ViewerState(position, count, tile, tile, position != 0uL, hasNext, item, status, null)
 
     @Test
     fun the_title_is_the_items_title_else_its_file_name_else_nothing() {

@@ -165,8 +165,10 @@ Kotlin is not built here: the CI job `android` builds it and runs its tests.
 
 ## State
 
-Approved by the owner, 2026-12-23. Nothing is built yet.
+Approved by the owner, 2026-12-23. Steps 1 to 9 are built with their unit tests
+(`grid/departed.rs`, `grid/departed/tests.rs`).
 
 ## Next step
 
-The implementer builds steps 1 to 11, in order.
+The integration tests of step 10 in `tests/viewer.rs` and `tests/grid.rs`, then step 11,
+`docs/design/core.md`.

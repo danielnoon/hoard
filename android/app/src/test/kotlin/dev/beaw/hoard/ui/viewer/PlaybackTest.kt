@@ -56,7 +56,7 @@ class PlaybackTest {
     ) = ViewerItem(id, kind, "Clip", null, file, subtitles, cover, null, true, false)
 
     private fun state(item: ViewerItem?, status: ViewerStatus = ViewerStatus.Ready) =
-        ViewerState(0uL, 3uL, 0uL, false, true, item, status, null)
+        ViewerState(0uL, 3uL, 0uL, 0uL, false, true, item, status, null)
 
     private fun view(item: ViewerItem?, attempt: Int = 0, failed: PlayFailure? = null): ViewerView {
         val s = state(item)

@@ -569,6 +569,7 @@ mod tests {
             position: Some(0),
             count: Some(1),
             tile: Some(0),
+            tile_after: Some(0),
             has_previous: false,
             has_next: false,
             item: None,

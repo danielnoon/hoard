@@ -268,6 +268,7 @@ mod tests {
             position: Some(11),
             count: Some(1204),
             tile: Some(11),
+            tile_after: Some(11),
             has_previous: true,
             has_next: true,
             item,

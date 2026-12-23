@@ -177,7 +177,6 @@ fn found(job: &SearchJob, total: u64) -> SearchOutcome {
         Answer {
             total,
             until: Some(9),
-            offset: 0,
             tiles: vec![],
             orders: Some(("added:desc".into(), "added:desc".into())),
         },

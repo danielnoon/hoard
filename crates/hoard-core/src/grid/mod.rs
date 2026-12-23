@@ -9,7 +9,7 @@
 //! reads again, or says the place may have changed, as [`data::react`] decides.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use hoard_api::{
     CollectionId, CollectionItemsQuery, CollectionsQuery, ErrorCode, Field, GridQuery, ItemId,
@@ -24,15 +24,15 @@ use crate::listener::{ListenerError, Listeners};
 use crate::query::{QueryState, TextUnits};
 use crate::runtime::{Core, Task};
 use crate::shell::{Place, ShellCollectionKind};
+use crate::states::{self, StateError};
 use crate::viewer::ItemViewer;
 
 mod data;
+mod departed;
 mod records;
 mod search;
 
-use data::{
-    Data, Forget, Job, ListKind, Notice, PAGE, Reaction, Step, react, react_to_reset, same_items,
-};
+use data::{Data, Forget, Job, ListKind, Notice, PAGE, Reaction, Step, react_to_reset, same_items};
 pub use records::{
     ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridSearch,
     GridState, GridStatus, ItemKind, PathStep, RecentSearch, SearchAnswer, SearchView, SortField,
@@ -83,6 +83,8 @@ pub(crate) struct Peek {
     /// The tile asked for, `Waiting` while it is not loaded; `None` while the children's
     /// count is not known.
     pub tile: Option<Tile>,
+    /// The tile the grid will hold for the item once its last viewer is dropped.
+    pub tile_after: Option<u64>,
     /// Why the read of the page holding the tile failed, until asked for again.
     pub tile_failure: Option<GridFailure>,
 }
@@ -91,7 +93,6 @@ pub(crate) struct Peek {
 struct Answer {
     total: u64,
     until: Option<i64>,
-    offset: u64,
     tiles: Vec<Tile>,
     /// The order in force and the place's default, for a list of items.
     orders: Option<(String, String)>,
@@ -114,10 +115,7 @@ impl Inner {
             let mut data = self.data.lock().expect("grid lock");
             let before = data.state.clone();
             let result = change(&mut data);
-            if data.reload_pending && !data.learning() {
-                data.begin_generation(true);
-            }
-            data.derive();
+            data.follow_up();
             if data.state != before {
                 data.version += 1;
                 self.wake.notify_one();
@@ -184,12 +182,20 @@ impl Inner {
                     data.fields_answered(fields);
                 });
             }
-            Job::Page { list, page, until } => {
-                let answer = self.read_page(list, page, until, sort).await;
+            Job::Page {
+                list,
+                page,
+                until,
+                offset,
+                limit,
+                departures,
+            } => {
+                let answer = self.read_page(list, (offset, limit), until, sort).await;
                 if self.stopped.load(Ordering::SeqCst) {
                     return;
                 }
-                let forget = self.mutate(|data| data.answered(generation, list, page, answer));
+                let forget =
+                    self.mutate(|data| data.answered((generation, departures), list, page, answer));
                 self.forget(forget);
             }
         }
@@ -251,6 +257,12 @@ impl Inner {
         }
     }
 
+    /// Whether what is told of `library` is this grid's to hear.
+    fn follows(&self, library: &(String, i64)) -> bool {
+        !self.stopped.load(Ordering::SeqCst)
+            && (library.0.as_str(), library.1) == (self.library.as_str(), self.device)
+    }
+
     fn place(&self) -> Place {
         self.data.lock().expect("grid lock").place()
     }
@@ -268,6 +280,7 @@ impl Inner {
             tile: position
                 .zip(children)
                 .map(|(position, children)| data.tile_at(children + position)),
+            tile_after: position.and_then(|position| data.tile_after(position)),
             tile_failure: position
                 .and_then(|position| data.items.failed.get(&((position / PAGE) as u32)).cloned()),
         }
@@ -281,12 +294,10 @@ impl Inner {
         id
     }
 
-    /// Counts a viewer out and forgets the tile it wanted.
+    /// Counts a viewer out and forgets the tile it wanted; after the last, the grid
+    /// catches up with what this device took out of it.
     pub(crate) fn close_viewer(self: &Arc<Self>, viewer: u64) {
-        self.mutate(|data| {
-            data.viewers.remove(&viewer);
-            data.viewing.remove(&viewer);
-        });
+        self.mutate(|data| data.close_viewer(viewer));
     }
 
     /// Asks for the tile at `tile` to be read for `viewer`, besides the ones shown and
@@ -328,11 +339,10 @@ impl Inner {
     async fn read_page(
         &self,
         list: ListKind,
-        page: u32,
+        (offset, limit): (u32, u32),
         until: Option<i64>,
         sort: Option<String>,
     ) -> Result<Answer, ClientError> {
-        let (offset, limit) = (page * PAGE as u32, PAGE as u32);
         let grid_query = |sort| GridQuery {
             offset,
             limit,
@@ -397,7 +407,6 @@ impl Inner {
                 Ok(Answer {
                     total: range.total,
                     until: range.until,
-                    offset: u64::from(range.offset),
                     tiles: range
                         .collections
                         .into_iter()
@@ -428,7 +437,6 @@ impl Inner {
                 Ok(Answer {
                     total: range.total,
                     until: range.until,
-                    offset: u64::from(range.offset),
                     tiles: range
                         .tags
                         .into_iter()
@@ -615,18 +623,7 @@ impl Inner {
 
     /// What a notice of changed items asks, done.
     fn items_changed(self: &Arc<Self>, items: &[ItemId], places: &[ApiPlace], device: Option<i64>) {
-        self.mutate(|data| {
-            data.note_during_search(places, device, self.device);
-            let holding = data.pages_holding(items);
-            // A search is touched by what touches All.
-            let place = if data.reading.is_some() {
-                Place::All
-            } else {
-                data.place()
-            };
-            let reaction = react(place, places, device, self.device, holding.is_some());
-            data.apply(reaction, holding);
-        });
+        self.mutate(|data| data.items_changed(items, places, device, self.device));
     }
 
     /// What a notice that names no items asks, done.
@@ -639,7 +636,37 @@ impl Inner {
     }
 }
 
+impl states::Observer for Inner {
+    fn taken(self: Arc<Self>, library: &(String, i64), item: ItemId, change: states::Change) {
+        if self.follows(library) {
+            let mut data = self.data.lock().expect("grid lock");
+            data.command_taken(item, change);
+        }
+    }
+
+    fn answered(
+        self: Arc<Self>,
+        library: &(String, i64),
+        item: ItemId,
+        change: states::Change,
+        result: &Result<(), StateError>,
+    ) {
+        if self.follows(library) {
+            self.mutate(|data| data.command_answered(item, change, result));
+        }
+    }
+}
+
 impl Data {
+    /// Begins the reload that waited for the first reads, once they have answered or
+    /// failed, and brings the state up to date: what follows every change.
+    fn follow_up(&mut self) {
+        if self.reload_pending && !self.learning() {
+            self.begin_generation_keeping_failure(true);
+        }
+        self.derive();
+    }
+
     /// Asks for the pages to be read again with the same snapshot. A page whose refresh
     /// read is already out may have been read before this change, so it is read once
     /// more after that read answers.
@@ -666,7 +693,7 @@ impl Data {
             },
             // While the first reads are out, one more reload waits for them.
             Reaction::ReloadNow if self.learning() => self.reload_pending = true,
-            Reaction::ReloadNow => self.begin_generation(true),
+            Reaction::ReloadNow => self.begin_generation_keeping_failure(true),
             Reaction::RefreshLoaded => {
                 if let Some(pages) = holding {
                     self.ask_refresh(pages);
@@ -760,35 +787,32 @@ impl Data {
         }
         let order = self.requested.take()?;
         self.state.order = None;
-        // A reload the app asked for goes on in the new generation, and a search's
-        // failure is not the place's to clear.
+        // A reload the app asked for goes on in the new generation.
         let refreshing = self.state.refreshing;
-        let failed_search = self
-            .failure_is_search
-            .then(|| self.failure.take())
-            .flatten();
-        self.begin_generation(false);
+        self.begin_generation_keeping_failure(false);
         self.state.refreshing = refreshing;
-        self.failure_is_search = failed_search.is_some();
-        self.failure = failed_search;
         Some(Forget::Order(order.to_string()))
     }
 
     /// Takes the answer of a read of a page, unless it was asked in an earlier
-    /// generation.
+    /// generation, or its items would be laid off their places: `asked` is the
+    /// generation and the count of departures it was asked for at.
     fn answered(
         &mut self,
-        generation: u64,
+        asked: (u64, u64),
         kind: ListKind,
         page: u32,
         answer: Result<Answer, ClientError>,
     ) -> Option<Forget> {
-        if self.generation != generation {
+        if self.generation != asked.0 {
             self.orphans = self.orphans.saturating_sub(1);
             return None;
         }
         self.list_mut(kind).in_flight.remove(&page);
-        let refreshing = kind == ListKind::Items && self.refresh.remove(&page);
+        // A page to read again that was evicted meanwhile is read as any other.
+        let refreshing = kind == ListKind::Items
+            && self.refresh.remove(&page)
+            && self.items.pages.contains_key(&page);
         // A page evicted meanwhile is not loaded, and is not read again.
         if self.refresh_again.remove(&page) && refreshing && self.items.pages.contains_key(&page) {
             self.refresh.insert(page);
@@ -806,7 +830,10 @@ impl Data {
                 // The read that learns the count fails the grid; a later one leaves its
                 // tiles waiting.
                 if self.list_mut(kind).learned {
-                    if !refreshing {
+                    if refreshing {
+                        // The change it was to read is not shown.
+                        self.state.may_have_changed = true;
+                    } else {
                         self.list_mut(kind).failed.insert(page, error.into());
                         self.nudge = true;
                     }
@@ -816,11 +843,30 @@ impl Data {
                 return forget;
             }
         };
+        let first_read = !self.list_mut(kind).learned;
+        if kind == ListKind::Items && !first_read {
+            // Asked for again: at once where it was asked for at another offset, and in
+            // doubt after the next answer to a command.
+            let misplaced = asked.1 != self.departures;
+            if misplaced || self.in_doubt(answer.total) {
+                if refreshing {
+                    self.refresh.insert(page);
+                }
+                if !misplaced {
+                    self.held.insert(page);
+                }
+                return None;
+            }
+        }
         if kind == ListKind::Items && self.reading.is_none() {
             self.just_set = false;
         }
+        // The count the library is to answer.
+        let expected = match kind {
+            ListKind::Children => self.children.total,
+            ListKind::Items => self.library_total(),
+        };
         let mut changed = false;
-        let first_read = !self.list_mut(kind).learned;
         if first_read {
             let list = self.list_mut(kind);
             list.learned = true;
@@ -834,22 +880,25 @@ impl Data {
                 self.state.default_order = parse(default);
             }
             changed |= self.drop_stale(kind);
-        } else if self.list_mut(kind).total != Some(answer.total) {
+        } else if expected != Some(answer.total) {
             // The place changed under the snapshot: what is on screen stays.
             self.state.may_have_changed = true;
         }
-        let page = (answer.offset / PAGE) as u32;
+        let tiles = match kind {
+            ListKind::Children => answer.tiles,
+            ListKind::Items => self.lay(page, answer.tiles),
+        };
         if refreshing && !first_read {
             // A refreshed page changes in place only if nothing moved.
             let same = self.items.pages.get(&page).is_some_and(|old| {
-                same_items(&old.tiles, &answer.tiles) && self.items.total == Some(answer.total)
+                same_items(&old.tiles, &tiles) && expected == Some(answer.total)
             });
             if same {
-                changed |= self.store(kind, page, answer.tiles);
+                changed |= self.store(kind, page, tiles);
             } else {
                 self.state.may_have_changed = true;
             }
-        } else if answer.tiles.is_empty() {
+        } else if tiles.is_empty() {
             self.list_mut(kind).failed.insert(
                 page,
                 GridFailure::Failed {
@@ -858,7 +907,7 @@ impl Data {
             );
             self.nudge = true;
         } else {
-            changed |= self.store(kind, page, answer.tiles);
+            changed |= self.store(kind, page, tiles);
         }
         if kind == ListKind::Items {
             changed |= self.evict();
@@ -874,7 +923,6 @@ fn items_answer(range: hoard_api::GridRange, client: &ApiClient) -> Result<Answe
     Ok(Answer {
         total: range.total,
         until: range.until,
-        offset: u64::from(range.offset),
         tiles: range
             .items
             .into_iter()
@@ -967,6 +1015,9 @@ impl GridModel {
             changes: watch::channel(0).0,
             next_viewer: AtomicU64::new(1),
         });
+        // Before any viewer of it: a viewer told of an answer finds the grid told too.
+        let observer: Weak<Inner> = Arc::downgrade(&inner);
+        inner.shared.states.observe(observer);
         let announcer = core.spawn(inner.clone().announce());
         let events = core.spawn(follow_events(inner.clone(), stream, updates));
         inner.pump();

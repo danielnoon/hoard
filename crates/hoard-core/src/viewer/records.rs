@@ -22,6 +22,11 @@ pub struct ViewerState {
     /// The grid's tile to scroll to: the position after the grid's children. `None`
     /// for one item, and until the grid's children are counted.
     pub tile: Option<u64>,
+    /// The tile the grid will hold for the item once its last viewer is dropped, the
+    /// items this device took out of the grid gone: for one of those, the tile that takes
+    /// its place, or the last. `None` where no item will be left, for one item, and until
+    /// the counts are known.
+    pub tile_after: Option<u64>,
     pub has_previous: bool,
     pub has_next: bool,
     /// What is known of the item, at once from the grid when there is one.

@@ -227,7 +227,7 @@ class DetailsTest {
     // --- The state of the section: on numbers, so on virtual time ---
 
     private fun viewer(details: Details? = null, status: ViewerStatus = ViewerStatus.Ready) =
-        ViewerState(0uL, 1uL, 0uL, false, false, null, status, details)
+        ViewerState(0uL, 1uL, 0uL, 0uL, false, false, null, status, details)
 
     @Test
     fun the_details_are_shown_once_read() {

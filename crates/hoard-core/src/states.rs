@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, Weak};
 
 use hoard_api::{ErrorCode, ItemId, ItemStateChange};
@@ -98,8 +99,12 @@ impl Change {
 /// A library and the device it is used as.
 type Library = (String, i64);
 
-/// A view-model that is told what became of each command.
+/// A view-model that is told of each command and what became of it.
 pub(crate) trait Observer: Send + Sync {
+    /// The command `change` of `item` was taken. Called before it can be sent, on the
+    /// thread that took it, with no lock of [`ItemStates`] held.
+    fn taken(self: Arc<Self>, _library: &Library, _item: ItemId, _change: Change) {}
+
     /// The command `change` of `item` was answered. Called on a core thread with no lock
     /// of [`ItemStates`] held, before the command's own future is answered.
     fn answered(
@@ -130,7 +135,7 @@ pub(crate) struct ItemStates {
 }
 
 impl ItemStates {
-    /// Tells `observer` of every answer from now on, for as long as it lives.
+    /// Tells `observer` of every command and answer from now on, for as long as it lives.
     pub(crate) fn observe(&self, observer: Weak<dyn Observer>) {
         let mut observers = self.observers.lock().expect("observers lock");
         observers.retain(|observer| observer.strong_count() > 0);
@@ -147,6 +152,9 @@ impl ItemStates {
         item: ItemId,
         change: Change,
     ) -> Answer {
+        for observer in self.observers() {
+            observer.taken(&library, item, change);
+        }
         let (answer, wait) = oneshot::channel();
         let key = (library, item);
         let mut start = false;
@@ -191,8 +199,8 @@ impl ItemStates {
 }
 
 /// The queue of one item while its sender runs. When the sender ends by a panic, or with
-/// the core, the queue goes with it: its futures are answered `Failed`, and a later
-/// command starts a new sender.
+/// the core, the queue goes with it: the observers are told and its futures answered
+/// `Failed`, and a later command starts a new sender.
 struct Sending {
     states: Arc<ItemStates>,
     key: (Library, ItemId),
@@ -210,6 +218,15 @@ impl Drop for Sending {
             Ok(mut queues) => queues.remove(&self.key),
             Err(_) => None,
         };
+        let (library, item) = &self.key;
+        // An observer that panicked before may again, which must not leave this drop.
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            for command in left.iter().flatten() {
+                for observer in self.states.observers() {
+                    observer.answered(library, *item, command.change, &Err(not_sent()));
+                }
+            }
+        }));
         // With the lock released: this wakes the futures that wait.
         drop(left);
     }
@@ -252,11 +269,13 @@ async fn send(mut sending: Sending) {
 /// The answer to a command; the wait ends unanswered only when the task that sends it
 /// panicked or the core stopped.
 pub(crate) async fn answer_of(wait: Answer) -> Result<(), StateError> {
-    wait.await.unwrap_or_else(|_| {
-        Err(StateError::Failed {
-            detail: "the task that sent it panicked, or the core stopped".into(),
-        })
-    })
+    wait.await.unwrap_or_else(|_| Err(not_sent()))
+}
+
+fn not_sent() -> StateError {
+    StateError::Failed {
+        detail: "the task that sent it panicked, or the core stopped".into(),
+    }
 }
 
 #[cfg(test)]
@@ -336,6 +355,29 @@ mod tests {
         }
     }
 
+    /// Counts the commands taken and those answered.
+    #[derive(Default)]
+    struct Told {
+        taken: AtomicUsize,
+        answered: AtomicUsize,
+    }
+
+    impl Observer for Told {
+        fn taken(self: Arc<Self>, _: &Library, _: ItemId, _: Change) {
+            self.taken.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn answered(
+            self: Arc<Self>,
+            _: &Library,
+            _: ItemId,
+            _: Change,
+            _: &Result<(), StateError>,
+        ) {
+            self.answered.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
     #[tokio::test]
     async fn a_panic_in_a_send_fails_the_items_commands_and_a_later_one_is_sent() {
         let http = Arc::new(PanicsOnce {
@@ -345,6 +387,9 @@ mod tests {
         let core = Core::new().unwrap();
         let states = Arc::new(ItemStates::default());
         let item = ItemId::new_v7(1, [7; 10]);
+        let told = Arc::new(Told::default());
+        let observer: Weak<Told> = Arc::downgrade(&told);
+        states.observe(observer);
         let take = || {
             let client = ApiClient::local(http.clone());
             let library = ("lib".to_owned(), 1);
@@ -353,6 +398,7 @@ mod tests {
         };
         // The second waits for its turn when the first panics.
         let (first, second) = (take(), take());
+        assert_eq!(told.taken.load(Ordering::SeqCst), 2);
         http.go.add_permits(1);
         for answer in [first.await, second.await] {
             let answer = answer.expect("the command is answered");
@@ -361,6 +407,8 @@ mod tests {
                 "{answer:?}"
             );
         }
+        // Whoever counts the commands out is told of each.
+        assert_eq!(told.answered.load(Ordering::SeqCst), 2);
         let later = take();
         http.go.add_permits(1);
         assert_eq!(later.await.expect("the command is answered"), Ok(()));

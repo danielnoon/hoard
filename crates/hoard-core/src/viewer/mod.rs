@@ -256,6 +256,7 @@ impl Inner {
             }
             data.state.count = counts.items;
             data.state.tile = None;
+            data.state.tile_after = None;
             if let Target::Position(position) = data.target {
                 data.state.position = Some(position);
                 data.state.tile = counts.children.map(|children| children + position);
@@ -266,21 +267,20 @@ impl Inner {
                 if let Some(tile) = data.state.tile {
                     grid.want(self.viewer, Some(tile));
                 }
+                let peek = grid.peek(Some(position));
+                data.state.tile_after = peek.tile_after;
                 if data.state.item.is_none() && data.absent.is_none() {
                     if counts.items == Some(0) {
                         data.absent = Some(Absent::Gone);
-                    } else {
-                        let peek = grid.peek(Some(position));
-                        if let Some(Tile::Item { item }) = peek.tile {
-                            let mut shown = from_tile(&item);
-                            if let Ok(id) = shown.id.parse() {
-                                shown.title = data.title_held(id, shown.title);
-                            }
-                            data.state.item = Some(shown);
-                            data.read = ReadStep::Needed;
-                        } else {
-                            tile_failure = peek.tile_failure;
+                    } else if let Some(Tile::Item { item }) = peek.tile {
+                        let mut shown = from_tile(&item);
+                        if let Ok(id) = shown.id.parse() {
+                            shown.title = data.title_held(id, shown.title);
                         }
+                        data.state.item = Some(shown);
+                        data.read = ReadStep::Needed;
+                    } else {
+                        tile_failure = peek.tile_failure;
                     }
                 }
             }
@@ -706,6 +706,7 @@ impl ItemViewer {
                     position: None,
                     count: None,
                     tile: None,
+                    tile_after: None,
                     has_previous: false,
                     has_next: false,
                     item: None,

@@ -1,10 +1,11 @@
 //! A grid's cached state and the rules that decide what to read next: pure, so that
 //! they are tested without a server (docs/design/core.md, "Bindings").
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use hoard_api::{ItemId, Place as ApiPlace, Sort};
 
+use super::departed::{Departed, Out};
 use super::records::{
     EmptyKind, GridFailure, GridOrder, GridState, GridStatus, SearchAnswer, Tile,
     sortable as sortable_fields,
@@ -79,6 +80,11 @@ pub(super) enum Job {
         list: ListKind,
         page: u32,
         until: Option<i64>,
+        /// The range to ask the library for, which the departed are not in.
+        offset: u32,
+        limit: u32,
+        /// `Data::departures` when it was asked for.
+        departures: u64,
     },
 }
 
@@ -155,6 +161,16 @@ pub(super) struct Data {
     pub search_refused: bool,
     /// What notices that came while it was out ask of the generation it installs.
     pub after_install: AfterInstall,
+    /// The items this device took out of the grid under an open viewer, by their
+    /// position among the items, which they keep.
+    pub departed: BTreeMap<u64, Departed>,
+    /// Counts the departures and returns: a read of items asked for before the latest
+    /// was asked for at the wrong offset.
+    pub departures: u64,
+    /// This device's commands on items' states not yet answered.
+    pub commands: HashMap<ItemId, Out>,
+    /// Pages of items not to ask for until a command is answered.
+    pub held: BTreeSet<u32>,
 }
 
 /// What the notices that touched a search while its first read was out ask for.
@@ -230,6 +246,10 @@ impl Data {
             search_out: false,
             search_refused: false,
             after_install: AfterInstall::default(),
+            departed: BTreeMap::new(),
+            departures: 0,
+            commands: HashMap::new(),
+            held: BTreeSet::new(),
         };
         data.derive();
         data
@@ -277,6 +297,7 @@ impl Data {
         }
         self.refresh.clear();
         self.refresh_again.clear();
+        self.forget_departed();
         if matches!(self.place(), Place::Collection { .. } | Place::Tag { .. }) {
             self.info = Step::Todo;
         }
@@ -286,6 +307,19 @@ impl Data {
         self.failure_is_search = false;
         self.state.may_have_changed = false;
         self.state.refreshing = false;
+    }
+
+    /// Begins a generation the app did not ask for, keeping a search's failure, which is
+    /// not the place's to clear: the place is read once the failure goes, with the search
+    /// ended or a new one's read begun.
+    pub(super) fn begin_generation_keeping_failure(&mut self, keep_tiles: bool) {
+        let failed_search = self
+            .failure_is_search
+            .then(|| self.failure.take())
+            .flatten();
+        self.begin_generation(keep_tiles);
+        self.failure_is_search = failed_search.is_some();
+        self.failure = failed_search;
     }
 
     /// The order the reads ask for: that of the search installed while the grid shows
@@ -451,17 +485,25 @@ impl Data {
                 if list.in_flight.contains(&page)
                     || (!list.learned && !list.in_flight.is_empty())
                     || list.failed.contains_key(&page)
+                    || (kind == ListKind::Items && self.held.contains(&page))
                     || (list.fresh(page) && !refreshing)
                 {
                     continue;
                 }
                 let until = list.until;
+                let (offset, limit) = match kind {
+                    ListKind::Children => (page * PAGE as u32, PAGE as u32),
+                    ListKind::Items => self.library_range(page),
+                };
                 self.list_mut(kind).in_flight.insert(page);
                 room -= 1;
                 jobs.push(Job::Page {
                     list: kind,
                     page,
                     until,
+                    offset,
+                    limit,
+                    departures: self.departures,
                 });
             }
         }
@@ -590,12 +632,17 @@ impl Data {
 
     /// Drops pages of items past [`MAX_ITEM_PAGES`], the farthest from the shown ones
     /// first, never one that a read would ask for again at the last `show` (the shown
-    /// pages and those beside). Returns whether any went.
+    /// pages and those beside), nor one with an item a command is out for. Returns whether
+    /// any went.
     pub(super) fn evict(&mut self) -> bool {
         let span = self.span(ListKind::Items);
         let center = span.map_or(0, |(lo, _)| (lo / PAGE) as u32);
         let (covering, near) = self.wanted(ListKind::Items);
-        let wanted: BTreeSet<u32> = covering.into_iter().chain(near).collect();
+        let wanted: BTreeSet<u32> = covering
+            .into_iter()
+            .chain(near)
+            .chain(self.pages_with_commands())
+            .collect();
         let mut dropped = false;
         while self.items.pages.len() > MAX_ITEM_PAGES {
             let others = self
@@ -619,20 +666,10 @@ impl Data {
         if items.is_empty() {
             return None;
         }
-        let mut pages = BTreeSet::new();
-        for id in items {
-            let id = id.to_string();
-            let page = self.items.pages.iter().find_map(|(page, loaded)| {
-                (loaded.fresh
-                    && loaded
-                        .tiles
-                        .iter()
-                        .any(|tile| matches!(tile, Tile::Item { item } if item.id == id)))
-                .then_some(*page)
-            })?;
-            pages.insert(page);
-        }
-        Some(pages)
+        items
+            .iter()
+            .map(|item| Some((self.position_of(*item)? / PAGE) as u32))
+            .collect()
     }
 }
 

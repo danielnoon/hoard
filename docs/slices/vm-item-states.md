@@ -56,7 +56,7 @@ Each is a test against a real server on a scratch library, unless it says otherw
 - A command over several items: M3.
 - Commands of `hoard-dev`: `item-change`, `item-delete` and `empty-trash` are there.
 - Issues #297, #191 and #192 are in the grid, which this slice does not change. #297 and
-  #191 are proposed for `vm-viewer-run`; #192 stays in the backlog.
+  #191 are taken by `vm-viewer-run`; #192 stays in the backlog.
 
 ## Plan
 
@@ -132,12 +132,12 @@ builds it and runs its tests. Say so in the report.
 
 ## Decisions made here
 
-None yet.
+- #297 and #191 go to `vm-viewer-run`; #192 stays in the backlog (owner, 2026-12-23).
 
 ## State
 
-Planned. Not approved.
+Approved by the owner, 2026-12-23. Nothing is built.
 
 ## Next step
 
-The owner approves the plan.
+Step 1 of the plan: `states.rs`, test first.

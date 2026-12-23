@@ -55,6 +55,9 @@ The owner chose the recommended option of each.
   put as the smallest change in the core, and was put to the owner again with the
   design. What the core cannot tell has left still shifts what is read after it (issue
   #315).
+- The build is two tracks where decision 0081 had one: `item-states` for the core,
+  whose second slice is that work in the grid, then `gnome-trash-inbox` for the app
+  (owner, 2026-12-23).
 - A slip of Ctrl+M can be undone for five seconds and not after, until M3 or
   `hoard-dev`.
 - An emptying started and then left is not seen from another place of the app; a

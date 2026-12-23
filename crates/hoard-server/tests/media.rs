@@ -458,7 +458,7 @@ async fn request_during_a_removal(
     let release = async {
         // A bound that turns a request that never re-checks into a failure.
         tokio::time::timeout(
-            std::time::Duration::from_secs(20),
+            hoard_server::scratch::HANG,
             waiting.wait_for(|waiting| waiting.pins == 1),
         )
         .await

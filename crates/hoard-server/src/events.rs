@@ -504,6 +504,7 @@ impl Subscription {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scratch::HANG;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     fn change(n: u8) -> ItemsChange {
@@ -578,9 +579,9 @@ mod tests {
             hidden: false,
         });
         loop {
-            let next = tokio::time::timeout(Duration::from_secs(5), subscription.next())
+            let next = tokio::time::timeout(HANG, subscription.next())
                 .await
-                .expect("the sentinel came within five seconds");
+                .expect("the sentinel came in time");
             match next {
                 Some(Next::Event(Published {
                     event: ServerEvent::ItemsChanged { items, .. },
@@ -966,7 +967,7 @@ mod tests {
             );
         }
         drop(sender);
-        tokio::time::timeout(Duration::from_secs(5), forwarder)
+        tokio::time::timeout(HANG, forwarder)
             .await
             .expect("the forwarder ends with its sender")
             .unwrap();
@@ -1089,7 +1090,7 @@ mod tests {
         is_parked.await.unwrap();
         let mut behind = events.subscribe(None);
         events.stop();
-        let ended = tokio::time::timeout(Duration::from_secs(5), waiting)
+        let ended = tokio::time::timeout(HANG, waiting)
             .await
             .expect("a waiting stream ends at once")
             .unwrap();

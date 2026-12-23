@@ -203,6 +203,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: basic
+      # With no cache to restore (a new set of build files, or an evicted entry) every
+      # plugin is downloaded, and Gradle reports a download that fails as "Plugin ... was
+      # not found" and gives up. Fetching them is tried again here, in a step that runs no
+      # test, so that no failure of the build or a test is retried.
+      - name: Fetch Gradle and its plugins
+        working-directory: android
+        run: |
+          for wait in 15 45 0; do
+            ./gradlew help --quiet --stacktrace && exit 0
+            echo "::warning::Gradle could not fetch its plugins"
+            sleep "$wait"
+          done
+          exit 1
       - run: cargo xtask android
 
   # The crates the Flatpak build needs, from Cargo.lock: the same command a local build

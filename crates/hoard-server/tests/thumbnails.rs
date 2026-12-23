@@ -14,13 +14,13 @@ use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
 use rusqlite::types::Value as Sql;
 use serde_json::{Value, json};
-use support::{Reply, Scratch, TestServer};
+use support::{HANG, Reply, Scratch, TestServer};
 use tokio::net::UnixStream;
 
 const OFFSET_TYPE: &str = "application/offset+octet-stream";
 
 /// How long a test waits for a job.
-const JOB_WAIT: Duration = Duration::from_secs(20);
+const JOB_WAIT: Duration = HANG;
 
 /// Makes a file with `ffmpeg` in `dir` and returns its bytes. `args` come before the
 /// output's name.

@@ -48,7 +48,7 @@ use hoard_server::{ServeOptions, Server};
 
 #[path = "../../src/scratch.rs"]
 mod scratch;
-pub use scratch::Scratch;
+pub use scratch::{HANG, Scratch};
 
 /// A server running in this test's runtime on its own scratch library. Stopped when
 /// dropped.
@@ -115,7 +115,7 @@ impl TestServer {
                 }
             }
         };
-        tokio::time::timeout(Duration::from_secs(20), reconciled)
+        tokio::time::timeout(HANG, reconciled)
             .await
             .expect("the reconcile at the start finished");
         server
@@ -451,16 +451,17 @@ impl TestServer {
             .expect("the device is there")
     }
 
-    /// Waits, up to five seconds, until the database says a device was last seen at
+    /// Waits, up to [`HANG`], until the database says a device was last seen at
     /// `at`: the boundary records it after answering.
     pub async fn seen_at(&self, device: i64, at: i64) {
-        for _ in 0..500 {
+        let deadline = std::time::Instant::now() + HANG;
+        while std::time::Instant::now() < deadline {
             if self.last_seen(device).await == Some(at) {
                 return;
             }
             #[allow(
                 clippy::disallowed_methods,
-                reason = "a poll: nothing announces the boundary's last-seen write; 500 tries bound it"
+                reason = "a poll: nothing announces the boundary's last-seen write; HANG bounds it"
             )]
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
@@ -569,10 +570,10 @@ impl TestServer {
     pub async fn socket_closed(&self) {
         let started = std::time::Instant::now();
         while UnixStream::connect(&self.socket).await.is_ok() {
-            assert!(started.elapsed() < EVENT_WAIT, "the socket stayed open");
+            assert!(started.elapsed() < HANG, "the socket stayed open");
             #[allow(
                 clippy::disallowed_methods,
-                reason = "a poll: nothing announces that the socket closed; EVENT_WAIT bounds it"
+                reason = "a poll: nothing announces that the socket closed; HANG bounds it"
             )]
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -843,9 +844,6 @@ fn sentinel_of(data: &serde_json::Value) -> Option<String> {
         .then(|| id.to_owned())
 }
 
-/// How long a test waits for something an event stream should carry.
-const EVENT_WAIT: Duration = Duration::from_secs(5);
-
 /// An open event stream, read as it arrives.
 pub struct EventStream {
     pub status: u16,
@@ -879,16 +877,18 @@ impl EventStream {
     }
 
     /// The next block of lines, a keep-alive comment included; `None` once the stream
-    /// has ended. Panics if none arrives within five seconds.
+    /// has ended. Panics if none arrives within
+    /// [`HANG`].
     pub async fn next_block(&mut self) -> Option<String> {
-        tokio::time::timeout(EVENT_WAIT, self.block())
+        tokio::time::timeout(HANG, self.block())
             .await
-            .expect("the event stream carried something within five seconds")
+            .expect("the event stream carried something in time")
     }
 
     /// The next event, skipping keep-alives, the opening ID (kept in
     /// [`EventStream::opening`]) and the sentinels of [`EventStream::quiet`]; `None` once
-    /// the stream has ended. Panics if none arrives within five seconds.
+    /// the stream has ended. Panics if none arrives within
+    /// [`HANG`].
     pub async fn next(&mut self) -> Option<Event> {
         let next = async {
             loop {
@@ -898,16 +898,16 @@ impl EventStream {
                 }
             }
         };
-        tokio::time::timeout(EVENT_WAIT, next)
+        tokio::time::timeout(HANG, next)
             .await
-            .expect("the event stream carried an event within five seconds")
+            .expect("the event stream carried an event in time")
     }
 
-    /// The next event or sentinel, skipping keep-alives, within five seconds.
+    /// The next event or sentinel, skipping keep-alives, within [`HANG`].
     async fn next_raw(&mut self) -> Option<Event> {
-        tokio::time::timeout(EVENT_WAIT, self.event())
+        tokio::time::timeout(HANG, self.event())
             .await
-            .expect("the event stream carried an event within five seconds")
+            .expect("the event stream carried an event in time")
     }
 
     /// The next event, which must be there; its `data`.
@@ -945,7 +945,7 @@ impl EventStream {
         }
     }
 
-    /// Waits until the stream ends, which must be within five seconds and with no event
+    /// Waits until the stream ends, which must be within [`HANG`] and with no event
     /// before.
     pub async fn ends(&mut self) {
         let event = self.next().await;

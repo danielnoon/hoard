@@ -10,7 +10,7 @@ use hoard_api::{
 use hoard_core::api::{ApiClient, ClientError, GridPlace};
 use hoard_core::grid::GridStatus;
 use hoard_core::http::HttpMethod;
-use hoard_core::http::testing::{At, GatedClient};
+use hoard_core::http::testing::{At, GatedClient, HANG};
 use hoard_core::libraries::{BUNDLED_ID, HoardCore, LibraryRole};
 use hoard_core::listener::ListenerError;
 use hoard_core::query::TextUnits;
@@ -68,7 +68,7 @@ impl ShellListener for Recorder {
     }
 }
 
-const SOON: Duration = Duration::from_secs(5);
+const SOON: Duration = HANG;
 
 fn connected(state: &ShellState) -> bool {
     state.connection == ShellConnection::Connected
@@ -761,9 +761,7 @@ async fn a_server_that_stops_gives_retrying_and_when_it_returns_the_data_is_read
     // What was known stays.
     assert_eq!(state.inbox_count, Some(1));
     harness.resume().await;
-    recorder
-        .until("connected again", Duration::from_secs(15), connected)
-        .await;
+    recorder.until("connected again", SOON, connected).await;
     tokio::time::timeout(SOON, async {
         while count(&desktop.requests, "GET /API/ME") == reads {
             #[allow(
@@ -927,7 +925,7 @@ async fn a_role_the_shell_reads_again_is_kept_in_the_entry_and_the_file() {
     harness.pause().await;
     harness.resume().await;
     recorder
-        .until("the new role", Duration::from_secs(15), |s| {
+        .until("the new role", SOON, |s| {
             s.role == Some(LibraryRole::Editor)
         })
         .await;

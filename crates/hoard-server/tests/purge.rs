@@ -13,10 +13,10 @@ use hoard_server::items::{self, NewItem, NewVersion};
 use hoard_server::{ServeOptions, Server};
 use hyper::Method;
 use serde_json::{Value, json};
-use support::{ItemSpec, Scratch, TestServer};
+use support::{HANG, ItemSpec, Scratch, TestServer};
 
 /// How long a test waits for a job.
-const JOB_WAIT: Duration = Duration::from_secs(20);
+const JOB_WAIT: Duration = HANG;
 
 const EMPTY: &str = "/api/trash/empty";
 

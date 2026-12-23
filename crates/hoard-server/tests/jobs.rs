@@ -3,14 +3,12 @@
 
 mod support;
 
-use std::time::Duration;
-
 use hoard_api::{JobHappened, ServerEvent};
 use hoard_server::db::{self, Database};
 use hoard_server::events::Next;
 use hoard_server::{ServeOptions, Server};
 use rusqlite::OptionalExtension;
-use support::Scratch;
+use support::{HANG, Scratch};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn opening_a_library_recovers_its_jobs() {
@@ -95,7 +93,7 @@ async fn every_event_of_a_job_that_runs_at_the_start_reaches_the_hub() {
             }
         }
     };
-    let seen = tokio::time::timeout(Duration::from_secs(20), reconcile)
+    let seen = tokio::time::timeout(HANG, reconcile)
         .await
         .expect("the reconcile's end reaches the hub");
     assert_eq!(seen.first(), Some(&JobHappened::Started { attempt: 1 }));

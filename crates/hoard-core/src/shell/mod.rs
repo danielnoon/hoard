@@ -651,6 +651,7 @@ mod tests {
 
     use super::*;
     use crate::events::EventStream;
+    use crate::http::testing::HANG;
     use crate::http::{
         HttpClient, HttpError, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead,
         OpenResponse, ResponseBody, StreamTimeouts,
@@ -751,7 +752,7 @@ mod tests {
         states: &mut tokio::sync::mpsc::UnboundedReceiver<ShellState>,
         ok: impl Fn(&ShellState) -> bool,
     ) {
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(HANG, async {
             while let Some(state) = states.recv().await {
                 if ok(&state) {
                     return;
@@ -803,7 +804,7 @@ mod tests {
         until(&mut states, |s| s.connection != ShellConnection::Connecting).await;
         assert!(shell.inner.retry.lock().unwrap().is_some());
         shell.unwatch(id);
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(HANG, async {
             while shell.inner.retry.lock().unwrap().is_some() {
                 tokio::task::yield_now().await;
             }
@@ -910,13 +911,10 @@ mod tests {
         /// Waits until `n` reads of `me` have been made.
         async fn me_reads(&self, n: usize) {
             let mut seen = self.read.subscribe();
-            tokio::time::timeout(
-                Duration::from_secs(10),
-                seen.wait_for(|_| self.at("me").len() >= n),
-            )
-            .await
-            .expect("the reads were made")
-            .unwrap();
+            tokio::time::timeout(HANG, seen.wait_for(|_| self.at("me").len() >= n))
+                .await
+                .expect("the reads were made")
+                .unwrap();
         }
     }
 

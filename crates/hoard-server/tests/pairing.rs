@@ -5,7 +5,7 @@ mod support;
 use hoard_api::Role;
 use hyper::Method;
 use serde_json::{Value, json};
-use support::{Reply, TestServer};
+use support::{HANG, Reply, TestServer};
 
 fn assert_error(reply: &Reply, status: u16, code: &str) {
     assert_eq!(reply.status, status, "{reply:?}");
@@ -568,7 +568,7 @@ async fn the_hourly_sweep_prunes_old_pairing_codes() {
     tokio::task::yield_now().await;
     tokio::time::resume();
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + HANG;
     loop {
         if server.get(&format!("/api/codes/{old_id}")).await.status == 404 {
             break;
@@ -579,7 +579,7 @@ async fn the_hourly_sweep_prunes_old_pairing_codes() {
         );
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the hourly sweep; the 5 s deadline above bounds it"
+            reason = "a poll: nothing announces the hourly sweep; the deadline above bounds it"
         )]
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }

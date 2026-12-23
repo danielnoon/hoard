@@ -487,7 +487,7 @@ mod tests {
     use super::*;
 
     /// A bound that turns a hang into a failure.
-    const LIMIT: Duration = Duration::from_secs(10);
+    const LIMIT: Duration = hoard_core::http::testing::HANG;
 
     #[test]
     fn the_originals_are_kept_in_the_profiles_folder() {

@@ -522,20 +522,26 @@ start one item late for each item that left before it. So:
 - **A range asked for before a departure or a return was recorded and answered after
   it** is dropped and asked for again at once. A read that failed is met as a failure
   whenever it was asked for.
-- **Every new generation forgets the departed**, as the drop of the last viewer does: a
-  reload, a new order or a search the app asks for, a reload that waited for the first
-  reads or for a stray's answer (below), one after a search is installed, and the one
-  after a refused order. What an open viewer steps to after one that keeps the place's
-  order is not settled (`vm-viewer-run`).
+- **A reload in the same order keeps the departed** while a viewer is open, whoever asked
+  for it: the app, or the core for a change it could not place
+  ([decision 0084](../decisions/0084-a-reload-under-a-viewer-keeps-the-departed.md)). They
+  stay at their positions, the count is what the new reads say and the departed, and
+  `position` and what a step shows stay as they were. Should another device have
+  shortened the list so far that a departed item would lie past its end, it moves up to
+  the end. A departed item that the new reads find in the library is departed no more.
+- **A new order and a new search forget the departed**, as does the end of a search and a
+  refused order: the run is another one, and the viewer keeps its position in it.
 - **A stray** is an item with a command not yet answered that the grid held from before
   its present reads: its page was not read again yet when the command was taken, or a
   generation began with the command out for an item held or departed. Whether the new
   reads count it is not known. While it is not loaded, its command counts as one that
-  may change the total, and the notice of it is left alone; its answer, well, reloads the
-  grid once the first reads have landed, where the change can take the item out or bring
-  it in. Loaded before the answer, it departs as any other. An item the grid never held
-  reloads nothing. The late notice of a command answered well, for an item the grid had
-  accounted for and holds no more, is left alone too.
+  may change the total, and the notice of it is left alone. Its answer, well, where the
+  change takes the item out or brings it in, makes it depart from the position it was
+  held at, or return, and reloads the grid once the first reads have landed; after a new
+  order or search there is no such position, and the grid only reloads. Loaded before the
+  answer, it departs as any other. An item the grid never held reloads nothing. The late
+  notice of a command answered well, for an item the grid had accounted for and holds no
+  more, is left alone too.
 - **A departed item whose command got no answer** (`NoAnswer`) is uncertain, since the
   library may have brought it back: its next notice is met as another device's, unless a
   command answered well came first.
@@ -1146,8 +1152,10 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
     is met as another device's is, but for the items this device's commands took out,
     which keep their places (the loaded pages of the items it names read again in
     place, `may_have_changed` when one moved or left or is not loaded; this device's
-    `tags_changed` is left alone), and only `count` and `has_next` follow the grid. A reload, a new order or a search the app asks for still moves the
-    grid, and the viewer then shows whatever is at its position. `count` is `None` until
+    `tags_changed` is left alone), and only `count` and `has_next` follow the grid. A new order, a
+    search, or a reload of a place another device changed may still move the grid under
+    the viewer, which keeps its position and the item it shows until it steps; what this
+    device took out keeps its place over a reload. `count` is `None` until
     the grid's count is known (and for one item); `tile`, `tile_after`, `has_previous` and
     `has_next` follow the position. When the last viewer is dropped, a grid with items
     departed takes them out and reloads. A position past the last item, as a tile

@@ -124,3 +124,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0081](0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md) | The GNOME app acts on the Inbox and the Trash in M2, one item at a time | Accepted; the undo of a mark is set by 0083 |
 | [0082](0082-one-trashed-item-can-be-deleted-for-good.md) | One trashed item can be deleted for good, by an admin, in the request itself | Accepted |
 | [0083](0083-how-the-gnome-app-acts-on-one-items-state.md) | How the GNOME app acts on one item's Inbox and Trash state | Accepted |
+| [0084](0084-a-reload-under-a-viewer-keeps-the-departed.md) | A reload under an open viewer keeps the items this device took out at their places | Accepted |

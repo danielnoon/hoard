@@ -77,7 +77,9 @@ is that position less the departed before it.
      of it was left alone meanwhile.
    - `departures: u64`, counted at every departure and return.
    - `held: BTreeSet<u32>`, pages not to ask for until a command is answered (step 4).
-   - A generation (`begin_generation`) empties `departed` and `held` and keeps `commands`.
+   - A generation (`begin_generation`) empties `held` and keeps `commands`; it keeps
+     `departed` when a viewer is open and the order stays, and empties it otherwise
+     (replanned, decision 0084).
 2. **What takes an item out, and back.** By what the grid shows: every item not in the
    Trash (All, a tag, a collection, and a search but one in the scope of the Inbox): out by
    `MoveToTrash`. The Inbox and a search in its scope: out by `MoveToTrash` and
@@ -162,6 +164,8 @@ Kotlin is not built here: the CI job `android` builds it and runs its tests.
 ## Decisions made here
 
 - #297 and #191 are taken, #192 is not (owner, 2026-12-23).
+- A reload in the same order under an open viewer keeps the departed (owner, 2026-12-23,
+  decision 0084).
 
 ## State
 
@@ -181,50 +185,34 @@ built, with their part of `core.md`. Beyond the round's words: the grid remember
 items whose command was answered well (`Data::accounted`), since the notice can come after
 the reload the answer began and would show the pill.
 
-**Open question, item 1's last sentence and item 4's viewer.** A viewer does skip items
-after a new generation: it keeps its position and the item it shows, while the run closes
-up. Seen against a real server: on item 210 of 250 with its page stale, moved to the Trash,
-`next()` shows item 212; with items 0 to 2 departed and the viewer on 5, a reload the app
-asks for makes `next()` show item 9. Recommended: a reload in the same order under an open
-viewer keeps the departed at their positions, and a stray answered well departs at the
-position it was held at, so that nothing moves until the last viewer is dropped.
+The question of what a viewer steps to after a reload is answered (owner, 2026-12-23): a
+reload in the same order keeps the departed at their places. Decision 0084 and `core.md`
+("A grid under an open viewer") are written to it; the code is not. The owner had it land
+in this track, with no pull request of its own.
 
 ## Next step
 
-The question above is answered, then built with an integration test through a viewer; the
-sentence "is not settled" in `core.md` goes.
+The implementer builds the kept departed, test first; then the orchestrator pushes, reads
+CI and closes the slice. Items 1 to 4 of the review's round are done but for this.
 
-The implementer builds the review's round, test first, then the orchestrator pushes,
-reads CI and closes the slice.
-
-1. **A command on an item whose page is stale.** After a generation begins with its tiles
-   kept, a viewer can show an item of a page not read again yet. A command that takes it
-   out is then not accounted for once the first reads have landed: `position_of` and
-   `leaving` see fresh pages alone, so the page is read without the item, its successor is
-   skipped and the pill shows. The same when the generation begins (a reload, a waiting
-   one, a search installed) after the command was taken. Wanted: a command remembers that
-   its item was held by this grid, stale, when it was taken, or held or departed when a
-   generation began with it out. While such an item is not loaded fresh, the command
-   counts as one that may change the total (`in_doubt`), its notice is left alone, and its
-   answer, well, makes the grid reload as the answer during the first reads does. Loaded
-   fresh before the answer, it departs as any other. An item the grid never held causes no
-   reload. Show too, by a test through a viewer or by the code, what an open viewer then
-   shows and steps to: no item is skipped.
-2. **A departed item whose returning command failed though the library may have made it**
-   (`NoAnswer`): its notice, coming after that answer, is dropped, and the item is then
-   laid twice. Wanted: such a departed item is remembered as uncertain, and its next
-   notice is met as another device's change is. A departed item whose commands were
-   answered well still has its notice left alone.
-3. **Tests across generations.** The randomized test also draws a reload the app asks for,
-   and one waiting for the first reads, with commands out and items departed, and a viewer
-   dropped and opened again; its end holds the same. The guards that keep it from a
-   departed item on an evicted page, and from evicting a page a pending notice names, get
-   a comment that says what they leave out.
-4. **core.md**: every new generation forgets the departed, not only those the app asks
-   for: also a reload that waited for the first reads, one after a search is installed,
-   and a refused order. It says what the viewer shows then. Items 1 and 2 go in too.
+1. **Data.** With a viewer open, a generation that keeps the place's (or the installed
+   search's) order keeps `departed`; every other generation forgets them, as now. The
+   first read of the items then asks at the library's offset, is laid around the departed,
+   and sets the count to its total plus the departed. A departed item past the end moves
+   up, in order, to the end. One the new reads find is departed no more, the pages read at
+   the wrong offset meanwhile being asked for again.
+2. **Strays** keep the position and tile they were held at. Their answer, well, departs
+   them there, or returns them, and reloads, since whether the present reads count the
+   change is not known. Making a same-order reload wait for the commands out, as it waits
+   for the first reads, is allowed if it makes this simpler: say so in `core.md`.
+3. With no viewer open nothing changes from what is built.
+4. **Tests.** Integration, through a viewer on a real server: the two sequences above that
+   skipped (item 210 of 250 with a stale page; items 0 to 2 departed, the viewer on 5, a
+   reload) now step to 211 and to 6, `position` and `count` unmoved, no pill. Unit: the
+   departed past a shortened end; a departed item found again; a new order and a new
+   search forget; the randomized test's reloads under a viewer keep every item once and in
+   order with the departed at their positions, before and after the reads land.
+5. `core.md` and the plan's step 1 follow whatever detail this settles.
 
 Left as they are: a departed item on an evicted page with `Restore` and `MoveToTrash` both
-out, and a returned item's late notice after its page was evicted (over 40 pages loaded and
-an undo far away); they are added to issue #315. An observer that panics after it was told
-is told twice: dropped, since a panic there is a defect of its own.
+out, and a returned item's late notice after its page was evicted; they are in issue #315.

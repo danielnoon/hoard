@@ -470,8 +470,9 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
 - [ ] `vm-viewer-run` (large; after `vm-item-states`): a grid under an open viewer
   keeps each item this device took out as departed, at its position, reads on past it
   with nothing skipped or shown twice, takes it back at an undo, meets its own
-  command's notice whichever of notice and answer comes first, and forgets the
-  departed and reloads in place when its last viewer is dropped, with no pill;
+  command's notice whichever of notice and answer comes first, keeps the departed over
+  a reload, and forgets them and reloads in place when its last viewer is dropped, with
+  no pill;
   `ViewerState::tile_after` says where the item will be then; a grid with no viewer
   reloads at a command's answer when no notice did it
   ([core.md](design/core.md#an-items-state), "The grids, with no viewer open" and "A

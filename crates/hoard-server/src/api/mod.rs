@@ -64,8 +64,8 @@ impl utoipa::PartialSchema for Binary {
 impl utoipa::ToSchema for Binary {}
 
 /// Counts detached handler tasks (commits, upload writes, deleting an item for good, and
-/// `write_and_publish`) in flight so [`crate::Server::run_draining_for`] can wait for them before closing the
-/// database (docs/design/server.md).
+/// `write_and_publish`) in flight so [`crate::Server::run_draining_for`] can wait for them
+/// before closing the database (docs/design/server.md).
 #[derive(Clone, Debug)]
 pub struct InFlight {
     count: Arc<watch::Sender<usize>>,

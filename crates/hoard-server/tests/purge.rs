@@ -7,11 +7,12 @@ mod support;
 
 use std::time::Duration;
 
-use hoard_api::{ItemId, Kind, Role};
+use hoard_api::{ItemId, JobHappened, Kind, Role, ServerEvent};
 use hoard_server::blobs::BlobId;
 use hoard_server::events::{Next, Subscription};
 use hoard_server::items::{self, NewItem, NewVersion};
 use hoard_server::thumbnails::Size;
+use hoard_server::uploads::{UploadId, rows};
 use hoard_server::{ServeOptions, Server};
 use hyper::Method;
 use serde_json::{Value, json};
@@ -374,8 +375,10 @@ async fn notices(server: &TestServer, hub: &mut Subscription) -> Vec<(Value, boo
     let mut seen = Vec::new();
     let reading = async {
         loop {
-            let Some(Next::Event(published)) = hub.next().await else {
-                continue;
+            let published = match hub.next().await {
+                Some(Next::Event(published)) => published,
+                Some(Next::AccountsChanged) => continue,
+                None => panic!("the hub ended before the sentinel came"),
             };
             let event = serde_json::to_value(&published.event).unwrap();
             if event["type"] != "items_changed" {
@@ -657,6 +660,7 @@ async fn an_item_a_purge_took_first_is_not_found_and_named_once() {
     let pin = server.state().blobs.pin().await;
     let reply = server.device(&admin).send(Method::POST, EMPTY, None).await;
     assert_eq!(reply.status, 202, "{reply:?}");
+    let job = reply.json()["job"].as_i64().unwrap();
     removals_waiting(&server, 1).await;
     let request = delete_in_task(&server, &admin, item);
     removals_waiting(&server, 2).await;
@@ -665,11 +669,188 @@ async fn an_item_a_purge_took_first_is_not_found_and_named_once() {
     let reply = answer(request).await;
     assert_eq!(reply.status, 404, "{reply:?}");
     assert_eq!(reply.json()["code"], "not_found");
-    settled(&server).await;
+    // The purge's notices, then whatever came after its end.
+    let mut seen = until_done(&mut hub, job).await;
+    seen.extend(notices(&server, &mut hub).await);
+    assert_eq!(seen, vec![(gone(item, admin.device.id), false)]);
+}
+
+#[tokio::test]
+async fn of_two_deletes_of_one_item_one_deletes_it_and_the_other_finds_nothing() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let item = server.add_item(ItemSpec::default().trashed_at(1)).await;
+    let mut hub = server.hub().subscribe(None);
+
+    let pin = server.state().blobs.pin().await;
+    let requests = [
+        delete_in_task(&server, &admin, item),
+        delete_in_task(&server, &admin, item),
+    ];
+    removals_waiting(&server, 2).await;
+    drop(pin);
+
+    let mut statuses = Vec::new();
+    for request in requests {
+        let reply = answer(request).await;
+        if reply.status == 404 {
+            assert_eq!(reply.json()["code"], "not_found");
+        }
+        statuses.push(reply.status);
+    }
+    statuses.sort();
+    assert_eq!(statuses, [204, 404]);
     assert_eq!(
         notices(&server, &mut hub).await,
         vec![(gone(item, admin.device.id), false)]
     );
+}
+
+#[tokio::test]
+async fn a_blob_an_adopted_upload_names_is_kept_when_its_item_is_deleted() {
+    let server = TestServer::start().await;
+    let bytes = b"adopted, and not yet committed";
+    let blob = BlobId::of(bytes);
+    let item = server
+        .add_item(ItemSpec::default().bytes(bytes, None).trashed_at(1))
+        .await;
+    write_thumbnails(&server, &blob);
+    let upload = UploadId::generate().unwrap();
+    server
+        .state()
+        .database
+        .write(move |tx| {
+            let owner = hoard_server::accounts::users::owner(tx)?;
+            let now = hoard_server::accounts::now();
+            rows::insert(tx, &upload, owner.id, bytes.len() as i64, "", now)?;
+            rows::set_blob(tx, &upload, &blob)
+        })
+        .await
+        .unwrap();
+
+    let reply = delete(&server, item).await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(server.get(&path_of(item)).await.status, 404);
+    assert_eq!(server.sql_integer("SELECT count(*) FROM blobs").await, 1);
+    assert_eq!(has_files(&server, &blob), [true; 3]);
+}
+
+/// The server is this test's own, not a [`TestServer`], whose library goes with it: the
+/// library is opened again once the server has stopped.
+#[tokio::test]
+async fn a_stopping_server_waits_for_a_delete_in_progress() {
+    let scratch = Scratch::new();
+    let library = scratch.path().join("library");
+    let server = Server::open(&ServeOptions {
+        library: library.clone(),
+        socket: None,
+        local_only: true,
+        port: 0,
+        fixed_addresses: None,
+    })
+    .await
+    .unwrap();
+    let state = server.state();
+    let mut hub = state.events.subscribe(None);
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn(server.run(async {
+        let _ = stopped.await;
+    }));
+    // The reconcile at the start takes the gate too, so it ends first.
+    let reconciled = async {
+        loop {
+            let published = match hub.next().await {
+                Some(Next::Event(published)) => published,
+                Some(Next::AccountsChanged) => continue,
+                None => panic!("the hub ended before the reconcile did"),
+            };
+            if let ServerEvent::Job { kind, happened, .. } = published.event
+                && kind == "reconcile"
+                && matches!(
+                    happened,
+                    JobHappened::Succeeded | JobHappened::Failed { .. }
+                )
+            {
+                return;
+            }
+        }
+    };
+    tokio::time::timeout(HANG, reconciled)
+        .await
+        .expect("the reconcile at the start finished");
+
+    let bytes = b"deleted while the server stops";
+    let blob = BlobId::of(bytes);
+    let pin = state.blobs.pin().await;
+    let file = library.join("arrived");
+    std::fs::write(&file, bytes).unwrap();
+    let stored = state.blobs.adopt(&file).await.unwrap();
+    let item = state
+        .database
+        .write(move |tx| {
+            let owner = hoard_server::accounts::users::owner(tx)?;
+            let new = NewItem {
+                pages: vec![NewVersion {
+                    blob: stored,
+                    file_name: None,
+                    media_type: None,
+                    kind: Kind::Image,
+                }],
+                attachments: vec![],
+            };
+            let item = items::create(tx, &new, owner.id).unwrap();
+            items::make_ready(tx, item)?;
+            tx.execute("UPDATE items SET trashed_at = 1", [])?;
+            Ok::<_, rusqlite::Error>(item)
+        })
+        .await
+        .unwrap();
+
+    // In process, so that no connection holds the stop back: only the delete's task does.
+    let mut request = hyper::Request::delete(path_of(item))
+        .header(hyper::header::HOST, "localhost")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    request
+        .extensions_mut()
+        .insert(axum::extract::ConnectInfo(hoard_server::auth::Peer::Local));
+    let router = hoard_server::api::router(state.clone());
+    let request = tokio::spawn(tower::ServiceExt::oneshot(router, request));
+    let mut waiting = state.blobs.waiting();
+    tokio::time::timeout(HANG, waiting.wait_for(|waiting| waiting.removals == 1))
+        .await
+        .expect("the delete is waiting at the gate")
+        .unwrap();
+
+    let mut draining = state.in_flight.draining();
+    stop.send(()).unwrap();
+    tokio::time::timeout(HANG, draining.wait_for(|draining| *draining))
+        .await
+        .expect("the server is waiting for the tasks in flight")
+        .unwrap();
+    assert_eq!(state.in_flight.count(), 1, "the delete is waited for");
+    assert!(!running.is_finished());
+    drop(pin);
+    tokio::time::timeout(HANG, running)
+        .await
+        .expect("the server stopped once the item was deleted")
+        .unwrap()
+        .unwrap();
+    let response = request.await.unwrap().unwrap();
+    assert_eq!(response.status(), 204);
+
+    drop(state);
+    let database = hoard_server::db::Database::open(&library.join(hoard_server::db::FILE)).unwrap();
+    let items = database
+        .read(|connection| {
+            connection.query_row("SELECT count(*) FROM items", [], |row| row.get::<_, i64>(0))
+        })
+        .await
+        .unwrap();
+    assert_eq!(items, 0);
+    database.close().await;
+    let blobs = hoard_server::blobs::BlobStore::open(&library).unwrap();
+    assert!(blobs.local_path(&blob).is_none());
 }
 
 #[tokio::test]

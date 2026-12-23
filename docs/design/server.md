@@ -8,7 +8,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired and pruning old [pairing codes](auth.md#pairing), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests, in-flight commits and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, or SQLite unable to open or write the database); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired and pruning old [pairing codes](auth.md#pairing), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests, in-flight commits, [deletes of an item for good](#trash) and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, or SQLite unable to open or write the database); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
 | `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket (`NotFound` or `ConnectionRefused`) it says so and exits non-zero; any other socket error (such as permission denied or a path too long) or a server that does not answer within ten seconds (`invite::TIMEOUT`) prints that error; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
@@ -1472,11 +1472,11 @@ served, so the uploader and Show reach it. Its tags and collections are written 
 commit and show once it is ready. Becoming ready sets neither the changed date nor
 changed by: it is not an edit. `PATCH /api/items/{id}` changes the other states of a
 processing item and leaves it processing. No `items_changed` names a processing item
-but one that says it was deleted from the Trash: its commit, its probe and any edit to
-it (its states, tags, fields or collections) publish nothing about it, and
-the notice that makes it ready is its first, or the `item_refused` that refuses it its only one. Emptying the Trash
-([Jobs](#jobs)) and deleting [one item](#trash) in it delete a trashed processing item
-too, naming it in their notices.
+but one that says it was deleted from the Trash: its commit, its probe and any edit to it
+(its states, tags, fields or collections) publish nothing about it, and the notice that
+makes it ready is its first, or the `item_refused` that refuses it its only one. Emptying
+the Trash ([Jobs](#jobs)) and deleting [one item](#trash) in it delete a trashed
+processing item too, naming it in their notices.
 
 `GET /api/items/processing` (`empty_trash`, operation `processing_items`) answers
 `{"count": n}`, `hoard_api::ProcessingItems`: how many items have `processing` set, in
@@ -1794,22 +1794,21 @@ progress comes as `job` events and each batch it deletes as `items_changed`
 0082](../decisions/0082-one-trashed-item-can-be-deleted-for-good.md)) deletes for good
 one item that is in the Trash, and answers 204 once it is gone. It is no job: under the
 store's `Removal`, one write (`purge::one`) deletes the item as a [`purge`](#jobs) batch
-of one, through the code the job's batches use, `purge::delete_for_good` (its
-pages, versions, attachments, tags, collection memberships and field values, then each
-`blobs` row it referred to that no version, attachment or
-[upload](#uploads) refers to); those blobs' files and thumbnails are removed, the guard
-dropped, and `items_changed` published with the item, places `trash` and the asking
-device, `hidden` for a sensitive item. This runs in a task of its own counted in
-`AppState::in_flight`, as a commit does, so a request dropped meanwhile still finishes
-and a stopping server waits for it within `DRAIN_DEADLINE`. A processing item in the
-Trash is deleted and named in the notice, as `purge` names one. An item
-that is not in the Trash is `not_trashed`, and nothing is deleted: deleting for good is
-always a second step after the Trash. The write decides, so an item restored while the request waits for the
-`Removal` is kept. An ID that is no item (one [refused](#from-a-file-to-a-ready-item) or
-purged included), or a sensitive item for a caller who does not see them, is
-`not_found`. A file that cannot be removed is logged and left for
-[`reconcile`](#jobs); the item is gone all the same. The Trash has Restore and Delete on
-an item and Empty for all of it ([interaction.md](interaction.md)).
+of one, through the code the job's batches use, `purge::delete_for_good` (its pages,
+versions, attachments, tags, collection memberships and field values, then each `blobs`
+row it referred to that no version, attachment or [upload](#uploads) refers to); those
+blobs' files and thumbnails are removed, the guard dropped, and `items_changed` published
+with the item, places `trash` and the asking device, `hidden` for a sensitive item. This
+runs in a task of its own counted in `AppState::in_flight`, as a commit does, so a
+request dropped meanwhile still finishes and a stopping server waits for it within
+`DRAIN_DEADLINE`. A processing item in the Trash is deleted and named in the notice, as
+`purge` names one. An item that is not in the Trash is `not_trashed`, and nothing is
+deleted: deleting for good is always a second step after the Trash. The write decides, so
+an item restored while the request waits for the `Removal` is kept. An ID that is no item
+(one [refused](#from-a-file-to-a-ready-item) or purged included), or a sensitive item for
+a caller who does not see them, is `not_found`. A file that cannot be removed is logged
+and left for [`reconcile`](#jobs); the item is gone all the same. The Trash has Restore
+and Delete on an item and Empty for all of it ([interaction.md](interaction.md)).
 
 ### Errors
 
@@ -1929,8 +1928,9 @@ bytes do not pass through the core, which only builds the requests
 - The body streams the file in chunks of 64 KiB (`futures_util::stream::unfold` into
   `Body::from_stream`), never holding the file in memory. When the store cannot read a
   blob the item referred to, the request takes the store's `Pin` and checks the
-  reference again: under a pin no removal runs, so a [purge](#jobs) that deleted the item
-  in between has finished both its write and its removals. A reference that is gone is
+  reference again: under a pin no removal runs, so a [purge](#jobs) or the
+  [delete of one item](#trash) that deleted the item in between has finished both its
+  write and its removals. A reference that is gone is
   `not_found` (issue #120); a blob still referred to that the store cannot read is
   `internal`, logged. A thumbnail whose file has gone since the check is `not_found`.
 - `If-None-Match`, `If-Range` and `If-Modified-Since` are not read: the URLs are
@@ -2251,9 +2251,9 @@ The steps, in this order:
    The pin is dropped when the write has returned, with the claims.
 6. If the write fails, the upload rows stay intact with their recorded `blob_id` and the
    write's error is answered, so the client can retry `POST /api/items` without
-   re-uploading the bytes (owner's choice, 2026-12-14, issue #96). `reconcile` and
-   `purge` keep blobs named by live `uploads.blob_id` rows until those uploads are
-   committed, deleted, or swept as expired. The file is stored before the row that names
+   re-uploading the bytes (owner's choice, 2026-12-14, issue #96). `reconcile`,
+   `purge` and the [delete of one item](#trash) keep blobs named by live
+   `uploads.blob_id` rows until those uploads are committed, deleted, or swept as expired. The file is stored before the row that names
    it commits ([above](#what-the-code-around-the-store-must-hold-to)).
 
 `added` makes the item [processing](#items): it is in no list until its `probe` and

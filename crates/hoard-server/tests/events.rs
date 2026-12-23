@@ -3,11 +3,11 @@
 
 mod support;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use hoard_api::{ItemId, Place, RefusalReason, Role};
 use hoard_server::connections::HEADER_READ_TIMEOUT;
-use hoard_server::events::{BUFFER, Events, ItemsChange, Refusal};
+use hoard_server::events::{BUFFER, Events, ItemsChange, KEEP_ALIVE, Refusal};
 use hyper::Method;
 use serde_json::{Value, json};
 use support::{EventStream, ItemSpec, Paired, TestServer};
@@ -378,26 +378,34 @@ async fn a_hidden_notice_is_decided_on_who_holds_the_stream_when_it_is_sent() {
     on_tablet.ends().await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_quiet_stream_carries_a_keep_alive_comment() {
-    let server = TestServer::with_events(Events::with_keep_alive(Duration::from_millis(100))).await;
-    let mut stream = server.events(None).await;
+    let server = TestServer::start().await;
+    let sam = server.pair("Sam", Role::Viewer).await;
+    // In process, so that the test's own reads are what drive the stream: the interval
+    // starts as the test takes a block, and with no socket on the way neither the
+    // machine's load nor the paused clock can come between the two.
+    let mut stream = server.device(&sam).events(None).await;
     let opening = stream.next_block().await.unwrap();
     assert!(
         opening.starts_with("id:"),
         "not the opening ID: {opening:?}"
     );
-    // A test of the keep-alive limit: a comment every 100 ms, so two take at least 200 ms.
-    let started = Instant::now();
+    // A test of the keep-alive interval itself, on the paused clock.
     for _ in 0..2 {
+        let quiet_since = tokio::time::Instant::now();
         let block = stream.next_block().await.unwrap();
+        let quiet = quiet_since.elapsed();
         assert!(
             block.lines().all(|line| line.starts_with(':')),
             "not a comment: {block:?}"
         );
+        assert!(
+            quiet >= KEEP_ALIVE && quiet < KEEP_ALIVE + Duration::from_secs(1),
+            "a comment after {quiet:?}"
+        );
     }
-    assert!(started.elapsed() >= Duration::from_millis(200));
-    assert_eq!(Events::new().keep_alive(), Duration::from_secs(15));
+    assert_eq!(KEEP_ALIVE, Duration::from_secs(15));
 }
 
 #[tokio::test]

@@ -76,13 +76,17 @@ class LocalNetworkTest {
         assertFalse(showOpenSettings(refused = false, rationaleNow = false, rationaleSeenBefore = true))
     }
 
+    private val unconfined = kotlinx.coroutines.Dispatchers.Unconfined
+
     @Test
     fun a_second_ask_joins_the_one_pending() = runBlocking {
         val asker = LocalNetworkAsker()
         var launched = 0
-        asker.attach { launched++ }
-        val a = async(kotlinx.coroutines.Dispatchers.Unconfined) { asker.ask() }
-        val b = async(kotlinx.coroutines.Dispatchers.Unconfined) { asker.ask() }
+        val launch = { launched++; Unit }
+        asker.attach(launch)
+        asker.started(launch)
+        val a = async(unconfined) { asker.ask() }
+        val b = async(unconfined) { asker.ask() }
         assertEquals(1, launched)
         asker.onResult(true)
         assertTrue(a.await())
@@ -98,12 +102,83 @@ class LocalNetworkTest {
         val two: () -> Unit = { second++ }
         asker.attach(one)
         asker.attach(two)
+        asker.started(one)
         asker.detach(one)
-        val a = async(kotlinx.coroutines.Dispatchers.Unconfined) { asker.ask() }
+        asker.started(two)
+        val a = async(unconfined) { asker.ask() }
+        assertEquals(0, first)
         assertEquals(1, second)
         asker.onResult(false)
         assertFalse(a.await())
-        asker.detach(two)
-        assertFalse(asker.ask())
+    }
+
+    @Test
+    fun an_ask_while_no_activity_is_started_waits_and_launches_when_one_starts() = runBlocking {
+        val asker = LocalNetworkAsker()
+        var launched = 0
+        val launch = { launched++; Unit }
+        // No launcher at all, then one attached but not started.
+        val a = async(unconfined) { asker.ask() }
+        asker.attach(launch)
+        assertEquals(0, launched)
+        asker.started(launch)
+        assertEquals(1, launched)
+        // Started twice launches no second prompt.
+        asker.stopped(launch)
+        asker.started(launch)
+        assertEquals(1, launched)
+        asker.onResult(true)
+        assertTrue(a.await())
+    }
+
+    @Test
+    fun an_activity_that_finishes_while_the_prompt_is_up_ends_the_wait_as_refused() = runBlocking {
+        val asker = LocalNetworkAsker()
+        val launch = {}
+        asker.attach(launch)
+        asker.started(launch)
+        val a = async(unconfined) { asker.ask() }
+        asker.detach(launch, finishing = true)
+        assertFalse(a.await())
+    }
+
+    @Test
+    fun a_recreated_activity_keeps_the_wait_open_and_its_result_answers_it() = runBlocking {
+        val asker = LocalNetworkAsker()
+        var launchedByNew = 0
+        val old = {}
+        val new = { launchedByNew++; Unit }
+        asker.attach(old)
+        asker.started(old)
+        val a = async(unconfined) { asker.ask() }
+        asker.stopped(old)
+        asker.detach(old, finishing = false)
+        asker.attach(new)
+        asker.started(new)
+        assertFalse(a.isCompleted)
+        // The prompt was launched by the old activity: the new one does not show another.
+        assertEquals(0, launchedByNew)
+        asker.onResult(true)
+        assertTrue(a.await())
+    }
+
+    @Test
+    fun an_ask_after_a_wait_ended_starts_a_new_prompt() = runBlocking {
+        val asker = LocalNetworkAsker()
+        var launched = 0
+        val launch = { launched++; Unit }
+        asker.attach(launch)
+        asker.started(launch)
+        val first = async(unconfined) { asker.ask() }
+        asker.detach(launch, finishing = true)
+        assertFalse(first.await())
+
+        asker.attach(launch)
+        asker.started(launch)
+        val second = async(unconfined) { asker.ask() }
+        assertEquals(2, launched)
+        assertFalse(second.isCompleted)
+        asker.onResult(true)
+        assertTrue(second.await())
     }
 }

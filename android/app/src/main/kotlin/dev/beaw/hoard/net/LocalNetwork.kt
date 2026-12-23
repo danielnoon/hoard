@@ -83,44 +83,80 @@ fun holdsLocalNetwork(context: Context): Boolean =
  * Asks Android for [ACCESS_LOCAL_NETWORK] through the activity's launcher. Kept by the
  * application, so a request in flight survives the activity being recreated: the new
  * activity attaches its launcher and its result completes the same wait.
+ *
+ * The prompt is shown only while an activity is started: an ask made before one is waits
+ * and launches when [started] is called. An activity that finishes ([detach] with
+ * `finishing`) ends the wait as refused. A call with a launcher that is not the attached
+ * one is ignored. Every call is made on the main thread: there are no locks.
  */
 class LocalNetworkAsker {
-    private var launch: (() -> Unit)? = null
-    private var pending: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+    /** One prompt and those waiting for its answer. */
+    private class Wait {
+        val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        var waiters = 0
 
-    private var waiters = 0
+        /** Not yet shown: no launcher was started when it was asked. */
+        var toLaunch = false
+    }
+
+    private var launch: (() -> Unit)? = null
+    private var isStarted = false
+    private var pending: Wait? = null
 
     /** Whether the page should say Open settings; set by the activity with each answer. */
     var openSettings by androidx.compose.runtime.mutableStateOf(false)
 
     fun attach(launch: () -> Unit) {
         this.launch = launch
+        isStarted = false
     }
 
-    /** Detaches [launch] only if it is still the one attached: a new activity's stays. */
-    fun detach(launch: () -> Unit) {
-        if (this.launch === launch) this.launch = null
+    /** The activity of [launch] is started: a prompt asked for meanwhile is shown now. */
+    fun started(launch: () -> Unit) {
+        if (this.launch !== launch) return
+        isStarted = true
+        pending?.takeIf { it.toLaunch }?.let {
+            it.toLaunch = false
+            launch()
+        }
+    }
+
+    /** The activity of [launch] is stopped. */
+    fun stopped(launch: () -> Unit) {
+        if (this.launch === launch) isStarted = false
+    }
+
+    /**
+     * Detaches [launch] only if it is still the one attached: a new activity's stays. A
+     * [finishing] activity ends a wait as refused; one being recreated leaves it for the
+     * new activity, whose result answers it.
+     */
+    fun detach(launch: () -> Unit, finishing: Boolean = false) {
+        if (this.launch !== launch) return
+        this.launch = null
+        isStarted = false
+        if (finishing) onResult(false)
     }
 
     /** The launcher's answer. */
     fun onResult(granted: Boolean) {
-        pending?.complete(granted)
+        pending?.answer?.complete(granted)
         pending = null
     }
 
     /** Shows Android's prompt; true when the permission was granted. A second ask joins the first. */
     suspend fun ask(): Boolean {
-        val wait = pending ?: kotlinx.coroutines.CompletableDeferred<Boolean>().also {
-            val go = launch ?: return false
+        val wait = pending ?: Wait().also {
             pending = it
-            go()
+            val go = launch
+            if (go != null && isStarted) go() else it.toLaunch = true
         }
-        waiters++
+        wait.waiters++
         try {
-            return wait.await()
+            return wait.answer.await()
         } finally {
             // Nobody left waiting: the next ask starts its own prompt.
-            if (--waiters == 0 && pending === wait) pending = null
+            if (--wait.waiters == 0 && pending === wait) pending = null
         }
     }
 }

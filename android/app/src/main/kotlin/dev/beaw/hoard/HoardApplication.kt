@@ -23,11 +23,14 @@ import dev.beaw.hoard.ui.viewer.PreferencesDetailsOpenStore
 import dev.beaw.hoard.ui.viewer.PreferencesRepeatStore
 import dev.beaw.hoard.ui.viewer.RepeatStore
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 
 /**
- * The app's one core and one HTTP client, made when first asked for
- * (docs/design/android.md, "The app's structure").
+ * The app's one core, made in [onCreate] off the main thread, and one HTTP client, made
+ * when first asked for (docs/design/android.md, "The app's structure").
  */
 class HoardApplication : Application(), SingletonImageLoader.Factory {
 
@@ -50,10 +53,11 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
     /**
      * [okHttp] for the requests the app sends itself: the image loader's, the player's and
      * Open in another app's. The core sees the answers to its own requests; it is told of these.
+     * They come from pages that have the core; with none made there is nothing to tell.
      */
     val reportingOkHttp: OkHttpClient by lazy {
         okHttp.newBuilder()
-            .addInterceptor(AnswerReporter { url, status -> core.answered(url, status.toUShort()) })
+            .addInterceptor(AnswerReporter { url, status -> coreStartup.made?.answered(url, status.toUShort()) })
             .build()
     }
 
@@ -106,13 +110,25 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
     /** Fetches an item's file into the cache for another app to open. */
     val openElsewhere: OpenElsewhere by lazy { OpenElsewhere(OkHttpHttpClient(reportingOkHttp), cacheDir) }
 
-    val core: HoardCore by lazy {
-        HoardCore(
-            http,
-            // The tokens are not backed up: they are sealed by a key that stays on the device.
-            KeystoreSecretStore(File(noBackupFilesDir, "device-tokens"), KeystoreCipher()),
-            File(filesDir, "core").apply { mkdirs() }.path,
-            null,
-        )
+    private val applicationScope = CoroutineScope(SupervisorJob())
+
+    /**
+     * The app's one core, made on the IO dispatcher from [onCreate]: no code constructs it
+     * on the main thread. `MainActivity` holds the splash screen until it is made.
+     */
+    lateinit var coreStartup: CoreStartup<HoardCore>
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        coreStartup = CoreStartup(applicationScope, Dispatchers.IO) {
+            HoardCore(
+                http,
+                // The tokens are not backed up: they are sealed by a key that stays on the device.
+                KeystoreSecretStore(File(noBackupFilesDir, "device-tokens"), KeystoreCipher()),
+                File(filesDir, "core").apply { mkdirs() }.path,
+                null,
+            )
+        }
     }
 }

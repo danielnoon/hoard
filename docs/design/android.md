@@ -158,10 +158,29 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
 
 - **`HoardApplication`** (the manifest's `android:name`) holds the app's one
   `OkHttpClient`, which the image loader and the player will share, and its one
-  `HoardCore`, made when first asked for: `OkHttpHttpClient` over that client,
-  `KeystoreSecretStore` in the no-backup directory, and `files/core` as the core's
-  store directory. A core that cannot be made fails as an uncaught exception. It also holds
+  `HoardCore`, made by `CoreStartup` (`CoreStartup.kt`) on `Dispatchers.IO`, started in
+  `onCreate`, so no code constructs it on the main thread: `OkHttpHttpClient` over that
+  client, `KeystoreSecretStore` in the no-backup directory, and `files/core` as the
+  core's store directory. `MainActivity` keeps Android's splash screen up (an
+  `OnPreDrawListener` on `android.R.id.content`, returning `drawn`) and calls
+  `setContent`, and creates the ViewModels that read the core, only after
+  `CoreStartup.await()` returns it; a link that arrives before then (by `onNewIntent`, or at a cold start) is
+  held in `pendingLink`, saved with the activity's state so a restore keeps it, and opened
+  after `await` (the newest wins); the first frame is released after `setContent`, and
+  `LinkViewModel` is made before it, not inside the first composition. A core that cannot be made is caught
+  where `await` rethrows it (not `CancellationException`), logged under the tag `Hoard`, and
+  `CoreFailedPage` is set in place of the app, the splash screen let go once it is drawn;
+  its Try again calls `CoreStartup.restart()` (a new make, only when the last one
+  failed) and waits again. It also holds
   `openElsewhere`, the viewer's Open in another app over the same HTTP client.
+- **Backup**: Android's backup and device-to-device transfer leave out `files/core`
+  (`res/xml/backup_rules.xml` for `android:fullBackupContent`,
+  `res/xml/data_extraction_rules.xml` for `android:dataExtractionRules`), as they leave
+  out the no-backup directory the tokens are in: a restored phone holds no token, so it
+  opens on the first pairing screen rather than listing libraries that no longer accept
+  it. The app's preferences (tile size, repeat, details open) are backed up (owner's
+  choice, 2026-12-18, over no backup at all and over listing the libraries to pair
+  again; issue #153).
 - **Flows** (`dev.beaw.hoard.flows`): `HoardCore.libraries()`, `ShellModel.states()`
   and `UploadQueue.states()` wrap the core's listeners, each a `callbackFlow` that
   watches, `trySend`s, unwatches when closed and conflates
@@ -189,7 +208,12 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   pairing, not the look, and `look` is what the code said then, so a retried pairing
   has its facts (a name the library refuses on a retry returns to the confirmation, its
   key carrying `refusedName`); `origin` is where pairing was started (`PairingOrigin`: `Link`,
-  `Scanner`, `External`). `HoardNavigation` holds them on `rememberNavBackStack`,
+  `Scanner`, `External`). The pairing keys keep the whole link, code included, in the
+  activity's saved state, which goes back only to Hoard, so a pairing cut short by the
+  process dying comes back where it was; their `toString()` shows the code as `…`, as the
+  core's `Debug` does, and the entry's content key (`pairingContentKey`) is the class's name and a SHA-256 digest of the link and the key's text, so two links give two keys
+  (owner's choice, 2026-12-18, over keeping the link out of saved state; issues #166 and
+  #167). `HoardNavigation` holds them on `rememberNavBackStack`,
   starting at `FirstPairing` when the core's state lists no library and at `Library`
   otherwise, in a `NavDisplay` with the saveable-state and ViewModel-store entry
   decorators and, for its three transitions (pushed, popped, the back gesture),
@@ -681,8 +705,21 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   surface view of the default mode) and an `ImageAnalysis` with
   `STRATEGY_KEEP_ONLY_LATEST`, on one background executor, whose analyzer is zxing-cpp's
   `BarcodeReader` asked for `QR_CODE` only. `ScanState` (no Android types, `ScannerTest`)
-  decides what a read text means: a pairing link once, then nothing until `resume()`;
-  other text the not-Hoard's note for three seconds from its first showing. A pairing
+  decides what a read text means: a pairing link once, then nothing until `resume()`,
+  and the text last acted on not again until the frames have been without it for a second
+  (`GONE_MILLIS`; kept across `resume()`, which starts that second over); other text the not-Hoard's note for three seconds from its first
+  showing. `ScannerViewModel` holds it, so a rotation does not act again (a code read just as the
+  screen goes, which nothing acted on, is forgotten: `actOn`), and the screen
+  calls `resume()` whenever no look is in flight. The analyzer reads `ScanState.acting`
+  first and decodes nothing while a code is acted on. `ImageAnalysis` asks for about
+  1280x720 (`ResolutionSelector`, `FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER`); a
+  `DisplayManager.DisplayListener`, removed when the camera is unbound, sets both use
+  cases' `targetRotation` to the display's, because a 180 degree turn does not recreate
+  the activity. `cameraPage(granted, prompting, failed)` decides between the picture,
+  the refused page and the camera-failed page (`CameraPicture` reports a failure to
+  bind, or an error in the camera's state; CameraX keeps that state across binds, so an
+  error already there when the camera is bound counts only if it still stands 3 seconds
+  later; Try again binds again); the frame shrinks in a short window. A pairing
   link (one among the codes of a frame wins) vibrates (`HapticFeedbackType.Confirm`, no permission) and `ScannerViewModel` looks
   at it with the local-network ask while the picture dims; back during the look cancels
   it and scanning resumes. The camera permission is asked on entering, once per entry,
@@ -696,8 +733,9 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
 - **A link from another app.** `MainActivity` is `singleTask` and filters VIEW for
   `hoard://pair` (DEFAULT, BROWSABLE), so a link reaches the one running instance through
   `onNewIntent`, and a cold start through `onCreate` (only when the activity is not
-  restored, since a restored one was handed its link already). The activity gives the
-  link to `LinkViewModel`, scoped to the activity, which looks at the code; while it
+  restored, since a restored one was handed its link already; a link still waiting for
+  the core is kept in saved state, as above). The activity gives the
+  link to `LinkViewModel`, scoped to the activity, which looks at the code (its `SavedStateHandle` holds the link from `open` until the outcome is consumed or the look cancelled, and a `LinkViewModel` made with a link and no outcome looks again, so a look cut short by the process dying is repeated); while it
   does, `HoardNavigation` draws a scrim with a ring and "Checking the code…" over the
   current screen, and then pushes `ConfirmPairing` or `PairingProblem` with origin
   `External`. A text that is not a pairing link is the not-Hoard's page. The newest link wins: it cancels a check in flight and replaces the entries an earlier link pushed (never two equal keys), and back during the check cancels it and leaves the screen as it was. A relaunch from Recents (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`) ignores the link it carries.
@@ -715,7 +753,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
 
 - **HTTP:** one OkHttp client, shared three ways (what the app sends itself goes through
   `reportingOkHttp`, the same client with an `AnswerReporter`, which tells the core of each
-  answer, `HoardCore.answered`): it implements the core's HTTP trait,
+  answer, `HoardCore.answered`, through `CoreStartup.made`: with no core made there is
+  nothing to tell): it implements the core's HTTP trait,
   and it backs the image loader and the media player. The trait's shape, and what its
   implementation must do, is in [core.md](core.md#the-http-trait).
 - **Core updates:** each listener the core offers is wrapped once as a Flow
@@ -741,7 +780,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   token is the IV's length in one byte, the IV, then the ciphertext with its 128-bit
   tag. The file has one line per entry, the key and the sealed token each in Base64,
   read once when the store is made and held in memory; each change writes the whole
-  file to `device-tokens.tmp` and renames it over the old one. A file that does not
+  file to `device-tokens.tmp`, renames it over the old one and syncs the directory (`Os.fsync` on it, so the rename survives a power loss; a failure to sync is logged, not thrown). A file that does not
   parse is moved aside to `device-tokens.damaged` and the store starts empty. A token
   that cannot be decrypted, as after the key is lost, reads as none and is logged once;
   its library stays listed, so the app opens on it, not on the first pairing screen,
@@ -932,7 +971,12 @@ local and the permission is not held, `ask` runs before any request, and a refus
 `Problem.LocalNetwork` too (`mustAskFirst` and `problemAfterFailure` are the plain
 decisions, tested on the host). `ask` is `LocalNetworkAsker.ask`, held by the
 application so a prompt in flight survives the activity being recreated; the activity's
-`RequestPermission` launcher attaches to it and answers it. The page's Allow repeats the
+`RequestPermission` launcher attaches to it and answers it, and the activity reports
+`started`, `stopped` and, on destroy, `detach` with whether it is finishing. The asker prompts only while
+an activity is started: an ask made while none is (a link opened with Hoard in the
+background) waits until one starts, then prompts, and an activity that finishes, rather
+than being recreated, while its prompt is up ends the wait as refused, so the page
+offers Allow again (owner's choice, 2026-12-18, over refusing at once; issue #172). The page's Allow repeats the
 request through the same path. Its button is Open settings only when the latest request
 was refused, `shouldShowRequestPermissionRationale` is false after it, and it was true
 at some earlier time on this install (one boolean in `SharedPreferences`):

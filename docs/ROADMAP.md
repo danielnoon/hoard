@@ -445,7 +445,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   it every field has its row, and
   [the narrow sheet](design/gnome-screens.md#editing-in-the-narrow-sheet) is checked
   with all of them.
-- [ ] `design-gnome-trash-inbox` (extra large; after `gnome-item-actions`): a design
+- [x] `design-gnome-trash-inbox` (extra large; after `gnome-item-actions`): a design
   slice. Acting on one item's Inbox and Trash state is approved, with mockups, in
   [gnome-screens.md](design/gnome-screens.md): Move to Trash and Mark as Triaged in the
   viewer and on an item in the grid, with no selection, in a way M3's selection grows

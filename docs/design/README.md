@@ -20,6 +20,7 @@ Read only the area you are working on.
 | [gnome.md](gnome.md) | The GNOME app: Flatpak packaging, the bundled server's lifetime, the grid, images and playback, what was measured on the owner's desktop, the development copy |
 | [android-screens.md](android-screens.md) | Any screen of the Android app: the component of each part, the layout from a phone held upright to a wide window, touch, back and keys, states, icons and starting copy, for everything M2 builds |
 | [android.md](android.md) | The Android app: building the core into it, 16 KB pages, the HTTP trait in Kotlin, network permissions, what was observed on the owner's phone |
+| [windows.md](windows.md) | The Windows app, designed and not yet built: its parts in C# and Rust, the Store package, the bundled server's lifetime, ffmpeg, tokens, pictures and playback, the spikes that must confirm each |
 | [dependencies.md](dependencies.md) | Which library fills which slot, why, and what was ruled out |
 | [tooling.md](tooling.md) | The build environment, what a development session runs into, `cargo xtask check`, how a test waits, CI, branch protection, how pull requests merge |
 
@@ -45,6 +46,10 @@ were M1's ([roadmap](../ROADMAP.md#done)), and the slices that build each
 app to its design are [M2's](../ROADMAP.md#m2-basic-clients). A slice that would write a
 view-model or app code with no approved design behind it stops and says so.
 
+The Windows app ([windows.md](windows.md)) has no screens yet. The interaction model and
+the screens files say "both apps" and mean GNOME and Android; the `design-windows`
+slice adds the third to the model and writes `windows-screens.md`.
+
 ## Open questions
 
 Resolve each in the slice named, by asking the owner. Slices are named as the
@@ -62,4 +67,7 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 | A tailnet subnet router in front of a LAN address, and Android 16, observed on a phone | Not scheduled ([not observed](android.md#observed-on-the-owners-phone), issue #14) |
 | Whether the Trash can be searched, and by which query key | M3's design slices ([interaction.md](interaction.md#search)) |
 | Who owns a grid's selection; how a large selection is named for a bulk operation; how a selection follows a result that changes | Selection and bulk operations, M3 ([gnome.md](gnome.md#grid)) |
+| Whether the C# bindings, a grid of 100k items, playback of the whole set and the Store's certification hold on Windows | The four Windows spikes, M3 ([windows.md](windows.md#open)) |
+| How the server on Windows is told to stop, who may open its pipe, and where a packaged app's library lives | `server-on-windows` and `spike-windows-package`, M3 ([windows.md](windows.md#open)) |
+| The Windows app's screens, and what the interaction model says of a third app | `design-windows`, M3 ([windows.md](windows.md)) |
 | Other languages: a file per locale, plural rules, how a translator works | Not scheduled ([strings.md](strings.md#open), issue #22) |

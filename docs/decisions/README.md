@@ -124,3 +124,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0081](0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md) | The GNOME app acts on the Inbox and the Trash in M2, one item at a time | Accepted; the undo of a mark is set by 0083 |
 | [0082](0082-one-trashed-item-can-be-deleted-for-good.md) | One trashed item can be deleted for good, by an admin, in the request itself | Accepted |
 | [0083](0083-how-the-gnome-app-acts-on-one-items-state.md) | How the GNOME app acts on one item's Inbox and Trash state | Accepted |
+| [0084](0084-hoard-gets-a-windows-client.md) | Hoard gets a Windows client, with its own library and at parity with GNOME; more platforms stay possible | Accepted |
+| [0085](0085-the-windows-client-is-winui-3-in-c-sharp.md) | The Windows client is WinUI 3 in C#, over generated bindings, built only in CI; UniFFI upgrades wait for the C# generator | Accepted |
+| [0086](0086-the-windows-app-comes-from-the-microsoft-store.md) | The Windows app is an MSIX from the Microsoft Store, stays in the tray, and ships an LGPL ffmpeg | Accepted |
+| [0087](0087-how-the-windows-app-shows-media-and-keeps-tokens.md) | The Windows app decodes pictures in Rust, plays through FFmpegInteropX, and keeps tokens in Credential Manager | Accepted |

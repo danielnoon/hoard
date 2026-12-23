@@ -1,7 +1,8 @@
 # Hoard
 
 A self-hosted collection manager: Rust server, shared Rust core, GNOME and Android
-clients. One monorepo, MIT/Apache-2.0.
+clients, and a Windows client that is designed and not yet built. One monorepo,
+MIT/Apache-2.0.
 
 ## Where truth lives
 

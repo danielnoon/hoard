@@ -789,7 +789,11 @@ the desktop (issue #72), is M3's. So is everything
 [gnome-screens.md](design/gnome-screens.md) and
 [android-screens.md](design/android-screens.md) name as M3's or M4's.
 
-## M3: GNOME complete
+## M3: GNOME complete, Windows basic
+
+Two parts, run side by side, that share no code but the server and the core.
+
+### GNOME complete
 
 Begins with design slices: its screens and flows are detailed and approved before they
 are built.
@@ -801,11 +805,50 @@ invites and pairing with other libraries, add by URL, export and import, wtag im
 polish. The server sides of reshaping items, rotate and crop, add by URL, export and
 import, and the wtag importer are built here too.
 
-## M4: Android parity
+### Windows basic
 
-Begins with design slices, as M3 does. Everything the GNOME app does, then polish.
+A Windows client, for friends the owner gives Hoard to
+([decision 0084](decisions/0084-hoard-gets-a-windows-client.md)); its design is
+[windows.md](design/windows.md), written on 2026-12-23 with nothing built. This part
+ends with a basic Windows app in the Microsoft Store: its own library with the tray
+icon and sharing, browsing, search, viewing and playing, adding, editing details, the
+Inbox and the Trash one item at a time, and pairing with another library. That is what
+the GNOME app of M2 does, and pairing.
+
+It begins with spikes and a design slice, which may run in parallel. None of the
+spikes' code is kept, and none starts before a release of `uniffi-bindgen-cs` supports
+the pinned UniFFI ([windows.md](design/windows.md#building-the-core-in)):
+
+- `spike-windows-bindings` (large): C# bindings generated from `hoard-core` on CI's
+  Windows runner, driven from a console program against a server. It brings the
+  `windows` job to CI and the Windows target to cargo-deny.
+- `spike-windows-grid` (large; after `spike-windows-bindings`): 100,000 tiles in
+  `ItemsView` with pictures decoded in Rust, measured on the owner's Windows machine.
+- `spike-windows-playback` (medium; after `spike-windows-bindings`): one file of every
+  video and audio format in the set through FFmpegInteropX and the app's own stream,
+  with LibVLCSharp tried if it fails.
+- `spike-windows-package` (large; after `spike-windows-bindings`): an MSIX holding a
+  server and ffmpeg, its firewall rules, its start at sign-in and its link scheme, and
+  a trial submission to the Store. The owner opens the developer account first.
+- `design-windows` (extra large; a design slice): `windows-screens.md` and its mockups,
+  the Windows part of [interaction.md](design/interaction.md), and the catalog's third
+  generated file. Its grid and its player wait for those two spikes' findings.
+
+Then the server on Windows (`server-on-windows`, large, takes issue #33: the named
+pipe and who may open it, stopping, file permissions, ffmpeg's place, the server's
+tests on Windows), `hoard-windows` (the HTTP client, the server's supervision, picture
+decoding, the secret store), and the app's screens, built to the approved design. Those
+are cut into slices and tracks when the spikes and the design are in.
+
+It shares one need with the GNOME part: pairing a desktop app with another library.
+
+## M4: Android and Windows parity
+
+Begins with design slices, as M3 does. Everything the GNOME app does, on Android and
+on Windows, then polish. The two run side by side.
 
 ## Later
 
-Standalone server packaging for an always-on machine; web client with passkeys; public
-share links; casting; media analysis; offline pinning.
+Standalone server packaging for an always-on machine; web client with passkeys; macOS
+and iOS clients; public share links; casting; media analysis; offline pinning; the
+Windows app on ARM64.

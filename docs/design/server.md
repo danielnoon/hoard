@@ -2288,9 +2288,8 @@ makes it processing and calls it the same way, with no device.
   library has no lock of its own, so two servers must never be given the same one. A
   Unix socket path is at most 107 bytes; a longer one fails and names `--socket`.
 - The local socket sits behind a seam: `hoard-server`'s `local_endpoint` module is the
-  only code that knows it is a Unix socket. Windows support for the server may be wanted
-  later (issue #33); there that module would be a named pipe, named from the library's
-  path, and nothing else would change. Nothing builds or tests Hoard on Windows today.
+  only code that listens on it as a Unix socket; the `invite` command connects to it as
+  one. On Windows it will be a named pipe ([below](#on-windows)).
 - A **network listener** serves the same API, with the same router, over plain HTTP.
   `hoard-server serve` opens it at start, after the socket; with `--local-only` it
   starts closed, which is how the desktop app starts its bundled server. Either way an
@@ -2372,6 +2371,37 @@ makes it processing and calls it the same way, with no device.
 - HTTPS, when wanted, is provided by something in front (Tailscale's serve feature, a
   reverse proxy).
 - Run standalone, the binary also offers commands to create an invite, export and import.
+
+## On Windows
+
+The server will run on Windows, bundled in the Windows app
+([windows.md](windows.md#the-server-on-windows),
+[decision 0084](../decisions/0084-hoard-gets-a-windows-client.md)). **Nothing builds or
+tests it there today**; the `server-on-windows` slice does that, taking issue #33. What
+was found Unix-only by reading the code on 2026-12-23, for that slice to answer:
+
+- **The local endpoint.** A named pipe, named from the library's path, in
+  `local_endpoint`, and in the `invite` command's client. Whoever connects is the
+  library's owner ([auth.md](auth.md#local-trust-and-bootstrap)), so the pipe must be
+  one only the same Windows user can open; the mode 0600 that says so on a socket has
+  no meaning there. reqwest 0.13.5 has `windows_named_pipe` for the client's side.
+- **Stopping.** `serve` stops on SIGTERM and SIGINT. Windows has Ctrl-C for a console
+  and nothing for a child with no window; the app needs a stop the server can drain
+  on ([windows.md](windows.md#starting-and-watching-the-server)).
+- **File modes.** The library's directories and files are made 0700, 0600 and, for
+  blobs, 0400. On Windows the user's profile keeps other users out, and a read-only
+  file cannot be renamed over or deleted as on Unix.
+- **Syncing a directory** after a rename, in the blob store and the uploads, is opening
+  it as a file, which Windows refuses.
+- **`adopt`** counts hard links and falls back when a rename crosses devices.
+- **Free space and the not-writable check** use rustix (`statvfs`, `access`).
+- **The library's default name** is read from `/proc/sys/kernel/hostname`.
+- **`ffmpeg` and `ffprobe`** are found on the `PATH` by bare names; the Windows app
+  ships them beside the server.
+- **The tests** connect over Unix sockets, send signals and change modes.
+
+The listener, the address discovery by routing and the library's lock are written with
+nothing Unix in them; none has run on Windows.
 
 ## Export
 

@@ -124,6 +124,11 @@ file at run time.
 
 ## Open
 
+- **A third platform.** The Windows app ([windows.md](windows.md#strings)) needs a
+  generated file of its own and a `windows` override beside `gnome` and `android`. It
+  writes in sentence case, so no capitals are derived. The `design-windows` slice
+  settles the file's format, and what line endings do to the check that a generated
+  file is current.
 - **Other languages.** A file per locale beside the catalog holding only the texts, a
   locale chosen at start in the generated Rust, CLDR plural rules there (Android brings
   its own), and how a translator would work on it.

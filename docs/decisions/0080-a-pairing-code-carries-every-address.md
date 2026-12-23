@@ -23,8 +23,8 @@ The owner chose, on 2026-12-22, over keeping one address and explaining it on th
 answer page:
 
 - **A code carries every address the server reports**, in the server's order,
-  Tailscale's first. A device keeps them all and reads the library's current ones each
-  time it connects.
+  Tailscale's first. A device keeps them all, and each time it connects adds the
+  library's current ones ahead of those it had.
 - **All at once, the first listed preferred.** A client asks every address the same
   small request at once, with a 3-second limit. The earliest-listed address that
   answered within 1 second of the first answer is used. Over trying them one by one.
@@ -37,7 +37,10 @@ answer page:
   usual practice, which is a far larger change.
 - **Android's prompt only when nothing else answers.** The addresses that need no
   permission are asked first; the prompt for the local network comes when none of
-  them answered. Over prompting for any code that holds a local address.
+  them answered. Over prompting for any code that holds a local address. This sets
+  when the prompt of [decision 0013](0013-local-network-permission-when-needed.md)
+  comes; a local address is not tried without the permission, where 0013 tried it and
+  checked after.
 - **A new link, and pairing again.** The link names its addresses with `to`, and has
   no `at`, so an older app refuses it. A device paired before keeps its one address
   until it is paired again. Over a link older apps could read and devices that learn
@@ -58,7 +61,9 @@ network. Its one address per code is replaced by this record.
   "another machine at this address"; the ID is not proved, and the token is not sent
   either way.
 - The core needs BLAKE3, which the server already has, and a way for the platform to
-  say the network changed, so that an address is chosen again promptly.
+  say the network changed, so that an address is chosen again promptly. Until it is,
+  a request can carry the token to another machine at the old address; that machine
+  can use it only if it can also reach the library.
 - A new app refuses an older library's link, and cannot use a library that does not
   prove. An older app paired already works with a new server as before.
 - The server still reports only its Tailscale address and its main one. Another

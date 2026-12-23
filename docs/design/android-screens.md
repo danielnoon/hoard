@@ -275,9 +275,15 @@ permission, and a refusal looks like a timeout ([android.md](android.md#network)
 - **Later, not only in pairing.** Whenever a library answers at none of its addresses
   and a local one was not tried because the app does not hold the permission, the page
   above is shown in place of "Can’t reach Home library" or "No answer from the
-  library", with its second button reading "Try again" outside pairing. This is where
-  someone who paired over Tailscale is first asked, at home with Tailscale off. A
-  permission taken away in Android's settings is found this way too.
+  library", with its second button reading "Try again" outside pairing. Android's
+  prompt comes from the page's Allow, not by itself. This is where someone who paired
+  over Tailscale is first asked, at home with Tailscale off. A permission taken away
+  in Android's settings is found this way too. The page is shown only while the phone
+  is on Wi-Fi or Ethernet: on mobile data no local address can be the library's, and
+  the page is Can’t reach. On someone else's Wi-Fi it is shown though allowing will
+  not help there, which is accepted (proposed with
+  [decision 0080](../decisions/0080-a-pairing-code-carries-every-address.md); the
+  owner has not been asked this point).
 - What counts as a local address is the rule `android-local-network` writes
   ([android.md](android.md#network)); this file needs only its answer.
 
@@ -1007,7 +1013,7 @@ Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 | `vm-search` | The recent searches it already keeps are the last ten submitted in each library, each with its scope, the same text listed once, with a command that forgets them |
 | `vm-item` | A file's type's name ([the desktop asks the same](gnome-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)) |
 | `vm-formats` | For an item whose file the library converted, its original: where to fetch it, its name, its type's name and its size |
-| `vm-libraries` | Nothing new for pairing: looking at a code gives its library's ID, which the app compares with the paired libraries to say "already paired". What Settings needs beyond it is `vm-shell`'s row, since this slice is built |
+| `vm-libraries` | Nothing new for pairing: looking at a code says which paired library pairing would replace, if any (`replaces`), which is "already paired". What Settings needs beyond it is `vm-shell`'s row, since this slice is built |
 | The strings catalog | A text in sentence case, GNOME's capitals derived from it, with an override where the rule is wrong ([strings.md](strings.md#capitals); settled in `android-foundation`) |
 | The Android app | Tile size, whether the details are open and Repeat belong to the app and are kept in Android's own preferences, which need no library. A slice that wants one for it asks, as for any dependency |
 | `android-release-build` | Google Play asks for a declaration for `ACCESS_LOCAL_NETWORK` from apps that target Android 17 |

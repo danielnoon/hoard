@@ -183,17 +183,17 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   (`codes::PRUNE_AFTER_MS`, guaranteeing at least 24 hours after both use and expiry)
   are pruned at `Server::open` and on the hourly sweep in `Server::run` (owner's choice,
   2026-12-14, issue #57).
-- The two public endpoints are not rate-limited: a code is 128 random bits, so guessing
-  is not the risk, and each listener's cap on open connections bounds what a peer can
+- The two public endpoints, and [`prove`](#proving-the-library), are not rate-limited:
+  a code is 128 random bits and a token 256, so guessing is not the risk, and each listener's cap on open connections bounds what a peer can
   hold open (owner's choice, 2026-12-13, with `server-connections`;
   [server.md](server.md#listening)).
 
 ## Proving the library
 
 A device keeps addresses that exist on other networks too: `192.168.1.20` is someone
-else's machine in another house, perhaps another Hoard. So a device never sends its
-token over plain HTTP to an address that has not just proved it is the device's library
-(owner's choice, 2026-12-22, over comparing the library's ID, over no check and over
+else's machine in another house, perhaps another Hoard. So a device sends its token
+over plain HTTP only to an address that proved it is the device's library when it was
+last chosen (owner's choice, 2026-12-22, over comparing the library's ID, over no check and over
 HTTPS with a pinned certificate;
 [decision 0080](../decisions/0080-a-pairing-code-carries-every-address.md)).
 
@@ -207,17 +207,29 @@ HTTPS with a pinned certificate;
   machine answering holds the hash of this device's token: the address is the
   library's, and the token may be sent there.
 - A device the library does not know gets an answer of the same shape, keyed by a
-  secret the server makes when it starts and tells no one, so the answer says nothing
-  of which devices exist and matches for no one.
-- **No match, with the device's own `library_id`** means the library no longer knows
-  this device: it was removed, and its token's hash with it. The client says so ("No
-  longer paired") without sending the token. The ID is not proved, so a machine that
-  lies can make a client say this while it is on that machine's network, and no more.
-- **No match, with any other answer** (another ID, something that is not Hoard, an
-  error) means the address is not this library's here. It is treated as no answer.
-- A library too old to have the operation cannot be used by a client that asks for
-  it: the client says the library needs updating.
-- An `https://` address needs no proof: the certificate says who answers.
+  hash of the device's ID and a secret the server makes when it starts and tells no
+  one, so it matches for no one. Which device IDs exist is not worth more than that.
+- **No match, with the device's own `library_id`** says the library no longer knows
+  this device: it was removed, and its token's hash with it. The client concludes so
+  ("No longer paired") only once every address has answered or run out of time, none
+  passed and one said this; no token is sent. The ID is not proved, so a machine that
+  lies can make a client say this while it is on that machine's network: the next
+  choice, when the network changes or the app starts, begins afresh.
+- **No match, with any other answer** (another ID, something that is not Hoard, a
+  Hoard too old to have the operation, an error) means the address is not this
+  library's here. It is no answer from that address, and never ends anything.
+- **A 401 at a plain-HTTP address** is believed only after the address proves itself
+  again: then the device was removed. Otherwise another machine answered, and an
+  address is chosen again.
+- An `https://` address needs no proof: the certificate says who answers. It is asked
+  `server-info`, and passes when that gives the library's ID.
+- The operation takes no credential and costs one read and one hash; the
+  [cap on connections](server.md#listening) bounds it, as it does the code operations.
+- What bounds the token's exposure: a request made after the device moved to another
+  network and before an address is chosen again, by the core or by a player that was
+  given the address ([core.md](core.md#addresses)), carries the token to whatever
+  answers at the old address there. A machine that gets it so can use it only if it
+  can also reach the library.
 - What a proof does not do: it encrypts nothing. Someone on the same network can read
   the token from the requests that follow, or pass the challenge on to the library and
   read the token after. That is the local network
@@ -233,8 +245,12 @@ whenever it answers about as fast as the local one. When none passes there is no
 answer (owner's choice, 2026-12-22, over trying one after another). A client chooses
 again when it starts, when a request cannot connect or runs out of time, and when the
 platform says the network changed. It reads the library's current addresses
-(`addresses`, in `GET /api/me`) each time it connects, and keeps those in place of the
-ones it had ([core.md](core.md#platform-seams)).
+(`addresses`, in `GET /api/me`) each time it connects, and keeps them, in the library's
+order, followed by those it had that the library did not name, eight at most, the
+longest unnamed dropped first: a library whose Tailscale is down for a moment does not
+make its devices forget that address, and an address that is no longer the library's
+costs nothing, since all are asked at once and none gets the token unproved
+([core.md](core.md#addresses)).
 
 ## Local trust and bootstrap
 

@@ -536,7 +536,7 @@ step 3 or, for the first, at Pair as well:
 - No answer from any of the code's addresses. The code is not used up, so Try again
   can succeed (2).
 - The local-network permission missing, which Android makes look like a timeout, so the
-  app checks the permission to tell the two apart
+  app does not try a local address without it, and says so when nothing else answered
   ([android/pairing-permissions](mockups/android/pairing-permissions.png) (2, 3)).
 
 ### Browsing

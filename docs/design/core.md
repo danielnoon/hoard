@@ -416,16 +416,24 @@ waits for.
   1 second of the first. For a plain-HTTP address the request is
   [the proof](auth.md#proving-the-library), so the token is never part of choosing, and
   no client holding the token is made for an address that has not passed; an
-  `https://` address is asked `server-info` and must give the library's ID. Every
+  `https://` address is asked `server-info` and must give the library's ID (any
+  answer, for a library with no ID kept). Every
   client of that library, the event stream's and the uploader's included, then uses the
-  chosen address, and what the apps are given to load files from
-  ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)) names it. A
-  proof that fails with the library's own ID ends the connection as `DeviceRevoked`,
-  as a 401 does; a library with no ID kept cannot tell that from no answer. A library
-  that has no `prove` is `Refused`. While nothing passes, the shell is `Retrying` and
-  each retry chooses again. Each time the shell reads `GET /api/me` for a library that
-  has an ID, the core keeps the `addresses` it gives, when there are any, in place of
-  the ones it had. The platform may hold addresses back through an `AddressGate`
+  chosen address. When the choice changes while connected, requests in flight end as
+  they will, the event stream is opened again at the new address, as after any
+  reconnect, and what the apps were given to load files from
+  ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)) is given
+  again with the new address, through the listeners that gave it. A 401 at a
+  plain-HTTP address is `DeviceRevoked` only after the address proves itself again;
+  else an address is chosen again. When every address has answered or run out of time,
+  none passed and one failed its proof with the library's own ID, the connection ends
+  as `DeviceRevoked`; a library with no ID kept cannot tell that from no answer. That
+  end, unlike others, is not for good: `network_changed()` and the next start choose
+  again. Anything else that does not pass, an address with no `prove` included, is no
+  answer: the shell is `Retrying` and each retry chooses again. Each time the shell
+  reads `GET /api/me` for a library that has an ID, the core merges the `addresses` it
+  gives into the ones it keeps, by [auth.md's rule](auth.md#choosing-an-address); a
+  library with no ID kept stays at its one address. The platform may hold addresses back through an `AddressGate`
   (`async fn may_ask(address) -> bool`, given when the core is made; none means all may
   be asked): Android's holds back a local address while the app lacks the
   local-network permission ([android.md](android.md#network)), and
@@ -458,14 +466,16 @@ libraries, and the view-models that follow hang off it. Making it fails with
 called inside an async runtime (it reads the bundled server before it answers). The
 secret store is never called with the libraries' state locked, so a store that calls
 back into `HoardCore` does not deadlock. The exported surface so far is
-`core_version()`, which no app calls any more, `pairing_link_addresses(text)` (the
-normalized addresses a pairing link names, in its order, or `None` for text that is not
-one, so an app can tell a link, and which addresses it may need a permission for,
-before any request; an older library's link, with `at` and no `to`, is not one here and
-is `UpdateServer` when looked at) and `HoardCore`:
+`core_version()`, which no app calls any more, `pairing_link(text)` (`None` for text
+that is not a pairing link; `Addresses`, the normalized addresses the link names, in
+its order, so an app can tell a link, and which addresses it may need a permission for,
+before any request; or `OlderLibrary` for a link with `at` and no `to`, which an app
+lets through as a link and `look` answers with `UpdateServer`, asking nothing) and
+`HoardCore`:
 
 - `state()` is a `LibrariesState`: `libraries` (`LibraryEntry`: `id`, `name`, `address`
-  (the one in use, or the first kept while none is), `addresses` (all that are kept),
+  (the one in use, or the first kept while none is), `addresses` (all that are kept;
+  none for the bundled library, whose `address` is as it was),
   `user_name`, `device_name`, `bundled`, `role`: the user's role there, `None` for a
   library kept before roles were, and `needs_pairing`: a paired library whose token this
   device no longer holds, so it is to be paired again; read when the core is made, false
@@ -484,11 +494,14 @@ is `UpdateServer` when looked at) and `HoardCore`:
 - `watch_libraries(listener)` and `unwatch_libraries(id)`; the listener is told the
   current state at once, then each change, as below.
 - `look(link)` gives a `CodeLook` (library name and ID, the address that answered,
-  user's name, role, kind, expiry) and uses nothing up; `pair(link, device_name)` uses
+  `replaces`: the id of the library entry pairing would replace, if any, user's name,
+  role, kind, expiry) and uses nothing up; `pair(link, device_name)` uses
   the code, keeps the token under `pairing::token_key`, keeps every address the link
   names and makes the library active. Each asks `server-info` of every address the link
   names at once and goes on at the one [chosen](#addresses); an address the platform's
-  `AddressGate` holds back is left out. Both fail with a
+  `AddressGate` holds back is left out. `pair` chooses for itself, so it may go over
+  another address than the one the look showed; the library paired is the one at the
+  address `pair` chose. Both fail with a
   `PairingError`: `Used`, `Expired`, `NotAHoardCode` (also a withdrawn or unknown code,
   and text that is no link), `NoAnswer`, `UpdateApp`, `UpdateServer`, `NameTaken`,
   `InvalidDeviceName`, `Unreadable` (an answer the core could not read), `Storage`
@@ -497,7 +510,8 @@ is `UpdateServer` when looked at) and `HoardCore`:
   `core-libraries`). `NoAnswer` carries the addresses that were asked and those held
   back, so an app can ask for what holds them and try again. Pairing a library already
   listed, by its ID, or by an address for one kept without an ID, replaces its entry
-  and token, then revokes the device the old token stood for there, best effort (owner's choice,
+  and token (what `kept.json` holds for an entry without an ID moves to the new id),
+  then revokes the device the old token stood for there, best effort (owner's choice,
   2026-12-18, with `core-libraries`).
 - `switch(id)`, `rename_this_device(id, name)` (answers the updated `LibraryEntry`) and
   `forget(id)`; they fail with a

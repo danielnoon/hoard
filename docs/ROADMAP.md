@@ -149,8 +149,11 @@ its own session; how many run at once is the owner's call.
   through the server, the core and the Android app in one track, since each slice
   stands on the one before and the pairing they change cannot be half done: a server
   that makes the new link and an app that reads the old one do not pair. It waits for
-  `backlog-android`, which changes the same pairing code in the Android app. Every
-  device is paired again once it merges. The GNOME app has no slice: the Share dialog
+  `backlog-android`, which changes the same pairing code in the Android app; its first
+  slice touches only the server and may start before that. Each core slice makes the
+  smallest change to the Android app that keeps it building, and leaves its behaviour
+  to `android-addresses`. A device paired before keeps working at its one address, and
+  is paired again to gain the others. The GNOME app has no slice: the Share dialog
   draws whatever link the server makes, and the owner scanning its denser code is part
   of `android-addresses`.
 - Tracks meet each other in `Cargo.lock`, `docs/design/dependencies.md`, the checked-in
@@ -532,7 +535,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   the details. The page and the tile icon for a file that is not media are removed,
   with their strings and tests. The owner adds a JPEG XL picture and a 4:4:4 WebM and
   sees both on the phone.
-- [ ] `android-release-build` (medium; after `android-background-playback`,
+- [ ] `android-release-build` (medium; after `android-addresses`, `android-background-playback`,
   `android-banner`, `android-search`, `android-details`, `android-settings-and-about`,
   `android-pairing-hardening`, `android-screens`): a minified, signed release build runs
   on the owner's phone: the keep rules for JNA and the bindings, the ABIs that ship, and
@@ -545,29 +548,32 @@ Takes issue #298. The design is [auth.md](design/auth.md#proving-the-library),
 [server.md](design/server.md#listening), [core.md](design/core.md#addresses) and
 [android.md](design/android.md#network).
 
-- [ ] `prove-and-addresses` (large; after `backlog-core`): the server's links name
-  every address the listener reports, as `to`; `server-info` gives the library's ID;
-  `POST /api/prove` answers a challenge with the hash keyed by the device's token hash,
-  and for an unknown device with one that matches no one; `GET /api/me` gives the
-  listener's addresses. Large for the proof, a security check of Hoard's own.
-- [ ] `core-pairing-addresses` (medium; after `prove-and-addresses`): the core reads
-  the new link and says an older one needs the library updated; `look` and `pair` ask
-  every address at once and go on at the one chosen; a library is kept by its ID with
-  all its addresses, in `libraries.json` version 2, version 1 read as it is; the
-  developer client follows.
+- [ ] `prove-and-addresses` (large; after `backlog-core`): `server-info` gives the
+  library's ID; `POST /api/prove` answers a challenge with the hash keyed by the
+  device's token hash, and for an unknown device with one that matches no one;
+  `GET /api/me` gives the listener's addresses. The link stays as it is. Large for the
+  proof, a security check of Hoard's own.
+- [ ] `core-pairing-addresses` (large; after `prove-and-addresses`): the server's links
+  name every address the listener reports, as `to`, and the core reads them in the
+  same change, saying of an older link that the library needs updating; `look` and
+  `pair` ask every address at once and go on at the one chosen, with the platform's
+  gate holding addresses back; a library is kept by its ID with all its addresses, in
+  `libraries.json` version 2, version 1 read as it is; the developer client follows.
+  Large for the choice among addresses asked at once.
 - [ ] `core-address-choice` (large; after `core-pairing-addresses`): a paired library's
   address is chosen by proof before any request carries the token, again when a
-  request cannot connect and when the platform says the network changed; a failed
-  proof with the library's ID is no longer paired; the addresses in `me` are kept; the
-  platform's gate holds addresses back and the connection says which. BLAKE3 joins the
-  core. Large for the race and for the rule that no token goes to an address that has
-  not passed.
-- [ ] `android-addresses` (medium; after `core-address-choice`): the app's gate holds
-  back local addresses without the permission, the prompt comes when nothing else
-  answered, at pairing and later, and the app says when the network changed; No answer
-  names every address tried; an older library's link has its page; what is cached is
-  kept across addresses. The owner pairs from the Share dialog's code at home with
-  Tailscale off, opens the library away with it on, and back
+  request cannot connect and when the platform says the network changed; a 401 is
+  believed only after a proof; a failed proof with the library's ID, once nothing
+  passed, is no longer paired, until the next choice; the addresses in `me` are merged
+  into those kept; the connection says which addresses were held back. BLAKE3 joins
+  the core. Large for the rule that no token goes to an address that has not passed.
+- [ ] `android-addresses` (medium; after `core-address-choice`, `android-screens`): the
+  app's gate holds back local addresses without the permission, the prompt comes when
+  nothing else answered, at pairing by itself and later from its page, and the app
+  says when the network changed; No answer names every address tried; an older
+  library's link has its page; pictures and playback follow a change of address, and
+  what is cached is kept across it. The owner pairs from the Share dialog's code at
+  home with Tailscale off, opens the library away with it on, and back
   ([the local network](design/android-screens.md#the-local-network)). What issue #14
   leaves to observe is tried where the owner's devices allow.
 

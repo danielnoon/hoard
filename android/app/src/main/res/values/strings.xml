@@ -206,7 +206,7 @@
     <!-- Android search, the accessibility description and tooltip of the button that empties the field; GNOME search entry, the tooltip of the clear icon at its end -->
     <string name="search_clear">Clear</string>
     <!-- GNOME search suggestions, the last, dimmed row under the completions of the word being typed -->
-    <string name="search_suggestions_hint">Tab completes, Enter searches for what is typed</string>
+    <string name="search_suggestions_hint">Tab completes, Enter completes and searches</string>
     <!-- Android search, the accessibility description and tooltip of the results screen bar's button that ends the search -->
     <string name="search_clear_search">Clear search</string>
     <!-- Android search and GNOME search and tag entry, a tag suggestion's dimmed second part naming the tag it is under -->

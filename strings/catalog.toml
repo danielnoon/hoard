@@ -487,7 +487,7 @@ label = true
 
 [search_suggestions_hint]
 note = "GNOME search suggestions, the last, dimmed row under the completions of the word being typed"
-text = "Tab completes, Enter searches for what is typed"
+text = "Tab completes, Enter completes and searches"
 
 [search_clear_search]
 note = "Android search, the accessibility description and tooltip of the results screen bar's button that ends the search"

@@ -26,6 +26,11 @@ pub struct Completion {
     pub cursor: i32,
 }
 
+/// Whether `suggestion` completes to a key, which still needs its value.
+fn wants_value(suggestion: &Suggestion) -> bool {
+    is_field(suggestion) && suggestion.replacement.ends_with(':')
+}
+
 /// The completion of `suggestion` in `text`, one space after it (added, or the one that
 /// follows); a key gets none, since its value must touch the colon.
 pub fn completion(text: &str, suggestion: &Suggestion) -> Completion {
@@ -34,8 +39,7 @@ pub fn completion(text: &str, suggestion: &Suggestion) -> Completion {
     let start = (suggestion.replaces.start as usize).min(end);
     let mut insert = suggestion.replacement.clone();
     let mut cursor = start + insert.chars().count();
-    let key = matches!(suggestion.kind, SuggestionKind::Field { .. }) && insert.ends_with(':');
-    if !key {
+    if !wants_value(suggestion) {
         if !text.chars().nth(end).is_some_and(char::is_whitespace) {
             insert.push(' ');
         }
@@ -386,25 +390,31 @@ impl SearchSuggestions {
                     self.select(chosen);
                 }
             }
-            KeyAction::Complete => self.complete_chosen(),
+            KeyAction::Complete => {
+                self.complete_chosen();
+            }
             KeyAction::Close => self.close(),
             KeyAction::Pass => return glib::Propagation::Proceed,
         }
         glib::Propagation::Stop
     }
 
-    /// Completes the row chosen; nothing when the rows are for an older text or cursor.
-    fn complete_chosen(&self) {
+    /// Completes the row chosen, for Tab, Enter or a click; nothing when no rows show, or
+    /// they are for an older text or cursor. Answers whether what it wrote is a key that
+    /// still needs its value.
+    pub fn complete_chosen(&self) -> bool {
         let text = self.entry.text();
         let cursor = self.entry.position().max(0) as u32;
         let done = self.rows.borrow().as_ref().and_then(|rows| {
             rows.chosen_for(&text, cursor)
-                .map(|suggestion| completion(&text, suggestion))
+                .map(|suggestion| (completion(&text, suggestion), wants_value(suggestion)))
         });
         // With no borrow held: writing the entry closes the popover.
-        if let Some(done) = done {
-            (self.complete)(done);
-        }
+        let Some((done, wants_value)) = done else {
+            return false;
+        };
+        (self.complete)(done);
+        wants_value
     }
 
     fn select(&self, index: usize) {
@@ -570,6 +580,14 @@ mod tests {
             completed("rat:4", &field("rating:", 0, 4)),
             ("rating:4".to_owned(), 7)
         );
+    }
+
+    #[test]
+    fn only_a_key_still_wants_a_value() {
+        assert!(wants_value(&field("rating:", 0, 3)));
+        assert!(!wants_value(&tag("sketch", 0, 3)));
+        // A tag's name may end in a colon.
+        assert!(!wants_value(&tag("\"re:\"", 0, 2)));
     }
 
     #[test]

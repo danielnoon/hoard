@@ -1921,13 +1921,19 @@ impl Window {
                 }
             }
         });
-        // Enter searches for the text as it stands and moves to the grid.
+        // Enter completes the suggestion chosen, if any show, then searches at once and
+        // moves to the grid. A key completed keeps the cursor: its value comes next.
         entry.connect_activate({
             let content = Rc::downgrade(&content);
             move |_| {
                 let Some(content) = content.upgrade() else {
                     return;
                 };
+                if let Some(suggestions) = content.suggestions.get()
+                    && suggestions.complete_chosen()
+                {
+                    return;
+                }
                 content.close_suggestions();
                 if content.search_shown() && content.delay.borrow().is_some() {
                     content.cancel_delay();

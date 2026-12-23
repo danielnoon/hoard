@@ -513,7 +513,7 @@ pub fn search_clear() -> &'static str {
 
 /// GNOME search suggestions, the last, dimmed row under the completions of the word being typed
 pub fn search_suggestions_hint() -> &'static str {
-    "Tab completes, Enter searches for what is typed"
+    "Tab completes, Enter completes and searches"
 }
 
 /// Android search, the accessibility description and tooltip of the results screen bar's button that ends the search

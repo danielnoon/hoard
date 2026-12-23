@@ -27,6 +27,7 @@ import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.Call
 import okhttp3.Connection
@@ -126,7 +127,8 @@ class OkHttpHttpClient(
             val repeatable = request.method == HttpMethod.GET || request.method == HttpMethod.HEAD
             if (!repeatable || !first.foundDead) throw e
         }
-        client.connectionPool.evictAll()
+        // Closing a TLS connection writes to it, which Android refuses on the main thread.
+        withContext(blocking) { client.connectionPool.evictAll() }
         return work(newExchange(request))
     }
 

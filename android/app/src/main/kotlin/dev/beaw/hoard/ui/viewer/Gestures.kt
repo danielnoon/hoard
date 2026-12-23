@@ -134,7 +134,11 @@ class Swipe(private val slopPx: Float, private val mouse: Boolean = false) {
 
     /** The finger moved by [dx] and [dy] pixels, with [fingers] on the media and the details as they are now. */
     fun moved(dx: Float, dy: Float, fingers: Int, detailsOpen: Boolean, detailsSheet: Boolean): SwipeMove {
-        decided?.let { return it }
+        decided?.let {
+            x += dx
+            y += dy
+            return it
+        }
         // A second finger before the slop is a pinch.
         if (fingers > 1) return SwipeMove.Leave.also { decided = it }
         x += dx
@@ -156,8 +160,8 @@ class Swipe(private val slopPx: Float, private val mouse: Boolean = false) {
         return move
     }
 
-    /** How far the finger went before the swipe was decided, for the media to catch up with. */
-    val decidedAt: Pair<Float, Float> get() = x to y
+    /** How far the finger has gone since it came down, sideways and down. */
+    val gone: Pair<Float, Float> get() = x to y
 }
 
 /** How far the media has shrunk with a drag [offsetY] down a window [windowHeight] high: to 60 % at its height. */

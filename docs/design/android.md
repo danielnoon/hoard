@@ -474,7 +474,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `Full`, `Half` only from 480 dp high, 640 dp wide at most), with a nested scroll connection
   so a drag up on the contents moves the sheet first and a pull down from their top moves it
   down; `DetailsSheetState.follow` brings it to the stop the details' state says from wherever
-  an animation cut short left it; the media's box is laid out above the sheet's top (`DetailsSheetState.mediaBottom`,
+  an animation cut short left it, it is taken off the screen only once it lies shut, and a
+  finger that brings it to the other stop changes the details' state; the media's box is laid out above the sheet's top (`DetailsSheetState.mediaBottom`,
   read in the layout phase), so the picture is fitted into what is left and the viewer's own
   size, origin and grow and shrink follow that box (at the stop the sheet opens at, so the grow
   starts from the right size). The media box is one `Row` child in both layouts, so crossing 840 dp does not make

@@ -739,8 +739,8 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                             onDetails = { open -> model.openDetails(open) },
                             slopPx = slop,
                             onDrag = { delta -> scope.launch { drag.snapTo(drag.value + delta) } },
-                            onRelease = { velocityY ->
-                                if (velocityY != null && closes(drag.value.y, closeDistance, velocityY, flick)) {
+                            onRelease = { velocityY, distanceY ->
+                                if (velocityY != null && closes(distanceY, closeDistance, velocityY, flick)) {
                                     close()
                                 } else {
                                     scope.launch { drag.animateTo(Offset.Zero, tween(200)) }
@@ -863,7 +863,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
             }
             if (!pane && (detailsOpen || sheet.showing)) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = backdrop() }) {
-                    DetailsSheet(sheet, detailsOpen, hasHalf, onClosed = { model.openDetails(false) }) { details() }
+                    DetailsSheet(sheet, detailsOpen, hasHalf, onMoved = model::openDetails) { details() }
                 }
             }
             model.openElsewhere.fetching.collectAsState().value?.let { fetching ->
@@ -901,7 +901,7 @@ private fun FetchFailure.text(): Int = when (this) {
  * one up opens the details, and one down with the details open as a sheet closes them. Once a
  * swipe is the viewer's, every finger's moves are taken before the pager and the picture see
  * them, until all are up. A swipe the media followed ends in exactly one [onRelease]: with the
- * finger's speed when it lifts, or with null when the gesture is taken away (Android's own
+ * finger's speed when it lifts and how far down it went, or with null when the gesture is taken away (Android's own
  * gesture, a call, the screen changing under it), after which the media returns.
  */
 private fun Modifier.swipeToClose(
@@ -911,7 +911,7 @@ private fun Modifier.swipeToClose(
     onDetails: (open: Boolean) -> Unit,
     slopPx: Float,
     onDrag: (Offset) -> Unit,
-    onRelease: (velocityY: Float?) -> Unit,
+    onRelease: (velocityY: Float?, distanceY: Float) -> Unit,
 ): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -931,7 +931,7 @@ private fun Modifier.swipeToClose(
                     when (move) {
                         SwipeMove.Follow -> {
                             velocity.addPointerInputChange(change)
-                            onDrag(if (decidedNow) Offset(swipe.decidedAt.first, swipe.decidedAt.second) else delta)
+                            onDrag(if (decidedNow) Offset(swipe.gone.first, swipe.gone.second) else delta)
                         }
                         SwipeMove.OpenDetails -> onDetails(true)
                         SwipeMove.CloseDetails -> onDetails(false)
@@ -943,7 +943,7 @@ private fun Modifier.swipeToClose(
                         released = true
                         // Compose ends a gesture taken away with an up already consumed.
                         val lifted = change != null && !change.isConsumed
-                        onRelease(if (lifted) velocity.calculateVelocity().y else null)
+                        onRelease(if (lifted) velocity.calculateVelocity().y else null, swipe.gone.second)
                     }
                     released = true
                     if (swipe.holds) SwipeMove.Hold else SwipeMove.Leave
@@ -953,7 +953,7 @@ private fun Modifier.swipeToClose(
                 if (event.changes.none { it.pressed }) return@awaitEachGesture
             }
         } finally {
-            if (!released && swipe.follows) onRelease(null)
+            if (!released && swipe.follows) onRelease(null, swipe.gone.second)
         }
     }
 }

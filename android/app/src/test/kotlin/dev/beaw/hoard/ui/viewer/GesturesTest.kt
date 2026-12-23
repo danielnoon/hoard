@@ -74,10 +74,11 @@ class GesturesTest {
         val swipe = Swipe(slop)
         assertEquals(SwipeMove.Watch, swipe.go(3f, 15f))
         assertEquals(SwipeMove.Follow, swipe.go(1f, 10f))
-        assertEquals(4f to 25f, swipe.decidedAt)
+        assertEquals(4f to 25f, swipe.gone)
         assertEquals(SwipeMove.Follow, swipe.go(300f, 0f))
         assertEquals(SwipeMove.Follow, swipe.go(0f, -400f, fingers = 2))
         assertTrue(swipe.follows)
+        assertEquals(304f to -375f, swipe.gone)
     }
 
     @Test

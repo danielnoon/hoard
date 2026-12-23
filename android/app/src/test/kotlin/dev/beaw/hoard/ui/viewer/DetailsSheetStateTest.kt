@@ -115,6 +115,35 @@ class DetailsSheetStateTest {
     }
 
     @Test
+    fun a_fling_of_the_contents_that_carries_the_sheet_shut_closes_the_details() = runBlocking(Frames()) {
+        val sheet = sheet(SheetStop.Full)
+        // The contents took every pixel under the finger; the sheet gets what is left of the fling.
+        sheet.letGo(4000f, downToClosed)
+        assertEquals(false, sheet.moved(SheetStop.Closed, open = true))
+    }
+
+    @Test
+    fun a_fling_of_the_contents_that_ends_as_the_viewer_closes_the_sheet_leaves_it_closing() = runBlocking {
+        val sheet = sheet(SheetStop.Full)
+        val upToFull = object : FlingBehavior {
+            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+                scrollBy(-closedAt)
+                return 0f
+            }
+        }
+        var frames = 0
+        val clock = object : MonotonicFrameClock {
+            private val given = Frames()
+            override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
+                if (++frames == 4) this@runBlocking.launch { sheet.letGo(0f, upToFull) }.join()
+                return given.withFrameNanos(onFrame)
+            }
+        }
+        withContext(clock) { sheet.follow(open = false, hasHalf = true) }
+        assertTrue(sheet.shut)
+    }
+
+    @Test
     fun a_finger_that_brings_the_sheet_to_the_other_stop_changes_the_details_and_the_viewer_moving_it_does_not() {
         val sheet = sheet(SheetStop.Half)
         assertNull(sheet.moved(SheetStop.Half, open = false))

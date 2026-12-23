@@ -411,8 +411,13 @@ class DetailsSheetState(initial: SheetStop) {
     /** Moves the sheet by [delta] pixels with a finger on its contents; how much of it was used. */
     fun pull(delta: Float): Float = drag.dispatchRawDelta(delta).also { if (it != 0f) byHand = true }
 
-    /** Lets the sheet go at [velocity], to the stop [fling] takes it to; how much of it was not used. */
+    /**
+     * Lets the sheet go at [velocity], to the stop [fling] takes it to; how much of it was not
+     * used. A sheet the viewer is moving is left to it: a scroll of the contents that ends
+     * meanwhile does not undo a close.
+     */
     suspend fun letGo(velocity: Float, fling: FlingBehavior): Float {
+        if (drag.isAnimationRunning) return velocity
         var left = velocity
         // Within the state's own drag, which is what makes the stop it ends at the settled one.
         drag.anchoredDrag { anchors ->
@@ -421,6 +426,7 @@ class DetailsSheetState(initial: SheetStop) {
                     val from = drag.offset
                     val to = (from + pixels).coerceIn(anchors.minPosition(), anchors.maxPosition())
                     dragTo(to)
+                    if (to != from) byHand = true
                     return to - from
                 }
             }

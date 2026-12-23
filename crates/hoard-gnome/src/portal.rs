@@ -336,7 +336,7 @@ mod bus_tests {
         }
 
         fn respond(&self, path: &str, parameters: &glib::Variant) {
-            respond(&self.connection, &self.caller, path, parameters);
+            respond(&self.connection, &self.caller, path, parameters).expect("the fake emits");
         }
 
         /// Returns `path` as the Request's handle.
@@ -351,10 +351,8 @@ mod bus_tests {
         caller: &str,
         path: &str,
         parameters: &glib::Variant,
-    ) {
-        connection
-            .emit_signal(Some(caller), path, REQUEST, "Response", Some(parameters))
-            .expect("the fake emits");
+    ) -> Result<(), glib::Error> {
+        connection.emit_signal(Some(caller), path, REQUEST, "Response", Some(parameters))
     }
 
     /// The parameters of a `Response`.
@@ -480,8 +478,11 @@ mod bus_tests {
                     None,
                     glib::Priority::DEFAULT,
                     move || {
-                        respond(&connection, &caller, REQUESTED, &response(0, true, false));
-                        glib::ControlFlow::Continue
+                        // It fails once the test is over and its bus gone.
+                        match respond(&connection, &caller, REQUESTED, &response(0, true, false)) {
+                            Ok(()) => glib::ControlFlow::Continue,
+                            Err(_) => glib::ControlFlow::Break,
+                        }
                     },
                 )
                 .attach(Some(&glib::MainContext::ref_thread_default()));

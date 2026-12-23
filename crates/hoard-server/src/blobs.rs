@@ -917,7 +917,7 @@ mod tests {
     use tokio::sync::Barrier;
 
     use super::*;
-    use crate::scratch::Scratch;
+    use crate::scratch::{HANG, Scratch};
 
     /// The BLAKE3 hash of no bytes, from the BLAKE3 test vectors.
     const EMPTY: &str = "b3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262";
@@ -1285,11 +1285,11 @@ mod tests {
     async fn waits_for(store: &BlobStore, pins: usize, removals: usize) {
         let mut waiting = store.waiting();
         tokio::time::timeout(
-            std::time::Duration::from_secs(5),
+            HANG,
             waiting.wait_for(|waiting| *waiting == Waiting { pins, removals }),
         )
         .await
-        .expect("the waiters were counted within five seconds")
+        .expect("the waiters were counted in time")
         .unwrap();
     }
 
@@ -1313,7 +1313,7 @@ mod tests {
         });
         let mut waiting = store.waiting();
         tokio::time::timeout(
-            std::time::Duration::from_secs(5),
+            HANG,
             waiting.wait_for(|waiting| {
                 *waiting
                     == Waiting {
@@ -1350,7 +1350,7 @@ mod tests {
         drop(first);
         assert!(!removal.is_finished(), "a pin still holds the gate");
         drop(second);
-        let removal = tokio::time::timeout(std::time::Duration::from_secs(5), removal)
+        let removal = tokio::time::timeout(HANG, removal)
             .await
             .expect("the pins are gone")
             .unwrap();
@@ -1362,7 +1362,7 @@ mod tests {
         waits_for(&store, 1, 0).await;
         assert!(!late.is_finished(), "a removal holds the gate");
         drop(removal);
-        tokio::time::timeout(std::time::Duration::from_secs(5), late)
+        tokio::time::timeout(HANG, late)
             .await
             .expect("the removal is gone")
             .unwrap();
@@ -1385,16 +1385,10 @@ mod tests {
         waits_for(&store, 1, 1).await;
         assert!(!late.is_finished());
         drop(pin);
-        let removal = tokio::time::timeout(std::time::Duration::from_secs(5), removal)
-            .await
-            .unwrap()
-            .unwrap();
+        let removal = tokio::time::timeout(HANG, removal).await.unwrap().unwrap();
         assert!(!late.is_finished());
         drop(removal);
-        tokio::time::timeout(std::time::Duration::from_secs(5), late)
-            .await
-            .unwrap()
-            .unwrap();
+        tokio::time::timeout(HANG, late).await.unwrap().unwrap();
     }
 
     #[tokio::test]

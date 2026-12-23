@@ -8,7 +8,7 @@ use std::net::Ipv4Addr;
 use hoard_api::Role;
 use hyper::Method;
 use serde_json::{Value, json};
-use support::{Reply, TestServer};
+use support::{HANG, Reply, TestServer};
 
 fn assert_error(reply: &Reply, status: u16, code: &str) {
     assert_eq!(reply.status, status, "{reply:?}");
@@ -153,15 +153,16 @@ async fn closing_over_tcp_is_answered_on_that_connection() {
     let server = TestServer::sharing().await;
     let port = server.port();
     let ada = server.pair("Ada", Role::Admin).await;
-    // Well inside the drain deadline: closing does not wait on its own connection.
+    // Closing does not wait on its own connection: one that did would be cut, with this
+    // answer unsent, at the drain deadline.
     let reply = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        HANG,
         server
             .tcp(Some(&ada.token))
             .send(Method::PUT, "/api/sharing", Some(json!({"on": false}))),
     )
     .await
-    .expect("the answer came before the drain deadline");
+    .expect("the server answered");
     assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(reply.json(), off());
     assert!(!accepts(port).await, "the listener is still open");

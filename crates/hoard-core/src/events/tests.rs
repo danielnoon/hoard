@@ -12,7 +12,7 @@ use tokio::sync::{Notify, watch};
 
 use super::*;
 use crate::api::DeviceToken;
-use crate::http::testing::{Route, ScriptedServer};
+use crate::http::testing::{HANG, Route, ScriptedServer};
 use crate::http::{
     HttpClient, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead, OpenResponse,
     ReqwestHttpClient, ResponseBody, StreamTimeouts,
@@ -52,7 +52,7 @@ impl Gate {
 
     /// Waits until a read is held.
     async fn reached(&self) {
-        tokio::time::timeout(Duration::from_secs(5), self.reached.notified())
+        tokio::time::timeout(HANG, self.reached.notified())
             .await
             .expect("a read reaches the gate");
     }
@@ -272,7 +272,7 @@ fn item_event() -> ServerEvent {
 
 /// The next update, within a limit.
 async fn next(subscription: &mut Subscription) -> Update {
-    tokio::time::timeout(Duration::from_secs(5), subscription.next())
+    tokio::time::timeout(HANG, subscription.next())
         .await
         .expect("an update arrives")
         .expect("the stream has not ended")
@@ -667,13 +667,13 @@ async fn a_subscriber_that_fell_behind_still_learns_the_stream_ended() {
     // read the 401, so this subscriber, which has read nothing, has fallen behind and
     // the stream has ended meanwhile. A poll, on the test's own clock: nothing but the
     // updates this subscriber must not read yet announces it.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let deadline = tokio::time::Instant::now() + HANG;
     while !matches!(events.connection(), Connection::Ended { .. })
         && tokio::time::Instant::now() < deadline
     {
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces that the subscriber's stream ended; a 5 s deadline bounds it"
+            reason = "a poll: nothing announces that the subscriber's stream ended; the deadline above bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -693,7 +693,7 @@ async fn a_subscriber_that_fell_behind_still_learns_the_stream_ended() {
 }
 
 async fn next_or_end(subscription: &mut Subscription) -> Option<Update> {
-    tokio::time::timeout(Duration::from_secs(5), subscription.next())
+    tokio::time::timeout(HANG, subscription.next())
         .await
         .expect("the subscription ends")
 }
@@ -721,13 +721,13 @@ async fn dropping_the_stream_releases_the_body_and_ends_the_task() {
     assert!(Arc::strong_count(&platform) > 1);
     drop(events);
     // A poll, on the test's own clock: nothing announces that the task let go.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let deadline = tokio::time::Instant::now() + HANG;
     while (platform.released.load(Ordering::SeqCst) == 0 || Arc::strong_count(&platform) > 1)
         && tokio::time::Instant::now() < deadline
     {
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces that the task let go of the platform; a 5 s deadline bounds it"
+            reason = "a poll: nothing announces that the task let go of the platform; the deadline above bounds it"
         )]
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -760,15 +760,13 @@ async fn dropping_the_stream_closes_the_connection_to_the_server() {
     let events = EventStream::start_with(&core, client, SETTINGS);
     let mut updates = events.subscribe();
     while next(&mut updates).await != Update::Connection(Connection::Connected) {}
-    let requests = server
-        .wait_for_requests(1, Duration::from_secs(5))
-        .await
-        .unwrap();
+    let requests = server.wait_for_requests(1, HANG).await.unwrap();
     let connection = requests[0].connection;
     assert!(!server.is_closed(connection));
     drop(events);
     server
-        .wait_for_close(connection, Duration::from_secs(2))
+        // Well inside EVENTS_IDLE_TIMEOUT, which would close it too.
+        .wait_for_close(connection, EVENTS_IDLE_TIMEOUT / 2)
         .await
         .unwrap();
 }
@@ -815,7 +813,7 @@ async fn a_subscription_ends_when_its_stream_is_dropped() {
     let (events, mut updates) = started(&platform, &core);
     while next(&mut updates).await != Update::Connection(Connection::Connected) {}
     drop(events);
-    let ended = tokio::time::timeout(Duration::from_secs(5), updates.next())
+    let ended = tokio::time::timeout(HANG, updates.next())
         .await
         .expect("next() does not wait for ever");
     assert_eq!(ended, None);

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use support::{Scratch, TestServer};
+use support::{HANG, Scratch, TestServer};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_hoard-server");
 
@@ -59,7 +59,7 @@ fn serve(args: &[&std::ffi::OsStr]) -> Running {
 /// Waits until the socket at `socket` accepts connections, as the app will.
 fn wait_until_listening(running: &mut Running, socket: &Path) {
     let child = running.child();
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + HANG;
     loop {
         if std::os::unix::net::UnixStream::connect(socket).is_ok() {
             return;
@@ -266,7 +266,7 @@ fn free_port() -> u16 {
 /// the socket.
 fn wait_until_sharing(running: &mut Running, port: u16) {
     let child = running.child();
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + HANG;
     while TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err() {
         if let Some(status) = child.try_wait().unwrap() {
             panic!("the server exited before it listened on port {port} ({status})");

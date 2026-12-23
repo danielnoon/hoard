@@ -446,7 +446,7 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
-    use crate::scratch::Scratch;
+    use crate::scratch::{HANG, Scratch};
 
     /// `hoard_fold_value` answers each text its own fold, whatever the texts before it.
     #[test]
@@ -553,7 +553,7 @@ mod tests {
         let mut results = Vec::new();
         for read in reads {
             // A reader that was lost would leave the others waiting at the barrier.
-            let read = tokio::time::timeout(Duration::from_secs(10), read)
+            let read = tokio::time::timeout(HANG, read)
                 .await
                 .expect("every reader served a read");
             results.push(read.unwrap());
@@ -705,7 +705,7 @@ mod tests {
                     .write(move |tx| {
                         started.send(()).unwrap();
                         // Until the close has begun: it shuts the readers' pool first.
-                        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                        let deadline = std::time::Instant::now() + HANG;
                         while !closing.readers.available.is_closed() {
                             assert!(std::time::Instant::now() < deadline, "closing began");
                             #[allow(clippy::disallowed_methods, reason = "a poll inside a write: nothing announces that the pool began closing; a deadline bounds it")]

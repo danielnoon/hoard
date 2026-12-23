@@ -6,7 +6,7 @@ mod support;
 use hoard_api::Role;
 use hyper::Method;
 use serde_json::{Value, json};
-use support::{Reply, TestServer};
+use support::{HANG, Reply, TestServer};
 
 fn assert_error(reply: &Reply, status: u16, code: &str) {
     assert_eq!(reply.status, status, "{reply:?}");
@@ -323,13 +323,14 @@ async fn a_forbidden_request_still_marks_its_device_seen() {
     let server = TestServer::start().await;
     let vic = server.pair("Vic", Role::Viewer).await;
     assert_eq!(server.device(&vic).get("/api/users").await.status, 403);
-    for _ in 0..500 {
+    let deadline = std::time::Instant::now() + HANG;
+    while std::time::Instant::now() < deadline {
         if server.last_seen(vic.device.id).await.is_some() {
             return;
         }
         #[allow(
             clippy::disallowed_methods,
-            reason = "a poll: nothing announces the device's last-seen write; 500 tries bound it"
+            reason = "a poll: nothing announces the device's last-seen write; HANG bounds it"
         )]
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }

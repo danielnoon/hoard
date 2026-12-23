@@ -430,7 +430,7 @@ mod tests {
         // The client goes away while the write runs, which goes on once it is let.
         drop(request);
         finish.send(()).unwrap();
-        let next = tokio::time::timeout(std::time::Duration::from_secs(5), subscription.next())
+        let next = tokio::time::timeout(crate::scratch::HANG, subscription.next())
             .await
             .expect("the committed write was published");
         assert_eq!(next, Some(crate::events::Next::AccountsChanged));

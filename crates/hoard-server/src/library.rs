@@ -19,7 +19,8 @@ pub const SOCKET_FILE: &str = "server.sock";
 #[derive(Debug)]
 pub struct Library {
     root: PathBuf,
-    _lock: File,
+    /// Holds the library's lock, released by [`Library`]'s `Drop`.
+    lock: File,
 }
 
 impl Library {
@@ -53,7 +54,7 @@ impl Library {
                 source,
             })?;
         match lock.try_lock() {
-            Ok(()) => Ok(Library { root, _lock: lock }),
+            Ok(()) => Ok(Library { root, lock }),
             Err(TryLockError::WouldBlock) => Err(LibraryError::InUse { path: root }),
             Err(TryLockError::Error(source)) => Err(LibraryError::Open {
                 path: lock_path,
@@ -75,6 +76,16 @@ impl Library {
     /// Where the local socket is when `--socket` does not say otherwise.
     pub fn default_socket(&self) -> PathBuf {
         self.root.join(SOCKET_FILE)
+    }
+}
+
+impl Drop for Library {
+    /// Unlocks the file rather than leaving that to its close. The lock belongs to the open
+    /// file, which a child process being spawned holds a copy of until it runs its program:
+    /// closing this copy alone would leave the library locked until then.
+    fn drop(&mut self) {
+        // Closing the file, which follows, is what is left if this fails.
+        let _ = self.lock.unlock();
     }
 }
 
@@ -211,6 +222,16 @@ mod tests {
     fn the_lock_is_released_on_drop() {
         let scratch = Scratch::new();
         drop(Library::open(scratch.path()).unwrap());
+        Library::open(scratch.path()).unwrap();
+    }
+
+    #[test]
+    fn the_lock_is_released_on_drop_though_a_copy_of_its_file_is_open() {
+        // As a child process holds one between its fork and its exec.
+        let scratch = Scratch::new();
+        let library = Library::open(scratch.path()).unwrap();
+        let _copy = library.lock.try_clone().unwrap();
+        drop(library);
         Library::open(scratch.path()).unwrap();
     }
 

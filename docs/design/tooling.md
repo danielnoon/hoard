@@ -363,6 +363,13 @@ No test waits a fixed time
 state or event it checks, and a time appears only as a generous bound that turns a hang
 into a failure.
 
+That bound is `HANG`, 60 seconds: `hoard_server::scratch::HANG` in the server's tests,
+`hoard_core::http::testing::HANG` in the core's and the GNOME app's. CI's runners stall for
+seconds at a time (a run on 2026-12-18 missed five-second bounds in tests that take a
+tenth of a second), so a test does not write a shorter one of its own. Where a slower path
+must not pass for the right one (a close by an idle limit, a stop by its deadline), the
+test makes that other limit far longer than `HANG` rather than `HANG` shorter.
+
 | The test needs | It uses |
 |---|---|
 | To see that something happened | The listener's next state, an event on a stream, or a channel the fake signals |
@@ -375,9 +382,17 @@ into a failure.
 A paused-clock test that does real socket I/O against the server holds only while the
 server's blocking work runs under `spawn_blocking`, which holds back the clock's
 auto-advance; work on a plain thread would let the clock jump while the test waits for it.
+A socket that wakes a spawned task does not hold the clock back either: it can jump to the
+next timer before the task runs. So a test that measures an interval on the paused clock
+drives the handler in process (`TestServer::device`, `TestServer::network`), as the
+keep-alive test does.
 
 The one exception is a test of a time limit itself (the HTTP timeouts, the shutdown
 deadline, a backoff), which measures elapsed time against that limit.
+Its clock starts before whatever starts the limit; started after, on the far side of a
+socket, it reads short by however long the machine took in between (#160 and the failure of
+run 51196972665 on `main`, 2026-12-22). It runs on the paused clock where it can. On the
+real clock, an upper bound is only as tight as telling the two outcomes apart needs.
 
 Review and the lint hold the rule. An implementer writes tests to it, and a slice's
 reviewer reports a fixed wait as a defect.
@@ -403,7 +418,7 @@ cancels the run still in progress for it; a run on `main` is never cancelled.
 | `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main` |
 | `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest and pulled through `mirror.gcr.io`, with the GTK and libadwaita development packages ([Flatpak](#flatpak)) |
 | `deny` | Always | The `deny` step's command, run by cargo-deny's release binary at the version `CARGO_DENY_VERSION` names, against the same `deny.toml` |
-| `android` | When `changes` says so | `cargo xtask android`: builds the debug APK, checks it for 16 KB page size, and runs the HTTP contract suite on the JVM |
+| `android` | When `changes` says so | `cargo xtask android`: builds the debug APK, checks it for 16 KB page size, and runs the HTTP contract suite on the JVM. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
 | `flatpak-sources` | When `changes` says `gnome` | `cargo xtask flatpak-sources`, uploaded as a run artifact |
 | `flatpak` | When `changes` says `gnome` | Builds `flatpak/dev.beaw.Hoard.yml` offline in the pinned GNOME 51 image, fails unless `hoard-gnome` and `hoard-server` are in `/app/bin`, runs `hoard-server --help` inside the build, and uploads the bundle as a run artifact |
 | `ci` | Always, last | Fails if any job above failed or was cancelled; a skipped job counts as passing |

@@ -281,9 +281,10 @@ permission, and a refusal looks like a timeout ([android.md](android.md#network)
   in Android's settings is found this way too. The page is shown only while the phone
   is on Wi-Fi or Ethernet: on mobile data no local address can be the library's, and
   the page is Can’t reach. On someone else's Wi-Fi it is shown though allowing will
-  not help there, which is accepted (proposed with
-  [decision 0080](../decisions/0080-a-pairing-code-carries-every-address.md); the
-  owner has not been asked this point).
+  not help there, which is accepted (owner, 2026-12-22, with
+  [decision 0080](../decisions/0080-a-pairing-code-carries-every-address.md), over
+  showing it whenever a local address was skipped and over a second button on Can’t
+  reach).
 - What counts as a local address is the rule `android-local-network` writes
   ([android.md](android.md#network)); this file needs only its answer.
 

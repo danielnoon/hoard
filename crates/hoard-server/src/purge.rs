@@ -1,12 +1,14 @@
-//! Emptying the Trash: the `purge` job (docs/design/server.md, "Jobs").
+//! Deleting items in the Trash for good: all of it, by the `purge` job
+//! (docs/design/server.md, "Jobs"), or one item, by the request that asks ("Trash").
 //!
 //! `POST /api/trash/empty` enqueues a [`Purge`] with the request's time as its cutoff. The
 //! job deletes the items trashed at or before it, in batches of at most [`BATCH`], each
 //! one database write that also deletes the `blobs` rows nothing refers to any more; then
-//! it removes those blobs' files and thumbnails. Each batch holds the blob store's
-//! [`Removal`] from before its write until its files are gone, so
-//! that a commit adopting the same bytes, which pins the store until its own write has
-//! committed, never has its blob removed under it.
+//! it removes those blobs' files and thumbnails. `DELETE /api/items/{id}` deletes [`one`]
+//! item as a batch of its own. Both go through [`delete_for_good`], which holds the blob
+//! store's [`Removal`] from before the write until the files are gone, so that a commit
+//! adopting the same bytes, which pins the store until its own write has committed, never
+//! has its blob removed under it.
 
 use std::collections::BTreeSet;
 
@@ -14,10 +16,12 @@ use hoard_api::{ItemId, Place};
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 
-use crate::blobs::{BlobId, Removal};
-use crate::db;
+use crate::blobs::{BlobId, BlobStore, Removal};
+use crate::db::{self, Database};
 use crate::events::{Events, ItemsChange};
+use crate::items::{self, Actor};
 use crate::jobs::{Context, Failure, Job};
+use crate::thumbnails::Thumbnails;
 
 /// The most items one batch deletes.
 pub const BATCH: usize = 500;
@@ -99,6 +103,27 @@ pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Er
         processing,
         removed,
     })
+}
+
+/// Deletes `item`, which must be in the Trash, as a batch of one: [`items::Error::NotFound`]
+/// if there is no such item or the actor does not see it, [`items::Error::NotTrashed`] if
+/// it is not in the Trash.
+pub fn one(tx: &Transaction, item: ItemId, actor: Actor) -> Result<Batch, items::Error> {
+    let state = items::state(tx, item, actor)?.ok_or(items::Error::NotFound)?;
+    if state.trashed_at.is_none() {
+        return Err(items::Error::NotTrashed);
+    }
+    let mut done = Batch {
+        removed: delete_items(tx, &[item])?,
+        ..Batch::default()
+    };
+    let named = if state.processing {
+        &mut done.processing
+    } else {
+        &mut done.items
+    };
+    named.push((item, state.sensitive));
+    Ok(done)
 }
 
 /// Deletes `items` with everything that belongs to them (the cascade does), then the
@@ -200,17 +225,15 @@ async fn one_batch(
     device: Option<i64>,
     limit: usize,
 ) -> Result<(usize, usize), Failure> {
-    // The gate before the database's writer, never after.
-    let removal = context.blobs().removal().await;
-    let done = context
-        .database()
-        .write(move |tx| batch(tx, until, limit))
-        .await?;
-    // The rows are gone, so a failure here leaves files no row names, which reconcile
-    // removes; the rest of the batch is still tried.
-    let failed = remove_files(&context, &removal, &done.removed).await;
-    drop(removal);
-    announce(context.events(), &done, device);
+    let (done, failed) = delete_for_good(
+        context.database(),
+        context.blobs(),
+        context.thumbnails(),
+        context.events(),
+        device,
+        move |tx| batch(tx, until, limit),
+    )
+    .await?;
     match failed {
         Some(error) => Err(Failure::retry(format!(
             "a file of a purged blob could not be removed: {error}"
@@ -225,22 +248,53 @@ async fn one_batch(
     }
 }
 
-/// Removes the files of `blobs`, whose rows are gone, then their thumbnails off the async
+/// Runs `write`, which deletes a batch, then removes the files and thumbnails of the blobs
+/// it left without a row, all under the store's [`Removal`], then announces the batch
+/// with `device`. Answers what was deleted, and the first failure to remove a file, each
+/// of which is logged. When `write` fails nothing is removed or announced.
+///
+/// Dropped midway, it leaves files no row names and says nothing, so a caller that can be
+/// dropped runs it in a task of its own.
+pub(crate) async fn delete_for_good<E, W>(
+    database: &Database,
+    blobs: &BlobStore,
+    thumbnails: &Thumbnails,
+    events: &Events,
+    device: Option<i64>,
+    write: W,
+) -> Result<(Batch, Option<String>), E>
+where
+    W: FnOnce(&Transaction) -> Result<Batch, E> + Send + 'static,
+    E: From<db::Error> + Send + 'static,
+{
+    // The gate before the database's writer, never after.
+    let removal = blobs.removal().await;
+    let done = database.write(write).await?;
+    // The rows are gone, so a failure here leaves files no row names, which reconcile
+    // removes; the rest of the batch is still tried.
+    let failed = remove_files(blobs, thumbnails, &removal, &done.removed).await;
+    drop(removal);
+    announce(events, &done, device);
+    Ok((done, failed))
+}
+
+/// Removes the files of `removed`, whose rows are gone, then their thumbnails off the async
 /// threads, under the store's `removal` taken before the write that deleted the rows. Each
 /// failure is logged and the rest still tried; answers the first.
 pub(crate) async fn remove_files(
-    context: &Context,
+    blobs: &BlobStore,
+    thumbnails: &Thumbnails,
     removal: &Removal,
-    blobs: &[BlobId],
+    removed: &[BlobId],
 ) -> Option<String> {
     let mut failed = None;
-    for blob in blobs {
-        if let Err(error) = context.blobs().remove(blob, removal).await {
+    for blob in removed {
+        if let Err(error) = blobs.remove(blob, removal).await {
             tracing::error!("could not remove the blob {blob}: {error}");
             failed.get_or_insert(error.to_string());
         }
     }
-    let (thumbnails, removed) = (context.thumbnails().clone(), blobs.to_vec());
+    let (thumbnails, removed) = (thumbnails.clone(), removed.to_vec());
     let thumbnails_removed = tokio::task::spawn_blocking(move || {
         let mut failed = None;
         for blob in &removed {
@@ -288,13 +342,12 @@ mod tests {
 
     use super::*;
     use crate::accounts::new_database;
-    use crate::blobs::{BlobStore, Stored};
-    use crate::db::Database;
+    use crate::blobs::Stored;
     use crate::events::Next;
-    use crate::items::{self, NewAttachment, NewItem, NewVersion};
+    use crate::items::{NewAttachment, NewItem, NewVersion};
     use crate::jobs::Happened;
     use crate::scratch::{HANG, Scratch};
-    use crate::thumbnails::{Size, Thumbnails};
+    use crate::thumbnails::Size;
     use hoard_api::AttachmentRole;
 
     fn stored(seed: &str) -> Stored {
@@ -570,6 +623,76 @@ mod tests {
         assert_eq!(done.items.len(), 1);
         assert!(done.removed.is_empty(), "{done:?}");
         assert_eq!(blob_rows(&tx), vec![shared.id.to_string()]);
+    }
+
+    const SEES: Actor = Actor {
+        user: 1,
+        sees_sensitive: true,
+    };
+    const SEES_NOT: Actor = Actor {
+        user: 1,
+        sees_sensitive: false,
+    };
+
+    #[test]
+    fn one_deletes_the_item_named_and_the_blobs_only_it_refers_to() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let item = add(
+            &tx,
+            &[stored("own"), stored("shared")],
+            &[],
+            Some(10),
+            false,
+        );
+        add(&tx, &[stored("shared")], &[], None, false);
+        // Longer in the Trash, and not asked for.
+        let other = add(&tx, &[stored("other")], &[], Some(5), false);
+        assert_eq!(
+            one(&tx, item, SEES_NOT).unwrap(),
+            Batch {
+                items: vec![(item, false)],
+                processing: vec![],
+                removed: vec![stored("own").id],
+            }
+        );
+        assert_eq!(count(&tx, "SELECT count(*) FROM items"), 2);
+        assert!(items::state(&tx, other, SEES).unwrap().is_some());
+        assert!(matches!(one(&tx, item, SEES), Err(items::Error::NotFound)));
+    }
+
+    #[test]
+    fn one_lists_a_processing_item_apart_with_its_sensitivity() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let item = add(&tx, &[stored("p")], &[], Some(10), true);
+        tx.execute("UPDATE items SET processing = 1", []).unwrap();
+        assert_eq!(
+            one(&tx, item, SEES).unwrap(),
+            Batch {
+                items: vec![],
+                processing: vec![(item, true)],
+                removed: vec![stored("p").id],
+            }
+        );
+    }
+
+    #[test]
+    fn one_refuses_an_item_not_in_the_trash_or_not_seen_and_deletes_nothing() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let untrashed = add(&tx, &[stored("u")], &[], None, false);
+        let hidden = add(&tx, &[stored("h")], &[], Some(10), true);
+        assert!(matches!(
+            one(&tx, untrashed, SEES),
+            Err(items::Error::NotTrashed)
+        ));
+        assert!(matches!(
+            one(&tx, hidden, SEES_NOT),
+            Err(items::Error::NotFound)
+        ));
+        assert_eq!(count(&tx, "SELECT count(*) FROM items"), 2);
+        assert_eq!(blob_rows(&tx).len(), 2);
     }
 
     #[test]

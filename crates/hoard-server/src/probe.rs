@@ -228,7 +228,13 @@ async fn refuse(
         .write(move |tx| items::refuse::refuse(tx, item, reason))
         .await?;
     if let Some(refused) = &refused {
-        purge::remove_files(&context, &removal, &refused.removed).await;
+        purge::remove_files(
+            context.blobs(),
+            context.thumbnails(),
+            &removal,
+            &refused.removed,
+        )
+        .await;
     }
     drop(removal);
     if let Some(refused) = refused {

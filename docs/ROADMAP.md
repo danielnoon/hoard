@@ -189,7 +189,7 @@ its own session; how many run at once is the owner's call.
 
 ### Server and core
 
-- [ ] `delete-one-item` (large; after `purge-and-media`): `DELETE /api/items/{id}`
+- [x] `delete-one-item` (large; after `purge-and-media`): `DELETE /api/items/{id}`
   deletes for good one item that is in the Trash, as
   [server.md](design/server.md#trash) gives it
   ([decision 0082](decisions/0082-one-trashed-item-can-be-deleted-for-good.md)): under

@@ -1764,6 +1764,8 @@ pub enum ErrorCode {
     NotMedia,
     /// The item was refused: the library could not read or convert its file.
     NotConvertible,
+    /// The item is not in the Trash, and only an item there can be deleted for good.
+    NotTrashed,
     /// A code this build does not know; a newer server sent it. Never sent by a server,
     /// and left out of the OpenAPI document.
     #[serde(other, skip_serializing)]
@@ -1922,6 +1924,7 @@ mod tests {
             ErrorCode::Stopping,
             ErrorCode::NotMedia,
             ErrorCode::NotConvertible,
+            ErrorCode::NotTrashed,
         ] {
             let text = serde_json::to_string(&code).unwrap();
             assert_eq!(serde_json::from_str::<ErrorCode>(&text).unwrap(), code);

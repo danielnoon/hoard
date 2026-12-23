@@ -568,6 +568,17 @@ parent is the entry ([search-typing](mockups/gnome/search-typing.png) (2)).
   focus. It never opens over a mistake's reason, because the reason is not there
   ([below](#a-mistake)).
 
+Built by `gnome-search-suggestions` and not yet seen on a screen (2026-12-22):
+
+- The popover's child is the list, a separator and the hint. The headings are the list's
+  row headers, so that a row's index is its suggestion's.
+- Its width is the entry's whole width, padding included, measured as the rows show, so
+  a change of the window's width closes it. A name too long for the entry widens the
+  popover: the rows are not cut.
+- The rows shown stay until the answer for the newer text replaces them. Tab pressed
+  meanwhile does nothing and is still taken.
+- Moving the cursor with it open asks again; it never opens it.
+
 ### The line above the results
 
 The row above the grid ([search](mockups/gnome/search.png) (4, 5)):

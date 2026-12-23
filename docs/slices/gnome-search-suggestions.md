@@ -163,8 +163,11 @@ mistake in the query language, and Android's search already does so.
 
 Approved by the owner, 2026-12-22, with issue #226 added.
 
-Nothing is built yet.
+Steps 1 to 8 are built. `cargo test -p hoard-gnome` (498 passed) and
+`cargo clippy -p hoard-gnome --all-targets` pass. Nothing has been seen on a screen: the
+popover's placing and width at the three window sizes, and typing on a status page in the
+running app, are still to be looked at.
 
 ## Next step
 
-The implementer starts at step 1.
+The orchestrator: push, read CI, take the screenshots, review.

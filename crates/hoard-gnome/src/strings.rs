@@ -119,7 +119,7 @@ pub fn place_inbox() -> &'static str {
     "Inbox"
 }
 
-/// GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places; GNOME Add With Options, the title of the tags' group
+/// GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places; GNOME Add With Options, the title of the tags' group; GNOME search suggestions, the heading over the tags
 pub fn place_tags() -> &'static str {
     "Tags"
 }
@@ -509,6 +509,11 @@ pub fn search_recent_clear() -> &'static str {
 /// Android search, the accessibility description and tooltip of the button that empties the field; GNOME search entry, the tooltip of the clear icon at its end
 pub fn search_clear() -> &'static str {
     "Clear"
+}
+
+/// GNOME search suggestions, the last, dimmed row under the completions of the word being typed
+pub fn search_suggestions_hint() -> &'static str {
+    "Tab completes, Enter searches for what is typed"
 }
 
 /// Android search, the accessibility description and tooltip of the results screen bar's button that ends the search
@@ -2084,7 +2089,7 @@ pub fn details_collections() -> &'static str {
     "Collections"
 }
 
-/// Android viewer's details, the heading over the item's fields; GNOME viewer's details, the heading over the item's fields
+/// Android viewer's details, the heading over the item's fields; GNOME viewer's details, the heading over the item's fields; GNOME search suggestions, the heading over the search keys
 pub fn details_fields() -> &'static str {
     "Fields"
 }

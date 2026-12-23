@@ -135,4 +135,4 @@ portal tests, `dbus-daemon` in CI and `tooling.md`.
 
 ## Next step
 
-Step 2: `background.rs`, then steps 3 to 6.
+Step 4: `sharing.rs`, then steps 5 and 6.

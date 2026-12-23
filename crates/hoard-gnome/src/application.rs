@@ -111,6 +111,8 @@ pub struct App {
     uploads: RefCell<Option<UploadListState>>,
     /// The line last given to Background Apps.
     status: RefCell<Option<String>>,
+    /// How many lines were given to it: a refusal of an earlier one forgets nothing.
+    statuses_asked: Cell<u64>,
     /// Whether the question before a quit is open.
     asking: Cell<bool>,
     /// What the system last said about background running; none has answered yet at
@@ -173,6 +175,7 @@ impl App {
             window: RefCell::new(None),
             uploads: RefCell::new(None),
             status: RefCell::new(None),
+            statuses_asked: Cell::new(0),
             asking: Cell::new(false),
             system: Cell::new(background::initial(Profile::current())),
             windowless: Cell::new(false),
@@ -352,8 +355,7 @@ impl App {
                 // stay: quit cleanly, unless the window was shown meanwhile.
                 if windowless
                     && app.shown.get() == shown
-                    && background::on_close(app.settings.borrow().background().run, system)
-                        == Close::Quit
+                    && !background::may_stay(app.settings.borrow().background().run, system)
                 {
                     app.quit();
                 }
@@ -498,19 +500,31 @@ impl App {
         self.set_status();
     }
 
-    /// Gives Background Apps the line for the library's state now, unless it has it.
+    /// Gives Background Apps the line for the library's state now, unless it was the last
+    /// one given.
     fn set_status(self: &Rc<Self>) {
-        let line = background::status_line(self.sharing.borrow().0, self.uploads.borrow().as_ref());
+        let line = background::status_line(
+            self.supervisor.borrow().state(),
+            self.sharing.borrow().0,
+            self.uploads.borrow().as_ref(),
+        );
         if self.status.borrow().as_ref() == Some(&line) {
             return;
         }
+        // Kept when asked, so that a line asked for before the portal answered this one
+        // is still given to it.
+        *self.status.borrow_mut() = Some(line.clone());
+        let asked = self.statuses_asked.get() + 1;
+        self.statuses_asked.set(asked);
         let app = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            // Kept only once the portal has taken it, so that the next change tries again.
-            if portal::set_status(&line).await
+            // Forgotten if the portal did not take it, so that the next change tries
+            // again.
+            if !portal::set_status(&line).await
                 && let Some(app) = app.upgrade()
+                && app.statuses_asked.get() == asked
             {
-                *app.status.borrow_mut() = Some(line);
+                app.status.borrow_mut().take();
             }
         });
     }
@@ -524,7 +538,8 @@ impl App {
         }
         // Closing that quits asks first, with the window still up.
         let run = self.settings.borrow().background().run;
-        if background::on_close(run, &self.system.get()) == Close::Quit && self.unsent() > 0 {
+        let close = background::on_close(run, &self.system.get(), self.supervisor.borrow().state());
+        if close == Close::Quit && self.unsent() > 0 {
             self.quit();
             return;
         }
@@ -540,7 +555,9 @@ impl App {
         self.background_hold
             .borrow_mut()
             .get_or_insert_with(|| self.application.hold());
-        if !self.settings.borrow().background().run {
+        // Where no answer of the portal's would keep Hoard, it is not asked.
+        let close = background::on_close(run, &System::NoPortal, self.supervisor.borrow().state());
+        if close == Close::Quit {
             self.quit();
             return;
         }
@@ -557,7 +574,8 @@ impl App {
             // Read first: a `Ref` held through the match would still be alive when
             // `quit` borrows the settings mutably.
             let run = app.settings.borrow().background().run;
-            match background::on_close(run, &system) {
+            let close = background::on_close(run, &system, app.supervisor.borrow().state());
+            match close {
                 Close::Quit => app.quit(),
                 Close::Hide => app.hide_into_background(),
             }
@@ -709,6 +727,8 @@ impl App {
         preferences.dialog().present(Some(window.widget()));
         *self.preferences.borrow_mut() = Some(preferences);
         self.show_switches();
+        // The permission may have changed in Settings since it was last asked.
+        self.ask_portal(|_, _| {});
     }
 
     /// How many files are waiting or uploading.
@@ -916,6 +936,10 @@ impl App {
                 }
                 if let Some(preferences) = &*self.preferences.borrow() {
                     preferences.draw(&state);
+                }
+                // Only while there is no window is the line Background Apps'.
+                if self.background_hold.borrow().is_some() {
+                    self.set_status();
                 }
             }
         }

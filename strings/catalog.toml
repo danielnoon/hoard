@@ -1010,6 +1010,14 @@ text = "Location copied to clipboard"
 note = "Background Apps, the line shown under Hoard's name while it has no window and nothing else to say"
 text = "Library running"
 
+[background_library_stopped]
+note = "Background Apps, the line shown under Hoard's name while it has no window and the library stopped or could not start"
+text = "Library stopped"
+
+[background_library_starting]
+note = "Background Apps, the line shown under Hoard's name while it has no window and the library is starting"
+text = "Starting the library"
+
 [background_reason]
 note = "Shown by the system when Hoard asks to run in the background: why it asks"
 text = "Keep the library reachable while the window is closed"
@@ -1078,6 +1086,10 @@ note = "GNOME Share With Other Devices, under the QR code: how long the code wor
 args = { count = "number" }
 one = "Works once, for the next minute"
 other = "Works once, for the next {count} minutes"
+
+[code_too_long]
+note = "GNOME Share With Other Devices, shown where the QR code would be when the link is too long for one"
+text = "This link is too long for a code. Copy it instead."
 
 [copy_link]
 note = "GNOME Share With Other Devices, the button that copies the pairing link"

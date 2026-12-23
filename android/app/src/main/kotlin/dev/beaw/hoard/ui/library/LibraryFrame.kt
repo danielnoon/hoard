@@ -233,22 +233,14 @@ fun LibraryFrame(
     val local by produceState(false, state.shell.connection, shownGrid?.shownSomething, state.address, state.recheck) {
         value = model.localWithoutPermission(state.shell.connection, shownGrid?.shownSomething == true, state.address)
     }
-    // While the banner shows, a tab switch or a request of the shown grid that succeeded asks the core
-    // to try at once, so the banner does not wait out the core's backoff (`retryOnActivity`).
+    // While the banner shows, a tab switch asks the core to try at once, so the banner does not
+    // wait out the core's backoff (`retryOnActivity`). An answer ends it in the core itself.
     val nudge by rememberUpdatedState {
         if (retryOnActivity(state.shell.connection, shownGrid?.shownSomething == true)) model.retryNow()
     }
     var firstTab by remember { mutableStateOf(true) }
     LaunchedEffect(stacks.tab) {
         if (firstTab) firstTab = false else nudge()
-    }
-    val gridStatus = shownGrid?.state?.status
-    var previousStatus by remember { mutableStateOf<GridStatus?>(null) }
-    LaunchedEffect(gridStatus) {
-        if (gridStatus != null) {
-            if (gridRequestSucceeded(previousStatus, gridStatus)) nudge()
-            previousStatus = gridStatus
-        }
     }
     var listOpen by rememberSaveable { mutableStateOf(false) }
     // A row's action closes the list at once as far as the saved state goes, and the sheet
@@ -263,7 +255,7 @@ fun LibraryFrame(
     var confirming by rememberSaveable { mutableStateOf(false) }
     val many = stringResource(R.string.inbox_badge_many)
     val badge = inboxBadge(state.shell.inboxCount, many)
-    val library = state.shell.name.ifEmpty { state.entry?.name.orEmpty() }
+    val library = state.libraryName
     // Back at the top of the Inbox, Collections or Tags shows All; at All nothing is handled
     // and back leaves the app. Deeper, the places' display handles it.
     BackHandler(enabled = stacks.stack.size == 1 && stacks.tab != PlaceTab.All && stacks.search == null && !bars.opening) {

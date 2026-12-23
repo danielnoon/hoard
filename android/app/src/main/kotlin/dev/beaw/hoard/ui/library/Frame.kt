@@ -8,7 +8,6 @@ import dev.beaw.hoard.core.LibraryEntry
 import dev.beaw.hoard.core.LastShown
 import dev.beaw.hoard.core.LibraryRole
 import dev.beaw.hoard.core.Place
-import dev.beaw.hoard.core.GridStatus
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.ui.pairing.addressInWords
 import dev.beaw.hoard.core.ShellState
@@ -93,22 +92,20 @@ fun pageForGrid(connection: ShellConnection, grid: GridView?, local: Boolean, ad
     framePage(connection, grid?.shownSomething == true, local, address)
 
 /**
- * Whether an event of the person's activity (a tab switch) or of the grid's (a request that
- * succeeded) asks the core to try the library at once, instead of waiting out its backoff: only
- * while the banner is the page, that is `Retrying` with something shown. Can't reach has its own
- * Try again; nothing is retrying otherwise.
+ * The page for a place opened over a viewer: the banner whenever the library is being tried
+ * again, as on every other page. A place there that has shown nothing says so itself, under
+ * the banner: a page in its place would have none of the library's ways on.
+ */
+fun pageOverViewer(connection: ShellConnection): FramePage =
+    if (connection is ShellConnection.Retrying) FramePage.Banner else FramePage.None
+
+/**
+ * Whether the person's activity (a tab switch) asks the core to try the library at once,
+ * instead of waiting out its backoff: only while the banner is the page, that is `Retrying`
+ * with something shown. Can't reach has its own Try again; nothing is retrying otherwise.
  */
 fun retryOnActivity(connection: ShellConnection, shownSomething: Boolean): Boolean =
     connection is ShellConnection.Retrying && shownSomething
-
-/**
- * Whether the grid's status going from [previous] to [now] is a request that succeeded: it
- * reached Ready or Empty from something else. Null is the first status seen, which is no event.
- */
-fun gridRequestSucceeded(previous: GridStatus?, now: GridStatus): Boolean {
-    fun answered(s: GridStatus) = s is GridStatus.Ready || s is GridStatus.Empty
-    return previous != null && answered(now) && !answered(previous)
-}
 
 /**
  * Whether the shown library's grids are made anew: its connection left `Ended` (a refused

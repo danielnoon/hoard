@@ -16,7 +16,37 @@ pub(crate) type Key = (String, i64);
 /// the next subscriber's.
 #[derive(Default)]
 pub(crate) struct Streams {
-    live: Mutex<HashMap<Key, Weak<EventStream>>>,
+    live: Arc<Mutex<HashMap<Key, Weak<EventStream>>>>,
+}
+
+/// Tells the live stream of one library and device, if there is one, that the library
+/// answered a request.
+#[derive(Clone)]
+pub(crate) struct Answers {
+    live: Weak<Mutex<HashMap<Key, Weak<EventStream>>>>,
+    key: Key,
+}
+
+impl Answers {
+    /// The library answered with `status`. A 5xx is no sign of it: a proxy in front of a
+    /// library that does not answer sends one.
+    pub(crate) fn note(&self, status: u16) {
+        if status >= 500 {
+            return;
+        }
+        let Some(live) = self.live.upgrade() else {
+            return;
+        };
+        let stream = live
+            .lock()
+            .expect("streams lock")
+            .get(&self.key)
+            .and_then(Weak::upgrade);
+        // With the lock released: this may be the last to hold the stream.
+        if let Some(stream) = stream {
+            stream.answered();
+        }
+    }
 }
 
 impl Streams {
@@ -58,6 +88,15 @@ impl Streams {
         };
         let subscription = stream.subscribe();
         (stream, subscription)
+    }
+
+    /// What tells the stream of `key` that its library answered, whether the stream is
+    /// live yet or not.
+    pub(crate) fn answers(&self, key: Key) -> Answers {
+        Answers {
+            live: Arc::downgrade(&self.live),
+            key,
+        }
     }
 
     /// How many streams are live.

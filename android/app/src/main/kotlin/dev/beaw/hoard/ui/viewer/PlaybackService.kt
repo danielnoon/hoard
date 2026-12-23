@@ -57,7 +57,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val app = application as HoardApplication
         val files = app.playbackFiles
-        val http = OkHttpDataSource.Factory(app.okHttp)
+        val http = OkHttpDataSource.Factory(app.reportingOkHttp)
         val onlySet = ResolvingDataSource.Factory(http) { spec ->
             val headers = files.headersFor(spec.uri.toString()) ?: throw IOException("Not a file the viewer set")
             spec.withAdditionalHeaders(headers)

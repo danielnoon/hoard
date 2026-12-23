@@ -98,8 +98,12 @@ class CannedHttp : HttpClient {
     /** The streams opened, for a test to wait on. */
     val opened = java.util.concurrent.atomic.AtomicInteger()
 
+    /** Set, an open waits for it before it is answered: the attempt hangs. */
+    @Volatile var holdStream: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     override suspend fun open(request: HttpRequest, timeouts: StreamTimeouts): OpenResponse {
         opened.incrementAndGet()
+        holdStream?.await()
         streamRefusal?.let { (status, code) ->
             var sent = false
             return OpenResponse(

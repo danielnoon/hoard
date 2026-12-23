@@ -96,6 +96,8 @@ struct Platform {
     gate: watch::Sender<bool>,
     opens: Mutex<VecDeque<Open>>,
     requests: Mutex<Vec<HttpRequest>>,
+    /// When each open was made, on the runtime's clock.
+    opened_at: Mutex<Vec<tokio::time::Instant>>,
     timeouts: Mutex<Vec<StreamTimeouts>>,
     released: Arc<AtomicUsize>,
 }
@@ -106,6 +108,7 @@ impl Platform {
             gate: watch::Sender::new(false),
             opens: Mutex::new(opens.into()),
             requests: Mutex::default(),
+            opened_at: Mutex::default(),
             timeouts: Mutex::default(),
             released: Arc::default(),
         })
@@ -146,6 +149,10 @@ impl HttpClient for Platform {
             .await
             .expect("the platform holds the gate's sender");
         self.requests.lock().unwrap().push(request);
+        self.opened_at
+            .lock()
+            .unwrap()
+            .push(tokio::time::Instant::now());
         self.timeouts.lock().unwrap().push(timeouts);
         let open = self.opens.lock().unwrap().pop_front();
         match open {
@@ -854,8 +861,8 @@ async fn a_press_made_the_moment_retrying_is_published_is_not_lost() {
         first_wait: Duration::from_secs(3600),
         longest_wait: Duration::from_secs(3600),
     };
-    let events = EventStream::start_pressing(&core, client(&platform), long, |retry| {
-        retry.notify_waiters()
+    let events = EventStream::start_hooked(&core, client(&platform), long, |shared| {
+        shared.retry.notify_waiters()
     });
     let mut updates = events.subscribe();
     platform.open_gate();
@@ -871,7 +878,7 @@ async fn a_press_made_before_the_wait_does_not_end_it() {
     let mut notified = pin!(retry.notified());
     notified.as_mut().enable();
     let began = tokio::time::Instant::now();
-    wait_or_retry(notified, Duration::from_secs(60)).await;
+    wait_or_retry(notified, None, Duration::from_secs(60)).await;
     assert_eq!(began.elapsed(), Duration::from_secs(60));
 }
 
@@ -890,7 +897,7 @@ async fn a_press_during_the_wait_ends_it_at_once() {
     let mut notified = pin!(retry.notified());
     notified.as_mut().enable();
     let began = tokio::time::Instant::now();
-    wait_or_retry(notified, Duration::from_secs(60)).await;
+    wait_or_retry(notified, None, Duration::from_secs(60)).await;
     assert_eq!(began.elapsed(), Duration::from_secs(5));
     press.await.unwrap();
 }
@@ -1111,4 +1118,133 @@ async fn an_event_stream_and_a_subscription_can_be_printed() {
     let printed = format!("{updates:?}");
     assert!(printed.contains("Subscription"), "{printed}");
     assert!(printed.contains("Connecting"), "{printed}");
+}
+
+const HOUR: EventSettings = EventSettings {
+    first_wait: Duration::from_secs(3600),
+    longest_wait: Duration::from_secs(3600),
+};
+
+/// The connection states `updates` gives, up to and including the first `last` matches.
+async fn states_until(
+    updates: &mut Subscription,
+    last: impl Fn(&Connection) -> bool,
+) -> Vec<Connection> {
+    let mut seen = Vec::new();
+    loop {
+        if let Update::Connection(connection) = next(updates).await {
+            let done = last(&connection);
+            seen.push(connection);
+            if done {
+                return seen;
+            }
+        }
+    }
+}
+
+fn retrying(connection: &Connection) -> bool {
+    matches!(connection, Connection::Retrying { .. })
+}
+
+#[tokio::test]
+async fn an_answer_to_another_request_ends_retrying_and_its_wait() {
+    let platform = Platform::new(vec![refused(), stream(vec![Read::Silent])]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), HOUR);
+    let mut updates = events.subscribe();
+    platform.open_gate();
+    states_until(&mut updates, retrying).await;
+    events.answered();
+    // Not retrying from the moment of the answer, before the stream is open again.
+    assert_eq!(
+        states_until(&mut updates, |c| *c == Connection::Connected).await,
+        [Connection::Connecting, Connection::Connected]
+    );
+    assert_eq!(platform.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn answers_do_not_keep_a_stream_that_drops_at_once_from_being_backed_off_from() {
+    let platform = Platform::new((0..5).map(|_| stream(vec![Read::End])).collect());
+    let core = Core::paused();
+    // Each drop is met by an answer at once, as when every reconnection reads things again.
+    let events = EventStream::start_hooked(&core, client(&platform), HOUR, Shared::answered);
+    let mut updates = events.subscribe();
+    platform.open_gate();
+    waits(&mut updates, 5).await;
+    let at = platform.opened_at.lock().unwrap().clone();
+    // A sixth may have been made already.
+    let gaps: Vec<bool> = at[..5]
+        .windows(2)
+        .map(|two| two[1] - two[0] >= HOUR.first_wait / 2)
+        .collect();
+    // Every other wait runs in full.
+    assert_eq!(gaps, [false, true, false, true], "{at:?}");
+}
+
+#[tokio::test]
+async fn an_answer_soon_has_an_unopened_stream_tried_again_each_time() {
+    // The library answers now and then and does not let the stream open: each answer clears
+    // `Retrying`, so an attempt that would bring it back must not be an hour away.
+    let platform = Platform::new((0..5).map(|_| refused()).collect());
+    let core = Core::paused();
+    let settings = EventSettings {
+        first_wait: Duration::from_secs(1),
+        longest_wait: Duration::from_secs(3600),
+    };
+    let events = EventStream::start_hooked(&core, client(&platform), settings, |shared| {
+        shared.answered();
+    });
+    let mut updates = events.subscribe();
+    platform.open_gate();
+    waits(&mut updates, 5).await;
+    let at = platform.opened_at.lock().unwrap()[..5].to_vec();
+    let gaps: Vec<Duration> = at.windows(2).map(|two| two[1] - two[0]).collect();
+    // The first at once, the later ones after the first wait, not after 2, 4 and 8 seconds.
+    assert!(gaps[0] < Duration::from_millis(100), "{gaps:?}");
+    for gap in &gaps[1..] {
+        assert!(
+            (Duration::from_millis(790)..Duration::from_millis(1100)).contains(gap),
+            "{gaps:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_attempt_that_fails_after_an_answer_came_during_it_is_made_again_at_once() {
+    // As on a phone: the attempt began while the library was away and fails after it is back.
+    let platform = Platform::new(vec![refused(), stream(vec![Read::Silent])]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), HOUR);
+    let mut updates = events.subscribe();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while platform.gate.receiver_count() == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the attempt began");
+    events.answered();
+    platform.open_gate();
+    assert_eq!(
+        states_until(&mut updates, |c| *c == Connection::Connected).await,
+        [Connection::Connecting, Connection::Connected]
+    );
+    assert_eq!(platform.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn an_answer_while_connected_changes_nothing_and_a_later_drop_is_told() {
+    let gate = Arc::new(Gate::default());
+    let platform = Platform::new(vec![stream(vec![Read::Gate(gate.clone()), Read::End])]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), HOUR);
+    let mut updates = events.subscribe();
+    platform.open_gate();
+    states_until(&mut updates, |c| *c == Connection::Connected).await;
+    events.answered();
+    assert_eq!(events.connection(), Connection::Connected);
+    gate.release();
+    let after = states_until(&mut updates, retrying).await;
+    assert_eq!(after.len(), 1, "{after:?}");
 }

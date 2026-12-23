@@ -97,8 +97,7 @@ else "Library running"; it is given to the portal only when it differs from the 
   `PR_SET_PDEATHSIG` to SIGTERM (rustix), so the server stops if the app dies, even by
   SIGKILL; the main thread spawns it, which is the thread the signal follows. A line
   longer than 4096 bytes is cut there, on a character boundary, with "…" after it; no more
-  of a line is held. Each line
-  the server writes is passed on to the app's own standard error and the last 50 are
+  of a line is held. Each line the server writes is passed on to the app's own standard error and the last 50 are
   kept, across restarts, for Copy Details, which copies the app's version, the server's
   (`hoard-server --version`, run each time), why the last start failed when the app
   knows more than the server said (a program that would not run, a core that could not

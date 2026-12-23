@@ -284,7 +284,7 @@ async fn flood(server: &TestServer, reader: &mut support::EventStream, count: us
     }
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_stream_that_is_not_read_does_not_hold_the_stop() {
     for over_tcp in [false, true] {
         let server = TestServer::sharing().await;
@@ -310,11 +310,15 @@ async fn a_stream_that_is_not_read_does_not_hold_the_stop() {
         };
         let mut reader = server.events(None).await;
         flood(&server, &mut reader, count).await;
+        // Paused only for the stop, which waits on no client: the clock would jump past a
+        // limit if the kernel delivered something over TCP a moment late.
+        tokio::time::pause();
         let stopping = tokio::time::Instant::now();
         server.stop().await;
         // A test against the drain deadline, on the paused clock.
         let elapsed = stopping.elapsed();
         assert!(elapsed < DRAIN_DEADLINE, "over TCP {over_tcp}: {elapsed:?}");
+        tokio::time::resume();
     }
 }
 

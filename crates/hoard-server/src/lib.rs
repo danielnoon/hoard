@@ -462,18 +462,38 @@ impl StartError {
                 ..
             }) => Some(ServeFailure::NewerLibrary),
             StartError::Database(OpenError::Sqlite {
+                path,
                 source: rusqlite::Error::SqliteFailure(error, _),
-                ..
-            }) => matches!(
-                error.code,
-                rusqlite::ErrorCode::ReadOnly
-                    | rusqlite::ErrorCode::PermissionDenied
-                    | rusqlite::ErrorCode::CannotOpen
-            )
-            .then_some(ServeFailure::NotWritable),
+            }) => match error.code {
+                rusqlite::ErrorCode::ReadOnly | rusqlite::ErrorCode::PermissionDenied => {
+                    Some(ServeFailure::NotWritable)
+                }
+                // SQLite gives this for more than permissions, a lack of descriptors
+                // among them.
+                rusqlite::ErrorCode::CannotOpen => {
+                    database_cannot_be_written(path).then_some(ServeFailure::NotWritable)
+                }
+                _ => None,
+            },
             StartError::Database(_) | StartError::Endpoint(_) | StartError::Network(_) => None,
         }
     }
+}
+
+/// Whether the permissions of the database's directory, or of one of the files SQLite
+/// keeps for the database at `path`, stop it being written. Asking opens no file.
+fn database_cannot_be_written(path: &Path) -> bool {
+    use rustix::fs::{Access, access};
+    let directory = path
+        .parent()
+        .is_some_and(|directory| access(directory, Access::WRITE_OK | Access::EXEC_OK).is_err());
+    directory
+        || ["", "-wal", "-shm"].into_iter().any(|suffix| {
+            let mut file = path.as_os_str().to_owned();
+            file.push(suffix);
+            access(file, Access::READ_OK | Access::WRITE_OK)
+                .is_err_and(|error| error != rustix::io::Errno::NOENT)
+        })
 }
 
 impl fmt::Display for StartError {
@@ -510,13 +530,16 @@ impl std::error::Error for StartError {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::{self, Permissions};
     use std::io;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::path::PathBuf;
 
     use hoard_api::serve::ServeFailure;
 
     use super::*;
     use crate::db::migrations::MigrationError;
+    use crate::scratch::Scratch;
 
     fn io_error(kind: io::ErrorKind) -> io::Error {
         io::Error::from(kind)
@@ -558,17 +581,69 @@ mod tests {
 
     #[test]
     fn a_database_that_cannot_be_written_is_not_writable() {
-        for code in [
-            rusqlite::ffi::SQLITE_READONLY,
-            rusqlite::ffi::SQLITE_PERM,
-            rusqlite::ffi::SQLITE_CANTOPEN,
-        ] {
-            let error = StartError::Database(OpenError::Sqlite {
-                path: path(),
-                source: rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None),
-            });
+        for code in [rusqlite::ffi::SQLITE_READONLY, rusqlite::ffi::SQLITE_PERM] {
+            let error = sqlite_error(path(), code);
             assert_eq!(error.failure(), Some(ServeFailure::NotWritable), "{error}");
         }
+    }
+
+    fn sqlite_error(path: PathBuf, code: i32) -> StartError {
+        StartError::Database(OpenError::Sqlite {
+            path,
+            source: rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None),
+        })
+    }
+
+    /// The reason for SQLite being unable to open the database at `path`.
+    fn cannot_open(path: &Path) -> Option<ServeFailure> {
+        sqlite_error(path.to_owned(), rusqlite::ffi::SQLITE_CANTOPEN).failure()
+    }
+
+    fn set_mode(path: &Path, mode: u32) {
+        fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+    }
+
+    /// Root can write whatever the mode says.
+    fn root() -> bool {
+        fs::metadata("/proc/self").unwrap().uid() == 0
+    }
+
+    #[test]
+    fn a_database_that_cannot_be_opened_in_a_directory_that_cannot_be_written_is_not_writable() {
+        if root() {
+            return;
+        }
+        let scratch = Scratch::new();
+        let database = scratch.path().join("hoard.db");
+        set_mode(scratch.path(), 0o500);
+        let failure = cannot_open(&database);
+        set_mode(scratch.path(), 0o700);
+        assert_eq!(failure, Some(ServeFailure::NotWritable));
+    }
+
+    #[test]
+    fn a_database_that_cannot_be_opened_for_its_files_modes_is_not_writable() {
+        if root() {
+            return;
+        }
+        for name in ["hoard.db", "hoard.db-wal", "hoard.db-shm"] {
+            let scratch = Scratch::new();
+            let file = scratch.path().join(name);
+            fs::write(&file, b"").unwrap();
+            set_mode(&file, 0o000);
+            let failure = cannot_open(&scratch.path().join("hoard.db"));
+            set_mode(&file, 0o600);
+            assert_eq!(failure, Some(ServeFailure::NotWritable), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_database_that_cannot_be_opened_where_all_can_be_written_names_no_reason() {
+        let scratch = Scratch::new();
+        let database = scratch.path().join("hoard.db");
+        assert_eq!(cannot_open(&database), None);
+        fs::create_dir(&database).unwrap();
+        assert_eq!(cannot_open(&database), None);
     }
 
     #[test]

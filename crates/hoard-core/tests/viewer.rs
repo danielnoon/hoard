@@ -573,7 +573,7 @@ async fn ada_sets(ada: &ApiClient, id: ItemId) {
 }
 
 #[tokio::test]
-async fn an_item_changed_elsewhere_is_read_again_in_place_and_one_trashed_is_gone() {
+async fn an_item_changed_elsewhere_is_read_again_in_place_and_one_trashed_is_in_the_trash() {
     let harness = Harness::start().await;
     let [audio, image, _] = three(&harness).await;
     let desktop = desktop(&harness).await;
@@ -605,7 +605,10 @@ async fn an_item_changed_elsewhere_is_read_again_in_place_and_one_trashed_is_gon
     )
     .await
     .unwrap();
-    let state = until(&viewer, "gone", |s| s.status == ViewerStatus::Gone).await;
+    let state = until(&viewer, "in the Trash", |s| {
+        s.status == ViewerStatus::Trashed
+    })
+    .await;
     assert!(state.has_previous && state.has_next);
     viewer.previous();
     let state = until(&viewer, "the audio", |s| {
@@ -720,7 +723,7 @@ async fn a_failed_read_of_the_viewers_page_fails_it_and_retry_asks_again() {
 }
 
 #[tokio::test]
-async fn nothing_moves_under_an_open_viewer_and_gone_is_undone_by_a_restore() {
+async fn nothing_moves_under_an_open_viewer_and_a_restore_makes_it_ready_again() {
     let harness = Harness::local_only(0).await;
     let owner = harness.owner();
     let [_, image, video] = three(&harness).await;
@@ -744,7 +747,10 @@ async fn nothing_moves_under_an_open_viewer_and_gone_is_undone_by_a_restore() {
         )
         .await
         .unwrap();
-    let state = until(&viewer, "gone", |s| s.status == ViewerStatus::Gone).await;
+    let state = until(&viewer, "in the Trash", |s| {
+        s.status == ViewerStatus::Trashed
+    })
+    .await;
     assert_eq!(state.position, Some(1));
     assert_eq!(current(&state), image.to_string());
     assert!(grid.state().may_have_changed);
@@ -775,7 +781,10 @@ async fn nothing_moves_under_an_open_viewer_and_gone_is_undone_by_a_restore() {
         )
         .await
         .unwrap();
-    until(&viewer, "gone again", |s| s.status == ViewerStatus::Gone).await;
+    until(&viewer, "in the Trash again", |s| {
+        s.status == ViewerStatus::Trashed
+    })
+    .await;
     viewer.next();
     let state = until(&viewer, "the video", |s| {
         s.item.as_ref().is_some_and(|i| i.id == video.to_string())
@@ -1317,6 +1326,8 @@ async fn an_edit_of_an_item_that_is_no_more_is_gone_and_put_back() {
     let id = harness.add_item().await;
     set(&owner, id, "title", FieldValue::Text("Before".into())).await;
     let desktop = desktop(&harness).await;
+    // No notice reaches the viewer, which would show the item in the Trash.
+    let _opens = desktop.gate.hold_opens();
     let viewer = desktop.core.viewer(id.to_string()).unwrap();
     ready(&viewer).await;
     // Deleted: trashed, then the Trash emptied.
@@ -2007,4 +2018,161 @@ async fn an_item_opened_by_its_id_has_its_thumbnail_once_read() {
         thumbnails.large,
         owner.thumbnail_request(id, blob, ThumbnailSize::Large)
     );
+}
+
+// An item's state (docs/design/core.md, "An item's state").
+
+/// Whether the item shown is in the Inbox and in the Trash, as the state says.
+fn state_of(state: &ViewerState) -> (Option<bool>, Option<bool>) {
+    let item = state.item.as_ref().expect("an item");
+    (item.in_inbox, item.trashed)
+}
+
+async fn change(client: &ApiClient, item: ItemId, inbox: Option<bool>, trashed: Option<bool>) {
+    client
+        .change_item(
+            item,
+            ItemStateChange {
+                inbox,
+                trashed,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_items_state_is_unknown_from_the_tile_then_as_read_and_follows_other_devices() {
+    let harness = Harness::start().await;
+    let id = harness.add_item().await;
+    let ada = paired(&harness, "Ada", Role::Editor).await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 1);
+    loaded(&grid, 0, 1).await;
+    let read = desktop
+        .gate
+        .hold(HttpMethod::Get, &format!("/api/items/{id}"), At::Send);
+    let viewer = grid.open(0);
+    read.reached(1).await;
+    assert_eq!(state_of(&viewer.state()), (None, None));
+    read.open();
+    assert_eq!(state_of(&ready(&viewer).await), (Some(true), Some(false)));
+    wait_for_stream(&desktop).await;
+
+    change(&ada, id, Some(false), None).await;
+    until(&viewer, "triaged", |s| {
+        state_of(s) == (Some(false), Some(false))
+    })
+    .await;
+    change(&ada, id, None, Some(true)).await;
+    let state = until(&viewer, "trashed", |s| {
+        state_of(s) == (Some(false), Some(true))
+    })
+    .await;
+    assert_eq!(state.status, ViewerStatus::Trashed);
+}
+
+#[tokio::test]
+async fn an_item_in_the_trash_is_trashed_but_in_the_trashs_grid_and_ready_once_restored() {
+    let harness = Harness::start().await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 1);
+    loaded(&grid, 0, 1).await;
+    let over = grid.open(0);
+    ready(&over).await;
+    wait_for_stream(&desktop).await;
+    // A title edit is held, so that it is not answered while the item goes.
+    let edits = desktop.gate.hold(
+        HttpMethod::Patch,
+        &format!("/api/items/{id}/fields"),
+        At::Send,
+    );
+    let naming = spawn_edit(&over, move |v| async move {
+        v.set_field(id.to_string(), "title".into(), text("Otter"))
+            .await
+    });
+    edits.reached(1).await;
+    change(&owner, id, None, Some(true)).await;
+
+    let trashed = |s: &ViewerState| s.status == ViewerStatus::Trashed;
+    let state = until(&over, "in the Trash", trashed).await;
+    let item = state.item.clone().expect("the item");
+    assert_eq!(item.id, id.to_string());
+    assert_eq!(item.title.as_deref(), Some("Otter"), "the edit's title");
+    assert!(item.file.is_none() && item.cover.is_none() && item.original.is_none());
+    assert!(item.subtitles.is_empty());
+    assert_eq!(state.details, None);
+    assert_eq!(state_of(&state), (Some(true), Some(true)));
+    edits.open();
+    assert_eq!(naming.await.unwrap(), Ok(()));
+
+    // A viewer of the item alone, opened on it in the Trash.
+    let alone = desktop.core.viewer(id.to_string()).unwrap();
+    let state = until(&alone, "in the Trash", trashed).await;
+    assert_eq!(state.item.unwrap().title.as_deref(), Some("Otter"));
+    // Over the Trash's grid it is there with its file.
+    let bin = desktop.core.grid(Place::Trash, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&bin).await;
+    let inside = bin.open(0);
+    let state = ready(&inside).await;
+    assert_eq!(state_of(&state), (Some(true), Some(true)));
+    assert!(state.item.unwrap().file.is_some() && state.details.is_some());
+
+    // To someone who may not triage there is no such item.
+    let (core, _dir) = paired_core(&harness, "Ada", Role::Viewer).await;
+    let theirs = core.viewer(id.to_string()).unwrap();
+    until(&theirs, "gone", |s| s.status == ViewerStatus::Gone).await;
+
+    change(&owner, id, None, Some(false)).await;
+    for viewer in [&over, &alone] {
+        let state = ready(viewer).await;
+        assert_eq!(state_of(&state), (Some(true), Some(false)));
+        assert!(state.item.unwrap().file.is_some());
+        assert_eq!(state.details.unwrap().title.as_deref(), Some("Otter"));
+    }
+}
+
+#[tokio::test]
+async fn a_viewer_reads_its_item_again_at_a_commands_answer_with_no_notice() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    // No notice reaches the viewer.
+    let _opens = desktop.gate.hold_opens();
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    let shell = desktop.core.shell();
+
+    assert_eq!(shell.mark_triaged(id.to_string()).await, Ok(()));
+    until(&viewer, "triaged", |s| state_of(s).0 == Some(false)).await;
+
+    // Refused, and read again all the same: the title set meanwhile shows.
+    set(&owner, id, "title", FieldValue::Text("Otter".into())).await;
+    assert_eq!(
+        shell.delete_for_good(id.to_string()).await,
+        Err(hoard_core::shell::StateError::NotInTrash)
+    );
+    until(&viewer, "the title", |s| {
+        s.item.as_ref().unwrap().title.as_deref() == Some("Otter")
+    })
+    .await;
+
+    shell.move_to_trash(id.to_string()).await.unwrap();
+    until(&viewer, "in the Trash", |s| {
+        s.status == ViewerStatus::Trashed
+    })
+    .await;
+    shell.restore(id.to_string()).await.unwrap();
+    ready(&viewer).await;
+    shell.move_to_trash(id.to_string()).await.unwrap();
+    shell.delete_for_good(id.to_string()).await.unwrap();
+    until(&viewer, "gone", |s| s.status == ViewerStatus::Gone).await;
 }

@@ -31,6 +31,8 @@ pub struct ShellState {
     /// The top-level collections in their manual order; `None` until read.
     pub collections: Option<Vec<ShellCollection>>,
     pub connection: ShellConnection,
+    /// Whether the Trash is being emptied, whichever device asked for it.
+    pub emptying: TrashEmptying,
 }
 
 impl ShellState {
@@ -55,8 +57,23 @@ impl ShellState {
             inbox_count: None,
             collections: None,
             connection,
+            emptying: TrashEmptying::No,
         }
     }
+}
+
+/// Whether the Trash is being emptied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TrashEmptying {
+    No,
+    /// `total` is `None` until the library has counted. Both count only what every user
+    /// may know of, so they can be fewer than the Trash's grid holds.
+    Running {
+        done: u64,
+        total: Option<u64>,
+    },
+    /// The last emptying gave up before it was done.
+    Failed,
 }
 
 /// What the user's role lets the app offer, as the server's capabilities say.
@@ -74,6 +91,10 @@ pub struct Abilities {
     pub edit: bool,
     /// Make tags, by typing a name no tag has: `create_tags_and_collections`.
     pub make_tags: bool,
+    /// Mark items triaged, move them to the Trash and restore them: `triage`.
+    pub triage: bool,
+    /// Delete a trashed item for good and empty the Trash: `empty_trash`.
+    pub delete_for_good: bool,
 }
 
 impl Abilities {
@@ -85,6 +106,8 @@ impl Abilities {
             administer: false,
             edit: false,
             make_tags: false,
+            triage: false,
+            delete_for_good: false,
         }
     }
 
@@ -97,6 +120,8 @@ impl Abilities {
             administer: has(Capability::Administer),
             edit: has(Capability::EditItems),
             make_tags: has(Capability::CreateTagsAndCollections),
+            triage: has(Capability::Triage),
+            delete_for_good: has(Capability::EmptyTrash),
         }
     }
 }
@@ -360,8 +385,14 @@ mod tests {
                 administer: true,
                 edit: true,
                 make_tags: false,
+                triage: false,
+                delete_for_good: false,
             }
         );
+        let triages = Abilities::of(&[Capability::Triage]);
+        assert!(triages.triage && triages.see_trash && !triages.delete_for_good);
+        let deletes = Abilities::of(&[Capability::EmptyTrash]);
+        assert!(deletes.delete_for_good && !deletes.triage);
         assert!(Abilities::of(&[Capability::CreateTagsAndCollections]).make_tags);
     }
 }

@@ -19,6 +19,7 @@ import dev.beaw.hoard.core.LibrariesState
 import dev.beaw.hoard.core.LibraryEntry
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.core.ShellState
+import dev.beaw.hoard.core.TrashEmptying
 import dev.beaw.hoard.ui.grid.GridReason
 import java.util.Locale
 import org.junit.Assert.assertArrayEquals
@@ -52,7 +53,7 @@ class PlaybackTest {
         file: ViewerFile? = file(),
         subtitles: List<ViewerAttachment> = emptyList(),
         cover: ViewerAttachment? = null,
-    ) = ViewerItem(id, kind, "Clip", null, file, subtitles, cover, null)
+    ) = ViewerItem(id, kind, "Clip", null, file, subtitles, cover, null, true, false)
 
     private fun state(item: ViewerItem?, status: ViewerStatus = ViewerStatus.Ready) =
         ViewerState(0uL, 3uL, 0uL, false, true, item, status, null)
@@ -233,8 +234,8 @@ class PlaybackTest {
 
     private fun shell(library: String?, name: String) = ShellState(
         library = library, name = name, userName = "ann", serverVersion = null, role = null,
-        abilities = Abilities(add = false, makeCollection = false, seeTrash = false, administer = false, edit = false, makeTags = false),
-        inboxCount = null, collections = null, connection = ShellConnection.Connecting,
+        abilities = Abilities(add = false, makeCollection = false, seeTrash = false, administer = false, edit = false, makeTags = false, triage = false, deleteForGood = false),
+        inboxCount = null, collections = null, connection = ShellConnection.Connecting, emptying = TrashEmptying.No,
     )
 
     private val entry = LibraryEntry(

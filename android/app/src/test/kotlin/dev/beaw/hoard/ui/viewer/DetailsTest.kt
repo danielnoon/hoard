@@ -250,6 +250,7 @@ class DetailsTest {
         val final = viewer(status = ViewerStatus.Failed(GridFailure.NotAllowed, false))
         assertEquals(DetailsState.Failed(false), detailsState(final, 0, 10))
         assertEquals(DetailsState.Failed(false), detailsState(viewer(status = ViewerStatus.Gone), 0, 10))
+        assertEquals(DetailsState.Failed(false), detailsState(viewer(status = ViewerStatus.Trashed), 0, 10))
     }
 
     @Test

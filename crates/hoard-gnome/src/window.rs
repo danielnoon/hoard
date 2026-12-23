@@ -1634,6 +1634,8 @@ impl Window {
                 administer: false,
                 edit: false,
                 make_tags: false,
+                triage: false,
+                delete_for_good: false,
             }),
             actions: RefCell::new(None),
             grid: RefCell::new(None),
@@ -2652,10 +2654,13 @@ mod tests {
                 administer: false,
                 edit: false,
                 make_tags: false,
+                triage: false,
+                delete_for_good: false,
             },
             inbox_count: None,
             collections: None,
             connection: ShellConnection::Connecting,
+            emptying: hoard_core::shell::TrashEmptying::No,
         };
         assert_eq!(can_add(&state), None);
         state.role = Some(LibraryRole::Viewer);

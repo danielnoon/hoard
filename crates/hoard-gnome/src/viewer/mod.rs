@@ -19,7 +19,7 @@ use hoard_core::grid::{GridModel, ItemKind, PathStep};
 use hoard_core::listener::ListenerError;
 use hoard_core::query::QueryEditor;
 use hoard_core::shell::{Abilities, Place};
-use hoard_core::viewer::{ItemViewer, ViewerItem, ViewerListener, ViewerState};
+use hoard_core::viewer::{ItemViewer, ViewerItem, ViewerListener, ViewerState, ViewerStatus};
 
 use crate::grid::layout::kind_icon;
 use crate::grid::thumbnails::{Shown, Thumbnails, Token};
@@ -1070,8 +1070,7 @@ impl ViewerPage {
         let state = self.state.borrow();
         let state = state.as_ref()?;
         let item = state.item.as_ref()?;
-        (state.status == hoard_core::viewer::ViewerStatus::Ready && item.file.is_some())
-            .then(|| item.clone())
+        (state.status == ViewerStatus::Ready && item.file.is_some()).then(|| item.clone())
     }
 
     /// Copies the item shown, or hands it to the app chooser.
@@ -1562,7 +1561,9 @@ impl ViewerPage {
         if state.tile.is_some() {
             self.tile.set(state.tile);
         }
-        if state.status != hoard_core::viewer::ViewerStatus::Gone && state.count.is_some() {
+        if !matches!(state.status, ViewerStatus::Gone | ViewerStatus::Trashed)
+            && state.count.is_some()
+        {
             self.count_before.set(state.count);
         }
         self.fetch_if_needed(&state);

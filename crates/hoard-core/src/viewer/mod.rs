@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use hoard_api::{Field, Item, ItemId, ServerEvent};
 use tokio::sync::{Notify, oneshot};
@@ -22,6 +22,7 @@ use crate::grid::{self, GridFailure, GridItem, Tile};
 use crate::libraries::Shared;
 use crate::listener::{ListenerError, Listeners};
 use crate::runtime::{Core, Task};
+use crate::states::{self, StateError};
 use crate::upload_queue::TagToAdd;
 
 mod edit;
@@ -68,6 +69,15 @@ enum ReadStep {
     Done,
 }
 
+/// Why the item is not shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Absent {
+    /// The library has no such item, or the grid has none at all.
+    Gone,
+    /// It is in the Trash, and the grid is not the Trash.
+    Trashed,
+}
+
 struct Data {
     state: ViewerState,
     version: u64,
@@ -80,7 +90,7 @@ struct Data {
     /// The item changed: read it again, leaving what is shown until it answers.
     reread: bool,
     read_failure: Option<GridFailure>,
-    gone: bool,
+    absent: Option<Absent>,
     /// The library's custom fields, once read.
     fields: Option<Vec<Field>>,
     /// The custom fields are to be read again with the next read of the item.
@@ -134,6 +144,15 @@ impl Data {
                 .clone()
                 .or_else(|| item.file.as_ref().and_then(|file| file.file_name.clone()));
         }
+    }
+
+    /// The title `title` of the item `id`, or what an edit of it not yet answered gives.
+    fn title_held(&self, id: ItemId, title: Option<String>) -> Option<String> {
+        let edits = self.pending.get(&id).into_iter().flatten();
+        edits.fold(title, |title, edit| match &edit.effect {
+            Effect::Title(edited) => edited.clone(),
+            _ => title,
+        })
     }
 
     /// Shows again the last read of `id`, with the edits not yet answered over it.
@@ -247,20 +266,15 @@ impl Inner {
                 if let Some(tile) = data.state.tile {
                     grid.want(self.viewer, Some(tile));
                 }
-                if data.state.item.is_none() && !data.gone {
+                if data.state.item.is_none() && data.absent.is_none() {
                     if counts.items == Some(0) {
-                        data.gone = true;
+                        data.absent = Some(Absent::Gone);
                     } else {
                         let peek = grid.peek(Some(position));
                         if let Some(Tile::Item { item }) = peek.tile {
                             let mut shown = from_tile(&item);
-                            // A title edit not yet answered holds the title.
-                            if let Ok(id) = shown.id.parse::<ItemId>() {
-                                for edit in data.pending.get(&id).into_iter().flatten() {
-                                    if let Effect::Title(title) = &edit.effect {
-                                        shown.title = title.clone();
-                                    }
-                                }
+                            if let Ok(id) = shown.id.parse() {
+                                shown.title = data.title_held(id, shown.title);
                             }
                             data.state.item = Some(shown);
                             data.read = ReadStep::Needed;
@@ -275,7 +289,7 @@ impl Inner {
             }
         }
         let job = match data.shown() {
-            Some(id) if data.reread || (!data.gone && data.read == ReadStep::Needed) => {
+            Some(id) if data.reread || (data.absent.is_none() && data.read == ReadStep::Needed) => {
                 if data.read == ReadStep::Needed {
                     data.read = ReadStep::Out;
                 }
@@ -290,8 +304,11 @@ impl Inner {
             }
             _ => None,
         };
-        data.state.status = if data.gone {
-            ViewerStatus::Gone
+        data.state.status = if let Some(absent) = data.absent {
+            match absent {
+                Absent::Gone => ViewerStatus::Gone,
+                Absent::Trashed => ViewerStatus::Trashed,
+            }
         } else if let Some(reason) = data.read_failure.clone().or(grid_failure) {
             ViewerStatus::Failed {
                 can_retry: reason.can_retry(),
@@ -326,14 +343,11 @@ impl Inner {
                         // Asked for again with the next read of the item.
                         None => data.fields_stale = true,
                     }
-                    if item.trashed_at.is_some() && !trash_ok {
-                        data.gone = true;
-                        return;
-                    }
-                    data.gone = false;
+                    data.read = ReadStep::Done;
+                    data.read_failure = None;
                     let fields = data.fields.clone().unwrap_or_default();
                     let read = records::read(&item, &self.client, &fields);
-                    data.state.item = Some(ViewerItem {
+                    let shown = ViewerItem {
                         id: item.id.to_string(),
                         kind: item.kind.into(),
                         title: None,
@@ -342,14 +356,30 @@ impl Inner {
                         subtitles: read.subtitles,
                         cover: read.cover,
                         original: read.original,
-                    });
+                        in_inbox: Some(item.inbox),
+                        trashed: Some(item.trashed_at.is_some()),
+                    };
+                    if item.trashed_at.is_some() && !trash_ok {
+                        let title = data.title_held(item.id, read.details.title);
+                        data.absent = Some(Absent::Trashed);
+                        data.state.item = Some(ViewerItem {
+                            title: title.or_else(|| shown.file.and_then(|file| file.file_name)),
+                            file: None,
+                            subtitles: Vec::new(),
+                            cover: None,
+                            original: None,
+                            ..shown
+                        });
+                        data.state.details = None;
+                        return;
+                    }
+                    data.absent = None;
+                    data.state.item = Some(shown);
                     data.base = Some((item.id, read.details.clone()));
                     data.show_details(item.id, read.details);
-                    data.read = ReadStep::Done;
-                    data.read_failure = None;
                 }
                 Err(error) => match GridFailure::from(error) {
-                    GridFailure::Gone => data.gone = true,
+                    GridFailure::Gone => data.absent = Some(Absent::Gone),
                     // A change read again that failed leaves what is shown, and is owed.
                     _ if data.read == ReadStep::Done => data.owed = true,
                     failure => data.read_failure = Some(failure),
@@ -409,7 +439,7 @@ impl Inner {
             data.read = ReadStep::Needed;
             data.reread = false;
             data.read_failure = None;
-            data.gone = false;
+            data.absent = None;
         });
     }
 
@@ -508,6 +538,22 @@ impl Inner {
     }
 }
 
+impl states::Observer for Inner {
+    /// The item shown is read again when a change of its state is answered, whatever the
+    /// answer.
+    fn answered(
+        self: Arc<Self>,
+        library: &(String, i64),
+        item: ItemId,
+        _: states::Change,
+        _: &Result<(), StateError>,
+    ) {
+        if *library == self.key {
+            self.items_changed(&[item]);
+        }
+    }
+}
+
 /// Sends the edits of the item `id` one at a time, in the order they were taken, until
 /// none is left.
 async fn send_edits(inner: Arc<Inner>, client: ApiClient, id: ItemId) {
@@ -541,6 +587,8 @@ fn from_tile(item: &GridItem) -> ViewerItem {
         subtitles: Vec::new(),
         cover: None,
         original: None,
+        in_inbox: None,
+        trashed: None,
     }
 }
 
@@ -663,7 +711,7 @@ impl ItemViewer {
                 read: ReadStep::Needed,
                 reread: false,
                 read_failure: None,
-                gone: false,
+                absent: None,
                 fields: None,
                 fields_stale: false,
                 owed: false,
@@ -674,6 +722,8 @@ impl ItemViewer {
             wake: Notify::new(),
             stopped: AtomicBool::new(false),
         });
+        let observer: Weak<Inner> = Arc::downgrade(&inner);
+        shared.states.observe(observer);
         let announcer = core.spawn(inner.clone().announce());
         let events = core.spawn(follow_events(inner.clone(), stream, updates));
         let grid_task = changes.map(|changes| core.spawn(follow_grid(inner.clone(), changes)));

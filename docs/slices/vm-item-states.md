@@ -18,35 +18,35 @@ and the viewer's state what came of it.
 
 Each is a test against a real server on a scratch library, unless it says otherwise.
 
-- [ ] Each of the six commands of `ShellModel` does its change on the server: read back
+- [x] Each of the six commands of `ShellModel` does its change on the server: read back
       through the API client.
-- [ ] Each `StateError` is met: `NoLibrary` with no library; `NotAllowed` for a viewer
+- [x] Each `StateError` is met: `NoLibrary` with no library; `NotAllowed` for a viewer
       role's `move_to_trash` and an editor's `delete_for_good` and `empty_trash`; `Gone`
       for text that is no id and for an item that is no more; `NotInTrash`; `NoAnswer`
       with the server stopped. `Failed` is shown by a unit test of the conversion.
-- [ ] A command for an item already in the state asked for answers `Ok`.
-- [ ] Two commands to one item go in the order taken: with the first request held at a
+- [x] A command for an item already in the state asked for answers `Ok`.
+- [x] Two commands to one item go in the order taken: with the first request held at a
       gate, the second is not sent until the first is answered; meanwhile a command to
       another item, an edit of the same item and `empty_trash` are answered.
-- [ ] A command whose future is dropped after its first poll still reaches the server.
-- [ ] A viewer that shows the item reads it again when its command is answered, well or
+- [x] A command whose future is dropped after its first poll still reaches the server.
+- [x] A viewer that shows the item reads it again when its command is answered, well or
       not, with no notice needed: shown with the event stream held or absent.
-- [ ] `ViewerItem::in_inbox` and `trashed` are `None` from the grid's tile and hold what
+- [x] `ViewerItem::in_inbox` and `trashed` are `None` from the grid's tile and hold what
       the library holds once read, and follow a change made by another device.
-- [ ] An item in the Trash is `ViewerStatus::Trashed` in a viewer over any grid but the
+- [x] An item in the Trash is `ViewerStatus::Trashed` in a viewer over any grid but the
       Trash's and in a viewer of one item, with its id and title, no file, attachments or
       original, and `details` `None`; it is `Ready` again after a restore. In a viewer
       over the Trash's grid it is `Ready`. A 404 is `Gone`, and so is a trashed item for
       a role that may not triage.
-- [ ] `Abilities::triage` and `delete_for_good` are right for an admin, an editor and a
+- [x] `Abilities::triage` and `delete_for_good` are right for an admin, an editor and a
       viewer, and follow a change of role.
-- [ ] `ShellState::emptying` goes `Running`, then `No`, for an emptying this device
+- [x] `ShellState::emptying` goes `Running`, then `No`, for an emptying this device
       asked for and for one another device asked for. Unit tests of the state alone
       cover: `started`, `progress`, `retrying`, `requeued`, `failed`, `succeeded` with
       another job outstanding, a job's end arriving before the answer of `empty_trash`, a
       reset or new connection, and a change of library.
 - [ ] Both apps show `Trashed` as they show `Gone`: a unit test in each.
-- [ ] core.md says what is built.
+- [x] core.md says what is built.
 
 ## Out of scope
 
@@ -136,8 +136,11 @@ builds it and runs its tests. Say so in the report.
 
 ## State
 
-Approved by the owner, 2026-12-23. Nothing is built.
+Built, 2026-12-23: steps 1 to 8. The Rust tests named by the plan pass locally, for
+`hoard-core` and the GNOME app's viewer. The Kotlin arms and tests are written and not
+compiled here: the CI job `android` builds them, and the check of both apps stays open
+until it has.
 
 ## Next step
 
-Step 1 of the plan: `states.rs`, test first.
+The orchestrator's: push, read CI (the job `android` above all), and the review.

@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hoard_api::{
-    CollectionId, ErrorCode, InviteRequest, ItemStateChange, NewCollection, Role, SmartQuery,
+    CollectionId, ErrorCode, InviteRequest, ItemId, ItemStateChange, NewCollection, Role,
+    SmartQuery,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace};
 use hoard_core::grid::GridStatus;
@@ -19,6 +20,7 @@ use hoard_core::sharing::{SharingListener, SharingState};
 use hoard_core::shell::{
     Abilities, ConnectionEnd, LastShown, MakeCollectionError, NameProblem, Place, ShellCollection,
     ShellCollectionKind, ShellConnection, ShellError, ShellListener, ShellModel, ShellState,
+    StateError, TrashEmptying,
 };
 
 mod support;
@@ -243,6 +245,8 @@ async fn watching_gives_the_library_the_user_the_inbox_and_the_collections() {
             administer: true,
             edit: true,
             make_tags: true,
+            triage: true,
+            delete_for_good: true,
         }
     );
     assert_eq!(state.inbox_count, Some(2));
@@ -282,6 +286,8 @@ async fn a_viewer_has_no_abilities_and_cannot_make_a_collection() {
             administer: false,
             edit: false,
             make_tags: false,
+            triage: false,
+            delete_for_good: false,
         }
     );
     assert_eq!(
@@ -328,6 +334,7 @@ async fn an_admins_change_of_this_users_role_reaches_the_shell_without_a_reconne
     assert_eq!(before.role, Some(LibraryRole::Viewer));
     assert!(!before.abilities.add);
     assert!(!before.abilities.edit && !before.abilities.make_tags);
+    assert!(!before.abilities.triage && !before.abilities.delete_for_good);
 
     let owner = harness.owner();
     let ada = owner
@@ -355,6 +362,8 @@ async fn an_admins_change_of_this_users_role_reaches_the_shell_without_a_reconne
     assert!(after.abilities.add);
     // An editor may edit items and make tags.
     assert!(after.abilities.edit && after.abilities.make_tags);
+    // And triage, but not delete for good.
+    assert!(after.abilities.triage && !after.abilities.delete_for_good);
     assert_eq!(after.connection, ShellConnection::Connected);
     harness.stop().await;
 }
@@ -655,10 +664,13 @@ async fn forgetting_the_last_library_leaves_the_shell_with_none() {
                 administer: false,
                 edit: false,
                 make_tags: false,
+                triage: false,
+                delete_for_good: false,
             },
             inbox_count: None,
             collections: None,
             connection: ShellConnection::NoLibrary,
+            emptying: TrashEmptying::No,
         }
     );
     assert_eq!(desktop.shell.last_shown(), None);
@@ -1384,4 +1396,270 @@ async fn the_shell_switching_away_leaves_sharings_stream_open() {
     assert_eq!(*desktop.events.lock().unwrap(), ["open"]);
     first.stop().await;
     second.stop().await;
+}
+
+// An item's state (docs/design/core.md, "An item's state").
+
+/// A command's future, polled once: the command is taken.
+async fn taken<F: Future>(command: F) -> std::pin::Pin<Box<F>> {
+    let mut command = Box::pin(command);
+    std::future::poll_fn(|cx| {
+        assert!(command.as_mut().poll(cx).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    command
+}
+
+/// Waits until `ok` holds of what the server answers for the item `id`.
+async fn until_item(
+    client: &ApiClient,
+    id: ItemId,
+    what: &str,
+    ok: impl Fn(&Result<hoard_api::Item, ClientError>) -> bool,
+) {
+    let deadline = tokio::time::Instant::now() + SOON;
+    loop {
+        let item = client.item(id).await;
+        if ok(&item) {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the server's item is not {what}: {item:?}"
+        );
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces the server's state; the deadline above bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+fn deleted(item: &Result<hoard_api::Item, ClientError>) -> bool {
+    matches!(item, Err(ClientError::Refused { status: 404, .. }))
+}
+
+async fn trash(client: &ApiClient, id: ItemId) {
+    client
+        .change_item(
+            id,
+            ItemStateChange {
+                trashed: Some(true),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn each_command_changes_the_items_state_and_answers_well_when_it_is_so_already() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let (id, other) = (harness.add_item().await, harness.add_item().await);
+    let shell = desktop(&harness).await.shell;
+    let state = async || {
+        let item = owner.item(id).await.unwrap();
+        (item.inbox, item.trashed_at.is_some())
+    };
+    assert_eq!(state().await, (true, false));
+    // Each twice: the second finds the item in the state asked for.
+    for _ in 0..2 {
+        assert_eq!(shell.mark_triaged(id.to_string()).await, Ok(()));
+        assert_eq!(state().await, (false, false));
+    }
+    for _ in 0..2 {
+        assert_eq!(shell.return_to_inbox(id.to_string()).await, Ok(()));
+        assert_eq!(state().await, (true, false));
+    }
+    for _ in 0..2 {
+        assert_eq!(shell.move_to_trash(id.to_string()).await, Ok(()));
+        assert_eq!(state().await, (true, true));
+    }
+    for _ in 0..2 {
+        assert_eq!(shell.restore(id.to_string()).await, Ok(()));
+        assert_eq!(state().await, (true, false));
+    }
+    shell.move_to_trash(id.to_string()).await.unwrap();
+    assert_eq!(shell.delete_for_good(id.to_string()).await, Ok(()));
+    assert!(deleted(&owner.item(id).await));
+
+    shell.move_to_trash(other.to_string()).await.unwrap();
+    assert_eq!(shell.empty_trash().await, Ok(()));
+    until_item(&owner, other, "deleted", deleted).await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_command_that_is_not_done_says_why() {
+    let mut harness = Harness::start().await;
+    let id = harness.add_item().await;
+    let (viewer, library) = paired(&harness, "Ada", Role::Viewer).await;
+    let (editor, _) = paired(&harness, "Bob", Role::Editor).await;
+    let admin = desktop(&harness).await.shell;
+
+    assert_eq!(
+        viewer.shell.move_to_trash(id.to_string()).await,
+        Err(StateError::NotAllowed)
+    );
+    assert_eq!(
+        editor.shell.move_to_trash(id.to_string()).await,
+        Ok(()),
+        "an editor triages"
+    );
+    assert_eq!(
+        editor.shell.delete_for_good(id.to_string()).await,
+        Err(StateError::NotAllowed)
+    );
+    assert_eq!(
+        editor.shell.empty_trash().await,
+        Err(StateError::NotAllowed)
+    );
+    editor.shell.restore(id.to_string()).await.unwrap();
+
+    assert_eq!(
+        admin.delete_for_good(id.to_string()).await,
+        Err(StateError::NotInTrash)
+    );
+    assert_eq!(
+        admin.move_to_trash("not an id".into()).await,
+        Err(StateError::Gone)
+    );
+    let nobody = ItemId::new_v7(1, [7; 10]).to_string();
+    assert_eq!(
+        admin.move_to_trash(nobody.clone()).await,
+        Err(StateError::Gone)
+    );
+    assert_eq!(admin.delete_for_good(nobody).await, Err(StateError::Gone));
+
+    viewer.core.forget(library).await.unwrap();
+    assert_eq!(
+        viewer.shell.move_to_trash(id.to_string()).await,
+        Err(StateError::NoLibrary)
+    );
+    assert_eq!(viewer.shell.empty_trash().await, Err(StateError::NoLibrary));
+
+    harness.pause().await;
+    for answer in [
+        admin.move_to_trash(id.to_string()).await,
+        admin.empty_trash().await,
+    ] {
+        assert!(
+            matches!(answer, Err(StateError::NoAnswer { .. })),
+            "{answer:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn commands_to_one_item_go_in_order_and_nothing_else_waits_for_them() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let (first, second) = (harness.add_item().await, harness.add_item().await);
+    let desktop = desktop(&harness).await;
+    let shell = &desktop.shell;
+    let path = format!("/api/items/{first}");
+    let gate = desktop
+        .gate
+        .as_ref()
+        .unwrap()
+        .hold(HttpMethod::Patch, &path, At::Send);
+
+    let trashing = taken(shell.move_to_trash(first.to_string())).await;
+    let restoring = taken(shell.restore(first.to_string())).await;
+    gate.reached(1).await;
+
+    // Another item's command, an edit of the same item, and the emptying are answered.
+    assert_eq!(shell.mark_triaged(second.to_string()).await, Ok(()));
+    let viewer = desktop.core.viewer(first.to_string()).unwrap();
+    let title = hoard_core::viewer::DetailsValue::Text {
+        value: "Otter".into(),
+    };
+    viewer
+        .set_field(first.to_string(), "title".into(), title)
+        .await
+        .unwrap();
+    assert_eq!(shell.empty_trash().await, Ok(()));
+    let sent = format!("PATCH {path}").to_uppercase();
+    assert_eq!(
+        count(&desktop.requests, &sent),
+        1,
+        "the second waits for the first"
+    );
+
+    gate.release();
+    assert_eq!(trashing.await, Ok(()));
+    // The second is sent now, and held: the first was the move to the Trash.
+    gate.reached(2).await;
+    assert!(owner.item(first).await.unwrap().trashed_at.is_some());
+    gate.release();
+    assert_eq!(restoring.await, Ok(()));
+    assert_eq!(owner.item(first).await.unwrap().trashed_at, None);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_command_dropped_after_its_first_poll_still_reaches_the_library() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let (id, other) = (harness.add_item().await, harness.add_item().await);
+    trash(&owner, other).await;
+    let desktop = desktop(&harness).await;
+    let gates = desktop.gate.as_ref().unwrap();
+    let patch = gates.hold(HttpMethod::Patch, &format!("/api/items/{id}"), At::Send);
+    drop(taken(desktop.shell.move_to_trash(id.to_string())).await);
+    // One that waits for its turn, too.
+    drop(taken(desktop.shell.mark_triaged(id.to_string())).await);
+    patch.reached(1).await;
+    patch.open();
+    until_item(&owner, id, "in the Trash and triaged", |item| {
+        item.as_ref()
+            .is_ok_and(|item| item.trashed_at.is_some() && !item.inbox)
+    })
+    .await;
+
+    let post = gates.hold(HttpMethod::Post, "/api/trash/empty", At::Send);
+    drop(taken(desktop.shell.empty_trash()).await);
+    post.reached(1).await;
+    post.open();
+    until_item(&owner, other, "deleted", deleted).await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn an_emptying_shows_running_then_no_whichever_device_asked() {
+    let harness = Harness::start().await;
+    let (ada, _) = paired(&harness, "Ada", Role::Admin).await;
+    let desktop = desktop(&harness).await;
+    let recorder = Arc::new(Recorder::default());
+    desktop.shell.watch(recorder.clone());
+    let state = recorder.until("read", SOON, connected).await;
+    assert_eq!(state.emptying, TrashEmptying::No);
+
+    for asks in [&desktop.shell, &ada.shell] {
+        let id = harness.add_item().await;
+        trash(&harness.owner(), id).await;
+        // The job cannot delete while a blob is pinned, so it runs until this is dropped.
+        let pin = harness.state.blobs.pin().await;
+        assert_eq!(asks.empty_trash().await, Ok(()));
+        if Arc::ptr_eq(asks, &desktop.shell) {
+            // At once: with the answer.
+            assert!(matches!(
+                desktop.shell.state().emptying,
+                TrashEmptying::Running { .. }
+            ));
+        }
+        recorder
+            .until("a running emptying", SOON, |s| {
+                matches!(s.emptying, TrashEmptying::Running { .. })
+            })
+            .await;
+        drop(pin);
+        recorder
+            .until("no emptying", SOON, |s| s.emptying == TrashEmptying::No)
+            .await;
+        assert!(deleted(&harness.owner().item(id).await));
+    }
+    harness.stop().await;
 }

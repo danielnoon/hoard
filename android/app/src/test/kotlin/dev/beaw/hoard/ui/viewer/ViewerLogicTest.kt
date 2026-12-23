@@ -43,7 +43,7 @@ class ViewerLogicTest {
         ViewerFile(request, name, "image/png", type, size, 10u, 10u, null)
 
     private fun item(kind: ItemKind = ItemKind.IMAGE, title: String? = "Hands", file: ViewerFile? = file()) =
-        ViewerItem("id", kind, title, null, file, emptyList(), null, null)
+        ViewerItem("id", kind, title, null, file, emptyList(), null, null, true, false)
 
     private fun state(
         item: ViewerItem? = item(),
@@ -160,6 +160,9 @@ class ViewerLogicTest {
         )
         assertEquals(ViewerPage.Gone(true), viewerPage(state(status = ViewerStatus.Gone), null))
         assertEquals(ViewerPage.Gone(false), viewerPage(state(status = ViewerStatus.Gone, hasNext = false), ImageFailure.Decode))
+        // One in the Trash is shown the same.
+        assertEquals(ViewerPage.Gone(true), viewerPage(state(status = ViewerStatus.Trashed), null))
+        assertEquals(ViewerPage.Gone(false), viewerPage(state(status = ViewerStatus.Trashed, hasNext = false), null))
     }
 
     @Test

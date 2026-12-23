@@ -73,7 +73,7 @@ pub fn gone_next(state: &ViewerState, count_before: Option<u64>) -> Option<u64> 
 /// is [`gone_next`]'s.
 pub fn page(state: &ViewerState, file: FileState, count_before: Option<u64>) -> Page {
     match &state.status {
-        ViewerStatus::Gone => Page::Gone {
+        ViewerStatus::Gone | ViewerStatus::Trashed => Page::Gone {
             next: gone_next(state, count_before),
         },
         ViewerStatus::Failed { reason, can_retry } => Page::Failed {
@@ -258,6 +258,8 @@ mod tests {
             subtitles: Vec::new(),
             cover: None,
             original: None,
+            in_inbox: Some(true),
+            trashed: Some(false),
         }
     }
 
@@ -378,6 +380,22 @@ mod tests {
             page(&gone, FileState::Idle, None),
             Page::Gone { next: None }
         );
+    }
+
+    #[test]
+    fn an_item_in_the_trash_is_shown_as_a_gone_one() {
+        for has_next in [true, false] {
+            let mut gone = state(None, ViewerStatus::Gone);
+            gone.has_next = has_next;
+            let trashed = ViewerState {
+                status: ViewerStatus::Trashed,
+                ..gone.clone()
+            };
+            assert_eq!(
+                page(&trashed, FileState::Idle, None),
+                page(&gone, FileState::Idle, None)
+            );
+        }
     }
 
     #[test]

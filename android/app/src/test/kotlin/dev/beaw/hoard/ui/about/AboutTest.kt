@@ -5,6 +5,7 @@ import dev.beaw.hoard.core.LibrariesState
 import dev.beaw.hoard.core.LibraryEntry
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.core.ShellState
+import dev.beaw.hoard.core.TrashEmptying
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -28,8 +29,8 @@ class AboutTest {
 
     private fun shell(library: String?, name: String, version: String?) = ShellState(
         library = library, name = name, userName = "ann", serverVersion = version, role = null,
-        abilities = Abilities(add = false, makeCollection = false, seeTrash = false, administer = false, edit = false, makeTags = false),
-        inboxCount = null, collections = null, connection = ShellConnection.Connecting,
+        abilities = Abilities(add = false, makeCollection = false, seeTrash = false, administer = false, edit = false, makeTags = false, triage = false, deleteForGood = false),
+        inboxCount = null, collections = null, connection = ShellConnection.Connecting, emptying = TrashEmptying.No,
     )
 
     private val entry = LibraryEntry(

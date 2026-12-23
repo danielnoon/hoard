@@ -103,8 +103,8 @@ platform, and leaves rendering and navigation to each toolkit.
   Edits to the item the viewer shows (its tags, title, description and field values) are
   built (`vm-item-editing`), as [Editing an item](#editing-an-item) designs them
   ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). Changing an
-  item's state (the Inbox, the Trash) is designed and not built:
-  [An item's state](#an-items-state)
+  item's state (the Inbox, the Trash) is built (`vm-item-states`), but for what a grid
+  does at it: [An item's state](#an-items-state)
   ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)). Selection and
   slideshow sequencing and timing are added in M3. Each comes after its design slice
   ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
@@ -353,14 +353,18 @@ waits for.
 Designed for both apps by `design-gnome-trash-inbox`
 ([interaction.md](interaction.md#acting-on-an-items-state),
 [decision 0083](../decisions/0083-how-the-gnome-app-acts-on-one-items-state.md)), and
-not built yet: `vm-item-states` builds the commands and what the state gives,
-`vm-viewer-run` the grid under an open viewer. GNOME is its first user
+built by `vm-item-states` but for the grids: the commands, what the state gives, the
+rules and the emptying are as the code has them. What the core does with its own changes
+in a grid ("The grids, with no viewer open", "A grid under an open viewer", with
+`tile_after`) is not built yet: `vm-viewer-run` builds it, and until then a grid meets
+the library's notices alone, as [Bindings](#bindings) describes. GNOME is its first user
 ([gnome-screens.md](gnome-screens.md#an-items-state)). Android's screens, designed in
 M4, and M3's selection are to need nothing changed here, only added. The server is used
 as it is: `PATCH /api/items/{id}`, `DELETE /api/items/{id}`, `POST /api/trash/empty` and
 the `purge` job's events ([server.md](server.md#trash)).
 
-**The commands** are the `ShellModel`'s, since they are true of the library and not of
+**The commands** are the `ShellModel`'s (their error and their queue in
+`hoard_core`'s `states`, shared by every view-model), since they are true of the library and not of
 a screen: a tile's menu has no viewer, and a selection will have neither. They are
 async and answer a typed error, as the viewer's edits do. Each names its item by id, the
 string `ViewerItem::id` and a tile give (text that is no id answers `Gone`), acts in the
@@ -437,9 +441,7 @@ pub enum StateError {
   In it `item` keeps its id and title and has no file, and `details` are `None`. A
   notice naming the item reads it again, as for `Gone`, and the viewer is `Ready` once
   it is out of the Trash. Until an app's own slice draws it (GNOME's
-  `gnome-item-states`, Android's in M4), the app shows `Trashed` as it shows `Gone`:
-  `vm-item-states` adds that arm where each app matches the status, and changes
-  nothing else in an app.
+  `gnome-item-states`, Android's in M4), each app shows `Trashed` as it shows `Gone`.
 
 **The rules.**
 
@@ -527,12 +529,18 @@ start one item late for each item that left before it. So:
 the shell's stream, whichever device asked for the emptying:
 
 - `started` makes it `Running` with nothing done, and `progress` gives `done` and
-  `total`. `retrying` and `requeued` leave it `Running` as it was.
-- `succeeded` makes it `No`, unless another `purge` job is known and not ended.
+  `total`. `retrying` and `requeued` leave it `Running` as it was. Any of them makes a
+  job not known before known, and the state `Running` if it was not.
+- `succeeded` makes it `No`, unless another `purge` job is known and not ended: it is
+  then `Running` with nothing done and no total, since the figures were the ended
+  job's.
   `failed` makes it `Failed`, which stays until an emptying next starts, the active
   library changes, or the stream is reset or connected anew.
+- A happening this build does not know changes nothing.
 - `empty_trash()` answered well makes it `Running` at once, from the job the library
-  answered, so nothing waits for `started`.
+  answered, so nothing waits for `started`. The answer may come after the job's own
+  events: one whose job has already ended, or that was asked for before the latest
+  connection, reset or change of library, changes nothing.
 - A `reset` and a new connection make it `No`: an emptying still under way says so
   with its next event.
 - The Trash's grid needs nothing for it: each batch's notice carries the device that
@@ -542,8 +550,8 @@ the shell's stream, whichever device asked for the emptying:
 - A library stopped while it empties takes the job up again when it next starts
   ([server.md](server.md#jobs)), and says so with `started`.
 
-**In the developer client:** `hoard-dev` has a command for each call already;
-`vm-item-states` adds none unless one is missing then.
+**In the developer client:** `hoard-dev` has a command for each call: `item-change`,
+`item-delete` and `empty-trash`.
 
 **What stays in the app:** the dimmed tile; stepping the viewer after a command; the
 toasts, their Undo and which toast is the latest; the two questions before a delete;
@@ -766,11 +774,14 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
   `server_version` (the server's, `None` until read, and again after a switch), `role`
   (`None` until read), `abilities`, `inbox_count` and `collections` (the top-level ones,
   in their manual order: `ShellCollection` with `id`, `name` and `kind`, regular, smart
-  or `Other`; each `None` until read) and `connection`. `Abilities` are six booleans,
+  or `Other`; each `None` until read), `connection` and `emptying` (a `TrashEmptying`:
+  `No`, `Running { done, total }` or `Failed`, made from the `purge` jobs' events by the
+  rules of [An item's state](#an-items-state)). `Abilities` are eight booleans,
   all false until read: `add` (`edit_items`), `make_collection`
   (`create_tags_and_collections`), `see_trash` (`triage`), `administer`
-  (`administer`), `edit` (change an item's tags and fields: `edit_items`) and
-  `make_tags` (`create_tags_and_collections`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
+  (`administer`), `edit` (change an item's tags and fields: `edit_items`),
+  `make_tags` (`create_tags_and_collections`), `triage` (`triage`) and
+  `delete_for_good` (`empty_trash`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
   { next_attempt_in_ms, held_back }` (the addresses the platform's [gate](#addresses) held back at the last choice) or `Ended { reason }`, the reason `DeviceRevoked` (a 401) or
   `Refused { status, detail }`: an end reaches Kotlin as a state, not as an error.
   `watch(listener)` and `unwatch(id)` take a `ShellListener`; while at least one
@@ -810,7 +821,14 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
   read, or a reload's, if another collection was made meanwhile or the active library
   changed. Failures are a
   `MakeCollectionError`: `NoLibrary`, `InvalidName`, `NameTaken`, `ParentGone`,
-  `NotAllowed`, `NoAnswer`, `Failed`. `last_shown()` and `keep_last_shown(place,
+  `NotAllowed`, `NoAnswer`, `Failed`.
+  `move_to_trash(item)`, `restore(item)`, `mark_triaged(item)`, `return_to_inbox(item)`,
+  `delete_for_good(item)` and `empty_trash()` answer `Result<(), StateError>` by the
+  rules of [An item's state](#an-items-state). The first five are queued at their first
+  poll by library, device and item, in one queue the view-models share; one task of the
+  core's own per item sends them one request at a time. At an answer the open viewers
+  are told first, then the command leaves the queue, then its future is answered.
+  `empty_trash` has a task of its own and waits for no other command. `last_shown()` and `keep_last_shown(place,
   position)` read and save, at once, the place and position last shown for the active
   library; `Place` is `All`, `Inbox`, `Trash`, `Collections`, `Tags`, `Collection { id }`
   or `Tag { id }`, and the app calls `keep_last_shown` when it wants the place kept
@@ -1016,7 +1034,8 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
   page's version with `original: true`, the
   [original](data-model.md#items-and-their-files) kept beside its conversion, for Open
   Original in Another App; `None` when the page has none, from a grid's tile and until
-  read. For one item it is `None` until read. `type_name` is from a table of the media
+  read; and with `in_inbox` and `trashed`, each `None` until read and then what the
+  library holds. For one item it is `None` until read. `type_name` is from a table of the media
   types the probe knows, the convertible formats' included (PNG, JPEG, JPEG XL, HEIC,
   HEIF, TIFF, ICO, Matroska, ...), else the file name's extension: named for the
   convertible formats whose capitals are not their name (`jxl` is JPEG XL, as the probe
@@ -1025,8 +1044,11 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
   it. `kind` is one of the four kinds (`ItemKind`: `Image`, `Animation`, `Video`,
   `Audio`), with `Other` only what a kind this build does not know becomes.
   `ViewerStatus` is
-  `Loading`, `Ready`, `Failed { reason, can_retry }` (the grid's `GridFailure`) or
-  `Gone` (a 404, or the item in the Trash where the grid is not the Trash). `details`
+  `Loading`, `Ready`, `Failed { reason, can_retry }` (the grid's `GridFailure`),
+  `Gone` (a 404) or `Trashed` (the item in the Trash where the grid is not the Trash, a
+  viewer of one item included: `item` keeps its id, kind, title and thumbnail, with
+  `in_inbox` and `trashed` as read, and has no file, attachments or original, and
+  `details` are `None`). `details`
   are `Details { title, description, tags, collections, fields, files }` read with the
   item: tags and collections with their id, name and path (`PathStep`s), and `fields`
   every field, listed by `details_fields(item, fields)` (`hoard_core::viewer`, which the
@@ -1077,9 +1099,11 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
     `tags_changed`, `collections_changed`, `fields_changed` or `me_changed` read it again
     and replace its file and details in place; a failure of that read leaves what is
     shown, and the read stays owed: it is made again at the stream's next event or change
-    of connection, and at `retry()` (owner's choice, 2026-12-18, with `vm-item-editing`, issue #193). A 404, or an item in the Trash, is `Gone`, and `next()` and `previous()` still
-    move on; a notice naming a gone item reads it again, and if it is there and not
-    trashed (or the grid is the Trash) the viewer is `Ready` again. Other notices are the grid's. `retry()` clears a failure, reads the item
+    of connection, and at `retry()` (owner's choice, 2026-12-18, with `vm-item-editing`, issue #193). A 404 is `Gone` and an item in the Trash `Trashed`, and `next()` and `previous()` still
+    move on; a notice naming such an item reads it again, and if it is there and not
+    trashed (or the grid is the Trash) the viewer is `Ready` again. The answer to a
+    command on the state of the item shown, well or not, reads it again too, with no
+    notice needed. Other notices are the grid's. `retry()` clears a failure, reads the item
     again and reloads the grid if its first read failed.
   - **Editing** (`hoard_core::viewer`). `add_tag(item, TagToAdd)`,
     `remove_tag(item, tag)`, `set_field(item, key, DetailsValue)` and

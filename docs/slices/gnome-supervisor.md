@@ -138,16 +138,16 @@ No new dependency and no new feature of one: the peer's pid comes from gio.
 ## Decisions made here
 
 - A server that has not answered in five minutes is stopped and the library could not
-  start (owner, 2026-12-23; [gnome-screens.md, Starting](../design/gnome-screens.md#starting)).
+  start (owner, 2026-12-22; [gnome-screens.md, Starting](../design/gnome-screens.md#starting)).
   Long, because a database upgrade runs in that time and one that is stopped begins again.
-- The page keeps its general sentence for it (owner, 2026-12-23; same place).
-- Ctrl+W closes the top dialog, and the window when there is none (owner, 2026-12-23;
+- The page keeps its general sentence for it (owner, 2026-12-22; same place).
+- Ctrl+W closes the top dialog, and the window when there is none (owner, 2026-12-22;
   [gnome-screens.md, Keys](../design/gnome-screens.md#keys-that-work-everywhere-in-the-window)).
 
 ## State
 
-Planned; not yet approved.
+Approved by the owner, 2026-12-22.
 
 ## Next step
 
-The owner approves the plan; then the implementer begins at step 1.
+The implementer begins at step 1.

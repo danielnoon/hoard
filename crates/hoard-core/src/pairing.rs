@@ -348,7 +348,12 @@ pub async fn pair(
             device_name,
         })
         .await
-        .map_err(|error| reached.unpaired(link, error))?;
+        // An address was reached, so whatever was held back is not why this failed, and an
+        // app must not send the code again for it: the server may have used it already.
+        .map_err(|error| Unpaired {
+            held_back: Vec::new(),
+            ..reached.unpaired(link, error)
+        })?;
     Ok(Paired {
         address: reached.address,
         library_id: reached.server.library_id,
@@ -531,6 +536,10 @@ mod tests {
                 .unwrap()
                 .push((request.url.clone(), limit));
             let (host, path) = request.url["http://".len()..].split_once('/').unwrap();
+            let lost = format!("{host}/{path}");
+            if let Some((_, answer)) = self.answers.iter().find(|(name, _)| *name == lost) {
+                answer.clone()?;
+            }
             let (status, body) = if path == "api/server-info" {
                 match self.answers.iter().find(|(name, _)| *name == host) {
                     Some((_, answer)) => answer.clone()?,
@@ -675,6 +684,34 @@ mod tests {
             no_answer(fails_with(&[], &["a", "b", "c"]).await),
             (String::new(), "http://a http://b http://c".into())
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_codes_use_whose_answer_was_lost_names_nothing_as_held_back() {
+        let http = Hosts::new([
+            ("b", info(API_VERSION, &"ab".repeat(16))),
+            (
+                "b/api/codes/use",
+                Err(HttpError::ConnectionLost {
+                    detail: "gone".into(),
+                }),
+            ),
+        ]);
+        let gate = Holding(&["a"]);
+        let failed = pair(
+            http.clone(),
+            Some(&gate),
+            &hosts_link(&["a", "b"]),
+            "Phone".into(),
+        )
+        .await
+        .unwrap_err();
+        match PairingError::from(failed) {
+            PairingError::NoAnswer {
+                asked, held_back, ..
+            } => assert_eq!((asked, held_back), (vec!["http://b".into()], vec![])),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[tokio::test(start_paused = true)]

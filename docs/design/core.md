@@ -817,7 +817,9 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   (this device could not keep the token or the list of libraries) and `Failed` (an
   internal error, or another refusal) (owner's choice, 2026-12-18, with
   `core-libraries`). `NoAnswer` carries the addresses that were asked and those held
-  back, so an app can ask for what holds them and try again. When no address passed, the
+  back, so an app can ask for what holds them and try again. A failure of the code's use
+  itself names nothing as held back: an address was reached, and the server may have used
+  the code, so it is not sent again (2026-12-23). When no address passed, the
   first listed that speaks another API version decides the error; else it is `NoAnswer`
   if one was held back or none answered; else the first answer's own failure. An answer
   whose library ID is not 32 lowercase hex characters is `Unreadable`. Pairing a library already

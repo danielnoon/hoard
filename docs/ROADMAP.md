@@ -700,7 +700,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   production sleep, each poll and each fake's sleep on a paused clock allowed by name
   ([tooling.md](design/tooling.md#tests-and-time),
   [decision 0058](decisions/0058-the-no-fixed-waits-lint-is-a-track-of-its-own.md)).
-- [ ] `tooling-pins` (medium; after `android-scanner`): the Android SDK packages are
+- [x] `tooling-pins` (medium; after `android-scanner`): the Android SDK packages are
   pinned in one place; the strings catalog takes labels on plurals and handles its
   title-case edge cases; `core_version` is used or removed. Takes issues #26, #154 and
   #158 (#27, cargo-deny's version, went to `ci-off-docker-hub`).

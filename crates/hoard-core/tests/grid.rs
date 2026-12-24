@@ -2296,6 +2296,8 @@ async fn a_searchs_failure_stays_when_the_places_order_is_refused_under_it() {
 
     let tap = Counting::new(&harness.socket);
     let (gate, fail_once) = (tap.gate.clone(), tap.fail_once.clone());
+    // The stream never opens: a search that got no answer is read again as it connects.
+    gate.hold_opens();
     let core = core_in(&desktop.dir, &harness, &desktop.secrets, Some(tap)).await;
     let items = gate.hold(HttpMethod::Get, "/api/places/all/items", At::Send);
     let grid = core.grid(Place::All, 0, TextUnits::Utf8).unwrap();

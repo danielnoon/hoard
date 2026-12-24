@@ -97,8 +97,8 @@ Owner, 2026-12-23:
 
 ## State
 
-Planned.
+Approved by the owner, 2026-12-23. Not started.
 
 ## Next step
 
-The owner approves the plan.
+Step 1 of the plan, test first.

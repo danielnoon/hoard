@@ -28,8 +28,10 @@ jobs:
       github.event.workflow_run.path == '.github/workflows/ci.yml' &&
       github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
-    # Each publication starts from the last one, so they run one at a time, and none
-    # that waits is dropped.
+    # Each publication starts from the last one, so they run one at a time. Up to 100
+    # wait; GitHub cancels a further one, and does not promise the order. The step
+    # "Decide" covers both: an older build after a newer one publishes nothing, and what
+    # a cancelled run would have published is in the next newer build.
     concurrency:
       group: flatpak-remote
       queue: max
@@ -41,10 +43,10 @@ jobs:
       pages: write # deploy-pages
     # The environment admits only the branch main, and holds the signing key. Its
     # address carries the record of what is published, which the next run reads: a run
-    # that publishes nothing repeats the record it read.
+    # that publishes nothing records the site it restored.
     environment:
       name: github-pages
-      url: ${{ steps.address.outputs.url }}/#${{ steps.add.outputs.record || steps.last.outputs.record }}
+      url: ${{ steps.address.outputs.url }}/#${{ steps.add.outputs.record || steps.decide.outputs.record }}
     env:
       GH_TOKEN: ${{ github.token }}
       HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -69,30 +71,55 @@ jobs:
           path: ${{ runner.temp }}/bundle
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
+      # Before the key is there: this reads what the build made.
+      - name: Import the bundle
+        run: .github/scripts/flatpak-remote.sh import "$RUNNER_TEMP"/bundle/*.flatpak "$RUNNER_TEMP/build"
       - name: Read the address of the site
         id: address
         run: |
           url=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url)
           echo "url=${url%/}" | tee -a "$GITHUB_OUTPUT"
-      # The newest deployment that succeeded, by its own address. A deployment that a
-      # later one replaced keeps its `success` status beside the `inactive` one.
+      # The record is the address of the deployment that succeeded last. Its `success`
+      # status stays when a later deployment makes it `inactive`. A deployment that
+      # failed or was cancelled (`error`) after that may have changed the site before it
+      # ended, and nothing says to what: `unsure`.
       - name: Read the record of the last publication
         id: last
         run: |
-          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&per_page=100" --jq '.[].id')
+          deployments=$(gh api graphql -f owner="$GITHUB_REPOSITORY_OWNER" -f name="${GITHUB_REPOSITORY#*/}" -f query='
+            query($owner: String!, $name: String!) {
+              repository(owner: $owner, name: $name) {
+                deployments(environments: ["github-pages"], first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
+                  nodes { statuses(first: 100) { nodes { state createdAt environmentUrl } } }
+                }
+              }
+            }')
+          last=$(jq '
+            [.data.repository.deployments.nodes[].statuses.nodes
+              | {success: (map(select(.state == "SUCCESS")) | max_by(.createdAt)),
+                 ended: (map(select(.state == "FAILURE" or .state == "ERROR").createdAt) | max)}]
+            | (map(.success | values) | max_by(.createdAt)) as $last
+            | {published: ($last != null), address: $last.environmentUrl,
+               unsure: any(.[]; .success == null and .ended != null
+                 and .ended > ($last.createdAt // ""))}' <<<"$deployments")
+          echo "$last"
           record=
-          for id in $(sort -rn <<<"$ids"); do
-            deployed=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=100" \
-              --jq 'first(.[] | select(.state == "success")) | "address \(.environment_url)"')
-            [ -n "$deployed" ] || continue
-            if ! [[ $deployed =~ \#(.+)$ ]]; then
-              echo "::error::deployment $id holds no record: $deployed"
+          if [ "$(jq .published <<<"$last")" = true ]; then
+            address=$(jq -r .address <<<"$last")
+            if ! [[ $address =~ \#(.+)$ ]]; then
+              echo "::error::the last deployment holds no record: $address"
               exit 1
             fi
             record=${BASH_REMATCH[1]}
-            break
-          done
+          fi
           echo "record=$record" | tee -a "$GITHUB_OUTPUT"
+          echo "unsure=$(jq .unsure <<<"$last")" | tee -a "$GITHUB_OUTPUT"
+      # Pages is served from a cache of ten minutes. After eleven, what it serves is the
+      # newest site, whoever deployed it, and `restore` takes a branch that is past the
+      # record.
+      - name: Wait until the address serves what a failed deployment may have left
+        if: steps.last.outputs.unsure == 'true'
+        run: sleep 660
       - name: Import the signing key
         env:
           FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
@@ -118,6 +145,8 @@ jobs:
           if [ "$status" = ahead ]; then
             echo "publish=true" >>"$GITHUB_OUTPUT"
           else
+            record=$(.github/scripts/flatpak-remote.sh record "$RUNNER_TEMP/site")
+            echo "record=$record" | tee -a "$GITHUB_OUTPUT"
             echo "::notice::Nothing published: $HEAD_SHA is not newer than $source"
           fi
       - name: Add the build and sign the remote
@@ -127,7 +156,7 @@ jobs:
           URL: ${{ steps.address.outputs.url }}
         run: |
           .github/scripts/flatpak-remote.sh add "$RUNNER_TEMP/site" "$URL" main \
-            "$RUNNER_TEMP"/bundle/*.flatpak "$HEAD_SHA"
+            "$RUNNER_TEMP/build" "$HEAD_SHA"
           record=$(.github/scripts/flatpak-remote.sh record "$RUNNER_TEMP/site")
           echo "record=$record" | tee -a "$GITHUB_OUTPUT"
       - name: Remove the signing key

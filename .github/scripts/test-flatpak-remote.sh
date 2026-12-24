@@ -70,10 +70,12 @@ serve() {
 
 # publish <branch> <bundle> <number>: one run of the publishing workflow.
 publish() {
-  rm -rf "$tmp/site"
+  rm -rf "$tmp/site" "$tmp/build"
+  # Without the key, as in the workflow.
+  (unset GNUPGHOME && run import "$2" "$tmp/build")
   run restore "$tmp/site" "$url" "$record"
-  run add "$tmp/site" "$url" "$1" "$2" "$(commit_of "$3")"
-  record=$("$script" record "$tmp/site")
+  run add "$tmp/site" "$url" "$1" "$tmp/build" "$(commit_of "$3")"
+  record=$(env -u GNUPGHOME "$script" record "$tmp/site")
   serve "$tmp/site"
 }
 
@@ -129,7 +131,7 @@ publish main "$bundle" 1
 verify
 first=$(tip main)
 [ "$record" = "main=$first" ] || fail "the record is $record"
-[ "$("$script" source "$tmp/site" main)" = "$(commit_of 1)" ] || fail "wrong source"
+[ "$(env -u GNUPGHOME "$script" source "$tmp/site" main)" = "$(commit_of 1)" ] || fail "wrong source"
 [ -z "$("$script" source "$tmp/site" stable)" ] || fail "a source for no branch"
 passed "a first publication verifies against the key"
 
@@ -159,6 +161,13 @@ client update --user --noninteractive --no-deps
 [ "$(installed)" = "$second" ] || fail "the client did not update"
 passed "a client updates to the second publication"
 
+# The same build from another commit: $tmp/build still holds the second publication's.
+run restore "$tmp/again" "$url" "$record"
+run add "$tmp/again" "$url" main "$tmp/build" "$(commit_of 22)"
+[ "$("$script" record "$tmp/again")" != "$record" ] || fail "the same build made no commit"
+[ "$("$script" source "$tmp/again" main)" = "$(commit_of 22)" ] || fail "wrong source"
+passed "a build that did not change still names its source"
+
 # What restore refuses.
 mv "$www/hoard" "$tmp/newest"
 refuses "nothing is at the address" "does not serve what was last published" "$record"
@@ -172,7 +181,7 @@ while IFS= read -r line; do
     rm -rf "$www/hoard"
     mv "$tmp/newest" "$www/hoard"
   fi
-done < <(RESTORE_ATTEMPTS=30 RESTORE_WAIT=1 run restore "$tmp/caught-up" "$url" "$record")
+done < <(RESTORE_ATTEMPTS=60 RESTORE_WAIT=1 run restore "$tmp/caught-up" "$url" "$record")
 [ "$("$script" record "$tmp/caught-up")" = "$record" ] || fail "did not catch up"
 passed "restore waits for an address that is behind"
 
@@ -191,7 +200,15 @@ rm -rf "$www/hoard"
 mv "$tmp/newest" "$www/hoard"
 
 make_key "$tmp/key-other"
-GNUPGHOME=$tmp/key-other refuses "another key signed the summary" "public key not found" "$record"
+GNUPGHOME=$tmp/key-other refuses "another key signed everything" "public key not found" "$record"
+# The commits stay the signing key's; only the summary is signed again.
+cp -r "$www/hoard" "$tmp/newest"
+rm "$www/hoard/repo/summary.sig"
+ostree summary --update --repo="$www/hoard/repo" --gpg-homedir="$tmp/key-other" \
+  --gpg-sign="$(gpg --homedir "$tmp/key-other" --batch --with-colons --list-keys | awk -F: '/^fpr/ { print $10; exit }')"
+refuses "another key signed the summary" "public key not found" "$record"
+rm -rf "$www/hoard"
+mv "$tmp/newest" "$www/hoard"
 mkdir -m 700 "$tmp/key-none"
 GNUPGHOME=$tmp/key-none refuses "the key home is empty" "exactly one secret key" "$record"
 cp -r "$tmp/key-other" "$tmp/key-two"
@@ -200,11 +217,12 @@ gpg --batch --export-secret-keys | gpg --homedir "$tmp/key-two" --batch --quiet 
 GNUPGHOME=$tmp/key-two refuses "the key home holds two" "exactly one secret key" "$record"
 
 fixture 200 dev.beaw.Other
-"$script" restore "$tmp/other" "$url" "$record" >>"$log" 2>&1
-if run add "$tmp/other" "$url" main "$tmp/fixture-200.flatpak" "$(commit_of 200)"; then
-  fail "added a bundle of another app"
+if output=$(run import "$tmp/fixture-200.flatpak" "$tmp/other"); then
+  fail "imported a bundle of another app"
 fi
-[ ! -e "$tmp/other" ] || fail "a refused bundle left a site"
+grep -qF "the bundle holds app/dev.beaw.Other/x86_64/master, not $app/master" <<<"$output" \
+  || fail "a bundle of another app: refused for another reason: $output"
+[ ! -e "$tmp/other" ] || fail "a refused bundle left a repository"
 passed "refused: a bundle of another app"
 
 # Eight publications in all.

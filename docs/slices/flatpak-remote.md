@@ -61,9 +61,9 @@ Only after the pull request merges, and listed as not verified until then:
 ## Plan
 
 1. **`.github/scripts/flatpak-remote.sh`**, bash, `set -euo pipefail`, in the style of
-   `changed-areas.sh`. It never calls GitHub. `GNUPGHOME` names a home that holds
-   exactly one secret key; the script fails otherwise. Subcommands, each working on a
-   site folder:
+   `changed-areas.sh`. It never calls GitHub. For `restore` and `add`, `GNUPGHOME`
+   names a home that holds exactly one secret key, and they fail otherwise; the other
+   subcommands use no key. Subcommands:
    - `restore <site> <url> <record>`: makes `<site>/repo` (`ostree init
      --mode=archive`). `<record>` is `branch=commit` pairs joined by `&`, or empty.
      Empty: requires that `<url>/repo/summary` answers 404 and stops there; any other
@@ -77,13 +77,14 @@ Only after the pull request merges, and listed as not verified until then:
      between (default 60). The tests set attempts to 1.
    - `source <site> <branch>`: prints the `main` commit the branch's tip was built
      from, or nothing when the branch does not exist. It is the tip's subject.
-   - `add <site> <branch> <bundle> <sha>`: imports the bundle into a repository of its
-     own in a temporary folder (`flatpak build-import-bundle`), commits it with
-     `flatpak build-commit-from --untrusted --no-update-summary --subject=<sha>
+   - `import <bundle> <build>`: imports the bundle into a new repository `<build>`
+     (`flatpak build-import-bundle`). Its ref must be
+     `app/dev.beaw.Hoard/x86_64/master`; a bundle with another ref fails.
+   - `add <site> <url> <branch> <build> <sha>`: commits that repository's build with
+     `flatpak build-commit-from --untrusted --force --no-update-summary --subject=<sha>
      --timestamp=NOW --gpg-sign --gpg-homedir` onto
      `app/dev.beaw.Hoard/x86_64/<branch>`, then `flatpak build-update-repo` with the
-     title, signed, `--prune --prune-depth=5`, and writes `hoard.flatpakrepo`. The
-     source ref is `app/dev.beaw.Hoard/x86_64/master`; a bundle with another ref fails.
+     title, signed, `--prune --prune-depth=5`, and writes `hoard.flatpakrepo`.
    - `record <site>`: prints the record of what the site holds, branches `main` and
      `stable` only.
 2. **`hoard.flatpakrepo`**: `[Flatpak Repo]`, `Version=1`, `Title=Hoard`, `Url=<url>/repo/`,
@@ -110,14 +111,15 @@ Only after the pull request merges, and listed as not verified until then:
      be called `main`), so a step then asks GitHub's compare API that the run's
      `head_sha` is on `main`, and fails when it is not. That step comes before the key.
    - `concurrency: { group: flatpak-remote, queue: max }`, which keeps up to 100 waiting
-     runs and drops none.
+     runs and cancels a further one, in no promised order.
    - `environment: github-pages`, with `url` set to the page's address followed by `#`
      and the record. The permissions of tooling.md plus `deployments: read`.
    - Steps: checkout of `github.sha` (`main`'s own copy, `persist-credentials: false`);
      the distribution's packages; the compare step; the bundle from the finished run
-     (`download-artifact` with `run-id` and `github-token`); the record, read from the
-     newest deployment of `github-pages` that has a `success` status (none: empty; one
-     without a readable record: fail); the key, imported from the secret
+     (`download-artifact` with `run-id` and `github-token`); `import`; the record, read
+     from the deployment of `github-pages` whose `success` status is the newest (none:
+     empty; one without a readable record: fail); a wait of eleven minutes when a
+     deployment failed or was cancelled after that; the key, imported from the secret
      `FLATPAK_GPG_KEY` through an `env:` on that one step, by `gpg --batch --import`
      from standard input, into a home under `RUNNER_TEMP`; `restore`; `source`, compared
      with the run's commit by the compare API: only `ahead`, or no source, goes on, and
@@ -125,8 +127,8 @@ Only after the pull request merges, and listed as not verified until then:
      old run cannot move the branch back; `add`; the key's home is removed (`if:
      always()`); `upload-pages-artifact`; `deploy-pages`.
    - Values of the event reach a script only through `env:`, never by `${{ }}` in `run:`.
-   - When the job publishes nothing, the environment's `url` must not become a record that
-     replaces the last one: it repeats the record it read.
+   - When the job publishes nothing, the environment's `url` holds the `record` of the site
+     it restored.
 6. **Documents.** tooling.md: the CI introduction (two workflows), the jobs table, path
    filters, and the Flatpak remote section as built: the bundle in place of a tar, the
    record in the deployment, `queue: max`, the first publication, the owner's steps
@@ -153,9 +155,7 @@ Only after the pull request merges, and listed as not verified until then:
 
 ### Starting the remote again
 
-For a new key or a remote that cannot be restored: Settings, Pages, unpublish the site,
-and delete the `github-pages` deployments. The next publication then finds no record and
-nothing at the address, and is a first one. Every install adds the remote again.
+The steps are in [tooling.md](../design/tooling.md#starting-the-remote-again).
 
 ## Decisions made here
 
@@ -169,12 +169,14 @@ nothing at the address, and is a first one. Every install adds the remote again.
 
 Approved by the owner, 2026-12-24. Steps 1 to 6 are built and committed: both scripts,
 the `flatpak-remote` job, `publish-flatpak.yml` and the documents. The test script passes
-in an `ubuntu:26.04` container with a made-up bundle in place of the real one. Not seen:
-either workflow file on GitHub, and the test with the real bundle on the runner.
+in an `ubuntu:26.04` container with a made-up bundle in place of the real one.
 
-Departures from the plan: `add` takes the address, `add <site> <url> <branch> <bundle>
-<sha>`, because it writes it into `hoard.flatpakrepo`; the Pages artifact is named with the
-run's attempt, because `deploy-pages` refuses a run with two artifacts of one name.
+The review's six findings are fixed (below). The test passes with the made-up bundle in the
+container; CI has not run it since.
+
+Departures from the plan as approved: `add` takes the address, because it writes it into
+`hoard.flatpakrepo`; the Pages artifact is named with the run's attempt, because
+`deploy-pages` refuses a run with two artifacts of one name.
 
 Things read or seen on 2026-12-24 that the plan rests on: `ubuntu-latest` is Ubuntu 26.04,
 whose flatpak is 1.16.6 (the owner's desktop has 1.18.6); the `flatpak` job's artifact is
@@ -187,41 +189,12 @@ container if one is at hand; it never uses the user's own Flatpak installation.
 Seen by the orchestrator: CI run 51662456894 on 442283bd, every job passed, `flatpak-remote`
 with the real bundle and every case of its test. Review run once, 2026-12-24 (Fable): no way
 found to reach the key from anything but `main`'s workflow, or to publish a commit that is not
-on `main`. Its findings are under Next step.
+on `main`. Its findings, all fixed: the record could lag
+behind the site; the bundle was parsed while the key was readable; an unchanged build got no
+commit that named its source; two tests did not prove what they said; "Starting the remote
+again" had no commands that work; the queue's limits were not stated.
 
 ## Next step
 
-The implementer fixes these, in the files the slice already changed:
-
-1. **The record can lag behind the site**, and with a stale cache a publication is then built
-   on an older site. Three changes in `publish-flatpak.yml`:
-   - A run that publishes nothing writes `record` of the site it restored, not the record it
-     read.
-   - The record comes from the deployment whose `success` status is newest by time, not the one
-     of the highest id. Read the last 100 deployments of `github-pages` with their statuses in
-     one GraphQL call in place of one REST call each.
-   - When a deployment other than this run's own is newer than that success and ended without
-     one (failed or cancelled, perhaps after the site went live), nothing says what it
-     published. The job then waits eleven minutes, longer than Pages' cache, before it
-     restores, so what the address serves is the newest; `restore` already accepts a branch
-     past the record. Say so in a comment and in tooling.md.
-2. **The bundle is parsed while the key is readable.** A new subcommand `import <bundle>
-   <build>` does what `add` does first (`build-import-bundle` and the check of the ref) and
-   the workflow runs it before the key's step; `add` takes that repository in place of the
-   bundle. `import`, `source` and `record` do not ask for `GNUPGHOME`.
-3. `add` passes `--force` to `build-commit-from`, so a build whose content did not change
-   still gets a commit that names its source. Test: the same bundle under another commit
-   moves the branch and `source`.
-4. Tests that prove what they say: "a bundle of another app" checks the message of the ref's
-   check; a new case has commits signed by the right key and a summary signed by another, and
-   fails when `gpg-verify-summary` is off. The catch-up case allows 60 seconds, not 30.
-5. "Starting the remote again" in tooling.md, as commands that work: GitHub deletes only
-   inactive deployments when there is more than one, and every run of the job makes one. Give
-   the `gh api` commands that mark each `github-pages` deployment inactive and delete it, say
-   that they have not been tried, and that it is not known whether the Pages API still answers
-   after unpublishing.
-6. The queue: up to 100 waiting runs, a further one is cancelled, and the order is not
-   guaranteed; the check that a build is newer covers both. Comment and tooling.md.
-
-Verify each new test by taking the behaviour away once and seeing it fail. Then the
-orchestrator: CI, the refused pull request run (after the owner's steps), close out.
+The orchestrator: push, CI on the fixes to the review's findings, the refused pull request run
+(after the owner's steps), close out.

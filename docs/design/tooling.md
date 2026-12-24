@@ -541,11 +541,13 @@ actions' source. The script it runs is tested on every change
   request. A tag-triggered job that held the key was ruled out for that reason: a tag can
   be put on any commit by anyone who can push, and its run uses that commit's workflow.
 - **What is published** is the bundle the finished run's `flatpak` job uploaded, the same
-  file a pull request's run gets. The job downloads it, treats it as data, imports it
-  into a repository of its own, commits the build to the remote's branch and signs there
-  (`flatpak build-commit-from`). A bundle that holds anything but
-  `app/dev.beaw.Hoard/x86_64/master` is refused. The commit's subject is the commit of
-  `main` the build was made from.
+  file a pull request's run gets. The job downloads it and treats it as data. It imports
+  it into a repository of its own, and refuses one that holds anything but
+  `app/dev.beaw.Hoard/x86_64/master`, before the key is on the runner. Then, with the
+  key, it commits that build to the remote's branch and signs it (`flatpak
+  build-commit-from`). The commit's subject is the commit of `main` the build was made
+  from; a build whose content did not change gets a commit too, so the branch always names
+  the newest source.
 - **Signing.** Flatpak verifies a remote by GPG only (1.18.6). The commits and the
   summary are signed with a key used for nothing else, RSA 4096, with no passphrase
   and no expiry. The owner makes it and keeps a copy offline; no session creates it or
@@ -578,9 +580,17 @@ actions' source. The script it runs is tested on every change
 - **The record.** What was last published is written in GitHub's deployment entry: the
   address of the `github-pages` environment is the site's address followed by `#` and
   `main=<commit>`, with `&stable=<commit>` once there is one. The job reads it from the
-  newest deployment that has a `success` status, and fails when that one holds no
-  record. Pages is served from a cache of ten minutes, so the address alone cannot say
-  whether what it serves is the newest.
+  deployment whose `success` status is the newest, among the last 100, and fails when that
+  one holds no record. Pages is served from a cache of ten minutes, so the address alone
+  cannot say whether what it serves is the newest.
+- **When the record may be behind the site.** A job that failed or was cancelled after
+  its site went live leaves a site no record names. So when a deployment ended that way
+  later than the last success, the job waits eleven minutes, longer than the cache, before
+  it restores: what the address then serves is the newest, and a branch past the record is
+  accepted. Most such jobs changed nothing, and the wait is the price of not knowing. Seen
+  in other repositories' deployments on 2026-12-24: a failed job's deployment ends as
+  `failure`, a cancelled one's as `error`, and months later GitHub keeps only the last
+  status of an old deployment, so `inactive` alone says nothing.
 - **Restoring** pulls every ref from the live address, with six commits of each,
   verifying commits and summary against the key, and then requires that each recorded
   branch is at the recorded commit or past it. When it is not, or the pull fails, the job
@@ -589,18 +599,20 @@ actions' source. The script it runs is tested on every change
 - **The first publication** is one with no record, and it requires that the address
   answers 404. No record and something there, or a record and nothing there, fails. There
   is no switch that skips this.
-- **One publication at a time.** The job's concurrency group has `queue: max`, which
-  keeps up to 100 waiting runs and drops none. A build that is not newer than the
-  published one, such as a rerun of an old run, publishes nothing: the job ends green with
-  a notice and repeats the record it read.
+- **One publication at a time.** The job's concurrency group has `queue: max`: up to 100
+  runs wait, GitHub cancels a further one, and it does not promise their order. The check
+  that a build is newer than the published one covers both: an older build that comes after
+  a newer one, or a rerun of an old run, publishes nothing, and what a cancelled run would
+  have published is in the next newer build. A job that publishes nothing ends green with a
+  notice and records the site it restored.
 - **Size.** A Pages site holds 1 GB; a build is about 7 MB. No static deltas.
 
 #### The script and its test
 
 `.github/scripts/flatpak-remote.sh` does all that touches the repository and never calls
 GitHub; its head describes its subcommands. A `restore` or an `add` that fails removes
-the site, so there is nothing to deploy. It requires a GnuPG home that holds exactly one
-secret key.
+the site, so there is nothing to deploy. Those two require a GnuPG home that holds exactly
+one secret key; `import`, `source` and `record` use no key.
 
 `.github/scripts/test-flatpak-remote.sh <bundle>` runs it against a web server on the same
 machine, with a throwaway key it makes in a temporary folder, and a Flatpak client whose
@@ -634,11 +646,31 @@ A rule set that keeps `v*` tags from being moved or deleted is theirs to add.
 
 #### Starting the remote again
 
-For a new key, or a remote that cannot be restored: Settings, Pages, unpublish the site,
-and delete the `github-pages` deployments. The next publication then finds no record and
-nothing at the address, and is a first one; within ten minutes of unpublishing, the cache
-can still answer, and that publication fails and is run again. Every install adds the
-remote again.
+For a new key, or a remote that cannot be restored. The owner does it, since it takes the
+site down:
+
+1. Settings, Pages, unpublish the site.
+2. Delete the `github-pages` deployments, which hold the record. GitHub deletes only an
+   inactive deployment when there is more than one, and every run of the publishing job
+   makes one, so each is marked inactive first:
+
+       repo=danielnoon/hoard
+       gh api --paginate "repos/$repo/deployments?environment=github-pages&per_page=100" \
+         --jq '.[].id' > /tmp/deployments
+       while read -r id; do
+         gh api -X POST "repos/$repo/deployments/$id/statuses" -f state=inactive --silent
+         gh api -X DELETE "repos/$repo/deployments/$id"
+       done < /tmp/deployments
+
+3. For a new key, make it and set the secret again ([above](#the-owners-steps)).
+4. Eleven minutes after unpublishing, rerun the last publishing run. It finds no record and
+   nothing at the address, and is a first publication. Earlier, the cache can still
+   answer, and it fails. Every install adds the remote again.
+
+These steps have not been tried (2026-12-24); the commands follow GitHub's REST
+documentation. It is not known whether the Pages API, which the job asks for the site's
+address, still answers once the site is unpublished. If it does not, the job fails at that
+step and publishes nothing.
 
 Installing from the remote and moving an install onto it are in
 [gnome.md](gnome.md#installing-and-updating).

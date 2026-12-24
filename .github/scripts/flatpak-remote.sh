@@ -11,14 +11,18 @@
 #   source <site> <branch>
 #       Prints the commit of `main` the branch's build was made from, or nothing when
 #       the site has no such branch.
-#   add <site> <url> <branch> <bundle> <sha>
-#       Commits the bundle, built from commit <sha>, to the branch, signs the remote and
-#       writes hoard.flatpakrepo.
+#   import <bundle> <build>
+#       Makes <build>, a repository that holds the bundle's build and nothing else. It
+#       needs no key, so that the bundle is read before the key is there.
+#   add <site> <url> <branch> <build> <sha>
+#       Commits the build in the repository <build>, made from commit <sha>, to the
+#       branch, signs the remote and writes hoard.flatpakrepo.
 #   record <site>
 #       Prints what the site holds: `branch=commit` pairs joined by `&`.
 #
-# GNUPGHOME names a GnuPG home that holds the signing key and no other secret key.
-# A `restore` or an `add` that fails removes <site>, so there is nothing to deploy.
+# For `restore` and `add`, GNUPGHOME names a GnuPG home that holds the signing key and no
+# other secret key. When they fail they remove <site>, so there is nothing to deploy;
+# `import` removes <build>.
 set -euo pipefail
 
 app=app/dev.beaw.Hoard/x86_64
@@ -28,6 +32,15 @@ depth=5
 die() {
   echo "flatpak-remote: $*" >&2
   exit 1
+}
+
+# Sets `key` to the signing key's fingerprint and exports its public half.
+find_key() {
+  : "${GNUPGHOME:?names the GnuPG home that holds the signing key}"
+  key=$(gpg --batch --with-colons --list-secret-keys \
+    | awk -F: '$1 == "sec" { primary = 1 } $1 == "fpr" && primary { print $10; primary = 0 }')
+  [[ $key =~ ^[0-9A-F]{40}$ ]] || die "GNUPGHOME must hold exactly one secret key"
+  gpg --batch --export "$key" >"$work/key.gpg"
 }
 
 has_branch() {
@@ -105,19 +118,26 @@ source_commit() {
   echo "$subject"
 }
 
+import() {
+  local bundle=$1 build=$2 refs
+  [ ! -e "$build" ] || die "$build exists already"
+  discard=$build
+  ostree init --repo="$build" --mode=archive
+  flatpak build-import-bundle --no-update-summary "$build" "$bundle"
+  refs=$(ostree refs --repo="$build")
+  [ "$refs" = "$app/master" ] || die "the bundle holds $refs, not $app/master"
+}
+
 add() {
-  local site=$1 url=$2 branch=$3 bundle=$4 sha=$5 refs public
+  local site=$1 url=$2 branch=$3 build=$4 sha=$5 public
   [ -d "$site/repo" ] || die "$site holds no repository"
   discard=$site
   [[ $branch =~ ^(main|stable)$ ]] || die "no such branch: $branch"
   [[ $sha =~ ^[0-9a-f]{40}$ ]] || die "not a commit: $sha"
 
-  ostree init --repo="$work/build" --mode=archive
-  flatpak build-import-bundle --no-update-summary "$work/build" "$bundle"
-  refs=$(ostree refs --repo="$work/build")
-  [ "$refs" = "$app/master" ] || die "the bundle holds $refs, not $app/master"
-
-  flatpak build-commit-from --src-repo="$work/build" --src-ref="$app/master" --untrusted \
+  # --force: a build whose content did not change still gets a commit, which names its
+  # source.
+  flatpak build-commit-from --src-repo="$build" --src-ref="$app/master" --untrusted --force \
     --no-update-summary --subject="$sha" --timestamp=NOW \
     --gpg-sign="$key" --gpg-homedir="$GNUPGHOME" "$site/repo" "$app/$branch"
   flatpak build-update-repo --title=Hoard --prune --prune-depth="$depth" \
@@ -148,7 +168,7 @@ record() {
   echo "$held"
 }
 
-# The site to remove unless the command succeeds.
+# The folder to remove unless the command succeeds.
 discard=
 work=$(mktemp -d)
 cleanup() {
@@ -159,19 +179,17 @@ cleanup() {
 trap cleanup EXIT
 
 case "${1:-} $#" in
-  "restore 4" | "source 3" | "add 6" | "record 2") ;;
-  *) die "usage: restore <site> <url> <record> | source <site> <branch> | add <site> <url> <branch> <bundle> <sha> | record <site>" ;;
+  "restore 4" | "source 3" | "import 3" | "add 6" | "record 2") ;;
+  *) die "usage: restore <site> <url> <record> | source <site> <branch> | import <bundle> <build> | add <site> <url> <branch> <build> <sha> | record <site>" ;;
 esac
-
-: "${GNUPGHOME:?names the GnuPG home that holds the signing key}"
-key=$(gpg --batch --with-colons --list-secret-keys \
-  | awk -F: '$1 == "sec" { primary = 1 } $1 == "fpr" && primary { print $10; primary = 0 }')
-[[ $key =~ ^[0-9A-F]{40}$ ]] || die "GNUPGHOME must hold exactly one secret key"
-gpg --batch --export "$key" >"$work/key.gpg"
 
 command=$1
 shift
 case "$command" in
   source) source_commit "$@" ;;
-  *) "$command" "$@" ;;
+  import | record) "$command" "$@" ;;
+  restore | add)
+    find_key
+    "$command" "$@"
+    ;;
 esac

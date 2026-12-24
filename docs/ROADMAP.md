@@ -638,7 +638,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   saved back stack, the ABI that ships, and a run on a 16 KB system if one can be had
   ([android.md](design/android.md#open)). CI builds and checks the release APK. Takes
   issues #12, #13 and #14.
-- [ ] `android-release-signing` (large; after `android-release-build`): a pushed tag `v*`
+- [x] `android-release-signing` (large; after `android-release-build`): a pushed tag `v*`
   on a commit of `main` has CI sign the release APK that its run built, in a workflow of
   its own with the key in an environment that admits only `main`
   ([decision 0102](decisions/0102-ci-signs-the-android-release-on-a-tag.md)). CI gains

@@ -1,0 +1,149 @@
+# Slice: design-windows
+
+- Track: design-windows, milestone M3
+- Design areas: [windows.md](../design/windows.md),
+  [interaction.md](../design/interaction.md), [strings.md](../design/strings.md), the
+  [mockups](../design/mockups/README.md); new: `docs/design/windows-screens.md`
+- Issues taken: none
+- Model: extra large. A design slice has no implementer: the track's session does the
+  work, and the hardest decision is how a third desktop app, which also pairs and is
+  given to people who are not developers, enters an interaction model written for two
+  apps without reshaping what the other two built.
+
+## Goal
+
+The basic Windows app's screens and flows are written down and drawn, approved by the
+owner, at the level from which its screens can be cut into slices, with what waits on
+`spike-windows-grid` and `spike-windows-playback` marked open and nothing of them
+presented as settled.
+
+## Acceptance checks
+
+- [ ] `docs/design/windows-screens.md` says, for everything the basic app does
+      ([roadmap](../ROADMAP.md#windows-basic)): the control of each part, the layout and
+      what changes with the window's width, pointer and keys, states, and starting
+      copy, for a new install and getting in (a library of its own, pairing by link or
+      typed code, both), the window and its navigation, a grid, search, the viewer for
+      pictures, video and sound, the details and their editing, an item's state and the
+      Trash, adding, sharing and adding a device, the paired libraries and switching,
+      settings, the tray icon, background running and quitting. Behaviour that is the
+      GNOME app's is cited from [gnome-screens.md](../design/gnome-screens.md), not
+      repeated; what differs on Windows is stated. Shown by reading its sections
+      against this list.
+- [ ] Each point [windows.md](../design/windows.md) leaves to this slice has an answer
+      in it or in `windows-screens.md`, with the owner's date: whether a new install
+      starts a library or asks first; what closing the window does in an app that only
+      pairs; whether the app may hold the PC awake; where the app warns that its
+      library is removed with it; playing out of sight and the system's media controls.
+      Shown by `grep -n 'design slice' docs/design/windows.md` finding none left open.
+- [ ] The grid and the player are drawn and described as intended, and
+      `windows-screens.md` lists, under a heading of its own, each point that
+      `spike-windows-grid` or `spike-windows-playback` may change, naming the spike.
+      Nothing about them is marked approved beyond what a person is meant to see.
+- [ ] About twelve mockups are in `docs/design/mockups/windows/`, with `map/windows`,
+      each with its render and its callouts cited from the text; `shared/fluent.css`
+      holds the look; `render.py` and the mockups' README know the folder and say the
+      pictures are drawings made on Linux, not screens seen on Windows. Shown by
+      `git status` after `render.py` reporting nothing changed.
+- [ ] [interaction.md](../design/interaction.md) names three apps where it said two:
+      the shared model's wording, the table of every area with a Windows column, a
+      section for the Windows flows, and what pairing and libraries on a desktop need
+      from the core. Shown by `grep -n -i 'both apps\|two apps' docs/design/*.md`
+      leaving only sentences that are true of two.
+- [ ] [strings.md](../design/strings.md) gives the third generated file: its path and
+      format, what code and XAML call, the `windows` override, capitals, keys the new
+      language forbids, and what line endings do to the check; its "A third platform"
+      point is gone from Open, and [windows.md](../design/windows.md#strings) agrees.
+- [ ] The row "The Windows app's screens…" is gone from the open questions of
+      [README.md](../design/README.md), its table of files lists `windows-screens.md`,
+      and the paragraph saying the Windows app has no screens is brought up to date.
+- [ ] Decision records hold what the owner chose, numbered after merging `main`.
+- [ ] The owner has approved the text and the mockups, with the date in State.
+- [ ] The diff from the commit before `Plan slice design-windows` touches only `docs/`.
+      Shown by `git diff --stat`.
+- [ ] Every job that runs for the pull request has passed on its head commit.
+
+## Out of scope
+
+- Any Windows code, the generator's third output, and every spike: the slices the
+  roadmap names, cut when the spikes and this design are in.
+- What M4's parity adds on Windows (selection, the tag manager, collections' management,
+  slideshows, library settings, add by address): M4's design slices.
+- What `spike-windows-package` and `server-on-windows` decide (firewall profiles, the
+  pipe, how a build reaches a test machine): [windows.md](../design/windows.md#open).
+- The app's icon (issue #46) and the Store listing's words and pictures.
+- Whether a library should outlive its app (issue #322): this slice only places the
+  warning.
+- GNOME's own pairing and libraries screens (M3's GNOME design slices). What this
+  slice writes into the shared model for a desktop that pairs, they start from.
+
+## Plan
+
+1. **Research**, by three subagents on the medium model, at primary sources: WinUI 3's
+   controls and the Windows design guidance; the platform's behaviours (tray, start at
+   sign-in, activation by link, notifications, taskbar, media controls, power, pickers,
+   drop and paste, package data); string resources in C#. Their findings, checked where
+   the design leans on them, become "Findings this rests on" in `windows-screens.md`.
+2. **The mockups' look**: `mockups/shared/fluent.css` (window, title bar, navigation
+   pane, command surfaces, flyouts, dialogs, info bars, the settings rows), the
+   `windows` folder in `render.py`, the README's rows and a note on fonts and icons.
+3. **Five rounds with the owner**, each: the area's design questions by the question
+   tool with the area's mockups rendered and sent, then the area written into
+   `windows-screens.md` and its mockups finished.
+   1. The frame: a new install and getting in, pairing, the paired libraries, the
+      window and its navigation. Mockups: `map/windows`, `first-run`, `pairing`,
+      `library`.
+   2. A grid and search. Mockups: `library` (with the grid's open points), `search`.
+   3. The viewer, the player and the details. Mockups: `viewer`, `viewer-video`.
+   4. An item's state, the Trash, adding. Mockups: `trash`, `adding`.
+   5. Sharing, settings, the tray and the background, the strings file. Mockups:
+      `share`, `settings`, `tray`.
+4. **interaction.md**: three apps in the shared model; the Windows column; "Windows:
+   the basic flows"; libraries and pairing on a desktop under what each screen needs
+   from the core.
+5. **strings.md, windows.md, README.md, ROADMAP.md**: the third file's format; the
+   points this slice answers in `windows.md`, each replaced by its answer; the open
+   questions; the roadmap's line for what follows, if the design changes how the app's
+   slices are cut.
+6. **Decision records** for the owner's choices, numbered against `main` after merging
+   it in.
+7. **Approval**: the owner reads the sections and the rendered mockups, on the private
+   page the mockups' README describes.
+8. **`finish-slice`**: the review on the extra-large model, its findings fixed, the
+   slice closed.
+
+## Decisions made here
+
+The owner chose on 2026-12-23, by the question tool:
+
+- **The document** is by reference: `windows-screens.md` is complete for what a person
+  sees on Windows and cites `gnome-screens.md` for behaviour that is the same, stating
+  only what differs. Over a standalone file that repeats every rule. (Recommended.)
+- **Mockups of the key screens only**, about twelve; states and menus are in words,
+  citing GNOME's picture of the same case where there is one. Over a picture of every
+  screen, which was recommended, and over pictures of only what GNOME has none for.
+- **Theme:** the library light, the viewer dark, as GNOME's mockups, with one picture
+  of the library in the dark theme. Over dark throughout and over both for every
+  screen. (Recommended.)
+- **Review by area, in five rounds.** Over a round per mockup and over two halves.
+  (Recommended.)
+- **The mockups' form** is decision 0023's, unchanged: HTML rendered to PNG, with a
+  stylesheet for the WinUI look. Segoe's font and icons cannot be committed or rendered
+  on Linux, so drawings stand in for them.
+
+## State
+
+Planned on 2026-12-23. The four answers above are in; the plan awaits approval.
+
+Read for the track: `AGENTS.md`; the roadmap's M3; `docs/design/README.md`,
+`windows.md`, `interaction.md`, `gnome-screens.md` (whole), `strings.md`, the mockups'
+README, `render.py`, `mock.css` and `gnome/trash.html`; decisions 0084 and 0023; the
+approved plan of `design-gnome-trash-inbox`, for the form of a design slice.
+
+The session runs on the extra-large model, as a design slice's does. No `area:` label
+for Windows exists on GitHub; issues this slice files will need one.
+
+## Next step
+
+Ask the owner to approve this plan; then push, open the draft pull request, and begin
+step 2 while the research reports come in.

@@ -203,14 +203,18 @@ converted file is the conversion and not the original; size is
 the blob's; page count is counted. Every field a person or the file supplies may be
 empty, and none is needed to add an item: not every library looks the same.
 
-The `probe` job fills what a file supplies (`probe-and-metadata`, 2026-12-09): each
-version's kind, media type, width, height and duration, and the item's content date,
-title and artist from the embedded metadata of its first page's default version. It
-fills the item's content date, title and artist only while they are empty, so a value set
-by hand is never overwritten. It sets the kind, media type, width, height and duration of
-every version of every page to what the file says, replacing what the add guessed. It
-leaves the changed date and changed by alone: reading a file is not an edit. Description,
-source and rating are never filled from a file.
+The `probe` job fills what a file supplies (`probe-and-metadata`, 2026-12-09;
+`probe-metadata`, 2026-12-23,
+[decision 0092](../decisions/0092-what-a-files-own-metadata-fills.md)): each version's
+kind, media type, width, height and duration, and, from the embedded metadata of the
+first page's default version, the item's content date, title, description and artist,
+and for a photo its rating ([server.md](server.md#derivatives) names the sources). It
+fills those fields only while they are empty, so a value set by hand is never
+overwritten. It saves a sound's embedded cover as the item's `cover` attachment when it
+has none. It sets the kind, media type, width, height and duration of every version of
+every page to what the file says, replacing what the add guessed. It leaves the changed
+date and changed by alone: reading a file is not an edit. The source is never filled
+from a file.
 
 **Keys of the built-in fields** (owner's choice, 2026-12-09,
 [decision 0041](../decisions/0041-a-custom-date-is-a-moment.md)): `title`, `description`,

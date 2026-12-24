@@ -152,6 +152,7 @@ async fn a_grid_item_carries_what_a_tile_shows() {
             "duration_ms": null,
             "file": hoard_server::blobs::BlobId::of(b"clip").to_string(),
             "page_count": 2,
+            "has_original": false,
             "sort_value": 1234,
         })
     );

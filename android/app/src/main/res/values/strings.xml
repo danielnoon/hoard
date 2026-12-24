@@ -147,13 +147,15 @@
     <string name="address_or">%1$s or %2$s</string>
     <!-- Android no-answer page: two addresses, each already said with its own port (library_address) -->
     <string name="address_or_apart">%1$s, or %2$s</string>
-    <!-- Android pairing page's and library frame's title: Android has not allowed the app to reach the local network -->
+    <!-- Android pairing page's and library frame's title, and the text of the library's local-network banner: Android has not allowed the app to reach the local network -->
     <string name="local_network_title">Hoard can’t reach your network</string>
     <!-- Android pairing page's and library frame's body: the library's name, or its address as the person reads it when the name is not known yet -->
     <string name="local_network_body">%1$s is on the local network, and Android lets Hoard reach it only with your permission</string>
-    <!-- Android local-network page's filled button, in the pairing screens and in the library's frame: shows Android's permission prompt again -->
+    <!-- Android local-network page's filled button, in the pairing screens and in the library's frame, and the button of the library's local-network banner: shows Android's permission prompt again -->
     <string name="allow">Allow</string>
-    <!-- Android local-network page's filled button once Android no longer shows the prompt, in the pairing screens and in the library's frame: opens the app's page in settings -->
+    <!-- Android local-network page's text button in the library's frame, over a place that has shown something: puts the page aside, leaving its banner -->
+    <string name="not_now">Not now</string>
+    <!-- Android local-network page's filled button once Android no longer shows the prompt, in the pairing screens and in the library's frame, and its banner's button then: opens the app's page in settings -->
     <string name="open_settings">Open settings</string>
     <!-- Android pairing page's title: the library is newer than the app -->
     <string name="update_app_title">Update Hoard to pair</string>

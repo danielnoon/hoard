@@ -228,10 +228,10 @@ fun LibraryFrame(
     LaunchedEffect(libraryId, stacks.shown) { keepPlace() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { keepPlace() }
     val shownGrid = shownHolder?.view
-    // While the banner shows, a tab switch asks the core to try at once, so the banner does not
+    // While a banner shows, a tab switch asks the core to try at once, so the banner does not
     // wait out the core's backoff (`retryOnActivity`). An answer ends it in the core itself.
     val nudge by rememberUpdatedState {
-        if (retryOnActivity(state.shell.connection, shownGrid?.shownSomething == true)) model.retryNow()
+        if (retryOnActivity(state.pageFor(shownGrid))) model.retryNow()
     }
     var firstTab by remember { mutableStateOf(true) }
     LaunchedEffect(stacks.tab) {
@@ -386,6 +386,7 @@ fun LibraryFrame(
                                 )
                             },
                             banner = { Banner(library) },
+                            localNetworkBanner = { LocalNetworkBanner(localNetworkButton(asker, model::retryNow)) },
                             connectionPage = { connection, modifier ->
                                 ConnectionPage(
                                     connection, modifier, model, asker, library, forgetter, onPairAgain,
@@ -440,6 +441,7 @@ fun LibraryFrame(
                         },
                         searching = placeSearch && place == stacks.shown,
                         banner = { Banner(library) },
+                        localNetworkBanner = { LocalNetworkBanner(localNetworkButton(asker, model::retryNow)) },
                         connectionPage = { connection, modifier ->
                             ConnectionPage(
                                 connection, modifier, model, asker, library, forgetter, onPairAgain,
@@ -523,7 +525,7 @@ private fun ConnectionPage(
     onForget: () -> Unit,
 ) {
     when (page) {
-        FramePage.None, FramePage.Banner -> Unit
+        FramePage.None, FramePage.Banner, FramePage.LocalNetworkBanner -> Unit
         is FramePage.CantReach -> StatusPage(
             R.drawable.cloud_off,
             stringResource(R.string.cant_reach_title, library),
@@ -531,7 +533,7 @@ private fun ConnectionPage(
             body = stringResource(R.string.cant_reach_body, page.host, page.port),
             first = StatusButton(stringResource(R.string.try_again), onClick = model::retryNow),
         )
-        is FramePage.LocalNetwork -> Box(modifier) { LocalNetworkPage(model, asker, library) }
+        is FramePage.LocalNetwork -> Box(modifier) { LocalNetworkPage(model, asker, library, page.dismissible) }
         FramePage.NoLongerPaired -> StatusPage(
             R.drawable.devices,
             stringResource(R.string.no_longer_paired_title),
@@ -549,33 +551,51 @@ private fun ConnectionPage(
     }
 }
 
-/** The local network's page in the frame, as the pairing screens have it. */
+/** The local network's page in the frame, as the pairing screens have it, or put aside. */
 @Composable
-private fun LocalNetworkPage(model: LibraryViewModel, asker: LocalNetworkAsker, library: String) {
+private fun LocalNetworkPage(
+    model: LibraryViewModel,
+    asker: LocalNetworkAsker,
+    library: String,
+    dismissible: Boolean,
+) {
+    StatusPage(
+        R.drawable.cloud_off,
+        stringResource(R.string.local_network_title),
+        body = stringResource(R.string.local_network_body, library),
+        first = localNetworkButton(asker, model::retryNow),
+        second = if (dismissible) {
+            StatusButton(stringResource(R.string.not_now), onClick = model::dismissLocalNetwork)
+        } else {
+            StatusButton(stringResource(R.string.try_again), onClick = model::retryNow)
+        },
+    )
+}
+
+/**
+ * The button of the local network's page and banner: Allow, or Open settings once Android no
+ * longer shows its prompt. Coming back to the app with the permission held carries on too.
+ */
+@Composable
+fun localNetworkButton(asker: LocalNetworkAsker, retryNow: () -> Unit): StatusButton {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings = asker.openSettings
     // Returning from settings with the permission carries on.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (holdsLocalNetwork(context)) model.retryNow()
+        if (holdsLocalNetwork(context)) retryNow()
     }
-    StatusPage(
-        R.drawable.cloud_off,
-        stringResource(R.string.local_network_title),
-        body = stringResource(R.string.local_network_body, library),
-        first = StatusButton(stringResource(if (settings) R.string.open_settings else R.string.allow)) {
-            if (settings) {
-                context.startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
-                )
-            } else {
-                scope.launch {
-                    if (asker.ask()) model.retryNow()
-                }
+    return StatusButton(stringResource(if (settings) R.string.open_settings else R.string.allow)) {
+        if (settings) {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+            )
+        } else {
+            scope.launch {
+                if (asker.ask()) retryNow()
             }
-        },
-        second = StatusButton(stringResource(R.string.try_again), onClick = model::retryNow),
-    )
+        }
+    }
 }
 
 /**

@@ -45,8 +45,9 @@ The owner's, 2026-12-24: decision 0094, and that documents and code land togethe
 
 ## State
 
-Planned and approved, 2026-12-24. Nothing built.
+Built, 2026-12-24: steps 1 to 8. `FrameTest`, `LibraryFrameLogicTest` and `BarScrollTest` pass
+on this machine; the composables are compiled and not yet seen on a screen.
 
 ## Next step
 
-Step 1.
+The emulator check (the orchestrator's), then the owner's phone.

@@ -16,6 +16,7 @@ import dev.beaw.hoard.net.LocalNetworkGate
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
@@ -50,7 +51,13 @@ class LibraryFrameLogicTest {
         scope.cancel()
     }
 
-    private val gate = LocalNetworkGate({ true }, { holds })
+    /** Whether the phone is on Wi-Fi, for the test that moves it off. */
+    @Volatile private var onWifi = true
+
+    /** Set, the gate's next question waits for it: the attempt that asks hangs. */
+    @Volatile private var asking: CountDownLatch? = null
+
+    private val gate = LocalNetworkGate({ true }, { asking?.await(); holds })
     private val core = HoardCore(http, MemorySecrets(), Files.createTempDirectory("hoard-frame-test").toString(), null, gate)
     private val logic = LibraryFrameLogic(core, { true }) { log.add(it) }
 
@@ -91,14 +98,76 @@ class LibraryFrameLogicTest {
         holds = false
         val onWifi = collect()
         val onMobile = collect(LibraryFrameLogic(core, { false }))
-        waitUntil { onWifi.any { it.pageFor(view(false)) == FramePage.LocalNetwork } }
+        waitUntil { onWifi.any { it.pageFor(view(false)) == FramePage.LocalNetwork(dismissible = false) } }
         waitUntil { onMobile.any { it.pageFor(view(false)) == FramePage.CantReach("10.0.0.5", 4673) } }
-        assertTrue(onMobile.none { it.pageFor(view(false)) == FramePage.LocalNetwork })
+        assertTrue(onMobile.none { it.pageFor(view(false)) is FramePage.LocalNetwork })
         // Allowed, and tried at once: the library answers.
         holds = true
         http.streamUp = true
         logic.retryNow()
         waitUntil { onWifi.lastOrNull()?.shell?.connection == ShellConnection.Connected }
+    }
+
+    @Test
+    fun the_dismissal_is_one_librarys_and_is_kept_until_that_library_is_reached() {
+        http.streamUp = true
+        pair("10.0.0.5", "10.0.0.6")
+        core.switch(id("10.0.0.5"))
+        holds = false
+        http.streamUp = false
+        val frame = LibraryFrameLogic(core, { onWifi })
+        val seen = collect(frame)
+        val page = FramePage.LocalNetwork(dismissible = true)
+        fun shows(library: String, expected: FramePage) =
+            waitUntil { seen.lastOrNull()?.let { it.shell.library == id(library) && it.pageFor(view(true)) == expected } == true }
+        shows("10.0.0.5", page)
+
+        frame.dismissLocalNetwork()
+        shows("10.0.0.5", FramePage.LocalNetworkBanner)
+        // A place that has shown nothing keeps the page.
+        assertEquals(FramePage.LocalNetwork(dismissible = false), seen.last().pageFor(view(false)))
+
+        // Tried again, without an answer: a new Retrying.
+        fun tryAgain() {
+            val before = seen.size
+            frame.retryNow()
+            waitUntil { seen.size > before && seen.last().shell.connection is ShellConnection.Retrying }
+        }
+        tryAgain()
+        shows("10.0.0.5", FramePage.LocalNetworkBanner)
+
+        // Mobile data has the plain banner; back on Wi-Fi the dismissal still holds.
+        onWifi = false
+        tryAgain()
+        shows("10.0.0.5", FramePage.Banner)
+        onWifi = true
+        tryAgain()
+        shows("10.0.0.5", FramePage.LocalNetworkBanner)
+
+        // The other library was not dismissed, and the first one still is after it.
+        frame.switch(id("10.0.0.6"))
+        shows("10.0.0.6", page)
+        // Back in it, through Connecting: the attempt hangs at the gate until that is seen.
+        val attempt = CountDownLatch(1)
+        asking = attempt
+        val before = seen.size
+        frame.switch(id("10.0.0.5"))
+        waitUntil {
+            seen.drop(before).any { it.shell.library == id("10.0.0.5") && it.shell.connection == ShellConnection.Connecting }
+        }
+        asking = null
+        attempt.countDown()
+        shows("10.0.0.5", FramePage.LocalNetworkBanner)
+
+        // Reached: forgotten, so the page is back when the library is lost again.
+        holds = true
+        http.streamUp = true
+        frame.retryNow()
+        waitUntil { seen.lastOrNull()?.shell?.connection == ShellConnection.Connected }
+        holds = false
+        http.streamUp = false
+        http.cut.complete(Unit)
+        shows("10.0.0.5", page)
     }
 
     @Test

@@ -251,7 +251,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `ForgetDialog` is the "Forget <library>?" dialog, for the frame and Settings; the account
   list ends with a divider, Settings and About Hoard.
   The logic has no Android types (`Frame.kt`, `FrameTest`). `framePage(connection,
-  shownSomething, onLocalNetwork)` is the rule for what the
+  shownSomething, onLocalNetwork, address, dismissed)` is the rule for what the
   connection shows: `NoLibrary`, `Connecting` and `Connected` leave the place alone; a
   `Retrying` with an address held back for want of the permission, on Wi-Fi or Ethernet, is
   the local-network page (`FramePage.LocalNetwork`), which can be dismissed where the place
@@ -265,8 +265,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   the answers to the requests it sends itself (`AnswerReporter`, below). While a banner is
   the page, a tab switch calls `retryNow` once (`retryOnActivity`), so the banner does not
   wait out the core's backoff, which doubles to 30 s, when nothing is being asked of the
-  library (owner, 2026-12-16). Not while the local network's page is: a retry leaves
-  `Retrying` at once, so the grid would flash under it. Nor does it wait for the person to do anything: while the
+  library (owner, 2026-12-16). Not while the local network's page is, which has
+  buttons of its own. Nor does it wait for the person to do anything: while the
   connection is `Retrying` and the app is on screen (`repeatOnLifecycle(STARTED)`, in
   `HoardNavigation`), `checkWhileRetrying` asks `GET /api/server-info` of each of the
   library's addresses that is not held back, all at once, then again 2 seconds after each

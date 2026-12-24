@@ -360,6 +360,8 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                     PlaceOverScreen(
                         key,
                         frame.state,
+                        asker,
+                        frame::retryNow,
                         grids,
                         missing = (context.applicationContext as HoardApplication).missingThumbnails,
                         tileSizes = (context.applicationContext as HoardApplication).tileSizes,

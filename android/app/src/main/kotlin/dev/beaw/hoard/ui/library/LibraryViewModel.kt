@@ -30,12 +30,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import dev.beaw.hoard.ui.grid.GridView
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
 
 private const val TAG = "Library"
 
@@ -60,16 +62,18 @@ data class FrameState(
     val libraries: LibrariesState,
     /** Whether the phone is on Wi-Fi or Ethernet, read while an address is held back. */
     val onLocalNetwork: Boolean = false,
+    /** Whether the local network's page was put aside for the shown library. */
+    val dismissed: Boolean = false,
 ) {
     val entry get() = libraries.libraries.firstOrNull { it.id == shell.library }
     val address get() = entry?.address.orEmpty()
 
     /** The page the connection leads to for the place whose grid is [grid] (null before it is made). */
-    fun pageFor(grid: GridView?) = pageForGrid(shell.connection, grid, onLocalNetwork, address)
+    fun pageFor(grid: GridView?) = pageForGrid(shell.connection, grid, onLocalNetwork, address, dismissed)
 
     /** The page for a place of [library] opened over a viewer ([pageOverViewer]). */
     fun pageOver(library: String): FramePage =
-        if (shell.library == library) pageOverViewer(shell.connection) else FramePage.None
+        if (shell.library == library) pageOverViewer(shell.connection, onLocalNetwork) else FramePage.None
 
     /** The shown library's name: as the shell read it, else as its entry kept it. */
     val libraryName get() = shell.name.ifEmpty { entry?.name.orEmpty() }
@@ -86,19 +90,24 @@ class LibraryFrameLogic(
 ) {
     private val shell = core.shell()
 
+    /** The libraries whose local network's page was put aside, each until it is reached. */
+    private val dismissed = MutableStateFlow(emptySet<String>())
+
     /** The state as it is now, for the first frame. */
     fun initial() = stateOf(shell.state(), core.state())
 
     private fun stateOf(shellState: ShellState, libraries: LibrariesState): FrameState {
         val held = (shellState.connection as? ShellConnection.Retrying)?.heldBack.orEmpty()
-        return FrameState(shellState, libraries, held.isNotEmpty() && onLocalNetwork())
+        return FrameState(shellState, libraries, held.isNotEmpty() && onLocalNetwork(), shellState.library in dismissed.value)
     }
 
     /** The current state, then each change. */
     fun states(): Flow<FrameState> {
         var logged: Pair<String?, ConnectionEnd.Refused>? = null
-        return combine(shell.states(), core.libraries()) { s, l -> s to l }
+        // A dismissal changes what a state says, so it makes a new one.
+        return combine(shell.states(), core.libraries(), dismissed) { s, l, _ -> s to l }
             .map { (s, l) ->
+                if (s.connection == ShellConnection.Connected) s.library?.let { id -> dismissed.update { it - id } }
                 val reason = (s.connection as? ShellConnection.Ended)?.reason as? ConnectionEnd.Refused
                 if (reason != null && s.library != null && logged != s.library to reason) {
                     logged = s.library to reason
@@ -135,6 +144,12 @@ class LibraryFrameLogic(
 
     /** Ends the wait before the next attempt, so that it is made at once. */
     fun retryNow() = shell.retryNow()
+
+    /** Puts the local network's page aside for the shown library. */
+    fun dismissLocalNetwork() {
+        val id = shell.state().library ?: return
+        dismissed.update { it + id }
+    }
 }
 
 /** How long after one check of a library that does not answer the next is made. */
@@ -193,6 +208,8 @@ class LibraryViewModel(
     }
 
     fun retryNow() = logic.retryNow()
+
+    fun dismissLocalNetwork() = logic.dismissLocalNetwork()
 
     fun lastShown() = logic.lastShown()
 

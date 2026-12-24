@@ -37,4 +37,13 @@ class BarScrollTest {
         bar.resize(100f)
         assertEquals(100f, bar.hidden, 0f)
     }
+
+    @Test
+    fun under_a_banner_that_stays_the_bar_slides_by_its_own_height_at_most() {
+        val bar = BarScroll()
+        // 160 in all, of which the top 60 do not move.
+        bar.resize(160f, stays = 60f)
+        bar.scrollDown(500f)
+        assertEquals(100f, bar.hidden, 0f)
+    }
 }

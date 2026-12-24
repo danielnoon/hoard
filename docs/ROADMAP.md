@@ -739,7 +739,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
 - [x] `album-field` (medium; after `probe-metadata`): `album`, a built-in text field, in
   the database, the API, the query language, search and the core, filled by the probe
   from a sound's tags, and named in both apps.
-- [ ] `file-tags` (medium; after `album-field`): the probe tags a new item with the
+- [x] `file-tags` (medium; after `album-field`): the probe tags a new item with the
   library's existing tags that a picture's keywords name (XMP `dc:subject`, IPTC
   Keywords), and ignores the others.
 - [x] `server-connections` (large; after `waits-server`, `search-cost`): the network

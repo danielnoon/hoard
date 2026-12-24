@@ -17,8 +17,8 @@ use hoard_api::{
     ApiError, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery,
     CollectionsQuery, CommitRequest, DeviceChange, ErrorCode, FieldChange, FieldId, GridQuery,
     InviteRequest, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, NewCollection,
-    NewField, NewTag, Role, SearchQuery, SearchScope, ServerEvent, SmartQuery, Sort, TagChange,
-    TagChoice, TagId, TagSuggestionsQuery, TagsQuery, UserChange,
+    NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, ServerEvent, SmartQuery, Sort,
+    TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsQuery, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace, REQUEST_TIMEOUT, ThumbnailSize};
 use hoard_core::events::{Connection, EventStream, Subscription, Update};
@@ -72,6 +72,13 @@ enum Command {
         name: String,
     },
     Me,
+    /// Asks the server to prove it is the library of the device with this ID. The token
+    /// is not sent.
+    Prove {
+        device: i64,
+        /// 64 hex characters.
+        challenge: String,
+    },
     DeviceChange {
         #[arg(long)]
         name: Option<String>,
@@ -623,6 +630,9 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
     match command {
         Command::Info => value(&client.server_info().await?),
         Command::Me => value(&client.me().await?),
+        Command::Prove { device, challenge } => {
+            value(&client.prove(ProveRequest { device, challenge }).await?)
+        }
         Command::DeviceChange {
             name,
             shows_sensitive,

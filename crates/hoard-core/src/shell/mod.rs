@@ -761,8 +761,8 @@ mod tests {
     use crate::libraries::HoardCore;
     use crate::secrets::MemorySecretStore;
 
-    const ME: &str = r#"{"user":{"id":1,"name":"ann","role":"admin","sensitive_granted":false,"owner":true,"created_at":1},"device":{"id":2,"user_id":1,"name":"Phone","local":true,"shows_sensitive":false,"created_at":1,"last_seen_at":null},"capabilities":[],"sees_sensitive":false}"#;
-    const INFO: &str = r#"{"api_version":1,"server_version":"9","library_name":"lounge"}"#;
+    const ME: &str = r#"{"user":{"id":1,"name":"ann","role":"admin","sensitive_granted":false,"owner":true,"created_at":1},"device":{"id":2,"user_id":1,"name":"Phone","local":true,"shows_sensitive":false,"created_at":1,"last_seen_at":null},"capabilities":[],"sees_sensitive":false,"addresses":[]}"#;
+    const INFO: &str = r#"{"api_version":1,"server_version":"9","library_name":"lounge","library_id":"abababababababababababababababab"}"#;
 
     /// A bundled library's server: answers who and what it is, refuses the rest, and
     /// opens the event stream only once `up` is set.

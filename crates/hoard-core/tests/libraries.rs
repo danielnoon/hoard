@@ -352,6 +352,7 @@ fn info(api_version: u32) -> String {
         api_version,
         server_version: "9".into(),
         library_name: "lounge".into(),
+        library_id: "ab".repeat(16),
     })
     .unwrap()
 }

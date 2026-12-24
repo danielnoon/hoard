@@ -63,8 +63,9 @@ None beyond the design's (decision 0080).
 
 Approved by the owner, 2026-12-23.
 
-Nothing built yet.
+Steps 1 to 11 are written. The tests of `hoard-api` and `hoard-server` the plan names pass.
 
 ## Next step
 
-Step 1 of the plan.
+Run the `hoard-core` tests the plan names, clippy for the changed crates, and try
+`hoard-dev prove` against a running server.

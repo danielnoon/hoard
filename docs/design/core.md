@@ -41,6 +41,10 @@ platform, and leaves rendering and navigation to each toolkit.
   operation's type; any other status is `ClientError::Refused` with the body's
   `ErrorCode` and message, or `unknown` and no message, the status kept, when the body
   is not an `ApiError`; for `invalid_query` it also carries the body's `mistakes`.
+  `prove` (`POST /api/prove`) asks the server at the client's address for
+  [the proof](auth.md#proving-the-library) of a device's library, and never sends a
+  token, even from a client that holds one; `hoard-dev prove <device> <challenge>` prints
+  the answer.
   `commit` (`POST /api/items`) takes a `CommitRequest` and answers what the server did
   with the uploads ([server.md](server.md#the-commit)); `hoard-dev commit <upload-id>...
   [--tag <id>]... [--tag-name <name>]... [--collection <id>]... [--time-zone <name>]`

@@ -18,6 +18,15 @@ use utoipa::{IntoParams, ToSchema};
 /// to update the app, and one reporting less, to update the server.
 pub const API_VERSION: u32 = 1;
 
+/// The label at the start of what a library's proof hashes (`POST /api/prove`), which
+/// keeps the hash apart from any other made with the same key.
+///
+/// The proof is the BLAKE3 keyed hash whose key is the BLAKE3 hash of the device's token
+/// (its 32 bytes, not their written form) and whose input is this label followed by the
+/// challenge's 32 bytes. The server keeps the key and the device computes it, so the
+/// token itself is not sent.
+pub const PROOF_LABEL: &[u8] = b"hoard library proof v1";
+
 /// What `GET /api/server-info` returns: which API and which build a server speaks.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ServerInfo {
@@ -29,6 +38,9 @@ pub struct ServerInfo {
     /// The library's name, for a person to recognise it by: the server's host name
     /// until the library can be renamed.
     pub library_name: String,
+    /// The library's identity, 32 lowercase hex characters, the same whatever address it
+    /// is reached at.
+    pub library_id: String,
 }
 
 /// What `GET` and `PUT /api/sharing` return: whether the server's network listener is
@@ -1180,6 +1192,32 @@ pub struct Me {
     /// Whether sensitive items are shown to this device: the user's grant and the
     /// device's opt-in are both on.
     pub sees_sensitive: bool,
+    /// The base URLs the server's network listener can be reached at now, such as
+    /// `http://100.101.102.103:4673`, a Tailscale address first. Empty when it is off.
+    pub addresses: Vec<String>,
+}
+
+/// What `POST /api/prove` asks for: a proof that the server is the library a device is
+/// paired with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProveRequest {
+    /// The asking device's id.
+    pub device: i64,
+    /// 32 random bytes the device makes for this one request, as 64 hex characters.
+    pub challenge: String,
+}
+
+/// What `POST /api/prove` returns. A device the library does not know gets one of the
+/// same shape, whose proof matches for no one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Proof {
+    /// The library's identity, 32 lowercase hex characters. The proof does not cover it.
+    pub library_id: String,
+    /// 64 lowercase hex characters: the BLAKE3 keyed hash of the text
+    /// `hoard library proof v1` followed by the challenge's 32 bytes, its key the BLAKE3
+    /// hash of the 32 bytes of the device's token.
+    pub proof: String,
 }
 
 /// What `PATCH /api/users/{id}` changes. Each field present is one change; the others
@@ -1799,10 +1837,48 @@ mod tests {
             api_version: 1,
             server_version: "0.1.0".to_owned(),
             library_name: "lounge".to_owned(),
+            library_id: "ab".repeat(16),
         };
         assert_eq!(
             serde_json::to_value(&info).unwrap(),
-            json!({"api_version": 1, "server_version": "0.1.0", "library_name": "lounge"})
+            json!({
+                "api_version": 1,
+                "server_version": "0.1.0",
+                "library_name": "lounge",
+                "library_id": "abababababababababababababababab",
+            })
+        );
+    }
+
+    #[test]
+    fn prove_wire_forms() {
+        let challenge = "11".repeat(32);
+        let request: ProveRequest =
+            serde_json::from_value(json!({"device": 7, "challenge": challenge})).unwrap();
+        assert_eq!(
+            request,
+            ProveRequest {
+                device: 7,
+                challenge: challenge.clone(),
+            }
+        );
+        for bad in [
+            json!({"device": 7}),
+            json!({"challenge": challenge}),
+            json!({"device": 7, "challenge": challenge, "token": "x"}),
+        ] {
+            assert!(
+                serde_json::from_value::<ProveRequest>(bad.clone()).is_err(),
+                "{bad}"
+            );
+        }
+        let proof = Proof {
+            library_id: "ab".into(),
+            proof: "cd".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(&proof).unwrap(),
+            json!({"library_id": "ab", "proof": "cd"})
         );
     }
 

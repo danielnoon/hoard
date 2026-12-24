@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use hoard_api::{
     API_VERSION, CodeKind, CodeStatus, DeviceChange, ErrorCode, GridQuery, InviteRequest, ItemId,
-    ItemStateChange, Role, UserChange,
+    ItemStateChange, ProveRequest, Role, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace};
 use hoard_core::http::{HttpError, ReqwestHttpClient};
@@ -56,6 +56,17 @@ async fn calls_every_operation(harness: &Harness, client: &ApiClient, way: Way) 
     assert!(me.user.owner);
     assert_eq!(me.device.local, way == Way::Socket);
     assert!(!me.capabilities.is_empty());
+    assert_eq!(me.addresses, vec![harness.base()]);
+
+    // A proof, which the local device gets as one that matches for no one.
+    let challenge = ProveRequest {
+        device: me.device.id,
+        challenge: "11".repeat(32),
+    };
+    let proof = client.prove(challenge.clone()).await.unwrap();
+    assert_eq!(proof.library_id, info.library_id);
+    assert_eq!(proof.proof.len(), 64);
+    assert_eq!(client.prove(challenge).await.unwrap(), proof);
 
     // This device and the owner's devices.
     let renamed = client

@@ -5,9 +5,9 @@ use hoard_api::{
     CollectionItemsChange, CollectionItemsQuery, CollectionRange, CollectionsQuery, CommitRequest,
     Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridQuery, GridRange,
     InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Me,
-    NewCollection, NewField, NewTag, PairedDevice, ProcessingItems, SearchQuery, ServerInfo,
-    Sharing, SharingChange, Tag, TagChange, TagId, TagRange, TagRef, TagSuggestion,
-    TagSuggestionsQuery, TagsQuery, TrashEmptying, UseCode, User, UserChange,
+    NewCollection, NewField, NewTag, PairedDevice, ProcessingItems, Proof, ProveRequest,
+    SearchQuery, ServerInfo, Sharing, SharingChange, Tag, TagChange, TagId, TagRange, TagRef,
+    TagSuggestion, TagSuggestionsQuery, TagsQuery, TrashEmptying, UseCode, User, UserChange,
 };
 use serde::Serialize;
 
@@ -40,6 +40,7 @@ pub const OPERATIONS: &[&str] = &[
     "use_code",
     "code_state",
     "withdraw",
+    "prove",
     "get",
     "change_item",
     "all",
@@ -267,6 +268,15 @@ impl ApiClient {
     /// `withdraw`
     pub async fn withdraw_code(&self, code: i64) -> Result<(), ClientError> {
         self.call_empty(Delete, &format!("/api/codes/{code}"), None)
+            .await
+    }
+
+    /// `prove`: asks the server at this address to prove it is the library of a device,
+    /// before the device's token is sent there. It goes out as a client without a token
+    /// would send it, whatever this one holds.
+    pub async fn prove(&self, request: ProveRequest) -> Result<Proof, ClientError> {
+        ApiClient::anonymous(self.http.clone(), self.base.clone())
+            .call(Post, "/api/prove", json_body(&request)?)
             .await
     }
 

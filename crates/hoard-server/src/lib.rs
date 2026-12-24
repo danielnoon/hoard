@@ -41,6 +41,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use api::{AppState, InFlight};
+use auth::StrangerKeys;
 use blobs::BlobStore;
 use connections::Limits;
 use db::{Database, OpenError};
@@ -96,6 +97,7 @@ pub struct Server {
     database: Database,
     identity: Identity,
     library_name: Arc<str>,
+    strangers: StrangerKeys,
     library: Library,
 }
 
@@ -120,6 +122,7 @@ impl Server {
             .read(library::identity)
             .await
             .map_err(in_database)?;
+        let strangers = StrangerKeys::generate().map_err(StartError::Random)?;
         // After the lock, which is what makes clearing the store's half-written files safe.
         let root = library.root().to_owned();
         let blobs = tokio::task::spawn_blocking(move || BlobStore::open(&root))
@@ -180,6 +183,7 @@ impl Server {
             database,
             identity,
             library_name: library::name().into(),
+            strangers,
             library,
         })
     }
@@ -229,6 +233,8 @@ impl Server {
             uploads: self.uploads.clone(),
             sharing: self.sharing.clone(),
             library_name: self.library_name.clone(),
+            library_id: self.identity.id.as_str().into(),
+            strangers: self.strangers.clone(),
             in_flight: self.in_flight.clone(),
         }
     }
@@ -257,8 +263,9 @@ impl Server {
             in_flight,
             jobs,
             database,
-            identity: _,
+            identity,
             library_name,
+            strangers,
             library,
         } = self;
         // Before the start, so that the hub misses none of the first jobs' events.
@@ -272,6 +279,8 @@ impl Server {
             uploads: uploads.clone(),
             sharing: sharing.clone(),
             library_name,
+            library_id: identity.id.into(),
+            strangers,
             in_flight: in_flight.clone(),
         });
         sharing
@@ -434,6 +443,8 @@ async fn enqueue_reconcile(database: &Database) -> Result<(), rusqlite::Error> {
 pub enum StartError {
     Library(LibraryError),
     Database(OpenError),
+    /// The operating system gave no random bytes.
+    Random(getrandom::Error),
     Blobs(blobs::OpenError),
     Derivatives(io::Error),
     Uploads(io::Error),
@@ -476,7 +487,10 @@ impl StartError {
                 }
                 _ => None,
             },
-            StartError::Database(_) | StartError::Endpoint(_) | StartError::Network(_) => None,
+            StartError::Database(_)
+            | StartError::Random(_)
+            | StartError::Endpoint(_)
+            | StartError::Network(_) => None,
         }
     }
 }
@@ -503,6 +517,7 @@ impl fmt::Display for StartError {
         match self {
             StartError::Library(error) => error.fmt(f),
             StartError::Database(error) => error.fmt(f),
+            StartError::Random(error) => write!(f, "no random bytes for a secret: {error}"),
             StartError::Blobs(error) => error.fmt(f),
             StartError::Derivatives(error) => {
                 write!(f, "could not open the derivatives directory: {error}")
@@ -521,6 +536,7 @@ impl std::error::Error for StartError {
         match self {
             StartError::Library(error) => error.source(),
             StartError::Database(error) => error.source(),
+            StartError::Random(error) => Some(error),
             StartError::Blobs(error) => error.source(),
             StartError::Derivatives(error) => Some(error),
             StartError::Uploads(error) => Some(error),

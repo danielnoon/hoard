@@ -183,7 +183,7 @@ impl ApiClient {
     }
 
     /// A client for the server at `base` that holds no token, for what needs none:
-    /// reading and using a pairing code.
+    /// reading and using a pairing code, and asking for a proof.
     pub(crate) fn anonymous(http: Arc<dyn HttpClient>, base: String) -> ApiClient {
         ApiClient {
             http,

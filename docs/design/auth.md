@@ -199,16 +199,22 @@ HTTPS with a pinned certificate;
 
 - `POST /api/prove` takes no credential: `{"device": <the device's ID>, "challenge":
   "<64 hex>"}`, 32 random bytes the device makes for this one request. The answer is
-  `{"library_id", "proof"}`: `proof` is the BLAKE3 keyed hash, as 64 hex characters, of
-  a fixed label followed by the challenge's bytes, keyed by the hash of the device's
-  token, which the server keeps and the device can compute from its token. The token
-  itself is not sent.
+  `{"library_id", "proof"}`: `proof` is the BLAKE3 keyed hash, as 64 lowercase hex
+  characters, of a fixed label followed by the challenge's 32 bytes, keyed by the hash of
+  the device's token, which the server keeps and the device can compute from its token.
+  The token itself is not sent. The label is the 22 ASCII bytes `hoard library proof v1`
+  (`hoard_api::PROOF_LABEL`), and the key is the BLAKE3 hash of the token's 32 bytes, not
+  of their written form. For a token of 32 bytes `00` and a challenge of 32 bytes `11`
+  the proof is `68bed45737dd0b447e9a3d7ace895eabd45e8e539839c72b6d58203645948f79`. A
+  challenge that is not 64 hex characters, in either case, is 400 `invalid_request`.
 - The device computes the same and compares in constant time. A match means the
   machine answering holds the hash of this device's token: the address is the
   library's, and the token may be sent there.
 - A device the library does not know gets an answer of the same shape, keyed by a
   hash of the device's ID and a secret the server makes when it starts and tells no
-  one, so it matches for no one. Which device IDs exist is not worth more than that.
+  one (`auth::StrangerKeys`), so it matches for no one. The local device, which has no
+  token, is answered as an unknown one. The answer for an unknown device is the same
+  until the server restarts. Which device IDs exist is not worth more than that.
 - **No match, with the device's own `library_id`** says the library no longer knows
   this device: it was removed, and its token's hash with it. The client concludes so
   ("No longer paired") only once every address has answered or run out of time, none

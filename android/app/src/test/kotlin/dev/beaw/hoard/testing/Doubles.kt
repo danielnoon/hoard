@@ -48,7 +48,7 @@ class CannedHttp : HttpClient {
 
     private val answers = mapOf(
         "/api/server-info" to
-            """{"api_version":1,"server_version":"9","library_name":"lounge"}""",
+            """{"api_version":1,"server_version":"9","library_name":"lounge","library_id":"abababababababababababababababab"}""",
         "/api/codes/read" to
             """{"kind":"device","library_name":"lounge","user_name":"ann","role":"editor","expires_at":1000}""",
         // Revoking this device, which forgetting a library does.

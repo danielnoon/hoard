@@ -109,7 +109,7 @@ long command, and `./gradlew --stop` at the end.
 
 ## State
 
-Planned, waiting for the owner's approval.
+Approved by the owner, 2026-12-24. Nothing built yet.
 
 ## Next step
 

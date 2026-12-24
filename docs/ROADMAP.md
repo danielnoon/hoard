@@ -390,7 +390,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   sidebar's plus, the add menu and Shift+Ctrl+N, and shown
   ([decision 0031](decisions/0031-gnome-design-changes-three-points.md)). Takes issue
   #142.
-- [ ] `gnome-formats` (medium; after `vm-formats`, `gnome-add-progress`,
+- [x] `gnome-formats` (medium; after `vm-formats`, `gnome-add-progress`,
   `gnome-item-actions`): Open Original in Another App… in
   [the tile's menu](design/gnome-screens.md#the-tiles-menu) and the viewer's, for an
   item whose file the library converted; Original in the details' File group; the

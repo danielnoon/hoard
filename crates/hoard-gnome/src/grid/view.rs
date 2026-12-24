@@ -1243,7 +1243,16 @@ impl GridPage {
         *self.menu_for.borrow_mut() = Some(target);
         self.menu.set_menu_model(Some(&model));
         self.menu.set_pointing_to(Some(&rect));
-        self.menu.popup();
+        // A menu popped up in the turn its model was set in is given a height without its
+        // last row, and keeps it: seen on Wayland and X11, 2026-12-23.
+        let menu = self.menu.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(menu) = menu.upgrade()
+                && menu.parent().is_some()
+            {
+                menu.popup();
+            }
+        });
     }
 
     /// The positions a page moves by: the rows on screen, less the one that stays.

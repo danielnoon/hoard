@@ -363,9 +363,10 @@ Seen under Weston (2026-12-15) opened from the keyboard path, at the tile, for a
 and for a folder, with the screenshots; a right-click and a long press were not driven
 (there is no input injection), and neither were Shift+F10, the Menu key and Ctrl+C on a
 tile. `gnome-item-states` added the last section (the actions `tile.triage` and
-`tile.trash`; each opening makes the model with what is offered then, since the popover
-keeps its former height when entries come and go in a model it has), Delete and Ctrl+M
-([In a grid](#in-a-grid)).
+`tile.trash`; each opening makes the model with what is offered then), Delete and Ctrl+M
+([In a grid](#in-a-grid)). The menu pops up a turn of the main loop after its model is
+set: in the same turn the popover is given a height without its last row, and keeps it.
+Seen 2026-12-23 with a right-click and with Shift+F10, under Weston and Xwayland.
 
 - **The file** is fetched to `<user cache dir>/hoard/originals/<item id>/<file
   name>` (`originals.rs`): the file name is the viewer file's, made safe for a path (the
@@ -1467,7 +1468,9 @@ can be undone for as long as its toast shows. The rules both apps share are in
 ([decision 0083](../decisions/0083-how-the-gnome-app-acts-on-one-items-state.md)). The
 Trash, with Restore and the two actions that destroy, is [below](#the-trash).
 
-Built by `gnome-item-states` and not yet seen on a screen. The commands, their toasts
+Built by `gnome-item-states` and seen on a scratch library under Weston and Xwayland, with
+real keys and clicks (2026-12-23); for a role that may not triage, tested and not seen.
+The commands, their toasts
 and Undo are `item_states::ItemStates`, one per window; what decides (which actions are
 offered, what leaves a run, the texts, the next position) is in functions without GTK
 there and in `viewer::shown`. Each command is counted for quitting as an edit is, and
@@ -2238,7 +2241,7 @@ A slice that finds the design cannot be built as written stops and says so.
   button can be reached from the keyboard while the focus is on the viewer's media;
   that a toast shown while the viewer's header is faded is still seen (it is the
   window's, not the page's); and a button with a label in the viewer's header beside its
-  icon buttons, at 360 px. Settled by `gnome-item-states`, and not seen on a screen: a
+  icon buttons, at 360 px. Settled by `gnome-item-states`, and seen: a
   recycled tile is dimmed by a class set whenever it is filled, and Delete reaches the
   grid's and the viewer's key handlers, which run in the capture phase, before any
   focused widget (the header's buttons take no focus on a click).

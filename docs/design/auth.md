@@ -144,7 +144,8 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   a Hoard code, and a link with `at` and no `to` is an older library's, which a client
   says needs updating (owner's choice, 2026-12-22, over a link older apps could read;
   [decision 0080](../decisions/0080-a-pairing-code-carries-every-address.md)). A client
-  asks every address at once and pairs over the one it would [choose](#choosing-an-address).
+  asks every address at once, the link's first eight if it names more, and pairs over the
+  one it would [choose](#choosing-an-address).
   Pairing is not [proved](#proving-the-library): the new device has no token yet, and
   a code works once, for a short time. Android opens an app from a link to a self-hosted server
   only through a scheme of the app's own, and any installed app can claim such a

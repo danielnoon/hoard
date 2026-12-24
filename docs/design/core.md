@@ -800,10 +800,13 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
   internal error, or another refusal) (owner's choice, 2026-12-18, with
   `core-libraries`). `NoAnswer` carries the addresses that were asked and those held
   back, so an app can ask for what holds them and try again. Pairing a library already
-  listed, by its ID, or by an address for one kept without an ID, replaces its entry
-  and token (what `kept.json` holds for an entry without an ID moves to the new id),
-  then revokes the device the old token stood for there, best effort (owner's choice,
-  2026-12-18, with `core-libraries`).
+  listed replaces its entry and token: the entry with its ID, and every entry without an
+  ID whose address the link names (owner's choice, 2026-12-23, over replacing one). The
+  new entry takes the first one's place, and what `kept.json` holds for an entry without
+  an ID moves to the new id when that has nothing of its own. Then the device each old
+  token stood for is revoked, best effort (owner's choice, 2026-12-18, with
+  `core-libraries`), at the address the old entry was using and no other: an address
+  known only from the new link never gets an old token (owner's choice, 2026-12-23).
 - `switch(id)`, `rename_this_device(id, name)` (answers the updated `LibraryEntry`) and
   `forget(id)`; they fail with a
   `LibraryError`: `NotFound`, `CannotForget`, `NameRefused` (renaming a device: the

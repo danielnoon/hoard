@@ -5,7 +5,7 @@ Every screen of the basic Windows app, which M3 builds
 and keyboard, the states and the starting copy.
 
 **Nothing here has been seen on Windows.** It was written on 2026-12-23 and 2026-12-24
-on Linux, from Microsoft's documentation and the WinUI source, and its pictures are
+and approved by the owner on 2026-12-24, on Linux, from Microsoft's documentation and the WinUI source, and its pictures are
 drawings. What is marked **Open** waits on a spike and is not settled:
 [What the spikes may change](#what-the-spikes-may-change) lists it.
 

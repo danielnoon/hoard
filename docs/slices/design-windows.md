@@ -215,12 +215,12 @@ approved plan of `design-gnome-trash-inbox`, for the form of a design slice.
 The session runs on the extra-large model, as a design slice's does. No `area:` label
 for Windows exists on GitHub; issues this slice files will need one.
 
+The owner approved the text and the mockups on 2026-12-24, by the question tool:
+`windows-screens.md`, the twelve mockups, the Windows part of `interaction.md`, the
+strings file's format and decisions 0093 to 0096. Asked with it: Start when you sign in
+is off in a new install, as on GNOME (recommended), over on for a library on this PC.
+
 ## Next step
 
-Written on 2026-12-24: twelve mockups (`mockups/windows/` and `map/windows`),
-`windows-screens.md`, the Windows parts of `interaction.md`, `strings.md`, `windows.md`
-and the two READMEs, and decisions 0093 to 0096 (numbered against `main` at 0092; pull
-request #324 is open and may take 0093 first, so check again before marking this one
-ready). Next: the owner's approval of the text and the mockups, with the one point not
-yet asked (whether Start when you sign in is off in a new install, as on GNOME, which
-is what is written); then `finish-slice`.
+`finish-slice`: the acceptance checks, CI on the pushed head, the independent review on
+the extra-large model, then the close-out.

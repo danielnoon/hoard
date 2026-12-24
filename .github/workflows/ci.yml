@@ -176,7 +176,8 @@ jobs:
     # The same as the `android` step of `cargo xtask check`: build the debug APK, check
     # its native libraries for 16 KB page size, and run the HTTP contract suite against
     # the OkHttp client on the JVM. Toolchain versions are the ones in
-    # docs/design/dependencies.md; keep them in step with android/app/build.gradle.kts.
+    # docs/design/dependencies.md; the Android SDK packages are pinned in
+    # android/app/build.gradle.kts alone, and `cargo xtask android-sdk` reads them there.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -185,18 +186,20 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      # The runner image ships the Android command-line tools with ANDROID_HOME set;
-      # this adds exactly the packages the build pins.
-      - name: Install the Android SDK packages
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platforms;android-37.2" "build-tools;37.0.0" "ndk;30.0.16248370"
       - name: Install the toolchain pinned in rust-toolchain.toml, with the Android target
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup target add aarch64-linux-android
       # Also keeps ~/.cargo/bin, so cargo-ndk is built once and then restored.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The runner image ships the Android command-line tools with ANDROID_HOME set; this
+      # adds exactly the packages the build pins. The list is captured first, so that a
+      # failure to read it fails the step.
+      - name: Install the Android SDK packages
+        run: |
+          list=$(cargo xtask android-sdk)
+          mapfile -t packages <<<"$list"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${packages[@]}"
       - run: cargo install --locked cargo-ndk@4.1.2
       # Checks the wrapper jar against Gradle's published checksums and caches Gradle's
       # downloads. `basic` is the provider that is open source (MIT); the default one

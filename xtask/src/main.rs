@@ -1,6 +1,7 @@
 //! Repository tasks for Hoard. Run as `cargo xtask <command>`.
 
 mod android;
+mod android_sdk;
 mod check;
 mod flatpak;
 mod gnome_dev;
@@ -38,6 +39,10 @@ enum Task {
     /// size, and run the core's HTTP contract suite against the app's OkHttp client on
     /// the host's JVM. Needs the Android toolchain in docs/design/tooling.md
     Android(android::AndroidArgs),
+    /// Print the Android SDK packages the build pins, read from
+    /// android/app/build.gradle.kts, one per line as `sdkmanager --install` takes them
+    /// (docs/design/tooling.md)
+    AndroidSdk,
     /// Generate each platform's string files from strings/catalog.toml
     /// (docs/design/strings.md)
     Strings,
@@ -74,6 +79,7 @@ fn main() -> ExitCode {
     let result = match &cli.command {
         Task::Check(args) => check::run(args),
         Task::Android(args) => android::run(&check::workspace_root(), args),
+        Task::AndroidSdk => android_sdk::run(&check::workspace_root()),
         Task::Strings => strings::run(&check::workspace_root()),
         Task::Openapi => openapi::run(&check::workspace_root()),
         Task::GnomeDev { fresh } => gnome_dev::run(&check::workspace_root(), *fresh),

@@ -116,6 +116,9 @@ with `avdmanager create avd -n hoard-api37 -k "system-images;android-37.0;google
 - A screenshot is `adb exec-out screencap -p > shot.png`. Dark mode is
   `adb shell cmd uimode night yes`; a window 600 dp or wider is
   `adb shell wm size 2400x1080` (or `wm size reset`).
+- A 16 KB system is
+  `system-images;android-37.2;google_apis_ps16k;x86_64` ([android.md](android.md#16-kb-page-size)),
+  2.3 GB to download and 8.2 GB unpacked; it is installed when needed and removed after.
 - The debug APK for the emulator needs its ABI:
   `./gradlew assembleDebug -Pabis=arm64-v8a,x86_64`, with the Rust target
   `x86_64-linux-android` installed.
@@ -316,7 +319,7 @@ request, which is open as a draft from the track's first push.
 | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | `test` | `cargo test --workspace --locked` |
 | `deny` | `cargo deny --all-features check licenses bans sources` ([below](#dependency-checks)) |
-| `android` | `cargo xtask android`: `./gradlew assembleDebug` in `android/`, then a check that the APK holds the core's library and the [16 KB page-size check](android.md#16-kb-page-size) on it, then `./gradlew testHttpTestingUnitTest`, the [HTTP contract suite](android.md#the-contract-suite-from-kotlin) against the OkHttp client on the host's JVM |
+| `android` | `cargo xtask android`: `./gradlew assembleDebug` in `android/`, then a check that the APK holds the core's library and the [16 KB page-size check](android.md#16-kb-page-size) on it, the same for the minified APK of `./gradlew assembleRelease`, then `./gradlew testHttpTestingUnitTest`, the [HTTP contract suite](android.md#the-contract-suite-from-kotlin) against the OkHttp client on the host's JVM |
 | `slices` | `docs/slices/` holds no files |
 
 - `--skip <step>` leaves a step out and may be repeated.
@@ -461,7 +464,7 @@ cancels the run still in progress for it; a run on `main` is never cancelled.
 | `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main` |
 | `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest and pulled through `mirror.gcr.io`, with the GTK and libadwaita development packages ([Flatpak](#flatpak)) and `dbus-daemon` ([Build environment](#build-environment)) |
 | `deny` | Always | The `deny` step's command, run by cargo-deny's release binary at the version `CARGO_DENY_VERSION` names, against the same `deny.toml` |
-| `android` | When `changes` says so | `cargo xtask android`: builds the debug APK, checks it for 16 KB page size, and runs the HTTP contract suite on the JVM. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
+| `android` | When `changes` says so | `cargo xtask android`: builds the debug and release APKs, checks each for 16 KB page size, and runs the HTTP contract suite on the JVM. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
 | `flatpak-sources` | When `changes` says `gnome` | `cargo xtask flatpak-sources`, uploaded as a run artifact |
 | `flatpak` | When `changes` says `gnome` | Builds `flatpak/dev.beaw.Hoard.yml` offline in the pinned GNOME 51 image, fails unless `hoard-gnome` and `hoard-server` are in `/app/bin`, runs `hoard-server --help` inside the build, and uploads the bundle as a run artifact |
 | `ci` | Always, last | Fails if any job above failed or was cancelled; a skipped job counts as passing |

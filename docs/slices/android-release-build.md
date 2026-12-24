@@ -109,11 +109,12 @@ long command, and `./gradlew --stop` at the end.
 
 ## State
 
-Steps 1 to 3 built: build types, `android/app/proguard-rules.pro`, the xtask step. Both
-minified builds succeed; `mapping.txt` maps all 15 `NavKey` implementations to
-themselves. Profile APK 47,584,012 bytes unminified, 12,208,487 minified (arm64-v8a).
-Not yet run on a device.
+Steps 1 to 6 done, 2026-12-24. Every acceptance check but the owner's phone run passes:
+the minified build ran on the `hoard-api37` emulator with a scratch library and on the
+Android 17.2 16 KB image (`PAGE_SIZE` 16384, paired, grid), no keep rule had to be added
+after the first run, and the 16 KB image and its AVD are deleted. What was seen is in
+android.md. Profile APK for `arm64-v8a`: 47,584,012 bytes unminified, 12,208,487 minified.
 
 ## Next step
 
-Step 4 of the plan.
+The orchestrator: push, read CI's `android` job, the owner's phone run.

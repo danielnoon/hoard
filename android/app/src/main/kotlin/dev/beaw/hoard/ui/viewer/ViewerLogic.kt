@@ -155,7 +155,7 @@ fun keptPlayFailure(held: Pair<String, PlayFailure>?, shownId: String?): Pair<St
  */
 fun viewerPage(state: ViewerState, imageFailed: ImageFailure?, playFailed: PlayFailure? = null): ViewerPage {
     when (val status = state.status) {
-        is ViewerStatus.Gone -> return ViewerPage.Gone(state.hasNext)
+        is ViewerStatus.Gone, is ViewerStatus.Trashed -> return ViewerPage.Gone(state.hasNext)
         is ViewerStatus.Failed -> return ViewerPage.Failed(reasonOf(status.reason), status.canRetry)
         else -> Unit
     }

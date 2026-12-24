@@ -1114,6 +1114,40 @@ async fn a_grid_dropped_with_a_read_out_starts_no_read_when_it_answers() {
     );
 }
 
+#[tokio::test]
+async fn a_grid_holding_an_item_already_moved_reloads_at_the_commands_answer() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let (first, second) = (harness.add_item().await, harness.add_item().await);
+    let desktop = desktop(&harness).await;
+    // No notice reaches the grid.
+    let _opens = desktop.gate.hold_opens();
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    ready(&grid).await;
+    grid.show(0, 2);
+    loaded(&grid, 0, 2).await;
+    let shell = desktop.core.shell();
+
+    let trashed = ItemStateChange {
+        trashed: Some(true),
+        ..Default::default()
+    };
+    owner.change_item(first, trashed.clone()).await.unwrap();
+    assert_eq!(shell.move_to_trash(first.to_string()).await, Ok(()));
+    let state = until(&grid, "one item", |s| s.item_count == Some(1)).await;
+    assert!(!state.may_have_changed);
+    assert_eq!(item_id(&loaded(&grid, 0, 1).await[0]), second.to_string());
+
+    // And one that is no more: the answer is that it is gone.
+    owner.change_item(second, trashed).await.unwrap();
+    owner.delete_item(second).await.unwrap();
+    assert_eq!(
+        shell.move_to_trash(second.to_string()).await,
+        Err(hoard_core::shell::StateError::Gone)
+    );
+    until(&grid, "no item", |s| s.item_count == Some(0)).await;
+}
+
 // Search.
 
 fn search(text: &str, everywhere: bool) -> Option<GridSearch> {

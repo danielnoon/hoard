@@ -22,6 +22,11 @@ pub struct ViewerState {
     /// The grid's tile to scroll to: the position after the grid's children. `None`
     /// for one item, and until the grid's children are counted.
     pub tile: Option<u64>,
+    /// The tile the grid will hold for the item once its last viewer is dropped, the
+    /// items this device took out of the grid gone: for one of those, the tile that takes
+    /// its place, or the last. `None` where no item will be left, for one item, and until
+    /// the counts are known.
+    pub tile_after: Option<u64>,
     pub has_previous: bool,
     pub has_next: bool,
     /// What is known of the item, at once from the grid when there is one.
@@ -48,6 +53,10 @@ pub struct ViewerItem {
     /// is its file, for Open Original in Another App. `None` when it has none, from a
     /// grid's tile, and until the item is read.
     pub original: Option<ViewerOriginal>,
+    /// Whether the item is in the Inbox; `None` until it is read.
+    pub in_inbox: Option<bool>,
+    /// Whether the item is in the Trash; `None` until it is read.
+    pub trashed: Option<bool>,
 }
 
 /// An item's original: the file as it was added, kept beside the conversion shown.
@@ -96,8 +105,11 @@ pub enum ViewerStatus {
         reason: GridFailure,
         can_retry: bool,
     },
-    /// The item is no more: deleted, or in the Trash.
+    /// The item is no more, or is not seen.
     Gone,
+    /// The item is in the Trash, and the viewer's grid is not the Trash: `item` has no
+    /// file and there are no details.
+    Trashed,
 }
 
 /// What the details pane shows.

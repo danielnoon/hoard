@@ -1,0 +1,1480 @@
+//! A small library of the test's own and the grid over it: the test says when the library
+//! makes a change, when a read is computed and when it lands, and when a notice and an
+//! answer come, so that every order of them can be made.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use hoard_api::Sort;
+
+use super::*;
+use crate::grid::Answer;
+use crate::grid::data::{Job, ListKind, Step};
+use crate::grid::records::{
+    GridFailure, GridItem, GridOrder, GridSearch, GridStatus, ItemKind, SearchAnswer,
+};
+use crate::grid::search::{SearchOutcome, SearchRead};
+use crate::query::TextUnits;
+use crate::shell::Place;
+
+const MINE: i64 = 1;
+const VIEWER: u64 = 1;
+const UNTIL: i64 = 9;
+
+fn id(n: usize) -> ItemId {
+    ItemId::from_bytes((n as u128).to_be_bytes())
+}
+
+fn tile(n: usize) -> Tile {
+    Tile::Item {
+        item: GridItem {
+            id: id(n).to_string(),
+            kind: ItemKind::Image,
+            title: None,
+            duration_ms: None,
+            page_count: 1,
+            thumbnail: None,
+            sort_value: None,
+        },
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Row {
+    inbox: bool,
+    trashed: bool,
+    /// When it was last trashed, by the world's clock.
+    trashed_at: i64,
+    deleted: bool,
+}
+
+/// What the library answered to a read.
+#[derive(Debug, Clone)]
+struct Computed {
+    /// Every item of the grid then, in order.
+    list: Vec<usize>,
+    /// Those the read asked for.
+    items: Vec<usize>,
+    until: i64,
+}
+
+/// A read the grid started.
+#[derive(Debug, Clone)]
+struct Read {
+    generation: u64,
+    page: u32,
+    offset: u32,
+    limit: u32,
+    departures: u64,
+    /// The snapshot it sends; none for the first of a generation.
+    until: Option<i64>,
+    /// What the library answered: the total and the items.
+    computed: Option<Computed>,
+}
+
+#[derive(Debug, Clone)]
+struct Command {
+    change: Change,
+    /// What the library made of it, once it has.
+    result: Option<Result<(), StateError>>,
+}
+
+struct World {
+    data: Data,
+    rows: Vec<Row>,
+    /// Each item's tile, made once.
+    tiles: Vec<Tile>,
+    /// The run: the items of the generation's first read, in order.
+    run: Vec<usize>,
+    /// Counts the changes the library made.
+    clock: i64,
+    /// A viewer has been open since before the first read of this generation: the run
+    /// may not change until it is dropped.
+    watched: bool,
+    /// The reload to come closes the run up, under a viewer too: it is for a change made
+    /// with none open, or to an item held in another run, whose place in this one is not
+    /// known. What is held is off its places until the grid is read with no viewer open.
+    loose: bool,
+    /// A reload found items trashed again at the front of the Trash: the pages it has not
+    /// read again yet are off their places.
+    moved: bool,
+    reads: Vec<Read>,
+    /// Each item's commands, in the order taken; only the first is with the library.
+    commands: BTreeMap<usize, VecDeque<Command>>,
+    /// The items the notices on the stream name, in order.
+    notices: VecDeque<usize>,
+}
+
+impl World {
+    /// `data` over `count` items, its first page read, under an open viewer.
+    fn shown(data: Data, count: usize) -> World {
+        let trashed = data.holds() == Holds::Trash;
+        let row = Row {
+            inbox: true,
+            trashed,
+            trashed_at: 0,
+            deleted: false,
+        };
+        let mut world = World {
+            data,
+            rows: vec![row; count],
+            tiles: (0..count).map(tile).collect(),
+            run: (0..count).collect(),
+            clock: 0,
+            watched: false,
+            loose: false,
+            moved: false,
+            reads: Vec::new(),
+            commands: BTreeMap::new(),
+            notices: VecDeque::new(),
+        };
+        world.data.viewers.insert(VIEWER);
+        world.read_all();
+        world
+    }
+
+    /// As `shown`, over 250 items of which the first two pages are loaded.
+    fn two_of_three(data: Data) -> World {
+        let mut world = World::shown(data, 250);
+        world.data.shown = Some((0, 20));
+        world.read_all();
+        assert_eq!(world.data.items.pages.len(), 2);
+        world
+    }
+
+    /// The items the library answers for the grid at the snapshot `until`, in the order of
+    /// their numbers, but in the Trash the last trashed first.
+    fn list(&self, until: i64) -> Vec<usize> {
+        let holds = self.data.holds();
+        let mut list: Vec<usize> = (0..self.rows.len())
+            .filter(|n| {
+                let row = self.rows[*n];
+                !row.deleted
+                    && match holds {
+                        Holds::NotTrashed => !row.trashed,
+                        Holds::Inbox => !row.trashed && row.inbox,
+                        Holds::Trash => row.trashed && row.trashed_at <= until,
+                    }
+            })
+            .collect();
+        if holds == Holds::Trash {
+            list.sort_by_key(|n| std::cmp::Reverse(self.rows[*n].trashed_at));
+        }
+        list
+    }
+
+    /// What follows every change of the data, as `Inner::mutate` and `Inner::pump` do it.
+    fn follow(&mut self) {
+        self.loose |= self.data.reload_pending && self.data.viewers.is_empty();
+        self.data.follow_up();
+        let generation = self.data.generation;
+        loop {
+            let jobs = self.data.plan();
+            if jobs.is_empty() {
+                break;
+            }
+            for job in jobs {
+                match job {
+                    // The place and the fields are read at once.
+                    Job::Info => self.data.info = Step::Done,
+                    Job::Fields => self.data.fields = Step::Done,
+                    Job::Page {
+                        page,
+                        offset,
+                        limit,
+                        departures,
+                        until,
+                        ..
+                    } => self.reads.push(Read {
+                        generation,
+                        page,
+                        offset,
+                        limit,
+                        departures,
+                        until,
+                        computed: None,
+                    }),
+                }
+            }
+            self.data.follow_up();
+        }
+        self.check();
+    }
+
+    /// Whatever has happened, a loaded tile of the run is at its position, the count is the
+    /// run's, and no pill shows.
+    fn check(&self) {
+        if self.loose {
+            return;
+        }
+        assert!(!self.data.state.may_have_changed, "a pill");
+        let total = self.data.items.total;
+        assert!(total.is_none_or(|total| total == self.run.len() as u64));
+        for (page, loaded) in &self.data.items.pages {
+            if !loaded.placed || (self.moved && !loaded.fresh) {
+                continue;
+            }
+            for (at, held) in loaded.tiles.iter().enumerate() {
+                let position = *page as usize * PAGE as usize + at;
+                assert!(
+                    *held == Tile::Waiting || *held == self.tiles[self.run[position]],
+                    "position {position} holds {held:?}"
+                );
+            }
+        }
+    }
+
+    /// Whether the grid holds the item, read in this generation or before.
+    fn holds(&self, n: usize) -> bool {
+        let mut pages = self.data.items.pages.values();
+        pages.any(|loaded| loaded.tiles.contains(&self.tiles[n]))
+    }
+
+    fn look(&mut self, position: u64) {
+        self.data.viewing.insert(VIEWER, position);
+        self.follow();
+    }
+
+    fn take(&mut self, n: usize, change: Change) {
+        self.data.command_taken(id(n), change);
+        self.commands.entry(n).or_default().push_back(Command {
+            change,
+            result: None,
+        });
+        self.follow();
+    }
+
+    /// The library makes the change of the item's first command.
+    fn apply(&mut self, n: usize) {
+        self.clock += 1;
+        let row = &mut self.rows[n];
+        let command = self.commands.get_mut(&n).unwrap().front_mut().unwrap();
+        let was = (row.inbox, row.trashed, row.deleted);
+        let mut result = Ok(());
+        match command.change {
+            _ if row.deleted => result = Err(StateError::Gone),
+            Change::MoveToTrash => {
+                if !row.trashed {
+                    row.trashed_at = self.clock;
+                }
+                row.trashed = true;
+            }
+            Change::Restore => row.trashed = false,
+            Change::MarkTriaged => row.inbox = false,
+            Change::ReturnToInbox => row.inbox = true,
+            Change::DeleteForGood if !row.trashed => result = Err(StateError::NotInTrash),
+            Change::DeleteForGood => row.deleted = true,
+        }
+        command.result = Some(result);
+        if was != (row.inbox, row.trashed, row.deleted) {
+            self.notices.push_back(n);
+        }
+    }
+
+    fn applied(&self, n: usize) -> bool {
+        self.commands[&n].front().unwrap().result.is_some()
+    }
+
+    /// The answer of the item's first command comes.
+    fn answer(&mut self, n: usize) {
+        let result = self.commands[&n].front().unwrap().result.clone().unwrap();
+        self.answer_with(n, result);
+    }
+
+    fn answer_with(&mut self, n: usize, result: Result<(), StateError>) {
+        let queue = self.commands.get_mut(&n).unwrap();
+        let command = queue.pop_front().unwrap();
+        if queue.is_empty() {
+            self.commands.remove(&n);
+        }
+        let unplaced = self.unplaced(id(n));
+        // It would depart from a place it is not at any more.
+        self.loose |= self.moved && self.data.fresh_position_of(id(n)).is_none();
+        self.data.command_answered(id(n), command.change, &result);
+        self.loose |= unplaced && self.data.reload_pending;
+        self.follow();
+    }
+
+    fn named(&mut self, n: usize, device: i64) {
+        let places = [ApiPlace::All, ApiPlace::Inbox, ApiPlace::Trash];
+        self.data
+            .items_changed(&[id(n)], &places, Some(device), MINE);
+    }
+
+    fn notice(&mut self) {
+        let n = self.notices.pop_front().unwrap();
+        self.named(n, MINE);
+        self.follow();
+    }
+
+    fn compute(&mut self, read: usize) {
+        let until = self.reads[read].until.unwrap_or(self.clock);
+        let list = self.list(until);
+        let read = &mut self.reads[read];
+        let from = (read.offset as usize).min(list.len());
+        let to = (from + read.limit as usize).min(list.len());
+        read.computed = Some(Computed {
+            items: list[from..to].to_vec(),
+            list,
+            until,
+        });
+    }
+
+    fn land(&mut self, read: usize) {
+        let read = self.reads.remove(read);
+        let computed = read.computed.unwrap();
+        let first = read.generation == self.data.generation && !self.data.items.learned;
+        let answer = Answer {
+            total: computed.list.len() as u64,
+            until: Some(computed.until),
+            tiles: (computed.items.iter())
+                .map(|n| self.tiles[*n].clone())
+                .collect(),
+            orders: None,
+        };
+        let asked = (read.generation, read.departures);
+        self.data
+            .answered(asked, ListKind::Items, read.page, Ok(answer));
+        if first && self.data.items.learned {
+            // The departed keep their places.
+            let mut run = computed.list;
+            for (at, departed) in &self.data.departed {
+                run.insert(*at as usize, self.number(departed.item));
+            }
+            self.loose &= !self.data.viewers.is_empty() || self.data.reload_pending;
+            self.loose |= self.data.commands.keys().any(|item| self.unplaced(*item))
+                && !self.data.viewers.is_empty();
+            let again: Vec<usize> = (run.iter().copied())
+                .filter(|n| self.data.holds() == Holds::Trash && self.rows[*n].trashed_at > 0)
+                .collect();
+            if self.watched && !self.loose {
+                // The departed keep their positions, not their neighbours, where an item
+                // moved to the front.
+                let departed: Vec<usize> = (self.data.departed.values())
+                    .filter(|_| !again.is_empty())
+                    .map(|departed| self.number(departed.item))
+                    .collect();
+                let rest = |run: &[usize]| {
+                    let rest = (run.iter().copied())
+                        .filter(|n| !again.contains(n) && !departed.contains(n));
+                    rest.collect::<Vec<usize>>()
+                };
+                assert_eq!(rest(&run), rest(&self.run), "nothing else moved");
+            }
+            let mut pages = self.data.items.pages.values();
+            self.moved = pages.any(|loaded| loaded.placed && !loaded.fresh)
+                && (self.moved || (!again.is_empty() && run != self.run));
+            self.run = run;
+            self.watched = !self.data.viewers.is_empty();
+        }
+        self.follow();
+    }
+
+    /// Whether a command is out for an item held in another run.
+    fn unplaced(&self, item: ItemId) -> bool {
+        self.data.commands[&item].stray && self.data.position_of(item).is_none()
+    }
+
+    fn number(&self, item: ItemId) -> usize {
+        let mut numbers = 0..self.rows.len();
+        numbers.find(|n| id(*n) == item).expect("a number")
+    }
+
+    /// The last viewer is dropped, and what it held is moved up.
+    fn drop_viewer(&mut self) {
+        let departed: Vec<u64> = self.data.departed.keys().copied().collect();
+        self.data.shown = Some((0, 20));
+        self.data.close_viewer(VIEWER);
+        let mut at = 0;
+        self.run.retain(|_| {
+            at += 1;
+            !departed.contains(&(at - 1))
+        });
+        self.watched = false;
+        if self.loose {
+            assert!(self.data.reload().is_none());
+        }
+        self.follow();
+    }
+
+    fn read_all(&mut self) {
+        self.follow();
+        while !self.reads.is_empty() {
+            self.compute(0);
+            self.land(0);
+        }
+    }
+
+    /// Lets everything that is out come, then goes through the whole run.
+    fn finish(&mut self) {
+        while let Some(n) = self.commands.keys().next().copied() {
+            if !self.applied(n) {
+                self.apply(n);
+            }
+            self.answer(n);
+        }
+        while !self.notices.is_empty() {
+            self.notice();
+        }
+        if self.loose {
+            self.drop_viewer();
+            self.read_all();
+            self.data.viewers.insert(VIEWER);
+        }
+        self.read_all();
+        for page in 0..self.run.len().div_ceil(PAGE as usize) {
+            self.look(page as u64 * PAGE);
+            self.read_all();
+            for position in page * PAGE as usize..self.run.len().min((page + 1) * PAGE as usize) {
+                assert_eq!(
+                    self.data.tile_at(position as u64),
+                    self.tiles[self.run[position]],
+                    "position {position}"
+                );
+            }
+        }
+        let until = self.data.items.until.expect("the first read answered");
+        let list: BTreeSet<usize> = self.list(until).into_iter().collect();
+        let departed: Vec<usize> = self.data.departed.keys().map(|at| *at as usize).collect();
+        let gone: Vec<usize> = (0..self.run.len())
+            .filter(|at| !list.contains(&self.run[*at]))
+            .collect();
+        assert_eq!(departed, gone, "the departed at their positions");
+        for position in 0..self.run.len() {
+            let before = gone.iter().filter(|at| **at < position).count();
+            let expected = (!list.is_empty()).then(|| (position - before).min(list.len() - 1));
+            assert_eq!(
+                self.data.tile_after(position as u64),
+                expected.map(|tile| tile as u64),
+                "after {position}"
+            );
+        }
+        assert!(self.data.commands.is_empty() && self.data.held.is_empty());
+    }
+
+    /// The last viewer is dropped, and the grid holds what the library does.
+    fn close(&mut self) {
+        let list = self.list(self.clock);
+        let moved = !self.data.departed.is_empty();
+        let generation = self.data.generation;
+        self.drop_viewer();
+        assert_eq!(self.data.generation, generation + u64::from(moved));
+        self.read_all();
+        assert_eq!(self.run, list);
+        assert_eq!(self.data.library_total(), Some(self.run.len() as u64));
+        assert!(self.data.departed.is_empty());
+        for position in 0..self.run.len().min(20) {
+            assert_eq!(
+                self.data.tile_at(position as u64),
+                self.tiles[self.run[position]]
+            );
+        }
+    }
+
+    /// Everything that can happen now to what is out.
+    fn events(&self) -> Vec<Event> {
+        let commands = self.commands.keys().map(|n| match self.applied(*n) {
+            false => Event::Apply(*n),
+            true => Event::Answer(*n),
+        });
+        let reads = (0..self.reads.len()).map(|at| match self.reads[at].computed {
+            None => Event::Compute(at),
+            Some(_) => Event::Land(at),
+        });
+        let notice = (!self.notices.is_empty()).then_some(Event::Notice);
+        commands.chain(reads).chain(notice).collect()
+    }
+
+    fn happen(&mut self, event: Event) {
+        match event {
+            Event::Apply(n) => self.apply(n),
+            Event::Answer(n) => self.answer(n),
+            Event::Compute(at) => self.compute(at),
+            Event::Land(at) => self.land(at),
+            Event::Notice => self.notice(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Event {
+    Apply(usize),
+    Answer(usize),
+    Compute(usize),
+    Land(usize),
+    Notice,
+}
+
+/// Runs `start` with every order of the events that follow it, at most `depth` of them
+/// chosen and the rest as they come, and returns how many orders there were.
+fn every_order(start: impl Fn() -> World, depth: usize) -> usize {
+    let mut runs = 0;
+    // Which of the events possible at each step is taken, and how many were possible.
+    let mut path: Vec<(usize, usize)> = Vec::new();
+    loop {
+        let mut world = start();
+        let mut order = Vec::new();
+        for step in 0..depth {
+            let events = world.events();
+            if events.is_empty() {
+                break;
+            }
+            if step == path.len() {
+                path.push((0, events.len()));
+            }
+            order.push(events[path[step].0]);
+            let run = std::panic::AssertUnwindSafe(|| world.happen(events[path[step].0]));
+            if let Err(panic) = std::panic::catch_unwind(run) {
+                eprintln!("the order was {order:?}");
+                std::panic::resume_unwind(panic);
+            }
+        }
+        let run = std::panic::AssertUnwindSafe(|| {
+            world.finish();
+            world.close();
+        });
+        if let Err(panic) = std::panic::catch_unwind(run) {
+            eprintln!("the order was {order:?}");
+            std::panic::resume_unwind(panic);
+        }
+        runs += 1;
+        while path.last().is_some_and(|(taken, of)| taken + 1 == *of) {
+            path.pop();
+        }
+        match path.last_mut() {
+            Some((taken, _)) => *taken += 1,
+            None => return runs,
+        }
+    }
+}
+
+/// A grid of the Inbox scoped search, its results installed.
+fn inbox_search() -> Data {
+    let mut data = Data::new(Place::Inbox, None);
+    data.reading = Some(SearchRead {
+        q: "cat".into(),
+        scope: SearchScope::Inbox,
+        scoped: true,
+        sort: Sort::Collection,
+    });
+    data
+}
+
+/// The grids an item can leave, each with a change that takes one out.
+fn leaving() -> Vec<(fn() -> Data, Change)> {
+    vec![
+        (|| Data::new(Place::All, None), Change::MoveToTrash),
+        (|| Data::new(Place::Inbox, None), Change::MoveToTrash),
+        (|| Data::new(Place::Inbox, None), Change::MarkTriaged),
+        (inbox_search, Change::MarkTriaged),
+        (|| Data::new(Place::Trash, None), Change::Restore),
+        (|| Data::new(Place::Trash, None), Change::DeleteForGood),
+    ]
+}
+
+#[test]
+fn a_leaving_command_and_a_page_read_end_the_same_in_every_order() {
+    for (data, change) in leaving() {
+        let runs = every_order(
+            || {
+                let mut world = World::two_of_three(data());
+                world.take(3, change);
+                // The third page is read now.
+                world.look(130);
+                world
+            },
+            8,
+        );
+        assert!(runs > 20, "{change:?}: {runs} orders");
+    }
+}
+
+#[test]
+fn a_leaving_command_and_its_own_page_read_again_end_the_same_in_every_order() {
+    for (data, change) in leaving() {
+        every_order(
+            || {
+                let mut world = World::shown(data(), 150);
+                world.take(3, change);
+                world.named(5, 2);
+                world.follow();
+                world
+            },
+            8,
+        );
+    }
+}
+
+#[test]
+fn an_undo_taken_before_the_first_answer_ends_the_same_in_every_order() {
+    for (place, change, undo) in [
+        (Place::All, Change::MoveToTrash, Change::Restore),
+        (Place::Inbox, Change::MarkTriaged, Change::ReturnToInbox),
+        (Place::Trash, Change::Restore, Change::MoveToTrash),
+    ] {
+        every_order(
+            || {
+                let mut world = World::two_of_three(Data::new(place, None));
+                world.take(3, change);
+                world.take(3, undo);
+                world.look(130);
+                world
+            },
+            8,
+        );
+    }
+}
+
+#[test]
+fn one_item_leaving_while_another_returns_ends_the_same_in_every_order() {
+    // The two changes hide each other in the total.
+    every_order(
+        || {
+            let mut world = World::two_of_three(Data::new(Place::All, None));
+            world.take(3, Change::MoveToTrash);
+            world.apply(3);
+            world.answer(3);
+            world.notice();
+            world.take(3, Change::Restore);
+            world.take(60, Change::MoveToTrash);
+            // Their page is read again, with one before the other.
+            world.named(5, 2);
+            world.follow();
+            world
+        },
+        7,
+    );
+}
+
+/// SplitMix64: enough for a test, and the same everywhere.
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn below(&mut self, bound: usize) -> usize {
+        (self.next() % bound as u64) as usize
+    }
+}
+
+/// Prints the seed if the test fails while it lives.
+struct Seed(u64);
+
+impl Drop for Seed {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("the seed was {}", self.0);
+        }
+    }
+}
+
+#[test]
+fn whatever_this_device_does_the_run_keeps_every_item_once_and_in_order() {
+    const CHANGES: [Change; 5] = [
+        Change::MoveToTrash,
+        Change::Restore,
+        Change::MarkTriaged,
+        Change::ReturnToInbox,
+        Change::DeleteForGood,
+    ];
+    let grids: [fn() -> Data; 4] = [
+        || Data::new(Place::All, None),
+        || Data::new(Place::Inbox, None),
+        || Data::new(Place::Trash, None),
+        inbox_search,
+    ];
+    for seed in 0..240 {
+        let _seed = Seed(seed);
+        let mut random = Random(seed);
+        let mut world = World::shown(grids[seed as usize % grids.len()](), 420);
+        for _ in 0..250 {
+            if world.loose && !world.data.viewers.is_empty() && random.below(8) == 0 {
+                world.drop_viewer();
+            }
+            match random.below(12) {
+                0 | 1 => {
+                    // On an item the grid holds, as a viewer's or a tile's is, read
+                    // again in this generation or not.
+                    let n = random.below(world.rows.len());
+                    if world.holds(n) {
+                        world.take(n, CHANGES[random.below(CHANGES.len())]);
+                    }
+                }
+                2 => {
+                    // On one that departed: an undo, most likely. Not on one whose page
+                    // was evicted: with a restore and a move to the Trash both out it can
+                    // come back and leave again with its place unknown (issue #315).
+                    let departed: Vec<u64> = world.data.departed.keys().copied().collect();
+                    if !departed.is_empty() {
+                        let n = world.run[departed[random.below(departed.len())] as usize];
+                        if world.holds(n) {
+                            world.take(n, CHANGES[random.below(CHANGES.len())]);
+                        }
+                    }
+                }
+                3 => world.look(random.below(420) as u64),
+                4 => {
+                    // A page goes from the cache. Not one `evict` keeps, with an item a
+                    // command is out for; nor one with an item a notice still to come
+                    // names: left out is a notice later than the eviction of a page over
+                    // forty pages away, which shows the pill (issue #315).
+                    let mut keep: BTreeSet<u32> = world.data.pages_with_commands().collect();
+                    for n in &world.notices {
+                        keep.extend(world.data.position_of(id(*n)).map(|at| (at / PAGE) as u32));
+                    }
+                    let page = random.below(5) as u32;
+                    if !keep.contains(&page) {
+                        world.data.items.pages.remove(&page);
+                        world.follow();
+                    }
+                }
+                5 => {
+                    // Another device's edit of an item, which moves nothing.
+                    let n = random.below(world.rows.len());
+                    if world.data.fresh_position_of(id(n)).is_some() {
+                        world.named(n, 2);
+                        world.follow();
+                    }
+                }
+                6 if random.below(4) == 0 => {
+                    // The app reloads the grid, or a reload waits for the first reads.
+                    if random.below(2) == 0 {
+                        assert!(world.data.reload().is_none());
+                    } else {
+                        world.data.reload_pending = true;
+                    }
+                    world.follow();
+                }
+                7 if random.below(4) == 0 => {
+                    // The viewer is dropped, or one opened again.
+                    if world.data.viewers.is_empty() {
+                        world.data.viewers.insert(VIEWER);
+                    } else {
+                        world.drop_viewer();
+                    }
+                    world.follow();
+                }
+                _ => {
+                    let events = world.events();
+                    if !events.is_empty() {
+                        world.happen(events[random.below(events.len())]);
+                    }
+                }
+            }
+        }
+        world.data.viewers.insert(VIEWER);
+        world.finish();
+        world.close();
+    }
+}
+
+#[test]
+fn a_command_that_fails_after_its_notice_was_left_alone_is_met_as_another_devices_change() {
+    let no_answer = || Err(StateError::NoAnswer { detail: "x".into() });
+    // The library made the change, and its answer was lost.
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    world.take(3, Change::MoveToTrash);
+    world.apply(3);
+    world.notice();
+    assert!(world.data.refresh.is_empty(), "left alone");
+    world.commands.clear();
+    world
+        .data
+        .command_answered(id(3), Change::MoveToTrash, &no_answer());
+    assert!(world.data.departed.is_empty());
+    assert_eq!(world.data.refresh, [0].into());
+    let _ = world.data.plan();
+    let answered = Answer {
+        total: 249,
+        until: Some(UNTIL),
+        tiles: (0..101).filter(|n| *n != 3).map(tile).collect(),
+        orders: None,
+    };
+    world
+        .data
+        .answered((1, 0), ListKind::Items, 0, Ok(answered));
+    assert!(world.data.state.may_have_changed);
+
+    // With no viewer left it is a change of this device's own again: a reload.
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    world.take(3, Change::MoveToTrash);
+    world.apply(3);
+    world.notice();
+    world.data.close_viewer(VIEWER);
+    assert_eq!(world.data.generation, 1, "nothing departed");
+    world
+        .data
+        .command_answered(id(3), Change::MoveToTrash, &no_answer());
+    assert_eq!(world.data.generation, 2);
+}
+
+#[test]
+fn a_read_that_fails_is_a_failure_whenever_it_was_asked_for() {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    world.take(3, Change::MoveToTrash);
+    world.look(130);
+    world.apply(3);
+    world.answer(3);
+    assert_eq!(world.data.departures, 1);
+    let failed = Err(crate::api::ClientError::Protocol { detail: "x".into() });
+    world.data.answered((1, 0), ListKind::Items, 2, failed);
+    assert!(world.data.items.failed.contains_key(&2));
+}
+
+#[test]
+fn a_page_whose_items_all_departed_is_a_page() {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    for n in 100..200 {
+        world.take(n, Change::MoveToTrash);
+        world.apply(n);
+        world.answer(n);
+    }
+    assert_eq!(world.data.library_range(1), (100, 1));
+    assert_eq!(world.data.library_range(2), (100, 100));
+    world.data.items.pages.remove(&1);
+    world.look(150);
+    world.read_all();
+    assert_eq!(world.data.tile_at(150), tile(150));
+    world.finish();
+    world.close();
+}
+
+#[test]
+fn an_answer_too_short_leaves_waiting_before_a_departed_item() {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    world.take(3, Change::MoveToTrash);
+    world.apply(3);
+    world.answer(3);
+    assert_eq!(
+        world.data.lay(0, vec![tile(0)]),
+        [tile(0), Tile::Waiting, Tile::Waiting, tile(3)]
+    );
+    assert_eq!(world.data.lay(1, Vec::new()), []);
+}
+
+#[test]
+fn a_grid_with_no_viewer_reloads_at_the_answer_for_an_item_it_holds() {
+    let grid = || {
+        let mut world = World::two_of_three(Data::new(Place::All, None));
+        world.data.viewers.clear();
+        world.data
+    };
+    let after = |change, result| {
+        let mut data = grid();
+        data.command_answered(id(3), change, &result);
+        data.generation - 1
+    };
+    assert_eq!(after(Change::MoveToTrash, Ok(())), 1);
+    assert_eq!(after(Change::MoveToTrash, Err(StateError::Gone)), 1);
+    assert_eq!(after(Change::MoveToTrash, Err(StateError::NotAllowed)), 0);
+    assert_eq!(after(Change::MarkTriaged, Ok(())), 0, "it stays in All");
+    let mut data = grid();
+    data.command_answered(id(900), Change::MoveToTrash, &Ok(()));
+    assert_eq!(data.generation, 1, "it holds no such item");
+
+    // While the first reads are out they may be from before the change.
+    data.begin_generation(true);
+    data.command_answered(id(3), Change::MoveToTrash, &Ok(()));
+    assert!(data.reload_pending);
+}
+
+#[test]
+fn a_viewer_dropped_while_another_is_open_changes_nothing() {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    world.data.viewers.insert(2);
+    world.take(3, Change::MoveToTrash);
+    world.apply(3);
+    world.answer(3);
+    world.data.close_viewer(2);
+    assert_eq!((world.data.generation, world.data.departed.len()), (1, 1));
+    world.finish();
+    world.close();
+}
+
+#[test]
+fn a_dropped_viewer_leaves_what_is_shown_moved_up_until_the_new_tiles_answer() {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    for n in [3, 120] {
+        world.take(n, Change::MoveToTrash);
+        world.apply(n);
+        world.answer(n);
+    }
+    let version = world.data.state.tiles_version;
+    world.data.close_viewer(VIEWER);
+    world.data.follow_up();
+    assert_eq!(world.data.state.item_count, Some(248));
+    assert!(world.data.state.tiles_version > version);
+    let left: Vec<Tile> = (0..200)
+        .filter(|n| ![3, 120].contains(n))
+        .map(tile)
+        .collect();
+    assert_eq!(world.data.tiles(0, 198), left);
+    assert_eq!(world.data.tile_at(198), Tile::Waiting);
+}
+
+#[test]
+fn the_tile_after_counts_the_children_and_is_none_until_the_counts_are_known() {
+    let mut data = Data::new(Place::Tag { id: 1 }, None);
+    data.items.total = Some(2);
+    data.derive();
+    assert_eq!(data.tile_after(1), None);
+    data.children.total = Some(5);
+    data.derive();
+    assert_eq!(data.tile_after(1), Some(6));
+    data.items.total = Some(0);
+    assert_eq!(data.tile_after(0), None);
+}
+
+#[test]
+fn a_page_with_an_item_a_command_is_out_for_is_not_evicted() {
+    let mut data = Data::new(Place::All, None);
+    let count = crate::grid::data::MAX_ITEM_PAGES as u32 + 5;
+    data.items.total = Some(u64::from(count) * PAGE);
+    data.items.learned = true;
+    data.shown = Some((0, 10));
+    for page in 0..count {
+        let first = page as usize * PAGE as usize;
+        data.store(ListKind::Items, page, vec![tile(first)]);
+    }
+    let last = (count - 1) as usize * PAGE as usize;
+    data.command_taken(id(last), Change::MoveToTrash);
+    data.evict();
+    assert!(data.position_of(id(last)).is_some());
+    assert!(!data.items.pages.contains_key(&(count - 2)));
+}
+
+/// All with its first page read, and a search of it whose first read failed.
+fn failed_search() -> Data {
+    let mut data = World::two_of_three(Data::new(Place::All, None)).data;
+    data.viewers.clear();
+    let search = GridSearch {
+        text: "red".into(),
+        everywhere: false,
+    };
+    data.set_search(Some(search), TextUnits::Utf8).unwrap();
+    let job = data.begin_search_read().expect("a good text is read");
+    data.search_answered(job.seq, SearchOutcome::Failed(GridFailure::NoAnswer));
+    data.follow_up();
+    assert_eq!(search_answer(&data), Some(SearchAnswer::Failed));
+    data
+}
+
+fn search_answer(data: &Data) -> Option<SearchAnswer> {
+    data.state.search.as_ref().map(|view| view.answer)
+}
+
+#[test]
+fn a_reload_of_this_devices_own_change_keeps_a_searchs_failure_and_the_place_is_read_after() {
+    let notice = |data: &mut Data| data.items_changed(&[id(3)], &[ApiPlace::All], Some(MINE), MINE);
+    let at_once: fn(&mut Data) = |data| data.apply(Reaction::ReloadNow, None);
+    let waiting: fn(&mut Data) = |data| data.reload_pending = true;
+    for reload in [at_once, waiting] {
+        let mut data = failed_search();
+        let generation = data.generation;
+        reload(&mut data);
+        data.follow_up();
+        assert_eq!(data.generation, generation + 1);
+        assert!(matches!(data.state.status, GridStatus::Failed { .. }));
+        assert_eq!(search_answer(&data), Some(SearchAnswer::Failed));
+        assert!(data.plan().is_empty(), "nothing is read while it stands");
+        // The search ended: the place is read.
+        data.set_search(None, TextUnits::Utf8).unwrap();
+        data.follow_up();
+        data.fields = Step::Done;
+        assert!(matches!(data.plan()[..], [Job::Page { page: 0, .. }]));
+    }
+    // And with a new search's read begun.
+    let mut data = failed_search();
+    notice(&mut data);
+    assert!(data.begin_search_read().is_some());
+    data.fields = Step::Done;
+    assert!(matches!(data.plan()[..], [Job::Page { page: 0, .. }]));
+}
+
+#[test]
+fn a_search_whose_first_read_is_out_at_an_answer_is_read_again() {
+    let mut data = World::two_of_three(Data::new(Place::All, None)).data;
+    data.search_out = true;
+    data.command_answered(id(3), Change::MoveToTrash, &Ok(()));
+    assert!(data.after_install.reload);
+}
+
+#[test]
+fn an_item_that_comes_back_elsewhere_may_have_changed_the_grid() {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    for change in [Change::MoveToTrash, Change::Restore] {
+        world.take(3, change);
+        world.apply(3);
+        world.answer(3);
+    }
+    // In a grid ordered by Changed it comes first.
+    let mut tiles: Vec<Tile> = (0..100).filter(|n| *n != 3).map(tile).collect();
+    tiles.insert(0, tile(3));
+    let answered = Answer {
+        total: 250,
+        until: Some(UNTIL),
+        tiles,
+        orders: None,
+    };
+    let read = world.reads.iter().find(|read| read.page == 0);
+    let asked = read.map(|read| (read.generation, read.departures));
+    let asked = asked.expect("its page is read again");
+    world.data.answered(asked, ListKind::Items, 0, Ok(answered));
+    assert!(world.data.state.may_have_changed);
+    assert_eq!(world.data.tile_at(3), tile(3), "nothing moved");
+}
+
+/// A grid whose third page is still an earlier generation's: item 210 is held, stale,
+/// under a viewer on it.
+fn stale_page() -> World {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    world.look(210);
+    world.read_all();
+    assert!(world.data.reload().is_none());
+    world.follow();
+    // The first read lands, and the page of the viewer is not read yet.
+    world.compute(0);
+    world.land(0);
+    assert!(world.holds(210) && world.data.fresh_position_of(id(210)).is_none());
+    world
+}
+
+#[test]
+fn a_command_on_an_item_of_a_stale_page_ends_the_same_in_every_order() {
+    // Taken after the first read landed, and before.
+    every_order(
+        || {
+            let mut world = stale_page();
+            world.take(210, Change::MoveToTrash);
+            world
+        },
+        7,
+    );
+    every_order(
+        || {
+            let mut world = World::two_of_three(Data::new(Place::All, None));
+            world.look(210);
+            world.read_all();
+            world.take(210, Change::MoveToTrash);
+            world.data.reload();
+            world.follow();
+            world
+        },
+        7,
+    );
+    // An undo is out for one that departed when the generation begins.
+    every_order(
+        || {
+            let mut world = World::two_of_three(Data::new(Place::All, None));
+            world.take(3, Change::MoveToTrash);
+            world.apply(3);
+            world.answer(3);
+            world.notice();
+            world.take(3, Change::Restore);
+            world.data.reload();
+            world.follow();
+            world
+        },
+        7,
+    );
+}
+
+#[test]
+fn a_command_on_an_item_the_grid_never_held_reloads_nothing() {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    let generation = world.data.generation;
+    world.data.command_taken(id(900), Change::MoveToTrash);
+    assert!(!world.data.in_doubt(249));
+    world
+        .data
+        .command_answered(id(900), Change::MoveToTrash, &Ok(()));
+    world.data.follow_up();
+    assert_eq!(world.data.generation, generation);
+    // Nor does a change that takes nothing out of the grid, or into it.
+    let mut world = stale_page();
+    let generation = world.data.generation;
+    world.data.command_taken(id(210), Change::MarkTriaged);
+    assert!(!world.data.in_doubt(249));
+    world
+        .data
+        .command_answered(id(210), Change::MarkTriaged, &Ok(()));
+    world.data.follow_up();
+    assert_eq!(world.data.generation, generation);
+}
+
+#[test]
+fn a_departed_item_whose_restore_got_no_answer_has_its_next_notice_met() {
+    let departed = || {
+        let mut world = World::two_of_three(Data::new(Place::All, None));
+        world.take(3, Change::MoveToTrash);
+        world.apply(3);
+        world.answer(3);
+        world
+    };
+    // Its own notice, late: left alone.
+    let mut world = departed();
+    world.named(3, MINE);
+    assert!(world.data.refresh.is_empty());
+
+    // The restore was made, and its answer lost.
+    let mut world = departed();
+    world.notice();
+    world.take(3, Change::Restore);
+    world.apply(3);
+    let no_answer = StateError::NoAnswer { detail: "x".into() };
+    world.answer_with(3, Err(no_answer.clone()));
+    assert!(world.data.refresh.is_empty(), "no notice yet");
+    world.named(3, MINE);
+    assert_eq!(world.data.refresh, [0].into());
+
+    // Tried again and answered well, nothing is uncertain any more.
+    let mut world = departed();
+    world.take(3, Change::Restore);
+    world.answer_with(3, Err(no_answer));
+    world.take(3, Change::MoveToTrash);
+    world.apply(3);
+    world.answer(3);
+    world.named(3, MINE);
+    assert!(world.data.refresh.is_empty());
+}
+
+/// All of 250 items under a viewer, with the items `numbers` moved to the Trash.
+fn trashed(numbers: &[usize]) -> World {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    for n in numbers {
+        world.look(*n as u64);
+        world.read_all();
+        world.take(*n, Change::MoveToTrash);
+        world.apply(*n);
+        world.answer(*n);
+        world.notice();
+    }
+    world.read_all();
+    world
+}
+
+fn departed(data: &Data) -> Vec<u64> {
+    data.departed.keys().copied().collect()
+}
+
+#[test]
+fn a_reload_under_a_viewer_keeps_the_departed_and_a_new_order_or_search_forgets_them() {
+    let mut world = trashed(&[0, 1, 2]);
+    assert!(world.data.reload().is_none());
+    world.follow();
+    assert_eq!(departed(&world.data), [0, 1, 2]);
+    assert_eq!(world.data.state.item_count, Some(250));
+    world.finish();
+    world.close();
+
+    let mut world = trashed(&[0, 1, 2]);
+    world.data.install_order(GridOrder::Random { seed: 1 });
+    assert!(departed(&world.data).is_empty());
+
+    let mut world = trashed(&[0, 1, 2]);
+    let search = GridSearch {
+        text: "red".into(),
+        everywhere: false,
+    };
+    let data = &mut world.data;
+    data.set_search(Some(search), TextUnits::Utf8).unwrap();
+    let job = data.begin_search_read().unwrap();
+    assert_eq!(departed(data), [0, 1, 2], "until its results are shown");
+    let read = SearchRead {
+        q: "red".into(),
+        scope: SearchScope::All,
+        scoped: false,
+        sort: Sort::Collection,
+    };
+    let answer = Answer {
+        total: 1,
+        until: Some(UNTIL),
+        tiles: vec![tile(9)],
+        orders: None,
+    };
+    data.search_answered(job.seq, SearchOutcome::Found(read, answer));
+    assert!(departed(data).is_empty());
+}
+
+#[test]
+fn a_departed_item_past_a_shortened_end_moves_up_to_it() {
+    let mut world = trashed(&[3, 247, 249]);
+    // Another device deleted the last hundred and ten.
+    for row in &mut world.rows[140..] {
+        row.deleted = true;
+    }
+    world.watched = false;
+    world.look(0);
+    assert!(world.data.reload().is_none());
+    world.data.follow_up();
+    let jobs = |data: &mut Data| {
+        data.fields = Step::Done;
+        data.plan()
+    };
+    let mut landed = 0;
+    while !world.data.items.learned {
+        let plan = jobs(&mut world.data);
+        let Some(Job::Page {
+            page: 0,
+            offset,
+            limit,
+            departures,
+            ..
+        }) = plan.first()
+        else {
+            panic!("the first read: {plan:?}");
+        };
+        let list: Vec<usize> = (0..140).filter(|n| *n != 3).collect();
+        let to = (*offset + *limit) as usize;
+        let answer = Answer {
+            total: 139,
+            until: Some(UNTIL),
+            tiles: (list[*offset as usize..to].iter())
+                .map(|n| tile(*n))
+                .collect(),
+            orders: None,
+        };
+        let asked = (world.data.generation, *departures);
+        world.data.answered(asked, ListKind::Items, 0, Ok(answer));
+        world.data.follow_up();
+        landed += 1;
+        assert!(landed < 4, "it settles");
+    }
+    assert_eq!(world.data.state.item_count, Some(142));
+    assert_eq!(departed(&world.data), [3, 140, 141]);
+    assert_eq!(world.data.departed[&140].item, id(247));
+    assert_eq!(world.data.departed[&141].item, id(249));
+}
+
+#[test]
+fn a_departed_item_the_library_has_again_is_departed_no_more() {
+    // Another device restored it: found by the first read of a reload, by a later one,
+    // and by the read again its notice asks for.
+    for (n, reload) in [(3, true), (230, true), (3, false), (230, false)] {
+        let mut world = trashed(&[n, 120]);
+        world.rows[n].trashed = false;
+        if reload {
+            world.look(0);
+            assert!(world.data.reload().is_none());
+            // Until its page is read, the pages after it are laid one off.
+            world.watched = false;
+        } else {
+            world.named(n, 2);
+        }
+        world.data.follow_up();
+        for _ in 0..40 {
+            world.data.viewing.insert(VIEWER, n as u64);
+            world.data.follow_up();
+            world.data.fields = Step::Done;
+            for job in world.data.plan() {
+                if let Job::Page {
+                    page,
+                    offset,
+                    limit,
+                    departures,
+                    ..
+                } = job
+                {
+                    let list = world.list(world.clock);
+                    let from = (offset as usize).min(list.len());
+                    let to = (from + limit as usize).min(list.len());
+                    let answer = Answer {
+                        total: list.len() as u64,
+                        until: Some(UNTIL),
+                        tiles: list[from..to].iter().map(|n| tile(*n)).collect(),
+                        orders: None,
+                    };
+                    let asked = (world.data.generation, departures);
+                    world
+                        .data
+                        .answered(asked, ListKind::Items, page, Ok(answer));
+                    world.data.follow_up();
+                }
+            }
+        }
+        assert_eq!(departed(&world.data), [120], "{n} {reload}");
+        world.finish();
+        world.close();
+    }
+}
+
+#[test]
+fn a_reload_under_a_viewer_reads_once_the_commands_out_are_answered() {
+    let mut world = trashed(&[]);
+    assert!(world.data.reload().is_none());
+    world.follow();
+    let asked = world.reads.len();
+    // One taken while the first read is out: that read is dropped.
+    world.take(3, Change::MoveToTrash);
+    world.compute(0);
+    world.land(0);
+    assert!(!world.data.items.learned);
+    assert_eq!((asked, world.reads.len()), (1, 0));
+    assert!(world.data.state.refreshing);
+    assert_eq!(world.data.tiles(0, 5), [0, 1, 2, 3, 4].map(tile));
+    world.apply(3);
+    world.answer(3);
+    assert_eq!(world.reads.len(), 1);
+    world.finish();
+    world.close();
+}
+
+#[test]
+fn the_pages_read_before_a_departed_item_was_found_again_are_read_again() {
+    let mut world = trashed(&[3]);
+    world.rows[3].trashed = false;
+    // The viewer's page is read first, one off.
+    world.data.shown = None;
+    world.look(230);
+    world.watched = false;
+    assert!(world.data.reload().is_none());
+    world.data.follow_up();
+    let read = |data: &mut Data, wanted: u32| {
+        data.fields = Step::Done;
+        for job in data.plan() {
+            let Job::Page {
+                page,
+                offset,
+                limit,
+                departures,
+                ..
+            } = job
+            else {
+                continue;
+            };
+            assert_eq!(page, wanted);
+            let to = (offset + limit).min(250);
+            let answer = Answer {
+                total: 250,
+                until: Some(UNTIL),
+                tiles: (offset..to).map(|n| tile(n as usize)).collect(),
+                orders: None,
+            };
+            let asked = (data.generation, departures);
+            data.answered(asked, ListKind::Items, page, Ok(answer));
+        }
+        data.follow_up();
+    };
+    read(&mut world.data, 2);
+    assert_eq!(world.data.tile_at(230), tile(229));
+    world.data.viewing.insert(VIEWER, 3);
+    world.data.items.pages.remove(&1);
+    // Found, and its page asked for again.
+    let mut plan = world.data.plan();
+    plan.retain(|job| matches!(job, Job::Page { page: 0, .. }));
+    let [Job::Page { departures, .. }] = plan[..] else {
+        panic!("{plan:?}");
+    };
+    let answer = Answer {
+        total: 250,
+        until: Some(UNTIL),
+        tiles: (0..99).map(tile).collect(),
+        orders: None,
+    };
+    let asked = (world.data.generation, departures);
+    world.data.answered(asked, ListKind::Items, 0, Ok(answer));
+    world.data.follow_up();
+    assert!(departed(&world.data).is_empty());
+    assert_eq!(world.data.state.item_count, Some(250));
+    world.data.viewing.insert(VIEWER, 230);
+    world.data.items.in_flight.clear();
+    let again = world.data.plan();
+    let two = |job: &Job| {
+        matches!(
+            job,
+            Job::Page {
+                page: 2,
+                offset: 200,
+                ..
+            }
+        )
+    };
+    assert!(again.iter().any(two), "{again:?}");
+}
+
+#[test]
+fn an_item_trashed_again_is_in_the_trash_a_reload_reads() {
+    let mut world = World::two_of_three(Data::new(Place::Trash, None));
+    for change in [Change::Restore, Change::MoveToTrash] {
+        world.take(3, change);
+        world.apply(3);
+        world.answer(3);
+    }
+    assert_eq!(departed(&world.data), [3], "newer than the snapshot");
+    assert!(world.data.reload().is_none());
+    assert!(departed(&world.data).is_empty());
+    world.follow();
+    world.finish();
+    world.close();
+}
+
+#[test]
+fn a_restore_out_when_the_viewer_closes_leaves_a_total_that_counts_it_in_doubt() {
+    let mut world = trashed(&[3]);
+    world.take(3, Change::Restore);
+    world.drop_viewer();
+    world.compute(0);
+    world.land(0);
+    assert!(world.data.items.learned);
+    assert!(world.data.in_doubt(250) && !world.data.in_doubt(249));
+}
+
+#[test]
+fn an_undo_in_the_trash_while_a_reload_reads_shows_no_pill() {
+    let mut world = World::two_of_three(Data::new(Place::Trash, None));
+    world.look(210);
+    world.read_all();
+    world.take(210, Change::Restore);
+    world.apply(210);
+    world.answer(210);
+    world.notice();
+    assert!(world.data.reload().is_none());
+    world.follow();
+    // It is trashed again, which puts it first, with the first read out.
+    world.take(210, Change::MoveToTrash);
+    world.apply(210);
+    world.answer(210);
+    assert!(!world.data.items.learned);
+    world.read_all();
+    world.notice();
+    assert!(!world.data.state.may_have_changed);
+    assert_eq!(world.data.tile_at(0), tile(210));
+    assert_eq!(world.data.tile_at(210), tile(209));
+    world.finish();
+    world.close();
+}
+
+#[test]
+fn a_late_notice_after_the_reload_of_its_answer_shows_no_pill() {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    world.data.viewers.clear();
+    world.watched = false;
+    world.take(3, Change::MoveToTrash);
+    world.apply(3);
+    world.answer(3);
+    assert_eq!(world.data.generation, 2);
+    world.data.viewers.insert(VIEWER);
+    world.read_all();
+    assert!(!world.holds(3));
+    world.notice();
+    assert!(!world.data.state.may_have_changed);
+}
+
+#[test]
+fn a_notice_before_the_answer_for_an_item_not_read_again_yet_shows_no_pill() {
+    let mut world = stale_page();
+    // It stays in All.
+    world.take(210, Change::MarkTriaged);
+    world.apply(210);
+    world.notice();
+    assert!(!world.data.state.may_have_changed);
+    world.answer(210);
+    assert!(!world.data.state.may_have_changed);
+    world.finish();
+    world.close();
+}

@@ -103,8 +103,8 @@ platform, and leaves rendering and navigation to each toolkit.
   Edits to the item the viewer shows (its tags, title, description and field values) are
   built (`vm-item-editing`), as [Editing an item](#editing-an-item) designs them
   ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). Changing an
-  item's state (the Inbox, the Trash) is designed and not built:
-  [An item's state](#an-items-state)
+  item's state (the Inbox, the Trash) is built (`vm-item-states`), but for what a grid
+  does at it: [An item's state](#an-items-state)
   ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)). Selection and
   slideshow sequencing and timing are added in M3. Each comes after its design slice
   ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
@@ -353,14 +353,15 @@ waits for.
 Designed for both apps by `design-gnome-trash-inbox`
 ([interaction.md](interaction.md#acting-on-an-items-state),
 [decision 0083](../decisions/0083-how-the-gnome-app-acts-on-one-items-state.md)), and
-not built yet: `vm-item-states` builds the commands and what the state gives,
-`vm-viewer-run` the grid under an open viewer. GNOME is its first user
+built by `vm-item-states` and, for the grids, `vm-viewer-run`: all of it is as the code
+has it. GNOME is its first user
 ([gnome-screens.md](gnome-screens.md#an-items-state)). Android's screens, designed in
 M4, and M3's selection are to need nothing changed here, only added. The server is used
 as it is: `PATCH /api/items/{id}`, `DELETE /api/items/{id}`, `POST /api/trash/empty` and
 the `purge` job's events ([server.md](server.md#trash)).
 
-**The commands** are the `ShellModel`'s, since they are true of the library and not of
+**The commands** are the `ShellModel`'s (their error and their queue in
+`hoard_core`'s `states`, shared by every view-model), since they are true of the library and not of
 a screen: a tile's menu has no viewer, and a selection will have neither. They are
 async and answer a typed error, as the viewer's edits do. Each names its item by id, the
 string `ViewerItem::id` and a tile give (text that is no id answers `Gone`), acts in the
@@ -386,7 +387,7 @@ impl ShellModel {
 
 #[derive(uniffi::Error)]
 pub enum StateError {
-    /// The core has no library to ask.
+    /// The core has no library to ask, or keeps no token for the one it has.
     NoLibrary,
     /// A 403: the role may not triage, or may not delete for good.
     NotAllowed,
@@ -437,9 +438,7 @@ pub enum StateError {
   In it `item` keeps its id and title and has no file, and `details` are `None`. A
   notice naming the item reads it again, as for `Gone`, and the viewer is `Ready` once
   it is out of the Trash. Until an app's own slice draws it (GNOME's
-  `gnome-item-states`, Android's in M4), the app shows `Trashed` as it shows `Gone`:
-  `vm-item-states` adds that arm where each app matches the status, and changes
-  nothing else in an app.
+  `gnome-item-states`, Android's in M4), each app shows `Trashed` as it shows `Gone`.
 
 **The rules.**
 
@@ -448,7 +447,9 @@ pub enum StateError {
    polled after the app has stepped.
 2. **Taken at its first poll, and the core's from then.** Dropping the future stops
    waiting for the answer and does not stop the command. A step, a dropped viewer and
-   a dropped grid cancel nothing.
+   a dropped grid cancel nothing. Should the task that sends an item's commands panic,
+   those not yet answered answer `Failed`, the grids and viewers are told so, and a
+   later one is sent as usual.
 3. **In order.** Commands to one item are sent one at a time, in the order taken, so
    an undo is sent after what it undoes. They do not wait for that item's edits, which
    change other parts of it, and `empty_trash` waits for nothing.
@@ -467,7 +468,10 @@ The library sends no notice when it changed nothing, the item being already in t
 state asked for, nor when the item is gone, so the notice is not all a grid goes by:
 when a command is answered well or with `Gone`, each grid of that library with no
 viewer open that still holds the item, loaded, in a place the command takes it out
-of, reloads the same way.
+of, reloads the same way. A well answer for an item not loaded in the grid's
+generation, while its first reads are out, makes one more reload wait for them, with a
+viewer open too: they may be from before the change. For the same reason a well answer
+while a search's first read is out has the search read again once it is installed.
 
 **A grid under an open viewer** does not reload, so that the run being gone through
 does not move (owner, 2026-12-23). It must still read on correctly: the library's
@@ -477,7 +481,10 @@ start one item late for each item that left before it. So:
 
 - **The core tells its grids what it did.** When a command is answered well, every grid
   of that library with a viewer open learns the item and the change, in the core, not
-  from the notice. A grid that holds the item, loaded, and that the item leaves by the
+  from the notice (`states::Observer`: `taken` before the command can be sent,
+  `answered` before its future is; `grid::departed` has the rules). A grid is told
+  before the viewers over it, so when a command's future answers, `tile_after` is right.
+  A grid that holds the item, loaded, and that the item leaves by the
   change, keeps it as **departed**. An item leaves: every grid but the Trash's when it
   is moved to the Trash; the Trash's grid when it is restored or deleted; the Inbox's
   grid, and a search of the Inbox in the scope of the Inbox, when it is marked triaged.
@@ -488,21 +495,66 @@ start one item late for each item that left before it. So:
   before it**, and laid at the positions of the run, around the departed ones. The
   total the library answers is held against the count less the departed. A page that
   holds departed items and is read again (a change from elsewhere, or after the cache
-  dropped it) keeps them where they are.
+  dropped it) keeps them where they are. A page with an item whose command is not
+  answered is not dropped from the cache.
+- **A range that may hold a change not answered yet is dropped**, and asked for again
+  after the next answer to any command: the library may have made the change, and the
+  items would be laid one place off. It is one whose total is not the expected one
+  while a command is out that would take out an item loaded or bring back one departed
+  (owner, 2026-12-23), and any while a command of each of the two kinds is out, since
+  the two changes hide each other in the total. On a poor connection such a page stays
+  `Waiting`, or as it was, until the command is answered, 30 seconds at most.
 - **An undo takes the item out of the departed**: `restore` or `return_to_inbox`
-  answered well for a departed item of a grid that it would come back into. The item
-  is taken to be where it was, which is so in every order but Changed (below).
+  answered well for a departed item of a grid that it would come back into. A departed
+  item's state follows every command answered well, and it comes back only when it
+  belongs again: in the Inbox, one marked triaged and then trashed does not by
+  `restore` alone. Nothing comes back into the Trash's grid, where an item trashed
+  again is newer than the snapshot, nor does a deleted item anywhere. The item
+  is taken to be where it was, which is so in every order but Changed (below). Its
+  page, if read in this generation, is read again in place, which sets `may_have_changed`
+  when it did not come back there.
 - **The library's notice of the command** comes on the stream, and may come before the
-  command's answer. One that carries this device and names only items with a command
-  of this device not yet answered, or answered and accounted for, changes nothing in a
-  grid under an open viewer. Any other notice is met as it is today.
-- **A range asked for before a departure was recorded and answered after it** is
-  dropped and asked for again.
-- **A reload, a new order or a search the app asks for** forgets the departed, as the
-  drop of the last viewer does.
+  command's answer. Of one that carries this device, a grid under an open viewer leaves
+  alone the items departed, those, loaded, that a command not yet answered would take
+  out, and those of a page not read again yet with any command not yet answered; it meets
+  the notice for the others, if any, as another device's. When the command whose notice
+  was left alone then fails, or does not take the item out, the notice is met at the
+  answer.
+- **A range asked for before a departure or a return was recorded and answered after
+  it** is dropped and asked for again at once. A read that failed is met as a failure
+  whenever it was asked for.
+- **A reload in the same order keeps the departed** while a viewer is open, whoever asked
+  for it: the app, or the core for a change it could not place
+  ([decision 0091](../decisions/0091-a-reload-under-a-viewer-keeps-the-departed.md)). They
+  stay at their positions, the count is what the new reads say and the departed, and
+  `position` and what a step shows stay as they were. An item loaded whose page is not
+  read again yet departs, at a command's answer, from the position it was held at, as any
+  other. The first read of the items is dropped, and asked for again after the next answer
+  to any command, while a command is out that would take out an item loaded or bring back
+  one departed: no total is known to hold it against, and the old tiles stay meanwhile.
+  Should another device have shortened the list so far that a departed item would lie past
+  its end, it moves up to the end. A departed item that an answer holds is departed no
+  more, and the pages from its position on are read again, having perhaps been asked for
+  one place off; one trashed again, in the Trash's grid, is so from the reload on.
+- **A new order and a new search forget the departed**, as does the end of a search and a
+  refused order: the run is another one, and the viewer keeps its position in it.
+- **A stray** is an item with a command not yet answered that the grid held in another
+  run: one from before a new order or search, or before a reload with no viewer open.
+  Whether the new reads count it is not known, nor where it is. While it is not loaded,
+  its command counts as one that may change the total, and the notice of it is left alone.
+  Its answer, well, where the change takes the item out or brings it in, reloads the grid
+  once the first reads have landed, which under a viewer opened meanwhile closes the run
+  up by that item. Loaded before the
+  answer, it departs as any other. An item the grid never held reloads nothing. The late
+  notice of a command answered well, for an item the grid had accounted for and has not
+  read in this generation, is left alone too.
+- **A departed item whose command got no answer** (`NoAnswer`) is uncertain, since the
+  library may have brought it back: its next notice is met as another device's, unless a
+  command answered well came first.
 - **When the last viewer of the grid is dropped**, a grid with departed items forgets
   them, positions and count becoming what the library holds, and reloads at once,
-  keeping what is shown in place, as for any change of this device's own.
+  keeping what is shown, moved up, until the new tiles answer, as for any change of this
+  device's own.
   `may_have_changed` is not set for them, so no pill shows.
 - **`ViewerState::tile`** is as it was: the tile the grid holds for the item while the
   viewer is open, departed items included, as `position` and `count` are, so the
@@ -511,15 +563,21 @@ start one item late for each item that left before it. So:
 - **`ViewerState` gains `tile_after: Option<u64>`**: the tile the grid will hold for
   the item once its last viewer is dropped, counting no departed item before it. For
   an item that is itself departed it is the tile that takes its position, or the last
-  tile when it was the last. An app that leaves the viewer scrolls to it and puts its
+  tile when it was the last. `None` when the grid will hold no item, for a viewer of
+  one item, and until the counts are known. An app that leaves the viewer scrolls to
+  it and puts its
   focus there.
 - **What the core cannot tell has left** is not departed: an item marked triaged while
   viewed in a search or a smart collection whose query asks for the Inbox, an edit
   that takes an item out of the tag or the search it is viewed in, and any change from
   another device. Nor does it follow an item that moves or arrives: in a grid ordered
   by Changed every change of state, an undo included, takes the item to an end of the
-  order ([data-model.md](data-model.md#state)); and an undo may put an item back into
-  a grid that does not hold it as departed, its viewer having been opened since. The
+  order ([data-model.md](data-model.md#state)); an undo may put an item back into
+  a grid that does not hold it as departed, its viewer having been opened since; an item
+  trashed again comes first in the Trash's grid once that is reloaded, which moves those
+  before its old place down by one; and a command still out when the last viewer closes,
+  or the grid reloads without one, closes up the run of a viewer opened before the grid
+  has caught up. The
   grid `may_have_changed`, as today, and ranges read afterwards under the viewer are
   shifted (issue #315).
 
@@ -527,12 +585,25 @@ start one item late for each item that left before it. So:
 the shell's stream, whichever device asked for the emptying:
 
 - `started` makes it `Running` with nothing done, and `progress` gives `done` and
-  `total`. `retrying` and `requeued` leave it `Running` as it was.
-- `succeeded` makes it `No`, unless another `purge` job is known and not ended.
-  `failed` makes it `Failed`, which stays until an emptying next starts, the active
-  library changes, or the stream is reset or connected anew.
+  `total`. `retrying` and `requeued` leave it `Running` as it was. Any of them makes a
+  job not known before known, and the state `Running` if it was not.
+- `succeeded` makes it `No`, unless another `purge` job is known and not ended: it is
+  then `Running` with nothing done and no total, since the figures were the ended
+  job's.
+  `failed` makes it `Failed`, of a job not known before too. That stays until the
+  library or the stream says more: any event of another emptying but a happening this
+  build does not know, an answer of `empty_trash()`, a change of the active library, a
+  reset or a new connection. So with another job known, `started`, `progress`,
+  `retrying` and `requeued` of it make the state `Running`, and its `succeeded` makes it
+  `No`, since that emptying took everything trashed before it, or `Running` with a third
+  known.
+- A happening this build does not know changes nothing.
 - `empty_trash()` answered well makes it `Running` at once, from the job the library
-  answered, so nothing waits for `started`.
+  answered, so nothing waits for `started`. The answer may come after the job's own
+  events: one whose job has already ended, or that was asked for before the latest
+  connection, reset or change of library, changes nothing.
+- The events are followed only while a listener watches the shell. With none,
+  `empty_trash()` answered well leaves it `Running` until the next watch connects.
 - A `reset` and a new connection make it `No`: an emptying still under way says so
   with its next event.
 - The Trash's grid needs nothing for it: each batch's notice carries the device that
@@ -542,8 +613,8 @@ the shell's stream, whichever device asked for the emptying:
 - A library stopped while it empties takes the job up again when it next starts
   ([server.md](server.md#jobs)), and says so with `started`.
 
-**In the developer client:** `hoard-dev` has a command for each call already;
-`vm-item-states` adds none unless one is missing then.
+**In the developer client:** `hoard-dev` has a command for each call: `item-change`,
+`item-delete` and `empty-trash`.
 
 **What stays in the app:** the dimmed tile; stepping the viewer after a command; the
 toasts, their Undo and which toast is the latest; the two questions before a delete;
@@ -766,11 +837,14 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
   `server_version` (the server's, `None` until read, and again after a switch), `role`
   (`None` until read), `abilities`, `inbox_count` and `collections` (the top-level ones,
   in their manual order: `ShellCollection` with `id`, `name` and `kind`, regular, smart
-  or `Other`; each `None` until read) and `connection`. `Abilities` are six booleans,
+  or `Other`; each `None` until read), `connection` and `emptying` (a `TrashEmptying`:
+  `No`, `Running { done, total }` or `Failed`, made from the `purge` jobs' events by the
+  rules of [An item's state](#an-items-state)). `Abilities` are eight booleans,
   all false until read: `add` (`edit_items`), `make_collection`
   (`create_tags_and_collections`), `see_trash` (`triage`), `administer`
-  (`administer`), `edit` (change an item's tags and fields: `edit_items`) and
-  `make_tags` (`create_tags_and_collections`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
+  (`administer`), `edit` (change an item's tags and fields: `edit_items`),
+  `make_tags` (`create_tags_and_collections`), `triage` (`triage`) and
+  `delete_for_good` (`empty_trash`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
   { next_attempt_in_ms, held_back }` (the addresses the platform's [gate](#addresses) held back at the last choice) or `Ended { reason }`, the reason `DeviceRevoked` (a 401) or
   `Refused { status, detail }`: an end reaches Kotlin as a state, not as an error.
   `watch(listener)` and `unwatch(id)` take a `ShellListener`; while at least one
@@ -810,7 +884,14 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
   read, or a reload's, if another collection was made meanwhile or the active library
   changed. Failures are a
   `MakeCollectionError`: `NoLibrary`, `InvalidName`, `NameTaken`, `ParentGone`,
-  `NotAllowed`, `NoAnswer`, `Failed`. `last_shown()` and `keep_last_shown(place,
+  `NotAllowed`, `NoAnswer`, `Failed`.
+  `move_to_trash(item)`, `restore(item)`, `mark_triaged(item)`, `return_to_inbox(item)`,
+  `delete_for_good(item)` and `empty_trash()` answer `Result<(), StateError>` by the
+  rules of [An item's state](#an-items-state). The first five are queued at their first
+  poll by library, device and item, in one queue the view-models share; one task of the
+  core's own per item sends them one request at a time. At an answer the open viewers
+  are told first, then the command leaves the queue, then its future is answered.
+  `empty_trash` has a task of its own and waits for no other command. `last_shown()` and `keep_last_shown(place,
   position)` read and save, at once, the place and position last shown for the active
   library; `Place` is `All`, `Inbox`, `Trash`, `Collections`, `Tags`, `Collection { id }`
   or `Tag { id }`, and the app calls `keep_last_shown` when it wants the place kept
@@ -959,28 +1040,39 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
     lists alone where the place's read and the fields are kept, as above. A reload keeps
     the old tiles shown until the list's first read answers, drops the old pages outside
     the shown ones then, and keeps those until their new page replaces them; `set_order`
-    clears the tiles. Reads of an earlier generation still out count toward the two in
+    clears the tiles. A page of items is asked for at the library's offset, less the items
+    departed before it, and laid around those in it
+    ([A grid under an open viewer](#an-items-state)). Reads of an earlier generation
+    still out count toward the two in
     flight until they answer. A
-    later page whose answer has another count than the list's sets `may_have_changed`,
+    later page whose answer has another count than the list's, less the departed, sets
+    `may_have_changed` (or is dropped while a command of this device may explain it),
     and an empty later page is asked for again only at the next `show`. The cache holds
     40 pages of items, and past that drops the page farthest from the first shown tile,
     never one that the last `show` would read again (the shown pages and the one either
-    side), so a `show` wider than the bound holds what it shows.
+    side) nor one with an item whose command is not answered, so a `show` wider than
+    the bound holds what it shows.
   - **What may have changed.** The grid holds a `Subscription` to the library's shared
     stream for its life. An `items_changed` that names `all` or a place this build does
     not know touches All, a collection, a tag and the two top levels; one naming `inbox`
     touches the Inbox and `trash` the Trash; any other is ignored. One made by the
     grid's own device reloads at once, keeping what is shown in place (while a viewer is
-    open it is met as another's, below); while a generation's
+    open it is met as another's, below, but for the items this device took out); while a
+    generation's
     first reads are out it starts no new one but marks one more reload, begun when they
     have answered or failed, so a burst of notices costs one reload in flight and one
-    after it. A grid never sees a [processing](server.md#items) item, and no notice
+    after it. A reload of this device's own change, at once or waiting, keeps a search's
+    failure, with `SearchAnswer::Failed`; the place is then read once the search is ended
+    or a new one's read begins. A grid never sees a [processing](server.md#items)
+    item, and no notice
     names one: an item enters a grid, its thumbnail made, with the notice that makes it
     ready. Another's, or the server's own, whose items are all loaded in this
     generation, makes the pages holding them be read again with the same snapshot; the
     page is applied in place (`tiles_version` rises) only if its count and its items,
     in order, are the stored page's, so a title or a badge changes in place and an item
-    that left or moved sets `may_have_changed` instead. A change to a page whose refresh
+    that left or moved sets `may_have_changed` instead, as does such a read that fails. A
+    page dropped from the cache while its read was out is kept as any page read. A
+    change to a page whose refresh
     read is already out reads that page once more after the read answers, since the read
     may have begun before the change. Any other that touches the place,
     and `reset` (`react_to_reset`), set `may_have_changed`, which
@@ -1005,7 +1097,9 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
   first item at or after it, once the children are counted. `state()` is a
   `ViewerState`: `position` and `count` (among the grid's items, children not counted;
   `None` for one item, and `count` until the grid's count is known), `tile` (the grid's
-  tile for the position, to scroll the grid to), `has_previous` and `has_next`, `item`,
+  tile for the position, to scroll the grid to), `tile_after` (the tile the grid will hold
+  for the item once its last viewer is dropped, [An item's state](#an-items-state)),
+  `has_previous` and `has_next`, `item`,
   `status` and `details`. `item` is a `ViewerItem { id, kind, title, thumbnail }` at
   once from the grid's tile, then, once the item is read, with its thumbnail from the
   same version as the file, and with `file` (`ViewerFile`: the `HttpRequest`
@@ -1016,7 +1110,8 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
   page's version with `original: true`, the
   [original](data-model.md#items-and-their-files) kept beside its conversion, for Open
   Original in Another App; `None` when the page has none, from a grid's tile and until
-  read. For one item it is `None` until read. `type_name` is from a table of the media
+  read; and with `in_inbox` and `trashed`, each `None` until read and then what the
+  library holds. For one item it is `None` until read. `type_name` is from a table of the media
   types the probe knows, the convertible formats' included (PNG, JPEG, JPEG XL, HEIC,
   HEIF, TIFF, ICO, Matroska, ...), else the file name's extension: named for the
   convertible formats whose capitals are not their name (`jxl` is JPEG XL, as the probe
@@ -1025,8 +1120,11 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
   it. `kind` is one of the four kinds (`ItemKind`: `Image`, `Animation`, `Video`,
   `Audio`), with `Other` only what a kind this build does not know becomes.
   `ViewerStatus` is
-  `Loading`, `Ready`, `Failed { reason, can_retry }` (the grid's `GridFailure`) or
-  `Gone` (a 404, or the item in the Trash where the grid is not the Trash). `details`
+  `Loading`, `Ready`, `Failed { reason, can_retry }` (the grid's `GridFailure`),
+  `Gone` (a 404) or `Trashed` (the item in the Trash where the grid is not the Trash, a
+  viewer of one item included: `item` keeps its id, kind, title and thumbnail, with
+  `in_inbox` and `trashed` as read, and has no file, attachments or original, and
+  `details` are `None`). `details`
   are `Details { title, description, tags, collections, fields, files }` read with the
   item: tags and collections with their id, name and path (`PathStep`s), and `fields`
   every field, listed by `details_fields(item, fields)` (`hoard_core::viewer`, which the
@@ -1061,12 +1159,17 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
     grid's reason (`NoAnswer`, can be retried), and `retry()` asks for the page again.
     The item shown is fixed by the tile found, not by the position: while a viewer is
     open **nothing moves**, so a notice made by this device does not reload the grid but
-    is met as another device's is (the loaded pages of the items it names read again in
+    is met as another device's is, but for the items this device's commands took out,
+    which keep their places (the loaded pages of the items it names read again in
     place, `may_have_changed` when one moved or left or is not loaded; this device's
-    `tags_changed` is left alone), and only `count` and `has_next` follow the grid. A reload, a new order or a search the app asks for still moves the
-    grid, and the viewer then shows whatever is at its position. `count` is `None` until
-    the grid's count is known (and for one item); `tile`, `has_previous` and `has_next`
-    follow the position. A position past the last item, as a tile opened or a `go(n)`
+    `tags_changed` is left alone), and only `count` and `has_next` follow the grid. A new order, a
+    search, or a reload of a place another device changed may still move the grid under
+    the viewer, which keeps its position and the item it shows until it steps; what this
+    device took out keeps its place over a reload. `count` is `None` until
+    the grid's count is known (and for one item); `tile`, `tile_after`, `has_previous` and
+    `has_next` follow the position. When the last viewer is dropped, a grid with items
+    departed takes them out and reloads. A position past the last item, as a tile
+    opened or a `go(n)`
     given before the count is known, becomes the last item once it is (only an empty
     grid is `Gone`). `next()`, `previous()` and `go(position)` (clamped likewise; nothing
     for one item) begin a step: the item is the new tile's at once and its read starts.
@@ -1077,9 +1180,11 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
     `tags_changed`, `collections_changed`, `fields_changed` or `me_changed` read it again
     and replace its file and details in place; a failure of that read leaves what is
     shown, and the read stays owed: it is made again at the stream's next event or change
-    of connection, and at `retry()` (owner's choice, 2026-12-18, with `vm-item-editing`, issue #193). A 404, or an item in the Trash, is `Gone`, and `next()` and `previous()` still
-    move on; a notice naming a gone item reads it again, and if it is there and not
-    trashed (or the grid is the Trash) the viewer is `Ready` again. Other notices are the grid's. `retry()` clears a failure, reads the item
+    of connection, and at `retry()` (owner's choice, 2026-12-18, with `vm-item-editing`, issue #193). A 404 is `Gone` and an item in the Trash `Trashed`, and `next()` and `previous()` still
+    move on; a notice naming such an item reads it again, and if it is there and not
+    trashed (or the grid is the Trash) the viewer is `Ready` again. The answer to a
+    command on the state of the item shown, well or not, reads it again too, with no
+    notice needed. Other notices are the grid's. `retry()` clears a failure, reads the item
     again and reloads the grid if its first read failed.
   - **Editing** (`hoard_core::viewer`). `add_tag(item, TagToAdd)`,
     `remove_tag(item, tag)`, `set_field(item, key, DetailsValue)` and
@@ -1100,7 +1205,8 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
     is `NotAllowed`, a 404 `Gone`, a 400 `Refused`, no connection, a time limit, a lost
     connection or a 5xx `NoAnswer`, anything else `Failed`. `ViewerItem::title` follows
     `details.title`, else the file's name; on a step to an item with a title edit out, the
-    tile's item takes the edit's title at once. `field_kind(key, fields)` is the kind
+    tile's item takes the edit's title at once, and so does an item with no `details` (in
+    the Trash, or not read yet) when the edit is taken. `field_kind(key, fields)` is the kind
     `set_field` takes for a key.
   - `watch(listener)` and `unwatch(id)` take a `ViewerListener` as the grid's do. Dropping
     the viewer stops its tasks and starts no read; the edits it took are still sent.

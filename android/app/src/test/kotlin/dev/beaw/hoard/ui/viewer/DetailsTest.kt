@@ -227,7 +227,7 @@ class DetailsTest {
     // --- The state of the section: on numbers, so on virtual time ---
 
     private fun viewer(details: Details? = null, status: ViewerStatus = ViewerStatus.Ready) =
-        ViewerState(0uL, 1uL, 0uL, false, false, null, status, details)
+        ViewerState(0uL, 1uL, 0uL, 0uL, false, false, null, status, details)
 
     @Test
     fun the_details_are_shown_once_read() {
@@ -250,6 +250,7 @@ class DetailsTest {
         val final = viewer(status = ViewerStatus.Failed(GridFailure.NotAllowed, false))
         assertEquals(DetailsState.Failed(false), detailsState(final, 0, 10))
         assertEquals(DetailsState.Failed(false), detailsState(viewer(status = ViewerStatus.Gone), 0, 10))
+        assertEquals(DetailsState.Failed(false), detailsState(viewer(status = ViewerStatus.Trashed), 0, 10))
     }
 
     @Test

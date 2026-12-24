@@ -76,7 +76,7 @@ pub fn tags_focus_goes(state: PaneState) -> FocusGoes {
 /// for for a second.
 pub fn pane_state(state: &ViewerState, waited_a_second: bool) -> PaneState {
     match &state.status {
-        ViewerStatus::Gone => PaneState::Gone,
+        ViewerStatus::Gone | ViewerStatus::Trashed => PaneState::Gone,
         _ if state.details.is_some() => PaneState::Ready,
         ViewerStatus::Failed { can_retry, .. } => PaneState::Failed {
             can_retry: *can_retry,
@@ -569,6 +569,7 @@ mod tests {
             position: Some(0),
             count: Some(1),
             tile: Some(0),
+            tile_after: Some(0),
             has_previous: false,
             has_next: false,
             item: None,
@@ -631,6 +632,10 @@ mod tests {
         );
         assert_eq!(
             pane_state(&state(ViewerStatus::Gone, true), false),
+            PaneState::Gone
+        );
+        assert_eq!(
+            pane_state(&state(ViewerStatus::Trashed, false), false),
             PaneState::Gone
         );
     }

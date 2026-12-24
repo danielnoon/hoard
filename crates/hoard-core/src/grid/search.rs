@@ -368,9 +368,9 @@ impl Data {
                 self.children = List::default();
                 self.items = List::default();
                 self.apply_mode();
-                let generation = self.generation;
+                let asked = (self.generation, self.departures);
                 // A search's answer says nothing of the place's order.
-                let _ = self.answered(generation, ListKind::Items, 0, Ok(answer));
+                let _ = self.answered(asked, ListKind::Items, 0, Ok(answer));
                 // What touched the search while its first read was out.
                 let after = std::mem::take(&mut self.after_install);
                 if after.reload {

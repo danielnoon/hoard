@@ -131,3 +131,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0088](0088-uniffi-upgrades-wait-for-both-generators.md) | UniFFI's version moves only when the Kotlin and C# generators both support it | Accepted |
 | [0089](0089-windows-device-tokens-are-kept-in-credential-manager.md) | The Windows app keeps device tokens in Credential Manager | Accepted |
 | [0090](0090-the-windows-apps-library-is-removed-with-the-app.md) | The Windows app's library is removed with the app, as the GNOME app's is | Accepted |
+| [0091](0091-a-reload-under-a-viewer-keeps-the-departed.md) | A reload under an open viewer keeps the items this device took out at their places | Accepted |

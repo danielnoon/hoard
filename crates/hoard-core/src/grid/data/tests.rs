@@ -101,7 +101,10 @@ fn the_first_read_of_a_list_is_the_page_the_first_shown_tile_is_in() {
         vec![Job::Page {
             list: ListKind::Items,
             page: 2,
-            until: None
+            until: None,
+            offset: 200,
+            limit: 100,
+            departures: 0,
         }]
     );
     // Only one read of an unlearned list at a time, whatever is shown meanwhile.
@@ -154,12 +157,18 @@ fn a_place_with_children_reads_the_first_page_of_each_until_the_count_is_known()
                 Job::Page {
                     list: ListKind::Children,
                     page: 0,
-                    until: None
+                    until: None,
+                    offset: 0,
+                    limit: 100,
+                    departures: 0,
                 },
                 Job::Page {
                     list: ListKind::Items,
                     page: 0,
-                    until: None
+                    until: None,
+                    offset: 0,
+                    limit: 100,
+                    departures: 0,
                 },
             ])
             .collect::<Vec<_>>()
@@ -371,15 +380,10 @@ fn the_state_follows_the_reads_a_library_that_has_nothing_is_empty() {
     assert_eq!(inbox.state.status, GridStatus::Loading);
 }
 
-fn answer(
-    total: u64,
-    offset: u64,
-    tiles: Vec<Tile>,
-) -> Result<crate::grid::Answer, crate::api::ClientError> {
+fn answer(total: u64, tiles: Vec<Tile>) -> Result<crate::grid::Answer, crate::api::ClientError> {
     Ok(crate::grid::Answer {
         total,
         until: Some(9),
-        offset,
         tiles,
         orders: None,
     })
@@ -390,16 +394,16 @@ fn a_later_page_that_disagrees_with_the_count_or_is_empty_is_not_asked_for_in_a_
     let mut data = learned(250);
     data.shown = Some((200, 20));
     data.items.in_flight.insert(2);
-    data.answered(1, ListKind::Items, 2, answer(250, 200, page(200, 50)));
+    data.answered((1, 0), ListKind::Items, 2, answer(250, page(200, 50)));
     assert!(!data.state.may_have_changed);
     // The place shrank under the snapshot: the page is empty and the count differs.
     data.items.in_flight.insert(1);
-    data.answered(1, ListKind::Items, 1, answer(120, 100, vec![]));
+    data.answered((1, 0), ListKind::Items, 1, answer(120, vec![]));
     assert!(data.state.may_have_changed);
     assert!(data.items.failed.contains_key(&1));
     // An empty page whatever the total is asked for again only at the next show.
     data.items.in_flight.insert(3);
-    data.answered(1, ListKind::Items, 3, answer(250, 300, vec![]));
+    data.answered((1, 0), ListKind::Items, 3, answer(250, vec![]));
     assert!(data.items.failed.contains_key(&3));
     assert!(pages(&data.plan()).is_empty());
 }
@@ -416,7 +420,7 @@ fn a_refresh_is_not_lost_to_a_children_answer_of_the_same_page_number() {
     data.store(ListKind::Items, 0, page(0, 1));
     data.refresh.insert(0);
     data.children.in_flight.insert(0);
-    data.answered(1, ListKind::Children, 0, answer(1, 0, vec![child(1)]));
+    data.answered((1, 0), ListKind::Children, 0, answer(1, vec![child(1)]));
     assert!(data.refresh.contains(&0));
 }
 
@@ -430,7 +434,7 @@ fn a_refreshed_page_changes_in_place_only_if_no_item_moved() {
     }
     data.refresh.insert(0);
     data.items.in_flight.insert(0);
-    data.answered(1, ListKind::Items, 0, answer(3, 0, renamed.clone()));
+    data.answered((1, 0), ListKind::Items, 0, answer(3, renamed.clone()));
     assert_eq!(data.items.pages[&0].tiles, renamed);
     assert!(!data.state.may_have_changed);
     assert!(data.state.tiles_version > 0);
@@ -445,10 +449,22 @@ fn a_refreshed_page_changes_in_place_only_if_no_item_moved() {
         data.refresh.insert(0);
         data.items.in_flight.insert(0);
         data.state.may_have_changed = false;
-        data.answered(1, ListKind::Items, 0, answer(total, 0, tiles));
+        data.answered((1, 0), ListKind::Items, 0, answer(total, tiles));
         assert_eq!(data.items.pages[&0].tiles, renamed, "{total}");
         assert!(data.state.may_have_changed, "{total}");
     }
+}
+
+#[test]
+fn a_page_read_again_that_fails_may_have_changed() {
+    let mut data = learned(3);
+    data.store(ListKind::Items, 0, page(0, 3));
+    data.ask_refresh([0]);
+    let _ = data.plan();
+    let failed = Err(crate::api::ClientError::Protocol { detail: "x".into() });
+    data.answered((1, 0), ListKind::Items, 0, failed);
+    assert!(data.state.may_have_changed);
+    assert_eq!(data.items.pages[&0].tiles, page(0, 3));
 }
 
 #[test]
@@ -460,17 +476,17 @@ fn a_change_met_while_its_pages_refresh_is_out_is_read_again_after_it() {
     // A second change to the page comes while the first refresh's read is out: that
     // read may have begun before it, so its answer must not end the refresh.
     data.ask_refresh([0]);
-    data.answered(1, ListKind::Items, 0, answer(3, 0, page(0, 3)));
+    data.answered((1, 0), ListKind::Items, 0, answer(3, page(0, 3)));
     assert!(data.refresh.contains(&0));
     assert_eq!(pages(&data.plan()), [(ListKind::Items, 0)]);
-    data.answered(1, ListKind::Items, 0, answer(3, 0, page(0, 3)));
+    data.answered((1, 0), ListKind::Items, 0, answer(3, page(0, 3)));
     assert!(!data.refresh.contains(&0));
 
     // A change met before the read is sent needs no second read.
     data.ask_refresh([0]);
     data.ask_refresh([0]);
     assert_eq!(pages(&data.plan()), [(ListKind::Items, 0)]);
-    data.answered(1, ListKind::Items, 0, answer(3, 0, page(0, 3)));
+    data.answered((1, 0), ListKind::Items, 0, answer(3, page(0, 3)));
     assert!(!data.refresh.contains(&0));
 
     // A failed read ends what it was asked for as before, but not a later change.
@@ -478,7 +494,7 @@ fn a_change_met_while_its_pages_refresh_is_out_is_read_again_after_it() {
     let _ = data.plan();
     data.ask_refresh([0]);
     data.answered(
-        1,
+        (1, 0),
         ListKind::Items,
         0,
         Err(crate::api::ClientError::Protocol { detail: "x".into() }),
@@ -490,7 +506,7 @@ fn a_change_met_while_its_pages_refresh_is_out_is_read_again_after_it() {
     // A page evicted while its read was out is not read again.
     data.ask_refresh([0]);
     data.items.pages.remove(&0);
-    data.answered(1, ListKind::Items, 0, answer(3, 0, page(0, 3)));
+    data.answered((1, 0), ListKind::Items, 0, answer(3, page(0, 3)));
     assert!(!data.refresh.contains(&0));
     assert!(data.refresh_again.is_empty());
 }
@@ -505,9 +521,9 @@ fn reads_of_an_earlier_generation_count_toward_the_limit_until_they_answer() {
     data.items.learned = true;
     data.items.until = Some(9);
     assert!(pages(&data.plan()).is_empty());
-    data.answered(1, ListKind::Items, 2, answer(1000, 200, page(200, 100)));
+    data.answered((1, 0), ListKind::Items, 2, answer(1000, page(200, 100)));
     assert_eq!(pages(&data.plan()).len(), 1);
-    data.answered(1, ListKind::Items, 1, answer(1000, 100, page(100, 100)));
+    data.answered((1, 0), ListKind::Items, 1, answer(1000, page(100, 100)));
     assert_eq!(data.orphans, 0);
     // The old answers stored nothing.
     assert!(data.items.pages.is_empty());

@@ -455,7 +455,7 @@ fn item(title: &str, icon: &str) -> adw::SidebarItem {
 
 #[cfg(test)]
 mod tests {
-    use hoard_core::shell::{Abilities, ShellCollection, ShellConnection};
+    use hoard_core::shell::{Abilities, ShellCollection, ShellConnection, TrashEmptying};
 
     use super::*;
 
@@ -473,10 +473,13 @@ mod tests {
                 administer: false,
                 edit: false,
                 make_tags: false,
+                triage: false,
+                delete_for_good: false,
             },
             inbox_count: inbox,
             collections,
             connection: ShellConnection::NoLibrary,
+            emptying: TrashEmptying::No,
         }
     }
 

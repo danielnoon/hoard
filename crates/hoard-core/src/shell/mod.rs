@@ -14,8 +14,10 @@ use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
-use hoard_api::{CollectionsQuery, GridQuery, NewCollection, Place as ApiPlace, ServerEvent};
-use tokio::sync::{Notify, watch};
+use hoard_api::{
+    CollectionsQuery, GridQuery, ItemId, NewCollection, Place as ApiPlace, ServerEvent,
+};
+use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::Sleep;
 
 use crate::api::{ApiClient, ClientError, GridPlace};
@@ -24,13 +26,17 @@ use crate::kept::Kept;
 use crate::libraries::{Active, LibraryRole, Shared};
 use crate::listener::{ListenerError, Listeners};
 use crate::runtime::{Core, Task};
+use crate::states::{Change, answer_of};
 
+mod emptying;
 mod records;
 
+pub use crate::states::StateError;
+use emptying::Emptying;
 use records::checked_name;
 pub use records::{
     Abilities, ConnectionEnd, LastShown, MakeCollectionError, NameProblem, Place, ShellCollection,
-    ShellCollectionKind, ShellConnection, ShellError, ShellState,
+    ShellCollectionKind, ShellConnection, ShellError, ShellState, TrashEmptying,
 };
 
 /// The most collections one request asks for.
@@ -54,6 +60,8 @@ struct Data {
     /// Counts the changes `make_collection` made to the collections, so that a read of
     /// them that began before one is dropped.
     collection_changes: u64,
+    /// What makes the view's `emptying`.
+    emptying: Emptying,
 }
 
 /// A library and the device it is used as.
@@ -111,6 +119,23 @@ impl Inner {
 
     fn state(&self) -> ShellState {
         self.data.lock().expect("shell lock").view.clone()
+    }
+
+    /// Changes what is known of the Trash being emptied; a change of what it shows is
+    /// announced. Does nothing if the state is for another library than `key`.
+    fn update_emptying(&self, key: &Key, change: impl FnOnce(&mut Emptying)) {
+        let mut data = self.data.lock().expect("shell lock");
+        if data.key.as_ref() != Some(key) {
+            return;
+        }
+        change(&mut data.emptying);
+        let shown = data.emptying.shown();
+        if data.view.emptying != shown {
+            data.view.emptying = shown;
+            data.version += 1;
+            drop(data);
+            self.wake.notify_one();
+        }
     }
 
     /// The collections' change count, for `set_collections`.
@@ -179,6 +204,7 @@ impl Inner {
         }
         let mut data = self.data.lock().expect("shell lock");
         data.key = active.map(|a| (a.id.clone(), a.device_id));
+        data.emptying.start_over();
         if data.view != view {
             data.view = view;
             data.version += 1;
@@ -375,6 +401,9 @@ async fn session(inner: Arc<Inner>, client: ApiClient, key: Key) {
             Step::Update(None) => break,
             Step::Update(Some(Update::Connection(connection))) => {
                 connected = connection == Connection::Connected;
+                if connected {
+                    inner.update_emptying(&key, Emptying::start_over);
+                }
                 inner.update(|view| view.connection = connection.into());
                 // What failed is read again with the reconnection, if there is one.
                 failed = Parts::default();
@@ -384,7 +413,17 @@ async fn session(inner: Arc<Inner>, client: ApiClient, key: Key) {
                     todo = Parts::ALL;
                 }
             }
-            Step::Update(Some(Update::Event(ServerEvent::Reset))) => todo = Parts::ALL,
+            Step::Update(Some(Update::Event(ServerEvent::Reset))) => {
+                inner.update_emptying(&key, Emptying::start_over);
+                todo = Parts::ALL;
+            }
+            Step::Update(Some(Update::Event(ServerEvent::Job {
+                job,
+                kind,
+                happened,
+            }))) if kind == emptying::PURGE => {
+                inner.update_emptying(&key, |emptying| emptying.happened(job, &happened));
+            }
             Step::Update(Some(Update::Event(ServerEvent::ItemsChanged { places, .. }))) => {
                 todo.inbox |= places
                     .iter()
@@ -518,6 +557,7 @@ impl ShellModel {
                 version: 1,
                 key: active.as_ref().map(|a| (a.id.clone(), a.device_id)),
                 collection_changes: 0,
+                emptying: Emptying::new(),
             }),
             listeners: Listeners::default(),
             wake: Notify::new(),
@@ -537,6 +577,22 @@ impl ShellModel {
 
     fn kept(&self) -> &Kept {
         &self.inner.shared.kept
+    }
+
+    /// The active library and its client.
+    fn library(&self) -> Result<(Key, ApiClient), StateError> {
+        let active = self.inner.shared.active().ok_or(StateError::NoLibrary)?;
+        let client = active.client.ok_or(StateError::NoLibrary)?;
+        Ok(((active.id, active.device_id), client))
+    }
+
+    /// Takes a change of an item's state and waits for its answer. Called by an `async`
+    /// command, so the change is taken at the first poll of its future.
+    async fn change_state(&self, item: &str, change: Change) -> Result<(), StateError> {
+        let item: ItemId = item.parse().map_err(|_| StateError::Gone)?;
+        let (key, client) = self.library()?;
+        let states = &self.inner.shared.states;
+        answer_of(states.take(&self.inner.core, client, key, item, change)).await
     }
 }
 
@@ -623,6 +679,52 @@ impl ShellModel {
                 Ok::<_, MakeCollectionError>(made)
             })
             .await?
+    }
+
+    /// Moves the item `item` to the Trash. Answers once the library has, as do the other
+    /// commands on an item's state; each is taken at the first poll of its future, and
+    /// is sent though that future is dropped.
+    pub async fn move_to_trash(&self, item: String) -> Result<(), StateError> {
+        self.change_state(&item, Change::MoveToTrash).await
+    }
+
+    /// Takes the item `item` out of the Trash, back to where it was.
+    pub async fn restore(&self, item: String) -> Result<(), StateError> {
+        self.change_state(&item, Change::Restore).await
+    }
+
+    /// Takes the item `item` out of the Inbox.
+    pub async fn mark_triaged(&self, item: String) -> Result<(), StateError> {
+        self.change_state(&item, Change::MarkTriaged).await
+    }
+
+    /// Puts the item `item` back into the Inbox: the undo of `mark_triaged`.
+    pub async fn return_to_inbox(&self, item: String) -> Result<(), StateError> {
+        self.change_state(&item, Change::ReturnToInbox).await
+    }
+
+    /// Deletes for good the item `item`, which is in the Trash, with the files nothing
+    /// else uses.
+    pub async fn delete_for_good(&self, item: String) -> Result<(), StateError> {
+        self.change_state(&item, Change::DeleteForGood).await
+    }
+
+    /// Asks the library to empty the Trash. Answers when the library has taken the
+    /// request, not when the Trash is empty: `ShellState::emptying` follows the work.
+    pub async fn empty_trash(&self) -> Result<(), StateError> {
+        let (key, client) = self.library()?;
+        let inner = self.inner.clone();
+        let asked = inner.data.lock().expect("shell lock").emptying.asked();
+        let (answer, wait) = oneshot::channel();
+        self.inner.core.spawn_detached(async move {
+            let result = client.empty_trash().await;
+            if let Ok(taken) = &result {
+                inner.update_emptying(&key, |emptying| emptying.answered(asked, taken.job));
+            }
+            // Nobody may be waiting any more.
+            let _ = answer.send(result.map(|_| ()).map_err(StateError::from));
+        });
+        answer_of(wait).await
     }
 
     /// The place and position last kept for the active library.
@@ -1092,6 +1194,7 @@ mod tests {
                 version: 1,
                 key: Some(("lib".into(), 1)),
                 collection_changes: 0,
+                emptying: Emptying::new(),
             }),
             listeners: Listeners::default(),
             wake: Notify::new(),
@@ -1185,5 +1288,27 @@ mod tests {
             assert_eq!(mes.len(), 2, "{event}: {mes:?}");
             assert_eq!(mes[1].0 - mes[0].0, Duration::ZERO, "{event}");
         }
+    }
+
+    #[tokio::test]
+    async fn an_emptying_is_followed_and_let_go_at_a_reset_and_at_a_new_connection() {
+        let progress = r#"{"type":"job","job":7,"kind":"purge","happened":{"state":"progress","done":3,"total":9}}"#;
+        let running = TrashEmptying::Running {
+            done: 3,
+            total: Some(9),
+        };
+        let scripted = Scripted::new(0);
+        let mut shell = run(&scripted, 20, 20).await;
+        let states = &mut shell.states;
+        until(states, |s| s.role.is_some()).await;
+        scripted.push(progress);
+        until(states, |s| s.emptying == running).await;
+        scripted.push(r#"{"type":"reset"}"#);
+        until(states, |s| s.emptying == TrashEmptying::No).await;
+        scripted.push(progress);
+        until(states, |s| s.emptying == running).await;
+        scripted.cut();
+        until(states, |s| s.emptying == TrashEmptying::No).await;
+        assert_eq!(*scripted.opens.lock().unwrap(), 2);
     }
 }

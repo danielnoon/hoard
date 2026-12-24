@@ -5,18 +5,20 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hoard_api::{
-    CollectionId, CollectionItemsChange, FieldChange, FieldType, FieldValue, InviteRequest,
-    ItemFieldSet, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Kind, NewCollection,
-    NewField, NewTag, Role, TagChoice,
+    CollectionId, CollectionItemsChange, FieldChange, FieldType, FieldValue, GridQuery,
+    InviteRequest, ItemFieldSet, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Kind,
+    NewCollection, NewField, NewTag, Role, TagChoice,
 };
-use hoard_core::api::{ApiClient, ThumbnailSize};
-use hoard_core::grid::{GridFailure, GridModel, GridStatus, ItemKind, Tile};
+use hoard_core::api::{ApiClient, GridPlace, ThumbnailSize};
+use hoard_core::grid::{
+    GridFailure, GridListener, GridModel, GridState, GridStatus, ItemKind, Tile,
+};
 use hoard_core::http::HttpMethod;
 use hoard_core::http::testing::{At, GatedClient, HANG};
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::TextUnits;
 use hoard_core::secrets::MemorySecretStore;
-use hoard_core::shell::Place;
+use hoard_core::shell::{Place, ShellModel};
 use hoard_core::upload_queue::TagToAdd;
 use hoard_core::viewer::{
     DetailsField, DetailsValue, EditError, FieldKind, ItemViewer, ValueProblem, ViewerState,
@@ -35,6 +37,7 @@ struct Desktop {
     gate: Arc<GatedClient>,
     requests: Arc<Mutex<Vec<String>>>,
     bodies: Arc<Mutex<Vec<String>>>,
+    fail_once: Arc<Mutex<Option<String>>>,
     _urls: Arc<Mutex<Vec<String>>>,
     _dir: Scratch,
 }
@@ -65,6 +68,7 @@ async fn desktop(harness: &Harness) -> Desktop {
     let secrets = Arc::new(MemorySecretStore::new());
     let tap = Counting::new(&harness.socket);
     let (open, urls) = (tap.open.clone(), tap.urls.clone());
+    let fail_once = tap.fail_once.clone();
     let (gate, requests, bodies) = (tap.gate.clone(), tap.requests.clone(), tap.bodies.clone());
     let core = core_in(&dir, harness, &secrets, Some(tap)).await;
     Desktop {
@@ -73,6 +77,7 @@ async fn desktop(harness: &Harness) -> Desktop {
         gate,
         requests,
         bodies,
+        fail_once,
         _urls: urls,
         _dir: dir,
     }
@@ -573,7 +578,7 @@ async fn ada_sets(ada: &ApiClient, id: ItemId) {
 }
 
 #[tokio::test]
-async fn an_item_changed_elsewhere_is_read_again_in_place_and_one_trashed_is_gone() {
+async fn an_item_changed_elsewhere_is_read_again_in_place_and_one_trashed_is_in_the_trash() {
     let harness = Harness::start().await;
     let [audio, image, _] = three(&harness).await;
     let desktop = desktop(&harness).await;
@@ -605,7 +610,10 @@ async fn an_item_changed_elsewhere_is_read_again_in_place_and_one_trashed_is_gon
     )
     .await
     .unwrap();
-    let state = until(&viewer, "gone", |s| s.status == ViewerStatus::Gone).await;
+    let state = until(&viewer, "in the Trash", |s| {
+        s.status == ViewerStatus::Trashed
+    })
+    .await;
     assert!(state.has_previous && state.has_next);
     viewer.previous();
     let state = until(&viewer, "the audio", |s| {
@@ -720,7 +728,7 @@ async fn a_failed_read_of_the_viewers_page_fails_it_and_retry_asks_again() {
 }
 
 #[tokio::test]
-async fn nothing_moves_under_an_open_viewer_and_gone_is_undone_by_a_restore() {
+async fn nothing_moves_under_an_open_viewer_and_a_restore_makes_it_ready_again() {
     let harness = Harness::local_only(0).await;
     let owner = harness.owner();
     let [_, image, video] = three(&harness).await;
@@ -744,7 +752,10 @@ async fn nothing_moves_under_an_open_viewer_and_gone_is_undone_by_a_restore() {
         )
         .await
         .unwrap();
-    let state = until(&viewer, "gone", |s| s.status == ViewerStatus::Gone).await;
+    let state = until(&viewer, "in the Trash", |s| {
+        s.status == ViewerStatus::Trashed
+    })
+    .await;
     assert_eq!(state.position, Some(1));
     assert_eq!(current(&state), image.to_string());
     assert!(grid.state().may_have_changed);
@@ -775,7 +786,10 @@ async fn nothing_moves_under_an_open_viewer_and_gone_is_undone_by_a_restore() {
         )
         .await
         .unwrap();
-    until(&viewer, "gone again", |s| s.status == ViewerStatus::Gone).await;
+    until(&viewer, "in the Trash again", |s| {
+        s.status == ViewerStatus::Trashed
+    })
+    .await;
     viewer.next();
     let state = until(&viewer, "the video", |s| {
         s.item.as_ref().is_some_and(|i| i.id == video.to_string())
@@ -1317,6 +1331,8 @@ async fn an_edit_of_an_item_that_is_no_more_is_gone_and_put_back() {
     let id = harness.add_item().await;
     set(&owner, id, "title", FieldValue::Text("Before".into())).await;
     let desktop = desktop(&harness).await;
+    // No notice reaches the viewer, which would show the item in the Trash.
+    let _opens = desktop.gate.hold_opens();
     let viewer = desktop.core.viewer(id.to_string()).unwrap();
     ready(&viewer).await;
     // Deleted: trashed, then the Trash emptied.
@@ -2007,4 +2023,646 @@ async fn an_item_opened_by_its_id_has_its_thumbnail_once_read() {
         thumbnails.large,
         owner.thumbnail_request(id, blob, ThumbnailSize::Large)
     );
+}
+
+// An item's state (docs/design/core.md, "An item's state").
+
+/// Whether the item shown is in the Inbox and in the Trash, as the state says.
+fn state_of(state: &ViewerState) -> (Option<bool>, Option<bool>) {
+    let item = state.item.as_ref().expect("an item");
+    (item.in_inbox, item.trashed)
+}
+
+async fn change(client: &ApiClient, item: ItemId, inbox: Option<bool>, trashed: Option<bool>) {
+    client
+        .change_item(
+            item,
+            ItemStateChange {
+                inbox,
+                trashed,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn the_items_state_is_unknown_from_the_tile_then_as_read_and_follows_other_devices() {
+    let harness = Harness::start().await;
+    let id = harness.add_item().await;
+    let ada = paired(&harness, "Ada", Role::Editor).await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 1);
+    loaded(&grid, 0, 1).await;
+    let read = desktop
+        .gate
+        .hold(HttpMethod::Get, &format!("/api/items/{id}"), At::Send);
+    let viewer = grid.open(0);
+    read.reached(1).await;
+    assert_eq!(state_of(&viewer.state()), (None, None));
+    read.open();
+    assert_eq!(state_of(&ready(&viewer).await), (Some(true), Some(false)));
+    wait_for_stream(&desktop).await;
+
+    change(&ada, id, Some(false), None).await;
+    until(&viewer, "triaged", |s| {
+        state_of(s) == (Some(false), Some(false))
+    })
+    .await;
+    change(&ada, id, None, Some(true)).await;
+    let state = until(&viewer, "trashed", |s| {
+        state_of(s) == (Some(false), Some(true))
+    })
+    .await;
+    assert_eq!(state.status, ViewerStatus::Trashed);
+}
+
+#[tokio::test]
+async fn an_item_in_the_trash_is_trashed_but_in_the_trashs_grid_and_ready_once_restored() {
+    let harness = Harness::start().await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 1);
+    loaded(&grid, 0, 1).await;
+    let over = grid.open(0);
+    let before = ready(&over).await.item.expect("the item");
+    assert!(before.thumbnail.is_some());
+    wait_for_stream(&desktop).await;
+    // A title edit is held, so that it is not answered while the item goes.
+    let edits = desktop.gate.hold(
+        HttpMethod::Patch,
+        &format!("/api/items/{id}/fields"),
+        At::Send,
+    );
+    let naming = spawn_edit(&over, move |v| async move {
+        v.set_field(id.to_string(), "title".into(), text("Otter"))
+            .await
+    });
+    edits.reached(1).await;
+    change(&owner, id, None, Some(true)).await;
+
+    let trashed = |s: &ViewerState| s.status == ViewerStatus::Trashed;
+    let state = until(&over, "in the Trash", trashed).await;
+    let item = state.item.clone().expect("the item");
+    assert_eq!(item.id, id.to_string());
+    assert_eq!(item.kind, before.kind);
+    assert_eq!(item.thumbnail, before.thumbnail);
+    assert_eq!(item.title.as_deref(), Some("Otter"), "the edit's title");
+    assert!(item.file.is_none() && item.cover.is_none() && item.original.is_none());
+    assert!(item.subtitles.is_empty());
+    assert_eq!(state.details, None);
+    assert_eq!(state_of(&state), (Some(true), Some(true)));
+    edits.open();
+    assert_eq!(naming.await.unwrap(), Ok(()));
+
+    // A viewer of the item alone, opened on it in the Trash.
+    let alone = desktop.core.viewer(id.to_string()).unwrap();
+    let state = until(&alone, "in the Trash", trashed).await;
+    assert_eq!(state.item.unwrap().title.as_deref(), Some("Otter"));
+    // Over the Trash's grid it is there with its file.
+    let bin = desktop.core.grid(Place::Trash, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&bin).await;
+    let inside = bin.open(0);
+    let state = ready(&inside).await;
+    assert_eq!(state_of(&state), (Some(true), Some(true)));
+    assert!(state.item.unwrap().file.is_some() && state.details.is_some());
+
+    // To someone who may not triage there is no such item.
+    let (core, _dir) = paired_core(&harness, "Ada", Role::Viewer).await;
+    let theirs = core.viewer(id.to_string()).unwrap();
+    until(&theirs, "gone", |s| s.status == ViewerStatus::Gone).await;
+
+    change(&owner, id, None, Some(false)).await;
+    for viewer in [&over, &alone] {
+        let state = ready(viewer).await;
+        assert_eq!(state_of(&state), (Some(true), Some(false)));
+        assert!(state.item.unwrap().file.is_some());
+        assert_eq!(state.details.unwrap().title.as_deref(), Some("Otter"));
+    }
+}
+
+#[tokio::test]
+async fn a_viewer_reads_its_item_again_at_a_commands_answer_with_no_notice() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    // No notice reaches the viewer.
+    let _opens = desktop.gate.hold_opens();
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    let shell = desktop.core.shell();
+
+    assert_eq!(shell.mark_triaged(id.to_string()).await, Ok(()));
+    until(&viewer, "triaged", |s| state_of(s).0 == Some(false)).await;
+
+    // Refused, and read again all the same: the title set meanwhile shows.
+    set(&owner, id, "title", FieldValue::Text("Otter".into())).await;
+    assert_eq!(
+        shell.delete_for_good(id.to_string()).await,
+        Err(hoard_core::shell::StateError::NotInTrash)
+    );
+    until(&viewer, "the title", |s| {
+        s.item.as_ref().unwrap().title.as_deref() == Some("Otter")
+    })
+    .await;
+
+    shell.move_to_trash(id.to_string()).await.unwrap();
+    until(&viewer, "in the Trash", |s| {
+        s.status == ViewerStatus::Trashed
+    })
+    .await;
+    shell.restore(id.to_string()).await.unwrap();
+    ready(&viewer).await;
+    shell.move_to_trash(id.to_string()).await.unwrap();
+    shell.delete_for_good(id.to_string()).await.unwrap();
+    until(&viewer, "gone", |s| s.status == ViewerStatus::Gone).await;
+}
+
+#[tokio::test]
+async fn a_viewer_over_a_grid_reads_its_item_again_at_a_commands_answer_with_no_notice() {
+    let harness = Harness::local_only(0).await;
+    let id = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    // No notice reaches the grid or the viewer.
+    let _opens = desktop.gate.hold_opens();
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    let viewer = grid.open(0);
+    ready(&viewer).await;
+    let shell = desktop.core.shell();
+    shell.mark_triaged(id.to_string()).await.unwrap();
+    until(&viewer, "triaged", |s| state_of(s).0 == Some(false)).await;
+    shell.move_to_trash(id.to_string()).await.unwrap();
+    until(&viewer, "in the Trash", |s| {
+        s.status == ViewerStatus::Trashed
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_title_edit_shows_at_once_where_there_are_no_details_and_is_put_back_if_it_fails() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    set(&owner, id, "title", FieldValue::Text("Before".into())).await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 1);
+    loaded(&grid, 0, 1).await;
+    let title = |state: &ViewerState| state.item.as_ref().expect("an item").title.clone();
+    let path = format!("/api/items/{id}/fields");
+    let edits = desktop.gate.hold(HttpMethod::Patch, &path, At::Send);
+    let named = |v: Arc<ItemViewer>, name: &'static str| async move {
+        v.set_field(id.to_string(), "title".into(), text(name))
+            .await
+    };
+
+    // An item not read yet.
+    let reads = desktop
+        .gate
+        .hold(HttpMethod::Get, &format!("/api/items/{id}"), At::Send);
+    let viewer = grid.open(0);
+    reads.reached(1).await;
+    let loading = spawn_edit(&viewer, |v| named(v, "Loading"));
+    edits.reached(1).await;
+    assert_eq!(viewer.state().details, None);
+    assert_eq!(title(&viewer.state()).as_deref(), Some("Loading"));
+    edits.release();
+    assert_eq!(loading.await.unwrap(), Ok(()));
+    reads.open();
+    ready(&viewer).await;
+
+    // One in the Trash.
+    change(&owner, id, None, Some(true)).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    until(&viewer, "in the Trash", |s| {
+        s.status == ViewerStatus::Trashed
+    })
+    .await;
+    let trashed = spawn_edit(&viewer, |v| named(v, "Trashed"));
+    edits.reached(2).await;
+    assert_eq!(title(&viewer.state()).as_deref(), Some("Trashed"));
+    edits.open();
+    assert_eq!(trashed.await.unwrap(), Ok(()));
+
+    // And one that fails.
+    *desktop.fail_once.lock().unwrap() = Some(path);
+    assert!(matches!(
+        named(viewer.clone(), "Failed").await,
+        Err(EditError::NoAnswer { .. })
+    ));
+    until(&viewer, "the title put back", |s| {
+        title(s).as_deref() == Some("Trashed")
+    })
+    .await;
+}
+
+// A grid under an open viewer (docs/design/core.md, "An item's state").
+
+/// Records every state the grid announces.
+#[derive(Default)]
+struct GridStates(Mutex<Vec<GridState>>);
+
+impl GridListener for GridStates {
+    fn on_change(&self, state: GridState) -> Result<(), hoard_core::listener::ListenerError> {
+        self.0.lock().unwrap().push(state);
+        Ok(())
+    }
+}
+
+impl GridStates {
+    fn of(grid: &GridModel) -> Arc<GridStates> {
+        let states = Arc::new(GridStates::default());
+        grid.watch(states.clone());
+        states
+    }
+
+    fn assert_no_pill(&self) {
+        let states = self.0.lock().unwrap();
+        assert!(states.iter().all(|state| !state.may_have_changed));
+    }
+}
+
+/// The ids of the items the library holds in `place`, in its default order.
+async fn held(client: &ApiClient, place: GridPlace) -> Vec<String> {
+    let query = GridQuery {
+        offset: 0,
+        limit: 500,
+        sort: None,
+        until: None,
+    };
+    let range = client.grid(place, query).await.unwrap();
+    range.items.iter().map(|item| item.id.to_string()).collect()
+}
+
+fn tile_id(tile: &Tile) -> Option<&str> {
+    match tile {
+        Tile::Item { item } => Some(&item.id),
+        _ => None,
+    }
+}
+
+/// Waits until the tiles from the first are the items `ids`.
+async fn until_holds(grid: &GridModel, ids: &[String]) {
+    until_grid(grid, "the library's items", |grid| {
+        let tiles = grid.tiles(0, ids.len() as u64 + 1);
+        grid.state().item_count == Some(ids.len() as u64)
+            && tiles
+                .iter()
+                .map(tile_id)
+                .eq(ids.iter().map(|id| Some(id.as_str())))
+    })
+    .await;
+}
+
+/// Steps to `position` and waits for its item, which must be `id`, and for the item's
+/// read: hundreds of reads out at once are more connections than the server's socket
+/// queues, and one refused fails the grid's page.
+async fn step_to(viewer: &ItemViewer, position: u64, id: &str) -> ViewerState {
+    viewer.go(position);
+    let state = until(viewer, "the item at the position", |s| {
+        s.position == Some(position) && s.item.is_some() && s.status != ViewerStatus::Loading
+    })
+    .await;
+    assert_eq!(current(&state), id, "at {position}");
+    state
+}
+
+/// Has every notice sent so far met by the grid, whose tile `tile` is loaded: they are met
+/// in order, and the title set here shows with the last.
+async fn notices_met(client: &ApiClient, grid: &GridModel, tile: u64) {
+    let id = tile_id(&grid.tiles(tile, 1)[0]).unwrap().parse().unwrap();
+    let title = format!("met {tile}");
+    set(client, id, "title", FieldValue::Text(title.clone())).await;
+    until_grid(grid, "the notices met", |g| tile_titled(g, tile, &title)).await;
+}
+
+/// 250 items in the library, a grid of `place` with its first tiles read and a viewer at
+/// its first item; the ids the grid holds, in order.
+struct Run {
+    harness: Harness,
+    desktop: Desktop,
+    shell: Arc<ShellModel>,
+    grid: Arc<GridModel>,
+    viewer: Arc<ItemViewer>,
+    ids: Vec<String>,
+}
+
+async fn run_of(place: Place, of: GridPlace) -> Run {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    for _ in 0..250 {
+        let id = harness.add_item().await;
+        if place == Place::Trash {
+            change(&owner, id, None, Some(true)).await;
+        }
+    }
+    let ids = held(&owner, of).await;
+    assert_eq!(ids.len(), 250);
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(place, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    grid.show(0, 10);
+    loaded(&grid, 0, 200).await;
+    let viewer = grid.open(0);
+    ready(&viewer).await;
+    wait_for_stream(&desktop).await;
+    let shell = desktop.core.shell();
+    Run {
+        harness,
+        desktop,
+        shell,
+        grid,
+        viewer,
+        ids,
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Act {
+    Trash,
+    Mark,
+    Restore,
+    Delete,
+}
+
+/// Goes through a grid of `place` with a viewer, doing `acts` in turn to the first items,
+/// then drops the viewer.
+async fn going_through(place: Place, of: GridPlace, acts: [Act; 4]) {
+    let run = run_of(place, of).await;
+    let (grid, viewer, ids) = (&run.grid, run.viewer.clone(), &run.ids);
+    let states = GridStates::of(grid);
+    assert_eq!(
+        grid.tiles(200, 1),
+        [Tile::Waiting],
+        "a page not read before"
+    );
+    for (position, act) in acts.into_iter().enumerate() {
+        step_to(&viewer, position as u64, &ids[position]).await;
+        let id = ids[position].clone();
+        match act {
+            Act::Trash => run.shell.move_to_trash(id).await,
+            Act::Mark => run.shell.mark_triaged(id).await,
+            Act::Restore => run.shell.restore(id).await,
+            Act::Delete => run.shell.delete_for_good(id).await,
+        }
+        .unwrap();
+    }
+    for (position, id) in ids.iter().enumerate() {
+        let state = step_to(&viewer, position as u64, id).await;
+        assert_eq!(state.count, Some(250));
+        assert_eq!(state.has_next, position < 249);
+    }
+    let owner = run.harness.owner();
+    notices_met(&owner, grid, 249).await;
+    assert_eq!(grid.state().item_count, Some(250));
+
+    drop(run.viewer);
+    drop(viewer);
+    grid.show(0, 250);
+    let left = held(&owner, of).await;
+    assert_eq!(left, ids[4..]);
+    until_holds(grid, &left).await;
+    states.assert_no_pill();
+}
+
+#[tokio::test]
+async fn items_trashed_on_the_way_through_all_shift_nothing() {
+    going_through(Place::All, GridPlace::All, [Act::Trash; 4]).await;
+}
+
+#[tokio::test]
+async fn items_marked_on_the_way_through_the_inbox_shift_nothing() {
+    let acts = [Act::Mark, Act::Trash, Act::Mark, Act::Mark];
+    going_through(Place::Inbox, GridPlace::Inbox, acts).await;
+}
+
+#[tokio::test]
+async fn items_restored_and_deleted_on_the_way_through_the_trash_shift_nothing() {
+    let acts = [Act::Restore, Act::Delete, Act::Restore, Act::Delete];
+    going_through(Place::Trash, GridPlace::Trash, acts).await;
+}
+
+#[tokio::test]
+async fn a_departed_item_is_stepped_back_to_and_an_undo_puts_it_back_in_the_run() {
+    let run = run_of(Place::Inbox, GridPlace::Inbox).await;
+    let (shell, viewer, ids) = (&run.shell, &run.viewer, &run.ids);
+    let states = GridStates::of(&run.grid);
+    shell.move_to_trash(ids[0].clone()).await.unwrap();
+    shell.mark_triaged(ids[1].clone()).await.unwrap();
+    shell.move_to_trash(ids[2].clone()).await.unwrap();
+    shell.delete_for_good(ids[2].clone()).await.unwrap();
+    shell.move_to_trash(ids[3].clone()).await.unwrap();
+    step_to(viewer, 4, &ids[4]).await;
+    for (position, status) in [
+        (0, ViewerStatus::Trashed),
+        (1, ViewerStatus::Ready),
+        (2, ViewerStatus::Gone),
+        (3, ViewerStatus::Trashed),
+    ] {
+        step_to(viewer, position, &ids[position as usize]).await;
+        until(viewer, "its status", |s| s.status == status).await;
+    }
+    assert_eq!(viewer.state().tile_after, Some(0));
+
+    // The undo of three of them, seen by the viewer on the last.
+    shell.restore(ids[0].clone()).await.unwrap();
+    shell.return_to_inbox(ids[1].clone()).await.unwrap();
+    shell.restore(ids[3].clone()).await.unwrap();
+    assert_eq!(viewer.state().tile_after, Some(2));
+    ready(viewer).await;
+    for (position, id) in ids.iter().enumerate() {
+        step_to(viewer, position as u64, id).await;
+    }
+    notices_met(&run.harness.owner(), &run.grid, 249).await;
+    states.assert_no_pill();
+}
+
+#[tokio::test]
+async fn the_grid_reloads_when_its_last_viewer_is_dropped_and_keeps_its_tiles_until_then() {
+    let run = run_of(Place::All, GridPlace::All).await;
+    let (grid, ids) = (&run.grid, &run.ids);
+    let states = GridStates::of(grid);
+    let other = grid.open(7);
+    ready(&other).await;
+    run.shell.move_to_trash(ids[0].clone()).await.unwrap();
+    run.shell.move_to_trash(ids[5].clone()).await.unwrap();
+    notices_met(&run.harness.owner(), grid, 9).await;
+    let reads = run
+        .desktop
+        .gate
+        .hold(HttpMethod::Get, "/api/places/all/items", At::Send);
+
+    // Another viewer is open: the departed stay, as they would not in a reload.
+    drop(run.viewer);
+    assert_eq!(grid.state().item_count, Some(250));
+    assert_eq!(tile_id(&grid.tiles(0, 1)[0]), Some(ids[0].as_str()));
+
+    drop(other);
+    let left: Vec<String> = [&ids[1..5], &ids[6..]].concat();
+    let shown = |grid: &GridModel| -> Vec<Option<String>> {
+        let tiles = grid.tiles(0, 10);
+        tiles
+            .iter()
+            .map(|t| tile_id(t).map(str::to_owned))
+            .collect()
+    };
+    let first: Vec<Option<String>> = left[..10].iter().cloned().map(Some).collect();
+    assert_eq!(grid.state().item_count, Some(248));
+    assert_eq!(shown(grid), first, "before anything is read");
+    // The reload's first read is out, and what is shown stays.
+    reads.reached(1).await;
+    assert_eq!(shown(grid), first);
+    reads.open();
+    grid.show(0, 248);
+    until_holds(grid, &left).await;
+    assert_eq!(held(&run.harness.owner(), GridPlace::All).await, left);
+    states.assert_no_pill();
+}
+
+#[tokio::test]
+async fn the_tile_after_is_the_one_the_grid_then_holds_for_the_item() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let mut items = Vec::new();
+    for _ in 0..4 {
+        items.push(harness.add_item().await);
+    }
+    let mut made = Vec::new();
+    for (name, parent) in [("Hands", None), ("Left", Some(0)), ("Right", Some(0))] {
+        let parent = parent.map(|at: usize| made[at]);
+        let new = NewCollection {
+            name: name.into(),
+            parent,
+            smart: None,
+        };
+        made.push(owner.make_collection(new).await.unwrap().id);
+    }
+    let filed = CollectionItemsChange {
+        add: items.clone(),
+        ..Default::default()
+    };
+    owner.change_collection_items(made[0], filed).await.unwrap();
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    let path = format!("/api/collections/{}/items", made[0].0);
+    let reads = desktop.gate.hold(HttpMethod::Get, &path, At::Send);
+    let grid = desktop
+        .core
+        .grid(Place::Collection { id: made[0].0 }, 0, TextUnits::Utf8)
+        .unwrap();
+    let viewer = grid.open(0);
+    reads.reached(1).await;
+    assert_eq!(viewer.state().tile_after, None, "the count is not known");
+    reads.open();
+    let state = ready(&viewer).await;
+    assert_eq!((state.tile, state.tile_after), (Some(2), Some(2)));
+
+    let trash = async |at: usize| shell.move_to_trash(items[at].to_string()).await.unwrap();
+    let tiles = |at: u64| {
+        viewer.go(at);
+        let state = viewer.state();
+        assert_eq!(state.tile, Some(2 + at), "the run's tile stays");
+        state.tile_after
+    };
+    trash(1).await;
+    // Before the departed one, the departed itself, and after it.
+    assert_eq!(
+        [0, 1, 2, 3].map(tiles),
+        [Some(2), Some(3), Some(3), Some(4)]
+    );
+    trash(3).await;
+    assert_eq!(tiles(3), Some(3), "the last departed: the last tile");
+    // The grid then holds it.
+    assert_eq!(tiles(2), Some(3));
+    let again = grid.open(2);
+    trash(0).await;
+    trash(2).await;
+    assert_eq!([0, 1, 2, 3].map(tiles), [None; 4], "no item is left");
+    drop(again);
+    shell.restore(items[2].to_string()).await.unwrap();
+    let after = tiles(2).unwrap();
+    drop(viewer);
+    until_grid(&grid, "the item at its tile", |grid| {
+        let tiles = grid.tiles(after, 1);
+        grid.state().item_count == Some(1)
+            && tiles.first().and_then(tile_id) == Some(items[2].to_string().as_str())
+    })
+    .await;
+
+    let one = desktop.core.viewer(items[0].to_string()).unwrap();
+    until(&one, "in the Trash", |s| s.status == ViewerStatus::Trashed).await;
+    assert_eq!(one.state().tile_after, None);
+}
+
+#[tokio::test]
+async fn an_item_taken_out_of_a_page_not_read_again_yet_keeps_its_place() {
+    let run = run_of(Place::All, GridPlace::All).await;
+    let (grid, viewer, ids) = (&run.grid, &run.viewer, &run.ids);
+    let states = GridStates::of(grid);
+    step_to(viewer, 210, &ids[210]).await;
+    loaded(grid, 200, 50).await;
+    // The reload's first read lands, and the read of the viewer's page is held.
+    let reads = run
+        .desktop
+        .gate
+        .hold(HttpMethod::Get, "/api/places/all/items", At::Send);
+    grid.reload();
+    reads.reached(1).await;
+    reads.release();
+    reads.reached(2).await;
+    run.shell.move_to_trash(ids[210].clone()).await.unwrap();
+    reads.open();
+    until(viewer, "in the Trash", |s| {
+        s.status == ViewerStatus::Trashed
+    })
+    .await;
+    until_grid(grid, "the reload's end", |g| !g.state().refreshing).await;
+    loaded(grid, 200, 50).await;
+    let state = viewer.state();
+    assert_eq!((state.position, state.count), (Some(210), Some(250)));
+    assert_eq!(current(&state), ids[210]);
+
+    viewer.next();
+    let state = until(viewer, "an item", |s| s.item.is_some()).await;
+    assert_eq!(state.position, Some(211));
+    assert_eq!(current(&state), ids[211]);
+    for position in 205..250 {
+        step_to(viewer, position, &ids[position as usize]).await;
+    }
+    notices_met(&run.harness.owner(), grid, 249).await;
+    states.assert_no_pill();
+}
+
+#[tokio::test]
+async fn a_reload_under_an_open_viewer_skips_nothing_after_items_were_taken_out() {
+    let run = run_of(Place::All, GridPlace::All).await;
+    let (grid, viewer, ids) = (&run.grid, &run.viewer, &run.ids);
+    let states = GridStates::of(grid);
+    for id in &ids[..3] {
+        run.shell.move_to_trash(id.clone()).await.unwrap();
+    }
+    step_to(viewer, 5, &ids[5]).await;
+    grid.reload();
+    until_grid(grid, "the reload's end", |g| !g.state().refreshing).await;
+    let state = viewer.state();
+    assert_eq!((state.position, state.count), (Some(5), Some(250)));
+    assert_eq!((state.tile, state.tile_after), (Some(5), Some(2)));
+
+    viewer.next();
+    let state = until(viewer, "an item", |s| s.item.is_some()).await;
+    assert_eq!((state.position, state.count), (Some(6), Some(250)));
+    assert_eq!(current(&state), ids[6]);
+    for (position, id) in ids.iter().enumerate() {
+        step_to(viewer, position as u64, id).await;
+    }
+    notices_met(&run.harness.owner(), grid, 249).await;
+    states.assert_no_pill();
 }

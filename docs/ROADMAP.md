@@ -458,7 +458,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   [core.md](design/core.md), what the core's viewer, grid and shell offer for these,
   for both apps
   ([decision 0081](decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)).
-- [ ] `vm-item-states` (large; after `design-gnome-trash-inbox`, `delete-one-item`):
+- [x] `vm-item-states` (large; after `design-gnome-trash-inbox`, `delete-one-item`):
   the core changes an item's state as
   [core.md](design/core.md#an-items-state) gives it: the shell's commands that move an
   item to the Trash, restore it, mark it triaged, put it back in the Inbox, delete it
@@ -467,11 +467,12 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   `ShellState::emptying`, made from the `purge` job's events; the viewer's item saying
   whether it is in the Inbox and in the Trash, and `ViewerStatus::Trashed` apart from
   `Gone`, which each app shows as it shows `Gone` until its own slice. A command in the developer client for any call that has none.
-- [ ] `vm-viewer-run` (large; after `vm-item-states`): a grid under an open viewer
+- [x] `vm-viewer-run` (large; after `vm-item-states`): a grid under an open viewer
   keeps each item this device took out as departed, at its position, reads on past it
   with nothing skipped or shown twice, takes it back at an undo, meets its own
-  command's notice whichever of notice and answer comes first, and forgets the
-  departed and reloads in place when its last viewer is dropped, with no pill;
+  command's notice whichever of notice and answer comes first, keeps the departed over
+  a reload, and forgets them and reloads in place when its last viewer is dropped, with
+  no pill;
   `ViewerState::tile_after` says where the item will be then; a grid with no viewer
   reloads at a command's answer when no notice did it
   ([core.md](design/core.md#an-items-state), "The grids, with no viewer open" and "A

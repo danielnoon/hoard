@@ -216,7 +216,7 @@ fun detailsState(state: ViewerState, startedMs: Long, nowMs: Long): DetailsState
     state.details?.let { return DetailsState.Shown(it) }
     return when (val status = state.status) {
         is ViewerStatus.Failed -> DetailsState.Failed(status.canRetry)
-        is ViewerStatus.Gone -> DetailsState.Failed(false)
+        is ViewerStatus.Gone, is ViewerStatus.Trashed -> DetailsState.Failed(false)
         else -> DetailsState.Waiting(ringShown(nowMs - startedMs))
     }
 }

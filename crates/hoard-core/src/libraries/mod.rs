@@ -22,6 +22,7 @@ use crate::runtime::{Core, Task};
 use crate::secrets::SecretStore;
 use crate::sharing::{SharingError, SharingModel};
 use crate::shell::{Place, ShellModel};
+use crate::states::ItemStates;
 use crate::upload_queue::UploadQueue;
 use crate::viewer::{ItemViewer, ViewerError};
 
@@ -120,6 +121,8 @@ pub(crate) struct Shared {
     pub(crate) kept: Kept,
     /// The event streams the view-models of a library share.
     pub(crate) streams: Streams,
+    /// The commands on items' states not yet answered, which its view-models share.
+    pub(crate) states: Arc<ItemStates>,
     state: Mutex<State>,
     /// The key of the active library, sent at each change of it.
     active_key: watch::Sender<ActiveKey>,
@@ -478,6 +481,7 @@ impl HoardCore {
             store,
             kept,
             streams: Streams::default(),
+            states: Arc::default(),
             active_key: watch::channel(state.active_key()).0,
             state: Mutex::new(state),
             commit_lock: Mutex::new(()),

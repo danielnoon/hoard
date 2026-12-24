@@ -283,7 +283,9 @@ impl ItemActions {
             match state.status {
                 ViewerStatus::Loading => {}
                 ViewerStatus::Ready => break state.item,
-                ViewerStatus::Failed { .. } | ViewerStatus::Gone => break None,
+                ViewerStatus::Failed { .. } | ViewerStatus::Gone | ViewerStatus::Trashed => {
+                    break None;
+                }
             }
         };
         viewer.unwatch(watch);

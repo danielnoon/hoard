@@ -7,6 +7,7 @@ import dev.beaw.hoard.core.LibraryEntry
 import dev.beaw.hoard.core.LibraryRole
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.core.ShellState
+import dev.beaw.hoard.core.TrashEmptying
 import dev.beaw.hoard.testing.CannedHttp
 import dev.beaw.hoard.testing.MemorySecrets
 import dev.beaw.hoard.ui.library.RoleLine
@@ -38,10 +39,10 @@ class SettingsTest {
         userName = "Daniel",
         serverVersion = null,
         role = role,
-        abilities = Abilities(add = false, makeCollection = false, seeTrash = false, administer = false, edit = false, makeTags = false),
+        abilities = Abilities(add = false, makeCollection = false, seeTrash = false, administer = false, edit = false, makeTags = false, triage = false, deleteForGood = false),
         inboxCount = null,
         collections = null,
-        connection = ShellConnection.Connecting,
+        connection = ShellConnection.Connecting, emptying = TrashEmptying.No,
     )
 
     @Test

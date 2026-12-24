@@ -109,8 +109,11 @@ long command, and `./gradlew --stop` at the end.
 
 ## State
 
-Approved by the owner, 2026-12-24. Nothing built yet.
+Steps 1 to 3 built: build types, `android/app/proguard-rules.pro`, the xtask step. Both
+minified builds succeed; `mapping.txt` maps all 15 `NavKey` implementations to
+themselves. Profile APK 47,584,012 bytes unminified, 12,208,487 minified (arm64-v8a).
+Not yet run on a device.
 
 ## Next step
 
-Step 1 of the plan.
+Step 4 of the plan.

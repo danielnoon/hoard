@@ -186,6 +186,20 @@ tool, the recommended option of each:
   notification for a batch that finishes out of sight. Over the notification alone and
   over neither.
 
+Round 5 (sharing, settings, the tray, the strings file), the owner on 2026-12-24, by
+the question tool, the recommended option of each:
+
+- **Keep this PC awake while sharing is a switch, off in a new install.** On, Hoard
+  holds off idle sleep only while sharing is on and the PC is plugged in. Over never
+  asking Windows to stay awake and over always doing so while sharing.
+- **The notification area's menu is Open Hoard, one line of status, and Quit Hoard.**
+  Over "Exit", Windows' older word, and over a sharing toggle in the menu.
+- **The catalog's third generated file is one C# class**, `Strings.g.cs`, with the text
+  compiled in: a member per key, a method for a string with arguments or a plural.
+  Over `.resw` resources, and over `.resw` with generated accessors. Whether XAML's
+  `x:Bind` reads a static property directly is not confirmed; the first Windows slice
+  checks it.
+
 ## State
 
 Approved by the owner, 2026-12-23.
@@ -203,11 +217,9 @@ for Windows exists on GitHub; issues this slice files will need one.
 
 ## Next step
 
-Rounds 1 to 4 are answered (above); `first-run`, `pairing`, `library`, `search`,
-`viewer`, `viewer-video`, `trash` and `adding` are drawn. `map/windows` is not drawn yet, and nothing of `windows-screens.md` is
-written: it is written in one pass once the five rounds are answered. The research
-reports are in the scratch directory and in the shared notes folder of this group of
-sessions, outside the repository. Next: round 5, sharing, settings, the tray and
-the strings file (`share`, `settings`, `tray`).
-The research reports are written to the session's scratch directory and are not in the
-repository until their findings are in `windows-screens.md`.
+All five rounds are answered (above), and eleven mockups are drawn in
+`mockups/windows/`: `first-run`, `pairing`, `library`, `search`, `viewer`,
+`viewer-video`, `trash`, `adding`, `share`, `settings`, `tray`. Still to do, in order:
+`map/windows`; `windows-screens.md`, in one pass; the plan's steps 4 to 8. The research
+reports are in the shared notes folder of this group of sessions, outside the
+repository, until their findings are in `windows-screens.md`.

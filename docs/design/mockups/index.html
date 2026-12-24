@@ -671,6 +671,35 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>With the window closed, minimised or behind another: a Windows notification, once per batch, with Show.</li>
   <li>Hoard's button on the taskbar carries the batch's progress while the window exists, as File Explorer's does for a copy.</li></ol>
 </section>
+<section><h3>Windows: Share with other devices<small>windows/share.html</small></h3>
+<div class="pic"><img src="windows/share.png" alt="Windows: Share with other devices" loading="lazy"></div>
+<ol><li>Share on the network, off in a new library. The sentence under it says when the library can be reached: a PC sleeps, and its user signs out.</li>
+  <li>Each address the library can be reached at, Tailscale's first, with Copy.</li>
+  <li>Keep this PC awake while sharing: off in a new install. On, Hoard asks Windows not to sleep from idleness while sharing is on and the PC is plugged in. It is in Settings too.</li>
+  <li>Add a device, while sharing is on: the code for a phone to scan, and the same as a link, which is how another PC is paired. It works once and is replaced when used or when it runs out; a message in the dialog names the device that used it.</li>
+  <li>The dialog stays open so that devices can be added one after another. Sharing stays as it was set when it is closed.</li></ol>
+</section>
+<section><h3>Windows: Settings<small>windows/settings.html</small></h3>
+<div class="pic"><img src="windows/settings.png" alt="Windows: Settings" loading="lazy"></div>
+<ol><li>The library on this PC: whether it is starting, running or stopped, with Start again when it has stopped. The whole group is absent in an app that only connects, which has Start a library on this PC in its place.</li>
+  <li>Where the library is kept, with Copy, and the warning that it is removed with the app: a packaged app cannot say so when it is uninstalled, so it says so here and on the welcome page.</li>
+  <li>Run in background, on in a new install: closing the window leaves Hoard in the notification area. Off, closing the window stops the library and quits.</li>
+  <li>Start when you sign in. When it has been turned off in Windows' own settings the switch is off and unavailable, and a line says where to turn it on: Hoard cannot.</li>
+  <li>Keep this PC awake while sharing, as in the sharing dialog.</li>
+  <li>The viewer's scroll wheel: Previous and next, or Zoom.</li>
+  <li>The paired libraries: for each, who this PC is signed in as, the address in use, renaming this PC there and forgetting the library; and Pair with another library.</li>
+  <li>About: the version, Keyboard shortcuts (F1), the licences, ffmpeg's among them, and Copy details for when something goes wrong.</li>
+  <li>Settings is the last item of the navigation pane, Windows' usual place. There is no Preferences dialog and no main menu.</li></ol>
+</section>
+<section><h3>Windows: the notification area<small>windows/tray.html</small></h3>
+<div class="pic"><img src="windows/tray.png" alt="Windows: the notification area" loading="lazy"></div>
+<ol><li>Hoard's icon in the notification area, while Hoard runs a library on this PC. A click, or a double-click, opens the window. Resting the pointer on it gives "Hoard" and one line of status.</li>
+  <li>The menu, on a right-click: Open Hoard, the default.</li>
+  <li>The status, which only shows: Library running; Shared on the network; Adding 5 files; Starting the library; Library stopped.</li>
+  <li>Quit Hoard stops the library. With files still being added it brings the window up and asks first.</li>
+  <li>Once, the first time closing the window leaves Hoard running: a Windows notification that says so and where to find it.</li>
+  <li>Windows keeps a new icon in the overflow behind this arrow until the user drags it out; an app cannot. The notice is there because of that.</li></ol>
+</section>
 </main>
 </body>
 </html>

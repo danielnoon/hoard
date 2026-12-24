@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Windows: Settings</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/fluent.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panels { display: flex; gap: 24px; align-items: flex-start; }
+.panel { position: relative; }
+
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="52">
+<div class="stage">
+<div class="mock win" style="width:1100px;height:1250px">
+  <div class="titlebar"><span class="tbtn"><i data-i="back"></i></span><span class="tbtn"><i data-i="menu"></i></span><span class="appicon"></span><span class="name">Hoard</span><div class="center"><div class="entry" style="width:400px"><span class="placeholder grow">Search</span><i data-i="search"></i></div></div><span class="btn accent split"><span><i data-i="plus"></i>Add files</span><span><i class="chev" data-i="down"></i></span></span><div class="caption"><b><i data-i="min"></i></b><b><i data-i="max"></i></b><b><i data-i="close"></i></b></div></div>
+  <div class="frame"><div class="navpane"><div class="nitem" style="height:52px;margin-bottom:6px;background:var(--fill-subtle)"><i data-i="pc"></i><span class="label" style="line-height:1.25"><b style="font-weight:600">Studio</b><br><small class="dim" style="font-size:12px">On this PC</small></span><i data-i="down" style="width:10px;height:10px;opacity:.7"></i></div><div class="nav-list"><div class="nitem"><i data-i="library"></i><span class="label">All</span></div><div class="nitem"><i data-i="inbox"></i><span class="label">Inbox</span><span class="badge-count">128</span></div><div class="nitem"><i data-i="tag"></i><span class="label">Tags</span></div><div class="nitem"><i data-i="trash"></i><span class="label">Trash</span></div><h6>Collections<span class="spacer"></span><span class="btn subtle icon" style="width:28px;height:28px"><i data-i="plus" style="width:12px;height:12px"></i></span></h6><div class="nitem"><i data-i="collection"></i><span class="label">Reference</span></div><div class="nitem"><i data-i="collection"></i><span class="label">Wallpapers</span></div><div class="nitem"><i data-i="collection"></i><span class="label">Memes</span></div><div class="nitem"><i data-i="smart"></i><span class="label">Untagged videos</span></div></div><div class="nav-sep"></div><div class="nitem"><i data-i="share"></i><span class="label">Share with other devices</span></div><div class="nitem selected"><i data-i="settings"></i><span class="label">Settings</span></div></div><div class="content"><div class="body" style="padding:20px 36px 28px;overflow:hidden">
+    <h1 class="page-title">Settings</h1>
+    <div class="group"><h5>Library on this PC</h5>
+      <div class="card"><i data-i="server"></i><div class="t">Status<small>Running</small></div></div>
+      <div class="card"><i data-i="folder"></i><div class="t">Location<small>C:\Users\robin\AppData\Local\Hoard\library · Uninstalling Hoard deletes this library</small></div><span class="btn subtle icon"><i data-i="copy"></i></span></div>
+      <div class="card"><i data-i="share"></i><div class="t">Share with other devices<small>On · studio.example.ts.net:4673</small></div><i data-i="right" style="width:12px;height:12px;opacity:.7"></i></div>
+    </div>
+    <div class="group"><h5>Background</h5>
+      <div class="card"><i data-i="pc"></i><div class="t">Run in background<small>Keep the library reachable and finish adding files when the window is closed. Hoard stays in the notification area.</small></div><span class="switch on"></span></div>
+      <div class="card"><i data-i="refresh"></i><div class="t">Start when you sign in<small>Start Hoard without a window when you sign in to Windows</small></div><span class="switch on"></span></div>
+      <div class="card"><i data-i="flash"></i><div class="t">Keep this PC awake while sharing<small>Only while it is plugged in</small></div><span class="switch"></span></div>
+    </div>
+    <div class="group"><h5>Viewer</h5>
+      <div class="card"><i data-i="image"></i><div class="t">Scroll wheel<small>What the wheel does over a picture</small></div><span class="combo"><span class="grow">Previous and next</span><i data-i="down"></i></span></div>
+    </div>
+    <div class="group"><h5>Libraries</h5>
+      <div class="card"><i data-i="pc"></i><div class="t">Studio<small>On this PC</small></div><i data-i="down" style="width:12px;height:12px;opacity:.7"></i></div>
+      <div class="card"><i data-i="server"></i><div class="t">Atelier<small>Signed in as Robin, editor · atelier.example:4673</small></div><i data-i="up" style="width:12px;height:12px;opacity:.7"></i></div>
+      <div class="card sub"><div class="t">This PC’s name there<small>Robin’s laptop</small></div><span class="btn">Rename</span></div>
+      <div class="card sub"><div class="t">Forget this library<small>Signs this PC out of it. The library and its items are not changed.</small></div><span class="btn">Forget</span></div>
+      <div style="margin-top:8px"><span class="btn">Pair with another library…</span></div>
+    </div>
+    <div class="group"><h5>About</h5>
+      <div class="card"><span class="appicon" style="width:20px;height:20px;border-radius:5px;background:linear-gradient(135deg,#8a6fd1,#4a8fe0)"></span><div class="t">Hoard<small>Version 0.3.0 · Keyboard shortcuts, licences, Copy details</small></div><i data-i="down" style="width:12px;height:12px;opacity:.7"></i></div>
+    </div>
+  </div></div></div>
+  <b class="co" style="left:296px;top:150px">1</b><b class="co" style="left:296px;top:222px">2</b><b class="co" style="left:296px;top:434px">3</b><b class="co" style="left:296px;top:509px">4</b><b class="co" style="left:296px;top:580px">5</b><b class="co" style="left:296px;top:693px">6</b><b class="co" style="left:296px;top:877px">7</b><b class="co" style="left:296px;top:1168px">8</b><b class="co" style="left:262px;top:1210px">9</b>
+</div>
+</div>
+<ol class="notes">
+  <li>The library on this PC: whether it is starting, running or stopped, with Start again when it has stopped. The whole group is absent in an app that only connects, which has Start a library on this PC in its place.</li>
+  <li>Where the library is kept, with Copy, and the warning that it is removed with the app: a packaged app cannot say so when it is uninstalled, so it says so here and on the welcome page.</li>
+  <li>Run in background, on in a new install: closing the window leaves Hoard in the notification area. Off, closing the window stops the library and quits.</li>
+  <li>Start when you sign in. When it has been turned off in Windows' own settings the switch is off and unavailable, and a line says where to turn it on: Hoard cannot.</li>
+  <li>Keep this PC awake while sharing, as in the sharing dialog.</li>
+  <li>The viewer's scroll wheel: Previous and next, or Zoom.</li>
+  <li>The paired libraries: for each, who this PC is signed in as, the address in use, renaming this PC there and forgetting the library; and Pair with another library.</li>
+  <li>About: the version, Keyboard shortcuts (F1), the licences, ffmpeg's among them, and Copy details for when something goes wrong.</li>
+  <li>Settings is the last item of the navigation pane, Windows' usual place. There is no Preferences dialog and no main menu.</li>
+</ol>
+</body>
+</html>

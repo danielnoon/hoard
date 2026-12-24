@@ -127,30 +127,18 @@ independent review, the owner's phone.
 (two diagnostics that print a class's minified name) goes to an issue. The fixes are not
 reviewed again.
 
+**The review's fixes, 2026-12-24.** All three made. The rules now keep the names of every
+`Parcelable`, `SheetValue` and `NavigationSuiteScaffoldValue`; the `Library` rule is gone,
+and the bindings' and JNA's `seeds.txt` and renamings are as before; ci.yml's comment is
+right. The first finding's crash did not reproduce: on API 37 `adb install -r` removes the
+activity and its saved state ("Force removing ActivityRecord"), with the process alive or
+dead, so no typed text came back after any install (debug to minified, minified without the
+rules to with them, a build over itself), and nothing crashed. After `am kill` alone it
+came back, as did the details sheet, paired, on the new build. The check "the first must
+restore the typed text" cannot be met. Profile APK for `arm64-v8a`: 12,224,871 bytes.
+
 ## Next step
 
-Implementer, in one round:
-
-1. **An update can crash on restore.** Saved state names more than the `NavKey`s by class:
-   `rememberSaveable { mutableStateOf(..) }` saves Compose's `ParcelableSnapshotMutableState`,
-   whose class name Android writes into the parcel, and `mapping.txt` renames it (`uz3`), so
-   a build with other names cannot read it.
-   - Reproduce it first on `hoard-api37`, unpaired, with the APKs already built: install the
-     debug `x86_64` APK, open Pair with a link and type a few letters, go Home, `adb install
-     -r` the minified one, and start Hoard again from its task. Record what happens.
-   - Add `-keepnames class * implements android.os.Parcelable`. Look in the savers of the
-     Compose and Material 3 states the app uses for an enum or another
-     `java.io.Serializable` saved as itself, whose class name is written too; if there is
-     one, keep those names as well, by the narrowest rule that covers them.
-   - Repeat the update with the new build, and once more from the minified build without the
-     rule to the one with it: the first must restore the typed text. State what the second
-     does; no released build has those names, so it need not work.
-2. **The `Library` rule matches nothing**: the bindings are plain objects that use
-   `Native.register`. Remove it, and correct the rules' comment and android.md's table.
-   Confirm in `mapping.txt` that nothing the bindings need changed.
-3. **ci.yml's comment on the `android` job** still says it builds the debug APK alone.
-
-Bring android.md to the result, build the `arm64-v8a` profile APK again for the phone, and
-report as before.
-
-Then the orchestrator: push, CI, the owner's phone run.
+The orchestrator: decide whether the three `-keepnames` rules of the first finding stay
+(they guard a restore that was not seen to happen on API 37; Android 12 to 16 untried), then
+push, CI, the owner's phone run.

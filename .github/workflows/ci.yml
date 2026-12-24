@@ -173,9 +173,9 @@ jobs:
     # Runs unless `changes` said no, so a missing answer errs towards running.
     if: needs.changes.outputs.android != 'false'
     runs-on: ubuntu-latest
-    # The same as the `android` step of `cargo xtask check`: build the debug APK, check
-    # its native libraries for 16 KB page size, and run the HTTP contract suite against
-    # the OkHttp client on the JVM. Toolchain versions are the ones in
+    # The same as the `android` step of `cargo xtask check`: build the debug and release
+    # APKs, check their native libraries for 16 KB page size, and run the HTTP contract
+    # suite against the OkHttp client on the JVM. Toolchain versions are the ones in
     # docs/design/dependencies.md; the Android SDK packages are pinned in
     # android/app/build.gradle.kts alone, and `cargo xtask android-sdk` reads them there.
     steps:

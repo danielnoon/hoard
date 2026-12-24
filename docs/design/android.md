@@ -53,8 +53,17 @@ ships none (read in 5.19.1); kotlinx.serialization and zxing-cpp ship their own.
 | Rule | Why |
 |---|---|
 | All of `com.sun.jna`, and the public members of what extends a JNA type; `-dontwarn java.awt.*` | JNA's native library looks its classes and members up by name (JNA's FAQ) |
-| In `dev.beaw.hoard.core`: the classes that extend a JNA type, the `Library` implementations, the names of `native` methods; every `Callback` | JNA reads `Structure` fields by the names their `FieldOrder` lists, binds `external` functions to the core's symbols by name, and calls a callback's method from native code |
+| In `dev.beaw.hoard.core`: the classes that extend a JNA type and the names of `native` methods; every `Callback` | JNA reads `Structure` fields by the names their `FieldOrder` lists, binds the `external` functions `Native.register` is given to the core's symbols by name, and calls a callback's method from native code |
 | `-keepnames` for every implementation of `NavKey` | Navigation 3 saves a key's class name with the back stack and restores it with `Class.forName`, so a name R8 chose would differ after an update |
+| `-keepnames` for every `Parcelable`, and for Material 3's `SheetValue` and `NavigationSuiteScaffoldValue` | Saved state names each `Parcelable` by class (Compose's snapshot state is one) and each enum saved as itself; the bottom sheet's and the navigation bar's savers save those two |
+
+**Saved state and updates** (emulator, API 37, 2026-12-24). The last two rules are for a
+build restoring what another build saved, which has not been seen to happen: `adb install`
+over the app removed its activity, and the saved state with it, whether the app was
+stopped with its process alive or already dead. Text typed into Pair with a link came back
+after `am kill`, and did not after an install: debug to minified, minified without these
+rules' `Parcelable` to minified with it, and a build over itself. Nothing crashed. Android
+12 to 16 were not tried.
 
 A rule added later names the failure it answers. `mapping.txt`, under
 `app/build/outputs/mapping/release/`, shows what each class was renamed to, and reads an

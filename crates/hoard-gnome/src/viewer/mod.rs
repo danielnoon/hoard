@@ -202,9 +202,10 @@ pub struct ViewerPage {
     item_group: gio::SimpleActionGroup,
     /// Copy and Open in Another App; none when the app has no core.
     actions: Option<Rc<ItemActions>>,
-    /// The header's Mark as Triaged and Move to Trash.
+    /// The header's Mark as Triaged, Move to Trash and Restore.
     triage_button: gtk::Button,
     trash_button: gtk::Button,
+    restore_button: gtk::Button,
     state_action: Box<dyn Fn(Change, Subject, Undone)>,
     is_repeat: Box<dyn Fn() -> bool>,
     /// What is being gone through, for which items leave it.
@@ -519,6 +520,13 @@ impl ViewerPage {
                 .visible(false)
                 .build()
         };
+        // Where those two are not, in the Trash. No icon says it, so it has its label.
+        let restore_button = gtk::Button::builder()
+            .label(strings::restore())
+            .focus_on_click(false)
+            .visible(false)
+            .build();
+        header.pack_end(&restore_button);
         let trash_button = state_button("user-trash-symbolic", strings::move_to_trash());
         header.pack_end(&trash_button);
         let triage_button = state_button("object-select-symbolic", strings::mark_as_triaged());
@@ -547,6 +555,7 @@ impl ViewerPage {
             edits.set_make_tags(abilities.make_tags);
             edits
         });
+        let (run, left) = from;
         let pane = DetailsPane::new(
             PaneEvents {
                 go_to: Box::new({
@@ -597,8 +606,8 @@ impl ViewerPage {
             stack.clone().upcast(),
             editor,
             abilities,
+            run,
         );
-        let (run, left) = from;
         let details_changed = events.details_changed;
         let repeat_changed = events.repeat_changed;
         // The media and the details are moved between two layouts: beside each other
@@ -679,6 +688,7 @@ impl ViewerPage {
             actions,
             triage_button,
             trash_button,
+            restore_button,
             state_action: events.state_action,
             is_repeat: events.is_repeat,
             run,
@@ -782,7 +792,7 @@ impl ViewerPage {
         self.viewer.state().tile_after
     }
 
-    /// Which of the two actions on the item's state the header and the menu have, and,
+    /// Which of the actions on the item's state the header and the menu have, and,
     /// with `keys`, which the keys do.
     fn state_actions(&self, keys: bool) -> StateActions {
         let state = self.state.borrow();
@@ -800,12 +810,13 @@ impl ViewerPage {
         }
     }
 
-    /// Shows or hides the header's two buttons and the menu's two entries.
+    /// Shows or hides the header's buttons and the menu's entries of those actions.
     fn update_state_actions(&self) {
         let offered = self.state_actions(false);
         for (button, name, on) in [
             (&self.triage_button, "triage", offered.triage),
             (&self.trash_button, "trash", offered.trash),
+            (&self.restore_button, "restore", offered.restore),
         ] {
             // A button that goes with the focus in it would leave the page's keys
             // nowhere.
@@ -833,7 +844,12 @@ impl ViewerPage {
         let allowed = match change {
             Change::Trash => self.state_actions(true).trash,
             Change::Triage => self.state_actions(true).triage,
-            Change::Restore => self.abilities.get().triage && state.status == ViewerStatus::Trashed,
+            // The header's and the menu's in the Trash, or the button of the page In the
+            // Trash.
+            Change::Restore => {
+                self.state_actions(true).restore
+                    || self.abilities.get().triage && state.status == ViewerStatus::Trashed
+            }
             Change::ReturnToInbox => false,
         };
         if !allowed {
@@ -1261,6 +1277,7 @@ impl ViewerPage {
         for (name, button, change) in [
             ("triage", &self.triage_button, Change::Triage),
             ("trash", &self.trash_button, Change::Trash),
+            ("restore", &self.restore_button, Change::Restore),
         ] {
             let action = gio::SimpleAction::new(name, None);
             let weak = Rc::downgrade(self);
@@ -1384,7 +1401,9 @@ impl ViewerPage {
         match key {
             gdk::Key::Escape if plain => self.escape(in_details),
             gdk::Key::t | gdk::Key::T if add_tags => {
-                if !self.abilities.get().edit {
+                let edits =
+                    details::edits(self.state.borrow().as_ref(), self.abilities.get(), self.run);
+                if !edits {
                     return glib::Propagation::Proceed;
                 }
                 self.add_tags();

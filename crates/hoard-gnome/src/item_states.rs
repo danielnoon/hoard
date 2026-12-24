@@ -1,5 +1,5 @@
-//! Moving an item to the Trash and marking one triaged, from a tile and from the viewer:
-//! the commands, their toasts and Undo (docs/design/gnome-screens.md, An item's state).
+//! Moving an item to the Trash, marking one triaged and restoring one, from a tile and
+//! from the viewer: the commands, their toasts and Undo (docs/design/gnome-screens.md, An item's state).
 //!
 //! What decides is in functions without GTK; [`ItemStates`] sends the commands.
 
@@ -157,11 +157,12 @@ pub fn leaves(run: Run, change: Change) -> bool {
     }
 }
 
-/// Which of the two actions are offered.
+/// Which of the actions on an item's state are offered.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StateActions {
     pub triage: bool,
     pub trash: bool,
+    pub restore: bool,
 }
 
 /// What a tile offers in a grid of `run`: it does not say whether its item is in the
@@ -170,6 +171,7 @@ pub fn offered(run: Run, abilities: Abilities) -> StateActions {
     StateActions {
         triage: abilities.triage && run == Run::Inbox,
         trash: abilities.triage && run != Run::Trash,
+        restore: abilities.triage && run == Run::Trash,
     }
 }
 
@@ -746,16 +748,22 @@ mod tests {
         let both = StateActions {
             triage: true,
             trash: true,
+            restore: false,
         };
         let trash = StateActions {
             triage: false,
             trash: true,
+            restore: false,
         };
         assert_eq!(offered(Run::Inbox, abilities(true)), both);
         assert_eq!(offered(Run::Elsewhere, abilities(true)), trash);
+        // In the Trash, Restore alone.
         assert_eq!(
             offered(Run::Trash, abilities(true)),
-            StateActions::default()
+            StateActions {
+                restore: true,
+                ..StateActions::default()
+            }
         );
         for run in [Run::Inbox, Run::Trash, Run::Elsewhere] {
             assert_eq!(offered(run, abilities(false)), StateActions::default());
@@ -879,10 +887,12 @@ mod tests {
         let both = StateActions {
             triage: true,
             trash: true,
+            restore: false,
         };
         let only_trash = StateActions {
             triage: false,
             trash: true,
+            restore: false,
         };
         let shown = Some("a");
         let mut acted = Acted::default();

@@ -18,6 +18,7 @@ use hoard_core::query::QueryEditor;
 use hoard_core::shell::{Abilities, Place};
 use hoard_core::viewer::{Details, DetailsField, FieldKind, ViewerState};
 
+use crate::item_states::Run;
 use crate::strings;
 use crate::tag_entry::{DetailsEvents, TagEntry};
 
@@ -257,6 +258,9 @@ pub struct DetailsPane {
     /// What suggests tags in the editing form; none without a core.
     editor: Option<Arc<QueryEditor>>,
     abilities: Cell<Abilities>,
+    /// What the viewer goes through, which says whether an item not read yet is in the
+    /// Trash.
+    run: Run,
     form: Cell<Form>,
     edit: RefCell<Option<EditForm>>,
     /// Set while the fields' rows are laid out again: a row that loses the focus then is
@@ -277,6 +281,7 @@ impl DetailsPane {
         focus_target: gtk::Widget,
         editor: Option<Arc<QueryEditor>>,
         abilities: Abilities,
+        run: Run,
     ) -> Rc<DetailsPane> {
         let header = adw::HeaderBar::builder()
             .title_widget(&adw::WindowTitle::new(strings::details(), ""))
@@ -312,6 +317,7 @@ impl DetailsPane {
             events,
             editor,
             abilities: Cell::new(abilities),
+            run,
             form: Cell::new(Form::Viewing),
             edit: RefCell::new(None),
             relaying: Cell::new(false),
@@ -339,9 +345,10 @@ impl DetailsPane {
         }
     }
 
-    /// Picks the form from the abilities. Whether it changed.
+    /// Picks the form from the abilities and the item shown. Whether it changed.
     fn choose_form(self: &Rc<Self>) -> bool {
-        let form = details::form_for(self.abilities.get().edit, self.editor.is_some());
+        let edits = details::edits(self.state.borrow().as_ref(), self.abilities.get(), self.run);
+        let form = details::form_for(edits, self.editor.is_some());
         if self.form.replace(form) == form {
             return false;
         }
@@ -505,6 +512,8 @@ impl DetailsPane {
 
     /// Shows `state`: nothing is built again unless what the pane shows has changed.
     pub fn show(self: &Rc<Self>, state: &ViewerState) {
+        *self.state.borrow_mut() = Some(state.clone());
+        self.choose_form();
         let id = state.item.as_ref().map(|item| item.id.clone());
         let (new_item, was_waiting) = {
             let drawn = self.drawn.borrow();
@@ -524,7 +533,6 @@ impl DetailsPane {
                 timer.remove();
             }
         }
-        *self.state.borrow_mut() = Some(state.clone());
         let pane = details::pane_state(state, self.waited.get());
         if pane == PaneState::Title && self.wait.borrow().is_none() {
             let weak = Rc::downgrade(self);

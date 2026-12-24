@@ -61,9 +61,12 @@ pub fn state_actions(state: &ViewerState, abilities: Abilities) -> StateActions 
     let item = state.item.as_ref().filter(|_| {
         abilities.triage && matches!(state.status, ViewerStatus::Ready | ViewerStatus::Loading)
     });
+    let trashed = item.and_then(|item| item.trashed);
     StateActions {
-        triage: item.is_some_and(|item| item.in_inbox == Some(true)),
-        trash: item.is_some_and(|item| item.trashed == Some(false)),
+        // An item in the Trash may still be in the Inbox, but is restored first.
+        triage: trashed != Some(true) && item.is_some_and(|item| item.in_inbox == Some(true)),
+        trash: trashed == Some(false),
+        restore: trashed == Some(true),
     }
 }
 
@@ -80,6 +83,7 @@ pub fn key_actions(state: &ViewerState, abilities: Abilities, run: Run) -> State
         StateActions {
             triage: run == Run::Inbox,
             trash: run != Run::Trash,
+            restore: false,
         }
     } else {
         state_actions(state, abilities)
@@ -444,7 +448,18 @@ mod tests {
     }
 
     fn both(triage: bool, trash: bool) -> StateActions {
-        StateActions { triage, trash }
+        StateActions {
+            triage,
+            trash,
+            restore: false,
+        }
+    }
+
+    fn restore_alone() -> StateActions {
+        StateActions {
+            restore: true,
+            ..StateActions::default()
+        }
     }
 
     #[test]
@@ -455,7 +470,11 @@ mod tests {
         state.item.as_mut().unwrap().in_inbox = Some(false);
         assert_eq!(state_actions(&state, triager(true)), both(false, true));
         state.item.as_mut().unwrap().trashed = Some(true);
-        assert_eq!(state_actions(&state, triager(true)), both(false, false));
+        assert_eq!(state_actions(&state, triager(true)), restore_alone());
+        assert_eq!(state_actions(&state, triager(false)), both(false, false));
+        // In the Trash and never triaged: still Restore alone.
+        state.item.as_mut().unwrap().in_inbox = Some(true);
+        assert_eq!(state_actions(&state, triager(true)), restore_alone());
         // Read again after an edit, it still says.
         let mut loading = ready(ItemKind::Image);
         loading.status = ViewerStatus::Loading;
@@ -496,6 +515,10 @@ mod tests {
         );
         assert_eq!(
             key_actions(&unread, triager(false), Run::Inbox),
+            both(false, false)
+        );
+        assert_eq!(
+            key_actions(&unread, triager(true), Run::Trash),
             both(false, false)
         );
         // Once it is read, the item says, whatever the place.

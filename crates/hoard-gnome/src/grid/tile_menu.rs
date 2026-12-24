@@ -20,28 +20,34 @@ pub fn menu_item(label: &str, action: &str, accel: Option<&str>) -> gio::MenuIte
     item
 }
 
-/// Mark as Triaged and Move to Trash of the group `group`. With `offered`, those it
-/// offers; without, both, each there only while its action is enabled.
+/// Mark as Triaged, Move to Trash and Restore of the group `group`. With `offered`, those
+/// it offers; without, all, each there only while its action is enabled.
 pub fn state_section(group: &str, offered: Option<StateActions>) -> gio::Menu {
     let section = gio::Menu::new();
     for (label, action, accel, there) in [
         (
             strings::mark_as_triaged(),
             "triage",
-            "<Control>m",
+            Some("<Control>m"),
             offered.is_none_or(|offered| offered.triage),
         ),
         (
             strings::move_to_trash(),
             "trash",
-            "Delete",
+            Some("Delete"),
             offered.is_none_or(|offered| offered.trash),
+        ),
+        (
+            strings::restore(),
+            "restore",
+            None,
+            offered.is_none_or(|offered| offered.restore),
         ),
     ] {
         if !there {
             continue;
         }
-        let item = menu_item(label, &format!("{group}.{action}"), Some(accel));
+        let item = menu_item(label, &format!("{group}.{action}"), accel);
         if offered.is_none() {
             item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
         }
@@ -178,10 +184,14 @@ mod tests {
     #[test]
     fn an_items_menu_holds_what_is_offered_and_no_more() {
         let section = |triage, trash| {
-            actions(&super::item(StateActions { triage, trash }))
-                .into_iter()
-                .skip(2)
-                .collect::<Vec<_>>()
+            actions(&super::item(StateActions {
+                triage,
+                trash,
+                restore: false,
+            }))
+            .into_iter()
+            .skip(2)
+            .collect::<Vec<_>>()
         };
         assert_eq!(
             section(true, true),
@@ -189,6 +199,15 @@ mod tests {
         );
         assert_eq!(section(false, true), [vec!["tile.trash".to_owned()]]);
         assert!(section(false, false).is_empty());
+        // In the Trash the last section is Restore.
+        let restore = StateActions {
+            restore: true,
+            ..StateActions::default()
+        };
+        assert_eq!(
+            actions(&super::item(restore)).pop(),
+            Some(vec!["tile.restore".to_owned()])
+        );
     }
 
     #[test]

@@ -47,6 +47,7 @@ pub enum Page {
     /// The empty library, for a role that cannot.
     NothingHereYet,
     EmptyInbox,
+    EmptyTrash,
     /// An empty regular collection, with how to put items in it.
     EmptyCollection {
         name: String,
@@ -80,6 +81,7 @@ pub enum PageKind {
     All,
     Inbox,
     Tags,
+    Trash,
     Collection { smart: bool, name: String },
     Tag { name: String },
 }
@@ -96,7 +98,8 @@ impl PageKind {
                 name: name(),
             },
             Place::Tag { .. } => PageKind::Tag { name: name() },
-            Place::All | Place::Trash | Place::Collections => PageKind::All,
+            Place::Trash => PageKind::Trash,
+            Place::All | Place::Collections => PageKind::All,
         }
     }
 }
@@ -126,6 +129,7 @@ pub fn page_for(
         } => match kind {
             PageKind::All | PageKind::Inbox => Page::EmptyInbox,
             PageKind::Tags => Page::NoTags,
+            PageKind::Trash => Page::EmptyTrash,
             PageKind::Tag { name } => Page::NoItems { tag: name.clone() },
             PageKind::Collection { smart: true, .. } => Page::EmptySmartCollection,
             PageKind::Collection { name, .. } => match can_add {
@@ -302,6 +306,7 @@ const COUNTING: &str = "counting";
 const EMPTY_LIBRARY: &str = "empty-library";
 const NOTHING_HERE_YET: &str = "nothing-here-yet";
 const EMPTY_INBOX: &str = "empty-inbox";
+const EMPTY_TRASH: &str = "empty-trash";
 const EMPTY_COLLECTION: &str = "empty-collection";
 const EMPTY_SMART_COLLECTION: &str = "empty-smart-collection";
 const NO_ITEMS: &str = "no-items";
@@ -439,9 +444,10 @@ pub struct GridPage {
     /// factory dims.
     dimming: Rc<Dimming>,
     abilities: Cell<Abilities>,
-    /// The menu's Mark as Triaged and Move to Trash.
+    /// The menu's Mark as Triaged, Move to Trash and Restore.
     triage: gio::SimpleAction,
     trash: gio::SimpleAction,
+    restore: gio::SimpleAction,
 }
 
 impl GridPage {
@@ -550,6 +556,14 @@ impl GridPage {
                 ),
                 Some(EMPTY_INBOX),
             );
+            stack.add_named(
+                &status_page(
+                    "user-trash-symbolic",
+                    strings::grid_empty_trash(),
+                    strings::grid_empty_trash_body(),
+                ),
+                Some(EMPTY_TRASH),
+            );
             let empty_collection =
                 status_page("collection-symbolic", strings::grid_empty_collection(), "");
             stack.add_named(&empty_collection, Some(EMPTY_COLLECTION));
@@ -656,6 +670,7 @@ impl GridPage {
                 abilities: Cell::new(NO_ABILITIES),
                 triage: gio::SimpleAction::new("triage", None),
                 trash: gio::SimpleAction::new("trash", None),
+                restore: gio::SimpleAction::new("restore", None),
             }
         });
         page.menu.set_parent(&page.view);
@@ -939,12 +954,13 @@ impl GridPage {
         self.offer();
     }
 
-    /// Has the menu's two actions on an item's state as the place and the role offer
+    /// Has the menu's actions on an item's state as the place and the role offer
     /// them.
     fn offer(&self) {
         let offered = item_states::offered(self.run(), self.abilities.get());
         self.triage.set_enabled(offered.triage);
         self.trash.set_enabled(offered.trash);
+        self.restore.set_enabled(offered.restore);
     }
 
     /// The run of the tiles shown, for which items leave it.
@@ -1010,7 +1026,8 @@ impl GridPage {
         let allowed = match change {
             StateChange::Trash => offered.trash,
             StateChange::Triage => offered.triage,
-            StateChange::Restore | StateChange::ReturnToInbox => false,
+            StateChange::Restore => offered.restore,
+            StateChange::ReturnToInbox => false,
         };
         if allowed && let Some(item) = self.item_at(position) {
             (self.events.state_action)(change, Subject::new(item.id, item.title));
@@ -1148,6 +1165,7 @@ impl GridPage {
         for (action, change) in [
             (&self.triage, StateChange::Triage),
             (&self.trash, StateChange::Trash),
+            (&self.restore, StateChange::Restore),
         ] {
             let weak = weak.clone();
             action.connect_activate(move |_, _| {
@@ -1423,6 +1441,7 @@ impl GridPage {
             Page::EmptyLibrary => EMPTY_LIBRARY,
             Page::NothingHereYet => NOTHING_HERE_YET,
             Page::EmptyInbox => EMPTY_INBOX,
+            Page::EmptyTrash => EMPTY_TRASH,
             Page::EmptyCollection { name } => {
                 self.empty_collection
                     .set_description(Some(&strings::grid_empty_collection_body(&name)));
@@ -1728,6 +1747,7 @@ mod tests {
                 }
             );
             assert_eq!(page(&PageKind::Tags, can_add), Page::NoTags);
+            assert_eq!(page(&PageKind::Trash, can_add), Page::EmptyTrash);
         }
     }
 
@@ -1805,6 +1825,8 @@ mod tests {
         assert_eq!(PageKind::of(&state), PageKind::Inbox);
         state.place = Place::All;
         assert_eq!(PageKind::of(&state), PageKind::All);
+        state.place = Place::Trash;
+        assert_eq!(PageKind::of(&state), PageKind::Trash);
     }
 
     #[test]

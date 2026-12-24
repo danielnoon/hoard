@@ -519,7 +519,7 @@ mod tests {
     #[test]
     fn no_order_known_or_a_place_without_orders_offers_none() {
         assert_eq!(options(&state(Place::All, None)), None);
-        let mut state_ = state(Place::Tags, Some(by("title", false)));
+        let state_ = state(Place::Tags, Some(by("title", false)));
         assert_eq!(options(&state_), None);
         for place in [
             Place::All,

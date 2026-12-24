@@ -239,7 +239,8 @@ class GridsViewModelTest {
         val holder = grids.holder("lib", Place.All, 0)!!
         holder.logic.show(0, 10)
         fun thumbnail() = (holder.logic.tiles(0, 1).firstOrNull() as? Tile.Item)?.item?.thumbnail?.small?.asked()
-        waitFor { thumbnail()?.authorized == true }
+        // The holder has seen the token, not only the core given it.
+        waitFor { holder.hadToken }
         val before = holder.tokenless
         // The network changed: while an address is chosen the core gives the request without the token.
         http.holdPath = "/api/prove"

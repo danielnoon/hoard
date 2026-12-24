@@ -67,7 +67,7 @@ struct Net {
     /// The addresses that proved to be the library since their machine was put there.
     passed: Mutex<HashSet<String>>,
     /// The tokens sent to a machine that is not the library, or before it passed.
-    leaks: Mutex<Vec<Seen>>,
+    leaks: Mutex<Vec<(Machine, Seen)>>,
     /// The addresses `me` names, in place of the server's own.
     named: Mutex<Vec<String>>,
     /// The next this many PATCHes go through, and then the machine asked is gone.
@@ -119,11 +119,10 @@ impl Net {
     }
 
     fn put(&self, address: &str, machine: Machine) {
+        // Together, as `receive` reads them: a request finds the old machine or the new one.
+        let mut machines = self.machines.lock().unwrap();
         self.passed.lock().unwrap().remove(address);
-        self.machines
-            .lock()
-            .unwrap()
-            .insert(address.to_owned(), machine);
+        machines.insert(address.to_owned(), machine);
     }
 
     fn name(&self, addresses: &[&str]) {
@@ -164,8 +163,8 @@ impl Net {
                 }
             }
         }
-        let machine = self.machines.lock().unwrap().get(address).cloned();
-        let machine = machine.unwrap_or(Nobody);
+        let machines = self.machines.lock().unwrap();
+        let machine = machines.get(address).cloned().unwrap_or(Nobody);
         let may_have_token = match machine {
             Library(_) => self.passed.lock().unwrap().contains(address),
             Nobody => {
@@ -176,7 +175,10 @@ impl Net {
             Hoard(_) => false,
         };
         if seen.has_token && !may_have_token {
-            self.leaks.lock().unwrap().push(seen.clone());
+            self.leaks
+                .lock()
+                .unwrap()
+                .push((machine.clone(), seen.clone()));
         }
         Ok((machine, seen))
     }
@@ -661,6 +663,8 @@ async fn the_addresses_a_library_names_are_merged_into_those_kept() {
     assert_eq!(read().await, expected);
 
     // But never the one in use, which takes the last place.
+    // C is gone, so that A is in use however long it takes to answer.
+    net.put(C, Nobody);
     let new: Vec<String> = (1..=8).map(|n| format!("http://m{n}.test")).collect();
     net.name(&new.iter().map(String::as_str).collect::<Vec<_>>());
     let expected: Vec<&str> = new[..7].iter().map(String::as_str).chain([A]).collect();
@@ -751,9 +755,17 @@ async fn a_row_waiting_for_its_item_waits_through_no_longer_paired() {
     })
     .await;
 
-    net.put(A, Hoard(entry.id));
+    // Out of reach first, so that no address is in use when another machine takes this one:
+    // the waiting row reads its item time and again.
+    net.put(A, Nobody);
     core.network_changed();
     net.cut.send_modify(|cuts| *cuts += 1);
+    connection(&shell, "out of reach", |c| {
+        matches!(c, ShellConnection::Retrying { .. })
+    })
+    .await;
+    net.put(A, Hoard(entry.id));
+    core.network_changed();
     connection(&shell, "removed", |c| {
         *c == ShellConnection::Ended {
             reason: ConnectionEnd::DeviceRevoked,

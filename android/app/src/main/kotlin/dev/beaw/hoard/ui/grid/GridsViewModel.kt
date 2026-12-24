@@ -129,7 +129,10 @@ class GridHolder(
     /** How often the core has given the thumbnails without the token ([Ask.tokenless]). */
     var tokenless by mutableIntStateOf(0)
         private set
-    private var hadToken = false
+
+    /** Whether the thumbnails had the token when they were last looked at. */
+    @Volatile internal var hadToken = false
+        private set
 
     /** The thumbnails that failed other than by 404, until the next reload. */
     val thumbnailFailures = ThumbnailFailures()

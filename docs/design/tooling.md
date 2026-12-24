@@ -505,14 +505,16 @@ cache can help.
 
 CI publishes the Flatpak to a Flatpak remote, so that an install updates itself
 ([decision 0099](../decisions/0099-ci-publishes-the-flatpak-to-a-signed-remote.md);
+[decision 0101](../decisions/0101-the-flatpak-remote-is-restored-against-a-record.md);
 the choices are the owner's, 2026-12-24). The app's `main` branch is built. The `stable`
 branch is not: slice `flatpak-stable` ([roadmap](../ROADMAP.md#flatpak-update-channel))
 adds it.
 
 **Not yet seen (2026-12-24):** a run of the publishing workflow. GitHub starts it only
 from `main`'s copy of its file, so nothing below that names Pages, the environment, a
-deployment or the queue has been observed; it rests on GitHub's documentation and the
-actions' source. The script it runs is tested on every change
+deployment has been observed; it rests on GitHub's documentation and the actions' source.
+Seen in a pull request's run (51665601374): GitHub accepts a job with `queue: max`, and a
+token with `deployments: read` may run the query that reads the record. The script it runs is tested on every change
 ([below](#the-script-and-its-test)).
 
 - **Where.** An OSTree repository of static files, `repo/`, on GitHub Pages at the

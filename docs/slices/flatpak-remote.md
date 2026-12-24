@@ -194,7 +194,14 @@ behind the site; the bundle was parsed while the key was readable; an unchanged 
 commit that named its source; two tests did not prove what they said; "Starting the remote
 again" had no commands that work; the queue's limits were not stated.
 
+The six findings are fixed (28bd972d) and read by the orchestrator; not reviewed again.
+Decision 0101 written. Probed on the pull request (run 51665601374, commit since reverted):
+`queue: max` on a job, the record's query with `deployments: read`, the compare API.
+
 ## Next step
 
-The orchestrator: push, CI on the fixes to the review's findings, the refused pull request run
-(after the owner's steps), close out.
+The orchestrator: CI on the head; when the owner's three steps are done, check them by the
+API, then push a temporary workflow on `pull_request` whose job names the `github-pages`
+environment and always ends in failure (a success would be read as a record), see it refused
+the key, revert it, tick the checks, close out. Until the owner's steps exist no job may
+name the environment: GitHub would create it with no rule.

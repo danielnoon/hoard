@@ -163,8 +163,7 @@ mod tests {
 
     #[test]
     fn the_square_has_whole_pixels_per_module_with_the_quiet_zone_inside() {
-        // A pairing link makes a code of 41 modules; with a quiet zone of 4 on each
-        // side it is 49 units across.
+        // A code of 41 modules, with a quiet zone of 4 on each side, is 49 units across.
         let (module, side) = square(41, 260);
         assert_eq!((module, side), (5.0, 245.0));
         let (module, side) = square(29, 260);

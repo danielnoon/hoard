@@ -36,7 +36,8 @@ platform, and leaves rendering and navigation to each toolkit.
   is `ApiClient::events`, read by `hoard_core::events`; a test fails when the document
   disagrees with `api::OPERATIONS` and `api::NOT_HERE` (empty now, kept for an operation
   a later slice owns).
-  Every request has a 30-second limit and the `ApiClient` retries none (the `Uploader`
+  Every request has a 30-second limit, or 3 seconds when it is part of
+  [choosing an address](#addresses), and the `ApiClient` retries none (the `Uploader`
   retries as the tus client's bullet says). A success is decoded as the
   operation's type; any other status is `ClientError::Refused` with the body's
   `ErrorCode` and message, or `unknown` and no message, the status kept, when the body
@@ -645,7 +646,9 @@ and the count of commands not yet answered, which quitting waits for with the ed
   implement. The core keeps a library's token under `pairing::token_key(id)`, the id
   being the library entry's (below).
   `MemorySecretStore` serves tests; the developer client keeps its tokens in a JSON file
-  readable by the user only (mode 0600), `tokens.json` in its own configuration
+  readable by the user only (mode 0600), under each address of the link it paired from,
+  since `--server` names an address and it keeps no list of libraries: `tokens.json` in
+  its own configuration
   directory (`$XDG_CONFIG_HOME/hoard-dev`, an empty or relative one ignored, else
   `$HOME/.config/hoard-dev`) or where `--store` says (owner's choice, 2026-12-09). Each
   change holds an exclusive lock on `tokens.json.lock` beside it, so two runs at once
@@ -674,8 +677,8 @@ and the count of commands not yet answered, which quitting waits for with the ed
   moved aside to `libraries.json.damaged` and the device starts with no libraries. A file
   of another version is moved aside the same way, so nothing is lost. A path that
   cannot be read as a file (a directory, no permission), or a damaged file that cannot
-  be moved aside, starts the device with no libraries rather than failing. A base listed
-  twice is loaded once, the first. Whether each library's token is held is read from
+  be moved aside, starts the device with no libraries rather than failing. A library
+  listed twice is loaded once, the first; one with no address is left out. Whether each library's token is held is read from
   the secret store when the core is made (`needs_pairing`, below).
   What the view-models keep per library is `kept.json` beside it: a version (1) and, per
   library id, an entry whose fields all default, so that a later slice adds one without a
@@ -717,8 +720,10 @@ and the count of commands not yet answered, which quitting waits for with the ed
   reads `GET /api/me` for a library that has an ID, the core merges the `addresses` it
   gives into the ones it keeps, by [auth.md's rule](auth.md#choosing-an-address); a
   library with no ID kept stays at its one address. The platform may hold addresses back through an `AddressGate`
-  (`async fn may_ask(address) -> bool`, given when the core is made; none means all may
-  be asked): Android's holds back a local address while the app lacks the
+  (`async fn may_ask(address) -> Result<bool, ListenerError>`, given when the core is
+  made; none means all may be asked). One that fails, for the reason in
+  [A listener that throws](#a-listener-that-throws), or has not answered within the
+  3 seconds holds its address back. Android's holds back a local address while the app lacks the
   local-network permission ([android.md](android.md#network)), and
   `ShellConnection::Retrying` says which addresses were held back, so the app can say
   so. The keyed hash is BLAKE3's ([dependencies.md](dependencies.md)).
@@ -758,8 +763,8 @@ called inside an async runtime (it reads the bundled server before it answers). 
 secret store is never called with the libraries' state locked, so a store that calls
 back into `HoardCore` does not deadlock. The exported surface so far is
 `core_version()`, which no app calls any more, `pairing_link(text)` (`None` for text
-that is not a pairing link; `Addresses`, the normalized addresses the link names, in
-its order, so an app can tell a link, and which addresses it may need a permission for,
+that is not a pairing link, else a `LinkRead`: `Addresses`, the normalized addresses the
+link names, in its order, a repeated one once and the first eight at most, so an app can tell a link, and which addresses it may need a permission for,
 before any request; or `OlderLibrary` for a link with `at` and no `to`, which an app
 lets through as a link and `look` answers with `UpdateServer`, asking nothing) and
 `HoardCore`:
@@ -799,7 +804,10 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
   (this device could not keep the token or the list of libraries) and `Failed` (an
   internal error, or another refusal) (owner's choice, 2026-12-18, with
   `core-libraries`). `NoAnswer` carries the addresses that were asked and those held
-  back, so an app can ask for what holds them and try again. Pairing a library already
+  back, so an app can ask for what holds them and try again. When no address passed, the
+  first listed that speaks another API version decides the error; else it is `NoAnswer`
+  if one was held back or none answered; else the first answer's own failure. An answer
+  whose library ID is not 32 lowercase hex characters is `Unreadable`. Pairing a library already
   listed replaces its entry and token: the entry with its ID, and every entry without an
   ID whose address the link names (owner's choice, 2026-12-23, over replacing one). The
   new entry takes the first one's place, and what `kept.json` holds for an entry without

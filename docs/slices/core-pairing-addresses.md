@@ -13,32 +13,32 @@ A pairing code names every address of its library, and a device pairs over which
 
 Server:
 
-- [ ] A link is `hoard://pair?to=<address>&to=<address>&code=<code>`, one `to` for each address `GET /api/sharing` reports, in its order, and has no `at`; for an invite, an add-a-device code and `hoard-server invite`.
+- [x] A link is `hoard://pair?to=<address>&to=<address>&code=<code>`, one `to` for each address `GET /api/sharing` reports, in its order, and has no `at`; for an invite, an add-a-device code and `hoard-server invite`.
 
 The link in the core:
 
-- [ ] `pairing_link(text)` gives the normalized addresses in the link's order, a repeated one once, the first eight at most; `OlderLibrary` for a link with a good code, `at` and no `to`; `None` for anything else, a link with any `to` that is not an `http` or `https` base URL included.
-- [ ] `look` and `pair` of an older link are `UpdateServer`, with no request sent.
+- [x] `pairing_link(text)` gives the normalized addresses in the link's order, a repeated one once, the first eight at most; `OlderLibrary` for a link with a good code, `at` and no `to`; `None` for anything else, a link with any `to` that is not an `http` or `https` base URL included.
+- [x] `look` and `pair` of an older link are `UpdateServer`, with no request sent.
 
 Choosing (unit tests on the paused clock, with a client whose answers the test holds):
 
-- [ ] Every address is asked at once. The earliest-listed that passes within 1 second of the first pass is chosen; a later-listed one is chosen once that second is over; at once when every address before it has already failed.
-- [ ] An address that has not answered in 3 seconds has not passed, and with none passed the answer comes no later than 3 seconds.
-- [ ] An address the gate holds back gets no request of any kind, and is named in `held_back`. A gate that fails holds its address back.
-- [ ] What `look` and `pair` fail with when none passed: `UpdateApp` or `UpdateServer` when an address answered with another API version (the first listed such); else `NoAnswer` when an address was held back or none answered; else the first listed answer's own failure (`Unreadable`, `Failed`). `NoAnswer` carries `asked` and `held_back`, in the link's order.
-- [ ] An answer to `server-info` whose `library_id` is not 32 lowercase hex characters does not pass, and is `Unreadable`.
+- [x] Every address is asked at once. The earliest-listed that passes within 1 second of the first pass is chosen; a later-listed one is chosen once that second is over; at once when every address before it has already failed.
+- [x] An address that has not answered in 3 seconds has not passed, and with none passed the answer comes no later than 3 seconds.
+- [x] An address the gate holds back gets no request of any kind, and is named in `held_back`. A gate that fails holds its address back.
+- [x] What `look` and `pair` fail with when none passed: `UpdateApp` or `UpdateServer` when an address answered with another API version (the first listed such); else `NoAnswer` when an address was held back or none answered; else the first listed answer's own failure (`Unreadable`, `Failed`). `NoAnswer` carries `asked` and `held_back`, in the link's order.
+- [x] An answer to `server-info` whose `library_id` is not 32 lowercase hex characters does not pass, and is `Unreadable`.
 
 Pairing (against real servers over loopback, `tests/libraries.rs`):
 
-- [ ] With a link naming a dead address first and the server's second, `look` gives the library's ID and the address that answered, and `pair` pairs; the entry's `id` is the library's ID, `address` the one that answered, `addresses` every address of the link in order. The dead address alone is `NoAnswer`.
-- [ ] Pairing again a library listed by its ID replaces its entry in place and its token, and revokes the old device. Pairing one listed without an ID, at an address the link names, does too: the entry takes the new id, what `kept.json` held moves to it, and the token under the old key is gone. `CodeLook.replaces` named that entry beforehand, and is `None` for a library not listed.
-- [ ] The old device's token is sent only to the address the old entry was using, never to an address known only from the new link (a test with a second server that claims the same ID and records what it is sent).
-- [ ] `libraries.json` is written as version 2. A version 1 file loads with every library kept at its one address, its token found and `active` the same, and is not rewritten until a change. A damaged file and an unknown version are set aside as now.
-- [ ] A failed save after the code was used leaves the entries and the tokens, under both keys, as they were.
+- [x] With a link naming a dead address first and the server's second, `look` gives the library's ID and the address that answered, and `pair` pairs; the entry's `id` is the library's ID, `address` the one that answered, `addresses` every address of the link in order. The dead address alone is `NoAnswer`.
+- [x] Pairing again a library listed by its ID replaces its entry in place and its token, and revokes the old device. Pairing one listed without an ID, at an address the link names, does too: the entry takes the new id, what `kept.json` held moves to it, and the token under the old key is gone. `CodeLook.replaces` named that entry beforehand, and is `None` for a library not listed.
+- [x] The old device's token is sent only to the address the old entry was using, never to an address known only from the new link (a test with a second server that claims the same ID and records what it is sent).
+- [x] `libraries.json` is written as version 2. A version 1 file loads with every library kept at its one address, its token found and `active` the same, and is not rewritten until a change. A damaged file and an unknown version are set aside as now.
+- [x] A failed save after the code was used leaves the entries and the tokens, under both keys, as they were.
 
 Clients:
 
-- [ ] `hoard-dev look` prints the address that answered and the library's ID; `hoard-dev pair` keeps the token for every address the link names, so `--server` takes any of them.
+- [x] `hoard-dev look` prints the address that answered and the library's ID; `hoard-dev pair` keeps the token for every address the link names, so `--server` takes any of them.
 - [ ] The Android app builds, its host tests pass, and it pairs from a `to` link; what it does about several addresses beyond that is `android-addresses`.
 
 ## Out of scope
@@ -87,8 +87,10 @@ By the owner, 2026-12-23, with this plan:
 
 Approved by the owner, 2026-12-23.
 
-Nothing built yet.
+Steps 1 to 11 are built and committed, 2026-12-23. The tests and lints the plan names pass
+locally. Android and GNOME were changed and not built here: their builds and tests, and
+the last acceptance check, are CI's.
 
 ## Next step
 
-Step 1 of the plan.
+Push, read CI's run (the `android` and GNOME parts above all), then review.

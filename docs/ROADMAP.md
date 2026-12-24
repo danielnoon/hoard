@@ -494,7 +494,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   ([The Trash](design/gnome-screens.md#the-trash): Its grid, Restore, The Trash's
   viewer, The narrow window (1, 2)). [gnome.md](design/gnome.md) no longer says that
   the app never shows the Trash.
-- [ ] `gnome-delete-for-good` (medium; after `gnome-trash-place`): for an admin, Delete
+- [x] `gnome-delete-for-good` (medium; after `gnome-trash-place`): for an admin, Delete
   Permanently on an item in the Trash and Empty Trash with its progress, each asking
   first at any width, with the Delete key in the Trash, and what each says when it
   fails ([Delete Permanently](design/gnome-screens.md#delete-permanently),

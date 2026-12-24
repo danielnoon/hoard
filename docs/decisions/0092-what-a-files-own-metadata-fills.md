@@ -25,7 +25,7 @@ The owner decided on 2026-12-23, planning the slice `probe-metadata`:
   in the thumbnail alone: the viewer's sound page shows a cover attachment. No field
   holds a picture.
 - **A sound's album** gets a built-in field of its own (slice `album-field`), over
-  dropping it. A plain word search looks in it. A custom text field that already has the
+  dropping it. `text:` looks in it, as it does in the artist. A custom text field that already has the
   key `album` is merged into it by the migration; one of another type gets the key
   `album_custom`.
 - **An Ogg's or FLAC's description** stays unread for now: `ffprobe` gives it mixed with

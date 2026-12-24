@@ -21,8 +21,7 @@ and shown, edited, sorted and searched wherever `artist` is.
   probed; an album set by hand before the probe ends is kept; a video's album tag fills
   nothing.
 - [ ] `tests/fields.rs`, `tests/sorting.rs`, `tests/search.rs`: `album` is set, cleared
-  and refused a wrong type as `artist` is; sorts; `album:x` finds by it; a plain word and
-  `text:` find it, ignoring case and accents, also after an edit.
+  and refused a wrong type as `artist` is; sorts; `album:x` finds by it; `text:` finds it, ignoring case and accents, also after an edit.
 - [ ] Migration tests (`db/migrations.rs`), from a database at version 19:
   - an item's words found before are found after, and new items and edits are indexed;
   - a custom text field of key `album` (any case) becomes the built-in album of each item
@@ -73,17 +72,19 @@ after (`./gradlew --stop`).
 
 ## Decisions made here
 
-By the owner, 2026-12-23: the apps' word for it is in this slice; a plain word search
-looks in it; a custom text field of the same key is merged into it, and one of another
+By the owner, 2026-12-23: the apps' word for it is in this slice; `text:` looks
+in it; a custom text field of the same key is merged into it, and one of another
 type renamed ([data-model.md](../design/data-model.md#fields)).
 
 ## State
 
-All six steps built, 2026-12-23. One open question for the owner: the check "a plain word
-and `text:` find it" asks for more than `artist` does. A bare word of a query is a tag
-([search-and-viewing.md](../design/search-and-viewing.md)), so only `text:` searches the
-words; that is what is built and tested.
+Approved by the owner, 2026-12-23. Built in 104553be to 3893af5f. In the query language a
+bare word is a tag, so the check's "plain word" was the orchestrator's mistake: `text:`
+finds the album, as it finds the artist. The review is running.
 
 ## Next step
 
-The orchestrator settles the question, then pushes and reads CI.
+Fix in the slice, with the review's findings: migration 0020 also rewrites the saved sort
+of a smart collection that names the custom field it renames to `album_custom`, as a
+change of a field's key does (`PATCH /api/fields/{id}`, server.md); with a test. A sort by
+a text field that was merged stays `album`.

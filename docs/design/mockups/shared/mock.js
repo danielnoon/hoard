@@ -59,6 +59,12 @@ const ICONS = {
   share: '<circle cx="4" cy="8" r="1.7"/><circle cx="12" cy="4" r="1.7"/><circle cx="12" cy="12" r="1.7"/><path d="m5.5 7.2 5-2.5M5.5 8.8l5 2.5"/>',
   rotate: '<rect x="5" y="2.5" width="6" height="11" rx="1.3" transform="rotate(-45 8 8)"/><path d="M11 1.3a5.5 5.5 0 0 1 3.7 3.7M5 14.7A5.5 5.5 0 0 1 1.3 11"/>',
   star: '<path d="m8 2 1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5z"/>',
+  // Added for the Windows mockups.
+  more: '<circle cx="3.5" cy="8" r=".8" fill="currentColor"/><circle cx="8" cy="8" r=".8" fill="currentColor"/><circle cx="12.5" cy="8" r=".8" fill="currentColor"/>',
+  pc: '<rect x="2" y="3" width="12" height="8" rx="1"/><path d="M6 14h4M8 11v3"/>',
+  min: '<path d="M2 8h12"/>',
+  max: '<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/>',
+  starf: '<path d="m8 2 1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5z" fill="currentColor"/>',
 };
 
 for (const el of document.querySelectorAll('i[data-i]')) {

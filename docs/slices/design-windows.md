@@ -131,6 +131,25 @@ The owner chose on 2026-12-23, by the question tool:
   stylesheet for the WinUI look. Segoe's font and icons cannot be committed or rendered
   on Linux, so drawings stand in for them.
 
+Round 1 (the frame), the owner on 2026-12-23, by the question tool and in conversation:
+
+- **A new install asks first:** a welcome page with Start a library on this PC and
+  Connect to a library; nothing runs until one is chosen. A pairing link opened on a
+  new install goes straight to pairing. Over starting a library as GNOME does.
+  (Recommended.)
+- **Pairing on a PC is by link only**, opened or pasted. `windows.md`'s "by typed code"
+  is corrected: a code is 32 hex characters and every address
+  ([auth.md](../design/auth.md#pairing)). Over a webcam scan and over a new, shorter
+  code. (Recommended.)
+- **The library shown, and the list of libraries, are at the head of the navigation
+  pane.** The owner asked to see the title bar's button drawn, compared the two, and
+  chose the pane. (Recommended.)
+- **An app with no library on this PC quits when its window is closed**, with no tray
+  icon and no start at sign-in; it asks first while files are being added.
+  (Recommended.)
+- **Add files is in the title bar**, at its end, not in the row above the grid (the
+  owner's own point, on seeing the first drawing). Sort and view stays in that row.
+
 ## State
 
 Approved by the owner, 2026-12-23.
@@ -148,6 +167,8 @@ for Windows exists on GitHub; issues this slice files will need one.
 
 ## Next step
 
-Step 2 of the plan: `mockups/shared/fluent.css` and the `windows` folder, then round 1.
+Round 1's answers are in (above) and its three mockups drawn; `map/windows` is not drawn
+yet, and nothing of `windows-screens.md` is written. Next: round 2, a grid and search,
+then write rounds 1 and 2 into `windows-screens.md`.
 The research reports are written to the session's scratch directory and are not in the
 repository until their findings are in `windows-screens.md`.

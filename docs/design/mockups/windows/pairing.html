@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Windows: pairing with a library</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/fluent.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panels { display: flex; gap: 24px; align-items: flex-start; }
+.panel { position: relative; }
+.center-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.choice { width: 520px; background: var(--fill); border-radius: 4px; box-shadow: inset 0 0 0 1px var(--border); padding: 16px 16px 16px 20px; display: flex; align-items: center; gap: 18px; margin-bottom: 8px; }
+.choice > i[data-i] { width: 28px; height: 28px; }
+.choice .t { flex: 1; } .choice .t b { font-weight: 600; font-size: 15px; } .choice .t small { display: block; color: var(--dim); font-size: 12.5px; margin-top: 2px; line-height: 1.4; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; } .kv span:nth-child(odd) { color: var(--dim); }
+
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="12">
+<div class="stage">
+<div class="panels"><div class="panel"><p class="cap">Asking for the link</p><div class="mock win" style="width:560px;height:520px"><div class="titlebar"><span class="appicon" style="margin-left:14px"></span><span class="name">Hoard</span><span class="spacer"></span><div class="caption"><b><i data-i="min"></i></b><b><i data-i="max"></i></b><b><i data-i="close"></i></b></div></div><div class="center-col" style="align-items:stretch;justify-content:flex-start;padding:8px 40px 32px"><h2 class="subtitle" style="margin:8px 0 6px">Connect to a library</h2>
+<p class="dim" style="margin:0 0 20px;line-height:1.45">Paste the pairing link you were sent. To use a library of your own from another device, make a link there: Share with other devices, then Copy link.</p>
+<div class="field"><label>Pairing link</label><div style="display:flex;gap:8px"><div class="entry focus" style="flex:1"><span class="grow">hoard://pair?to=http%3A%2F%2Fatelier.example%3A4673&amp;code=9f2c…</span></div><span class="btn">Paste</span></div></div>
+<span style="flex:1"></span>
+<div style="display:flex;gap:8px;justify-content:flex-end"><span class="btn" style="min-width:120px">Back</span><span class="btn accent" style="min-width:120px">Continue</span></div></div><b class="co" style="left:14px;top:170px">1</b><b class="co" style="left:500px;top:170px">2</b></div></div><div class="panel"><p class="cap">Before the code is used</p><div class="mock win" style="width:560px;height:520px"><div class="titlebar"><span class="appicon" style="margin-left:14px"></span><span class="name">Hoard</span><span class="spacer"></span><div class="caption"><b><i data-i="min"></i></b><b><i data-i="max"></i></b><b><i data-i="close"></i></b></div></div><div class="center-col" style="align-items:stretch;justify-content:flex-start;padding:8px 40px 32px"><h2 class="subtitle" style="margin:8px 0 14px">Pair with Atelier?</h2>
+<div class="kv" style="margin-bottom:18px"><span>Library</span><span>Atelier</span><span>Address</span><span>atelier.example:4673</span><span>You will be</span><span>Robin, an editor</span></div>
+<p class="dim" style="margin:0 0 18px;line-height:1.45">This PC becomes one of Robin’s devices in that library.</p>
+<div class="field"><label>This PC’s name</label><div class="entry"><span class="grow">Robin’s laptop</span></div><small>How the library lists this PC among its devices.</small></div>
+<span style="flex:1"></span>
+<div style="display:flex;gap:8px;justify-content:flex-end"><span class="btn" style="min-width:120px">Cancel</span><span class="btn accent" style="min-width:120px">Pair</span></div></div><b class="co" style="left:14px;top:112px">3</b><b class="co" style="left:14px;top:262px">4</b><b class="co" style="left:400px;top:440px">5</b></div></div><div class="panel"><p class="cap">When it cannot be done</p><div class="mock win" style="width:560px;height:520px"><div class="titlebar"><span class="appicon" style="margin-left:14px"></span><span class="name">Hoard</span><span class="spacer"></span><div class="caption"><b><i data-i="min"></i></b><b><i data-i="max"></i></b><b><i data-i="close"></i></b></div></div><div class="center-col" style="align-items:stretch;justify-content:flex-start;padding:8px 40px 32px"><h2 class="subtitle" style="margin:8px 0 6px">Connect to a library</h2>
+<p class="dim" style="margin:0 0 20px;line-height:1.45">Paste the pairing link you were sent.</p>
+<div class="field"><label>Pairing link</label><div style="display:flex;gap:8px"><div class="entry" style="flex:1"><span class="grow">hoard://pair?to=http%3A%2F%2Fatelier.example%3A4673&amp;code=9f2c…</span></div><span class="btn">Paste</span></div></div>
+<div class="infobar err" style="margin-top:16px;align-items:flex-start;padding:12px 14px;white-space:normal"><i data-i="warning" style="margin-top:2px"></i><div style="flex:1;line-height:1.45"><b>The library did not answer</b><br>Hoard tried atelier.example:4673 and 192.168.1.20:4673. The link has not been used up. Check that the PC with the library is on and that this PC is on the same network or tailnet.</div></div>
+<span style="flex:1"></span>
+<div style="display:flex;gap:8px;justify-content:flex-end"><span class="btn" style="min-width:120px">Back</span><span class="btn accent" style="min-width:120px">Try again</span></div></div><b class="co" style="left:14px;top:240px">6</b></div></div></div>
+</div>
+<ol class="notes">
+  <li>A PC has no camera pointed at another screen, so pairing is by link: pasted here, or opened from a chat or an e-mail, which brings Hoard up at the next step. The page is the window's content on a new install, and a dialog over the library when reached from the list of libraries.</li>
+  <li>Paste fills the field from the clipboard. A link that is on the clipboard when the page opens is offered already filled in.</li>
+  <li>What the code carries, asked of the library without using the code up: the library's name, the address that answered, and who this PC will be. An invite reads "You will join as Robin, an editor".</li>
+  <li>The device's name, filled in with the PC's name.</li>
+  <li>Pair uses the code. Then the window shows the library at All.</li>
+  <li>What can go wrong, in an info bar under the field: a link that was used, has run out or is not Hoard's; no answer from any of its addresses, which does not use the code up; an app or a library too old for the other; a device name the library already has.</li>
+</ol>
+</body>
+</html>

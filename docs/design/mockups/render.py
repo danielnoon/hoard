@@ -21,6 +21,7 @@ FOLDERS = [
     ("map", "The whole of v1", 1),
     ("gnome", "GNOME", 1),
     ("android", "Android", 2),
+    ("windows", "Windows", 1),
     ("options", "Options put to the owner", None),
 ]
 
@@ -30,7 +31,7 @@ GALLERY_HEAD = """<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hoard mockups</title>
-<meta name="claude:search" content="Gallery of the design mockups of Hoard, a self-hosted collection manager: its GNOME desktop app and its Android app. Each screen is a picture with a numbered legend beneath it. Generated from the mockup files by render.py.">
+<meta name="claude:search" content="Gallery of the design mockups of Hoard, a self-hosted collection manager: its GNOME desktop app, its Android app and its Windows app. Each screen is a picture with a numbered legend beneath it. Generated from the mockup files by render.py.">
 <style>
 :root { --bg: #f4f3f1; --card: #fff; --ink: #1f1e24; --dim: #5f5d68; --line: #d9d7d2; --mark: #d6006e; color-scheme: light; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #17171a; --card: #222226; --ink: #ececf0; --dim: #a3a1ad; --line: #38383e; --mark: #ff5fa8; color-scheme: dark; } }

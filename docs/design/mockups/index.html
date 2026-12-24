@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hoard mockups</title>
-<meta name="claude:search" content="Gallery of the design mockups of Hoard, a self-hosted collection manager: its GNOME desktop app and its Android app. Each screen is a picture with a numbered legend beneath it. Generated from the mockup files by render.py.">
+<meta name="claude:search" content="Gallery of the design mockups of Hoard, a self-hosted collection manager: its GNOME desktop app, its Android app and its Windows app. Each screen is a picture with a numbered legend beneath it. Generated from the mockup files by render.py.">
 <style>
 :root { --bg: #f4f3f1; --card: #fff; --ink: #1f1e24; --dim: #5f5d68; --line: #d9d7d2; --mark: #d6006e; color-scheme: light; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #17171a; --card: #222226; --ink: #ececf0; --dim: #a3a1ad; --line: #38383e; --mark: #ff5fa8; color-scheme: dark; } }
@@ -32,6 +32,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <a href="#map">The whole of v1</a>
 <a href="#gnome">GNOME</a>
 <a href="#android">Android</a>
+<a href="#windows">Windows</a>
 </nav>
 <h2 id="map">The whole of v1</h2>
 <section><h3>Map: the GNOME app, every area of v1<small>map/gnome.html</small></h3>
@@ -580,6 +581,36 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>The version of the library being shown, when it answers.</li>
   <li>Website and Report a problem open in the browser. Copy details copies both versions, the phone's model and its Android version, for a report.</li>
   <li>Hoard's licence, and the licences of what it is built with.</li></ol>
+</section>
+<h2 id="windows">Windows</h2>
+<section><h3>Windows: a new install<small>windows/first-run.html</small></h3>
+<div class="pic"><img src="windows/first-run.png" alt="Windows: a new install" loading="lazy"></div>
+<ol><li>Shown once, when Hoard is opened with no library: nothing is started and nothing is running until one of the two is chosen. Start a library on this PC starts the bundled library and shows it, empty, with Add your first files.</li>
+  <li>Where the app warns that its library is removed with it: here, before there is one, and again beside the library's location in Settings.</li>
+  <li>Connect to a library asks for a pairing link (pairing). An app that only connects runs no server, has no icon in the notification area and does not start at sign-in.</li>
+  <li>Neither choice closes the other: the list of libraries has Pair with another library and, while this PC has none, Start a library on this PC.</li></ol>
+</section>
+<section><h3>Windows: pairing with a library<small>windows/pairing.html</small></h3>
+<div class="pic"><img src="windows/pairing.png" alt="Windows: pairing with a library" loading="lazy"></div>
+<ol><li>A PC has no camera pointed at another screen, so pairing is by link: pasted here, or opened from a chat or an e-mail, which brings Hoard up at the next step. The page is the window's content on a new install, and a dialog over the library when reached from the list of libraries.</li>
+  <li>Paste fills the field from the clipboard. A link that is on the clipboard when the page opens is offered already filled in.</li>
+  <li>What the code carries, asked of the library without using the code up: the library's name, the address that answered, and who this PC will be. An invite reads "You will join as Robin, an editor".</li>
+  <li>The device's name, filled in with the PC's name.</li>
+  <li>Pair uses the code. Then the window shows the library at All.</li>
+  <li>What can go wrong, in an info bar under the field: a link that was used, has run out or is not Hoard's; no answer from any of its addresses, which does not use the code up; an app or a library too old for the other; a device name the library already has.</li></ol>
+</section>
+<section><h3>Windows: the library window<small>windows/library.html</small></h3>
+<div class="pic"><img src="windows/library.png" alt="Windows: the library window" loading="lazy"></div>
+<ol><li>The title bar: Back, which walks the places and searches visited, and the button that narrows the navigation pane to icons or widens it.</li>
+  <li>Search is in the title bar, centred, as in Windows' own apps.</li>
+  <li>The library being shown, at the head of the pane: its name, and where it is. It opens the list of libraries.</li>
+  <li>The libraries: the one on this PC first, then each one paired with, with who this PC is signed in as there. Choosing one switches to it, where it was left. Pair with another library asks for a link. A PC with no library of its own has Start a library on this PC here too.</li>
+  <li>The places: All, the Inbox with its count, Tags, and the Trash for someone who may see it.</li>
+  <li>The top-level collections, regular and smart told apart by icon, under a heading with a plus that makes one.</li>
+  <li>The foot of the pane: Share with other devices, for the library on this PC, and Settings. The progress of files being added shows above them while there is any.</li>
+  <li>Add files, at the end of the title bar (owner, 2026-12-23), so it is there whatever the content shows, with a menu of the other ways to add and New collection.</li>
+  <li>Sort and view: the order, its direction and the tile size.</li>
+  <li>The grid. A tile is a square holding its picture whole. How the grid is built, scrolls and loads waits on spike-windows-grid; what a person is meant to see is the GNOME grid's.</li></ol>
 </section>
 </main>
 </body>

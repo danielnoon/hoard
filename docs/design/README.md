@@ -11,7 +11,7 @@ Read only the area you are working on.
 | [overview.md](overview.md) | Scope, what is in or out of v1, the glossary of domain words |
 | [data-model.md](data-model.md) | Items, files, tags, collections, fields, Inbox, Trash, sensitivity |
 | [search-and-viewing.md](search-and-viewing.md) | The query language, browse views, selection, viewers, slideshows |
-| [interaction.md](interaction.md) | Any screen of either app: the areas and the ways between them, M2's flows in detail, what each screen needs from the core. Its pictures and how to draw more: [mockups/](mockups/README.md) |
+| [interaction.md](interaction.md) | Any screen of any app: the areas and the ways between them, M2's flows in detail, what each screen needs from the core. Its pictures and how to draw more: [mockups/](mockups/README.md) |
 | [server.md](server.md) | Storage, database, jobs, the set of formats and converting into it, the HTTP API, uploads, ingest, export, import |
 | [auth.md](auth.md) | Users, devices, pairing, roles, network exposure |
 | [core.md](core.md) | The shared Rust core, bindings, platform seams |
@@ -20,6 +20,7 @@ Read only the area you are working on.
 | [gnome.md](gnome.md) | The GNOME app: Flatpak packaging, the bundled server's lifetime, the grid, images and playback, what was measured on the owner's desktop, the development copy |
 | [android-screens.md](android-screens.md) | Any screen of the Android app: the component of each part, the layout from a phone held upright to a wide window, touch, back and keys, states, icons and starting copy, for everything M2 builds |
 | [android.md](android.md) | The Android app: building the core into it, 16 KB pages, the HTTP trait in Kotlin, network permissions, what was observed on the owner's phone |
+| [windows-screens.md](windows-screens.md) | Any screen of the Windows app, designed and not yet built: the control of each part, keys, states and starting copy for the basic app, written by reference to gnome-screens.md, with what waits on the grid's and the player's spikes marked |
 | [windows.md](windows.md) | The Windows app, designed and not yet built: its parts in C# and Rust, the Store package, the bundled server's lifetime, ffmpeg, tokens, pictures and playback, the spikes that must confirm each |
 | [dependencies.md](dependencies.md) | Which library fills which slot, why, and what was ruled out |
 | [tooling.md](tooling.md) | The build environment, what a development session runs into, `cargo xtask check`, how a test waits, CI, branch protection, how pull requests merge |
@@ -46,9 +47,11 @@ were M1's ([roadmap](../ROADMAP.md#done)), and the slices that build each
 app to its design are [M2's](../ROADMAP.md#m2-basic-clients). A slice that would write a
 view-model or app code with no approved design behind it stops and says so.
 
-The Windows app ([windows.md](windows.md)) has no screens yet. The interaction model and
-the screens files say "both apps" and mean GNOME and Android; the `design-windows`
-slice adds the third to the model and writes `windows-screens.md`.
+The Windows app's screens are [windows-screens.md](windows-screens.md), written on
+Linux by reference to the GNOME app's, with drawn mockups nobody has seen on Windows.
+Its grid and its player stay open there until `spike-windows-grid` and
+`spike-windows-playback` report. Where gnome-screens.md and android-screens.md say
+"both apps" they mean GNOME and Android.
 
 ## Open questions
 
@@ -72,5 +75,5 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 | What happens when an app and a library are of different versions, now that the Store updates a friend's app by itself | Not scheduled; before the first release to friends ([windows.md](windows.md#open)) |
 | Whether a library should outlive the desktop app that hosts it | Not scheduled (issue #322) |
 | How a session checks Windows code before it pushes | The owner, with `server-on-windows` ([windows.md](windows.md#building-and-checking)) |
-| The Windows app's screens, and what the interaction model says of a third app | `design-windows`, M3 ([windows.md](windows.md)) |
+| What the Windows app's grid and player look like, beyond the intended look that is drawn | `spike-windows-grid` and `spike-windows-playback`, M3 ([windows-screens.md](windows-screens.md#what-the-spikes-may-change)) |
 | Other languages: a file per locale, plural rules, how a translator works | Not scheduled ([strings.md](strings.md#open), issue #22) |

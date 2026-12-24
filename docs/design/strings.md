@@ -46,8 +46,8 @@ other = "Added {tag} to {count} items"
 | `text` | The string, when it has one form, in sentence case |
 | `one`, `other` | The string's two English plural forms, instead of `text` |
 | `label` | `true` for a heading, a button, a menu item or a tooltip: raised to title case where the platform uses it ([below](#capitals)); on a plural, both forms are raised |
-| `dialog` | `true` for a label that opens something asking for more before the action is done: GNOME adds an ellipsis |
-| `gnome`, `android` | That platform's form, in place of the one derived from `text`, where the rule is wrong |
+| `dialog` | `true` for a label that opens something asking for more before the action is done: GNOME adds an ellipsis, and Windows will |
+| `gnome`, `android`, `windows` | That platform's form, in place of the one derived from `text`, where the rule is wrong |
 
 Rules the check enforces:
 
@@ -65,7 +65,7 @@ Rules the check enforces:
   allowed, blank lines too; no other control character is, a tab included.
 - A **note** is not empty and holds no control character but line breaks, since it
   becomes an XML comment and a doc comment.
-- `dialog`, `gnome` and `android` go only with `text`, not with a plural; `label` goes
+- `dialog`, `gnome`, `android` and `windows` go only with `text`, not with a plural; `label` goes
   with either. `dialog` only with `label`, on a text that does not already end in "…"
   or "...". A `label`'s text holds no line break. An override uses the same placeholders
   as `text` and differs from the form it replaces, so an override the rule has caught up
@@ -103,6 +103,7 @@ reliably ([decision 0055](../decisions/0055-strings-are-written-in-sentence-case
 |---|---|---|
 | Android | `android/app/src/main/res/values/strings.xml` | `stringResource(R.string.<key>, args…)`, `pluralStringResource(R.plurals.<key>, count, args…)`; `@string/<key>` in XML |
 | GNOME | `crates/hoard-gnome/src/strings.rs` | `strings::<key>(args…)` |
+| Windows, designed and not built | `Strings.g.cs`, in the app's project under `windows/` | `Strings.<Key>`, `Strings.<Key>(args…)`; `{x:Bind local:Strings.<Key>}` in XAML |
 
 Both say at the top that they are generated, and neither is edited by hand. Arguments
 are passed in the order `args` declares them. On Android a plural takes the count
@@ -127,13 +128,52 @@ default lints off, since generated code can trip them for a valid catalog (eight
 placeholders, a plural whose two forms are the same). The app reads no string
 file at run time.
 
+### The Windows file
+
+**Designed, not built.** Settled by the `design-windows` slice (owner, 2026-12-24,
+[decision 0096](../decisions/0096-the-windows-apps-strings-are-a-generated-c-sharp-class.md));
+the generator's third output, the `windows` field and the rules below are built by the
+slice that builds the Windows app's first screen ([windows.md](windows.md#strings)).
+
+One C# file, `Strings.g.cs`, holding one static class, `Strings`, with the text
+compiled in, as the GNOME module has it. The app reads no resource file at run time and
+has no `.resw`: Windows' resource system has no plurals and no arguments, and it fails
+on a missing key only when the string is asked for.
+
+- **A member per key**, named by the key in Pascal case (`upload_progress` is
+  `UploadProgress`), documented with the note. A string without placeholders is a
+  static property returning `string`. Any other is a static method taking `string` for
+  a text placeholder and `long` for a number, in the order `args` declares them, its
+  parameters named by the placeholders in camel case. A plural chooses `one` when the
+  count is 1.
+- **A number** is written in digits with nothing between them, whatever Windows'
+  region is set to (the invariant culture), as GNOME writes it.
+- **Capitals:** Windows takes `text` as it is, as Android does: sentence case is
+  Windows' own guidance. A `dialog` label ends in "…", as on GNOME. A key's `windows`
+  form replaces the derived one, for a word Windows says otherwise ("this PC", "sign
+  in", "Settings").
+- **What code and XAML call:** `Strings.AddFiles` and `Strings.UploadProgress(done,
+  total)` in C#; `{x:Bind local:Strings.AddFiles}` in XAML, which is checked when the
+  XAML is compiled. A key the catalog lacks fails the build, as on the other platforms.
+  WinUI 3 has no `x:Static`, and `x:Bind` is documented for a static function; whether
+  it reads a static property the same way was not confirmed. The first slice with XAML
+  tries it, and if it does not, every key is generated as a method.
+- **Rules the check gains:** no two keys give the same C# name (`tag_1` and `tag1`
+  both give `Tag1`); no key gives the class's own name or a member every C# object has
+  (`strings`, `equals`, `to_string`, `get_type`, `get_hash_code`, `finalize`,
+  `memberwise_clone`, `reference_equals`). C#'s keywords need no rule: a member in
+  Pascal case is never one, and a parameter whose name is one is written with `@`.
+- **The file** begins with `// <auto-generated/>`, which also keeps C#'s analysers off
+  it, and enables nullable annotations. It is UTF-8 with no byte order mark, and its
+  lines end in a line feed on every system: a `.gitattributes` entry gives it
+  `eol=lf`, so a checkout on Windows does not rewrite it. The check that a generated
+  file is current compares bytes and runs in the Linux `check` job, as it does today;
+  the `windows` job's check of the file is that it compiles.
+- **The package's manifest** holds the app's name as plain text. It is not generated
+  from the catalog.
+
 ## Open
 
-- **A third platform.** The Windows app ([windows.md](windows.md#strings)) needs a
-  generated file of its own and a `windows` override beside `gnome` and `android`. It
-  writes in sentence case, so no capitals are derived. The `design-windows` slice
-  settles the file's format, and what line endings do to the check that a generated
-  file is current.
 - **Other languages.** A file per locale beside the catalog holding only the texts, a
-  locale chosen at start in the generated Rust, CLDR plural rules there (Android brings
+  locale chosen at start in the generated Rust and C#, CLDR plural rules there (Android brings
   its own), and how a translator would work on it.

@@ -217,9 +217,10 @@ for Windows exists on GitHub; issues this slice files will need one.
 
 ## Next step
 
-All five rounds are answered (above), and eleven mockups are drawn in
-`mockups/windows/`: `first-run`, `pairing`, `library`, `search`, `viewer`,
-`viewer-video`, `trash`, `adding`, `share`, `settings`, `tray`. Still to do, in order:
-`map/windows`; `windows-screens.md`, in one pass; the plan's steps 4 to 8. The research
-reports are in the shared notes folder of this group of sessions, outside the
-repository, until their findings are in `windows-screens.md`.
+Written on 2026-12-24: twelve mockups (`mockups/windows/` and `map/windows`),
+`windows-screens.md`, the Windows parts of `interaction.md`, `strings.md`, `windows.md`
+and the two READMEs, and decisions 0093 to 0096 (numbered against `main` at 0092; pull
+request #324 is open and may take 0093 first, so check again before marking this one
+ready). Next: the owner's approval of the text and the mockups, with the one point not
+yet asked (whether Start when you sign in is off in a new install, as on GNOME, which
+is what is written); then `finish-slice`.

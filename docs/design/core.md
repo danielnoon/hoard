@@ -36,11 +36,19 @@ platform, and leaves rendering and navigation to each toolkit.
   is `ApiClient::events`, read by `hoard_core::events`; a test fails when the document
   disagrees with `api::OPERATIONS` and `api::NOT_HERE` (empty now, kept for an operation
   a later slice owns).
-  Every request has a 30-second limit and the `ApiClient` retries none (the `Uploader`
-  retries as the tus client's bullet says). A success is decoded as the
+  Every request has a 30-second limit, or 3 seconds when it is part of
+  [choosing an address](#addresses), and the `ApiClient` retries none (the `Uploader`
+  retries as the tus client's bullet says), but for the one more send to a library whose
+  address was [chosen again](#addresses). A client has one address, with a token or none,
+  or is a paired library's, whose address and token are put on each request only as it is
+  sent (`route::Route`). A success is decoded as the
   operation's type; any other status is `ClientError::Refused` with the body's
   `ErrorCode` and message, or `unknown` and no message, the status kept, when the body
   is not an `ApiError`; for `invalid_query` it also carries the body's `mistakes`.
+  `prove` (`POST /api/prove`) asks the server at the client's address for
+  [the proof](auth.md#proving-the-library) of a device's library, and never sends a
+  token, even from a client that holds one; `hoard-dev prove <device> <challenge>` prints
+  the answer.
   `commit` (`POST /api/items`) takes a `CommitRequest` and answers what the server did
   with the uploads ([server.md](server.md#the-commit)); `hoard-dev commit <upload-id>...
   [--tag <id>]... [--tag-name <name>]... [--collection <id>]... [--time-zone <name>]`
@@ -641,7 +649,9 @@ and the count of commands not yet answered, which quitting waits for with the ed
   implement. The core keeps a library's token under `pairing::token_key(id)`, the id
   being the library entry's (below).
   `MemorySecretStore` serves tests; the developer client keeps its tokens in a JSON file
-  readable by the user only (mode 0600), `tokens.json` in its own configuration
+  readable by the user only (mode 0600), under each address of the link it paired from,
+  since `--server` names an address and it keeps no list of libraries: `tokens.json` in
+  its own configuration
   directory (`$XDG_CONFIG_HOME/hoard-dev`, an empty or relative one ignored, else
   `$HOME/.config/hoard-dev`) or where `--store` says (owner's choice, 2026-12-09). Each
   change holds an exclusive lock on `tokens.json.lock` beside it, so two runs at once
@@ -670,8 +680,8 @@ and the count of commands not yet answered, which quitting waits for with the ed
   moved aside to `libraries.json.damaged` and the device starts with no libraries. A file
   of another version is moved aside the same way, so nothing is lost. A path that
   cannot be read as a file (a directory, no permission), or a damaged file that cannot
-  be moved aside, starts the device with no libraries rather than failing. A base listed
-  twice is loaded once, the first. Whether each library's token is held is read from
+  be moved aside, starts the device with no libraries rather than failing. A library
+  listed twice is loaded once, the first; one with no address is left out. Whether each library's token is held is read from
   the secret store when the core is made (`needs_pairing`, below).
   What the view-models keep per library is `kept.json` beside it: a version (1) and, per
   library id, an entry whose fields all default, so that a later slice adds one without a
@@ -694,27 +704,38 @@ and the count of commands not yet answered, which quitting waits for with the ed
   `HttpClient::send` with a 3-second limit, the earliest-listed that passed within
   1 second of the first. For a plain-HTTP address the request is
   [the proof](auth.md#proving-the-library), so the token is never part of choosing, and
-  no client holding the token is made for an address that has not passed; an
+  no request with the token is made for an address that has not passed (one `Route` for
+  each library and device hands both out together, and nothing else does); an
   `https://` address is asked `server-info` and must give the library's ID (any
   answer, for a library with no ID kept). Every
   client of that library, the event stream's and the uploader's included, then uses the
-  chosen address. When the choice changes while connected, requests in flight end as
+  chosen address. One choice is made at a time, and all who need an address wait for it; one under way
+  when the network changes is thrown away and made again. When the choice changes while connected, requests in flight end as
   they will, the event stream is opened again at the new address, as after any
-  reconnect, and what the apps were given to load files from
+  reconnect (the same address chosen again leaves it alone), and what the apps were given to load files from
   ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)) is given
-  again with the new address, through the listeners that gave it. A 401 at a
-  plain-HTTP address is `DeviceRevoked` only after the address proves itself again;
-  else an address is chosen again. When every address has answered or run out of time,
-  none passed and one failed its proof with the library's own ID, the connection ends
+  again with the new address, through the listeners that gave it. A request for a file
+  made while no address is chosen names the last one and carries no token, and one
+  already given is given again without it as a choice begins, and with it once an address
+  passes: what an app holds carries the token only for the address in use. A request that could
+  not connect, or was answered 401 at a plain-HTTP address, is sent once more at the
+  address then chosen, since the library did nothing with it; one that ran out of time
+  is not. A 401 to the second is `DeviceRevoked`
+  ([auth.md's rule](auth.md#proving-the-library)), as is one at an `https://` address.
+  When every address has answered, refused the connection or run out of time, none was held back, none passed
+  and one failed its proof with the library's own ID, the connection ends
   as `DeviceRevoked`; a library with no ID kept cannot tell that from no answer. That
   end, unlike others, is not for good: `network_changed()` and the next start choose
   again. Anything else that does not pass, an address with no `prove` included, is no
   answer: the shell is `Retrying` and each retry chooses again. Each time the shell
   reads `GET /api/me` for a library that has an ID, the core merges the `addresses` it
-  gives into the ones it keeps, by [auth.md's rule](auth.md#choosing-an-address); a
+  gives into the ones it keeps, by [auth.md's rule](auth.md#choosing-an-address), the one
+  in use never dropped; a
   library with no ID kept stays at its one address. The platform may hold addresses back through an `AddressGate`
-  (`async fn may_ask(address) -> bool`, given when the core is made; none means all may
-  be asked): Android's holds back a local address while the app lacks the
+  (`async fn may_ask(address) -> Result<bool, ListenerError>`, given when the core is
+  made; none means all may be asked). One that fails, for the reason in
+  [A listener that throws](#a-listener-that-throws), or has not answered within the
+  3 seconds holds its address back. Android's holds back a local address while the app lacks the
   local-network permission ([android.md](android.md#network)), and
   `ShellConnection::Retrying` says which addresses were held back, so the app can say
   so. The keyed hash is BLAKE3's ([dependencies.md](dependencies.md)).
@@ -754,13 +775,15 @@ called inside an async runtime (it reads the bundled server before it answers). 
 secret store is never called with the libraries' state locked, so a store that calls
 back into `HoardCore` does not deadlock. The exported surface so far is
 `pairing_link(text)` (`None` for text that is not a pairing link; `Addresses`, the
-normalized addresses the link names, in its order, so an app can tell a link, and which
-addresses it may need a permission for, before any request; or `OlderLibrary` for a link
-with `at` and no `to`, which an app lets through as a link and `look` answers with
-`UpdateServer`, asking nothing) and `HoardCore`:
+normalized addresses the link names, in its order, a repeated one once and the first
+eight at most, so an app can tell a link, and which addresses it may need a permission
+for, before any request; or `OlderLibrary` for a link with `at` and no `to`, which an
+app lets through as a link and `look` answers with `UpdateServer`, asking nothing) and
+`HoardCore`:
 
 - `state()` is a `LibrariesState`: `libraries` (`LibraryEntry`: `id`, `name`, `address`
-  (the one in use, or the first kept while none is), `addresses` (all that are kept;
+  (the one in use, or the last that was: after a start, until one is chosen, the first
+  kept; a change is announced to the listeners and not saved), `addresses` (all that are kept;
   none for the bundled library, whose `address` is as it was),
   `user_name`, `device_name`, `bundled`, `role`: the user's role there, `None` for a
   library kept before roles were, and `needs_pairing`: a paired library whose token this
@@ -794,11 +817,21 @@ with `at` and no `to`, which an app lets through as a link and `look` answers wi
   (this device could not keep the token or the list of libraries) and `Failed` (an
   internal error, or another refusal) (owner's choice, 2026-12-18, with
   `core-libraries`). `NoAnswer` carries the addresses that were asked and those held
-  back, so an app can ask for what holds them and try again. Pairing a library already
-  listed, by its ID, or by an address for one kept without an ID, replaces its entry
-  and token (what `kept.json` holds for an entry without an ID moves to the new id),
-  then revokes the device the old token stood for there, best effort (owner's choice,
-  2026-12-18, with `core-libraries`).
+  back, so an app can ask for what holds them and try again. A failure of the code's use
+  itself names nothing as held back: an address was reached, and the server may have used
+  the code, so it is not sent again (2026-12-23). When no address passed, the
+  first listed that speaks another API version decides the error; else it is `NoAnswer`
+  if one was held back or none answered; else the first answer's own failure. An answer
+  whose library ID is not 32 lowercase hex characters is `Unreadable`. Pairing a library already
+  listed replaces its entry and token: the entry with its ID, and every entry without an
+  ID whose address the link names (owner's choice, 2026-12-23, over replacing one). The
+  new entry takes the first one's place, and what `kept.json` holds for an entry without
+  an ID moves to the new id when that has nothing of its own. Then the device each old
+  token stood for is revoked, best effort (owner's choice, 2026-12-18, with
+  `core-libraries`), at whichever address proves itself with the old token: those the old
+  entry kept, then the link's. An address that does not gets no token (owner's choice,
+  2026-12-23, over the old entry's addresses only: a library that moved is a common
+  reason to pair again).
 - `switch(id)`, `rename_this_device(id, name)` (answers the updated `LibraryEntry`) and
   `forget(id)`; they fail with a
   `LibraryError`: `NotFound`, `CannotForget`, `NameRefused` (renaming a device: the
@@ -930,9 +963,14 @@ with `at` and no `to`, which an app lets through as a link and `look` answers wi
   `Ready`, `Empty { kind }` (`Library` for All, `Place` for any other) or `Failed {
   reason, can_retry }`; the reason is `NoAnswer`, `Gone` (404), `NotAllowed` (403),
   `DeviceRevoked` (401), `SavedQueryWrong` (`invalid_query` from a smart collection),
-  `Refused { status, detail }` or `Failed { detail }`, and only `NoAnswer` and `Failed`
-  may be retried. `Failed` is the read that learns the counts; a later range that fails
+  `Refused { status, detail }` or `Failed { detail }`, and only `NoAnswer`,
+  `DeviceRevoked` ([not for good](#addresses)) and `Failed` may be retried. `Failed` is the read that learns the counts; a later range that fails
   leaves its tiles `Waiting`, asked for again at the next `show` that covers them.
+  A grid that has shown nothing and failed with `NoAnswer`, and a search whose first read
+  failed so, are read again without a `reload()` once the [event stream](#listeners) has
+  said `Connected` since that read began, whether before it failed or after; a read still
+  out is not made twice, and any other failure, or a grid that has shown items, is left
+  as it is (2026-12-23).
   `sortable` is every built-in key in `BUILT_IN_KEYS`' order, each a `SortField { key,
   name, kind }` (`name` only for a custom field, which the app names otherwise), then the
   custom fields in the server's order; the fields are read when the grid is made and at
@@ -1296,16 +1334,17 @@ with `at` and no `to`, which an app lets through as a link and `look` answers wi
   any event (a `job` included) or connection change, since the server tells a refusal
   once and no `items_changed` follows a refused item. An `existing` after a lost commit (shown as
   `Added`) waits the same way. A stream that ends (`Connection::Ended`, the server
-  refusing it with a 4xx such as a revoked device's 401) fails each row waiting on it
+  refusing it with a 4xx) fails each row waiting on it
   as `Failed { DeviceRevoked, can_retry: false }` (owner's choice, 2026-12-11, with
-  `upload-waits-ready`). `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
+  `upload-waits-ready`); through a paired library's `Connection::Unpaired`, which is
+  [not for good](#addresses), the rows wait on, and settle when the stream is back. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
   or a commit's answer was lost), `Interrupted` (the library no longer has the upload),
   `TooLarge` (413), `NotAllowed` (403), `DeviceRevoked` (401), `NotMedia` and
   `NotConvertible` (the library refused the file after its commit because it is not
   media Hoard takes, or because it could not read or convert it), `Refused { status,
   detail }` (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`,
-  `Failed` and an `Unreadable` file that failed while sending can be retried; a path
-  that could not be read at all, and the refusals, a 5xx included, cannot. A file that
+  `DeviceRevoked` of a row being sent, `Failed` and an `Unreadable` file that failed while sending can be retried; a path
+  that could not be read at all, and the other refusals, a 5xx included, cannot. A file that
   fails while it is sent (unreadable, or changed) has its upload deleted, best effort,
   so a retry uploads it afresh. A row remembers the length and modification time of the file its upload was made from; a retry that finds the file changed since drops the held upload and makes a new one. A commit answered 408 or 429 is `NoAnswer` and can be
   retried; it did not make the item. A commit
@@ -1746,10 +1785,19 @@ overflows). The
 wait goes back to 1 second only once a stream has stayed open for the longest wait, so a
 server that accepts and drops at once is still backed off from (owner's choice,
 2026-12-15, with `stream-hardening`). It stops only on a 4xx answer other than 408 and
-429, such as 401 for a revoked device; a 408 or 429 is retried with the usual backoff
+429, and a paired library's over plain HTTP only when the address then chosen again
+refuses it too, with no stream open between: another machine may have answered; a 408 or 429 is retried with the usual backoff
 (owner's choice, 2026-12-15). A stream that ends or is lost, a 5xx, a refused
 connection, an answer that is not `text/event-stream` and a body silent past the idle
 limit are all retried.
+
+The stream of a paired library follows [its address](#addresses). It is opened again at
+once when another address is chosen, with no `Retrying` between, and a body silent past
+the idle limit has an address chosen again. A 401, or that the library no longer knows
+the device, is `Connection::Unpaired`, which the shell shows as `Ended { DeviceRevoked }`:
+the stream's task and its subscribers stay, and `HoardCore::network_changed()` has it
+tried again. While the stream waits to retry, `network_changed()` ends the wait
+(issue #77).
 
 **An answer to any other request says that the server is reachable** (owner's choice,
 2026-12-22). A client of a listed library tells its stream (`events::shared::Answers`)
@@ -1766,8 +1814,13 @@ dropped, the wait runs on, up to its 30 seconds: every reconnection reads everyt
 again, so a server that answers requests and drops the stream is still backed off from.
 The app sends
 some requests of the core's making itself (thumbnails, a player's), and says so with
-`HoardCore::answered(url, status)`, which finds the library by its address (a
-scheme's own port written or not) and ignores any other.
+`HoardCore::answered(url, status)`, which finds the library by any of its addresses (a
+scheme's own port written or not) and ignores any other. An answer from an address that
+is not the one in use may be another machine's: it hurries the next attempt by the same
+rule, and `Retrying` stays. A 401 never counts as an answer. From the one in use it has an
+address chosen again, but only when that one passed more than 10 seconds ago: the app may
+have sent the request without the token, while an address was being chosen, and the
+library itself answers that with a 401.
 
 An event whose `data` is not a `ServerEvent` is skipped; its `id` still counts for
 resuming. An `id` whose value holds a byte outside printable ASCII (0x20 to 0x7E) is

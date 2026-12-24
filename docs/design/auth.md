@@ -144,7 +144,8 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   a Hoard code, and a link with `at` and no `to` is an older library's, which a client
   says needs updating (owner's choice, 2026-12-22, over a link older apps could read;
   [decision 0080](../decisions/0080-a-pairing-code-carries-every-address.md)). A client
-  asks every address at once and pairs over the one it would [choose](#choosing-an-address).
+  asks every address at once, the link's first eight if it names more, and pairs over the
+  one it would [choose](#choosing-an-address).
   Pairing is not [proved](#proving-the-library): the new device has no token yet, and
   a code works once, for a short time. Android opens an app from a link to a self-hosted server
   only through a scheme of the app's own, and any installed app can claim such a
@@ -199,30 +200,42 @@ HTTPS with a pinned certificate;
 
 - `POST /api/prove` takes no credential: `{"device": <the device's ID>, "challenge":
   "<64 hex>"}`, 32 random bytes the device makes for this one request. The answer is
-  `{"library_id", "proof"}`: `proof` is the BLAKE3 keyed hash, as 64 hex characters, of
-  a fixed label followed by the challenge's bytes, keyed by the hash of the device's
-  token, which the server keeps and the device can compute from its token. The token
-  itself is not sent.
+  `{"library_id", "proof"}`: `proof` is the BLAKE3 keyed hash, as 64 lowercase hex
+  characters, of a fixed label followed by the challenge's 32 bytes, keyed by the hash of
+  the device's token, which the server keeps and the device can compute from its token.
+  The token itself is not sent. The label is the 22 ASCII bytes `hoard library proof v1`
+  (`hoard_api::PROOF_LABEL`), and the key is the BLAKE3 hash of the token's 32 bytes, not
+  of their written form. For a token of 32 bytes `00` and a challenge of 32 bytes `11`
+  the proof is `68bed45737dd0b447e9a3d7ace895eabd45e8e539839c72b6d58203645948f79`. A
+  challenge that is not 64 hex characters, in either case, is 400 `invalid_request`.
 - The device computes the same and compares in constant time. A match means the
   machine answering holds the hash of this device's token: the address is the
   library's, and the token may be sent there.
 - A device the library does not know gets an answer of the same shape, keyed by a
   hash of the device's ID and a secret the server makes when it starts and tells no
-  one, so it matches for no one. Which device IDs exist is not worth more than that.
+  one (`auth::StrangerKeys`), so it matches for no one. The local device, which has no
+  token, is answered as an unknown one. The answer for an unknown device is the same
+  until the server restarts. Which device IDs exist is not worth more than that.
 - **No match, with the device's own `library_id`** says the library no longer knows
   this device: it was removed, and its token's hash with it. The client concludes so
-  ("No longer paired") only once every address has answered or run out of time, none
-  passed and one said this; no token is sent. The ID is not proved, so a machine that
+  ("No longer paired") only once every address has answered, refused the connection or run out of time, none was
+  held back by the platform, none passed and one said this; no token is sent. The ID is not proved, so a machine that
   lies can make a client say this while it is on that machine's network: the next
   choice, when the network changes or the app starts, begins afresh.
 - **No match, with any other answer** (another ID, something that is not Hoard, a
   Hoard too old to have the operation, an error) means the address is not this
   library's here. It is no answer from that address, and never ends anything.
-- **A 401 at a plain-HTTP address** is believed only after the address proves itself
-  again: then the device was removed. Otherwise another machine answered, and an
-  address is chosen again.
+- **A 401 at a plain-HTTP address** is not believed by itself: another machine may have
+  answered. An address is chosen again, and if one passes the request is sent once more
+  there; a 401 to that is believed. The event stream does the same with any
+  other refusal that would end it. A library that removed the device cannot prove
+  itself to it any more, which is the case above: no match, with the device's own
+  `library_id` (owner's choice, 2026-12-23;
+  [decision 0097](../decisions/0097-a-401-is-believed-from-an-address-that-just-proved-itself.md)). A 401 at an `https://` address is believed at
+  once.
 - An `https://` address needs no proof: the certificate says who answers. It is asked
-  `server-info`, and passes when that gives the library's ID.
+  `server-info`, and passes when that gives the library's ID (any answer, for a library kept from before
+  there were IDs).
 - The operation takes no credential and costs one read and one hash; the
   [cap on connections](server.md#listening) bounds it, as it does the code operations.
 - What bounds the token's exposure: a request made after the device moved to another
@@ -247,7 +260,7 @@ again when it starts, when a request cannot connect or runs out of time, and whe
 platform says the network changed. It reads the library's current addresses
 (`addresses`, in `GET /api/me`) each time it connects, and keeps them, in the library's
 order, followed by those it had that the library did not name, eight at most, the
-longest unnamed dropped first: a library whose Tailscale is down for a moment does not
+longest unnamed dropped first, but never the one in use, which then takes the last place: a library whose Tailscale is down for a moment does not
 make its devices forget that address, and an address that is no longer the library's
 costs nothing, since all are asked at once and none gets the token unproved
 ([core.md](core.md#addresses)).

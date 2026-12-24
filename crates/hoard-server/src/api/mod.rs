@@ -15,6 +15,7 @@ pub mod extract;
 mod fields;
 mod items;
 mod media;
+mod prove;
 mod search;
 mod server_info;
 mod sharing;
@@ -26,6 +27,7 @@ mod users;
 
 use std::sync::Arc;
 
+use crate::auth::StrangerKeys;
 use crate::blobs::BlobStore;
 use crate::db::Database;
 use crate::events::Events;
@@ -142,6 +144,10 @@ pub struct AppState {
     pub sharing: Sharing,
     /// The library's name, read when the server opened it.
     pub library_name: Arc<str>,
+    /// The library's ID, from its database.
+    pub library_id: Arc<str>,
+    /// The keys `prove` answers with for devices the library does not know.
+    pub strangers: StrangerKeys,
     /// The event hub, which handlers that change something publish to.
     pub events: Events,
     /// Detached tasks still running, drained before the database closes.
@@ -220,6 +226,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(codes::read))
         .routes(routes!(codes::use_code))
         .routes(routes!(codes::state, codes::withdraw))
+        .routes(routes!(prove::prove))
         .routes(routes!(uploads::options, uploads::create))
         .routes(routes!(uploads::head, uploads::patch, uploads::remove))
         .routes(routes!(events::events));
@@ -378,6 +385,8 @@ mod tests {
                 uploads: Uploads::open(scratch.path()).unwrap(),
                 sharing: Sharing::new(0),
                 library_name: "Test".into(),
+                library_id: "00".repeat(16).into(),
+                strangers: StrangerKeys::generate().unwrap(),
                 events: Events::new(),
                 in_flight: InFlight::new(),
             },
@@ -409,6 +418,8 @@ mod tests {
             uploads: Uploads::open(scratch.path()).unwrap(),
             sharing: Sharing::new(0),
             library_name: "Test".into(),
+            library_id: "00".repeat(16).into(),
+            strangers: StrangerKeys::generate().unwrap(),
             in_flight: InFlight::new(),
         };
         let mut subscription = state.events.subscribe(None);

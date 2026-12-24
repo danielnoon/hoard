@@ -251,32 +251,40 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `ForgetDialog` is the "Forget <library>?" dialog, for the frame and Settings; the account
   list ends with a divider, Settings and About Hoard.
   The logic has no Android types (`Frame.kt`, `FrameTest`). `framePage(connection,
-  shownSomething, heldBack, onWifi)` is the rule for what the
+  shownSomething, onLocalNetwork, address, dismissed)` is the rule for what the
   connection shows: `NoLibrary`, `Connecting` and `Connected` leave the place alone; a
-  `Retrying` is the banner (`FramePage.Banner`) once the library has answered since it was
-  shown, else the local-network page when an address was held back for want of the
-  permission and the phone is on Wi-Fi or Ethernet, else Can't reach; `Ended(DeviceRevoked)` is No longer paired and any other
+  `Retrying` with an address held back for want of the permission, on Wi-Fi or Ethernet, is
+  the local-network page (`FramePage.LocalNetwork`), which can be dismissed where the place
+  has shown something, and there, once dismissed, `FramePage.LocalNetworkBanner`; any other
+  `Retrying` is the banner (`FramePage.Banner`) once the place has shown something, else
+  Can't reach; `Ended(DeviceRevoked)` is No longer paired and any other
   `Ended` Couldn't open. `shownSomething` is whether the grid of the place shown, whichever it is, has shown
   anything (`GridView.shownSomething`: Ready or Empty at least once since the grid was
   made). Any answer from the library ends `Retrying` in the core, and so the banner on every
   page at once ([core.md](core.md#listeners); owner, 2026-12-22); the app tells the core of
-  the answers to the requests it sends itself (`AnswerReporter`, below). While the banner is
+  the answers to the requests it sends itself (`AnswerReporter`, below). While a banner is
   the page, a tab switch calls `retryNow` once (`retryOnActivity`), so the banner does not
   wait out the core's backoff, which doubles to 30 s, when nothing is being asked of the
-  library (owner, 2026-12-16). Nor does it wait for the person to do anything: while the
+  library (owner, 2026-12-16). Not while the local network's page is, which has
+  buttons of its own. Nor does it wait for the person to do anything: while the
   connection is `Retrying` and the app is on screen (`repeatOnLifecycle(STARTED)`, in
-  `HoardNavigation`), `checkWhileRetrying` asks the library's `GET /api/server-info` at once
-  and then 2 seconds after each check, and an answer ends `Retrying` as any other does (owner,
+  `HoardNavigation`), `checkWhileRetrying` asks `GET /api/server-info` of each of the
+  library's addresses that is not held back, all at once, then again 2 seconds after each
+  round, and an answer ends `Retrying` as any other does (owner,
   2026-12-22). `LibraryCheck` sends it, through `reportingOkHttp` with a 5-second limit, a new
   connection each time (a kept one may be dead without saying so) and a dispatcher of its own
   (so it does not queue behind thumbnails that hang). It is a request of its own and not a
   `retryNow`, which cannot cut short an attempt that is hanging and would undo the backoff
   from a server that opens the stream and drops it. In the background nothing is checked, and
   the core's backoff runs alone. `pageOverViewer(connection)` is the rule for a place opened
-  over a viewer: the banner whenever `Retrying`, else the place, which says itself that it
-  could not load. `LibraryFrameLogic` (over
-  the core, and the same `LocalNetworkGate` as pairing) combines `ShellModel.states()` and
-  `HoardCore.libraries()` into `FrameState`, asks the gate while the connection is failing,
+  over a viewer: the banner whenever `Retrying`, the local network's by the rule above, else
+  the place, which says itself that it
+  could not load. Which libraries' page was dismissed is kept by `LibraryFrameLogic`, in
+  memory, and forgotten for a library when it is `Connected`
+  ([decision 0098](../decisions/0098-the-local-networks-page-covers-every-place.md)). `LibraryFrameLogic` (over
+  the core) combines `ShellModel.states()` and
+  `HoardCore.libraries()` into `FrameState`, which reads the default network's transport
+  while an address is held back,
   logs a refusal that ended the connection once under the tag `Library`, and does
   `switch` and `retryNow` (`ShellModel.retry_now()`, which the Try again buttons call).
   Forgetting is `ForgetLogic` (`ui/library/Forgetting.kt`), which the frame and Settings
@@ -315,14 +323,15 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `BarScroll` (at the very top the bar is shown in full). The banner is drawn first, at the
   very top, with its error container colour reaching under the status bar (it pads for the
   top inset itself); while it is shown the bar below pads no more for the status bar. Both
-  slide away together, and the colour leaves the status bar with them. The bar is: the search bar at a top level,
+  slide away together, and the colour leaves the status bar with them; the local network's
+  banner stays, and only the bar slides, under it. The bar is: the search bar at a top level,
   `PlaceBar` (a `TopAppBar`: back, the name, the parent's name beneath) in a collection or
   tag; so the bar moves with its page. `GridsViewModel` holds a `GridHolder` for each
   `Place` shown. A grid is closed only when its place is on no tab's stack (`retain`) and no
   page draws it (`attach`/`release`, from each page's `DisposableEffect`), so a page that is
   leaving always reads an open grid. The page for a connection is computed for each page
   from its own grid (`pageForGrid`); whether it is the local network's is read from the connection's `held_back` and the
-  default network's transport.
+  default network's transport (`FrameState.onLocalNetwork`: Wi-Fi or Ethernet, under a VPN too).
   The place the app opened at (`start`, with whether it is settled) is saved across a turn
   and process death, so only that place can be lost. The account list is drawn once by the
   frame, placed by the avatar's bounds in the window, not by each page's search bar.
@@ -377,7 +386,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `HttpRequest` (its URL and each header). A 404 is kept in `MissingThumbnails`, held by
   `HoardApplication`, one for the process, so the thumbnail is never asked for again and
   the tile shows its kind's icon; any other failure is `broken_image` until the grid's
-  next reload, which is a count (`GridHolder.reloads`) that ends it. The image loader is
+  next reload, which is a count (`GridHolder.reloads`) that ends it, or until the core
+  gives another request for it ([Network](#network)). The image loader is
   `HoardApplication`'s `SingletonImageLoader.Factory`: Coil's `OkHttpNetworkFetcherFactory`
   over the app's `reportingOkHttp`, with Coil's default memory and disk caches, and
   Coil's `AnimatedImageDecoder` (Android's `ImageDecoder`), so an animated GIF or WebP
@@ -387,7 +397,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   frame lays the grid out under the status bar and, in the rail layout, the gesture bar:
   only the horizontal insets are padded around it, its `contentPadding` puts the first
   row under the banner and search bar (measured) and the last above the gesture bar, and
-  the banner and search bar, over it, slide up and down by `BarScroll`, a
+  the banner and search bar, over it, slide up and down (the local network's banner stays) by `BarScroll`, a
   `NestedScrollConnection` on the grid's area that follows what the grid consumed. The
   pull indicator and the pill ride with the bar; the pill never goes above the status
   bar's bottom, since the status bar takes the touches over it (seen on the emulator,
@@ -530,9 +540,21 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   controller's view, a little behind the player's, and one may start the service again; it
   then lives only while a viewer's controller is bound to it. The core's headers never enter
   a media item, which a session hands to its controllers: the viewer sets the item's files in `HoardApplication.playbackFiles`
-  (`PlaybackFiles`, each URL with its own headers, the file's and each subtitle attachment's)
-  just before the item, and the data source sends those headers and refuses any URL not set
-  there, so nothing else makes the player fetch. The service is not exported: only the app
+  (`PlaybackFiles`, the file and each subtitle attachment by the path of its URL, with the
+  address and headers) just before the item, and the data source sends each request to that
+  address with those headers and refuses any path not set there, so nothing else makes the
+  player fetch. The item keeps the URL it was set with: `ViewerViewModel` gives
+  `PlaybackFiles` each new `PlayRequest` of the item set, as the core's state comes, since a
+  sound plays on while nothing is composed. When the viewer that set the files no longer has
+  that request (its item is trashed or gone, or it shows another), they are emptied there and
+  then, until it has it again; a viewer covered by one that set other files never empties
+  them. The request the item was made from stays with `PlaybackFiles`, and the viewer keeps
+  the item's metadata up with that one, so a second viewer on the playing item does not load
+  it again. What the data source sends for a URL, or that it refuses it, is `playedFile`
+  (`PlaybackTest`). While the core has no address in use its request
+  has no `authorization` header; a read then waits on its loader thread, 10 seconds at most
+  and until the thread is interrupted, for the file to be set with one, so the token never
+  goes to an address that has not passed again. The service is not exported: only the app
   binds to it, and `onGetSession` gives the session only to a controller that
   `controllerAccess` does not refuse (the app's package under its uid, or Media3's stand-in for
   a framework browser), so Media3's stand-in for a media button sent to the service gets none;
@@ -754,7 +776,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
 - **HTTP:** one OkHttp client, shared three ways (what the app sends itself goes through
   `reportingOkHttp`, the same client with an `AnswerReporter`, which tells the core of each
   answer, `HoardCore.answered`, through `CoreStartup.made`: with no core made there is
-  nothing to tell): it implements the core's HTTP trait,
+  nothing to tell. A request only the cache may answer is not told of, since OkHttp answers
+  it itself. `reportingOkHttp` has a dispatcher of its own and never sends a request again
+  by itself (`reportingClient`, `http/ReportingClient.kt`), so a
+  [change of network](#network) can cancel its calls without reaching the core's): it
+  implements the core's HTTP trait,
   and it backs the image loader and the media player. The trait's shape, and what its
   implementation must do, is in [core.md](core.md#the-http-trait).
 - **Core updates:** each listener the core offers is wrapped once as a Flow
@@ -969,12 +995,13 @@ resolve is not asked about; its request fails as no answer.
 `isLocal(baseUrl)`, which tests a literal address directly and resolves a name on the IO
 dispatcher, a failure to resolve being not local) and `holdsLocalNetwork` (held below
 API 37, where it is not enforced). The app gives the core an `AddressGate`
-([core.md](core.md#addresses)) that holds back a local address while the permission is
+([core.md](core.md#addresses)), `LocalNetworkGate`, one for the app, asked on the IO
+dispatcher, that holds back a local address while the permission is
 not held, so the core asks only the others and its `NoAnswer` names what was held
 back. `Pairing.look` and `Pairing.pair` take an `ask` function: on a `NoAnswer` with
 addresses held back, `ask` runs and the call is made again, now with the local
-addresses; a refusal, or a second `NoAnswer` with the permission still not held, is
-`Problem.LocalNetwork`. A code whose every address is local is asked about before any
+addresses; a refusal, or a second `NoAnswer` with addresses still held back, is
+`Problem.LocalNetwork`. It is asked once at most. A code whose every address is local is asked about before any
 request, as nothing else can answer. The decisions are plain functions, tested on the
 host. `ask` is `LocalNetworkAsker.ask`, held by the
 application so a prompt in flight survives the activity being recreated; the activity's
@@ -1002,17 +1029,45 @@ wording). After two refusals the next request is answered at once with no prompt
   runs out (5 seconds in the spike), which is why a local address is not asked at all
   without the permission: the core is told to hold it back, and says it did, so the
   app can say which of the two happened.
-- **The network changing.** The app registers a default-network callback with
-  `ConnectivityManager` and calls `HoardCore.networkChanged()` when the default network
-  changes or its VPN comes or goes, so the core
+- **The network changing.** Once the core is made, `HoardApplication` registers a
+  default-network callback with `ConnectivityManager` for the life of the process (the
+  app declares `ACCESS_NETWORK_STATE`, which prompts for nothing), and `NetworkChanges`
+  (`net/NetworkChanges.kt`, no Android types) calls `HoardCore.networkChanged()` when the
+  default network changes, is lost, or its VPN comes or goes; the first report is no change,
+  unless there was no network when the callback was registered, so the core
   [chooses an address again](auth.md#choosing-an-address): at home with Tailscale off
   the local one, away with it on the Tailscale one. A paired library that answers at no
   address, with a local one held back, shows the local network's page
   ([android-screens.md](android-screens.md#the-local-network)).
+  Before the core is told, `onNetworkChange` cancels every call of `reportingOkHttp`,
+  queued or running: each was made for the network before, and carries its address and the
+  token. A picture cancelled so is one that did not come, and the player asks again for what
+  it was reading, through `PlaybackFiles`.
 - Pictures and playback are given the address in use by the core, and given it again
   when it changes; a player is not left holding an address and the token across a
   change of network. What they cache is kept under a key that does not name the
   address, so a library reached at another address finds what it already has.
+  Coil's requests are all made by `pictureRequest` (`ui/Pictures.kt`), whose memory and
+  disk keys are the library's id and the URL's path from `/api/items/`, which also keys
+  `MissingThumbnails`. What is remembered of a request, a failure included, follows its
+  URL and headers together (`Asked`), since the address can stay and the header change;
+  a picture already shown is not loaded again for that (`HeldPicture`).
+- **Without the token** (no `authorization` header: the core has no address in use) a
+  picture's request never goes to the network: its Coil network policy is off, so only the
+  caches answer and nothing another machine says is kept under the library's key. Its
+  failure counts for nothing, a 404 included.
+- **The same request again.** `GridHolder` and `ViewerLogic` count each time they see the
+  core give a request without the token after one with it. A picture is made for a request
+  and that count together (`Ask`), and a failure stands only for the count it was made at:
+  a failed picture is asked for again though the same request comes back with nothing drawn
+  in between, and a failure reported late is dropped. The count comes from the states these
+  two read, so a choice over before either has read a state without the token is not counted.
+- **A request executed again.** Coil executes the request a picture was built with again
+  when its content is detached and attached with its composition kept. What is sent is
+  decided then: `HeldPicture` keeps the newest request it was given, and the image loader's
+  `SendsNewest` interceptor puts its URL, headers and network policy in the place of the
+  built ones (`ImageRequest.asSent`); the cache keys do not change.
+- Playback is described [with the viewer](#the-apps-structure).
 - When the prompt appears, and what the app shows after a refusal, are in
   [android-screens.md](android-screens.md#the-local-network).
 

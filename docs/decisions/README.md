@@ -137,3 +137,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0094](0094-the-windows-app-draws-three-controls-itself.md) | The Windows app draws its search box, its player's bar and its short messages itself, and keeps GNOME's keys | Accepted |
 | [0095](0095-what-the-windows-app-shows-outside-its-window.md) | Outside its window the Windows app shows media controls, taskbar progress, a tray menu of three items, and can keep the PC awake | Accepted |
 | [0096](0096-the-windows-apps-strings-are-a-generated-c-sharp-class.md) | The Windows app's strings are a generated C# class, not Windows resources | Accepted |
+| [0097](0097-a-401-is-believed-from-an-address-that-just-proved-itself.md) | A 401 at a plain-HTTP address is believed only from one that has just proved itself | Accepted |
+| [0098](0098-the-local-networks-page-covers-every-place.md) | Without the local network permission, its page covers every place and can be dismissed to a banner | Accepted |

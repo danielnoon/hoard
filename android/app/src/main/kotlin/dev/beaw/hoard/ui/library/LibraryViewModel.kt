@@ -1,6 +1,8 @@
 package dev.beaw.hoard.ui.library
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,16 +21,13 @@ import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.core.ShellState
 import dev.beaw.hoard.flows.libraries
 import dev.beaw.hoard.flows.states
-import dev.beaw.hoard.net.holdsLocalNetwork
-import dev.beaw.hoard.net.isLocal
-import dev.beaw.hoard.ui.pairing.LocalNetworkGate
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import dev.beaw.hoard.ui.grid.GridView
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +36,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 
@@ -45,9 +43,16 @@ private const val TAG = "Library"
 
 fun frameOver(core: HoardCore, context: Context) = LibraryFrameLogic(
     core,
-    LocalNetworkGate({ isLocal(it) }, { holdsLocalNetwork(context) }),
+    { onLocalNetwork(context) },
     { Log.w(TAG, it) },
 )
+
+/** Whether the default network is Wi-Fi or Ethernet, under a VPN too. */
+private fun onLocalNetwork(context: Context): Boolean {
+    val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    val network = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false
+    return network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || network.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+}
 
 fun forgetOver(core: HoardCore) = ForgetLogic(core) { Log.w(TAG, it) }
 
@@ -55,22 +60,20 @@ fun forgetOver(core: HoardCore) = ForgetLogic(core) { Log.w(TAG, it) }
 data class FrameState(
     val shell: ShellState,
     val libraries: LibrariesState,
-    /** Rises each time the local network is asked about again, so a page that needs it asks again. */
-    val recheck: Int = 0,
+    /** Whether the phone is on Wi-Fi or Ethernet, read while an address is held back. */
+    val onLocalNetwork: Boolean = false,
+    /** Whether the local network's page was put aside for the shown library. */
+    val dismissed: Boolean = false,
 ) {
     val entry get() = libraries.libraries.firstOrNull { it.id == shell.library }
     val address get() = entry?.address.orEmpty()
 
-    /**
-     * The page the connection leads to for the place whose grid is [grid] (null before it is
-     * made); [local] is whether [address] is local without the permission
-     * ([LibraryFrameLogic.localWithoutPermission]).
-     */
-    fun pageFor(grid: GridView?, local: Boolean) = pageForGrid(shell.connection, grid, local, address)
+    /** The page the connection leads to for the place whose grid is [grid] (null before it is made). */
+    fun pageFor(grid: GridView?) = pageForGrid(shell.connection, grid, onLocalNetwork, address, dismissed)
 
     /** The page for a place of [library] opened over a viewer ([pageOverViewer]). */
     fun pageOver(library: String): FramePage =
-        if (shell.library == library) pageOverViewer(shell.connection) else FramePage.None
+        if (shell.library == library) pageOverViewer(shell.connection, onLocalNetwork) else FramePage.None
 
     /** The shown library's name: as the shell read it, else as its entry kept it. */
     val libraryName get() = shell.name.ifEmpty { entry?.name.orEmpty() }
@@ -82,41 +85,37 @@ data class FrameState(
  */
 class LibraryFrameLogic(
     private val core: HoardCore,
-    private val gate: LocalNetworkGate,
+    private val onLocalNetwork: () -> Boolean,
     private val log: (String) -> Unit = {},
 ) {
     private val shell = core.shell()
-    private val recheck = MutableStateFlow(0)
+
+    /** The libraries whose local network's page was put aside, each until it is reached. */
+    private val dismissed = MutableStateFlow(emptySet<String>())
 
     /** The state as it is now, for the first frame. */
-    fun initial() = FrameState(shell.state(), core.state())
+    fun initial() = stateOf(shell.state(), core.state())
+
+    private fun stateOf(shellState: ShellState, libraries: LibrariesState): FrameState {
+        val held = (shellState.connection as? ShellConnection.Retrying)?.heldBack.orEmpty()
+        return FrameState(shellState, libraries, held.isNotEmpty() && onLocalNetwork(), shellState.library in dismissed.value)
+    }
 
     /** The current state, then each change. */
-    @OptIn(ExperimentalCoroutinesApi::class)
     fun states(): Flow<FrameState> {
         var logged: Pair<String?, ConnectionEnd.Refused>? = null
-        return combine(shell.states(), core.libraries(), recheck) { s, l, r -> Triple(s, l, r) }
-            .mapLatest { (s, l, r) ->
+        // A dismissal changes what a state says, so it makes a new one.
+        return combine(shell.states(), core.libraries(), dismissed) { s, l, _ -> s to l }
+            .map { (s, l) ->
+                if (s.connection == ShellConnection.Connected) s.library?.let { id -> dismissed.update { it - id } }
                 val reason = (s.connection as? ShellConnection.Ended)?.reason as? ConnectionEnd.Refused
                 if (reason != null && s.library != null && logged != s.library to reason) {
                     logged = s.library to reason
                     log("the library ended the connection: status ${reason.status}, ${reason.detail}")
                 }
-                val address = l.libraries.firstOrNull { it.id == s.library }?.address.orEmpty()
-                FrameState(s, l, r)
+                stateOf(s, l)
             }
     }
-
-    /**
-     * Whether the page for a connection that does not answer is the local network's: only
-     * while retrying with nothing shown ([gridShown] false), the one case the answer decides
-     * a page; the gate, which may resolve a host name, is asked then and not otherwise.
-     */
-    suspend fun localWithoutPermission(connection: ShellConnection, gridShown: Boolean, address: String): Boolean =
-        connection is ShellConnection.Retrying && !gridShown && gate.mustAsk(address)
-
-    /** Asks again whether the local network is the trouble, after the permission was answered. */
-    fun recheckLocalNetwork() = recheck.update { it + 1 }
 
     /**
      * Shows another library, first keeping [keep], the place and position shown in the one
@@ -145,26 +144,36 @@ class LibraryFrameLogic(
 
     /** Ends the wait before the next attempt, so that it is made at once. */
     fun retryNow() = shell.retryNow()
+
+    /** Puts the local network's page aside for the shown library. */
+    fun dismissLocalNetwork() {
+        val id = shell.state().library ?: return
+        dismissed.update { it + id }
+    }
 }
 
 /** How long after one check of a library that does not answer the next is made. */
 private val CHECK_PAUSE = 2.seconds
 
 /**
- * Asks the library of [states] whether it answers, with [check] and its address, at once and
- * then [pause] after each check, for as long as it is being tried again; never otherwise. The
- * core hears of an answer and ends `Retrying`, so the banner goes with nothing touched, where
- * the core's own attempts may be 30 seconds apart.
+ * Asks the library of [states] whether it answers, with [check] at each of its addresses that
+ * is not held back, all at once, at once and then [pause] after each round, for as long as it
+ * is being tried again; never otherwise. The core hears of an answer and ends `Retrying`, or
+ * tries again at once, so the banner goes with nothing touched, where the core's own attempts
+ * may be 30 seconds apart.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 suspend fun checkWhileRetrying(states: Flow<FrameState>, pause: Duration, check: suspend (address: String) -> Unit) =
     states
-        .map { s -> s.address.takeIf { s.shell.connection is ShellConnection.Retrying && it.isNotEmpty() } }
+        .map { s ->
+            val retrying = s.shell.connection as? ShellConnection.Retrying
+            if (retrying == null) emptyList() else s.entry?.addresses.orEmpty() - retrying.heldBack.toSet()
+        }
         // A failed attempt of the core's own is a new `Retrying`, which must not start this over.
         .distinctUntilChanged()
-        .collectLatest { address ->
-            while (address != null) {
-                check(address)
+        .collectLatest { addresses ->
+            while (addresses.isNotEmpty()) {
+                coroutineScope { addresses.forEach { launch { check(it) } } }
                 delay(pause)
             }
         }
@@ -200,15 +209,11 @@ class LibraryViewModel(
 
     fun retryNow() = logic.retryNow()
 
-    /** [LibraryFrameLogic.localWithoutPermission], off the main thread. */
-    suspend fun localWithoutPermission(connection: ShellConnection, gridShown: Boolean, address: String): Boolean =
-        withContext(Dispatchers.IO) { logic.localWithoutPermission(connection, gridShown, address) }
+    fun dismissLocalNetwork() = logic.dismissLocalNetwork()
 
     fun lastShown() = logic.lastShown()
 
     fun keepLastShown(place: Place, position: Int) {
         viewModelScope.launch(disk) { logic.keepLastShown(place, position) }
     }
-
-    fun recheckLocalNetwork() = logic.recheckLocalNetwork()
 }

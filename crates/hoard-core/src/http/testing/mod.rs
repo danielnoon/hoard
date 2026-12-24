@@ -6,9 +6,12 @@ use std::fmt;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use hoard_api::{Proof, ProveRequest};
 use tokio::runtime::Runtime;
 
 use super::HttpClient;
+use crate::addresses::proof;
+use crate::api::DeviceToken;
 
 mod cases;
 mod gate;
@@ -85,6 +88,22 @@ pub async fn run_http_contract_case(
             detail: format!("the case panicked: {error}"),
         }),
     }
+}
+
+/// What a library with the ID `library_id` answers to the `POST /api/prove` with
+/// `request_body`, when it knows the device whose token is `token`: 64 hex characters. For
+/// a scripted server that stands in for a paired library, which gets no token until it has
+/// answered this. With another token it is what a library that removed the device answers.
+#[uniffi::export]
+pub fn proof_answer(token: String, library_id: String, request_body: Vec<u8>) -> String {
+    let request: ProveRequest =
+        serde_json::from_slice(&request_body).expect("the body of a `prove` request");
+    let challenge = blake3::Hash::from_hex(&request.challenge).expect("a challenge");
+    let proof = proof(&DeviceToken::new(token), challenge.as_bytes())
+        .expect("a token is 64 hex characters")
+        .to_hex()
+        .to_string();
+    serde_json::to_string(&Proof { library_id, proof }).expect("an answer has a JSON form")
 }
 
 fn runtime() -> &'static Runtime {

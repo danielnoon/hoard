@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -48,6 +49,7 @@ fun PairingProblemScreen(
     onBack: () -> Unit,
 ) {
     BackHandler(enabled = blockBack) {}
+    val resources = LocalResources.current
     @DrawableRes val icon: Int
     val title: String
     val body: String
@@ -71,10 +73,15 @@ fun PairingProblemScreen(
             body = stringResource(R.string.code_not_hoards_body)
         }
         is Problem.NoAnswer -> {
-            val where = addressInWords(problem.address)
             icon = R.drawable.cloud_off
             title = stringResource(R.string.no_answer_title)
-            body = stringResource(R.string.no_answer_body, where.host, where.port)
+            val place = placeInWords(
+                addressesInWords(problem.addresses),
+                { host, port -> resources.getString(R.string.library_address, host, port) },
+                { first, last -> resources.getString(R.string.address_or, first, last) },
+                { first, last -> resources.getString(R.string.address_or_apart, first, last) },
+            )
+            body = stringResource(R.string.no_answer_body, place)
         }
         is Problem.LocalNetwork -> {
             val where = addressInWords(problem.address)
@@ -93,7 +100,8 @@ fun PairingProblemScreen(
         }
         is Problem.UpdateServer -> {
             icon = R.drawable.update
-            title = stringResource(R.string.update_server_title, problem.library)
+            title = problem.library?.let { stringResource(R.string.update_server_title, it) }
+                ?: stringResource(R.string.update_server_unnamed_title)
             body = stringResource(R.string.update_server_body)
         }
         is Problem.NameTaken -> {

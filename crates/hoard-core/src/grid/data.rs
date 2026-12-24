@@ -140,6 +140,14 @@ pub(super) struct Data {
     /// A reload of this device's own change is wanted once this generation's first
     /// reads have answered.
     pub reload_pending: bool,
+    /// The grid has been Ready or Empty since its lists were last emptied: it has shown
+    /// something.
+    pub(super) answered: bool,
+    /// How often the event stream has been heard to be `Connected`, and how often it had
+    /// been when this generation, and the search's first read, began.
+    pub(super) connects: u64,
+    pub(super) connects_at_read: u64,
+    pub(super) connects_at_search: u64,
     /// Reads of earlier generations not yet answered; they count toward the limit.
     pub orphans: usize,
     /// The search this generation's items are, while the grid shows one; `None` while it
@@ -241,6 +249,10 @@ impl Data {
             refresh: BTreeSet::new(),
             refresh_again: BTreeSet::new(),
             reload_pending: false,
+            answered: false,
+            connects: 0,
+            connects_at_read: 0,
+            connects_at_search: 0,
             orphans: 0,
             reading: None,
             search_seq: 0,
@@ -286,6 +298,7 @@ impl Data {
         self.keep_or_forget_departed(keep_tiles);
         self.generation += 1;
         self.reload_pending = false;
+        self.connects_at_read = self.connects;
         self.orphans += self.children.in_flight.len() + self.items.in_flight.len();
         for list in [&mut self.children, &mut self.items] {
             list.learned = false;
@@ -556,6 +569,7 @@ impl Data {
                 reason: reason.clone(),
             }
         } else if self.settled() {
+            self.answered = true;
             if self.state.children_count == Some(0) && self.state.item_count == Some(0) {
                 GridStatus::Empty {
                     kind: if let Some(read) = &self.reading {

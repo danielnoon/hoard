@@ -59,6 +59,24 @@ pub struct ViewerItem {
     pub trashed: Option<bool>,
 }
 
+impl ViewerItem {
+    /// Gives every file the address now in use.
+    pub(super) fn readdress(&mut self, client: &ApiClient) {
+        if let Some(thumbnail) = &mut self.thumbnail {
+            thumbnail.readdress(client);
+        }
+        let file = self.file.iter_mut().map(|file| &mut file.request);
+        let original = self.original.iter_mut().map(|file| &mut file.request);
+        let attached = self.subtitles.iter_mut().chain(&mut self.cover);
+        for request in file
+            .chain(original)
+            .chain(attached.map(|file| &mut file.request))
+        {
+            client.readdress(request);
+        }
+    }
+}
+
 /// An item's original: the file as it was added, kept beside the conversion shown.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ViewerOriginal {

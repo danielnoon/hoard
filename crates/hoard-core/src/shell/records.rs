@@ -162,8 +162,12 @@ pub enum ShellConnection {
     /// Lost or not opened; another attempt comes after the wait.
     Retrying {
         next_attempt_in_ms: u64,
+        /// The addresses the platform's gate held back when the library's were last asked,
+        /// in the library's order.
+        held_back: Vec<String>,
     },
-    /// The server refused the connection for good: no further attempt is made.
+    /// The server refused the connection for good: no further attempt is made, but for a
+    /// paired library that no longer knows this device, when the network changes.
     Ended {
         reason: ConnectionEnd,
     },
@@ -183,9 +187,17 @@ impl From<Connection> for ShellConnection {
             Connection::Connecting => ShellConnection::Connecting,
             Connection::Connected => ShellConnection::Connected,
             Connection::Retrying {
-                next_attempt_in, ..
+                error,
+                next_attempt_in,
             } => ShellConnection::Retrying {
                 next_attempt_in_ms: next_attempt_in.as_millis() as u64,
+                held_back: match error {
+                    ClientError::NoAnswer { held_back, .. } => held_back,
+                    _ => Vec::new(),
+                },
+            },
+            Connection::Unpaired { .. } => ShellConnection::Ended {
+                reason: ConnectionEnd::DeviceRevoked,
             },
             Connection::Ended { error } => ShellConnection::Ended {
                 reason: match error {
@@ -293,11 +305,12 @@ impl From<ClientError> for MakeCollectionError {
                 code: ErrorCode::Forbidden,
                 ..
             } => MakeCollectionError::NotAllowed,
-            ClientError::Http(
-                error @ (HttpError::Connect { .. }
+            error @ (ClientError::NoAnswer { .. }
+            | ClientError::Http(
+                HttpError::Connect { .. }
                 | HttpError::Timeout { .. }
-                | HttpError::ConnectionLost { .. }),
-            ) => MakeCollectionError::NoAnswer {
+                | HttpError::ConnectionLost { .. },
+            )) => MakeCollectionError::NoAnswer {
                 detail: error.to_string(),
             },
             other => MakeCollectionError::Failed {

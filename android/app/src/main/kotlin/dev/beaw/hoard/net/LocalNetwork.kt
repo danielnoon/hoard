@@ -5,6 +5,7 @@ package dev.beaw.hoard.net
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import dev.beaw.hoard.core.AddressGate
 import dev.beaw.hoard.ui.pairing.addressInWords
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -63,6 +64,18 @@ suspend fun isLocal(
     } catch (e: Exception) {
         false
     }
+}
+
+/**
+ * The core's [AddressGate] (docs/design/core.md, "A library's addresses"): a local address
+ * is held back while the permission is not held, and no other. The app has one, which the
+ * core and pairing ask; it is asked off the main thread, since a name is looked up.
+ */
+class LocalNetworkGate(
+    private val isLocal: suspend (String) -> Boolean = { false },
+    private val holds: () -> Boolean = { true },
+) : AddressGate {
+    override suspend fun mayAsk(address: String): Boolean = withContext(Dispatchers.IO) { holds() || !isLocal(address) }
 }
 
 /**

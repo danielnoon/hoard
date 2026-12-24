@@ -273,7 +273,8 @@ async fn wait(
                 }
                 return;
             }
-            // Any other update still makes the reads owed.
+            // Any other update still makes the reads owed. Through `Unpaired` the rows wait
+            // on: the stream is tried again when the network changes.
             Input::Update(Some(_)) => Pick::Nothing,
         };
         read(&inner, &mut rows, &pick).await;

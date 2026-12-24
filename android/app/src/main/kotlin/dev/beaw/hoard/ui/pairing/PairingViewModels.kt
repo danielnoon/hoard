@@ -8,9 +8,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.beaw.hoard.HoardApplication
 import dev.beaw.hoard.core.HoardCore
-import dev.beaw.hoard.net.holdsLocalNetwork
-import dev.beaw.hoard.net.isLocal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -20,7 +19,7 @@ private const val TAG = "Pairing"
 fun pairingOver(core: HoardCore, context: Context) = Pairing(
     core,
     { Log.w(TAG, it) },
-    LocalNetworkGate({ isLocal(it) }, { holdsLocalNetwork(context) }),
+    (context.applicationContext as HoardApplication).localNetworkGate,
 )
 
 /**
@@ -98,7 +97,7 @@ class ConfirmPairingViewModel(private val pairing: Pairing) : Attempt<Paired>() 
         pairing.pair(link, look, deviceName, ask).also { nameRefused = it == Paired.NameRefused }
     }
 
-    fun alreadyPaired(address: String) = pairing.alreadyPaired(address)
+    fun alreadyPaired(id: String?) = pairing.alreadyPaired(id)
 }
 
 /** A page's Try again: repeats the look, or the pairing when it failed while pairing. */

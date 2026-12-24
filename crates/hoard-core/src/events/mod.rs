@@ -15,11 +15,13 @@ use std::time::Duration;
 
 use hoard_api::ServerEvent;
 use tokio::sync::futures::Notified;
-use tokio::sync::{Notify, broadcast};
+use tokio::sync::{Notify, broadcast, watch};
 
+use crate::addresses::is_https;
 use crate::api::{ApiClient, ClientError};
 use crate::backoff::{Jitter, LONGEST_WAIT, SHORTEST_FIRST_WAIT};
 use crate::http::{Body, HttpError};
+use crate::route::Passed;
 use crate::runtime::{Core, Task};
 
 pub mod parser;
@@ -84,6 +86,11 @@ pub enum Connection {
     Ended {
         error: ClientError,
     },
+    /// A library with addresses to choose among no longer knows this device (a 401). The
+    /// next attempt is made when the network changes: another machine may have said so.
+    Unpaired {
+        error: ClientError,
+    },
 }
 
 /// What a subscriber receives.
@@ -107,8 +114,8 @@ struct Shared {
     /// Wakes the stream's task while it waits out a backoff. `notify_waiters` stores no
     /// permit, so a wake with no wait under way leaves nothing behind.
     retry: Notify,
-    /// Wakes it too, when the server answered another request, if the wait may be cut
-    /// short by that.
+    /// Wakes it too, when a request other than the stream's was answered, if the wait may
+    /// be cut short by that.
     answer: Notify,
     /// Counts the answers to other requests, so that an attempt that fails knows whether
     /// one came while it was made.
@@ -123,12 +130,12 @@ impl Shared {
         self.connection.lock().expect("connection lock").clone()
     }
 
-    /// The server answered another request: it is reachable, whatever the stream last
-    /// found.
-    fn answered(&self) {
+    /// Another request was answered. By the address in use, the server is reachable,
+    /// whatever the stream last found; by another, only a new attempt can tell.
+    fn answered(&self, in_use: bool) {
         let mut latest = self.connection.lock().expect("connection lock");
         self.answers.fetch_add(1, Ordering::SeqCst);
-        if matches!(*latest, Connection::Retrying { .. }) {
+        if in_use && matches!(*latest, Connection::Retrying { .. }) {
             *latest = Connection::Connecting;
             if let Some(updates) = self.updates.upgrade() {
                 let _ = updates.send(Update::Connection(Connection::Connecting));
@@ -220,8 +227,8 @@ impl EventStream {
     }
 
     /// Ends the backoff the stream is waiting out, if it is, and so starts the next
-    /// attempt at once. While the stream is connected, connecting or ended it does
-    /// nothing, and cannot shorten a later backoff.
+    /// attempt at once. While the stream is connected, connecting, unpaired or ended it
+    /// does nothing, and cannot shorten a later backoff.
     #[cfg(test)]
     pub(crate) fn retry_now(&self) {
         self.shared.retry.notify_waiters();
@@ -232,9 +239,11 @@ impl EventStream {
     /// without waiting. Until a wait has not been cut short this way, or a stream has
     /// stayed open, later answers do less: after an attempt that did not open, the wait is
     /// cut to the first wait; after a stream that opened and dropped it runs on, so that a
-    /// server that answers requests and drops the stream is still backed off from.
-    pub(crate) fn answered(&self) {
-        self.shared.answered();
+    /// server that answers requests and drops the stream is still backed off from. An
+    /// answer from an address of the library that is not the one `in_use` hurries the next
+    /// attempt alike, and leaves the state as it is.
+    pub(crate) fn answered(&self, in_use: bool) {
+        self.shared.answered(in_use);
     }
 
     /// A handle that does what [`EventStream::retry_now`] does, for a holder that does
@@ -380,22 +389,52 @@ impl Subscription {
     }
 }
 
-/// The stream's task: open, read, and open again until the server refuses.
+/// The stream's task: open, read, and open again until the server refuses for good.
 async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
     let mut last_id: Option<String> = None;
     let mut wait = settings.first_wait;
     let mut jitter = Jitter::new();
     // Whether an answer to another request may cut the next wait short.
     let mut may_hurry = true;
+    // Whether the stream was refused, other than with a 401, since it was last open: the
+    // address has been chosen again since.
+    let mut refused = false;
+    let mut network = client.route().map(|route| route.watch_network());
     loop {
         let answers = shared.shared.answers.load(Ordering::SeqCst);
+        // A change of network from here on, during the attempt too, is told to the wait
+        // after it.
+        if let Some(network) = &mut network {
+            network.borrow_and_update();
+        }
         let mut did_open = false;
-        let error = match client.events(last_id.as_deref()).await {
+        let (opened, passed) = client.open_events(last_id.as_deref()).await;
+        let error = match opened {
             Ok(mut body) => {
+                refused = false;
                 shared.set_connection(Connection::Connected);
                 did_open = true;
                 let opened = tokio::time::Instant::now();
-                let error = read(&mut body, &mut last_id, &shared).await;
+                let stopped = {
+                    let mut read = pin!(read(&mut body, &mut last_id, &shared));
+                    let mut moved = pin!(moved(&client, passed.as_ref()));
+                    std::future::poll_fn(|cx| {
+                        if moved.as_mut().poll(cx).is_ready() {
+                            return Poll::Ready(None);
+                        }
+                        read.as_mut().poll(cx).map(Some)
+                    })
+                    .await
+                };
+                let Some(error) = stopped else {
+                    // Another address is in use: the stream is opened there.
+                    continue;
+                };
+                if let (Some(route), Some(passed)) = (client.route(), &passed)
+                    && matches!(error, ClientError::Http(HttpError::Timeout { .. }))
+                {
+                    route.doubt(passed.epoch);
+                }
                 // A server that accepts and drops at once keeps being backed off from:
                 // the wait starts over only for a stream that stayed open.
                 if opened.elapsed() >= settings.longest_wait {
@@ -406,6 +445,24 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
             }
             Err(error) => error,
         };
+        if let Some(network) = &mut network
+            && matches!(error, ClientError::Refused { status: 401, .. })
+        {
+            shared.set_connection(Connection::Unpaired { error });
+            // The route, and what it is told by, lives as long as the client.
+            let _ = network.changed().await;
+            continue;
+        }
+        if let (Some(route), Some(passed)) = (client.route(), &passed)
+            && is_final(&error)
+            && !is_https(&passed.address)
+            && !refused
+        {
+            // Another machine may have said so: it is believed from the address chosen now.
+            refused = true;
+            route.doubt(passed.epoch);
+            continue;
+        }
         if is_final(&error) {
             shared.set_connection(Connection::Ended { error });
             return;
@@ -444,7 +501,7 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
             (false, true) => None,
         };
         let answer = not_before.map(|not_before| (answer, not_before));
-        may_hurry = !wait_or_retry(retry, answer, next_attempt_in).await;
+        may_hurry = !wait_or_retry(retry, network.as_mut(), answer, next_attempt_in).await;
         wait = wait.saturating_mul(2).min(settings.longest_wait);
     }
 }
@@ -456,11 +513,29 @@ fn is_final(error: &ClientError) -> bool {
         if (400..500).contains(status) && !matches!(status, 408 | 429))
 }
 
-/// Waits `wait`, or until `retry_now` is called, or, when `answer` is given, until it has
-/// come and its duration has passed; whether it was the answer that ended the wait. Not
-/// tokio's `select!`, which the Android build leaves out.
+/// Completes once the address in use is another than the one the stream was opened at,
+/// `opened_at`; never for a client with one address.
+async fn moved(client: &ApiClient, opened_at: Option<&Passed>) {
+    if let (Some(mut chosen), Some(opened_at)) = (client.watch_address(), opened_at) {
+        // Not an earlier choice, which may be told of after the stream was opened.
+        let elsewhere = |chosen: &Option<Passed>| {
+            chosen.as_ref().is_some_and(|chosen| {
+                chosen.epoch > opened_at.epoch && chosen.address != opened_at.address
+            })
+        };
+        if chosen.wait_for(elsewhere).await.is_ok() {
+            return;
+        }
+    }
+    std::future::pending().await
+}
+
+/// Waits `wait`, or until `retry_now` is called or the network changed, or, when `answer`
+/// is given, until it has come and its duration has passed; whether it was the answer that
+/// ended the wait. Not tokio's `select!`, which the Android build leaves out.
 async fn wait_or_retry(
     mut retry: Pin<&mut Notified<'_>>,
+    network: Option<&mut watch::Receiver<u64>>,
     answer: Option<(Pin<&mut Notified<'_>>, Duration)>,
     wait: Duration,
 ) -> bool {
@@ -469,6 +544,14 @@ async fn wait_or_retry(
         reason = "the event stream's backoff before it retries"
     )]
     let mut slept = pin!(tokio::time::sleep(wait));
+    let mut changed = pin!(async move {
+        if let Some(network) = network
+            && network.changed().await.is_ok()
+        {
+            return;
+        }
+        std::future::pending().await
+    });
     let mut hurried = pin!(async move {
         let Some((answer, not_before)) = answer else {
             return std::future::pending().await;
@@ -482,7 +565,10 @@ async fn wait_or_retry(
         tokio::time::sleep_until(began + not_before).await;
     });
     std::future::poll_fn(|cx| {
-        if slept.as_mut().poll(cx).is_ready() || retry.as_mut().poll(cx).is_ready() {
+        if slept.as_mut().poll(cx).is_ready()
+            || retry.as_mut().poll(cx).is_ready()
+            || changed.as_mut().poll(cx).is_ready()
+        {
             Poll::Ready(false)
         } else if hurried.as_mut().poll(cx).is_ready() {
             Poll::Ready(true)

@@ -634,26 +634,26 @@ Takes issue #298. The design is [auth.md](design/auth.md#proving-the-library),
 [server.md](design/server.md#listening), [core.md](design/core.md#addresses) and
 [android.md](design/android.md#network).
 
-- [ ] `prove-and-addresses` (large; after `backlog-core`): `server-info` gives the
+- [x] `prove-and-addresses` (large; after `backlog-core`): `server-info` gives the
   library's ID; `POST /api/prove` answers a challenge with the hash keyed by the
   device's token hash, and for an unknown device with one that matches no one;
   `GET /api/me` gives the listener's addresses. The link stays as it is. Large for the
   proof, a security check of Hoard's own.
-- [ ] `core-pairing-addresses` (large; after `prove-and-addresses`): the server's links
+- [x] `core-pairing-addresses` (large; after `prove-and-addresses`): the server's links
   name every address the listener reports, as `to`, and the core reads them in the
   same change, saying of an older link that the library needs updating; `look` and
   `pair` ask every address at once and go on at the one chosen, with the platform's
   gate holding addresses back; a library is kept by its ID with all its addresses, in
   `libraries.json` version 2, version 1 read as it is; the developer client follows.
   Large for the choice among addresses asked at once.
-- [ ] `core-address-choice` (large; after `core-pairing-addresses`): a paired library's
+- [x] `core-address-choice` (large; after `core-pairing-addresses`): a paired library's
   address is chosen by proof before any request carries the token, again when a
   request cannot connect and when the platform says the network changed; a 401 is
   believed only after a proof; a failed proof with the library's ID, once nothing
   passed, is no longer paired, until the next choice; the addresses in `me` are merged
   into those kept; the connection says which addresses were held back. BLAKE3 joins
   the core. Large for the rule that no token goes to an address that has not passed.
-- [ ] `android-addresses` (medium; after `core-address-choice`, `android-screens`): the
+- [x] `android-addresses` (medium; after `core-address-choice`, `android-screens`): the
   app's gate holds back local addresses without the permission, the prompt comes when
   nothing else answered, at pairing by itself and later from its page, and the app
   says when the network changed; No answer names every address tried; an older
@@ -661,7 +661,8 @@ Takes issue #298. The design is [auth.md](design/auth.md#proving-the-library),
   what is cached is kept across it. The owner pairs from the Share dialog's code at
   home with Tailscale off, opens the library away with it on, and back
   ([the local network](design/android-screens.md#the-local-network)). What issue #14
-  leaves to observe is tried where the owner's devices allow.
+  leaves to observe is tried where the owner's devices allow. The local network's page
+  covers every place and can be dismissed to a banner with its button (decision 0098).
 
 ### Backlog
 

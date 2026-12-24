@@ -88,6 +88,19 @@ pub fn holder(connection: &Connection, token: &Token) -> rusqlite::Result<Option
     principal(connection, id)
 }
 
+/// The hash of a device's token. None for a device that is not there, and for the local
+/// device, which has no token.
+pub fn token_hash(connection: &Connection, device_id: i64) -> rusqlite::Result<Option<[u8; 32]>> {
+    let hash = connection
+        .query_row(
+            "SELECT token_hash FROM devices WHERE id = ?1",
+            [device_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(hash.flatten())
+}
+
 /// The device with `device_id` and its user, if the device is still there.
 pub fn principal(connection: &Connection, device_id: i64) -> rusqlite::Result<Option<Principal>> {
     let Some(device) = find(connection, device_id)? else {
@@ -211,6 +224,20 @@ mod tests {
             )
             .unwrap();
         assert!(!anywhere);
+    }
+
+    #[test]
+    fn a_token_hash_is_a_paired_devices_until_it_is_revoked() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let sam = users::create(&tx, "Sam", Role::Viewer).unwrap();
+        let (phone, token) = create(&tx, sam.id, "Phone").unwrap();
+        assert_eq!(token_hash(&tx, phone.id).unwrap(), Some(token.hash()));
+        assert_eq!(token_hash(&tx, 999).unwrap(), None);
+        let local = local(&tx).unwrap();
+        assert_eq!(token_hash(&tx, local.device.id).unwrap(), None);
+        revoke(&tx, sam.id, phone.id).unwrap();
+        assert_eq!(token_hash(&tx, phone.id).unwrap(), None);
     }
 
     #[test]

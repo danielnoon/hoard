@@ -13,6 +13,7 @@ use hoard_api::{ItemId, Place as ApiPlace, SearchScope};
 use super::Answer;
 use super::data::{Data, Loaded, PAGE, Reaction, react};
 use super::records::Tile;
+use crate::api::ApiClient;
 use crate::shell::Place;
 use crate::states::{Change, StateError};
 
@@ -101,6 +102,23 @@ pub(super) struct Out {
 }
 
 impl Data {
+    /// Gives every thumbnail held the address now in use.
+    pub(super) fn readdress(&mut self, client: &ApiClient) {
+        let pages = self.items.pages.values_mut();
+        let tiles = pages.flat_map(|loaded| &mut loaded.tiles).chain(
+            self.departed
+                .values_mut()
+                .map(|departed| &mut departed.tile),
+        );
+        let mut changed = false;
+        for tile in tiles {
+            changed |= tile.readdress(client);
+        }
+        if changed {
+            self.state.tiles_version += 1;
+        }
+    }
+
     fn holds(&self) -> Holds {
         match (&self.reading, self.place()) {
             (Some(read), _) if read.scope == SearchScope::Inbox => Holds::Inbox,

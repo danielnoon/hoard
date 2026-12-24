@@ -12,15 +12,14 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.session.MediaSession
 import coil3.SingletonImageLoader
-import coil3.network.NetworkHeaders
-import coil3.network.httpHeaders
-import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.size.Precision
 import coil3.toBitmap
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import dev.beaw.hoard.ui.Asked
+import dev.beaw.hoard.ui.pictureRequest
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,13 +30,10 @@ import kotlinx.coroutines.withContext
  * compressed: PNG when it has transparency, else JPEG. Null when it does not come or cannot
  * be decoded: the controls go without a picture.
  */
-suspend fun artworkBytes(context: Context, source: ArtworkSource): ByteArray? {
+suspend fun artworkBytes(context: Context, library: String, source: ArtworkSource): ByteArray? {
     val limit = MediaSession.getBitmapDimensionLimit(context)
     val side = minOf(limit, ARTWORK_MAX_PX)
-    val headers = NetworkHeaders.Builder().apply { source.headers.forEach { (name, value) -> add(name, value) } }.build()
-    val request = ImageRequest.Builder(context)
-        .data(source.url)
-        .httpHeaders(headers)
+    val request = pictureRequest(context, library, Asked(source.url, source.headers))
         // Decoded near the size wanted, never enlarged; scaled exactly below.
         .size(side, side)
         .precision(Precision.INEXACT)

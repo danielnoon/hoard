@@ -867,3 +867,93 @@ fn a_new_order_reads_the_lists_alone_only_while_what_is_held_is_known_to_be_righ
     data.fields_answered(Err(no_answer()));
     assert!(reads_everything(data));
 }
+
+fn no_answer() -> Result<crate::grid::Answer, ClientError> {
+    Err(ClientError::Http(crate::http::HttpError::Connect {
+        detail: "refused".into(),
+    }))
+}
+
+/// What follows every change, as `Inner::mutate` does it.
+fn settle(data: &mut Data) {
+    assert!(data.read_again().is_none());
+    data.follow_up();
+}
+
+fn heard_connected(data: &mut Data) {
+    data.connected();
+    settle(data);
+}
+
+/// A grid of All with its first reads out.
+fn reading_all() -> Data {
+    let mut data = Data::new(Place::All, None);
+    data.shown = Some((0, 20));
+    assert_eq!(pages(&data.plan()), [(ListKind::Items, 0)]);
+    data.fields = Step::Done;
+    data
+}
+
+#[test]
+fn connected_while_the_first_read_is_out_makes_no_second_read() {
+    let mut data = reading_all();
+    heard_connected(&mut data);
+    assert_eq!(data.generation, 1);
+    assert!(pages(&data.plan()).is_empty());
+    data.answered((1, 0), ListKind::Items, 0, answer(3, page(0, 3)));
+    settle(&mut data);
+    assert_eq!(
+        (data.generation, data.state.status.clone()),
+        (1, GridStatus::Ready)
+    );
+}
+
+#[test]
+fn a_first_read_that_fails_after_connected_was_heard_is_read_again_once() {
+    let mut data = reading_all();
+    heard_connected(&mut data);
+    data.answered((1, 0), ListKind::Items, 0, no_answer());
+    settle(&mut data);
+    assert_eq!(
+        (data.generation, data.state.status.clone()),
+        (2, GridStatus::Loading)
+    );
+    assert_eq!(pages(&data.plan()), [(ListKind::Items, 0)]);
+    // It fails again with nothing heard since: it stays failed, not read in a loop.
+    data.fields = Step::Done;
+    data.answered((2, 0), ListKind::Items, 0, no_answer());
+    settle(&mut data);
+    assert_eq!(data.generation, 2);
+    assert!(matches!(data.state.status, GridStatus::Failed { .. }));
+    // The stream connects again.
+    heard_connected(&mut data);
+    assert_eq!(
+        (data.generation, data.state.status.clone()),
+        (3, GridStatus::Loading)
+    );
+}
+
+#[test]
+fn a_grid_that_shows_items_is_not_read_again_by_a_reconnection() {
+    let mut data = reading_all();
+    data.answered((1, 0), ListKind::Items, 0, answer(3, page(0, 3)));
+    settle(&mut data);
+    heard_connected(&mut data);
+    assert_eq!(data.generation, 1);
+    // Nor one whose reload got no answer: it has shown its items.
+    data.begin_generation(true);
+    data.failure = Some(GridFailure::NoAnswer);
+    settle(&mut data);
+    heard_connected(&mut data);
+    assert_eq!(data.generation, 2);
+}
+
+#[test]
+fn one_that_failed_for_another_reason_is_not_read_again() {
+    let mut data = reading_all();
+    data.failure = Some(GridFailure::Gone);
+    settle(&mut data);
+    heard_connected(&mut data);
+    assert_eq!(data.generation, 1);
+    assert!(matches!(data.state.status, GridStatus::Failed { .. }));
+}

@@ -261,11 +261,12 @@ impl std::error::Error for QueryEditingError {}
 impl From<ClientError> for QueryEditingError {
     fn from(error: ClientError) -> Self {
         match error {
-            ClientError::Http(
-                error @ (HttpError::Connect { .. }
+            error @ (ClientError::NoAnswer { .. }
+            | ClientError::Http(
+                HttpError::Connect { .. }
                 | HttpError::Timeout { .. }
-                | HttpError::ConnectionLost { .. }),
-            ) => QueryEditingError::NoAnswer {
+                | HttpError::ConnectionLost { .. },
+            )) => QueryEditingError::NoAnswer {
                 detail: error.to_string(),
             },
             other => QueryEditingError::Failed {

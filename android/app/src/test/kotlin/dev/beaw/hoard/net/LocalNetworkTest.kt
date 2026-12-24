@@ -181,4 +181,26 @@ class LocalNetworkTest {
         asker.onResult(true)
         assertTrue(second.await())
     }
+
+    @Test
+    fun the_gate_holds_back_a_local_address_without_the_permission_and_no_other() = runBlocking {
+        val local: suspend (String) -> Boolean = { "10." in it }
+        val without = LocalNetworkGate(local, { false })
+        assertFalse(without.mayAsk("http://10.0.0.5:4673"))
+        assertTrue(without.mayAsk("http://100.64.0.1:4673"))
+        val with = LocalNetworkGate(local, { true })
+        assertTrue(with.mayAsk("http://10.0.0.5:4673"))
+        assertTrue(with.mayAsk("http://100.64.0.1:4673"))
+    }
+
+    @Test
+    fun the_gate_is_asked_off_the_thread_that_asks_it() {
+        val asking = Thread.currentThread()
+        val ran = mutableListOf<Thread>()
+        val gate = LocalNetworkGate({ ran.add(Thread.currentThread()); true }, { ran.add(Thread.currentThread()); false })
+        // An unconfined caller stays on its thread unless the gate moves off it.
+        runBlocking { gate.mayAsk("http://10.0.0.5:4673") }
+        assertEquals(2, ran.size)
+        assertTrue(ran.none { it === asking })
+    }
 }

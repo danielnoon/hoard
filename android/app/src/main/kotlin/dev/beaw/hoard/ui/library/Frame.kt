@@ -29,8 +29,14 @@ sealed interface FramePage {
     /** The library does not answer and nothing is on screen. */
     data class CantReach(val host: String, val port: Int) : FramePage
 
-    /** As [CantReach], at a local address Android has not let the app reach. */
-    data class LocalNetwork(val address: String) : FramePage
+    /**
+     * In place of the place: the library does not answer, and a local address of its is one
+     * Android has not let the app reach. [dismissible] where the place has shown something.
+     */
+    data class LocalNetwork(val dismissible: Boolean) : FramePage
+
+    /** The place, with the local network's banner: its page was put aside, or has no room. */
+    data object LocalNetworkBanner : FramePage
 
     /** The library refuses this device's token. */
     data object NoLongerPaired : FramePage
@@ -63,20 +69,23 @@ fun startPlace(shown: LastShown?): StartPlace {
 
 /**
  * Which page the connection leads to. [shownSomething] is whether the grid shown has shown
- * anything (`GridView.shownSomething`); [localWithoutPermission] whether [address] is local
- * and the permission is not held.
+ * anything (`GridView.shownSomething`); [onLocalNetwork] whether the phone is on Wi-Fi or
+ * Ethernet, where an address held back might be the library's; [dismissed] whether the local
+ * network's page was put aside for the library.
  */
 fun framePage(
     connection: ShellConnection,
     shownSomething: Boolean,
-    localWithoutPermission: Boolean,
+    onLocalNetwork: Boolean,
     address: String,
+    dismissed: Boolean,
 ): FramePage = when (connection) {
     ShellConnection.NoLibrary, ShellConnection.Connecting, ShellConnection.Connected -> FramePage.None
     is ShellConnection.Retrying -> when {
-        shownSomething -> FramePage.Banner
-        localWithoutPermission -> FramePage.LocalNetwork(address)
-        else -> addressInWords(address).let { FramePage.CantReach(it.host, it.port) }
+        !localNetworkInTheWay(connection, onLocalNetwork) ->
+            if (shownSomething) FramePage.Banner else addressInWords(address).let { FramePage.CantReach(it.host, it.port) }
+        dismissed && shownSomething -> FramePage.LocalNetworkBanner
+        else -> FramePage.LocalNetwork(dismissible = shownSomething)
     }
     is ShellConnection.Ended -> when (connection.reason) {
         ConnectionEnd.DeviceRevoked -> FramePage.NoLongerPaired
@@ -84,28 +93,42 @@ fun framePage(
     }
 }
 
-/**
- * The page for the place whose grid is [grid] (null before it is made): the banner or Can't
- * reach is decided by whether that grid has shown anything.
- */
-fun pageForGrid(connection: ShellConnection, grid: GridView?, local: Boolean, address: String): FramePage =
-    framePage(connection, grid?.shownSomething == true, local, address)
+/** Whether an address held back might be the library's. */
+private fun localNetworkInTheWay(retrying: ShellConnection.Retrying, onLocalNetwork: Boolean) =
+    retrying.heldBack.isNotEmpty() && onLocalNetwork
 
 /**
- * The page for a place opened over a viewer: the banner whenever the library is being tried
- * again, as on every other page. A place there that has shown nothing says so itself, under
- * the banner: a page in its place would have none of the library's ways on.
+ * The page for the place whose grid is [grid] (null before it is made): whether that grid has
+ * shown anything decides between a banner and Can't reach, and whether the local network's page
+ * can be put aside.
  */
-fun pageOverViewer(connection: ShellConnection): FramePage =
-    if (connection is ShellConnection.Retrying) FramePage.Banner else FramePage.None
+fun pageForGrid(
+    connection: ShellConnection,
+    grid: GridView?,
+    onLocalNetwork: Boolean,
+    address: String,
+    dismissed: Boolean,
+): FramePage = framePage(connection, grid?.shownSomething == true, onLocalNetwork, address, dismissed)
+
+/**
+ * The page for a place opened over a viewer: a banner, the local network's by the same rule,
+ * whenever the library is being tried
+ * again, and never a page. A place there that has shown nothing says so itself, under the
+ * banner: a page in its place would have none of the library's ways on.
+ */
+fun pageOverViewer(connection: ShellConnection, onLocalNetwork: Boolean): FramePage = when {
+    connection !is ShellConnection.Retrying -> FramePage.None
+    localNetworkInTheWay(connection, onLocalNetwork) -> FramePage.LocalNetworkBanner
+    else -> FramePage.Banner
+}
 
 /**
  * Whether the person's activity (a tab switch) asks the core to try the library at once,
- * instead of waiting out its backoff: only while the banner is the page, that is `Retrying`
- * with something shown. Can't reach has its own Try again; nothing is retrying otherwise.
+ * instead of waiting out its backoff: only while a banner is the page. The other pages have
+ * buttons of their own.
  */
-fun retryOnActivity(connection: ShellConnection, shownSomething: Boolean): Boolean =
-    connection is ShellConnection.Retrying && shownSomething
+fun retryOnActivity(page: FramePage): Boolean =
+    page == FramePage.Banner || page == FramePage.LocalNetworkBanner
 
 /**
  * Whether the shown library's grids are made anew: its connection left `Ended` (a refused

@@ -246,6 +246,22 @@ impl Kept {
         self.change(|file| file.libraries.remove(library).is_some())
     }
 
+    /// Keeps of `new` what is kept of `old` too, unless something is kept of `new` already,
+    /// which stays. Whether it did.
+    pub(crate) fn copy(&self, old: &str, new: &str) -> io::Result<bool> {
+        let mut copied = false;
+        self.change(|file| {
+            if !file.libraries.contains_key(new)
+                && let Some(kept) = file.libraries.get(old).cloned()
+            {
+                file.libraries.insert(new.to_owned(), kept);
+                copied = true;
+            }
+            copied
+        })?;
+        Ok(copied)
+    }
+
     fn change(&self, change: impl FnOnce(&mut File) -> bool) -> io::Result<()> {
         let mut file = self.file.lock().expect("kept lock");
         let mut next = File {
@@ -556,6 +572,30 @@ mod tests {
             kept.recent_searches("a"),
             vec![search("y", Place::Collection { id: 2 }, true)]
         );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_copy_keeps_the_same_of_both_unless_the_new_name_has_something() {
+        let dir = dir("copy");
+        let shown = |position| LastShown {
+            place: Place::Inbox,
+            position,
+        };
+        let kept = Kept::load(dir.clone()).unwrap();
+        kept.keep_last_shown("old", shown(3)).unwrap();
+        kept.keep_order("old", Place::All, "title:asc").unwrap();
+        assert!(kept.copy("old", "new").unwrap());
+        kept.keep_last_shown("older", shown(9)).unwrap();
+        assert!(!kept.copy("older", "new").unwrap());
+        assert!(!kept.copy("nothing", "newer").unwrap());
+        // And it is on the disk.
+        for kept in [kept, Kept::load(dir.clone()).unwrap()] {
+            assert_eq!(kept.last_shown("new"), Some(shown(3)));
+            assert_eq!(kept.order("new", Place::All).as_deref(), Some("title:asc"));
+            assert_eq!(kept.last_shown("old"), Some(shown(3)));
+            assert_eq!(kept.last_shown("newer"), None);
+        }
         let _ = fs::remove_dir_all(dir);
     }
 }

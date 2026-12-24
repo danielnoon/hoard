@@ -2,7 +2,7 @@
 // tests run it (docs/design/android.md, "The scanner").
 package dev.beaw.hoard.ui.pairing
 
-import dev.beaw.hoard.core.pairingLinkAddress
+import dev.beaw.hoard.core.pairingLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -54,7 +54,7 @@ class ScanState(private val now: () -> Long) {
     fun read(text: String): ScanEvent? {
         if (acting) return null
         if (text == lastActed) return null
-        if (pairingLinkAddress(text) != null) {
+        if (pairingLink(text) != null) {
             acting = true
             lastActed = text
             goneSince = null
@@ -76,7 +76,7 @@ class ScanState(private val now: () -> Long) {
         }
         val since = goneSince ?: now().also { goneSince = it }
         if (now() - since >= GONE_MILLIS) lastActed = null
-        val text = texts.firstOrNull { pairingLinkAddress(it) != null } ?: texts.firstOrNull() ?: return null
+        val text = texts.firstOrNull { pairingLink(it) != null } ?: texts.firstOrNull() ?: return null
         return read(text)
     }
 

@@ -3,6 +3,7 @@
 package dev.beaw.hoard.ui
 
 import androidx.navigation3.runtime.NavKey
+import dev.beaw.hoard.core.LinkRead
 import dev.beaw.hoard.ui.pairing.LookedCode
 import dev.beaw.hoard.ui.pairing.PairingOrigin
 import dev.beaw.hoard.ui.pairing.Problem
@@ -79,16 +80,17 @@ data class PairingProblem(
 }
 
 /**
- * A pairing link without its code, as the core's `Debug` prints it: the link's address
- * and `…` for the code; a text that is not a link prints as `…` whole.
+ * A pairing link without its code: the link's addresses and `…` for the code. A text that
+ * is not a link prints as `…` whole, as does an older library's link.
  */
 fun redactedLink(link: String): String {
-    val address = try {
-        dev.beaw.hoard.core.pairingLinkAddress(link)
+    val read = try {
+        dev.beaw.hoard.core.pairingLink(link)
     } catch (_: Throwable) {
         null
-    } ?: return "…"
-    return "hoard://pair?at=$address&code=…"
+    }
+    if (read !is LinkRead.Addresses) return "…"
+    return "hoard://pair?" + read.addresses.joinToString("") { "to=$it&" } + "code=…"
 }
 
 /**

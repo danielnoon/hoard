@@ -129,6 +129,7 @@ async fn core_in(
             secrets,
             store.to_string_lossy().into_owned(),
             bundled.map(|tap| Arc::new(tap) as _),
+            None,
         )
         .expect("a core starts")
     })

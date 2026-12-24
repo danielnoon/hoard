@@ -246,7 +246,8 @@ pub(crate) enum Failure {
 
 pub(crate) fn classify(error: &ClientError) -> Failure {
     match error {
-        ClientError::Http(
+        ClientError::NoAnswer { .. }
+        | ClientError::Http(
             HttpError::Connect { .. }
             | HttpError::Timeout { .. }
             | HttpError::ConnectionLost { .. }

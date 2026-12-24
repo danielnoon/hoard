@@ -11,7 +11,8 @@ use super::{ApiFailure, AppState};
 use crate::accounts::devices;
 use crate::auth::{Principal, capabilities};
 
-/// Who is asking, from which device, and what they may do.
+/// Who is asking, from which device, what they may do, and where the server can be
+/// reached.
 #[utoipa::path(
     get,
     path = "/me",
@@ -22,11 +23,12 @@ use crate::auth::{Principal, capabilities};
         (status = "default", description = "The request failed", body = ApiError),
     ),
 )]
-pub async fn me(principal: Principal) -> Json<Me> {
+pub async fn me(State(state): State<AppState>, principal: Principal) -> Json<Me> {
     let sees_sensitive = principal.sees_sensitive();
     Json(Me {
         capabilities: capabilities(principal.user.role).to_vec(),
         sees_sensitive,
+        addresses: state.sharing.state().addresses,
         user: principal.user,
         device: principal.device,
     })

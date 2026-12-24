@@ -4,12 +4,11 @@
 use std::time::Duration;
 
 use hoard_api::{ErrorCode, ItemStateChange, Place, ServerEvent};
-use hoard_core::api::ClientError;
+use hoard_core::api::{ApiClient, ClientError};
 use hoard_core::events::{Connection, EventSettings, EventStream, Subscription, Update};
 use hoard_core::http::testing::HANG;
 use hoard_core::pairing;
 use hoard_core::runtime::Core;
-use hoard_core::secrets::MemorySecretStore;
 
 mod support;
 use support::Harness;
@@ -32,17 +31,13 @@ async fn a_paired_devices_stream_sees_a_change_and_ends_when_the_device_is_revok
     let me = owner.me().await.unwrap();
     let made = owner.device_code().await.unwrap();
     let link = pairing::parse(&made.link).unwrap();
-    let paired = pairing::pair(
-        harness.tcp(),
-        &MemorySecretStore::new(),
-        &link,
-        "Laptop".into(),
-    )
-    .await
-    .unwrap();
+    let paired = pairing::pair(harness.tcp(), None, &link, "Laptop".into())
+        .await
+        .unwrap();
+    let client = ApiClient::with_token(harness.tcp(), paired.address, paired.token);
 
     let core = Core::new().unwrap();
-    let events = EventStream::start_with(&core, paired.client.clone(), SETTINGS);
+    let events = EventStream::start_with(&core, client.clone(), SETTINGS);
     let mut updates = events.subscribe();
     loop {
         match next(&mut updates).await.expect("the stream goes on") {

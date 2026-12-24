@@ -572,8 +572,12 @@ start one item late for each item that left before it. So:
   that takes an item out of the tag or the search it is viewed in, and any change from
   another device. Nor does it follow an item that moves or arrives: in a grid ordered
   by Changed every change of state, an undo included, takes the item to an end of the
-  order ([data-model.md](data-model.md#state)); and an undo may put an item back into
-  a grid that does not hold it as departed, its viewer having been opened since. The
+  order ([data-model.md](data-model.md#state)); an undo may put an item back into
+  a grid that does not hold it as departed, its viewer having been opened since; an item
+  trashed again comes first in the Trash's grid once that is reloaded, which moves those
+  before its old place down by one; and a command still out when the last viewer closes,
+  or the grid reloads without one, closes up the run of a viewer opened before the grid
+  has caught up. The
   grid `may_have_changed`, as today, and ranges read afterwards under the viewer are
   shifted (issue #315).
 

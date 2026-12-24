@@ -653,7 +653,7 @@ Takes issue #298. The design is [auth.md](design/auth.md#proving-the-library),
   passed, is no longer paired, until the next choice; the addresses in `me` are merged
   into those kept; the connection says which addresses were held back. BLAKE3 joins
   the core. Large for the rule that no token goes to an address that has not passed.
-- [x] `android-addresses` (medium; after `core-address-choice`, `android-screens`): the
+- [ ] `android-addresses` (medium; after `core-address-choice`, `android-screens`): the
   app's gate holds back local addresses without the permission, the prompt comes when
   nothing else answered, at pairing by itself and later from its page, and the app
   says when the network changed; No answer names every address tried; an older
@@ -661,7 +661,8 @@ Takes issue #298. The design is [auth.md](design/auth.md#proving-the-library),
   what is cached is kept across it. The owner pairs from the Share dialog's code at
   home with Tailscale off, opens the library away with it on, and back
   ([the local network](design/android-screens.md#the-local-network)). What issue #14
-  leaves to observe is tried where the owner's devices allow.
+  leaves to observe is tried where the owner's devices allow. The local network's page
+  covers every place and can be dismissed to a banner with its button (decision 0094).
 
 ### Backlog
 

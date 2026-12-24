@@ -253,17 +253,20 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   The logic has no Android types (`Frame.kt`, `FrameTest`). `framePage(connection,
   shownSomething, onLocalNetwork)` is the rule for what the
   connection shows: `NoLibrary`, `Connecting` and `Connected` leave the place alone; a
-  `Retrying` is the banner (`FramePage.Banner`) once the library has answered since it was
-  shown, else the local-network page when an address was held back for want of the
-  permission and the phone is on Wi-Fi or Ethernet, else Can't reach; `Ended(DeviceRevoked)` is No longer paired and any other
+  `Retrying` with an address held back for want of the permission, on Wi-Fi or Ethernet, is
+  the local-network page (`FramePage.LocalNetwork`), which can be dismissed where the place
+  has shown something, and there, once dismissed, `FramePage.LocalNetworkBanner`; any other
+  `Retrying` is the banner (`FramePage.Banner`) once the place has shown something, else
+  Can't reach; `Ended(DeviceRevoked)` is No longer paired and any other
   `Ended` Couldn't open. `shownSomething` is whether the grid of the place shown, whichever it is, has shown
   anything (`GridView.shownSomething`: Ready or Empty at least once since the grid was
   made). Any answer from the library ends `Retrying` in the core, and so the banner on every
   page at once ([core.md](core.md#listeners); owner, 2026-12-22); the app tells the core of
-  the answers to the requests it sends itself (`AnswerReporter`, below). While the banner is
+  the answers to the requests it sends itself (`AnswerReporter`, below). While a banner is
   the page, a tab switch calls `retryNow` once (`retryOnActivity`), so the banner does not
   wait out the core's backoff, which doubles to 30 s, when nothing is being asked of the
-  library (owner, 2026-12-16). Nor does it wait for the person to do anything: while the
+  library (owner, 2026-12-16). Not while the local network's page is: a retry leaves
+  `Retrying` at once, so the grid would flash under it. Nor does it wait for the person to do anything: while the
   connection is `Retrying` and the app is on screen (`repeatOnLifecycle(STARTED)`, in
   `HoardNavigation`), `checkWhileRetrying` asks `GET /api/server-info` of each of the
   library's addresses that is not held back, all at once, then again 2 seconds after each
@@ -274,8 +277,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `retryNow`, which cannot cut short an attempt that is hanging and would undo the backoff
   from a server that opens the stream and drops it. In the background nothing is checked, and
   the core's backoff runs alone. `pageOverViewer(connection)` is the rule for a place opened
-  over a viewer: the banner whenever `Retrying`, else the place, which says itself that it
-  could not load. `LibraryFrameLogic` (over
+  over a viewer: the banner whenever `Retrying`, the local network's by the rule above, else
+  the place, which says itself that it
+  could not load. Which libraries' page was dismissed is kept by `LibraryFrameLogic`, in
+  memory, and forgotten for a library when it is `Connected`
+  ([decision 0094](../decisions/0094-the-local-networks-page-covers-every-place.md)). `LibraryFrameLogic` (over
   the core) combines `ShellModel.states()` and
   `HoardCore.libraries()` into `FrameState`, which reads the default network's transport
   while an address is held back,
@@ -317,7 +323,8 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   `BarScroll` (at the very top the bar is shown in full). The banner is drawn first, at the
   very top, with its error container colour reaching under the status bar (it pads for the
   top inset itself); while it is shown the bar below pads no more for the status bar. Both
-  slide away together, and the colour leaves the status bar with them. The bar is: the search bar at a top level,
+  slide away together, and the colour leaves the status bar with them; the local network's
+  banner stays, and only the bar slides, under it. The bar is: the search bar at a top level,
   `PlaceBar` (a `TopAppBar`: back, the name, the parent's name beneath) in a collection or
   tag; so the bar moves with its page. `GridsViewModel` holds a `GridHolder` for each
   `Place` shown. A grid is closed only when its place is on no tab's stack (`retain`) and no

@@ -97,8 +97,10 @@ Owner, 2026-12-23:
 
 ## State
 
-Approved by the owner, 2026-12-23. Not started.
+All plan steps built, 2026-12-23. `cargo test -p xtask` (110 passed), `cargo clippy -p
+xtask --all-targets`, `cargo check -p hoard-core` and both `git grep` checks pass here.
+`hoard-gnome`'s test and CI's `android` job have not run.
 
 ## Next step
 
-Step 1 of the plan, test first.
+Orchestrator: push, read CI's `android` job and the GNOME tests, then review.

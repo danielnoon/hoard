@@ -8,11 +8,6 @@
 note = "The app's name: the Android launcher label, the Android first pairing screen's title, and GNOME's window title, sidebar title and About dialog"
 text = "Hoard"
 
-[core_version]
-note = "Not shown yet. The version the Rust core reports, after the core's name"
-args = { version = "text" }
-text = "hoard-core {version}"
-
 # The first pairing screen (Android; docs/design/android-screens.md, The first screen).
 
 [first_pairing_body]

@@ -272,6 +272,9 @@ fn single_forms(
     if dialog && !label {
         problems.push("`dialog` goes only with `label = true`".to_owned());
     }
+    if dialog && text.ends_with('…') {
+        problems.push("`dialog` adds the \"…\" itself; remove it from `text`".to_owned());
+    }
     if label && text.contains('\n') {
         problems.push(
             "a `label` holds no line break; its words are raised to title case on one line"
@@ -870,6 +873,15 @@ mod tests {
             &one_key("text = \"Open\"\nlabel = false\ndialog = true"),
             "dialog",
         );
+    }
+
+    #[test]
+    fn a_dialog_text_ending_in_an_ellipsis_is_refused() {
+        fails_with(
+            &one_key("text = \"Open in another app…\"\nlabel = true\ndialog = true"),
+            "remove it",
+        );
+        parse(&one_key("text = \"Opening…\"\nlabel = true")).unwrap();
     }
 
     #[test]

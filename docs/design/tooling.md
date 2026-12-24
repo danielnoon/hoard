@@ -62,7 +62,7 @@ container shares with the host. Versions are in [dependencies.md](dependencies.m
 | Piece | Where it comes from |
 |---|---|
 | JDK 21 | `sudo apt install openjdk-21-jdk-headless`, inside the container |
-| Android SDK | Google's command-line tools unpacked to `~/Android/Sdk/cmdline-tools/latest`, then `sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" "ndk;30.0.16248370"` |
+| Android SDK | Google's command-line tools unpacked to `~/Android/Sdk/cmdline-tools/latest`, then, from the repository's root, `sdkmanager "platform-tools" $(cargo xtask android-sdk)` |
 | Rust targets | `rustup target add aarch64-linux-android` (and `x86_64-linux-android` for an emulator) |
 | cargo-ndk | `cargo install --locked cargo-ndk@4.1.2` |
 | Gradle | Fetched by the wrapper in `android/`, pinned by version and SHA-256 |
@@ -502,13 +502,15 @@ choices, 2026-12-08):
 | Piece | Where it comes from |
 |---|---|
 | JDK 21 | `actions/setup-java`, Temurin |
-| Android SDK packages | The runner image's own `sdkmanager`, installing the platform, build-tools and NDK the build pins. The image sets `ANDROID_HOME`. `platform-tools`, in the local list for `adb`, is not needed to build |
+| Android SDK packages | The runner image's own `sdkmanager`, installing the platform, build-tools and NDK that `cargo xtask android-sdk` prints. The image sets `ANDROID_HOME`. `platform-tools`, in the local list for `adb`, is not needed to build |
 | Rust target | `rustup target add aarch64-linux-android` |
 | cargo-ndk | `cargo install --locked`, with `~/.cargo/bin` kept by rust-cache so it builds once |
 | Gradle | `gradle/actions/setup-gradle` with `cache-provider: basic`: it checks the wrapper jar against Gradle's published checksums and caches Gradle's downloads. The default provider is proprietary; `basic` is MIT |
 
-The versions in the workflow repeat the ones in `android/app/build.gradle.kts`; a bump
-changes both.
+The Android SDK packages are pinned in `android/app/build.gradle.kts` alone:
+`cargo xtask android-sdk` reads `compileSdk`, `buildToolsVersion` and `ndkVersion` there
+and prints the package names, one per line, and fails, naming the setting, when it cannot
+read one. The versions of cargo-ndk and the JDK are written in the workflow.
 
 ### Path filters
 
@@ -599,9 +601,9 @@ Some updates are tied to a version Dependabot does not edit, or to code. Worked 
   flatpak-toolchain` has been run on the branch and its file committed.
 - **A newer Android SDK.** The Android Gradle Plugin, the Compose BOM or an AndroidX
   library can require a newer `compileSdk` or build-tools. Those are pinned by hand in
-  five places, all changed together: `android/app/build.gradle.kts`, the `sdkmanager`
-  line in `ci.yml`, the [Android toolchain](#android-toolchain) table,
-  [dependencies.md](dependencies.md#tooling) and [android.md](android.md).
+  `android/app/build.gradle.kts`, the one place to change: CI installs what it says, and
+  locally `sdkmanager $(cargo xtask android-sdk)` does the same. The versions recorded in
+  [dependencies.md](dependencies.md#tooling) are what was last checked.
 - **The Android build chain.** The Android Gradle Plugin, Kotlin (through the Compose
   compiler plugin) and the Gradle wrapper are in one ecosystem, so their minor updates
   move together and one incompatible member fails the group: hold it back with

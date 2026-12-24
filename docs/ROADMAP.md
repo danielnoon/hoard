@@ -847,7 +847,7 @@ what each stands on:
   ([windows.md](design/windows.md#building-the-core-in)).
 - `spike-windows-grid` (large; after `spike-windows-bindings`): 100,000 tiles in
   `ItemsView` with pictures decoded in Rust, measured on the owner's Windows machine.
-- `design-windows` (extra large; a design slice): `windows-screens.md` and its mockups,
+- [x] `design-windows` (extra large; a design slice): `windows-screens.md` and its mockups,
   the Windows part of [interaction.md](design/interaction.md), and the format of the
   catalog's third generated file. Its grid and its player wait for those spikes'
   findings; the rest does not.

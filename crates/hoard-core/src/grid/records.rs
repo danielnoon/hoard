@@ -78,7 +78,7 @@ pub struct SortField {
 /// The kind of values a built-in key has.
 fn built_in_kind(key: &str) -> SortKind {
     match key {
-        "title" | "description" | "artist" | "source" | "type" => SortKind::Text,
+        "title" | "description" | "artist" | "album" | "source" | "type" => SortKind::Text,
         "rating" | "width" | "height" | "pages" => SortKind::Number,
         "date" | "added" | "changed" => SortKind::Date,
         "added_by" | "changed_by" => SortKind::User,

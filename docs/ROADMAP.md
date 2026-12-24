@@ -397,11 +397,9 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   upload list's rows for a refused file and for one being converted; the sidebar's foot
   says how many files a folder's walk passed over (`passed_over`). The page and the
   tile icon for a file that is not media are removed, with their strings and tests.
-- [ ] `gnome-animations` (medium; after `gnome-viewer`): GIF and animated WebP play in
+- [x] `gnome-animations` (medium; after `gnome-viewer`): GIF and animated WebP play in
   the viewer, as the set promises of every client
-  ([gnome.md](design/gnome.md#images)). Its plan puts the library to the owner: the
-  glycin crate, deferred on 2026-12-13 for its 60 to 100 crates, or GStreamer, which
-  the app already has (whether it plays an animated WebP is not checked). Takes issue
+  ([gnome.md](design/gnome.md#images)), and Space or a click pauses them. Takes issue
   #227.
 - [x] `design-gnome-editing` (extra large; after `gnome-details`): a design slice. The
   details pane while it is edited is approved, with mockups, in

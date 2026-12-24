@@ -103,9 +103,12 @@ None yet.
 
 ## State
 
-All eight steps are built, the strings and the design files with them. The crate's tests
-(576) and clippy pass locally. Nothing has been seen running, and CI has not run.
+Approved by the owner, 2026-12-23. Built (009a0e66..b746f7f5). The orchestrator ran every
+"Seen" check on a scratch library with real keys and clicks, 2026-12-23, 370 px wide
+included: all hold. Not seen: a role that may not triage, or that is lost (tests only), a
+Restore that fails, and files added while the Trash is shown. The independent review is
+running.
 
 ## Next step
 
-The orchestrator: the checks marked "Seen", CI, and the review.
+The orchestrator sorts the review's findings; the implementer fixes them in one round.

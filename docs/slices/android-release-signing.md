@@ -130,7 +130,11 @@ artifact is on the run.
 - tooling.md says both, what keeps the secrets from the job's actions, and that a rerun signs
   again.
 
+The fixes read by the orchestrator, and the first-parent rule run on five real commits:
+right. Decision 0102 says which commits are signed.
+
 ## Next step
 
-Orchestrator: push, CI, the owner's steps (tooling.md, "The owner's steps"), and the owner's
-fingerprint in `sign-android.yml`.
+Orchestrator: wait for the owner's fingerprint (their steps are in tooling.md), see the
+environment's rule and the two secrets by name with `gh`, put the fingerprint into
+`sign-android.yml`, read CI, close.

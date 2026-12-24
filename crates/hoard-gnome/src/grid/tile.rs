@@ -23,6 +23,7 @@ use hoard_core::grid::{GridChild, ItemKind, Tile};
 use super::layout::{self, Badge};
 use super::model::TileObject;
 use super::thumbnails::{Held, Missing, Shown, Thumbnails, Token, needs_asking};
+use crate::item_states::Leaving;
 
 thread_local! {
     /// The tile widgets alive, for the frame meter.
@@ -50,6 +51,8 @@ mod imp {
         pub folder_icon: gtk::Image,
         pub folder_name: gtk::Label,
         pub folder_count: gtk::Label,
+        /// The items on their way out, which are dimmed.
+        pub leaving: RefCell<Rc<RefCell<Leaving>>>,
         /// What it holds of its thumbnail.
         pub held: RefCell<Held>,
         /// The loader's token while it is asked for.
@@ -188,6 +191,7 @@ impl TileWidget {
         }
         self.clear_thumbnail(loader);
         self.set_tooltip_text(None);
+        self.remove_css_class(LEAVING);
     }
 
     /// Draws nothing and takes no pointer, as a filler does.
@@ -205,6 +209,14 @@ impl TileWidget {
     /// Shows the tile `object` holds now.
     fn fill(&self, object: &TileObject, loader: &Rc<Thumbnails>, side: i32) {
         let imp = self.imp();
+        if matches!(
+            object.tile(),
+            Some(Tile::Item { item }) if imp.leaving.borrow().borrow().contains(&item.id)
+        ) {
+            self.add_css_class(LEAVING);
+        } else {
+            self.remove_css_class(LEAVING);
+        }
         if object.is_filler() {
             self.clear_thumbnail(loader);
             self.show_folder(None);
@@ -346,13 +358,17 @@ fn opens(button: u32) -> bool {
 /// tile's own coordinates (none when the keyboard asked).
 pub type MenuRequest = Rc<dyn Fn(&gtk::Widget, u64, Option<(f64, f64)>)>;
 
-/// The factory of a grid's tiles. `side` is a tile's side as the grid lays it out, which
+/// The class of a tile on its way out, which is dimmed.
+const LEAVING: &str = "hoard-tile-leaving";
+
+/// The factory of a grid's tiles. `leaving` are the items it dims; `side` is a tile's side as the grid lays it out, which
 /// chooses the thumbnail's size; `open` is called with the core's position of a tile
 /// that is clicked, once on its release; `menu` with that of a tile whose menu is asked
 /// for with the secondary button or a long press.
 pub fn factory(
     loader: Rc<Thumbnails>,
     side: Rc<Cell<i32>>,
+    leaving: Rc<RefCell<Leaving>>,
     open: Rc<dyn Fn(u64)>,
     menu: MenuRequest,
 ) -> gtk::SignalListItemFactory {
@@ -360,6 +376,7 @@ pub fn factory(
     factory.connect_setup(move |_, item| {
         let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
         let tile = TileWidget::new();
+        *tile.imp().leaving.borrow_mut() = leaving.clone();
         // Any button, to take the primary and the middle ones: the secondary is the
         // tile's menu.
         let click = gtk::GestureClick::builder().button(0).build();

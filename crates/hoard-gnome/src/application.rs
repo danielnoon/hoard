@@ -143,6 +143,8 @@ pub struct App {
     administer: Cell<bool>,
     /// Whether the shell says the user may edit items.
     edit: Cell<bool>,
+    /// Whether the shell says the user may triage.
+    triage: Cell<bool>,
     /// Set once the app is quitting, while the edits on their way are waited for.
     quitting: Cell<bool>,
     /// Keeps the app running while the server stops, with its window hidden.
@@ -187,6 +189,7 @@ impl App {
             sharing: RefCell::default(),
             administer: Cell::new(false),
             edit: Cell::new(false),
+            triage: Cell::new(false),
             quitting: Cell::new(false),
             hold: RefCell::new(None),
             queue: RefCell::new(VecDeque::new()),
@@ -1058,6 +1061,7 @@ impl App {
                 }
                 app.administer.set(state.abilities.administer);
                 app.edit.set(state.abilities.edit);
+                app.triage.set(state.abilities.triage);
                 app.update_share_enabled();
             }
         });
@@ -1269,7 +1273,7 @@ impl App {
         if self.shortcuts_open.replace(true) {
             return;
         }
-        let dialog = dialogs::shortcuts(self.edit.get());
+        let dialog = dialogs::shortcuts(self.edit.get(), self.triage.get());
         dialog.connect_closed({
             let app = Rc::downgrade(self);
             move |_| {

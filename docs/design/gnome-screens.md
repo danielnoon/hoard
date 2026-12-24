@@ -362,7 +362,9 @@ the items are the menu items' `accel` attribute: the actions do not own the keys
 Seen under Weston (2026-12-15) opened from the keyboard path, at the tile, for an item
 and for a folder, with the screenshots; a right-click and a long press were not driven
 (there is no input injection), and neither were Shift+F10, the Menu key and Ctrl+C on a
-tile.
+tile. `gnome-item-states` added the last section (the actions `tile.triage` and
+`tile.trash`, `hidden-when` their action is disabled), Delete and Ctrl+M
+([In a grid](#in-a-grid)).
 
 - **The file** is fetched to `<user cache dir>/hoard/originals/<item id>/<file
   name>` (`originals.rs`): the file name is the viewer file's, made safe for a path (the
@@ -1402,7 +1404,7 @@ The media is a `GtkStack` that holds the keyboard's focus itself (so that every 
 works whichever child is shown): the picture widget, the kind's icon for a video or a
 sound with no thumbnail, and the status page. Seen under Weston: Can't Show This Image
 (a file the server calls an image whose bytes do not decode) and
-This Item Is Gone with Back to the Grid (an item trashed with `hoard-dev` while open).
+This Item Is Gone with Back to the Grid.
 Couldn't Load This Item, the spinner after a second, and This Item Is Gone with Next
 Item are covered by the unit tests of `shown.rs` and not seen.
 
@@ -1463,6 +1465,27 @@ can be undone for as long as its toast shows. The rules both apps share are in
 [interaction.md](interaction.md#acting-on-an-items-state)
 ([decision 0083](../decisions/0083-how-the-gnome-app-acts-on-one-items-state.md)). The
 Trash, with Restore and the two actions that destroy, is [below](#the-trash).
+
+Built by `gnome-item-states` and not yet seen on a screen. The commands, their toasts
+and Undo are `item_states::ItemStates`, one per window; what decides (which actions are
+offered, what leaves a run, the texts, the next position) is in functions without GTK
+there and in `viewer::shown`. Each command is counted for quitting as an edit is, and
+tells the grid shown and the viewer open when it begins, is done or fails.
+
+- **A held key** is told by one `tag_entry::Held` for the window, which a capture-phase
+  key controller on the window feeds before the grid's and the viewer's handlers run,
+  since the focus moves between a press and its release. It is cleared when the window
+  stops being the active one.
+- **A dimmed tile** is the class `hoard-tile-leaving` (opacity 0.5), set each time a
+  recycled tile is filled, from the ids the page holds as `item_states::Leaving`. An
+  answered id stays until no tile shows it, so a tile does not flash back before the
+  grid's reload.
+- **The header's two buttons** are packed after Details, so they sit before it, and do
+  not take the focus on a click. One that goes while it holds the keyboard's focus
+  gives the focus to the media.
+- **In the viewer** an action marks the item acted on until the state shown says so
+  itself: until another item is shown, or the action fails or is undone. The items that
+  left the run are the page's `Leaving`, and the next position is chosen from them.
 
 ### Where the actions are
 
@@ -2201,10 +2224,11 @@ A slice that finds the design cannot be built as written stops and says so.
 - For [an item's state](#an-items-state) and [the Trash](#the-trash): whether a toast's
   button can be reached from the keyboard while the focus is on the viewer's media;
   that a toast shown while the viewer's header is faded is still seen (it is the
-  window's, not the page's); how a tile is dimmed inside a `GtkGridView` whose list
-  items are recycled; a button with a label in the viewer's header beside its icon
-  buttons, at 360 px; and that Delete reaches the grid's and the viewer's key handlers
-  and not a focused header button.
+  window's, not the page's); and a button with a label in the viewer's header beside its
+  icon buttons, at 360 px. Settled by `gnome-item-states`, and not seen on a screen: a
+  recycled tile is dimmed by a class set whenever it is filled, and Delete reaches the
+  grid's and the viewer's key handlers, which run in the capture phase, before any
+  focused widget (the header's buttons take no focus on a click).
 
 ## Findings this rests on
 

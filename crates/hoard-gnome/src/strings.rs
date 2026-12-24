@@ -2916,6 +2916,101 @@ pub fn can_no_longer_edit() -> &'static str {
     "You can no longer edit items in this library"
 }
 
+/// GNOME tile menu, item menu, header button tooltip and Keyboard Shortcuts: take the item out of the Inbox
+pub fn mark_as_triaged() -> &'static str {
+    "Mark as Triaged"
+}
+
+/// GNOME tile menu, item menu, header button tooltip and Keyboard Shortcuts: move the item to the Trash
+pub fn move_to_trash() -> &'static str {
+    "Move to Trash"
+}
+
+/// GNOME toast, the button that takes back a move to the Trash or a mark as triaged
+pub fn undo() -> &'static str {
+    "Undo"
+}
+
+/// GNOME toast after an item was moved to the Trash. The name is its title or file name
+pub fn moved_to_trash(name: &str) -> String {
+    format!("“{name}” moved to Trash")
+}
+
+/// GNOME toast after an item with neither title nor file name was moved to the Trash
+pub fn item_moved_to_trash() -> &'static str {
+    "Item moved to Trash"
+}
+
+/// GNOME toast after an item was marked as triaged. The name is its title or file name
+pub fn marked_triaged(name: &str) -> String {
+    format!("“{name}” marked as triaged")
+}
+
+/// GNOME toast after an item with neither title nor file name was marked as triaged
+pub fn item_marked_triaged() -> &'static str {
+    "Item marked as triaged"
+}
+
+/// GNOME toast: moving an item to the Trash did not work. The name is its title or file name
+pub fn could_not_trash(name: &str) -> String {
+    format!("Couldn't move “{name}” to the Trash")
+}
+
+/// GNOME toast: moving an item to the Trash did not work, for an item with neither title nor file name
+pub fn could_not_trash_item() -> &'static str {
+    "Couldn't move the item to the Trash"
+}
+
+/// GNOME toast: marking an item as triaged did not work. The name is its title or file name
+pub fn could_not_triage(name: &str) -> String {
+    format!("Couldn't mark “{name}” as triaged")
+}
+
+/// GNOME toast: marking an item as triaged did not work, for an item with neither title nor file name
+pub fn could_not_triage_item() -> &'static str {
+    "Couldn't mark the item as triaged"
+}
+
+/// GNOME toast: restoring an item from the Trash did not work. The name is its title or file name
+pub fn could_not_restore(name: &str) -> String {
+    format!("Couldn't restore “{name}”")
+}
+
+/// GNOME toast: restoring an item from the Trash did not work, for an item with neither title nor file name
+pub fn could_not_restore_item() -> &'static str {
+    "Couldn't restore the item"
+}
+
+/// GNOME toast: putting an item back in the Inbox did not work. The name is its title or file name
+pub fn could_not_return_to_inbox(name: &str) -> String {
+    format!("Couldn't put “{name}” back in the Inbox")
+}
+
+/// GNOME toast: putting an item back in the Inbox did not work, for an item with neither title nor file name
+pub fn could_not_return_to_inbox_item() -> &'static str {
+    "Couldn't put the item back in the Inbox"
+}
+
+/// GNOME toast: the library refused because the role no longer allows triaging
+pub fn can_no_longer_triage() -> &'static str {
+    "You can no longer change the Inbox and the Trash of this library"
+}
+
+/// GNOME viewer, the title of the page where the media would be, for an item that is in the Trash
+pub fn viewer_in_trash() -> &'static str {
+    "In the Trash"
+}
+
+/// GNOME viewer, under "In the Trash"
+pub fn viewer_in_trash_body() -> &'static str {
+    "This item was moved to the Trash"
+}
+
+/// GNOME viewer, the button under "In the Trash" that takes the item out of the Trash
+pub fn restore() -> &'static str {
+    "Restore"
+}
+
 /// GNOME viewer's editing details, the title of the row the item's title is typed in
 pub fn edit_title() -> &'static str {
     "Title"

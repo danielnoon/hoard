@@ -2,8 +2,10 @@
 //! (docs/design/gnome-screens.md, The viewer and States).
 
 use hoard_core::grid::{GridFailure, ItemKind};
+use hoard_core::shell::Abilities;
 use hoard_core::viewer::{ViewerFile, ViewerItem, ViewerState, ViewerStatus};
 
+use crate::item_states::{Run, StateActions};
 use crate::strings;
 
 /// Where the fetch and decoding of the picture's file has got to, or the playing of a
@@ -46,9 +48,42 @@ pub enum Page {
         /// Whether Try Again fetches the file again, rather than reads the item again.
         fetch: bool,
     },
+    /// In the Trash, with Restore.
+    Trashed,
     /// Deleted while open; `next` is the position of the item that followed it, if one
     /// did.
     Gone { next: Option<u64> },
+}
+
+/// Which of the header's buttons and the menu's entries there are: what the item read
+/// says it is, and none on a state page.
+pub fn state_actions(state: &ViewerState, abilities: Abilities) -> StateActions {
+    let item = state.item.as_ref().filter(|_| {
+        abilities.triage && matches!(state.status, ViewerStatus::Ready | ViewerStatus::Loading)
+    });
+    StateActions {
+        triage: item.is_some_and(|item| item.in_inbox == Some(true)),
+        trash: item.is_some_and(|item| item.trashed == Some(false)),
+    }
+}
+
+/// What the keys do: as [`state_actions`], but for an item not read yet, which they
+/// take for what its `run` says.
+pub fn key_actions(state: &ViewerState, abilities: Abilities, run: Run) -> StateActions {
+    let unread = abilities.triage
+        && state.status == ViewerStatus::Loading
+        && state
+            .item
+            .as_ref()
+            .is_some_and(|item| item.trashed.is_none());
+    if unread {
+        StateActions {
+            triage: run == Run::Inbox,
+            trash: run != Run::Trash,
+        }
+    } else {
+        state_actions(state, abilities)
+    }
 }
 
 /// Whether `kind` is shown as a picture.
@@ -73,7 +108,8 @@ pub fn gone_next(state: &ViewerState, count_before: Option<u64>) -> Option<u64> 
 /// is [`gone_next`]'s.
 pub fn page(state: &ViewerState, file: FileState, count_before: Option<u64>) -> Page {
     match &state.status {
-        ViewerStatus::Gone | ViewerStatus::Trashed => Page::Gone {
+        ViewerStatus::Trashed => Page::Trashed,
+        ViewerStatus::Gone => Page::Gone {
             next: gone_next(state, count_before),
         },
         ViewerStatus::Failed { reason, can_retry } => Page::Failed {
@@ -384,19 +420,90 @@ mod tests {
     }
 
     #[test]
-    fn an_item_in_the_trash_is_shown_as_a_gone_one() {
-        for has_next in [true, false] {
-            let mut gone = state(None, ViewerStatus::Gone);
-            gone.has_next = has_next;
-            let trashed = ViewerState {
-                status: ViewerStatus::Trashed,
-                ..gone.clone()
-            };
+    fn an_item_in_the_trash_has_its_own_page() {
+        let trashed = state(
+            Some(item(ItemKind::Video, None, None)),
+            ViewerStatus::Trashed,
+        );
+        assert_eq!(page(&trashed, FileState::Decoded, None), Page::Trashed);
+        assert!(!waiting(&trashed, FileState::Idle));
+        assert!(!hides_chrome(Page::Trashed, Some(ItemKind::Video), true));
+    }
+
+    fn triager(triage: bool) -> Abilities {
+        Abilities {
+            add: false,
+            make_collection: false,
+            see_trash: triage,
+            administer: false,
+            edit: false,
+            make_tags: false,
+            triage,
+            delete_for_good: false,
+        }
+    }
+
+    fn both(triage: bool, trash: bool) -> StateActions {
+        StateActions { triage, trash }
+    }
+
+    #[test]
+    fn the_viewer_offers_by_what_the_item_says_and_the_role() {
+        let mut state = ready(ItemKind::Image);
+        assert_eq!(state_actions(&state, triager(true)), both(true, true));
+        assert_eq!(state_actions(&state, triager(false)), both(false, false));
+        state.item.as_mut().unwrap().in_inbox = Some(false);
+        assert_eq!(state_actions(&state, triager(true)), both(false, true));
+        state.item.as_mut().unwrap().trashed = Some(true);
+        assert_eq!(state_actions(&state, triager(true)), both(false, false));
+        // Read again after an edit, it still says.
+        let mut loading = ready(ItemKind::Image);
+        loading.status = ViewerStatus::Loading;
+        assert_eq!(state_actions(&loading, triager(true)), both(true, true));
+        for status in [
+            ViewerStatus::Gone,
+            ViewerStatus::Trashed,
+            ViewerStatus::Failed {
+                reason: GridFailure::NoAnswer,
+                can_retry: true,
+            },
+        ] {
+            let mut state = ready(ItemKind::Image);
+            state.status = status;
+            assert_eq!(state_actions(&state, triager(true)), both(false, false));
             assert_eq!(
-                page(&trashed, FileState::Idle, None),
-                page(&gone, FileState::Idle, None)
+                key_actions(&state, triager(true), Run::Inbox),
+                both(false, false)
             );
         }
+    }
+
+    #[test]
+    fn before_the_item_is_read_the_keys_go_by_the_place() {
+        let mut unread = ready(ItemKind::Image);
+        unread.status = ViewerStatus::Loading;
+        let item = unread.item.as_mut().unwrap();
+        item.in_inbox = None;
+        item.trashed = None;
+        assert_eq!(state_actions(&unread, triager(true)), both(false, false));
+        assert_eq!(
+            key_actions(&unread, triager(true), Run::Inbox),
+            both(true, true)
+        );
+        assert_eq!(
+            key_actions(&unread, triager(true), Run::Elsewhere),
+            both(false, true)
+        );
+        assert_eq!(
+            key_actions(&unread, triager(false), Run::Inbox),
+            both(false, false)
+        );
+        // Once it is read, the item says, whatever the place.
+        let read = ready(ItemKind::Image);
+        assert_eq!(
+            key_actions(&read, triager(true), Run::Elsewhere),
+            both(true, true)
+        );
     }
 
     #[test]

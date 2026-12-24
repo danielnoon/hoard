@@ -437,8 +437,8 @@ pub enum StateError {
   triage meets it, since for anyone else the library answers a 404 for a trashed item.
   In it `item` keeps its id and title and has no file, and `details` are `None`. A
   notice naming the item reads it again, as for `Gone`, and the viewer is `Ready` once
-  it is out of the Trash. Until an app's own slice draws it (GNOME's
-  `gnome-item-states`, Android's in M4), each app shows `Trashed` as it shows `Gone`.
+  it is out of the Trash. GNOME draws its page In the Trash; until Android's own slice in
+  M4 draws it, Android shows `Trashed` as it shows `Gone`.
 
 **The rules.**
 

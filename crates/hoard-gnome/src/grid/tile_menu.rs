@@ -2,6 +2,7 @@
 //! folder's, which has Open alone until M3 adds its actions.
 
 use gtk::gio;
+use gtk::prelude::ToVariant;
 use hoard_core::grid::Tile;
 
 use crate::strings;
@@ -13,13 +14,28 @@ pub const GROUP: &str = "tile";
 pub fn menu_item(label: &str, action: &str, accel: Option<&str>) -> gio::MenuItem {
     let item = gio::MenuItem::new(Some(label), Some(action));
     if let Some(accel) = accel {
-        use gtk::prelude::ToVariant;
         item.set_attribute_value("accel", Some(&accel.to_variant()));
     }
     item
 }
 
-/// An item's menu: Open and Details, then Copy and Open in Another App.
+/// Mark as Triaged and Move to Trash of the group `group`, each there only while its
+/// action is enabled.
+pub fn state_section(group: &str) -> gio::Menu {
+    let section = gio::Menu::new();
+    for (label, action, accel) in [
+        (strings::mark_as_triaged(), "triage", "<Control>m"),
+        (strings::move_to_trash(), "trash", "Delete"),
+    ] {
+        let item = menu_item(label, &format!("{group}.{action}"), Some(accel));
+        item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+        section.append_item(&item);
+    }
+    section
+}
+
+/// An item's menu: Open and Details, then Copy and Open in Another App, then what acts
+/// on its state.
 pub fn item() -> gio::Menu {
     let menu = gio::Menu::new();
     let opening = gio::Menu::new();
@@ -38,6 +54,7 @@ pub fn item() -> gio::Menu {
         None,
     ));
     menu.append_section(None, &acting);
+    menu.append_section(None, &state_section(GROUP));
     menu
 }
 

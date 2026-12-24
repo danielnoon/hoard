@@ -201,8 +201,10 @@ None yet.
 Approved by the owner, 2026-12-23, with #323, and with leave to show the development
 copy's window on their desktop after each slice of this track.
 
-Nothing is built yet.
+Built (implementer, 2026-12-23): steps 1 to 8. `cargo test -p hoard-gnome` (560),
+`cargo clippy -p hoard-gnome --all-targets -- -D warnings`, `cargo fmt --all` and
+`cargo xtask strings` pass. Nothing has been run on a screen.
 
 ## Next step
 
-The implementer (medium) builds the plan from step 1.
+The orchestrator checks the "Seen" acceptance checks on a debug build.

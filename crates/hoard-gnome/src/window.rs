@@ -25,6 +25,7 @@ use crate::grid::thumbnails::Thumbnails;
 use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
 use crate::grid::view_options::ViewOptions;
 use crate::item_actions::{ItemActions, Target, Verb};
+use crate::item_states::{Change, ItemStates, Repeats, Stage, Subject, Undone};
 use crate::navigation::{
     self, History, Location, Reopen, Restored, child_location, follows_unprompted, parent,
     path_parts, position_to_keep, restored_by, top_of, up_location,
@@ -150,6 +151,10 @@ struct Content {
     maker: RefCell<Option<(Arc<HoardCore>, Rc<Thumbnails>)>>,
     /// Copy and Open in Another App, once the core is made.
     actions: RefCell<Option<Rc<ItemActions>>>,
+    /// Move to Trash and Mark as Triaged, once the core is made.
+    states: RefCell<Option<Rc<ItemStates>>>,
+    /// Whether the key being pressed repeats.
+    repeats: Rc<Repeats>,
     /// What editing the viewer's details needs, once the core is made.
     editing: RefCell<Option<(Arc<QueryEditor>, adw::ToastOverlay)>>,
     /// What the user's role lets the app offer, as the shell last said.
@@ -324,17 +329,29 @@ impl Content {
                     }
                 }
             }),
-            item_action: Box::new(move |verb: Verb, id| {
-                if let Some(content) = weak.upgrade()
-                    && let Some(actions) = content.actions.borrow().clone()
-                {
-                    actions.do_verb(verb, Target::Id(id));
+            item_action: Box::new({
+                let weak = weak.clone();
+                move |verb: Verb, id| {
+                    if let Some(content) = weak.upgrade()
+                        && let Some(actions) = content.actions.borrow().clone()
+                    {
+                        actions.do_verb(verb, Target::Id(id));
+                    }
                 }
             }),
+            state_action: Box::new(move |change, subject| {
+                if let Some(content) = weak.upgrade() {
+                    content.act_on_state(change, subject, None);
+                }
+            }),
+            is_repeat: {
+                let repeats = self.repeats.clone();
+                Box::new(move || repeats.is_repeat())
+            },
         };
         // `width` is the page replaced's, so that the new one is drawn laid out in its
         // first frame.
-        Some(GridPage::new(
+        let page = GridPage::new(
             model,
             loader,
             self.can_add.get(),
@@ -343,7 +360,30 @@ impl Content {
             self.width.get(),
             width,
             events,
-        ))
+        );
+        page.set_abilities(self.abilities.get());
+        page.set_covered(self.viewer.borrow().is_some());
+        Some(page)
+    }
+
+    /// Changes an item's state; `undone` is called if that is undone.
+    fn act_on_state(&self, change: Change, subject: Subject, undone: Undone) {
+        let states = self.states.borrow().clone();
+        if let Some(states) = states {
+            states.act(change, subject, undone);
+        }
+    }
+
+    /// A command on the item `id` got to `stage`: the grid and the viewer are told.
+    fn state_stage(&self, id: &str, change: Change, stage: Stage) {
+        let grid = self.grid.borrow().clone();
+        if let Some(grid) = grid {
+            grid.stage(id, change, stage);
+        }
+        let viewer = self.viewer.borrow().clone();
+        if let Some(viewer) = viewer {
+            viewer.stage(id, change, stage);
+        }
     }
 
     /// Shows `location`: a grid over `model` (made if there is none) scrolled to `kept`;
@@ -443,7 +483,7 @@ impl Content {
             return;
         };
         self.opened_by_id.replace(None);
-        let viewing = viewer.tile().zip(viewer.item_id());
+        let viewing = viewer.tile_after().zip(viewer.item_id());
         drop(viewer);
         self.navigation.pop();
         self.library_actions();
@@ -475,6 +515,18 @@ impl Content {
             self.set_viewer_details(true);
         }
         let events = ViewerEvents {
+            state_action: Box::new({
+                let weak = Rc::downgrade(self);
+                move |change, subject, undone| {
+                    if let Some(content) = weak.upgrade() {
+                        content.act_on_state(change, subject, undone);
+                    }
+                }
+            }),
+            is_repeat: {
+                let repeats = self.repeats.clone();
+                Box::new(move || repeats.is_repeat())
+            },
             go_to: Box::new({
                 let weak = Rc::downgrade(self);
                 move |place, name, path| {
@@ -519,6 +571,9 @@ impl Content {
         );
         self.navigation.push(page.widget());
         *self.viewer.borrow_mut() = Some(page);
+        if let Some(grid) = &*self.grid.borrow() {
+            grid.set_covered(true);
+        }
         self.library_actions();
     }
 
@@ -536,9 +591,13 @@ impl Content {
             return;
         };
         self.opened_by_id.replace(None);
-        let tile = viewer.tile();
+        let tile = viewer.tile_after();
         drop(viewer);
         self.library_actions();
+        let grid = self.grid.borrow().clone();
+        if let Some(grid) = grid {
+            grid.set_covered(false);
+        }
         if let (Some(tile), Some(grid)) = (tile, &*self.grid.borrow()) {
             let grid = Rc::downgrade(grid);
             glib::idle_add_local_once(move || {
@@ -1638,6 +1697,8 @@ impl Window {
                 delete_for_good: false,
             }),
             actions: RefCell::new(None),
+            states: RefCell::new(None),
+            repeats: Rc::default(),
             grid: RefCell::new(None),
             navigation: adw::NavigationView::new(),
             viewer: RefCell::new(None),
@@ -1886,6 +1947,30 @@ impl Window {
             }
         });
         window.add_controller(typing);
+
+        // Which key is held, before the grid's and the viewer's handlers see it.
+        let held = gtk::EventControllerKey::new();
+        held.set_propagation_phase(gtk::PropagationPhase::Capture);
+        held.connect_key_pressed({
+            let repeats = content.repeats.clone();
+            move |_, key, _, _| {
+                repeats.press(key);
+                glib::Propagation::Proceed
+            }
+        });
+        held.connect_key_released({
+            let repeats = content.repeats.clone();
+            move |_, key, _, _| repeats.release(key)
+        });
+        window.add_controller(held);
+        window.connect_is_active_notify({
+            let repeats = content.repeats.clone();
+            move |window| {
+                if !window.is_active() {
+                    repeats.clear();
+                }
+            }
+        });
 
         // Ctrl+F and Shift+Ctrl+F: the cursor goes to the search entry.
         for (name, everywhere) in [("search", false), ("search-everywhere", true)] {
@@ -2327,6 +2412,16 @@ impl Window {
             originals,
             self.toasts.clone(),
         ));
+        let on_stage = {
+            let content = Rc::downgrade(&self.content);
+            Box::new(move |id: &str, change, stage| {
+                if let Some(content) = content.upgrade() {
+                    content.state_stage(id, change, stage);
+                }
+            })
+        };
+        *self.content.states.borrow_mut() =
+            Some(ItemStates::new(core.shell(), self.toasts.clone(), on_stage));
         *self.content.editing.borrow_mut() =
             Some((core.query_editor(TextUnits::Chars), self.toasts.clone()));
         *self.content.maker.borrow_mut() = Some((core.clone(), loader));
@@ -2409,8 +2504,14 @@ impl Window {
     pub fn shell_changed(&self, state: &ShellState) {
         self.sidebar.update(state);
         self.content.abilities.set(state.abilities);
-        if let Some(viewer) = &*self.content.viewer.borrow() {
+        let viewer = self.content.viewer.borrow().clone();
+        if let Some(viewer) = viewer {
             viewer.set_abilities(state.abilities);
+        }
+        for page in [&self.content.grid, &self.content.waiting] {
+            if let Some(page) = &*page.borrow() {
+                page.set_abilities(state.abilities);
+            }
         }
         let can_add = can_add(state);
         self.content.can_add.set(can_add);

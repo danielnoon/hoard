@@ -672,7 +672,13 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   scrolled to, it shows the New Items pill instead: a suggested pill button in a
   `GtkOverlay` over the top of the grid. A click reloads, scrolls to the top and hides
   it; scrolling back to the top with it shown reloads quietly and hides it; a state
-  without the flag (the grid was read again) or leaving the place hides it.
+  without the flag (the grid was read again) or leaving the place hides it. Under an
+  open viewer a grid does not reload itself, even at its top: it shows the pill, and on
+  the viewer's closing, at its top, reloads quietly (`GridPage::set_covered`).
+- **Tiles on their way out.** A tile whose item is being moved to the Trash or marked
+  triaged out of the grid is dimmed and takes no click, key or menu
+  ([gnome-screens.md](gnome-screens.md#an-items-state)). A state that shortens the list
+  past the tile with the focus moves the focus to the last tile.
 - **States.** The page is a `GtkStack` of the grid and its state pages
   ([gnome-screens.md](gnome-screens.md#states)); `view::page_for` maps the core's
   `GridStatus` and the kind of place (`PageKind`, from the state's place, name and

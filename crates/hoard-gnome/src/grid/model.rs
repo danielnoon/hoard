@@ -553,6 +553,13 @@ impl GridListModel {
         }
     }
 
+    /// Whether a tile GTK holds shows the item `id`.
+    pub fn shows(&self, id: &str) -> bool {
+        let live = self.imp().positions.borrow().table().live();
+        live.iter()
+            .any(|(_, object)| matches!(object.tile(), Some(Tile::Item { item }) if item.id == id))
+    }
+
     /// Says which tiles are on screen, `count` from the core's position `first`, when
     /// that has changed.
     pub fn show(&self, first: u64, count: u64) {

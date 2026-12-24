@@ -10,10 +10,11 @@ use adw::prelude::*;
 use futures_util::StreamExt;
 use gtk::{gdk, gio, glib};
 use hoard_core::grid::{
-    EmptyKind, GridChild, GridError, GridFailure, GridModel, GridOrder, GridState, GridStatus, Tile,
+    EmptyKind, GridChild, GridError, GridFailure, GridItem, GridModel, GridOrder, GridState,
+    GridStatus, Tile,
 };
 use hoard_core::query::QueryState;
-use hoard_core::shell::{Place, ShellCollectionKind};
+use hoard_core::shell::{Abilities, Place, ShellCollectionKind};
 use hoard_core::viewer::ItemViewer;
 
 use super::layout::{self, GAP, TileSize};
@@ -23,6 +24,7 @@ use super::thumbnails::Thumbnails;
 use super::tile;
 use super::tile_menu;
 use crate::item_actions::Verb;
+use crate::item_states::{self, Change as StateChange, Leaving, Run, Stage, Subject};
 use crate::navigation::{count_text, path_parts};
 use crate::search::{self, ResultLine, Width};
 use crate::strings;
@@ -243,9 +245,17 @@ pub enum Change {
 pub struct Changes {
     reloading: bool,
     pill: bool,
+    /// A viewer is open over the grid.
+    covered: bool,
 }
 
 impl Changes {
+    /// A viewer opened over the grid, or closed: under one the grid is not read again,
+    /// which would move what the viewer goes through.
+    pub fn set_covered(&mut self, covered: bool) {
+        self.covered = covered;
+    }
+
     /// A state came, with `may_have_changed`, while the grid is `at_top` or not.
     pub fn take(&mut self, may_have_changed: bool, at_top: bool) -> Change {
         if !may_have_changed {
@@ -259,7 +269,7 @@ impl Changes {
         if self.reloading {
             return Change::Nothing;
         }
-        if at_top {
+        if at_top && !self.covered {
             self.reloading = true;
             return Change::Reload;
         }
@@ -270,7 +280,7 @@ impl Changes {
     /// The grid was scrolled to its top: whether, with the pill shown, to reload it
     /// quietly.
     pub fn reached_top(&mut self) -> bool {
-        if self.pill && !self.reloading {
+        if self.pill && !self.reloading && !self.covered {
             self.reloading = true;
             return true;
         }
@@ -320,6 +330,37 @@ pub struct PageEvents {
     pub search_everywhere: Box<dyn Fn()>,
     /// Copy or Open in Another App was chosen for the item with this id.
     pub item_action: Box<dyn Fn(Verb, String)>,
+    /// Move to Trash or Mark as Triaged was chosen for an item.
+    pub state_action: Box<dyn Fn(StateChange, Subject)>,
+    /// Whether the key being pressed repeats because it is held.
+    pub is_repeat: Box<dyn Fn() -> bool>,
+}
+
+/// No role yet: nothing is offered.
+const NO_ABILITIES: Abilities = Abilities {
+    add: false,
+    make_collection: false,
+    see_trash: false,
+    administer: false,
+    edit: false,
+    make_tags: false,
+    triage: false,
+    delete_for_good: false,
+};
+
+/// The change `key` asks of the item under the focus: Delete, and Ctrl+M.
+fn state_key(key: gdk::Key, modifiers: gdk::ModifierType) -> Option<StateChange> {
+    let held = modifiers
+        & (gdk::ModifierType::CONTROL_MASK
+            | gdk::ModifierType::ALT_MASK
+            | gdk::ModifierType::SHIFT_MASK);
+    match key {
+        gdk::Key::Delete | gdk::Key::KP_Delete if held.is_empty() => Some(StateChange::Trash),
+        gdk::Key::m | gdk::Key::M if held == gdk::ModifierType::CONTROL_MASK => {
+            Some(StateChange::Triage)
+        }
+        _ => None,
+    }
 }
 
 /// The text scale: the `gtk-xft-dpi` setting over 96 dpi in thousandths, as libadwaita
@@ -386,6 +427,12 @@ pub struct GridPage {
     menu_for: RefCell<Option<tile_menu::Target>>,
     item_menu: gio::Menu,
     folder_menu: gio::Menu,
+    /// The tiles on their way out, which the factory dims.
+    leaving: Rc<RefCell<Leaving>>,
+    abilities: Cell<Abilities>,
+    /// The menu's Mark as Triaged and Move to Trash.
+    triage: gio::SimpleAction,
+    trash: gio::SimpleAction,
 }
 
 impl GridPage {
@@ -414,6 +461,7 @@ impl GridPage {
         let guard = gtk::Settings::default()
             .map_or(400, |settings| settings.gtk_double_click_time())
             .max(0) as u64;
+        let leaving: Rc<RefCell<Leaving>> = Rc::default();
         let page = Rc::new_cyclic(|weak: &std::rc::Weak<GridPage>| {
             let open: Rc<dyn Fn(u64)> = Rc::new({
                 let page = weak.clone();
@@ -433,7 +481,13 @@ impl GridPage {
             });
             let view = gtk::GridView::builder()
                 .model(&gtk::NoSelection::new(Some(list.clone())))
-                .factory(&tile::factory(loader.clone(), side.clone(), open, menu))
+                .factory(&tile::factory(
+                    loader.clone(),
+                    side.clone(),
+                    leaving.clone(),
+                    open,
+                    menu,
+                ))
                 .enable_rubberband(false)
                 .single_click_activate(false)
                 .min_columns(1)
@@ -587,6 +641,10 @@ impl GridPage {
                 menu_for: RefCell::new(None),
                 item_menu: tile_menu::item(),
                 folder_menu: tile_menu::folder(),
+                leaving: leaving.clone(),
+                abilities: Cell::new(NO_ABILITIES),
+                triage: gio::SimpleAction::new("triage", None),
+                trash: gio::SimpleAction::new("trash", None),
             }
         });
         page.menu.set_parent(&page.view);
@@ -672,9 +730,18 @@ impl GridPage {
                     )
                 {
                     if let Some(position) = page.focused()
-                        && let Some(Tile::Item { item }) = page.grid.tiles(position, 1).pop()
+                        && let Some(item) = page.item_at(position)
                     {
                         (page.events.item_action)(Verb::Copy, item.id);
+                    }
+                    return glib::Propagation::Stop;
+                }
+                // Delete and Ctrl+M act on the item under the focus.
+                if let Some(change) = state_key(key, state) {
+                    if let Some(position) = page.focused()
+                        && !(page.events.is_repeat)()
+                    {
+                        page.state_change(position, change);
                     }
                     return glib::Propagation::Stop;
                 }
@@ -829,6 +896,7 @@ impl GridPage {
     /// Reads the place again (F5, Ctrl+R, Try Again, and a change at the grid's top),
     /// and the thumbnails that failed.
     pub fn reload(&self) {
+        self.leaving.borrow_mut().forget_answered();
         self.grid.reload();
         self.retry_thumbnails();
     }
@@ -845,6 +913,88 @@ impl GridPage {
     pub fn set_can_add(&self, can_add: Option<bool>) {
         if self.can_add.replace(can_add) != can_add {
             self.draw();
+        }
+    }
+
+    /// What the user's role lets the app offer.
+    pub fn set_abilities(&self, abilities: Abilities) {
+        self.abilities.set(abilities);
+        self.offer();
+    }
+
+    /// Has the menu's two actions on an item's state as the place and the role offer
+    /// them.
+    fn offer(&self) {
+        let offered = item_states::offered(self.run(), self.abilities.get());
+        self.triage.set_enabled(offered.triage);
+        self.trash.set_enabled(offered.trash);
+    }
+
+    /// What the grid shows, for which items leave it.
+    fn run(&self) -> Run {
+        self.state
+            .borrow()
+            .as_ref()
+            .map_or_else(Run::default, item_states::run_of)
+    }
+
+    /// A viewer opened over the grid, or closed. Uncovered at its top, a grid that may
+    /// have changed reads itself again.
+    pub fn set_covered(&self, covered: bool) {
+        self.changes.borrow_mut().set_covered(covered);
+        if !covered && self.at_top() && self.changes.borrow_mut().reached_top() {
+            self.pill.set_visible(false);
+            self.reload();
+        }
+    }
+
+    fn at_top(&self) -> bool {
+        self.scrolled.vadjustment().value() <= 0.0 && self.scroll_to.get().is_none()
+    }
+
+    /// A command on the item `id` got to `stage`: its tile dims, or is as it was.
+    pub fn stage(&self, id: &str, change: StateChange, stage: Stage) {
+        let run = self.run();
+        self.leaving.borrow_mut().stage(run, id, change, stage);
+        self.prune_leaving();
+        self.list.refill();
+    }
+
+    /// Forgets the answered items no tile shows any more.
+    fn prune_leaving(&self) {
+        // With none on its way, the tiles are not looked through.
+        if !self.leaving.borrow().is_empty() {
+            self.leaving.borrow_mut().prune(|id| self.list.shows(id));
+        }
+    }
+
+    /// The item at `position` of the core's, unless it is on its way out: such a tile
+    /// takes no click, key or menu.
+    fn item_at(&self, position: u64) -> Option<GridItem> {
+        match self.grid.tiles(position, 1).pop() {
+            Some(Tile::Item { item }) if !self.leaving.borrow().contains(&item.id) => Some(item),
+            _ => None,
+        }
+    }
+
+    /// Whether the tile at `position` is on its way out.
+    fn is_leaving(&self, position: u64) -> bool {
+        matches!(
+            self.grid.tiles(position, 1).pop(),
+            Some(Tile::Item { item }) if self.leaving.borrow().contains(&item.id)
+        )
+    }
+
+    /// Does `change` to the item at `position`, if the place and the role offer it.
+    fn state_change(&self, position: u64, change: StateChange) {
+        let offered = item_states::offered(self.run(), self.abilities.get());
+        let allowed = match change {
+            StateChange::Trash => offered.trash,
+            StateChange::Triage => offered.triage,
+            StateChange::Restore | StateChange::ReturnToInbox => false,
+        };
+        if allowed && let Some(item) = self.item_at(position) {
+            (self.events.state_action)(change, Subject::new(item.id, item.title));
         }
     }
 
@@ -976,6 +1126,26 @@ impl GridPage {
         add("open-with", |page, target| {
             page.item_action(Verb::OpenWith, target);
         });
+        for (action, change) in [
+            (&self.triage, StateChange::Triage),
+            (&self.trash, StateChange::Trash),
+        ] {
+            let weak = weak.clone();
+            action.connect_activate(move |_, _| {
+                let Some(page) = weak.upgrade() else { return };
+                let target = page.menu_for.borrow().clone();
+                if let Some(target) = target
+                    && page
+                        .grid
+                        .tiles(target.position(), 1)
+                        .pop()
+                        .is_some_and(|tile| target.is_still(&tile))
+                {
+                    page.state_change(target.position(), change);
+                }
+            });
+            group.add_action(action);
+        }
         self.view
             .insert_action_group(tile_menu::GROUP, Some(&group));
     }
@@ -995,7 +1165,9 @@ impl GridPage {
 
     /// Asks the window to do `verb` to the item the menu opened on.
     fn item_action(&self, verb: Verb, target: &tile_menu::Target) {
-        if let tile_menu::Target::Item { id, .. } = target {
+        if let tile_menu::Target::Item { id, .. } = target
+            && !self.leaving.borrow().contains(id)
+        {
             (self.events.item_action)(verb, id.clone());
         }
     }
@@ -1016,6 +1188,9 @@ impl GridPage {
     /// Opens the menu of the tile at `position`: at the pointer, whose place in the
     /// tile's coordinates is `at`, or at the tile when the keyboard asked.
     fn open_menu(&self, tile: &gtk::Widget, position: u64, at: Option<(f64, f64)>) {
+        if self.is_leaving(position) {
+            return;
+        }
         let Some(target) = self
             .grid
             .tiles(position, 1)
@@ -1024,6 +1199,7 @@ impl GridPage {
         else {
             return;
         };
+        self.offer();
         let model = match target {
             tile_menu::Target::Item { .. } => &self.item_menu,
             tile_menu::Target::Folder { .. } => &self.folder_menu,
@@ -1080,7 +1256,7 @@ impl GridPage {
 
     /// Opens the tile at `position`; an item with its details shown when `details`.
     fn open_with(&self, position: u64, details: bool) {
-        if Instant::now() < self.guarded_until {
+        if Instant::now() < self.guarded_until || self.is_leaving(position) {
             return;
         }
         match self.grid.tiles(position, 1).pop() {
@@ -1100,7 +1276,19 @@ impl GridPage {
     /// Takes a state of the grid. A new `tiles_version` refreshes the tiles' objects,
     /// and only a tile whose item or thumbnail changed asks for its thumbnail again.
     fn take(self: &Rc<Self>, state: GridState) {
+        let focused = self.focused();
         self.list.update(&state);
+        self.prune_leaving();
+        // The list got shorter than the tile the focus was on: the focus goes to the
+        // last one.
+        let spaced = self.list.spaced();
+        if let Some(focused) = focused
+            && spaced.n_items() > 0
+            && spaced.to_list(focused) >= spaced.n_items()
+        {
+            self.view
+                .scroll_to(spaced.n_items() - 1, gtk::ListScrollFlags::FOCUS, None);
+        }
         let loading = state.status == GridStatus::Loading;
         if !loading {
             if let Some(timer) = self.counting.borrow_mut().take() {
@@ -1126,7 +1314,7 @@ impl GridPage {
         self.show_row();
         // At its top a grid that may have changed reads again at once; scrolled down
         // (or with a kept position still to scroll to) it shows the pill.
-        let at_top = self.scrolled.vadjustment().value() <= 0.0 && self.scroll_to.get().is_none();
+        let at_top = self.at_top();
         let change = self.changes.borrow_mut().take(may_have_changed, at_top);
         match change {
             Change::Reload => {
@@ -1719,6 +1907,32 @@ mod tests {
         assert_eq!(changes.take(false, true), Change::Clear);
         // A restore that ends at the top with no pill reloads nothing.
         assert!(!changes.reached_top());
+    }
+
+    #[test]
+    fn delete_and_control_m_ask_a_change_of_the_item() {
+        use gtk::gdk::{Key, ModifierType};
+        let none = ModifierType::empty();
+        let ctrl = ModifierType::CONTROL_MASK;
+        assert_eq!(state_key(Key::Delete, none), Some(StateChange::Trash));
+        assert_eq!(state_key(Key::KP_Delete, none), Some(StateChange::Trash));
+        assert_eq!(state_key(Key::m, ctrl), Some(StateChange::Triage));
+        assert_eq!(state_key(Key::M, ctrl), Some(StateChange::Triage));
+        assert_eq!(state_key(Key::Delete, ModifierType::SHIFT_MASK), None);
+        assert_eq!(state_key(Key::m, none), None);
+        assert_eq!(state_key(Key::m, ctrl | ModifierType::SHIFT_MASK), None);
+    }
+
+    #[test]
+    fn a_grid_under_a_viewer_does_not_read_again_until_it_is_closed() {
+        let mut changes = Changes::default();
+        changes.set_covered(true);
+        // At its top, but behind the viewer: the pill, and no reload from the scroll.
+        assert_eq!(changes.take(true, true), Change::Pill);
+        assert!(!changes.reached_top());
+        changes.set_covered(false);
+        assert!(changes.reached_top());
+        assert_eq!(changes.take(false, true), Change::Clear);
     }
 
     #[test]

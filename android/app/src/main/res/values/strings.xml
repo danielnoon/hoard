@@ -1196,6 +1196,44 @@
     <string name="cannot_make_tags">You can\'t make new tags in this library</string>
     <!-- GNOME viewer, a toast: the library refused an edit because the role no longer allows editing items -->
     <string name="can_no_longer_edit">You can no longer edit items in this library</string>
+    <!-- GNOME tile menu, item menu, header button tooltip and Keyboard Shortcuts: take the item out of the Inbox -->
+    <string name="mark_as_triaged">Mark as triaged</string>
+    <!-- GNOME tile menu, item menu, header button tooltip and Keyboard Shortcuts: move the item to the Trash -->
+    <string name="move_to_trash">Move to Trash</string>
+    <!-- GNOME toast, the button that takes back a move to the Trash or a mark as triaged -->
+    <string name="undo">Undo</string>
+    <!-- GNOME toast after an item was moved to the Trash. The name is its title or file name -->
+    <string name="moved_to_trash">“%1$s” moved to Trash</string>
+    <!-- GNOME toast after an item with neither title nor file name was moved to the Trash -->
+    <string name="item_moved_to_trash">Item moved to Trash</string>
+    <!-- GNOME toast after an item was marked as triaged. The name is its title or file name -->
+    <string name="marked_triaged">“%1$s” marked as triaged</string>
+    <!-- GNOME toast after an item with neither title nor file name was marked as triaged -->
+    <string name="item_marked_triaged">Item marked as triaged</string>
+    <!-- GNOME toast: moving an item to the Trash did not work. The name is its title or file name -->
+    <string name="could_not_trash">Couldn\'t move “%1$s” to the Trash</string>
+    <!-- GNOME toast: moving an item to the Trash did not work, for an item with neither title nor file name -->
+    <string name="could_not_trash_item">Couldn\'t move the item to the Trash</string>
+    <!-- GNOME toast: marking an item as triaged did not work. The name is its title or file name -->
+    <string name="could_not_triage">Couldn\'t mark “%1$s” as triaged</string>
+    <!-- GNOME toast: marking an item as triaged did not work, for an item with neither title nor file name -->
+    <string name="could_not_triage_item">Couldn\'t mark the item as triaged</string>
+    <!-- GNOME toast: restoring an item from the Trash did not work. The name is its title or file name -->
+    <string name="could_not_restore">Couldn\'t restore “%1$s”</string>
+    <!-- GNOME toast: restoring an item from the Trash did not work, for an item with neither title nor file name -->
+    <string name="could_not_restore_item">Couldn\'t restore the item</string>
+    <!-- GNOME toast: putting an item back in the Inbox did not work. The name is its title or file name -->
+    <string name="could_not_return_to_inbox">Couldn\'t put “%1$s” back in the Inbox</string>
+    <!-- GNOME toast: putting an item back in the Inbox did not work, for an item with neither title nor file name -->
+    <string name="could_not_return_to_inbox_item">Couldn\'t put the item back in the Inbox</string>
+    <!-- GNOME toast: the library refused because the role no longer allows triaging -->
+    <string name="can_no_longer_triage">You can no longer change the Inbox and the Trash of this library</string>
+    <!-- GNOME viewer, the title of the page where the media would be, for an item that is in the Trash -->
+    <string name="viewer_in_trash">In the Trash</string>
+    <!-- GNOME viewer, under "In the Trash" -->
+    <string name="viewer_in_trash_body">This item was moved to the Trash</string>
+    <!-- GNOME viewer, the button under "In the Trash" that takes the item out of the Trash -->
+    <string name="restore">Restore</string>
     <!-- GNOME viewer's editing details, the title of the row the item's title is typed in -->
     <string name="edit_title">Title</string>
     <!-- GNOME viewer's editing details, the caption of the row the item's description is typed in -->

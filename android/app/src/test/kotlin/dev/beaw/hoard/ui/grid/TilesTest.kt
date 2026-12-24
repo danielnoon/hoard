@@ -82,7 +82,7 @@ class TilesTest {
         assertEquals(KindIcon.Image, kindIcon(ItemKind.ANIMATION))
         assertEquals(KindIcon.Video, kindIcon(ItemKind.VIDEO))
         assertEquals(KindIcon.Sound, kindIcon(ItemKind.AUDIO))
-        assertEquals(KindIcon.File, kindIcon(ItemKind.OTHER))
+        assertEquals(KindIcon.Missing, kindIcon(ItemKind.OTHER))
     }
 
     @Test

@@ -9,7 +9,6 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.ImageDecoder
-import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -652,10 +651,11 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     // Open in another app pauses what is playing; coming back does not start it again by itself.
-    val openElsewhere = {
+    val openFile = { which: Which ->
         player?.pause()
-        model.openInAnotherApp()
+        model.openInAnotherApp(which)
     }
+    val openElsewhere = { openFile(Which.Shown) }
     // Open in another app: the dialog while fetching, then Android's chooser.
     LaunchedEffect(model) {
         for (outcome in model.openElsewhere.outcomes) {
@@ -812,6 +812,7 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
                         insets = barInsets,
                         onDetails = toggleDetails,
                         onOpenElsewhere = openElsewhere,
+                        onOpenOriginal = { openFile(Which.Original) },
                         playback = playback,
                         choices = choices,
                     )
@@ -1021,24 +1022,13 @@ private fun CurrentPage(
             first = StatusButton(stringResource(R.string.open_in_another_app), tonal = true, onClick = onOpenElsewhere),
         )
         is ViewerPage.CannotDecode -> StatusPage(
-            R.drawable.image,
+            if (item?.kind == ItemKind.OTHER) R.drawable.broken_image else R.drawable.image,
             stringResource(R.string.viewer_cant_show_image),
             pagePadding.tapToToggle(onTap),
             body = page.typeName?.let { stringResource(R.string.viewer_no_decoder_named, it) }
                 ?: stringResource(R.string.viewer_no_decoder),
             first = StatusButton(stringResource(R.string.open_in_another_app), tonal = true, onClick = onOpenElsewhere),
         )
-        is ViewerPage.OtherKind -> {
-            val context = LocalContext.current
-            val size = Formatter.formatShortFileSize(context, page.size)
-            StatusPage(
-                R.drawable.draft,
-                page.fileName ?: view.title,
-                pagePadding.tapToToggle(onTap),
-                body = page.typeName?.let { stringResource(R.string.viewer_kind_and_size, it, size) } ?: size,
-                first = StatusButton(stringResource(R.string.open_in_another_app), tonal = true, onClick = onOpenElsewhere),
-            )
-        }
         is ViewerPage.Failed -> StatusPage(
             R.drawable.warning,
             stringResource(R.string.viewer_load_failed),
@@ -1177,7 +1167,7 @@ private fun BoxScope.KindSquare(kind: ItemKind) {
     @DrawableRes val icon = when (kind) {
         ItemKind.AUDIO -> R.drawable.music_note
         ItemKind.VIDEO -> R.drawable.videocam
-        ItemKind.OTHER -> R.drawable.draft
+        ItemKind.OTHER -> R.drawable.broken_image
         ItemKind.IMAGE, ItemKind.ANIMATION -> R.drawable.image
     }
     Box(
@@ -1208,7 +1198,10 @@ private fun BoxScope.RingAfterASecond(waiting: Boolean, key: Any?) {
     if (ring && waiting) CircularProgressIndicator(Modifier.align(Alignment.Center))
 }
 
-/** The title bar: Back, the title and "12 of 1,204", and More with Open in another app. */
+/**
+ * The title bar: Back, the title and "12 of 1,204", and More with Open in another app, and
+ * under it Open original in another app for an item with an original.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TitleBar(
@@ -1220,6 +1213,7 @@ private fun TitleBar(
     insets: WindowInsets,
     onDetails: () -> Unit,
     onOpenElsewhere: () -> Unit,
+    onOpenOriginal: () -> Unit,
     playback: PlaybackMenu?,
     choices: PlaybackChoices,
 ) {
@@ -1270,6 +1264,15 @@ private fun TitleBar(
                                     onOpenElsewhere()
                                 },
                             )
+                            if (offersOriginal(view?.state?.item)) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.open_original_in_another_app)) },
+                                    onClick = {
+                                        onMenu(false)
+                                        onOpenOriginal()
+                                    },
+                                )
+                            }
                         }
                     }
                 }

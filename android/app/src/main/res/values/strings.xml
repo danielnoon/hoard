@@ -790,8 +790,6 @@
     <string name="viewer_couldnt_decode_named">This device couldn’t decode its %1$s</string>
     <!-- Android viewer, the body under a can't-play title when the device has a decoder for the format but it failed on this file, when the format's name is not known -->
     <string name="viewer_couldnt_decode">This device couldn’t decode it</string>
-    <!-- Android viewer, the body of the page for a file of no kind Hoard shows: its kind's name ({kind}, such as PDF) and its size ({size}, such as 2.4 MB) -->
-    <string name="viewer_kind_and_size">%1$s, %2$s</string>
     <!-- Android viewer, a state page's title when the item or its file could not be read; its body is one of the reasons -->
     <string name="viewer_load_failed">Couldn’t load this item</string>
     <!-- GNOME viewer, under "Can't Show This Image" -->
@@ -900,6 +898,8 @@
     <string name="details_original">Original</string>
     <!-- Android viewer's details, the file's kind and its type ({kind}, such as Image; {format}, such as PNG) -->
     <string name="details_kind_and_type">%1$s, %2$s</string>
+    <!-- Android viewer's details, an original's type ({format}, such as JPEG XL) and its size ({size}, such as 3.1 MB) -->
+    <string name="details_type_and_size">%1$s, %2$s</string>
     <!-- Android viewer's details, in the place of the details that could not be read; Try again is under it; GNOME viewer's details, in the pane when the item could not be read, over Try Again -->
     <string name="details_could_not_load">Couldn’t load the details</string>
     <!-- Android viewer's details, the value of a yes or no field that is yes; GNOME viewer's details, the value of a yes-or-no field that is yes -->

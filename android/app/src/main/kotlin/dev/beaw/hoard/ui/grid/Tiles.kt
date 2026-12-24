@@ -62,13 +62,13 @@ fun lengthText(ms: ULong): String {
 }
 
 /** The icon of a tile with no thumbnail, by what the item is. */
-enum class KindIcon { Image, Video, Sound, File }
+enum class KindIcon { Image, Video, Sound, Missing }
 
 fun kindIcon(kind: ItemKind): KindIcon = when (kind) {
     ItemKind.IMAGE, ItemKind.ANIMATION -> KindIcon.Image
     ItemKind.VIDEO -> KindIcon.Video
     ItemKind.AUDIO -> KindIcon.Sound
-    ItemKind.OTHER -> KindIcon.File
+    ItemKind.OTHER -> KindIcon.Missing
 }
 
 /**

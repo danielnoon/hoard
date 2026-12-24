@@ -76,8 +76,15 @@ media.
 
 ## State
 
-Approved by the owner, 2026-12-24.
+Approved by the owner, 2026-12-24. Built, 2026-12-24: all seven plan steps.
+
+- The five touched test classes pass, 94 tests (`testHttpTestingUnitTest`). With the token
+  filter and the original's own directory removed for one run, five of the new tests failed.
+- `cargo fmt --all --check` and `cargo clippy -p hoard-gnome -- -D warnings` (the generated
+  strings) pass.
+- An `OTHER` item's viewer page has `broken_image` too, not only its tile.
+- Not seen on a phone: the menu entry, the Original row, the wait, the chooser.
 
 ## Next step
 
-Dispatch the implementer.
+Review, then CI on the pushed head.

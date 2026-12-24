@@ -49,6 +49,9 @@ interface DetailsFormat {
     /** A size in the locale's units: "2.4 MB". */
     fun size(bytes: Long): String
 
+    /** An original's "{type}, {size}". */
+    fun typeAndSize(type: String, size: String): String
+
     /** "{dimensions}, {size}". */
     fun dimensionsAndSize(dimensions: String, size: String): String
 
@@ -61,7 +64,7 @@ interface DetailsFormat {
 }
 
 /** The row names the details use. */
-enum class DetailsLabel { Rating, Source, Artist, Album, Created, Added, Changed, Kind, Size, Length, Pages, Versions, Attachments }
+enum class DetailsLabel { Rating, Source, Artist, Album, Created, Added, Changed, Kind, Size, Length, Original, Pages, Versions, Attachments }
 
 /** What a chip stands for, which says its icon. */
 enum class ChipKind { Tag, Collection }
@@ -191,6 +194,10 @@ private fun fileRows(details: Details, format: DetailsFormat): List<DetailsRow> 
     val length = files.durationMs
     if ((files.kind == ItemKind.VIDEO || files.kind == ItemKind.AUDIO) && length != null) {
         row(DetailsLabel.Length, lengthText(length.toLong()))
+    }
+    files.original?.let { original ->
+        val originalSize = format.size(original.size.toLong())
+        row(DetailsLabel.Original, nonBlank(original.typeName)?.let { format.typeAndSize(it, originalSize) } ?: originalSize)
     }
     if (files.pages > 1u) row(DetailsLabel.Pages, format.number(files.pages.toDouble()))
     if (files.versions > 1u) row(DetailsLabel.Versions, format.number(files.versions.toDouble()))

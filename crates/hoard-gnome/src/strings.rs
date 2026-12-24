@@ -1949,11 +1949,6 @@ pub fn viewer_couldnt_decode() -> &'static str {
     "This device couldn’t decode it"
 }
 
-/// Android viewer, the body of the page for a file of no kind Hoard shows: its kind's name ({kind}, such as PDF) and its size ({size}, such as 2.4 MB)
-pub fn viewer_kind_and_size(kind: &str, size: &str) -> String {
-    format!("{kind}, {size}")
-}
-
 /// Android viewer, a state page's title when the item or its file could not be read; its body is one of the reasons
 pub fn viewer_load_failed() -> &'static str {
     "Couldn’t Load This Item"
@@ -2222,6 +2217,11 @@ pub fn details_original() -> &'static str {
 /// Android viewer's details, the file's kind and its type ({kind}, such as Image; {format}, such as PNG)
 pub fn details_kind_and_type(kind: &str, format: &str) -> String {
     format!("{kind}, {format}")
+}
+
+/// Android viewer's details, an original's type ({format}, such as JPEG XL) and its size ({size}, such as 3.1 MB)
+pub fn details_type_and_size(format: &str, size: &str) -> String {
+    format!("{format}, {size}")
 }
 
 /// Android viewer's details, in the place of the details that could not be read; Try again is under it; GNOME viewer's details, in the pane when the item could not be read, over Try Again

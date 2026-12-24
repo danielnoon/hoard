@@ -6,12 +6,16 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.ui.Ask
 import dev.beaw.hoard.ui.GridRef
 import dev.beaw.hoard.ui.Viewer
+import dev.beaw.hoard.ui.asked
 import dev.beaw.hoard.ui.grid.GridHolder
 import dev.beaw.hoard.ui.library.placeOfToken
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -21,9 +25,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * What the viewer asks of the grids' registry (`GridsViewModel`): the grid it is over, kept
@@ -65,6 +72,8 @@ class ViewerViewModel(
     libraryNames: Flow<String> = emptyFlow(),
     /** The player's files, given each new request for the item they were set for. */
     private val files: PlaybackFiles = PlaybackFiles(),
+    /** How long Open in another app waits for a file's request with the token. */
+    private val tokenWait: Duration = 10.seconds,
 ) : ViewModel() {
     private val work: CoroutineScope = scope ?: viewModelScope
 
@@ -94,6 +103,17 @@ class ViewerViewModel(
     var view by mutableStateOf<ViewerView?>(null)
         private set
 
+    /**
+     * [view] as a flow, for what waits on it. The model's and not one [ViewerLogic]'s, which
+     * [followGrids] replaces.
+     */
+    private val viewNow = MutableStateFlow<ViewerView?>(null)
+
+    private fun show(next: ViewerView?) {
+        view = next
+        viewNow.value = next
+    }
+
     private var generation = grids.generation
     private var views: Job? = null
     private var cleared = false
@@ -120,9 +140,9 @@ class ViewerViewModel(
             ViewerLogic.open(it.logic, position, it.view?.state?.childrenCount?.toLong())
         }
         logic = opened
-        view = opened?.state()?.let { ViewerView(it, viewerPage(it, null), viewerTitle(it.item), 0) }
+        show(opened?.state()?.let { ViewerView(it, viewerPage(it, null), viewerTitle(it.item), 0) })
         views = opened?.views()?.onEach { v ->
-            view = v
+            show(v)
             // Here and not where the screen is drawn: a sound plays on while nothing is composed.
             files.follow(this@ViewerViewModel, playRequest(v))
             v.state.position?.let { saved[POSITION] = it.toLong() }
@@ -240,13 +260,36 @@ class ViewerViewModel(
     val openElsewhere = OpenInAnotherApp(opener, work)
 
     /**
-     * Open in another app: the current item's file, from the cache at once when it is there
-     * complete, else fetched under the dialog.
+     * Open in another app: the current item's file, or its original ([which]), from the cache at
+     * once when it is there complete, else fetched under the dialog.
      */
-    fun openInAnotherApp() {
+    fun openInAnotherApp(which: Which = Which.Shown) {
         val item = view?.state?.item ?: return
-        val file = item.file ?: return
-        openElsewhere.open(item.id, file.fileName, file.fileName ?: viewerTitle(item), file.request, file.size.toLong(), file.mediaType)
+        val title = viewerTitle(item)
+        when (which) {
+            Which.Shown -> item.file?.let {
+                openElsewhere.open(item.id, it.fileName, which, it.fileName ?: title, it.size.toLong(), it.mediaType) {
+                    authorizedRequest(item.id, which)
+                }
+            }
+            Which.Original -> item.original?.let {
+                openElsewhere.open(item.id, it.fileName, which, it.fileName ?: title, it.size.toLong(), it.mediaType) {
+                    authorizedRequest(item.id, which)
+                }
+            }
+        }
+    }
+
+    /**
+     * The request for the file [which] of the item [itemId] once it carries the token: the core
+     * gives it without while it has no address in use. Null when none came within [tokenWait].
+     */
+    private suspend fun authorizedRequest(itemId: String, which: Which): HttpRequest? = withTimeoutOrNull(tokenWait) {
+        viewNow.mapNotNull { now ->
+            val item = now?.state?.item?.takeIf { it.id == itemId }
+            val request = if (which == Which.Shown) item?.file?.request else item?.original?.request
+            request?.takeIf { it.asked().authorized }
+        }.first()
     }
 
     override fun onCleared() {

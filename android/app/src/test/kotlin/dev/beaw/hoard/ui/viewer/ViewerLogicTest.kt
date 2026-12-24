@@ -9,6 +9,7 @@ import dev.beaw.hoard.core.ItemKind
 import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.ViewerFile
 import dev.beaw.hoard.core.ViewerItem
+import dev.beaw.hoard.core.ViewerOriginal
 import dev.beaw.hoard.core.ViewerState
 import dev.beaw.hoard.core.ViewerStatus
 import dev.beaw.hoard.testing.CannedHttp
@@ -116,7 +117,6 @@ class ViewerLogicTest {
         assertFalse(shrinksIntoTile(ViewerPage.Failed(GridReason.NoAnswer, true), zoomed = false))
         assertFalse(shrinksIntoTile(ViewerPage.CannotPlay(video = true, format = "VP9", decodingFailed = true), zoomed = false))
         assertFalse(shrinksIntoTile(ViewerPage.CannotDecode("AVIF"), zoomed = false))
-        assertFalse(shrinksIntoTile(ViewerPage.OtherKind("a.pdf", "PDF", 10L), zoomed = false))
         assertFalse(shrinksIntoTile(ViewerPage.Gone(hasNext = false), zoomed = false))
     }
 
@@ -143,15 +143,23 @@ class ViewerLogicTest {
     }
 
     @Test
-    fun a_video_or_a_sound_plays_once_its_file_is_known_and_another_file_is_its_name_kind_and_size() {
+    fun a_video_or_a_sound_plays_once_its_file_is_known_and_another_file_cannot_be_shown() {
         assertEquals(ViewerPage.Video(file()), viewerPage(state(item = item(ItemKind.VIDEO)), null))
         assertEquals(ViewerPage.Sound(file(), null), viewerPage(state(item = item(ItemKind.AUDIO)), null))
         assertEquals(ViewerPage.Waiting, viewerPage(state(item = item(ItemKind.AUDIO, file = null), status = ViewerStatus.Loading), null))
         assertEquals(
-            ViewerPage.OtherKind("a.pdf", "PDF", 2048),
+            ViewerPage.CannotDecode("PDF"),
             viewerPage(state(item = item(ItemKind.OTHER, file = file("a.pdf", "PDF", 2048uL))), null),
         )
         assertEquals(ViewerPage.Waiting, viewerPage(state(item = item(ItemKind.OTHER, file = null), status = ViewerStatus.Loading), null))
+    }
+
+    @Test
+    fun only_an_item_with_an_original_offers_to_open_it() {
+        val original = ViewerOriginal(request, "a.jxl", "image/jxl", "JPEG XL", 10uL)
+        assertTrue(offersOriginal(item().copy(original = original)))
+        assertFalse(offersOriginal(item()))
+        assertFalse(offersOriginal(null))
     }
 
     @Test

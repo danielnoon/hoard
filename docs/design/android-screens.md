@@ -441,8 +441,9 @@ Pictures: [library](mockups/android/library.png),
 - **A tile whose thumbnail is loading** is the empty well. Every item a grid shows has
   its thumbnail made, or has none ([server.md](server.md#media)), so a thumbnail the
   library does not have (a 404) is never asked for again: the tile shows its kind's
-  icon in the well (`image`, `videocam` or `music_note`), or
-  `broken_image` when the thumbnail could not be loaded (any other failure).
+  icon in the well (`image`, `videocam` or `music_note`; `broken_image` for an item of
+  no media kind), or `broken_image` when the thumbnail could not be loaded (any other
+  failure).
 - A tap opens the item in the viewer; the thumbnail grows into place
   ([The viewer](#the-viewer)). A long press does nothing in M2.
 - For a screen reader a tile says its title or file name, then its kind and length
@@ -809,12 +810,20 @@ For any item, from the title bar's menu and from the pages of [the viewer's stat
 It hands over the file Hoard shows. An item whose file the library converted
 ([server.md](server.md#formats)) has a second entry under it, Open original in another
 app, which hands over the file as it was added and works the same way
-([viewer-states](mockups/android/viewer-states.png) (3); built by `android-formats`).
+([viewer-states](mockups/android/viewer-states.png) (3)). The pages of the viewer's
+states hand over the file Hoard shows only.
 
 - The file is fetched into the app's cache, under a dialog with a progress
   bar, the file's name and a Cancel button, and then offered to Android with a view
   intent: Android shows its own chooser. A file already in the cache is offered at
-  once.
+  once. The shown file is kept at `open/<item id>/<file name>` and the original at
+  `open/<item id>/original/<file name>`, so one is never taken for the other.
+- While the core has no address in use it gives the file's request without the token.
+  The dialog then waits, up to 10 seconds, for the request with it, and no request
+  without it is sent; with none in that time, "Couldn’t fetch the file" and "The
+  library did not answer". Cancel ends the wait.
+- Android is given the cached file's `content:` address, its type and the right to read
+  it, never the library's address or the token.
 - When no app on the phone opens that kind of file, a `Snackbar` says "No app on this
   device can open this file". When the fetch fails, "Couldn’t fetch the file" and the
   reason.
@@ -833,7 +842,7 @@ The contents are one composable, scrolling as one:
 | Tags | A wrapping row of `AssistChip`s: `sell` and the name. A long press, or a pointer resting on it, shows the tag's whole path |
 | Collections | The same, with `folder` or `filter_alt` and the path as "Reference › Anatomy" |
 | Fields | A `ListItem` for each field that has a value, the built-in ones included (Rating as five `star`s, filled up to the rating; Source, Created, Added as "2 Dec 2026, Daniel"): the name at the start, the value at the end. A long press copies the value. A field the core gives a link opens it in the browser (a source or web address written without its scheme with `https://`); no other value opens |
-| File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or a sound. An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many |
+| File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or a sound, Original for an item whose file the library converted ("JPEG XL, 3.1 MB", the size alone when the type has no name; the first page's). An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many |
 
 - A chip goes to that tag or collection as a place, over the viewer; back from there
   returns to the item. The place is a page of its own over the whole window: its bar
@@ -898,6 +907,8 @@ The title bar, swiping and the details stay in every one.
   damaged file, or a video too heavy for the phone. There is no page for a file that is
   not media: the library takes none
   ([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
+  An item of no media kind that did appear is "Can’t show this image" with
+  `broken_image`.
 - When the format's name is not known the body is "This device has no decoder for it".
 - A decoder the device has that fails on the file is the same page, with the body
   "This device couldn’t decode its VP9" ("This device couldn’t decode it" when the

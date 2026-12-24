@@ -18,7 +18,7 @@ use hoard_api::{
 use tokio::sync::{Notify, watch};
 
 use crate::api::{ApiClient, ClientError, GridPlace};
-use crate::events::{EventStream, Update};
+use crate::events::{Connection, EventStream, Update};
 use crate::libraries::Shared;
 use crate::listener::{ListenerError, Listeners};
 use crate::query::{QueryState, TextUnits};
@@ -123,10 +123,11 @@ impl Inner {
     /// Changes the data, brings the state up to date with it, announces a change and
     /// reads what is now wanted.
     fn mutate<R>(self: &Arc<Self>, change: impl FnOnce(&mut Data) -> R) -> R {
-        let result = {
+        let (result, search) = {
             let mut data = self.data.lock().expect("grid lock");
             let before = data.state.clone();
             let result = change(&mut data);
+            let search = data.read_again();
             data.follow_up();
             if data.state != before {
                 data.version += 1;
@@ -136,8 +137,9 @@ impl Inner {
                 self.changes.send_replace(data.version);
             }
             data.nudge = false;
-            result
+            (result, search)
         };
+        self.spawn_search(search);
         self.pump();
         result
     }
@@ -677,6 +679,31 @@ impl states::Observer for Inner {
 }
 
 impl Data {
+    /// The event stream says it is `Connected`.
+    fn connected(&mut self) {
+        self.connects += 1;
+    }
+
+    /// Reads again what got no answer, once the stream has been heard to be `Connected`
+    /// since that read began: a place that has shown nothing, or a search's first read,
+    /// which is returned to be made. A read still out waits for its answer, and one that
+    /// failed for another reason is left.
+    fn read_again(&mut self) -> Option<SearchJob> {
+        if self.failure != Some(GridFailure::NoAnswer) {
+            return None;
+        }
+        if self.failure_is_search {
+            let good = (self.state.search.as_ref())
+                .is_some_and(|view| view.check.state == QueryState::Good);
+            if good && self.connects != self.connects_at_search {
+                return self.begin_search_read();
+            }
+        } else if !self.answered && self.connects != self.connects_at_read {
+            self.begin_generation(true);
+        }
+        None
+    }
+
     /// Begins the reload that waited for the first reads, once they have answered or
     /// failed, and brings the state up to date: what follows every change.
     fn follow_up(&mut self) {
@@ -983,6 +1010,7 @@ async fn follow_events(
             Update::Event(ServerEvent::MeChanged { device }) => {
                 inner.notice_changed(Notice::Me, device)
             }
+            Update::Connection(Connection::Connected) => inner.mutate(Data::connected),
             Update::Event(ServerEvent::Reset) => inner.mutate(|data| {
                 if react_to_reset() == Reaction::MayHaveChanged {
                     data.state.may_have_changed = true;

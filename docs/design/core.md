@@ -966,6 +966,11 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   `Refused { status, detail }` or `Failed { detail }`, and only `NoAnswer`,
   `DeviceRevoked` ([not for good](#addresses)) and `Failed` may be retried. `Failed` is the read that learns the counts; a later range that fails
   leaves its tiles `Waiting`, asked for again at the next `show` that covers them.
+  A grid that has shown nothing and failed with `NoAnswer`, and a search whose first read
+  failed so, are read again without a `reload()` once the [event stream](#listeners) has
+  said `Connected` since that read began, whether before it failed or after; a read still
+  out is not made twice, and any other failure, or a grid that has shown items, is left
+  as it is (2026-12-23).
   `sortable` is every built-in key in `BUILT_IN_KEYS`' order, each a `SortField { key,
   name, kind }` (`name` only for a custom field, which the app names otherwise), then the
   custom fields in the server's order; the fields are read when the grid is made and at

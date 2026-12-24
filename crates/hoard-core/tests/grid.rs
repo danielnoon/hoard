@@ -1021,6 +1021,45 @@ async fn a_place_that_is_gone_fails_for_good_and_a_server_that_is_down_may_be_tr
     );
 }
 
+fn failed_for_want_of_an_answer(state: &GridState) -> bool {
+    matches!(
+        state.status,
+        GridStatus::Failed {
+            reason: GridFailure::NoAnswer,
+            ..
+        }
+    )
+}
+
+#[tokio::test]
+async fn a_grid_whose_first_read_got_no_answer_is_read_again_once_the_library_is_reached() {
+    let mut harness = Harness::local_only(0).await;
+    harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    harness.pause().await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    until(&grid, "no answer", failed_for_want_of_an_answer).await;
+    harness.resume().await;
+    let state = ready(&grid).await;
+    assert_eq!(state.item_count, Some(1));
+}
+
+#[tokio::test]
+async fn a_search_whose_first_answer_got_none_is_read_again_once_the_library_is_reached() {
+    let mut harness = Harness::local_only(0).await;
+    let found = titled(&harness, "heron").await;
+    titled(&harness, "egret").await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    ready(&grid).await;
+    wait_for_stream(&desktop).await;
+    harness.pause().await;
+    grid.set_search(search("title:heron", false)).unwrap();
+    until(&grid, "no answer", failed_for_want_of_an_answer).await;
+    harness.resume().await;
+    shows(&grid, &[found]).await;
+}
+
 #[tokio::test]
 async fn nothing_in_all_is_an_empty_library_and_nothing_in_the_inbox_an_empty_place() {
     let harness = Harness::local_only(0).await;

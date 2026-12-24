@@ -65,16 +65,9 @@ Steps 1 to 9 done (2026-12-23), and the nine findings of the review of that day 
 host tests of the changed classes pass, as do hoard-core's pairing, libraries and addresses
 tests. The device check is the owner's. android-screens.md needed no change.
 
-**To fix, found on the emulator (2026-12-23):** the app is opened with no address in
-reach but one held back; the local network page's Allow is pressed; the library connects
-within a second and the Inbox's badge comes, but the grid stays at "Couldn't load this
-place / The library did not answer" until Try again. Its first read had failed before, and
-the core's grid does not follow the connection (`grid/mod.rs`, `follow_events`), as the
-shell does ("What failed is read again with the reconnection"). The same holds for a start
-while the library is out of reach for any reason. The fix is the core's: when the stream
-says `Connected`, a grid whose first read failed with `NoAnswer`, and so has shown nothing,
-reads its place again; a search whose first answer failed so, likewise. A grid that shows
-items, or failed for another reason, is left as it is. No reload while a first read is out.
+Found on the emulator the same day and fixed in the core: a grid whose first read got no
+answer, or a search's first answer, is read again once the stream says `Connected`. The
+grid's unit and integration tests pass; not seen again on the emulator.
 
 ## Next step
 

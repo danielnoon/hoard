@@ -27,8 +27,9 @@ pub fn key_pauses(animating: bool, key: gdk::Key, plain: bool) -> bool {
 }
 
 /// Whether the release of a press on the picture pauses or resumes. A press that began
-/// before an animation was showing, or that became a drag or a pinch, does not; the second of a double-click does whatever the pointer did,
-/// so that the two leave the animation as it was.
+/// before an animation was showing, or that became a drag or a pinch, does not; the second
+/// of a double-click does whatever the pointer did, so that the two leave the animation as
+/// it was.
 pub fn click_pauses(
     began_animating: bool,
     animating: bool,

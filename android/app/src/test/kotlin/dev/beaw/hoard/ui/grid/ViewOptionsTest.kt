@@ -381,7 +381,7 @@ class ViewOptionsTest {
     }
 
     private fun item(value: SortValue?) = Tile.Item(
-        dev.beaw.hoard.core.GridItem("1", dev.beaw.hoard.core.ItemKind.IMAGE, "t", null, 1u, null, value),
+        dev.beaw.hoard.core.GridItem("1", dev.beaw.hoard.core.ItemKind.IMAGE, "t", null, 1u, false, null, value),
     )
 
     @Test

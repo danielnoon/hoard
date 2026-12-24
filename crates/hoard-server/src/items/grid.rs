@@ -285,14 +285,16 @@ pub fn grid(
 
 /// The grid's items for `rows` of an item's ID, title and sort value, in their order:
 /// each with its page count and its first page's default version's kind, file name,
-/// duration and blob.
+/// duration and blob, and whether that page keeps an original.
 pub(crate) fn grid_items(
     connection: &Connection,
     rows: Vec<(ItemId, Option<String>, Option<FieldValue>)>,
 ) -> rusqlite::Result<Vec<GridItem>> {
     let mut count = connection.prepare_cached("SELECT count(*) FROM pages WHERE item_id = ?1")?;
     let mut first = connection.prepare_cached(
-        "SELECT versions.kind, versions.file_name, versions.duration_ms, versions.blob_id \
+        "SELECT versions.kind, versions.file_name, versions.duration_ms, versions.blob_id, \
+         EXISTS (SELECT 1 FROM versions AS original \
+         WHERE original.page_id = pages.id AND original.is_original = 1) \
          FROM pages JOIN versions ON versions.page_id = pages.id AND versions.is_default = 1 \
          WHERE pages.item_id = ?1 ORDER BY pages.position LIMIT 1",
     )?;
@@ -300,7 +302,7 @@ pub(crate) fn grid_items(
     for (id, title, sort_value) in rows {
         let key = id.as_bytes().as_slice();
         let page_count: i64 = count.query_row([key], |row| row.get(0))?;
-        let (kind, file_name, duration_ms, file) = first
+        let (kind, file_name, duration_ms, file, has_original) = first
             .query_row([key], |row| {
                 let kind: String = row.get(0)?;
                 Ok((
@@ -308,11 +310,12 @@ pub(crate) fn grid_items(
                     row.get::<_, Option<String>>(1)?,
                     optional_unsigned::<u64>(row, 2)?,
                     Some(row.get::<_, String>(3)?),
+                    row.get::<_, bool>(4)?,
                 ))
             })
             // An item always has a page with a default version; one that does not shows
             // as a bare file rather than failing the whole range.
-            .unwrap_or((Kind::Image, None, None, None));
+            .unwrap_or((Kind::Image, None, None, None, false));
         items.push(GridItem {
             id,
             kind,
@@ -321,6 +324,7 @@ pub(crate) fn grid_items(
             duration_ms,
             file,
             page_count: u32::try_from(page_count).unwrap_or(u32::MAX),
+            has_original,
             sort_value,
         });
     }

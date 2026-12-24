@@ -1752,7 +1752,7 @@ note = "GNOME viewer, the header's title for a sound with no title and no file n
 text = "Sound"
 
 [viewer_kind_file]
-note = "GNOME viewer, the header's title for a file of another kind with no title and no file name; also the name of its type when none is known, on its page"
+note = "GNOME viewer, the header's title for a file of another kind with no title and no file name; also the name of its type when none is known"
 text = "File"
 
 [viewer_previous]
@@ -1872,11 +1872,6 @@ label = true
 note = "Android viewer, the button on the page of a deleted item when there is no next item: closes the viewer; GNOME viewer, the button under \"This Item Is Gone\" when the grid has no other item after it"
 text = "Back to the grid"
 label = true
-
-[viewer_file_kind_and_size]
-note = "GNOME viewer, under the file name on the page of a file of no first-class kind: the name of its type, such as ZIP, then its size, such as 4.2 MB"
-args = { kind = "text", size = "text" }
-text = "{kind}, {size}"
 
 [viewer_play]
 note = "Android viewer, the content description of the round button in the middle of a video or above a sound's seek row while it is paused; GNOME viewer, the tooltip of the control bar's first button while a video or a sound is paused"
@@ -2080,6 +2075,11 @@ note = "Android viewer's details, the name of the file's row of how many attachm
 text = "Attachments"
 label = true
 
+[details_original]
+note = "Android and GNOME viewer's details, the name of the file's row of the file as it was added, for an item whose file the library converted: its format and size"
+text = "Original"
+label = true
+
 [details_kind_and_type]
 note = "Android viewer's details, the file's kind and its type ({kind}, such as Image; {format}, such as PNG)"
 args = { kind = "text", format = "text" }
@@ -2151,8 +2151,14 @@ text = "Open"
 label = true
 
 [open_in_another_app]
-note = "Android viewer's title bar menu and its state pages' button; GNOME viewer's menu: fetches the item's file and offers it to another app; GNOME tile's menu and viewer's item menu, and the button on the viewer's pages for a file this computer cannot show or play: hand the original to the system's app chooser"
+note = "Android viewer's title bar menu and its state pages' button; GNOME viewer's menu: fetches the item's file and offers it to another app; GNOME tile's menu and viewer's item menu, and the button on the viewer's pages for a file this computer cannot show or play: hand the file Hoard shows to the system's app chooser"
 text = "Open in another app"
+label = true
+dialog = true
+
+[open_original_in_another_app]
+note = "Android and GNOME, the menu item under Open in another app, for an item whose file the library converted: hands the file as it was added to another app"
+text = "Open original in another app"
 label = true
 dialog = true
 
@@ -2193,8 +2199,12 @@ note = "GNOME toast after an item was put on the clipboard"
 text = "Copied to clipboard"
 
 [could_not_get_file]
-note = "GNOME toast when the original of an item could not be fetched for Copy or Open in Another App"
+note = "GNOME toast when an item's file or its original could not be fetched for Copy or Open in Another App"
 text = "Couldn't get the file"
+
+[could_not_open_file]
+note = "GNOME toast when a file could not be handed to another app"
+text = "Couldn't open the file"
 
 [shortcuts_viewer]
 note = "GNOME Keyboard Shortcuts dialog, the title of the section of keys that work in the viewer"
@@ -2571,6 +2581,16 @@ args = { count = "number" }
 one = "1 file couldn't be added"
 other = "{count} files couldn't be added"
 
+[progress_skipped]
+note = "GNOME sidebar's foot, the dimmed line while files are being added, when a folder held files that were skipped for not being pictures, video or sound and there is no time left to show"
+args = { count = "number" }
+text = "{count} skipped"
+
+[progress_detail_skipped]
+note = "GNOME sidebar's foot, the dimmed line while files are being added: the time left or Finishing up…, then how many files of a folder were skipped"
+args = { detail = "text", count = "number" }
+text = "{detail} · {count} skipped"
+
 [adding_list_head]
 note = "GNOME list of files being added, its heading while anything is unfinished"
 args = { count = "number" }
@@ -2612,6 +2632,11 @@ text = "{sent} of {size}"
 [row_processing]
 note = "GNOME list of files being added, a row's second line once the file is sent and the library is making its item"
 text = "Processing"
+
+[row_converting]
+note = "GNOME list of files being added, a row's second line while the library converts the file: how far the conversion is"
+args = { percent = "number" }
+text = "Converting, {percent} %"
 
 [row_added]
 note = "GNOME list of files being added, a row's second line once its item is ready"
@@ -2655,6 +2680,14 @@ text = "This library does not let you add files"
 note = "Why a file could not be added: the library has removed this device. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added"
 text = "The library no longer knows this device"
 
+[add_reason_not_media]
+note = "Why a file could not be added: it is not a picture, video or sound. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added"
+text = "Hoard takes pictures, video and sound"
+
+[add_reason_not_convertible]
+note = "Why a file could not be added: the library could not read or convert it. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added"
+text = "the library couldn't read or convert it"
+
 [add_reason_failed]
 note = "Why a file could not be added: any other failure the library reports. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added; GNOME New Collection, the reason under the name for any other failure"
 text = "Something went wrong in the library"
@@ -2664,6 +2697,18 @@ note = "GNOME toast when a batch has finished and the window is in front: how ma
 args = { count = "number" }
 one = "1 item added"
 other = "{count} items added"
+
+[batch_toast_skipped]
+note = "GNOME toast when a batch has finished, with files of a folder skipped: what the toast says of the batch, such as 10 items added, then how many files were skipped"
+args = { head = "text", count = "number" }
+one = "{head}, 1 file skipped"
+other = "{head}, {count} files skipped"
+
+[batch_all_skipped]
+note = "GNOME toast when a batch added nothing and a folder's files were all skipped"
+args = { count = "number" }
+one = "1 file skipped: Hoard takes pictures, video and sound"
+other = "{count} files skipped: Hoard takes pictures, video and sound"
 
 [notification_items_added]
 note = "GNOME notification when a batch has finished and the window is hidden, closed or behind another: its title"

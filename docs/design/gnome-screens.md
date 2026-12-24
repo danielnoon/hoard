@@ -337,15 +337,15 @@ A `GtkPopoverMenu` at the pointer, or at the tile when opened from the keyboard
 | Details (Alt+Enter) | Opens the item in the viewer with the details shown |
 | Copy (Ctrl+C) | Puts the item on the clipboard: an image as a picture and as a file, anything else as a file |
 | Open in Another App… | Hands the file Hoard shows to the system's app chooser |
-| Open Original in Another App… | Only for an item whose file the library converted ([server.md](server.md#formats)): hands the original, as it was added, to the app chooser. Built by `gnome-formats` |
+| Open Original in Another App… | Only for an item whose file the library converted ([server.md](server.md#formats)): hands the original, as it was added, to the app chooser |
 | Mark as Triaged (Ctrl+M) | In a section of its own with the next, for someone who may triage, and only in the Inbox or a search of it: takes the item out of the Inbox ([An item's state](#an-items-state)) |
 | Move to Trash (Delete) | For someone who may triage: moves the item to the Trash |
 
 In the Trash that last section holds Restore and, for an admin, Delete Permanently…
 (Delete) instead ([The Trash](#the-trash)).
 
-- All three need a file, which is fetched first into the app's cache and removed
-  when Hoard quits. Copy copies what Hoard shows, never the original. A fetch that takes more than a second shows a toast that stays,
+- Copy and the two Open entries need a file, which is fetched first into the app's cache
+  and removed when Hoard quits. Copy copies what Hoard shows, never the original. A fetch that takes more than a second shows a toast that stays,
   "Getting “hands-ref-07.png”…" with "Cancel". Then Copy says "Copied to clipboard" in
   a toast; a fetch that failed says "Couldn't get the file".
 - A folder tile's menu has Open alone. M3 adds a folder's actions to it, and makes an
@@ -378,14 +378,21 @@ Seen 2026-12-23 with a right-click and with Shift+F10, under Weston and Xwayland
   (`HttpClient::open`, never whole in memory) under a temporary name of its own
   (`.part-<n>`), the writes on a thread of their own and not a worker of the runtime,
   and renamed when the body is complete and has the file's size. A cancelled or failed fetch removes its partial
-  file as its future is dropped or ends. An item is fetched once a session: a second
-  Copy finds the file, and a Copy asked while it is fetched shares that fetch. The
+  file as its future is dropped or ends. The original of a converted item is fetched to
+  `<item id>/original/<file name>`, apart from the shown file of the same name, and each
+  is fetched and cancelled on its own (`originals::Which`). Each file is fetched once a
+  session: a second Copy finds it, and a Copy asked while it is fetched shares that fetch. The
   `originals` directory is removed when Hoard quits and, in the first process only, when
   it starts (renamed aside at once and removed on a thread). Closing the window and
   quitting stop the fetches under way. An item of a tile is found through a viewer of
   that one item (`HoardCore::viewer`); the toast's second is counted from the moment the
   action was chosen, and Cancel works from then, while the item is read as well as while
   its file is fetched.
+- **Open Original in Another App…** is in a tile's menu when the grid's item has an
+  original (the grid's `has_original`, [server.md](server.md#grids)), and in the item
+  menu when the item read has one, where its action is disabled and so hidden otherwise
+  (`viewer.open-original`, `hidden-when`). It does what Open in Another App… does, with
+  the original's file.
 - **Copy** puts an image or an animation (its first frame) on the clipboard as a
   `GdkTexture`, decoded on `gio::spawn_blocking`, with a `GdkFileList` of the file; a
   file the decoder refuses, and every other kind, goes as the file list alone. Seen
@@ -941,7 +948,7 @@ may not sees this one, which only shows
 | Tags | An `AdwWrapBox` of chips: `tag-symbolic` and the name. A tooltip gives the tag's whole path |
 | Collections | The same, with the collection's icon and its path as "Reference › Anatomy" |
 | Fields | An `AdwPreferencesGroup` of `AdwActionRow`s in the `property` style, one per field that has a value, the built-in ones included (Rating, Source, Created, Added as "2 Dec 2026, Daniel"); the value can be selected and copied. A web address is a link |
-| File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or sound. An item whose file the library converted adds Original, with the format and size of the file as it was added ("JPEG XL, 3.1 MB"; built by `gnome-formats`). An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many; an original is not counted among the versions |
+| File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or sound. An item whose file the library converted adds Original, after Size and Length, with the format and size of the file as it was added ("JPEG XL, 3.1 MB"; the size alone when its type has no name). An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many; an original is not counted among the versions |
 
 - A chip is a flat button with a pill-shaped background (the class `hoard-chip`): it goes
   to that tag or collection as a place. A tag's chip reads its name; a collection's reads
@@ -1404,6 +1411,9 @@ so the first row is a failure and not an expected state: a damaged file, or a ru
 whose codecs extension is missing ([gnome.md](gnome.md#packaging)). There is no page for
 a file that is not media: the library takes none
 ([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
+An item of a kind a newer library sends, which this app does not know, shows Can't Show
+This Image with Open in Another App…, and its tile without a thumbnail shows
+`image-missing-symbolic`.
 
 The media is a `GtkStack` that holds the keyboard's focus itself (so that every key
 works whichever child is shown): the picture widget, the kind's icon for a video or a
@@ -1944,7 +1954,7 @@ picture is named.
 |---|---|---|
 | Waiting | Waiting | `window-close-symbolic`, tooltip "Cancel" (6) |
 | Uploading | 86 of 131 MB | An `AdwSpinner`; the same Cancel |
-| Being processed: from its commit until its item is ready, a file a processing item already holds included | Processing; while the library converts the file, Converting with its progress ("Converting, 40 %"), built by `gnome-formats` | An `AdwSpinner` |
+| Being processed: from its commit until its item is ready, a file a processing item already holds included | Processing; while the library converts the file, Converting with its progress ("Converting, 40 %", whole percent rounded down) | An `AdwSpinner` |
 | Added | Added | `object-select-symbolic`; a click on the row shows the item, unless the item was purged before it was ready, when the row does nothing |
 | Already in the library (3), once that item is ready | Already in the library | Show |
 | Failed (4) | Couldn't be added: the reason. For a file the library refused: "Couldn't be added: Hoard takes pictures, video and sound" or "Couldn't be added: the library couldn't read or convert it" | Try Again, when trying again can help; never for a refused file |
@@ -1954,6 +1964,8 @@ picture is named.
 - Show on a file already held opens that item by itself in the viewer.
 - Closing the list with nothing unfinished forgets the finished rows, and the line at
   the sidebar's foot leaves.
+- The foot's words, the rows' and the toast's are in `progress.rs`, which has no
+  widgets and is tested.
 - A new item appears in the Inbox, and in any place shown that it belongs to, once it
   is ready, when its row turns to Added (5); until then it is in no grid
   ([interaction.md](interaction.md#places)).

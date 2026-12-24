@@ -3954,7 +3954,8 @@
         "required": [
           "id",
           "kind",
-          "page_count"
+          "page_count",
+          "has_original"
         ],
         "properties": {
           "duration_ms": {
@@ -3979,6 +3980,10 @@
               "null"
             ],
             "description": "The file name of the default version of the first page."
+          },
+          "has_original": {
+            "type": "boolean",
+            "description": "Whether the first page keeps the file as it was added beside its conversion."
           },
           "id": {
             "$ref": "#/components/schemas/ItemId"

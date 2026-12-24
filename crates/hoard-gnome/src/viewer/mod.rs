@@ -1312,6 +1312,9 @@ impl ViewerPage {
                 (|page: &ViewerPage| page.item_action(Verb::Copy)) as fn(&ViewerPage),
             ),
             ("open-with", |page| page.item_action(Verb::OpenWith)),
+            ("open-original", |page| {
+                page.item_action(Verb::OpenOriginalWith)
+            }),
             ("fullscreen", |page| page.toggle_fullscreen()),
         ] {
             let action = gio::SimpleAction::new(name, None);
@@ -1356,7 +1359,6 @@ impl ViewerPage {
         self.update_item_actions();
     }
 
-    /// Copy and Open in Another App are there while the item has its file to hand over.
     /// The state pages' Open in Another App button: none when there is nothing to act
     /// with, as the menu's actions are disabled then.
     fn open_with_button(&self) -> Option<(&'static str, Action)> {
@@ -1365,15 +1367,27 @@ impl ViewerPage {
             .then_some((strings::open_in_another_app(), Action::OpenWith))
     }
 
+    /// Copy and Open in Another App are there while the item has its file to hand over,
+    /// Open Original while it keeps one too.
     fn update_item_actions(&self) {
-        let ready = self.actions.is_some() && self.item_with_file().is_some();
-        for name in ["copy", "open-with"] {
+        let item = self
+            .actions
+            .is_some()
+            .then(|| self.item_with_file())
+            .flatten();
+        let ready = item.is_some();
+        let original = item.is_some_and(|item| item.original.is_some());
+        for (name, enabled) in [
+            ("copy", ready),
+            ("open-with", ready),
+            ("open-original", original),
+        ] {
             if let Some(action) = self
                 .item_group
                 .lookup_action(name)
                 .and_downcast::<gio::SimpleAction>()
             {
-                action.set_enabled(ready);
+                action.set_enabled(enabled);
             }
         }
     }
@@ -2048,22 +2062,6 @@ impl ViewerPage {
                     self.open_with_button(),
                 );
             }
-            Page::OtherKind => {
-                let file = item.and_then(|item| item.file.as_ref());
-                let kind = file
-                    .and_then(|file| file.type_name.as_deref())
-                    .unwrap_or(strings::viewer_kind_file());
-                let size = file.map_or(0, |file| file.size);
-                self.show_status(
-                    &type_icon(file.and_then(|file| file.media_type.as_deref())),
-                    &name,
-                    Some(strings::viewer_file_kind_and_size(
-                        kind,
-                        &glib::format_size(size),
-                    )),
-                    self.open_with_button(),
-                );
-            }
             Page::Failed {
                 reason,
                 can_retry,
@@ -2531,7 +2529,8 @@ fn tag_events(
     }
 }
 
-/// The item menu: Copy and Open in Another App, then Fullscreen. The section of
+/// The item menu: Copy and Open in Another App, with Open Original in Another App for an
+/// item with one, then Fullscreen. The section of
 /// Fullscreen is given back, to change it while the window is fullscreen.
 fn item_menu(fullscreen: bool) -> (gio::Menu, gio::Menu) {
     let menu = gio::Menu::new();
@@ -2546,6 +2545,13 @@ fn item_menu(fullscreen: bool) -> (gio::Menu, gio::Menu) {
         "viewer.open-with",
         None,
     ));
+    let original = menu_item(
+        strings::open_original_in_another_app(),
+        "viewer.open-original",
+        None,
+    );
+    original.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+    acting.append_item(&original);
     menu.append_section(None, &acting);
     let section = gio::Menu::new();
     section.append_item(&fullscreen_item(fullscreen));
@@ -2567,30 +2573,29 @@ fn fullscreen_item(fullscreen: bool) -> gio::MenuItem {
     )
 }
 
-/// The symbolic icon for a media type: the first of the type's icons the theme has.
-fn type_icon(media_type: Option<&str>) -> String {
-    const FALLBACK: &str = "text-x-generic-symbolic";
-    let Some(content_type) = media_type.and_then(gio::content_type_from_mime_type) else {
-        return FALLBACK.to_owned();
-    };
-    let icon = gio::content_type_get_symbolic_icon(&content_type);
-    let (Some(themed), Some(display)) = (
-        icon.downcast_ref::<gio::ThemedIcon>(),
-        gdk::Display::default(),
-    ) else {
-        return FALLBACK.to_owned();
-    };
-    let theme = gtk::IconTheme::for_display(&display);
-    themed
-        .names()
-        .iter()
-        .find(|name| theme.has_icon(name))
-        .map_or_else(|| FALLBACK.to_owned(), |name| name.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_original_follows_open_with_and_is_hidden_while_off() {
+        let (menu, _) = item_menu(false);
+        let acting = menu.item_link(0, "section").expect("a section");
+        let attribute = |at, name| {
+            acting
+                .item_attribute_value(at, name, None)
+                .and_then(|value| value.get::<String>())
+        };
+        assert_eq!(attribute(1, "action").as_deref(), Some("viewer.open-with"));
+        assert_eq!(
+            attribute(2, "action").as_deref(),
+            Some("viewer.open-original")
+        );
+        assert_eq!(
+            attribute(2, "hidden-when").as_deref(),
+            Some("action-disabled")
+        );
+    }
 
     #[test]
     fn the_item_menu_ends_with_restore_then_delete_permanently() {

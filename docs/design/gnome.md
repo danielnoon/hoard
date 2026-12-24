@@ -492,10 +492,12 @@ The build is cargo's `dev` profile: an incremental build of `hoard-gnome` took a
   (`Thumbnails::fetch`: over the library's socket, the core's 30 s timeout, cancelled by
   dropping the task), and decodes it on `gio::spawn_blocking` (`viewer/file.rs`). An
   answer for an item no longer shown is dropped by a counter.
-- Copy and Open in Another App need the file itself, on disk: `originals.rs` streams it
-  to `<user cache dir>/hoard/originals/<item id>/<file name>` with `HttpClient::open` on
-  the same client and runtime (`Thumbnails::download`), through a `.part-<n>` name of its own, renamed
-  when complete and the size the file has, once per item a session; the directory is removed when the app quits and
+- Copy and the two Open in Another App entries need the file itself, on disk:
+  `originals.rs` streams the shown file to
+  `<user cache dir>/hoard/originals/<item id>/<file name>`, and a converted item's
+  original to `<item id>/original/<file name>`, with `HttpClient::open` on the same client
+  and runtime (`Thumbnails::download`), through a `.part-<n>` name of its own, renamed
+  when complete and the size the file has, once per file a session; the directory is removed when the app quits and
   when it starts. In the Flatpak that is the app's own cache, which needs no permission.
   The clipboard takes a `GdkTexture` (decoded off the main thread) and a `GdkFileList`,
   and Open in Another App is `gtk::FileLauncher` with `always-ask`, which is the OpenURI

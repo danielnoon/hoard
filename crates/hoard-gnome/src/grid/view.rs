@@ -1199,6 +1199,9 @@ impl GridPage {
         add("open-with", |page, target| {
             page.item_action(Verb::OpenWith, target);
         });
+        add("open-original", |page, target| {
+            page.item_action(Verb::OpenOriginalWith, target);
+        });
         for (action, change) in [
             (&self.triage, StateChange::Triage),
             (&self.trash, StateChange::Trash),
@@ -1266,19 +1269,18 @@ impl GridPage {
         if self.is_leaving(position) {
             return;
         }
-        let Some(target) = self
-            .grid
-            .tiles(position, 1)
-            .pop()
-            .and_then(|tile| tile_menu::Target::of(position, &tile))
-        else {
+        let Some(loaded) = self.grid.tiles(position, 1).pop() else {
+            return;
+        };
+        let Some(target) = tile_menu::Target::of(position, &loaded) else {
             return;
         };
         self.offer();
         let model = match target {
             tile_menu::Target::Item { .. } => {
                 let offered = item_states::offered(self.run(), self.abilities.get());
-                tile_menu::item(offered)
+                let has_original = matches!(&loaded, Tile::Item { item } if item.has_original);
+                tile_menu::item(offered, has_original)
             }
             tile_menu::Target::Folder { .. } => self.folder_menu.clone(),
         };

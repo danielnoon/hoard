@@ -1067,7 +1067,8 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     says which are on screen and `tiles(first, count)` reads them from what is loaded:
     `Waiting`, `Child { child }` (`id`, `name`, `kind`: regular, smart, tag or `Other`,
     `item_count`) or `Item { item }`
-    (`id`, `kind`, `title` or else the file name, `duration_ms`, `page_count`, `thumbnail`
+    (`id`, `kind`, `title` or else the file name, `duration_ms`, `page_count`, `has_original`,
+    `thumbnail`
     as the `HttpRequest`s of the 256 and 512 pixel thumbnails that `thumbnail_request`
     builds, which the app's image loader sends, and `sort_value`), fewer than `count` past
     the end, and all `Waiting` while the counts are not known. `tiles_version` rises

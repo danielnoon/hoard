@@ -422,6 +422,41 @@ async fn adding_the_original_or_the_conversion_again_finds_the_item() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grid_and_a_search_say_which_items_keep_an_original() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let converted = converted(&server, &tiff(&dir, "a.tiff", "rgb24"), "a.tiff").await;
+    let png = make(
+        &dir,
+        "b.png",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=64x48:rate=1:duration=1",
+            "-frames:v",
+            "1",
+        ],
+    );
+    let added = commit(&server, &png, "b.png").await;
+    assert_eq!(added["outcome"], "added");
+
+    for path in ["/api/places/all/items", "/api/search"] {
+        let reply = server.get(path).await;
+        assert_eq!(reply.status, 200, "{reply:?}");
+        let items = reply.json()["items"].clone();
+        assert_eq!(items.as_array().unwrap().len(), 2, "{items}");
+        for item in items.as_array().unwrap() {
+            assert_eq!(
+                item["has_original"],
+                item["id"] == converted["id"],
+                "{path}: {item}"
+            );
+        }
+    }
+}
+
 /// The duration in milliseconds of each frame of the animated WebP `bytes`, from its
 /// `ANMF` chunks.
 fn webp_frames(bytes: &[u8]) -> Vec<u32> {

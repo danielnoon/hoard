@@ -323,6 +323,8 @@ pub struct GridItem {
     /// one the item's thumbnail is made from. Null for an item with no page.
     pub file: Option<String>,
     pub page_count: u32,
+    /// Whether the first page keeps the file as it was added beside its conversion.
+    pub has_original: bool,
     /// The item's value for the sort's key, as a field's value is written (a date in
     /// milliseconds, a choice's or a user's name, a kind's name), or in a collection's
     /// own order the item's position in it; null when it has none, and in random.

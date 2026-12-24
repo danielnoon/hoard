@@ -38,8 +38,6 @@ pub enum Page {
     CantPlay,
     /// The picture's bytes would not decode.
     CantShowImage,
-    /// A file of no first-class kind.
-    OtherKind,
     /// The item or its file could not be read.
     Failed {
         reason: &'static str,
@@ -147,7 +145,8 @@ pub fn page(state: &ViewerState, file: FileState, count_before: Option<u64>) -> 
             _ => Page::Picture,
         },
         ViewerStatus::Ready => match state.item.as_ref().map(|item| item.kind) {
-            Some(ItemKind::Other) => Page::OtherKind,
+            // A kind from a newer library.
+            Some(ItemKind::Other) => Page::CantShowImage,
             Some(ItemKind::Video | ItemKind::Audio) => match file {
                 FileState::CouldNotDecode => Page::CantPlay,
                 FileState::CouldNotFetch => Page::Failed {
@@ -635,7 +634,7 @@ mod tests {
     fn other_kinds_and_media_have_pages_of_their_own_and_nothing_to_fetch() {
         assert_eq!(
             page(&ready(ItemKind::Other), FileState::Idle, None),
-            Page::OtherKind
+            Page::CantShowImage
         );
         assert_eq!(
             page(&ready(ItemKind::Video), FileState::Idle, None),
@@ -791,7 +790,6 @@ mod tests {
         assert!(!hides_chrome(Page::Playback, Some(ItemKind::Video), false));
         assert!(!hides_chrome(Page::Playback, Some(ItemKind::Audio), true));
         assert!(!hides_chrome(Page::CantPlay, Some(ItemKind::Video), false));
-        assert!(!hides_chrome(Page::OtherKind, Some(ItemKind::Other), false));
         assert!(!hides_chrome(
             Page::CantShowImage,
             Some(ItemKind::Image),

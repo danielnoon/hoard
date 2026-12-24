@@ -1103,8 +1103,10 @@ impl App {
         if let Some(window) = &*self.window.borrow()
             && window.is_active()
         {
-            if let Some(text) = progress::toast(batch) {
-                window.toast_with_show(&text);
+            match progress::toast(batch) {
+                Some((text, true)) => window.toast_with_show(&text),
+                Some((text, false)) => window.toast(&text),
+                None => {}
             }
             return;
         }

@@ -309,6 +309,9 @@ pub struct GridItem {
     pub title: Option<String>,
     pub duration_ms: Option<u64>,
     pub page_count: u32,
+    /// Whether the item's file was converted on adding, with the file as it was added
+    /// kept beside it.
+    pub has_original: bool,
     /// `None` for an item with no page.
     pub thumbnail: Option<Thumbnails>,
     pub sort_value: Option<SortValue>,
@@ -326,6 +329,7 @@ impl GridItem {
             title: item.title.or(item.file_name),
             duration_ms: item.duration_ms,
             page_count: item.page_count,
+            has_original: item.has_original,
             thumbnail,
             sort_value: item.sort_value.map(Into::into),
         }

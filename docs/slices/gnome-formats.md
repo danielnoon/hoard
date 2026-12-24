@@ -113,8 +113,11 @@ has no page or icon left for a file that is not media.
 
 ## State
 
-Approved by the owner, 2026-12-24.
+Approved by the owner, 2026-12-24. Steps 1 to 10 are built. Passed on 2026-12-24:
+`hoard-gnome` tests, the grid tests of `hoard-core` and `hoard-server`, the new server test
+in `convert.rs`, clippy for the four crates. Not run: Android's tests (CI), and the app
+itself was not driven.
 
 ## Next step
 
-Step 1 of the plan: the server's `has_original`, test first.
+The orchestrator checks and reviews the slice.

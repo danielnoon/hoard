@@ -1874,7 +1874,7 @@ pub fn viewer_kind_sound() -> &'static str {
     "Sound"
 }
 
-/// GNOME viewer, the header's title for a file of another kind with no title and no file name; also the name of its type when none is known, on its page
+/// GNOME viewer, the header's title for a file of another kind with no title and no file name; also the name of its type when none is known
 pub fn viewer_kind_file() -> &'static str {
     "File"
 }
@@ -2002,11 +2002,6 @@ pub fn viewer_next_item() -> &'static str {
 /// Android viewer, the button on the page of a deleted item when there is no next item: closes the viewer; GNOME viewer, the button under "This Item Is Gone" when the grid has no other item after it
 pub fn viewer_back_to_grid() -> &'static str {
     "Back to the Grid"
-}
-
-/// GNOME viewer, under the file name on the page of a file of no first-class kind: the name of its type, such as ZIP, then its size, such as 4.2 MB
-pub fn viewer_file_kind_and_size(kind: &str, size: &str) -> String {
-    format!("{kind}, {size}")
 }
 
 /// Android viewer, the content description of the round button in the middle of a video or above a sound's seek row while it is paused; GNOME viewer, the tooltip of the control bar's first button while a video or a sound is paused
@@ -2219,6 +2214,11 @@ pub fn details_attachments() -> &'static str {
     "Attachments"
 }
 
+/// Android and GNOME viewer's details, the name of the file's row of the file as it was added, for an item whose file the library converted: its format and size
+pub fn details_original() -> &'static str {
+    "Original"
+}
+
 /// Android viewer's details, the file's kind and its type ({kind}, such as Image; {format}, such as PNG)
 pub fn details_kind_and_type(kind: &str, format: &str) -> String {
     format!("{kind}, {format}")
@@ -2294,9 +2294,14 @@ pub fn open() -> &'static str {
     "Open"
 }
 
-/// Android viewer's title bar menu and its state pages' button; GNOME viewer's menu: fetches the item's file and offers it to another app; GNOME tile's menu and viewer's item menu, and the button on the viewer's pages for a file this computer cannot show or play: hand the original to the system's app chooser
+/// Android viewer's title bar menu and its state pages' button; GNOME viewer's menu: fetches the item's file and offers it to another app; GNOME tile's menu and viewer's item menu, and the button on the viewer's pages for a file this computer cannot show or play: hand the file Hoard shows to the system's app chooser
 pub fn open_in_another_app() -> &'static str {
     "Open in Another App…"
+}
+
+/// Android and GNOME, the menu item under Open in another app, for an item whose file the library converted: hands the file as it was added to another app
+pub fn open_original_in_another_app() -> &'static str {
+    "Open Original in Another App…"
 }
 
 /// Android dialog while the item's file is fetched for another app, its title; the file's name and a progress bar are under it
@@ -2339,9 +2344,14 @@ pub fn copied_to_clipboard() -> &'static str {
     "Copied to clipboard"
 }
 
-/// GNOME toast when the original of an item could not be fetched for Copy or Open in Another App
+/// GNOME toast when an item's file or its original could not be fetched for Copy or Open in Another App
 pub fn could_not_get_file() -> &'static str {
     "Couldn't get the file"
+}
+
+/// GNOME toast when a file could not be handed to another app
+pub fn could_not_open_file() -> &'static str {
+    "Couldn't open the file"
 }
 
 /// GNOME Keyboard Shortcuts dialog, the title of the section of keys that work in the viewer
@@ -2737,6 +2747,16 @@ pub fn files_not_added(count: u64) -> String {
     }
 }
 
+/// GNOME sidebar's foot, the dimmed line while files are being added, when a folder held files that were skipped for not being pictures, video or sound and there is no time left to show
+pub fn progress_skipped(count: u64) -> String {
+    format!("{count} skipped")
+}
+
+/// GNOME sidebar's foot, the dimmed line while files are being added: the time left or Finishing up…, then how many files of a folder were skipped
+pub fn progress_detail_skipped(detail: &str, count: u64) -> String {
+    format!("{detail} · {count} skipped")
+}
+
 /// GNOME list of files being added, its heading while anything is unfinished
 pub fn adding_list_head(count: u64) -> String {
     if count == 1 {
@@ -2783,6 +2803,11 @@ pub fn row_uploading(sent: &str, size: &str) -> String {
 /// GNOME list of files being added, a row's second line once the file is sent and the library is making its item
 pub fn row_processing() -> &'static str {
     "Processing"
+}
+
+/// GNOME list of files being added, a row's second line while the library converts the file: how far the conversion is
+pub fn row_converting(percent: u64) -> String {
+    format!("Converting, {percent} %")
 }
 
 /// GNOME list of files being added, a row's second line once its item is ready
@@ -2835,6 +2860,16 @@ pub fn add_reason_device_revoked() -> &'static str {
     "The library no longer knows this device"
 }
 
+/// Why a file could not be added: it is not a picture, video or sound. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added
+pub fn add_reason_not_media() -> &'static str {
+    "Hoard takes pictures, video and sound"
+}
+
+/// Why a file could not be added: the library could not read or convert it. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added
+pub fn add_reason_not_convertible() -> &'static str {
+    "the library couldn't read or convert it"
+}
+
 /// Why a file could not be added: any other failure the library reports. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added; GNOME New Collection, the reason under the name for any other failure
 pub fn add_reason_failed() -> &'static str {
     "Something went wrong in the library"
@@ -2846,6 +2881,24 @@ pub fn batch_items_added(count: u64) -> String {
         "1 item added".to_owned()
     } else {
         format!("{count} items added")
+    }
+}
+
+/// GNOME toast when a batch has finished, with files of a folder skipped: what the toast says of the batch, such as 10 items added, then how many files were skipped
+pub fn batch_toast_skipped(head: &str, count: u64) -> String {
+    if count == 1 {
+        format!("{head}, 1 file skipped")
+    } else {
+        format!("{head}, {count} files skipped")
+    }
+}
+
+/// GNOME toast when a batch added nothing and a folder's files were all skipped
+pub fn batch_all_skipped(count: u64) -> String {
+    if count == 1 {
+        "1 file skipped: Hoard takes pictures, video and sound".to_owned()
+    } else {
+        format!("{count} files skipped: Hoard takes pictures, video and sound")
     }
 }
 

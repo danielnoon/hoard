@@ -639,7 +639,7 @@ Takes issue #298. The design is [auth.md](design/auth.md#proving-the-library),
   device's token hash, and for an unknown device with one that matches no one;
   `GET /api/me` gives the listener's addresses. The link stays as it is. Large for the
   proof, a security check of Hoard's own.
-- [ ] `core-pairing-addresses` (large; after `prove-and-addresses`): the server's links
+- [x] `core-pairing-addresses` (large; after `prove-and-addresses`): the server's links
   name every address the listener reports, as `to`, and the core reads them in the
   same change, saying of an older link that the library needs updating; `look` and
   `pair` ask every address at once and go on at the one chosen, with the platform's

@@ -17,12 +17,12 @@ Read only the area you are working on.
 | [core.md](core.md) | The shared Rust core, bindings, platform seams |
 | [strings.md](strings.md) | The strings catalog, the files generated from it, editing copy |
 | [gnome-screens.md](gnome-screens.md) | Any screen of the GNOME app: the widget of each part, the layout from 360 px to an ultrawide monitor, keys, states, icons and starting copy, for everything M2 builds |
-| [gnome.md](gnome.md) | The GNOME app: Flatpak packaging, the bundled server's lifetime, the grid, images and playback, what was measured on the owner's desktop, the development copy |
+| [gnome.md](gnome.md) | The GNOME app: Flatpak packaging, installing and updating from the remote, the bundled server's lifetime, the grid, images and playback, what was measured on the owner's desktop, the development copy |
 | [android-screens.md](android-screens.md) | Any screen of the Android app: the component of each part, the layout from a phone held upright to a wide window, touch, back and keys, states, icons and starting copy, for everything M2 builds |
 | [android.md](android.md) | The Android app: building the core into it, 16 KB pages, the HTTP trait in Kotlin, network permissions, what was observed on the owner's phone |
 | [windows.md](windows.md) | The Windows app, designed and not yet built: its parts in C# and Rust, the Store package, the bundled server's lifetime, ffmpeg, tokens, pictures and playback, the spikes that must confirm each |
 | [dependencies.md](dependencies.md) | Which library fills which slot, why, and what was ruled out |
-| [tooling.md](tooling.md) | The build environment, what a development session runs into, `cargo xtask check`, how a test waits, CI, branch protection, how pull requests merge |
+| [tooling.md](tooling.md) | The build environment, what a development session runs into, `cargo xtask check`, how a test waits, CI, the Flatpak remote CI publishes, branch protection, how pull requests merge |
 
 ## Level of detail
 
@@ -69,7 +69,7 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 | Who owns a grid's selection; how a large selection is named for a bulk operation; how a selection follows a result that changes | Selection and bulk operations, M3 ([gnome.md](gnome.md#grid)) |
 | Whether the C# bindings, a grid of 100k items, playback of the whole set and the Store's certification hold on Windows | The four Windows spikes, M3 ([windows.md](windows.md#open)) |
 | How the server on Windows is told to stop, and its pipe; which networks the Windows firewall rules cover | `server-on-windows` and `spike-windows-package`, M3 ([windows.md](windows.md#open)) |
-| What happens when an app and a library are of different versions, now that the Store updates a friend's app by itself | Not scheduled; before the first release to friends ([windows.md](windows.md#open)) |
+| What happens when an app and a library are of different versions, now that the Store updates a friend's app by itself and the Flatpak remote updates a desktop's library ahead of the phone's app | Not scheduled; before the first release to friends ([windows.md](windows.md#open), [tooling.md](tooling.md#the-flatpak-remote)) |
 | Whether a library should outlive the desktop app that hosts it | Not scheduled (issue #322) |
 | How a session checks Windows code before it pushes | The owner, with `server-on-windows` ([windows.md](windows.md#building-and-checking)) |
 | The Windows app's screens, and what the interaction model says of a third app | `design-windows`, M3 ([windows.md](windows.md)) |

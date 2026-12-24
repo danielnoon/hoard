@@ -84,7 +84,20 @@ finds the album, as it finds the artist. The review is running.
 
 ## Next step
 
-Fix in the slice, with the review's findings: migration 0020 also rewrites the saved sort
-of a smart collection that names the custom field it renames to `album_custom`, as a
-change of a field's key does (`PATCH /api/fields/{id}`, server.md); with a test. A sort by
-a text field that was merged stays `album`.
+The review ran once (large, 2026-12-23, on 3893af5f). Fix these; they are not reviewed
+again:
+
+1. Migration 0020 also rewrites the saved sort of a smart collection that names the custom
+   field it renames, as a change of a field's key does (`PATCH /api/fields/{id}`,
+   server.md); with a test. A sort by a text field that was merged stays `album`.
+2. Migration 0020 gives the renamed field the first free key of `album_custom`,
+   `album_custom_2`, `album_custom_3`, ...: a second taken key failed the migration, and
+   with it the server's start. Test with the first two taken. Adjust the check above and
+   data-model.md, which said `album_custom_<id>`.
+3. The migration drops the full-text table and its triggers before it moves the values,
+   and remakes them after, so that no value is indexed twice.
+4. `tests/fields.rs`: `album` and `artist` with an integer in the list of refusals.
+5. `tests/probe.rs`: the video and the sound with an album set by hand carry a title too,
+   which is asserted filled; ffprobe is asked that the video does carry the album.
+6. data-model.md or server.md, where the merge is described: a stored query on the renamed
+   field is not rewritten, and now reads the built-in album.

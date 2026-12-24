@@ -634,7 +634,7 @@ Takes issue #298. The design is [auth.md](design/auth.md#proving-the-library),
 [server.md](design/server.md#listening), [core.md](design/core.md#addresses) and
 [android.md](design/android.md#network).
 
-- [ ] `prove-and-addresses` (large; after `backlog-core`): `server-info` gives the
+- [x] `prove-and-addresses` (large; after `backlog-core`): `server-info` gives the
   library's ID; `POST /api/prove` answers a challenge with the hash keyed by the
   device's token hash, and for an unknown device with one that matches no one;
   `GET /api/me` gives the listener's addresses. The link stays as it is. Large for the

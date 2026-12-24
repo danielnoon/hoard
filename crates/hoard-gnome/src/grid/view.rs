@@ -24,7 +24,9 @@ use super::thumbnails::Thumbnails;
 use super::tile;
 use super::tile_menu;
 use crate::item_actions::Verb;
-use crate::item_states::{self, Change as StateChange, Leaving, Run, Stage, Subject};
+use crate::item_states::{
+    self, Change as StateChange, Command, Dimming, Leaving, Run, Stage, Subject,
+};
 use crate::navigation::{count_text, path_parts};
 use crate::search::{self, ResultLine, Width};
 use crate::strings;
@@ -336,6 +338,13 @@ pub struct PageEvents {
     pub is_repeat: Box<dyn Fn() -> bool>,
 }
 
+/// Where the focus goes when the list of `count` got shorter than the position it was
+/// on: the last one. None while it is still there, or nothing is.
+fn focus_past_end(focused: Option<u32>, count: u32) -> Option<u32> {
+    focused.filter(|&at| at >= count)?;
+    count.checked_sub(1)
+}
+
 /// No role yet: nothing is offered.
 const NO_ABILITIES: Abilities = Abilities {
     add: false,
@@ -425,10 +434,10 @@ pub struct GridPage {
     /// (the core's position), which its actions are for.
     menu: gtk::PopoverMenu,
     menu_for: RefCell<Option<tile_menu::Target>>,
-    item_menu: gio::Menu,
     folder_menu: gio::Menu,
-    /// The tiles on their way out, which the factory dims.
-    leaving: Rc<RefCell<Leaving>>,
+    /// The run of the tiles shown and what was done to their items: which tiles the
+    /// factory dims.
+    dimming: Rc<Dimming>,
     abilities: Cell<Abilities>,
     /// The menu's Mark as Triaged and Move to Trash.
     triage: gio::SimpleAction,
@@ -461,7 +470,10 @@ impl GridPage {
         let guard = gtk::Settings::default()
             .map_or(400, |settings| settings.gtk_double_click_time())
             .max(0) as u64;
-        let leaving: Rc<RefCell<Leaving>> = Rc::default();
+        let dimming: Rc<Dimming> = Rc::default();
+        dimming
+            .run
+            .set(item_states::run_of(&grid.state(), Run::default()));
         let page = Rc::new_cyclic(|weak: &std::rc::Weak<GridPage>| {
             let open: Rc<dyn Fn(u64)> = Rc::new({
                 let page = weak.clone();
@@ -484,7 +496,7 @@ impl GridPage {
                 .factory(&tile::factory(
                     loader.clone(),
                     side.clone(),
-                    leaving.clone(),
+                    dimming.clone(),
                     open,
                     menu,
                 ))
@@ -639,9 +651,8 @@ impl GridPage {
                 xft_dpi: RefCell::new(None),
                 menu: gtk::PopoverMenu::from_model(None::<&gio::MenuModel>),
                 menu_for: RefCell::new(None),
-                item_menu: tile_menu::item(),
                 folder_menu: tile_menu::folder(),
-                leaving: leaving.clone(),
+                dimming: dimming.clone(),
                 abilities: Cell::new(NO_ABILITIES),
                 triage: gio::SimpleAction::new("triage", None),
                 trash: gio::SimpleAction::new("trash", None),
@@ -657,7 +668,7 @@ impl GridPage {
             let page = weak.clone();
             move |_| {
                 if let Some(page) = page.upgrade() {
-                    page.reload();
+                    page.reload_asked();
                 }
             }
         });
@@ -675,7 +686,7 @@ impl GridPage {
                 if let Some(page) = page.upgrade() {
                     page.changes.borrow_mut().clicked();
                     page.pill.set_visible(false);
-                    page.reload();
+                    page.reload_asked();
                     page.scrolled.vadjustment().set_value(0.0);
                 }
             }
@@ -893,12 +904,18 @@ impl GridPage {
         self.view.grab_focus();
     }
 
-    /// Reads the place again (F5, Ctrl+R, Try Again, and a change at the grid's top),
+    /// Reads the place again (asked for, or for a change at the grid's top),
     /// and the thumbnails that failed.
     pub fn reload(&self) {
-        self.leaving.borrow_mut().forget_answered();
         self.grid.reload();
         self.retry_thumbnails();
+    }
+
+    /// Reads the place again because the person asked (F5, Ctrl+R, Try Again, the
+    /// pill): the answered items are forgotten.
+    pub fn reload_asked(&self) {
+        self.dimming.leaving.borrow_mut().forget_answered();
+        self.reload();
     }
 
     /// Asks again for the thumbnails that failed, not those the library has none of (a
@@ -930,12 +947,14 @@ impl GridPage {
         self.trash.set_enabled(offered.trash);
     }
 
-    /// What the grid shows, for which items leave it.
-    fn run(&self) -> Run {
-        self.state
-            .borrow()
-            .as_ref()
-            .map_or_else(Run::default, item_states::run_of)
+    /// The run of the tiles shown, for which items leave it.
+    pub fn run(&self) -> Run {
+        self.dimming.run.get()
+    }
+
+    /// What was done to the items of the grid, for a viewer opened over it.
+    pub fn leaving(&self) -> Leaving {
+        self.dimming.leaving.borrow().clone()
     }
 
     /// A viewer opened over the grid, or closed. Uncovered at its top, a grid that may
@@ -952,10 +971,9 @@ impl GridPage {
         self.scrolled.vadjustment().value() <= 0.0 && self.scroll_to.get().is_none()
     }
 
-    /// A command on the item `id` got to `stage`: its tile dims, or is as it was.
-    pub fn stage(&self, id: &str, change: StateChange, stage: Stage) {
-        let run = self.run();
-        self.leaving.borrow_mut().stage(run, id, change, stage);
+    /// A command got to `stage`: its item's tile dims, or is as it was.
+    pub fn stage(&self, command: &Command, stage: Stage) {
+        self.dimming.leaving.borrow_mut().stage(command, stage);
         self.prune_leaving();
         self.list.refill();
     }
@@ -963,8 +981,9 @@ impl GridPage {
     /// Forgets the answered items no tile shows any more.
     fn prune_leaving(&self) {
         // With none on its way, the tiles are not looked through.
-        if !self.leaving.borrow().is_empty() {
-            self.leaving.borrow_mut().prune(|id| self.list.shows(id));
+        if !self.dimming.leaving.borrow().is_empty() {
+            let mut leaving = self.dimming.leaving.borrow_mut();
+            leaving.prune(|id| self.list.shows(id));
         }
     }
 
@@ -972,7 +991,7 @@ impl GridPage {
     /// takes no click, key or menu.
     fn item_at(&self, position: u64) -> Option<GridItem> {
         match self.grid.tiles(position, 1).pop() {
-            Some(Tile::Item { item }) if !self.leaving.borrow().contains(&item.id) => Some(item),
+            Some(Tile::Item { item }) if !self.dimming.dims(&item.id) => Some(item),
             _ => None,
         }
     }
@@ -981,7 +1000,7 @@ impl GridPage {
     fn is_leaving(&self, position: u64) -> bool {
         matches!(
             self.grid.tiles(position, 1).pop(),
-            Some(Tile::Item { item }) if self.leaving.borrow().contains(&item.id)
+            Some(Tile::Item { item }) if self.dimming.dims(&item.id)
         )
     }
 
@@ -1166,7 +1185,7 @@ impl GridPage {
     /// Asks the window to do `verb` to the item the menu opened on.
     fn item_action(&self, verb: Verb, target: &tile_menu::Target) {
         if let tile_menu::Target::Item { id, .. } = target
-            && !self.leaving.borrow().contains(id)
+            && !self.dimming.dims(id)
         {
             (self.events.item_action)(verb, id.clone());
         }
@@ -1201,8 +1220,11 @@ impl GridPage {
         };
         self.offer();
         let model = match target {
-            tile_menu::Target::Item { .. } => &self.item_menu,
-            tile_menu::Target::Folder { .. } => &self.folder_menu,
+            tile_menu::Target::Item { .. } => {
+                let offered = item_states::offered(self.run(), self.abilities.get());
+                tile_menu::item(offered)
+            }
+            tile_menu::Target::Folder { .. } => self.folder_menu.clone(),
         };
         let rect = match at {
             Some((x, y)) => tile
@@ -1219,7 +1241,7 @@ impl GridPage {
         };
         let Some(rect) = rect else { return };
         *self.menu_for.borrow_mut() = Some(target);
-        self.menu.set_menu_model(Some(model));
+        self.menu.set_menu_model(Some(&model));
         self.menu.set_pointing_to(Some(&rect));
         self.menu.popup();
     }
@@ -1277,17 +1299,21 @@ impl GridPage {
     /// and only a tile whose item or thumbnail changed asks for its thumbnail again.
     fn take(self: &Rc<Self>, state: GridState) {
         let focused = self.focused();
+        // Before the tiles are filled, which the run dims by.
+        let run = item_states::run_of(&state, self.run());
+        let run_changed = self.dimming.run.replace(run) != run;
         self.list.update(&state);
         self.prune_leaving();
+        if run_changed {
+            self.list.refill();
+            self.offer();
+        }
         // The list got shorter than the tile the focus was on: the focus goes to the
         // last one.
         let spaced = self.list.spaced();
-        if let Some(focused) = focused
-            && spaced.n_items() > 0
-            && spaced.to_list(focused) >= spaced.n_items()
-        {
-            self.view
-                .scroll_to(spaced.n_items() - 1, gtk::ListScrollFlags::FOCUS, None);
+        let focused = focused.map(|core| spaced.to_list(core));
+        if let Some(last) = focus_past_end(focused, spaced.n_items()) {
+            self.view.scroll_to(last, gtk::ListScrollFlags::FOCUS, None);
         }
         let loading = state.status == GridStatus::Loading;
         if !loading {
@@ -1907,6 +1933,15 @@ mod tests {
         assert_eq!(changes.take(false, true), Change::Clear);
         // A restore that ends at the top with no pill reloads nothing.
         assert!(!changes.reached_top());
+    }
+
+    #[test]
+    fn the_focus_past_a_shortened_list_goes_to_the_last_tile() {
+        assert_eq!(focus_past_end(Some(9), 9), Some(8));
+        assert_eq!(focus_past_end(Some(12), 9), Some(8));
+        assert_eq!(focus_past_end(Some(8), 9), None);
+        assert_eq!(focus_past_end(Some(0), 0), None);
+        assert_eq!(focus_past_end(None, 9), None);
     }
 
     #[test]

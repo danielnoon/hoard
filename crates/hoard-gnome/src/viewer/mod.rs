@@ -26,7 +26,8 @@ use crate::grid::thumbnails::{Shown, Thumbnails, Token};
 use crate::grid::tile_menu::{menu_item, state_section};
 use crate::item_actions::{ItemActions, Target};
 use crate::item_states::{
-    self, Change, Leaving, Run, Stage, StateActions, Subject, Undone, leaves, next_position,
+    Acted, Change, Command, Leaving, Run, Stage, StateActions, Subject, Undone, leaves,
+    next_position,
 };
 use crate::strings;
 use crate::tag_entry::DetailsEvents;
@@ -208,11 +209,11 @@ pub struct ViewerPage {
     is_repeat: Box<dyn Fn() -> bool>,
     /// What is being gone through, for which items leave it.
     run: Run,
-    /// The items this viewer saw leave its run, which it steps over after an action.
+    /// What was done to the grid's items, before this viewer and under it, which says
+    /// what left the run: it is stepped over after an action.
     left: RefCell<Leaving>,
-    /// The action on the item shown that its state may not yet say: the item is not
-    /// acted on so again until another is shown, or the action failed or was undone.
-    acted: RefCell<Option<(String, Change)>>,
+    /// The action on the item shown that its state may not yet say.
+    acted: RefCell<Acted>,
     /// Whether the details are open, as a pane or as a sheet.
     details_open: Cell<bool>,
     /// Whether the page is in its narrow layout, where the details are a sheet.
@@ -307,7 +308,8 @@ impl ViewerPage {
     /// A page over `viewer`, which follows `model`'s items; `thumbnails` is where the
     /// grid's thumbnails are had from, and the file is fetched. `details` is whether the
     /// details are open; `repeat` whether Repeat is on; `scroll_wheel` what the plain
-    /// wheel does.
+    /// wheel does; `from` the run of the tiles it was opened from, and what was done to
+    /// their items.
     #[allow(
         clippy::too_many_arguments,
         reason = "each is one thing the caller has at hand, and a record of them would only be built to be taken apart"
@@ -323,6 +325,7 @@ impl ViewerPage {
         events: ViewerEvents,
         editing: Option<EditSetup>,
         abilities: Abilities,
+        from: (Run, Leaving),
     ) -> Rc<ViewerPage> {
         let picture = Picture::new();
         picture.set_scroll_wheel(scroll_wheel.clone());
@@ -595,9 +598,7 @@ impl ViewerPage {
             editor,
             abilities,
         );
-        let run = model
-            .as_ref()
-            .map_or_else(Run::default, |model| item_states::run_of(&model.state()));
+        let (run, left) = from;
         let details_changed = events.details_changed;
         let repeat_changed = events.repeat_changed;
         // The media and the details are moved between two layouts: beside each other
@@ -681,8 +682,8 @@ impl ViewerPage {
             state_action: events.state_action,
             is_repeat: events.is_repeat,
             run,
-            left: RefCell::default(),
-            acted: RefCell::new(None),
+            left: RefCell::new(left),
+            acted: RefCell::default(),
             details_open: Cell::new(details),
             narrow: Cell::new(false),
             details_changed,
@@ -788,18 +789,15 @@ impl ViewerPage {
         let Some(state) = state.as_ref() else {
             return StateActions::default();
         };
-        let mut offered = if keys {
+        let offered = if keys {
             shown::key_actions(state, self.abilities.get(), self.run)
         } else {
             shown::state_actions(state, self.abilities.get())
         };
-        if let (Some((id, change)), Some(item)) = (&*self.acted.borrow(), &state.item)
-            && *id == item.id
-        {
-            offered.triage = false;
-            offered.trash &= *change != Change::Trash;
+        match &state.item {
+            Some(item) => self.acted.borrow().mask(&item.id, offered),
+            None => offered,
         }
-        offered
     }
 
     /// Shows or hides the header's two buttons and the menu's two entries.
@@ -847,6 +845,7 @@ impl ViewerPage {
             let page = Rc::downgrade(self);
             Rc::new(move || {
                 if let Some(page) = page.upgrade() {
+                    page.leave_focus();
                     page.viewer.go(position);
                 }
             }) as Rc<dyn Fn()>
@@ -882,21 +881,16 @@ impl ViewerPage {
         };
         matches!(
             model.tiles(children + position, 1).pop(),
-            Some(Tile::Item { item }) if self.left.borrow().contains(&item.id)
+            Some(Tile::Item { item }) if self.left.borrow().out(self.run, &item.id)
         )
     }
 
-    /// A command on the item `id` got to `stage`.
-    pub fn stage(&self, id: &str, change: Change, stage: Stage) {
-        self.left.borrow_mut().stage(self.run, id, change, stage);
-        let undone = matches!(change, Change::Restore | Change::ReturnToInbox);
-        if stage == Stage::Begun && !undone {
-            if self.item.borrow().as_deref() == Some(id) {
-                *self.acted.borrow_mut() = Some((id.to_owned(), change));
-            }
-        } else if stage != Stage::Done {
-            self.acted.borrow_mut().take_if(|(acted, _)| acted == id);
-        }
+    /// A command got to `stage`.
+    pub fn stage(&self, command: &Command, stage: Stage) {
+        self.left.borrow_mut().stage(command, stage);
+        self.acted
+            .borrow_mut()
+            .stage(self.item.borrow().as_deref(), command, stage);
         self.update_state_actions();
     }
 
@@ -1783,7 +1777,7 @@ impl ViewerPage {
         self.stop_player();
         *self.played.borrow_mut() = None;
         *self.item.borrow_mut() = state.item.as_ref().map(|item| item.id.clone());
-        self.acted.take();
+        self.acted.borrow_mut().clear();
         self.loads.set(self.loads.get() + 1);
         if let Some(loading) = self.loading.borrow_mut().take() {
             loading.abort();
@@ -2477,7 +2471,7 @@ fn item_menu(fullscreen: bool) -> (gio::Menu, gio::Menu) {
     let section = gio::Menu::new();
     section.append_item(&fullscreen_item(fullscreen));
     menu.append_section(None, &section);
-    menu.append_section(None, &state_section("viewer"));
+    menu.append_section(None, &state_section("viewer", None));
     (menu, section)
 }
 

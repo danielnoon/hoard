@@ -2,9 +2,10 @@
 //! folder's, which has Open alone until M3 adds its actions.
 
 use gtk::gio;
-use gtk::prelude::ToVariant;
+use gtk::prelude::*;
 use hoard_core::grid::Tile;
 
+use crate::item_states::StateActions;
 use crate::strings;
 
 /// The actions' group, installed on the grid.
@@ -19,24 +20,40 @@ pub fn menu_item(label: &str, action: &str, accel: Option<&str>) -> gio::MenuIte
     item
 }
 
-/// Mark as Triaged and Move to Trash of the group `group`, each there only while its
-/// action is enabled.
-pub fn state_section(group: &str) -> gio::Menu {
+/// Mark as Triaged and Move to Trash of the group `group`. With `offered`, those it
+/// offers; without, both, each there only while its action is enabled.
+pub fn state_section(group: &str, offered: Option<StateActions>) -> gio::Menu {
     let section = gio::Menu::new();
-    for (label, action, accel) in [
-        (strings::mark_as_triaged(), "triage", "<Control>m"),
-        (strings::move_to_trash(), "trash", "Delete"),
+    for (label, action, accel, there) in [
+        (
+            strings::mark_as_triaged(),
+            "triage",
+            "<Control>m",
+            offered.is_none_or(|offered| offered.triage),
+        ),
+        (
+            strings::move_to_trash(),
+            "trash",
+            "Delete",
+            offered.is_none_or(|offered| offered.trash),
+        ),
     ] {
+        if !there {
+            continue;
+        }
         let item = menu_item(label, &format!("{group}.{action}"), Some(accel));
-        item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+        if offered.is_none() {
+            item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+        }
         section.append_item(&item);
     }
     section
 }
 
 /// An item's menu: Open and Details, then Copy and Open in Another App, then what acts
-/// on its state.
-pub fn item() -> gio::Menu {
+/// on its state as `offered` now: the popover keeps its former height when entries come
+/// and go in a model it has, so each opening makes its own.
+pub fn item(offered: StateActions) -> gio::Menu {
     let menu = gio::Menu::new();
     let opening = gio::Menu::new();
     opening.append_item(&menu_item(strings::open(), "tile.open", None));
@@ -54,7 +71,10 @@ pub fn item() -> gio::Menu {
         None,
     ));
     menu.append_section(None, &acting);
-    menu.append_section(None, &state_section(GROUP));
+    let acting = state_section(GROUP, Some(offered));
+    if acting.n_items() > 0 {
+        menu.append_section(None, &acting);
+    }
     menu
 }
 
@@ -137,6 +157,38 @@ mod tests {
                 item_count: None,
             },
         }
+    }
+
+    /// The actions a menu names, section by section.
+    fn actions(menu: &gio::Menu) -> Vec<Vec<String>> {
+        (0..menu.n_items())
+            .map(|at| {
+                let section = menu.item_link(at, "section").expect("a section");
+                (0..section.n_items())
+                    .filter_map(|at| {
+                        section
+                            .item_attribute_value(at, "action", None)
+                            .and_then(|action| action.get::<String>())
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_items_menu_holds_what_is_offered_and_no_more() {
+        let section = |triage, trash| {
+            actions(&super::item(StateActions { triage, trash }))
+                .into_iter()
+                .skip(2)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            section(true, true),
+            [vec!["tile.triage".to_owned(), "tile.trash".to_owned()]]
+        );
+        assert_eq!(section(false, true), [vec!["tile.trash".to_owned()]]);
+        assert!(section(false, false).is_empty());
     }
 
     #[test]

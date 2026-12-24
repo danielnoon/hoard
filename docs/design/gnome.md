@@ -665,7 +665,8 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   pixels (width × height × 4), 192 MiB: about 770 textures of 256 px, the least recently
   used evicted first. The spike reached 150 MB of pixels with 600 cached 256 px textures.
 - **Reload and changes.** `win.reload` (F5, Ctrl+R) calls `GridModel::reload`, as Try
-  Again does, and starts a generation of the thumbnails' failures. A state with
+  Again does (`GridPage::reload_asked`, which also forgets the answered items on their
+  way out, as the pill's click does), and starts a generation of the thumbnails' failures. A state with
   `may_have_changed` reloads at once when the grid is at its top, once: the states
   queued before the reload still carry the flag, and the next reload waits for a state
   without it (`view::Changes`). Scrolled down, or with a kept position still to be

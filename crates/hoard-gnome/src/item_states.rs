@@ -4,18 +4,17 @@
 //! What decides is in functions without GTK; [`ItemStates`] sends the commands.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use futures_channel::oneshot;
 use gtk::{gdk, glib};
-use hoard_core::grid::GridState;
+use hoard_core::grid::{GridState, SearchAnswer};
 use hoard_core::shell::{Abilities, Place, ShellModel, StateError};
 
 use crate::pending;
 use crate::strings;
-use crate::tag_entry::Held;
 use crate::viewer::editing::ToastText;
 
 /// What is done to an item's state.
@@ -128,19 +127,20 @@ pub enum Run {
     Elsewhere,
 }
 
-/// The run of the grid of `state`.
-pub fn run_of(state: &GridState) -> Run {
-    let everywhere = state
-        .search
-        .as_ref()
-        .is_some_and(|search| search.everywhere);
-    run_at(state.place, everywhere)
-}
-
-/// The run of `place`: a search is its place's only while it is not widened to
-/// `everywhere`.
-fn run_at(place: Place, everywhere: bool) -> Run {
-    match place {
+/// The run of the tiles a grid shows with `state`, which is not yet that of the search
+/// asked for while an earlier result stays; `before` is what it was.
+pub fn run_of(state: &GridState, before: Run) -> Run {
+    let everywhere = match &state.search {
+        Some(search) if search.results_shown => {
+            if search.answer != SearchAnswer::Results {
+                return before;
+            }
+            search.everywhere
+        }
+        // No search, or none answered yet: the tiles are the place's.
+        _ => false,
+    };
+    match state.place {
         Place::Inbox if !everywhere => Run::Inbox,
         Place::Trash if !everywhere => Run::Trash,
         _ => Run::Elsewhere,
@@ -182,43 +182,72 @@ pub enum Stage {
     Failed,
 }
 
-/// The ids of the items on their way out of a run: what a grid shows dimmed, and what a
-/// viewer steps over. Each says whether its command was answered.
-#[derive(Debug, Default)]
-pub struct Leaving(HashMap<String, bool>);
+/// One command sent: what it does, to which item, and its place among those sent.
+#[derive(Clone, Debug)]
+pub struct Command {
+    pub id: String,
+    pub change: Change,
+    /// Higher for a later command.
+    pub serial: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Taken {
+    serial: u64,
+    change: Change,
+    answered: bool,
+}
+
+/// What was done to each item, which says whether it is on its way out of a run: what a
+/// grid shows dimmed, and what a viewer steps over. For each item, the commands that
+/// have not failed, in the order they were sent.
+#[derive(Clone, Debug, Default)]
+pub struct Leaving(HashMap<String, Vec<Taken>>);
 
 impl Leaving {
-    /// Takes `stage` of `change` on the item `id`, in a grid or viewer of `run`.
-    pub fn stage(&mut self, run: Run, id: &str, change: Change, stage: Stage) {
-        if leaves(run, change) {
-            match stage {
-                Stage::Begun => self.begin(id),
-                Stage::Done => self.answered(id),
-                Stage::Failed => self.returned(id),
+    pub fn stage(&mut self, command: &Command, stage: Stage) {
+        match stage {
+            Stage::Begun => self.0.entry(command.id.clone()).or_default().push(Taken {
+                serial: command.serial,
+                change: command.change,
+                answered: false,
+            }),
+            Stage::Done => {
+                let taken = self.0.get_mut(&command.id).into_iter().flatten();
+                for taken in taken.filter(|taken| taken.serial == command.serial) {
+                    taken.answered = true;
+                }
             }
-        } else if stage == Stage::Begun && matches!(change, Change::Restore | Change::ReturnToInbox)
-        {
-            self.returned(id);
+            Stage::Failed => {
+                if let Some(taken) = self.0.get_mut(&command.id) {
+                    taken.retain(|taken| taken.serial != command.serial);
+                    if taken.is_empty() {
+                        self.0.remove(&command.id);
+                    }
+                }
+            }
         }
     }
 
-    pub fn begin(&mut self, id: &str) {
-        self.0.insert(id.to_owned(), false);
-    }
-
-    pub fn answered(&mut self, id: &str) {
-        if let Some(answered) = self.0.get_mut(id) {
-            *answered = true;
+    /// Whether the item `id` has left `run`, or is on its way out.
+    pub fn out(&self, run: Run, id: &str) -> bool {
+        let Some(commands) = self.0.get(id) else {
+            return false;
+        };
+        let (mut trashed, mut triaged) = (None, false);
+        for taken in commands {
+            match taken.change {
+                Change::Trash => trashed = Some(true),
+                Change::Restore => trashed = Some(false),
+                Change::Triage => triaged = true,
+                Change::ReturnToInbox => triaged = false,
+            }
         }
-    }
-
-    /// The item stays after all: its command failed, or it was undone.
-    pub fn returned(&mut self, id: &str) {
-        self.0.remove(id);
-    }
-
-    pub fn contains(&self, id: &str) -> bool {
-        self.0.contains_key(id)
+        match run {
+            Run::Trash => trashed == Some(false),
+            Run::Inbox => trashed == Some(true) || triaged,
+            Run::Elsewhere => trashed == Some(true),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -228,13 +257,76 @@ impl Leaving {
     /// Forgets the answered ids that no tile shows any more: until the reload has taken
     /// its tile, an answered item stays dimmed.
     pub fn prune(&mut self, still_shown: impl Fn(&str) -> bool) {
-        self.0.retain(|id, answered| !*answered || still_shown(id));
+        self.0
+            .retain(|id, taken| taken.iter().any(|taken| !taken.answered) || still_shown(id));
     }
 
     /// Forgets the answered ids: the person reads the place again.
     pub fn forget_answered(&mut self) {
         self.prune(|_| false);
     }
+}
+
+/// What a grid dims: the run of the tiles it shows, and what was done to their items.
+/// The page and its tiles share it.
+#[derive(Debug, Default)]
+pub struct Dimming {
+    pub run: Cell<Run>,
+    pub leaving: RefCell<Leaving>,
+}
+
+impl Dimming {
+    pub fn dims(&self, id: &str) -> bool {
+        self.leaving.borrow().out(self.run.get(), id)
+    }
+}
+
+/// The action on the item a viewer shows that its state may not yet say: it is not acted
+/// on so again until another item is shown, or the action failed or was undone.
+#[derive(Debug, Default)]
+pub struct Acted(Option<Command>);
+
+impl Acted {
+    /// Takes `stage` of `command`, while the viewer shows the item `shown`.
+    pub fn stage(&mut self, shown: Option<&str>, command: &Command, stage: Stage) {
+        let undo = command.change.undo().is_none();
+        match stage {
+            Stage::Begun if !undo => {
+                if shown == Some(command.id.as_str()) {
+                    self.0 = Some(command.clone());
+                }
+            }
+            Stage::Begun => {
+                self.0.take_if(|acted| acted.id == command.id);
+            }
+            Stage::Failed => {
+                self.0.take_if(|acted| acted.serial == command.serial);
+            }
+            Stage::Done => {}
+        }
+    }
+
+    /// Another item is shown.
+    pub fn clear(&mut self) {
+        self.0 = None;
+    }
+
+    /// What is left of `offered` for the item `id`: after a move to the Trash neither
+    /// action, after a mark the other one.
+    pub fn mask(&self, id: &str, mut offered: StateActions) -> StateActions {
+        if let Some(acted) = self.0.as_ref().filter(|acted| acted.id == id) {
+            offered.triage = false;
+            offered.trash &= acted.change != Change::Trash;
+        }
+        offered
+    }
+}
+
+/// Whether `change` to the item `id` leaves nothing to undo for the toast `shown`, of a
+/// change to an item: a Restore of what was moved to the Trash.
+pub fn overtakes(change: Change, id: &str, shown: Option<&(String, Change)>) -> bool {
+    change == Change::Restore
+        && shown.is_some_and(|(moved, done)| moved == id && *done == Change::Trash)
 }
 
 /// The position of a run of `count` to show after acting on the one at `position`: the
@@ -249,23 +341,25 @@ pub fn next_position(position: u64, count: u64, left: impl Fn(u64) -> bool) -> O
 /// window, since the focus moves between a press and its release.
 #[derive(Default)]
 pub struct Repeats {
-    held: Held<gdk::Key>,
+    /// The keys down.
+    down: RefCell<HashSet<gdk::Key>>,
     repeating: Cell<bool>,
 }
 
 impl Repeats {
     // The same key is pressed as `m` and may be let go as `M`.
     pub fn press(&self, key: gdk::Key) {
-        self.repeating.set(self.held.press(key.to_lower()));
+        let new = self.down.borrow_mut().insert(key.to_lower());
+        self.repeating.set(!new);
     }
 
     pub fn release(&self, key: gdk::Key) {
-        self.held.release(key.to_lower());
+        self.down.borrow_mut().remove(&key.to_lower());
     }
 
     /// The window lost the keyboard: no key is known to be down.
     pub fn clear(&self) {
-        self.held.clear();
+        self.down.borrow_mut().clear();
         self.repeating.set(false);
     }
 
@@ -278,7 +372,7 @@ impl Repeats {
 pub type Undone = Option<Rc<dyn Fn()>>;
 
 /// Told of every command, for the grid and the viewer.
-pub type OnStage = Box<dyn Fn(&str, Change, Stage)>;
+pub type OnStage = Box<dyn Fn(&Command, Stage)>;
 
 /// The window's actions on an item's state.
 pub struct ItemStates {
@@ -286,6 +380,10 @@ pub struct ItemStates {
     toasts: adw::ToastOverlay,
     /// The toast of the last action or failure.
     toast: RefCell<Option<adw::Toast>>,
+    /// The item and the change the toast says were done, while it is one that does.
+    said: RefCell<Option<(String, Change)>>,
+    /// The serial of the last command sent.
+    serial: Cell<u64>,
     on_stage: OnStage,
 }
 
@@ -299,6 +397,8 @@ impl ItemStates {
             shell,
             toasts,
             toast: RefCell::new(None),
+            said: RefCell::new(None),
+            serial: Cell::new(0),
             on_stage,
         })
     }
@@ -308,6 +408,11 @@ impl ItemStates {
     pub fn act(self: &Rc<Self>, change: Change, subject: Subject, undone: Undone) {
         let undo_pressed = Rc::new(Cell::new(false));
         let (carried, was_carried) = oneshot::channel();
+        if overtakes(change, &subject.id, self.said.borrow().as_ref())
+            && let Some(toast) = self.toast.borrow().clone()
+        {
+            toast.dismiss();
+        }
         if let Some(text) = done_toast(change, subject.name.as_deref()) {
             let toast = toast(&text);
             if let Some(inverse) = change.undo() {
@@ -328,7 +433,7 @@ impl ItemStates {
                     }
                 });
             }
-            self.show(toast);
+            self.show(toast, Some((subject.id.clone(), change)));
         }
         let this = self.clone();
         self.send(change, subject.clone(), async move |result| {
@@ -382,10 +487,16 @@ impl ItemStates {
         answered: impl AsyncFnOnce(Result<(), StateError>) + 'static,
     ) {
         let guard = pending::app().begin();
-        (self.on_stage)(&subject.id, change, Stage::Begun);
+        self.serial.set(self.serial.get() + 1);
+        let command = Command {
+            id: subject.id,
+            change,
+            serial: self.serial.get(),
+        };
+        (self.on_stage)(&command, Stage::Begun);
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let id = subject.id;
+            let id = command.id.clone();
             let result = match change {
                 Change::Trash => this.shell.move_to_trash(id.clone()).await,
                 Change::Restore => this.shell.restore(id.clone()).await,
@@ -397,7 +508,7 @@ impl ItemStates {
                 Ok(()) | Err(StateError::Gone) => Stage::Done,
                 Err(_) => Stage::Failed,
             };
-            (this.on_stage)(&id, change, stage);
+            (this.on_stage)(&command, stage);
             answered(result).await;
         });
     }
@@ -408,11 +519,13 @@ impl ItemStates {
             toast.set_button_label(Some(strings::try_again()));
             toast.connect_button_clicked(move |_| again());
         }
-        self.show(toast);
+        self.show(toast, None);
     }
 
-    /// Shows `toast` at once, in place of the one before.
-    fn show(&self, toast: adw::Toast) {
+    /// Shows `toast` at once, in place of the one before; `said` is what it says was
+    /// done.
+    fn show(&self, toast: adw::Toast, said: Option<(String, Change)>) {
+        *self.said.borrow_mut() = said;
         let before = self.toast.borrow_mut().replace(toast.clone());
         if let Some(before) = before {
             before.dismiss();
@@ -432,6 +545,9 @@ fn toast(text: &str) -> adw::Toast {
 
 #[cfg(test)]
 mod tests {
+    use hoard_core::grid::{GridStatus, SearchAnswer, SearchView};
+    use hoard_core::query::{QueryCheck, QueryState};
+
     use super::*;
 
     const CHANGES: [Change; 4] = [
@@ -559,13 +675,60 @@ mod tests {
     }
 
     #[test]
-    fn a_search_is_its_places_run_only_in_its_own_scope() {
-        assert_eq!(run_at(Place::Inbox, false), Run::Inbox);
-        assert_eq!(run_at(Place::Inbox, true), Run::Elsewhere);
-        assert_eq!(run_at(Place::Trash, false), Run::Trash);
-        assert_eq!(run_at(Place::Trash, true), Run::Elsewhere);
-        assert_eq!(run_at(Place::All, false), Run::Elsewhere);
-        assert_eq!(run_at(Place::Collection { id: 1 }, false), Run::Elsewhere);
+    fn the_run_is_that_of_the_tiles_shown() {
+        let search = |everywhere, answer, results_shown| {
+            Some(SearchView {
+                text: "a".into(),
+                everywhere,
+                check: QueryCheck {
+                    state: QueryState::Good,
+                    mistakes: Vec::new(),
+                },
+                answer,
+                results_shown,
+            })
+        };
+        let mut state = GridState {
+            place: Place::Inbox,
+            name: None,
+            path: Vec::new(),
+            collection_kind: None,
+            children_count: None,
+            item_count: None,
+            status: GridStatus::Ready,
+            order: None,
+            default_order: None,
+            sortable: Vec::new(),
+            own_order: false,
+            trashed_order: false,
+            may_have_changed: false,
+            refreshing: false,
+            tiles_version: 0,
+            searchable: true,
+            scoped_search: true,
+            search: None,
+        };
+        assert_eq!(run_of(&state, Run::Elsewhere), Run::Inbox);
+        state.search = search(false, SearchAnswer::Results, true);
+        assert_eq!(run_of(&state, Run::Elsewhere), Run::Inbox);
+        // Widened, with the narrow results still shown: theirs until it answers.
+        state.search = search(true, SearchAnswer::Reading, true);
+        assert_eq!(run_of(&state, Run::Inbox), Run::Inbox);
+        // A mistake keeps the last result for good.
+        state.search = search(true, SearchAnswer::Unread, true);
+        assert_eq!(run_of(&state, Run::Inbox), Run::Inbox);
+        state.search = search(true, SearchAnswer::Results, true);
+        assert_eq!(run_of(&state, Run::Inbox), Run::Elsewhere);
+        state.search = search(false, SearchAnswer::Reading, true);
+        assert_eq!(run_of(&state, Run::Elsewhere), Run::Elsewhere);
+        // No results yet: the tiles are the place's.
+        state.search = search(true, SearchAnswer::Reading, false);
+        assert_eq!(run_of(&state, Run::Inbox), Run::Inbox);
+        state.place = Place::Trash;
+        state.search = None;
+        assert_eq!(run_of(&state, Run::Inbox), Run::Trash);
+        state.place = Place::All;
+        assert_eq!(run_of(&state, Run::Inbox), Run::Elsewhere);
     }
 
     #[test]
@@ -599,64 +762,161 @@ mod tests {
         }
     }
 
+    fn command(serial: u64, change: Change) -> Command {
+        Command {
+            id: "a".into(),
+            change,
+            serial,
+        }
+    }
+
+    fn after(steps: &[(u64, Change, Stage)]) -> Leaving {
+        let mut leaving = Leaving::default();
+        for &(serial, change, stage) in steps {
+            leaving.stage(&command(serial, change), stage);
+        }
+        leaving
+    }
+
+    use Change::{Restore, ReturnToInbox, Trash, Triage};
+    use Stage::{Begun, Done, Failed};
+
     #[test]
     fn a_tile_on_its_way_out_is_dimmed_until_its_tile_is_gone() {
-        let mut leaving = Leaving::default();
-        leaving.stage(Run::Inbox, "a", Change::Triage, Stage::Begun);
-        assert!(leaving.contains("a"));
+        let mut leaving = after(&[(1, Triage, Begun)]);
+        assert!(leaving.out(Run::Inbox, "a"));
         // Not answered: kept, shown or not.
         leaving.prune(|_| false);
-        assert!(leaving.contains("a"));
-        leaving.stage(Run::Inbox, "a", Change::Triage, Stage::Done);
+        assert!(leaving.out(Run::Inbox, "a"));
+        leaving.stage(&command(1, Triage), Done);
         leaving.prune(|id| id == "a");
-        assert!(leaving.contains("a"));
+        assert!(leaving.out(Run::Inbox, "a"));
         leaving.prune(|_| false);
         assert!(leaving.is_empty());
     }
 
     #[test]
     fn a_failure_or_an_undo_brings_the_tile_back() {
-        let mut leaving = Leaving::default();
-        leaving.stage(Run::Elsewhere, "a", Change::Trash, Stage::Begun);
-        leaving.stage(Run::Elsewhere, "a", Change::Trash, Stage::Failed);
-        assert!(!leaving.contains("a"));
+        let out = |steps: &[_]| after(steps).out(Run::Elsewhere, "a");
+        assert!(!out(&[(1, Trash, Begun), (1, Trash, Failed)]));
         // Undone before the answer, whose arrival then dims nothing.
-        leaving.stage(Run::Elsewhere, "a", Change::Trash, Stage::Begun);
-        leaving.stage(Run::Elsewhere, "a", Change::Restore, Stage::Begun);
-        leaving.stage(Run::Elsewhere, "a", Change::Trash, Stage::Done);
-        assert!(!leaving.contains("a"));
+        assert!(!out(&[
+            (1, Trash, Begun),
+            (2, Restore, Begun),
+            (1, Trash, Done)
+        ]));
         // A mark where the item stays dims nothing.
-        leaving.stage(Run::Elsewhere, "b", Change::Triage, Stage::Begun);
-        assert!(leaving.is_empty());
+        assert!(!out(&[(1, Triage, Begun)]));
+    }
+
+    #[test]
+    fn a_run_that_changes_before_the_answer_leaves_nothing_dimmed() {
+        let mut leaving = after(&[(1, Triage, Begun)]);
+        assert!(!leaving.out(Run::Elsewhere, "a"));
+        leaving.stage(&command(1, Triage), Done);
+        assert!(!leaving.out(Run::Elsewhere, "a"));
+    }
+
+    #[test]
+    fn an_undo_that_failed_leaves_the_item_gone() {
+        let steps = [(1, Trash, Begun), (1, Trash, Done), (2, Restore, Begun)];
+        let mut leaving = after(&steps);
+        assert!(!leaving.out(Run::Elsewhere, "a"));
+        leaving.stage(&command(2, Restore), Failed);
+        assert!(leaving.out(Run::Elsewhere, "a"));
+        let mut leaving = after(&[(1, Triage, Begun), (2, ReturnToInbox, Begun)]);
+        leaving.stage(&command(1, Triage), Done);
+        leaving.stage(&command(2, ReturnToInbox), Failed);
+        assert!(leaving.out(Run::Inbox, "a"));
+        // Neither was carried out.
+        let steps = [
+            (1, Trash, Begun),
+            (2, Restore, Begun),
+            (1, Trash, Failed),
+            (2, Restore, Failed),
+        ];
+        assert!(!after(&steps).out(Run::Elsewhere, "a"));
+    }
+
+    #[test]
+    fn a_marked_item_trashed_and_restored_has_still_left_the_inbox() {
+        let leaving = after(&[(1, Triage, Begun), (2, Trash, Begun), (3, Restore, Begun)]);
+        assert!(leaving.out(Run::Inbox, "a"));
+        assert!(!leaving.out(Run::Elsewhere, "a"));
+    }
+
+    #[test]
+    fn a_late_answer_changes_nothing_for_a_newer_command() {
+        let steps = [(1, Trash, Begun), (2, Restore, Begun), (3, Trash, Begun)];
+        for answer in [Done, Failed] {
+            let mut leaving = after(&steps);
+            leaving.stage(&command(1, Trash), answer);
+            assert!(leaving.out(Run::Elsewhere, "a"));
+            // The newest is still unanswered.
+            leaving.forget_answered();
+            assert!(leaving.out(Run::Elsewhere, "a"));
+        }
     }
 
     #[test]
     fn the_person_reading_again_forgets_the_answered_alone() {
-        let mut leaving = Leaving::default();
-        leaving.begin("a");
-        leaving.begin("b");
-        leaving.answered("a");
+        let mut leaving = after(&[(1, Trash, Begun), (1, Trash, Done)]);
+        leaving.stage(
+            &Command {
+                id: "b".into(),
+                change: Trash,
+                serial: 2,
+            },
+            Begun,
+        );
         leaving.forget_answered();
-        assert!(!leaving.contains("a"));
-        assert!(leaving.contains("b"));
+        assert!(!leaving.out(Run::Elsewhere, "a"));
+        assert!(leaving.out(Run::Elsewhere, "b"));
     }
 
     #[test]
-    fn a_held_key_repeats_until_it_is_let_go() {
-        let repeats = Repeats::default();
-        repeats.press(gdk::Key::Delete);
-        assert!(!repeats.is_repeat());
-        repeats.press(gdk::Key::Delete);
-        assert!(repeats.is_repeat());
-        repeats.release(gdk::Key::Delete);
-        repeats.press(gdk::Key::Delete);
-        assert!(!repeats.is_repeat());
-        repeats.press(gdk::Key::m);
-        repeats.press(gdk::Key::M);
-        assert!(repeats.is_repeat());
-        repeats.clear();
-        repeats.press(gdk::Key::m);
-        assert!(!repeats.is_repeat());
+    fn an_item_acted_on_is_not_acted_on_again() {
+        let both = StateActions {
+            triage: true,
+            trash: true,
+        };
+        let only_trash = StateActions {
+            triage: false,
+            trash: true,
+        };
+        let shown = Some("a");
+        let mut acted = Acted::default();
+        acted.stage(shown, &command(1, Trash), Begun);
+        assert_eq!(acted.mask("a", both), StateActions::default());
+        assert_eq!(acted.mask("b", both), both);
+        acted.stage(shown, &command(1, Trash), Done);
+        assert_eq!(acted.mask("a", both), StateActions::default());
+        acted.stage(shown, &command(1, Trash), Failed);
+        assert_eq!(acted.mask("a", both), both);
+        // A mark that stays takes the check mark alone.
+        acted.stage(shown, &command(2, Triage), Begun);
+        assert_eq!(acted.mask("a", both), only_trash);
+        acted.stage(shown, &command(3, ReturnToInbox), Begun);
+        assert_eq!(acted.mask("a", both), both);
+        // An earlier command's failure is not the newer one's.
+        acted.stage(shown, &command(4, Trash), Begun);
+        acted.stage(shown, &command(2, Triage), Failed);
+        assert_eq!(acted.mask("a", both), StateActions::default());
+        acted.clear();
+        assert_eq!(acted.mask("a", both), both);
+        // An item that is not shown.
+        acted.stage(Some("b"), &command(5, Trash), Begun);
+        assert_eq!(acted.mask("a", both), both);
+    }
+
+    #[test]
+    fn a_restore_takes_down_the_toast_of_its_items_move() {
+        let moved = ("a".to_owned(), Trash);
+        assert!(overtakes(Restore, "a", Some(&moved)));
+        assert!(!overtakes(Restore, "b", Some(&moved)));
+        assert!(!overtakes(Trash, "a", Some(&moved)));
+        assert!(!overtakes(Restore, "a", Some(&("a".to_owned(), Triage))));
+        assert!(!overtakes(Restore, "a", None));
     }
 
     #[test]

@@ -209,35 +209,6 @@ again: that goes under "Not verified".
 
 ## Next step
 
-The implementer fixes these in one round, each rule with a test where it has no GTK, then
-runs the crate's tests and lints and commits.
-
-1. **The tile menu is cut off (seen).** The first time it opens after what it offers has
-   changed (All, then the Inbox, and back), it keeps its former height: Move to Trash is
-   clipped until it is opened again. Do not rely on `hidden-when` in the tile's menu:
-   build the item menu's model from what is offered now, before it is set and popped up.
-2. **The run is that of the tiles shown**, not of the search asked for: `everywhere`
-   changes at once while the last good result stays, for good when the text has a mistake.
-   `GridPage` keeps the run of the tiles it shows, taken from a state only when there is no
-   search or the search's answer is its results, and hands it to the viewer it opens.
-   A pure function over `GridState`, tested.
-3. **`Leaving` keeps, for each id, what was done to it and the newest command's serial**,
-   and works out from the run it is asked for whether the item is on its way out, so that
-   these hold (tests for each):
-   - the run changes between `Begun` and the answer: nothing stays dimmed for good;
-   - an Undo or a Restore that failed after its action was carried out: the item has still
-     left the run;
-   - marked in the Inbox, then trashed, then restored: it has still left the Inbox;
-   - Delete, Undo, Delete before the first answer: a late answer to an earlier command
-     changes nothing for the newer one. The viewer's `acted` follows the same serial.
-4. The viewer opened over a grid with items on their way out starts with them as left.
-5. Only the person's own reload (F5, Ctrl+R, Try Again, the pill) forgets the answered
-   ids, not the page's quiet one.
-6. `Repeats` keeps the set of keys that are down: a Shift tapped while Delete is held does
-   not make the next repeat a new press. Tested.
-7. An Undo in the viewer leaves the focus as a step does (`leave_focus`) before it goes to
-   the item.
-8. Restore of an item takes down the "moved to Trash" toast of that same item, if it is
-   still up: its Undo has nothing left to do (seen).
-9. Tests for the viewer's rule that an item acted on is not acted on again, and for the
-   focus going to the last tile, as pure functions.
+The nine fixes are made (implementer, 2026-12-23): `cargo test -p hoard-gnome` (568),
+clippy and format pass. Not run on a screen and not reviewed again. The orchestrator
+looks at the tile's menu (item 1) and Restore's toast (item 8), and closes the slice.

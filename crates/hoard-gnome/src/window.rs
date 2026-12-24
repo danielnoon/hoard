@@ -25,7 +25,7 @@ use crate::grid::thumbnails::Thumbnails;
 use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
 use crate::grid::view_options::ViewOptions;
 use crate::item_actions::{ItemActions, Target, Verb};
-use crate::item_states::{Change, ItemStates, Repeats, Stage, Subject, Undone};
+use crate::item_states::{Change, Command, ItemStates, Repeats, Stage, Subject, Undone};
 use crate::navigation::{
     self, History, Location, Reopen, Restored, child_location, follows_unprompted, parent,
     path_parts, position_to_keep, restored_by, top_of, up_location,
@@ -374,15 +374,15 @@ impl Content {
         }
     }
 
-    /// A command on the item `id` got to `stage`: the grid and the viewer are told.
-    fn state_stage(&self, id: &str, change: Change, stage: Stage) {
+    /// A command got to `stage`: the grid and the viewer are told.
+    fn state_stage(&self, command: &Command, stage: Stage) {
         let grid = self.grid.borrow().clone();
         if let Some(grid) = grid {
-            grid.stage(id, change, stage);
+            grid.stage(command, stage);
         }
         let viewer = self.viewer.borrow().clone();
         if let Some(viewer) = viewer {
-            viewer.stage(id, change, stage);
+            viewer.stage(command, stage);
         }
     }
 
@@ -554,6 +554,12 @@ impl Content {
                 }
             }),
         };
+        // The grid the viewer follows is the one shown.
+        let from = model
+            .as_ref()
+            .and_then(|_| self.grid.borrow().clone())
+            .map(|grid| (grid.run(), grid.leaving()))
+            .unwrap_or_default();
         let page = ViewerPage::new(
             viewer,
             model,
@@ -568,6 +574,7 @@ impl Content {
                 .clone()
                 .map(|(editor, toasts)| EditSetup { editor, toasts }),
             self.abilities.get(),
+            from,
         );
         self.navigation.push(page.widget());
         *self.viewer.borrow_mut() = Some(page);
@@ -2154,7 +2161,7 @@ impl Window {
                 if let Some(content) = content.upgrade()
                     && let Some(grid) = &*content.grid.borrow()
                 {
-                    grid.reload();
+                    grid.reload_asked();
                 }
             }
         });
@@ -2414,9 +2421,9 @@ impl Window {
         ));
         let on_stage = {
             let content = Rc::downgrade(&self.content);
-            Box::new(move |id: &str, change, stage| {
+            Box::new(move |command: &Command, stage| {
                 if let Some(content) = content.upgrade() {
-                    content.state_stage(id, change, stage);
+                    content.state_stage(command, stage);
                 }
             })
         };

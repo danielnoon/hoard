@@ -363,7 +363,8 @@ Seen under Weston (2026-12-15) opened from the keyboard path, at the tile, for a
 and for a folder, with the screenshots; a right-click and a long press were not driven
 (there is no input injection), and neither were Shift+F10, the Menu key and Ctrl+C on a
 tile. `gnome-item-states` added the last section (the actions `tile.triage` and
-`tile.trash`, `hidden-when` their action is disabled), Delete and Ctrl+M
+`tile.trash`; each opening makes the model with what is offered then, since the popover
+keeps its former height when entries come and go in a model it has), Delete and Ctrl+M
 ([In a grid](#in-a-grid)).
 
 - **The file** is fetched to `<user cache dir>/hoard/originals/<item id>/<file
@@ -1472,20 +1473,32 @@ offered, what leaves a run, the texts, the next position) is in functions withou
 there and in `viewer::shown`. Each command is counted for quitting as an edit is, and
 tells the grid shown and the viewer open when it begins, is done or fails.
 
-- **A held key** is told by one `tag_entry::Held` for the window, which a capture-phase
-  key controller on the window feeds before the grid's and the viewer's handlers run,
-  since the focus moves between a press and its release. It is cleared when the window
-  stops being the active one.
+- **A held key** is told by one `item_states::Repeats` for the window, the set of keys
+  down, which a capture-phase key controller on the window feeds before the grid's and
+  the viewer's handlers run, since the focus moves between a press and its release. It
+  is cleared when the window stops being the active one.
+- **What is on its way out** is one record per item of the commands sent to it that have
+  not failed (`item_states::Leaving`), from which it is worked out for the run asked
+  about: an Undo or a Restore that fails leaves the item gone, and an earlier command's
+  late answer changes nothing for a newer one.
+- **The run** of a grid is that of the tiles it shows: while a search of another scope is
+  read, or its text has a mistake, the last result and its run stay. A viewer takes the
+  run of the grid it is opened from, and what was done to its items.
 - **A dimmed tile** is the class `hoard-tile-leaving` (opacity 0.5), set each time a
-  recycled tile is filled, from the ids the page holds as `item_states::Leaving`. An
-  answered id stays until no tile shows it, so a tile does not flash back before the
-  grid's reload.
+  recycled tile is filled. An answered item stays on record until no tile shows it, so a
+  tile does not flash back before the grid's reload; only the person's own reload (F5,
+  Ctrl+R, Try Again, the pill) forgets the answered ones sooner.
+- **One toast.** Restore of an item also takes down the "moved to Trash" toast of that
+  item, whose Undo has nothing left to do.
 - **The header's two buttons** are packed after Details, so they sit before it, and do
   not take the focus on a click. One that goes while it holds the keyboard's focus
   gives the focus to the media.
 - **In the viewer** an action marks the item acted on until the state shown says so
-  itself: until another item is shown, or the action fails or is undone. The items that
-  left the run are the page's `Leaving`, and the next position is chosen from them.
+  itself: until another item is shown, or the action fails or is undone
+  (`item_states::Acted`). After a move to the Trash neither action repeats; after a mark
+  that stays on the item, Move to Trash still works. The next position is chosen from
+  the items that left the run. An Undo goes back to the item leaving the focus as a step
+  does.
 
 ### Where the actions are
 

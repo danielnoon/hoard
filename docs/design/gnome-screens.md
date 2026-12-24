@@ -1679,13 +1679,6 @@ A place in the sidebar for someone who may triage, the fourth row of the first s
 it until an item is restored, or deleted for good by an admin
 ([data-model.md](data-model.md#state)).
 
-Built by `gnome-trash-place`: the sidebar's row, [its grid](#its-grid) without "Empty
-Trash…", [Restore](#restore), [its viewer](#the-trashs-viewer) without Delete
-Permanently…, and [the narrow window](#the-narrow-window)'s first two points. Not built
-yet, and the job of `gnome-delete-for-good`: [Delete Permanently](#delete-permanently)
-with the Delete key in the Trash, and [Empty Trash](#empty-trash), with its button and
-progress in the row above the grid.
-
 ### Its grid
 
 A flat [grid](#a-grid) like the Inbox's, with these differences:
@@ -1750,15 +1743,22 @@ tile's menu, the viewer's item menu, and Delete on the focused tile or in the vi
   removed from the library with its files. This can't be undone.", and the responses
   "Cancel", which is the default and Escape's, and "Delete" in the `destructive`
   style. An item with neither title nor file name: "Permanently Delete This Item?".
+  Only "Delete" deletes, and only the item the question named, taken when it was asked,
+  whatever the grid or the viewer shows by then. One question is open at a time. A
+  window closed or a role lost under it deletes nothing; "Delete" answered by someone
+  who may no longer is refused, and says so.
 - Then it behaves as the other actions do: the tile dims and the grid reloads without
-  it; the viewer shows the next item, and the deleted one, stepped back to, is
-  [This Item Is Gone](#states-1). There is no toast and no Undo.
-- A failure says "Couldn't delete “hands-ref-07.png”", with Try Again where that can
-  help, which does not ask again.
+  it; the viewer shows the next item (if it is still on that one; else it stays), and
+  the deleted one, stepped back to, is [This Item Is Gone](#states-1). There is no
+  toast and no Undo, and the toast of the move that put the item in the Trash, still
+  showing, goes with its Undo.
+- A failure says "Couldn't delete “hands-ref-07.png”" ("Couldn't delete the item" for
+  one with no name), with Try Again where that can help, which does not ask again.
 
 ### Empty Trash
 
-For an admin, the button at the end of the row above the Trash's grid.
+For an admin, the button at the end of the row above the Trash's grid. When the button
+goes with the keyboard's focus on it, the focus goes to the grid.
 
 - **It asks first** (4): an `AdwAlertDialog`, heading "Empty the Trash?", body "Every
   item in the Trash will be permanently deleted with its files. This can't be undone.",
@@ -2121,7 +2121,8 @@ M3 adds whether sensitive items are shown on this computer.
   Forward, Up, Reload, tile size, Search here with "Or just start typing" under it,
   Search everywhere), the viewer's and the media keys. For someone who may triage the
   Library and Viewer sections each list "Move to Trash" (Delete) and "Mark as Triaged"
-  (Ctrl+M); they are not listed for anyone else. `AdwShortcutLabel` draws a key by
+  (Ctrl+M); they are not listed for anyone else. For an admin, "Move to Trash" has
+  "In the Trash, Delete Permanently" under it. `AdwShortcutLabel` draws a key by
   its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
   accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,
   libadwaita 1.10), and an item with no accelerator shows "No Shortcut".

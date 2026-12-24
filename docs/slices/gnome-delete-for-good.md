@@ -104,12 +104,17 @@ that. Local runs, each with a `timeout`: `cargo test -j 6 -p hoard-gnome --bin h
 
 ## Decisions made here
 
-None yet.
+- Delete Permanently is offered in the viewer only when its run is the Trash, as well as
+  the item being trashed (menu and key): never outside the Trash.
+- Keyboard Shortcuts, for an admin, puts "In the Trash, Delete Permanently" under Move to
+  Trash.
+- A delete for good takes down a showing "moved to Trash" toast of the same item.
 
 ## State
 
-Approved by the owner, 2026-12-23. Nothing is built yet.
+Built 2026-12-23. `hoard-gnome` tests (595) and clippy pass locally. Nothing was run in
+the app: the "Seen" halves of the acceptance checks are the orchestrator's.
 
 ## Next step
 
-The implementer (medium) builds the plan from step 1, once `gnome-trash-place` is closed.
+The orchestrator's checks and review (`finish-slice`).

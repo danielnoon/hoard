@@ -112,19 +112,38 @@ that. Local runs, each with a `timeout`: `cargo test -j 6 -p hoard-gnome --bin h
 
 ## State
 
-Approved by the owner, 2026-12-23. Built (858f6477, 0217fc0d). The orchestrator tried it on
-a scratch library with real keys and clicks, 2026-12-23: the menu, the question from a tile
-and in the viewer, a held key, Cancel by Enter in a wide window, an item restored elsewhere
-under the question, This Item Is Gone, a library that does not answer, Empty Trash. Two
-faults came of it, 1 and 2 below. The progress in the row was too quick to be seen. The
-independent review has run, once: nothing deletes what no question named. The fixes are not
-reviewed again: that goes under "Not verified".
+Approved by the owner, 2026-12-23. Built (858f6477, 0217fc0d); the review's and the trial's
+seven fixes are in 584332c5. The independent review has run, once: nothing deletes what no
+question named. The fixes were not reviewed again.
 
 The owner decided (2026-12-23): a refusal of Delete Permanently or Empty Trash for want of
 the role says "You can no longer delete items permanently".
 
+`finish-slice`, step by step:
+
+1. Acceptance checks: done, on scratch libraries with real keys and clicks. Before the
+   fixes: the menu, a held key asking once, deleting from a tile and in the viewer, This
+   Item Is Gone, an item restored elsewhere under the question (the question keeps its
+   item), Empty Trash of 37 items. On 584332c5: Enter, KP_Enter and Space on the item's
+   question and Enter and Space on Empty Trash's, 370 px wide, at once and after a pause,
+   and with the window narrowed or widened under the question, delete nothing; Tab then
+   Enter deletes the item named; Delete asks again right after a question; an answer that
+   does not come gives "Couldn't delete", and Try Again deletes without asking; "Emptying…"
+   with its spinner, then "Trash Is Empty" (the scratch database was held for 3 s to see
+   it).
+2. CI: run 51497819705 on 584332c5 was still going when this was written.
+3. Scope: every changed file is accounted for by the plan and the seven fixes.
+4. Documentation: gnome-screens.md was brought up to date with each commit.
+5. Review: done, every finding fixed; #330 filed for the same fault at quitting.
+6. Close out: not done.
+
+For "Not verified": the fixes were not reviewed again; a role that is lost with a question
+open, its sentence, the focus when Empty Trash… goes under its question, Delete on an item
+just restored and not read again, and the taking down of an old Try Again (tests or reading
+only); "Emptying… 500 of 2140" and a failed emptying (tests only); quitting during a delete
+(reading only).
+
 ## Next step
 
-The seven fixes the trial and the review asked for are made. The orchestrator checks the
-two grave ones on screen (Enter and Space on each question in a narrow window; Delete
-again after a question) and closes the slice. Not reviewed again.
+When every job of run 51497819705 has passed, close the slice (step 6). Then step 4 of
+`run-track`: the track built no endpoint, so it adds no core call.

@@ -137,8 +137,10 @@ rules to with them, a build over itself), and nothing crashed. After `am kill` a
 came back, as did the details sheet, paired, on the new build. The check "the first must
 restore the typed text" cannot be met. Profile APK for `arm64-v8a`: 12,224,871 bytes.
 
+**The question of the second round, answered by the orchestrator, 2026-12-24:** the three
+rules stay. They cost 16 KB, android.md says plainly that API 37 needs none of them, and
+Android 12 to 16, which the app supports, were not tried.
+
 ## Next step
 
-The orchestrator: decide whether the three `-keepnames` rules of the first finding stay
-(they guard a restore that was not seen to happen on API 37; Android 12 to 16 untried), then
-push, CI, the owner's phone run.
+Orchestrator: read CI on the pushed head, then the owner's phone run, then close.

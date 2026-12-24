@@ -482,7 +482,10 @@ class ViewerViewModelTest {
         assertNull(model.openElsewhere.fetching.value)
         http.release.complete(Unit)
         model.waitForToken(true)
-        assertTrue(files.requests.isEmpty())
+        // The sentinel: a second fetch, made once the token is back, is the only one there is.
+        model.openInAnotherApp(Which.Original)
+        assertEquals("1.jxl", (model.outcome() as OpenOutcome.Offer).file.name)
+        assertTrue(originalBlob in files.requests.single().url)
         assertTrue(model.openElsewhere.outcomes.tryReceive().isFailure)
     }
 

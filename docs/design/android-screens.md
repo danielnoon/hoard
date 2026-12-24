@@ -665,7 +665,7 @@ the media on a gradient, under the status bar:
 | Back | `arrow_back`, "Back" | Back to the grid |
 | Title | | The item's title, or its file name, on one line; under it "12 of 1,204". An item opened by itself has no second line |
 | Details | `info`, "Details" | Opens and closes the details |
-| Menu | `more_vert`, "More" | A `DropdownMenu`: [a video's or a sound's choices](#the-menu), then "Open in another app" |
+| Menu | `more_vert`, "More" | A `DropdownMenu`: [a video's or a sound's choices](#the-menu), then "Open in another app", and under it "Open original in another app" for an item with an original |
 
 ### Touch
 
@@ -821,7 +821,9 @@ states hand over the file Hoard shows only.
 - While the core has no address in use it gives the file's request without the token.
   The dialog then waits, up to 10 seconds, for the request with it, and no request
   without it is sent; with none in that time, "Couldn’t fetch the file" and "The
-  library did not answer". Cancel ends the wait.
+  library did not answer". It ends at once, with "The library did not send the
+  file", when the item is shown trashed or gone or that file of it is another one. Cancel
+  ends the wait.
 - Android is given the cached file's `content:` address, its type and the right to read
   it, never the library's address or the token.
 - When no app on the phone opens that kind of file, a `Snackbar` says "No app on this

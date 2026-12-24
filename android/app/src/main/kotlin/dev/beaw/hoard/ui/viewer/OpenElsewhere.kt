@@ -36,6 +36,12 @@ enum class FetchFailure {
 /** Which of an item's files: the one Hoard shows, or a converted item's original. */
 enum class Which { Shown, Original }
 
+/** What a fetch is to be made with: the request, or why there is none. */
+sealed interface ToFetch {
+    data class With(val request: HttpRequest) : ToFetch
+    data class Not(val reason: FetchFailure) : ToFetch
+}
+
 /** How a fetch ended. */
 sealed interface Fetched {
     data class Ready(val file: File) : Fetched
@@ -145,6 +151,8 @@ class OpenElsewhere(
             try {
                 if (opened.head.status.toInt() !in 200..299) return Fetched.Failed(FetchFailure.Refused)
                 withContext(Dispatchers.IO) {
+                    // A shown file named `original` stands where the original's directory goes.
+                    target.parentFile?.takeIf { it.isFile }?.delete()
                     target.parentFile?.mkdirs()
                     val written = sink(part).use { out ->
                         var written = 0L
@@ -209,8 +217,8 @@ class OpenInAnotherApp(private val opener: OpenElsewhere, private val scope: Cor
 
     /**
      * Opens the file [fileName] of the item [itemId], shown as [name], of [size] bytes. [request]
-     * is asked for only when the file must be fetched, under the dialog; it may wait, and null
-     * is a library that did not answer.
+     * is asked for only when the file must be fetched, under the dialog; it may wait, and may
+     * end in why there is none.
      */
     fun open(
         itemId: String,
@@ -219,7 +227,7 @@ class OpenInAnotherApp(private val opener: OpenElsewhere, private val scope: Cor
         name: String,
         size: Long,
         mediaType: String?,
-        request: suspend () -> HttpRequest?,
+        request: suspend () -> ToFetch,
     ) {
         if (job?.isActive == true) return
         opener.cached(itemId, fileName, size, which)?.let {
@@ -230,17 +238,24 @@ class OpenInAnotherApp(private val opener: OpenElsewhere, private val scope: Cor
         dialog.value = Fetching(name, size)
         lateinit var mine: Job
         mine = scope.launch(start = CoroutineStart.LAZY) {
+            var outcome: OpenOutcome? = null
             try {
-                val got = request()?.let { opener.fetch(itemId, fileName, it, size, which) { done -> bytes.value = done } }
-                    ?: Fetched.Failed(FetchFailure.NoAnswer)
-                val outcome = when (got) {
+                val got = when (val wanted = request()) {
+                    is ToFetch.With -> opener.fetch(itemId, fileName, wanted.request, size, which) { bytes.value = it }
+                    is ToFetch.Not -> Fetched.Failed(wanted.reason)
+                }
+                outcome = when (got) {
                     is Fetched.Ready -> OpenOutcome.Offer(got.file, mediaType)
                     is Fetched.Failed -> OpenOutcome.Failed(got.reason)
                 }
-                outcomes.trySend(outcome)
             } finally {
-                // Only this fetch's own dialog: a cancelled one ends after a newer one began.
-                if (job === mine) dialog.value = null
+                // Only this fetch's own job and dialog: a cancelled one ends after a newer one began.
+                if (job === mine) {
+                    job = null
+                    dialog.value = null
+                }
+                // Sent once this fetch is over, so that a press made on seeing it is taken.
+                outcome?.let { outcomes.trySend(it) }
             }
         }
         job = mine

@@ -6,12 +6,11 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.ui.Ask
 import dev.beaw.hoard.ui.GridRef
 import dev.beaw.hoard.ui.Viewer
-import dev.beaw.hoard.ui.asked
+import dev.beaw.hoard.ui.filePath
 import dev.beaw.hoard.ui.grid.GridHolder
 import dev.beaw.hoard.ui.library.placeOfToken
 import kotlin.time.Duration
@@ -110,8 +109,9 @@ class ViewerViewModel(
     private val viewNow = MutableStateFlow<ViewerView?>(null)
 
     private fun show(next: ViewerView?) {
-        view = next
+        // The flow first: whoever sees [view] finds the flow as new.
         viewNow.value = next
+        view = next
     }
 
     private var generation = grids.generation
@@ -268,29 +268,28 @@ class ViewerViewModel(
         val title = viewerTitle(item)
         when (which) {
             Which.Shown -> item.file?.let {
+                val path = filePath(it.request.url)
                 openElsewhere.open(item.id, it.fileName, which, it.fileName ?: title, it.size.toLong(), it.mediaType) {
-                    authorizedRequest(item.id, which)
+                    authorizedRequest(item.id, which, path)
                 }
             }
             Which.Original -> item.original?.let {
+                val path = filePath(it.request.url)
                 openElsewhere.open(item.id, it.fileName, which, it.fileName ?: title, it.size.toLong(), it.mediaType) {
-                    authorizedRequest(item.id, which)
+                    authorizedRequest(item.id, which, path)
                 }
             }
         }
     }
 
     /**
-     * The request for the file [which] of the item [itemId] once it carries the token: the core
-     * gives it without while it has no address in use. Null when none came within [tokenWait].
+     * The request for the file at [path] once it carries the token: the core gives it without
+     * while it has no address in use. No answer when none came within [tokenWait].
      */
-    private suspend fun authorizedRequest(itemId: String, which: Which): HttpRequest? = withTimeoutOrNull(tokenWait) {
-        viewNow.mapNotNull { now ->
-            val item = now?.state?.item?.takeIf { it.id == itemId }
-            val request = if (which == Which.Shown) item?.file?.request else item?.original?.request
-            request?.takeIf { it.asked().authorized }
-        }.first()
-    }
+    private suspend fun authorizedRequest(itemId: String, which: Which, path: String): ToFetch =
+        withTimeoutOrNull(tokenWait) {
+            viewNow.mapNotNull { now -> now?.let { toFetch(it.state, itemId, which, path) } }.first()
+        } ?: ToFetch.Not(FetchFailure.NoAnswer)
 
     override fun onCleared() {
         cleared = true

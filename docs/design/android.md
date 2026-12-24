@@ -485,10 +485,16 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   (`OpenElsewhere.kt`, no Android types apart from its cache directory, `OpenElsewhereTest`;
   `OpenInAnotherApp` runs one fetch at a time and its dialog, which a cancelled fetch never
   closes for a newer one) streams the file through the core's `HttpClient` into
-  `cache/open/<item>/<name>` (the name cut to 250 UTF-8 bytes keeping its extension; a
-  `.part` file renamed only when it holds the file's size, deleted when short, cancelled or
-  failed; the item's stale `.part` files, a killed process's, deleted first; a whole one is
-  reused) under a dialog with a progress bar and Cancel, then offers it with `ACTION_VIEW` in
+  `cache/open/<item>/<name>`, or for a converted item's original
+  `cache/open/<item>/original/<name>` (a shown file named `original` is deleted to make that
+  directory) (the name cut to 250 UTF-8 bytes keeping its extension; a `.part` file renamed
+  only when it holds the file's size, deleted when short, cancelled or failed; the stale
+  `.part` files in that file's own directory, a killed process's, deleted first; a whole one
+  is reused) under a dialog with a progress bar and Cancel. While the core has no address in
+  use the dialog waits for the file's request with the token (`toFetch`, over the view
+  model's own flow of views, which outlives a `ViewerLogic`): No answer after 10 seconds,
+  refused at once when the item is shown trashed or gone or its file is another one. It then
+  offers it with `ACTION_VIEW` in
   Android's chooser through the `FileProvider` `${applicationId}.files` (`res/xml/file_paths.xml`);
   no app for it, or a failed fetch, is a snackbar.
   **The details** (`Details.kt`, no Android types, `DetailsTest`): `detailsSections` makes the

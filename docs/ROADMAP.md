@@ -623,7 +623,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
 - [x] `android-banner` (medium; after `android-viewer-fixes`): the connection banner goes
   as soon as the library answers again, and sits above the search bar, its error
   container colour under Android's status bar (owner, 2026-12-16).
-- [ ] `android-formats` (medium; after `vm-formats`, `android-details`): Open original
+- [x] `android-formats` (medium; after `vm-formats`, `android-details`): Open original
   in another app in [the viewer's menu](design/android-screens.md#open-in-another-app),
   for an item whose file the library converted, and the original's format and size in
   the details. The page and the tile icon for a file that is not media are removed,

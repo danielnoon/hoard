@@ -218,16 +218,20 @@ HTTPS with a pinned certificate;
   until the server restarts. Which device IDs exist is not worth more than that.
 - **No match, with the device's own `library_id`** says the library no longer knows
   this device: it was removed, and its token's hash with it. The client concludes so
-  ("No longer paired") only once every address has answered or run out of time, none
-  passed and one said this; no token is sent. The ID is not proved, so a machine that
+  ("No longer paired") only once every address has answered or run out of time, none was
+  held back by the platform, none passed and one said this; no token is sent. The ID is not proved, so a machine that
   lies can make a client say this while it is on that machine's network: the next
   choice, when the network changes or the app starts, begins afresh.
 - **No match, with any other answer** (another ID, something that is not Hoard, a
   Hoard too old to have the operation, an error) means the address is not this
   library's here. It is no answer from that address, and never ends anything.
-- **A 401 at a plain-HTTP address** is believed only after the address proves itself
-  again: then the device was removed. Otherwise another machine answered, and an
-  address is chosen again.
+- **A 401 at a plain-HTTP address** is not believed by itself: another machine may have
+  answered. An address is chosen again, and if one passes the request is sent once more
+  there; a 401 to that is believed. A library that removed the device cannot prove
+  itself to it any more, which is the case above: no match, with the device's own
+  `library_id` (owner's choice, 2026-12-23;
+  [decision 0093](../decisions/0093-a-401-is-believed-from-an-address-that-just-proved-itself.md)). A 401 at an `https://` address is believed at
+  once.
 - An `https://` address needs no proof: the certificate says who answers. It is asked
   `server-info`, and passes when that gives the library's ID.
 - The operation takes no credential and costs one read and one hash; the

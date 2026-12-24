@@ -709,10 +709,13 @@ and the count of commands not yet answered, which quitting waits for with the ed
   they will, the event stream is opened again at the new address, as after any
   reconnect, and what the apps were given to load files from
   ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)) is given
-  again with the new address, through the listeners that gave it. A 401 at a
-  plain-HTTP address is `DeviceRevoked` only after the address proves itself again;
-  else an address is chosen again. When every address has answered or run out of time,
-  none passed and one failed its proof with the library's own ID, the connection ends
+  again with the new address, through the listeners that gave it. A request that could
+  not connect, or was answered 401 at a plain-HTTP address, is sent once more at the
+  address then chosen, since the library did nothing with it; one that ran out of time
+  is not. A 401 to the second is `DeviceRevoked`
+  ([auth.md's rule](auth.md#proving-the-library)), as is one at an `https://` address.
+  When every address has answered or run out of time, none was held back, none passed
+  and one failed its proof with the library's own ID, the connection ends
   as `DeviceRevoked`; a library with no ID kept cannot tell that from no answer. That
   end, unlike others, is not for good: `network_changed()` and the next start choose
   again. Anything else that does not pass, an address with no `prove` included, is no
@@ -813,8 +816,10 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
   new entry takes the first one's place, and what `kept.json` holds for an entry without
   an ID moves to the new id when that has nothing of its own. Then the device each old
   token stood for is revoked, best effort (owner's choice, 2026-12-18, with
-  `core-libraries`), at the address the old entry was using and no other: an address
-  known only from the new link never gets an old token (owner's choice, 2026-12-23).
+  `core-libraries`), at whichever address proves itself with the old token: those the old
+  entry kept, then the link's. An address that does not gets no token (owner's choice,
+  2026-12-23, over the old entry's addresses only: a library that moved is a common
+  reason to pair again).
 - `switch(id)`, `rename_this_device(id, name)` (answers the updated `LibraryEntry`) and
   `forget(id)`; they fail with a
   `LibraryError`: `NotFound`, `CannotForget`, `NameRefused` (renaming a device: the

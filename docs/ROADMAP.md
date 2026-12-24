@@ -653,7 +653,7 @@ Takes issue #298. The design is [auth.md](design/auth.md#proving-the-library),
   passed, is no longer paired, until the next choice; the addresses in `me` are merged
   into those kept; the connection says which addresses were held back. BLAKE3 joins
   the core. Large for the rule that no token goes to an address that has not passed.
-- [ ] `android-addresses` (medium; after `core-address-choice`, `android-screens`): the
+- [x] `android-addresses` (medium; after `core-address-choice`, `android-screens`): the
   app's gate holds back local addresses without the permission, the prompt comes when
   nothing else answered, at pairing by itself and later from its page, and the app
   says when the network changed; No answer names every address tried; an older

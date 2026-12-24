@@ -87,6 +87,10 @@ A refused connection counts as asked. Left as it is: `network_changed()` called 
 than a choice can end holds the choice off; the Android app calls it only for a real
 change.
 
+The orchestrator has read the fixes and rerun the core's `--lib` (348), `addresses` (10) and
+`libraries` (33) tests: all pass. Follow-ups are filed: #337, and a comment on #199.
+
 ## Next step
 
-The orchestrator's check of the fixes, then `finish-slice`.
+Read CI's run on `b4f7bc5a` (51502880728). When every job has passed, `finish-slice` step 6.
+The commits after it are not pushed, since a push cancels that run.

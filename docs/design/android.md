@@ -25,8 +25,8 @@ file is the platform under them.
   Read on 2026-12-16: HEIC and 10-bit AVIF are "device optional", and the platform has
   no JPEG XL, TIFF or APNG; none of Media3's software decoder modules is published as
   a library (each is built from source with the NDK), so they are not a way round.
-- `targetSdk` 37 (Android 17). `compileSdk` is 37.2: Compose 1.13 does not compile
-  against 37.0.
+- `targetSdk` 37 (Android 17). `compileSdk` is pinned in `android/app/build.gradle.kts`
+  and must be 37.1 or later: Compose 1.13 does not compile against 37.0.
 - No Google Play Services anywhere, so the app can ship on F-Droid, as a direct APK, and
   on Play.
 - Native libraries must be 16 KB page-size compliant, [checked on the debug

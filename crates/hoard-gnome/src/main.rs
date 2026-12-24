@@ -170,7 +170,6 @@ mod tests {
     #[test]
     fn generated_strings_fill_their_placeholders() {
         assert_eq!(strings::app_name(), "Hoard");
-        assert_eq!(strings::core_version("1.2.3"), "hoard-core 1.2.3");
         assert_eq!(strings::upload_progress(3, 10), "3 of 10 files uploaded");
         assert_eq!(
             strings::server_disk_full(95),

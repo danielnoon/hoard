@@ -138,9 +138,9 @@ the hygiene pass checks against upstream:
 
 - cargo-deny's version, `CARGO_DENY_VERSION` in `xtask/src/check.rs`, which CI's `deny`
   job reads, and the install command in [tooling.md](tooling.md#build-environment);
-- in the CI workflow: cargo-ndk's version, the JDK's major version, and the Android SDK
-  packages (which repeat `compileSdk`, `buildToolsVersion` and `ndkVersion` from
-  `android/app/build.gradle.kts`, also not followed);
+- in the CI workflow: cargo-ndk's version and the JDK's major version;
+- in `android/app/build.gradle.kts`: `compileSdk`, `buildToolsVersion` and `ndkVersion`,
+  the Android SDK packages, which CI reads from there (`cargo xtask android-sdk`);
 - the digests of CI's two container images, the check job's Ubuntu and the Flatpak
   build's GNOME image (rows below).
 
@@ -156,7 +156,7 @@ the hygiene pass checks against upstream:
 | CI: JDK | actions/setup-java, Temurin 21 | v6.3.0 | Owner's choice, 2026-12-08. GitHub's own; the JDK version is stated in the workflow rather than taken from whatever the runner image ships |
 | Mockup renderer | Playwright (Python), with its headless Chromium, in a virtual environment in the home directory | 1.65.3 | Owner's choice, 2026-12-08, over the host's Chromium Flatpak. Renders `docs/design/mockups/` to PNG ([mockups/README.md](mockups/README.md)); no check runs it. Apache-2.0 |
 | CI: Gradle | gradle/actions/setup-gradle, `cache-provider: basic` | v6.4.1 | Owner's choice, 2026-12-08. Gradle's own; checks the wrapper jar and caches downloads. The `basic` provider is MIT; the default `enhanced` one is proprietary |
-| CI: Android SDK | The runner image's `sdkmanager` | | Owner's choice, 2026-12-08. One command installs the pinned packages; no action needed |
+| CI: Android SDK | The runner image's `sdkmanager` | | Owner's choice, 2026-12-08. One command installs the packages `cargo xtask android-sdk` reads from the build file; no action needed |
 | CI: cargo-ndk | `cargo install --locked`, cached by rust-cache | 4.1.2 | Owner's choice, 2026-12-08. No new action; built once, then restored |
 | Android build | Gradle through its wrapper; Android Gradle Plugin | 9.9.3; 9.5.3 | Owner's choice of the newest of each. Built together without warnings on 2026-12-06, although Kotlin's compatibility table did not yet list the pair |
 | Kotlin | Selected by the Compose compiler plugin's version | 2.4.21 | Owner's choice. The Android Gradle Plugin has Kotlin built in and brings 2.2.10 by default; 2.5.0 was four days old |

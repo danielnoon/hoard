@@ -24,8 +24,12 @@ The owner decided on 2026-12-23, planning the slice `probe-metadata`:
 - **A sound's embedded cover** is saved as the item's `cover` attachment, over leaving it
   in the thumbnail alone: the viewer's sound page shows a cover attachment. No field
   holds a picture.
-- **A sound's album** gets a built-in field of its own, in the server, the API, search
-  and the core first (slice `album-field`), over dropping it.
+- **A sound's album** gets a built-in field of its own (slice `album-field`), over
+  dropping it. A plain word search looks in it. A custom text field that already has the
+  key `album` is merged into it by the migration; one of another type gets the key
+  `album_custom`.
+- **An Ogg's or FLAC's description** stays unread for now: `ffprobe` gives it mixed with
+  the comments, which are often noise (issue #331).
 - **A picture's keywords** (XMP `dc:subject`, IPTC Keywords) tag the item with the tags
   the library already has, by name or alias; a keyword that is no tag is ignored, over
   making a tag of each, which a batch of stock photos would flood the tag tree with

@@ -738,7 +738,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   is dropped: a probe runs once, on a new item (owner, 2026-12-17), #275 and #280.
 - [ ] `album-field` (medium; after `probe-metadata`): `album`, a built-in text field, in
   the database, the API, the query language, search and the core, filled by the probe
-  from a sound's tags. The apps' rows for it are an issue.
+  from a sound's tags, and named in both apps.
 - [ ] `file-tags` (medium; after `album-field`): the probe tags a new item with the
   library's existing tags that a picture's keywords name (XMP `dc:subject`, IPTC
   Keywords), and ignores the others.

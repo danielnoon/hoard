@@ -486,7 +486,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   [tile's menu](design/gnome-screens.md#the-tiles-menu), the viewer's
   [header](design/gnome-screens.md#header), [item menu](design/gnome-screens.md#the-two-menus)
   and [states](design/gnome-screens.md#states-1).
-- [ ] `gnome-trash-place` (medium; after `gnome-item-states`): the Trash is a place in
+- [x] `gnome-trash-place` (medium; after `gnome-item-states`): the Trash is a place in
   the sidebar for someone who may see it, with its header, its grid and order, the row
   above the grid with its count, its empty state, its tile's menu, Restore, and its
   viewer with details that only show: what the tile's menu, the viewer's header and

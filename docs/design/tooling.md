@@ -528,10 +528,11 @@ the choices are the owner's, 2026-12-24).
   first step ("Branch "refs/pull/346/merge" is not allowed to deploy to github-pages due to
   environment protection rules"), and one that does not name it is given an empty secret
   (run 51667893355).
+- The second publication, of `main` at 5abb06df (run 51685644973), restored the first one
+  from Pages against its record, with no wait. Pulled from the public address, both commits
+  verify and the first is the second's parent.
 
-**Not yet seen:** a second publication, which is the first to restore the remote from
-Pages against a record; and a tag's run, so nothing has published `stable` to the public
-address.
+**Not yet seen:** a tag's run, so nothing has published `stable` to the public address.
 
 - **Where.** An OSTree repository of static files, `repo/`, on GitHub Pages at the
   repository's default Pages address, with `hoard.flatpakrepo` beside it, which names the

@@ -198,8 +198,11 @@ None yet.
 
 ## State
 
-Planned 2026-12-23; awaiting the owner's approval.
+Approved by the owner, 2026-12-23, with #323, and with leave to show the development
+copy's window on their desktop after each slice of this track.
+
+Nothing is built yet.
 
 ## Next step
 
-The owner approves; push, open the draft pull request, dispatch the implementer (medium).
+The implementer (medium) builds the plan from step 1.

@@ -167,4 +167,23 @@ its lints and `cargo deny check licenses bans sources`. Not run: CI.
 
 ## Next step
 
-The orchestrator's check and review, then CI on the pushed head commit.
+The review ran once (extra large, 2026-12-23, on 5b5d5795). Fix these in the slice's own
+files, each with a unit test; they are not reviewed again:
+
+1. `embedded/mod.rs` `tag_bytes`: a tag over `MAX_PACKET` bytes (a `Long`: count x 4) is
+   none, checked before cloning. Test: tag 700 of 4 MiB + 1.
+2. The descriptions cameras write by themselves are skipped in XMP and IPTC too, and the
+   next source is looked at.
+3. `first_tile_grid` prefers the group whose `disposition.default` is 1, else the first.
+4. `embedded/xmp.rs`: before parsing, a packet in which any stretch between two `<` holds
+   more than 5,000 `=` is none (roxmltree compares an element's attributes pairwise; `<`
+   cannot stand in an attribute's value, so a stretch holds at most one tag). Do not cap
+   the whole packet: an edit history from Lightroom has many.
+5. A date from XMP or IPTC in year 1 or before is no date (`0001-01-01` is written for
+   "none"); older real years stay, for scans of old works.
+6. `xmp_item` checks that a box is an `infe`.
+7. A test that about 90,000 nested elements, under the node limit, parse without a stack
+   overflow.
+
+Filed instead: a cap on the text a file may fill, and the ffmpeg seam for the cover's test
+(#273). Then: CI, scope, documents, close.

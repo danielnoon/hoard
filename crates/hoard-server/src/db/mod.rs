@@ -68,18 +68,21 @@ impl Database {
         let found = migrations::version(&writer).map_err(sqlite)?;
         let pending =
             usize::try_from(found).is_ok_and(|version| (1..migrations.len()).contains(&version));
-        if pending {
-            copies::write(&writer, path, found).map_err(|source| OpenError::Copy {
+        let copy = pending
+            .then(|| copies::write(&writer, path, found))
+            .transpose()
+            .map_err(|source| OpenError::Copy {
                 path: path.to_owned(),
                 source,
             })?;
-        }
         migrations::migrate(&mut writer, migrations).map_err(|source| OpenError::Migration {
             path: path.to_owned(),
             source,
         })?;
         // Only now: after a migration that failed, every copy stays.
-        if pending && let Err(error) = copies::prune(path, copies::KEPT) {
+        if let Some(copy) = copy
+            && let Err(error) = copies::prune(path, copies::KEPT, &copy)
+        {
             tracing::warn!("could not remove old copies of the database: {error}");
         }
         let inserts = Arc::new(Inserts::default());
@@ -1155,6 +1158,69 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_that_fails_part_way_leaves_no_temporary_file_or_journal() {
+        let scratch = Scratch::new();
+        let path = at_version_1(&scratch);
+        let mut connection = Connection::open(&path).unwrap();
+        // More than SQLite's page cache holds, so that the copy is written as it goes.
+        connection
+            .execute_batch(
+                "CREATE TABLE big (b BLOB) STRICT;
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 8)
+                 INSERT INTO big SELECT randomblob(1048576) FROM n;",
+            )
+            .unwrap();
+        let folder = scratch.path().join("backups");
+        let temporary = folder.join("hoard-0001.db.tmp");
+        let journal = folder.join("hoard-0001.db.tmp-journal");
+        // Stops the copy once some of it is written, with a journal beside it, as a full
+        // disk leaves them.
+        connection
+            .progress_handler(
+                1,
+                Some(move || {
+                    let there = std::fs::metadata(&temporary).is_ok_and(|file| file.len() > 0);
+                    if there {
+                        std::fs::write(&journal, b"cut off").unwrap();
+                    }
+                    there
+                }),
+            )
+            .unwrap();
+        let error = copies::write(&connection, &path, 1).unwrap_err();
+        assert!(error.to_string().contains("interrupted"), "{error}");
+        assert_eq!(backups(&scratch), [""; 0]);
+    }
+
+    #[test]
+    fn a_copy_that_cannot_take_its_name_leaves_no_temporary_file() {
+        let scratch = Scratch::new();
+        let path = at_version_1(&scratch);
+        // A file cannot be renamed onto a directory.
+        std::fs::create_dir_all(scratch.path().join("backups").join("hoard-0001.db")).unwrap();
+        let error = Database::open_with(&path, &[COUNTER, EXTRA]).unwrap_err();
+        assert!(matches!(error, OpenError::Copy { .. }), "{error:?}");
+        assert_eq!(backups(&scratch), ["hoard-0001.db"]);
+        assert_eq!(version_and_extra(&path), (1, false));
+    }
+
+    #[test]
+    fn the_copy_just_made_is_kept_though_three_of_higher_versions_are_there() {
+        let scratch = Scratch::new();
+        let path = at_version_1(&scratch);
+        let folder = scratch.path().join("backups");
+        std::fs::create_dir(&folder).unwrap();
+        for name in ["hoard-0002.db", "hoard-0003.db", "hoard-0004.db"] {
+            std::fs::write(folder.join(name), b"").unwrap();
+        }
+        drop(Database::open_with(&path, &[COUNTER, EXTRA]).unwrap());
+        assert_eq!(
+            backups(&scratch),
+            ["hoard-0001.db", "hoard-0003.db", "hoard-0004.db"]
+        );
+    }
+
+    #[test]
     fn a_failing_migration_leaves_the_copy_and_nothing_is_pruned() {
         let scratch = Scratch::new();
         let path = at_version_1(&scratch);
@@ -1225,10 +1291,11 @@ mod tests {
         for version in ["3", "9999", "10000", "0002", "10"] {
             std::fs::write(folder.join(format!("hoard-{version}.db")), b"").unwrap();
         }
-        copies::prune(&scratch.path().join(FILE), 3).unwrap();
+        let made = folder.join("hoard-0002.db");
+        copies::prune(&scratch.path().join(FILE), 3, &made).unwrap();
         assert_eq!(
             backups(&scratch),
-            ["hoard-10.db", "hoard-10000.db", "hoard-9999.db"]
+            ["hoard-0002.db", "hoard-10000.db", "hoard-9999.db"]
         );
     }
 
@@ -1253,7 +1320,11 @@ mod tests {
         let path = at_version_1(&scratch);
         let folder = scratch.path().join("backups");
         std::fs::create_dir(&folder).unwrap();
-        for name in ["hoard-0001.db", "hoard-0001.db.tmp"] {
+        for name in [
+            "hoard-0001.db",
+            "hoard-0001.db.tmp",
+            "hoard-0001.db.tmp-journal",
+        ] {
             std::fs::write(folder.join(name), b"cut off").unwrap();
         }
         drop(Database::open_with(&path, &[COUNTER, EXTRA]).unwrap());

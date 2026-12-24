@@ -116,22 +116,27 @@ named `NNNN-slug.sql`, listed in order in `db::migrations::MIGRATIONS`. The data
   owner's choices, 2026-12-24). A new library, and a database with nothing pending, are
   not copied. The copy is made with `VACUUM INTO` under a temporary name,
   `hoard-<NNNN>.db.tmp`, synced and then renamed, so a copy that is there is whole; it
-  replaces an earlier one of the same version. A copy it cannot write stops the server
+  replaces an earlier one of the same version. A copy that fails leaves neither that
+  file nor its `-journal`. A copy it cannot write stops the server
   before any migration has run, and where permissions or a read-only file system are
   why, as a library it cannot write does (exit status 4).
-- After the migrations succeed, the three copies of the highest versions are kept and
-  the other copies removed; files of other names in `backups/` are left alone. A removal
+- After the migrations succeed, three copies are kept: the one just made, whatever its
+  version, and the two others of the highest versions (owner's choice, 2026-12-24). The
+  other copies are removed; files of other names in `backups/` are left alone. A removal
   that fails is logged and the server starts. After a failed migration nothing is
   removed.
 - Only the database is copied: no migration touches the blob store, and
   [reconcile](#jobs) holds a file no row names for 30 days from when it finds it so, so a
-  copy put back before then loses no file. A copy is put back by hand:
+  copy put back before then loses no file, with one exception: a file whose item was
+  deleted for good (the Trash emptied, or one item deleted) after the copy was made is
+  gone at once and is not held, so its row comes back without its file. Putting a copy
+  back also undoes later changes to users and devices, so one removed since the copy was
+  made has access again. A copy is put back by hand:
   1. Quit the app, or stop the server.
   2. In the library's folder, move `hoard.db`, `hoard.db-wal` and `hoard.db-shm` away.
   3. Copy `backups/hoard-<NNNN>.db` to `hoard.db`.
   4. Start a Hoard that knows version `NNNN` or later, which migrates it again after
-     copying it. That copy takes the place of `hoard-<NNNN>.db`, and is removed like any
-     other if `backups/` holds three of higher versions.
+     copying it. That copy takes the place of `hoard-<NNNN>.db`.
 - A database whose version is higher than the server knows was written by a newer
   Hoard, and a negative one by none; the server refuses either and does not start. There
   are no down migrations: a database never goes back to an older version.
@@ -471,7 +476,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   for this step. Then, in one write, it deletes the `refused_items` rows older than 30
   days (`items::refuse::prune`; [Refusing](#from-a-file-to-a-ready-item)), a failure
   counting as one of the step's. So a database restored from an older backup loses no file for 30 days,
-  and putting the newer one back restores them with their thumbnails. A file it cannot
+  except the files of items deleted for good since the backup, which are gone at once and
+  are not held. Putting the newer one back restores the held files with their thumbnails. A file it cannot
   hold, put back or expire, or a thumbnail it cannot delete, is
   logged and counted, and the run goes on; at the end a count above 0 fails the run as
   retryable. A folder (or `held/`) it cannot list, or rows it cannot read, fail it at

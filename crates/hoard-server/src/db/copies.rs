@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 
-/// How many copies are kept: those of the highest versions.
+/// How many copies are kept: the one just made and those of the highest versions.
 pub(crate) const KEPT: usize = 3;
 
 /// The folder the copies of the database at `database` go in.
@@ -33,18 +33,20 @@ pub(crate) fn write(
         .create(&folder)?;
     let copy = folder.join(format!("hoard-{version:04}.db"));
     let temporary = copy.with_extension("db.tmp");
+    let mut journal = temporary.clone().into_os_string();
+    journal.push("-journal");
+    let leftovers = [temporary.as_path(), Path::new(&journal)];
     // `VACUUM INTO` refuses a file that is there, such as one a crash left.
-    match fs::remove_file(&temporary) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
-        _ => {}
+    for leftover in leftovers {
+        remove_if_there(leftover)?;
     }
-    // The cast keeps the bytes of a path that is not UTF-8.
-    connection.execute(
-        "VACUUM INTO CAST(?1 AS TEXT)",
-        [temporary.as_os_str().as_bytes()],
-    )?;
-    File::open(&temporary)?.sync_all()?;
-    fs::rename(&temporary, &copy)?;
+    write_under(connection, &temporary, &copy).inspect_err(|_| {
+        // What is half written may hold all the space that was free. The error to
+        // report is the copy's, whether or not this works.
+        for leftover in leftovers {
+            let _ = remove_if_there(leftover);
+        }
+    })?;
     File::open(&folder)?.sync_all()?;
     // The folder's own entry, when it was just made. An empty parent is the current
     // directory.
@@ -53,18 +55,38 @@ pub(crate) fn write(
     Ok(copy)
 }
 
-/// Removes all but the `kept` copies of the highest versions. A file whose name is not a
-/// copy's is left alone.
-pub(crate) fn prune(database: &Path, kept: usize) -> io::Result<()> {
+/// Writes the copy to `temporary`, syncs it and renames it to `copy`.
+fn write_under(connection: &Connection, temporary: &Path, copy: &Path) -> Result<(), CopyError> {
+    // The cast keeps the bytes of a path that is not UTF-8.
+    connection.execute(
+        "VACUUM INTO CAST(?1 AS TEXT)",
+        [temporary.as_os_str().as_bytes()],
+    )?;
+    File::open(temporary)?.sync_all()?;
+    Ok(fs::rename(temporary, copy)?)
+}
+
+fn remove_if_there(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Removes copies until `kept` remain: `made`, whatever its version, and those of the
+/// highest versions. A file whose name is not a copy's is left alone.
+pub(crate) fn prune(database: &Path, kept: usize, made: &Path) -> io::Result<()> {
     let mut copies = Vec::new();
     for entry in fs::read_dir(folder(database))? {
         let entry = entry?;
-        if let Some(version) = entry.file_name().to_str().and_then(version_of) {
+        if entry.path() != made
+            && let Some(version) = entry.file_name().to_str().and_then(version_of)
+        {
             copies.push((version, entry.path()));
         }
     }
     copies.sort_by(|a, b| b.cmp(a));
-    for (_, path) in copies.into_iter().skip(kept) {
+    for (_, path) in copies.into_iter().skip(kept.saturating_sub(1)) {
         fs::remove_file(path)?;
     }
     Ok(())

@@ -85,11 +85,8 @@ impl From<Error> for ApiFailure {
 /// The tag whose name or alias is `name`, ignoring case.
 pub fn resolve(connection: &Connection, name: &str) -> rusqlite::Result<Option<TagId>> {
     connection
-        .query_row(
-            "SELECT tag_id FROM tag_names WHERE folded = ?1",
-            [fold(name)],
-            |row| row.get(0).map(TagId),
-        )
+        .prepare_cached("SELECT tag_id FROM tag_names WHERE folded = ?1")?
+        .query_row([fold(name)], |row| row.get(0).map(TagId))
         .optional()
 }
 
@@ -106,15 +103,15 @@ pub(crate) fn add_named(
     let now = crate::accounts::now();
     let mut added = 0;
     for keyword in keywords {
-        let Ok(name) = valid_name(keyword) else {
-            continue;
+        let named = |text: &str| match valid_name(text) {
+            Ok(name) => resolve(tx, &name),
+            Err(_) => Ok(None),
         };
-        let mut found = resolve(tx, &name)?;
+        let mut found = named(keyword)?;
         if found.is_none()
-            && let Some((_, last)) = name.rsplit_once('|')
-            && let Ok(last) = valid_name(last)
+            && let Some((_, last)) = keyword.rsplit_once('|')
         {
-            found = resolve(tx, &last)?;
+            found = named(last)?;
         }
         if let Some(tag) = found {
             added += tx
@@ -991,6 +988,13 @@ mod tests {
         assert_eq!(carried(&db, a), [path]);
         assert_eq!(add_keywords(&mut db, a, &["Places|Zoo| HERON "]), 1);
         assert_eq!(carried(&db, a), [heron, path]);
+        // Also when the whole is no name: over-long, or a control character before it.
+        let long = format!("{}|Heron", "x".repeat(MAX_NAME_CHARS));
+        for (seed, keyword) in [(3, long.as_str()), (4, "Ani\tmals|Heron")] {
+            let c = item(&mut db, seed);
+            assert_eq!(add_keywords(&mut db, c, &[keyword]), 1, "{keyword:?}");
+            assert_eq!(carried(&db, c), [heron]);
+        }
         // Only the last name, and none of those before it.
         let b = item(&mut db, 2);
         assert_eq!(add_keywords(&mut db, b, &["Heron|Grey"]), 0);

@@ -1649,10 +1649,11 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   plan), so a very large tag's range costs more than All's. A unit test
   checks the plan.
 - **A file's keywords** (slice `file-tags`). `tags::add_named` puts on an item the tags
-  its picture's keywords name ([data-model.md](data-model.md#tags)): each keyword that is
-  a valid name is resolved, and one that names no tag and holds a `|` is resolved again
-  by its part after the last one (one over 128 characters or with a control character is
-  skipped whole). The pairs are recorded as added by who added the item; the item's row
+  its picture's keywords name ([data-model.md](data-model.md#tags)): each keyword is
+  resolved, and one that names no tag and holds a `|` is resolved again by its part after
+  the last one. What is no valid name (empty, over 128 characters, with a control
+  character) is not looked up, which does not stop the part after the last `|` from
+  being. The pairs are recorded as added by who added the item; the item's row
   is not touched, and no tag is made. The `probe` job calls it in its write, for a
   processing item only, so nothing is announced for it: the item is announced when it is
   ready.

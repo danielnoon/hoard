@@ -1235,6 +1235,8 @@ pub fn swaps_axes(orientation: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::blobs::BlobId;
+    use crate::items::{NewItem, NewVersion};
     use serde_json::json;
 
     fn report(value: serde_json::Value) -> Report {
@@ -1248,6 +1250,41 @@ mod tests {
     fn picture(codec: &str, frames: Option<&str>) -> serde_json::Value {
         json!({"codec_type": "video", "codec_name": codec, "width": 64, "height": 48,
                "nb_frames": frames, "disposition": {"attached_pic": 0}})
+    }
+
+    #[test]
+    fn keywords_tag_an_item_only_while_it_is_processing() {
+        let mut db = crate::accounts::new_database();
+        let tx = db.transaction().unwrap();
+        tags::create(&tx, "Cats", None, 1).unwrap();
+        let picture = NewVersion {
+            blob: Stored {
+                id: BlobId::of(b"picture"),
+                size: 1,
+            },
+            file_name: None,
+            media_type: None,
+            kind: Kind::Image,
+        };
+        let new = NewItem {
+            pages: vec![picture],
+            attachments: vec![],
+        };
+        let item = items::create(&tx, &new, 1).unwrap();
+        items::make_ready(&tx, item).unwrap();
+        let meta = Meta {
+            keywords: vec!["Cats".into()],
+            ..Meta::default()
+        };
+        let pairs = || -> i64 {
+            tx.query_row("SELECT count(*) FROM item_tags", [], |row| row.get(0))
+                .unwrap()
+        };
+        assert!(apply(&tx, item, &[], &meta, None).unwrap().is_none());
+        assert_eq!(pairs(), 0);
+        let gone = ItemId::new_v7(0, [0; 10]);
+        assert!(apply(&tx, gone, &[], &meta, None).unwrap().is_none());
+        assert_eq!(pairs(), 0);
     }
 
     #[test]

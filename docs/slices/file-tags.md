@@ -41,8 +41,8 @@ A new picture carries the library's existing tags that its keywords name.
 1. `embedded`: `xmp::Xmp` and `iptc::Iptc` gain the keywords as read; `Embedded` gains
    `keywords: Vec<String>`: XMP's then IPTC's, cleaned, without repeats, at most 1,000.
 2. `tags.rs`: `pub(crate) fn add_named(tx, item, keywords: &[String]) ->
-   Result<usize, ...>`: for each, `names::valid_name` (an invalid one is skipped) then
-   `resolve`; else, when it holds a `|`, the same for its part after the last one. Inserts
+   Result<usize, ...>`: for each, `names::valid_name` then `resolve`, an invalid one naming
+   no tag; else, when it holds a `|`, the same for its part after the last one. Inserts
    the pair as `change_item_noting` does, `added_by` the item's own `added_by`, and does
    not touch the item's row.
 3. `probe.rs`: `Meta` carries the keywords of the first page's default version when the
@@ -60,19 +60,10 @@ only existing tags; pictures only.
 
 ## State
 
-Built, 2026-12-23: steps 1 to 4. `cargo test -p hoard-server --lib` and `--test probe`
-pass, clippy and fmt are clean. CI not run yet.
+Built, 2026-12-23: steps 1 to 4. The review ran once (large, 2026-12-23, on 091920ac):
+no defect; its four hardening points are built. The tags and probe tests pass, clippy and
+fmt are clean. CI not run yet.
 
 ## Next step
 
-The review ran once (large, 2026-12-23, on 091920ac): no defect. Do its four hardening
-points; they are not reviewed again:
-
-1. `tags::add_named`: the part after the last `|` is looked up also when the whole
-   keyword is no valid name (over-long, or a control character in an earlier part). Unit
-   case; correct server.md's parenthesis and step 2 above.
-2. A unit test of `probe::apply` with keywords: a ready item gets no pair, an item that is
-   gone gives `None`.
-3. `tests/probe.rs`: an item of two pages, a plain picture and then `photoshop.jpg`, with
-   a tag of its keyword in the library, gets no tag.
-4. `tags::resolve` prepares its statement cached.
+Push and read CI.

@@ -948,6 +948,23 @@ async fn a_pictures_keywords_tag_it_with_the_tags_the_library_has() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn only_the_first_pages_keywords_tag_an_item() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    make_tag(&server, "Test Keyword 1", &[]).await;
+    let first = upload(&server, &picture(&dir, "a.png", 1), &[]).await;
+    let second = upload(&server, &sample("photoshop.jpg"), &[]).await;
+    let reply = commit_body(&server, json!({"uploads": [first, second]})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["item"].as_str().unwrap().to_owned();
+    probed(&server).await;
+    let found = item(&server, &id).await;
+    assert_eq!(found["processing"], false);
+    assert_eq!(found["pages"].as_array().unwrap().len(), 2);
+    assert_eq!(tag_names(&found), Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_keywords_tag_is_the_adders_and_no_edit_of_the_item() {
     let server = TestServer::start().await;
     make_tag(&server, "Test Keyword 1", &[]).await;

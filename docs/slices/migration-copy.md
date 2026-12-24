@@ -101,9 +101,9 @@ in `lib.rs`), unless it says otherwise.
 
 ## State
 
-Approved by the owner, 2026-12-24. Nothing is built.
+Built: `db::copies`, the call in `Database::open_with`, `OpenError::Copy`, its exit
+status, the tests and server.md. `cargo test -p hoard-server` and clippy pass.
 
 ## Next step
 
-Dispatch the implementer (medium) with the brief in
-`.agents/skills/run-track/implementer-brief.md`.
+Review (the orchestrator).

@@ -8,7 +8,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired and pruning old [pairing codes](auth.md#pairing), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests, in-flight commits, [deletes of an item for good](#trash) and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, SQLite unable to write the database, or SQLite unable to open it while the permissions of its directory or of its `-wal`, `-shm` or database file stop it being written); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, [copying](#migrations) a database that already holds a library first, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired and pruning old [pairing codes](auth.md#pairing), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests, in-flight commits, [deletes of an item for good](#trash) and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, its copy before migrating, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, SQLite unable to write the database, or SQLite unable to open it while the permissions of its directory or of its `-wal`, `-shm` or database file stop it being written); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
 | `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket (`NotFound` or `ConnectionRefused`) it says so and exits non-zero; any other socket error (such as permission denied or a path too long) or a server that does not answer within ten seconds (`invite::TIMEOUT`) prints that error; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
@@ -30,6 +30,9 @@ its mode.
 - `server.sock`, the [local socket](#listening), while the server runs.
 - `hoard.db`, the [database](#database-access), with SQLite's `hoard.db-wal` and
   `hoard.db-shm` beside it while the server runs.
+- `backups/`, mode 0700, made by the first [migration](#migrations) of a database that
+  already holds a library: the copies of the database made before migrating,
+  `hoard-<NNNN>.db`.
 - `blobs/`, the [blob store](#blob-store): files, byte-exact, addressed by
   `b3:<hash>` (BLAKE3, with the algorithm in the ID so another can be added), and
   `blobs/held/`, where [reconcile](#jobs) keeps for 30 days a file that no row names.
@@ -105,21 +108,30 @@ named `NNNN-slug.sql`, listed in order in `db::migrations::MIGRATIONS`. The data
   reference. Enforcement is back on before the server serves.
 - The database is put in WAL mode after migrating, so a database the server refuses is
   left as it was.
-- **Designed on 2026-12-24 and not built** (`migration-copy`,
-  [decision 0100](../decisions/0100-the-server-copies-the-database-before-it-migrates.md)):
-  before it applies pending migrations to a database that already holds a library, the
-  server writes a copy of the database into the library, named for the version the
-  database was at, and migrates only once the copy is complete. A new library, and a
-  database with nothing pending, are not copied. A copy it cannot write stops the
-  server as a library it cannot write does (exit status 4). It keeps the newest few
-  copies and removes the older ones. Only the database is copied: no migration touches
-  the blob store, and [reconcile](#jobs) holds a file no row names for 30 days from when
-  it finds it so, so a copy put back before then loses no file. Putting a copy back is done by hand
-  with the server stopped, and the slice writes the steps here. The copies go to
-  `backups/` in the library, named `hoard-<NNNN>.db` for the version the database was
-  at; the three newest are kept; a copy is made with `VACUUM INTO` under a temporary
-  name and renamed when complete, so a copy that is there is whole (owner's choices,
-  2026-12-24).
+- Before it applies pending migrations to a database that already holds a library (a
+  version of 1 or more), the server writes a complete copy of the database to
+  `backups/hoard-<NNNN>.db` in the library, `NNNN` being the version the database is at,
+  and migrates only once the copy is there (`db::copies`,
+  [decision 0100](../decisions/0100-the-server-copies-the-database-before-it-migrates.md);
+  owner's choices, 2026-12-24). A new library, and a database with nothing pending, are
+  not copied. The copy is made with `VACUUM INTO` under a temporary name,
+  `hoard-<NNNN>.db.tmp`, synced and then renamed, so a copy that is there is whole; it
+  replaces an earlier one of the same version. A copy it cannot write stops the server
+  before any migration has run, and where permissions or a read-only file system are
+  why, as a library it cannot write does (exit status 4).
+- After the migrations succeed, the three copies of the highest versions are kept and
+  the other copies removed; files of other names in `backups/` are left alone. A removal
+  that fails is logged and the server starts. After a failed migration nothing is
+  removed.
+- Only the database is copied: no migration touches the blob store, and
+  [reconcile](#jobs) holds a file no row names for 30 days from when it finds it so, so a
+  copy put back before then loses no file. A copy is put back by hand:
+  1. Quit the app, or stop the server.
+  2. In the library's folder, move `hoard.db`, `hoard.db-wal` and `hoard.db-shm` away.
+  3. Copy `backups/hoard-<NNNN>.db` to `hoard.db`.
+  4. Start a Hoard that knows version `NNNN` or later, which migrates it again after
+     copying it. That copy takes the place of `hoard-<NNNN>.db`, and is removed like any
+     other if `backups/` holds three of higher versions.
 - A database whose version is higher than the server knows was written by a newer
   Hoard, and a negative one by none; the server refuses either and does not start. There
   are no down migrations: a database never goes back to an older version.
@@ -2542,7 +2554,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs and enqueuing `reconcile`), its blob store, its thumbnails, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
 | `hoard_server::library` | The library directory and its lock; the `library` row; the library's name (`library::name`) |
 | `hoard_server::blobs` | The [blob store](#blob-store) and its [seam](#the-seam): `BlobId`, `BlobStore`, `BlobWriter`, `BlobReader`, and the gate's guards `Pin` and `Removal` |
-| `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, `db::add_functions` (the SQL functions every connection has: `hoard_fold`, `hoard_fold_value`, `hoard_sort_key`, `hoard_shuffle`, `hoard_name`, `hoard_key`, `hoard_blank`), and `db::migrations` with the runner and the list |
+| `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, `db::add_functions` (the SQL functions every connection has: `hoard_fold`, `hoard_fold_value`, `hoard_sort_key`, `hoard_shuffle`, `hoard_name`, `hoard_key`, `hoard_blank`), `db::migrations` with the runner and the list, and `db::copies`, the [copy made before migrating](#migrations) |
 | `crates/hoard-server/migrations/` | The numbered migrations |
 | `hoard_server::thumbnails` | The [thumbnails](#derivatives): `Thumbnails` (the files in `derivatives/`: `open`, `path`, `write`, `remove`, `list`; `AppState` and the jobs' `Context` hold one), `Size`, and the `MakeThumbnails` job with its pipeline in `thumbnails::make` and its sources in `thumbnails::decode` |
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `enqueue_unless_pending`, `kinds()` (every kind the server works) and the runner, `Jobs` |

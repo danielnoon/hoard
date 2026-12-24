@@ -45,7 +45,7 @@ use api::{AppState, InFlight};
 use auth::StrangerKeys;
 use blobs::BlobStore;
 use connections::Limits;
-use db::{Database, OpenError};
+use db::{CopyError, Database, OpenError};
 use events::Events;
 use jobs::{Jobs, Runner};
 use library::{Identity, Library, LibraryError};
@@ -474,25 +474,45 @@ impl StartError {
                 source: db::migrations::MigrationError::TooNew { .. },
                 ..
             }) => Some(ServeFailure::NewerLibrary),
-            StartError::Database(OpenError::Sqlite {
-                path,
-                source: rusqlite::Error::SqliteFailure(error, _),
-            }) => match error.code {
-                rusqlite::ErrorCode::ReadOnly | rusqlite::ErrorCode::PermissionDenied => {
-                    Some(ServeFailure::NotWritable)
+            StartError::Database(OpenError::Sqlite { path, source }) => {
+                sqlite_cannot_write(source, &[path])
+            }
+            StartError::Database(OpenError::Copy { path, source }) => match source {
+                CopyError::Io(source) => not_writable(source),
+                // The copy is written in its own folder, from the database.
+                CopyError::Sqlite(source) => {
+                    sqlite_cannot_write(source, &[path, &db::copies_folder(path).join(db::FILE)])
                 }
-                // SQLite gives this for more than permissions, a lack of descriptors
-                // among them.
-                rusqlite::ErrorCode::CannotOpen => {
-                    database_cannot_be_written(path).then_some(ServeFailure::NotWritable)
-                }
-                _ => None,
             },
             StartError::Database(_)
             | StartError::Random(_)
             | StartError::Endpoint(_)
             | StartError::Network(_) => None,
         }
+    }
+}
+
+/// The failure for an error of SQLite's that is about not being able to write, asking of
+/// `databases`, each a database's path, whether permissions are why it could not be
+/// opened.
+fn sqlite_cannot_write(
+    error: &rusqlite::Error,
+    databases: &[&Path],
+) -> Option<hoard_api::serve::ServeFailure> {
+    use hoard_api::serve::ServeFailure;
+    let rusqlite::Error::SqliteFailure(error, _) = error else {
+        return None;
+    };
+    match error.code {
+        rusqlite::ErrorCode::ReadOnly | rusqlite::ErrorCode::PermissionDenied => {
+            Some(ServeFailure::NotWritable)
+        }
+        // SQLite gives this for more than permissions, a lack of descriptors among them.
+        rusqlite::ErrorCode::CannotOpen => databases
+            .iter()
+            .any(|path| database_cannot_be_written(path))
+            .then_some(ServeFailure::NotWritable),
+        _ => None,
     }
 }
 
@@ -680,6 +700,56 @@ mod tests {
             },
         });
         assert_eq!(error.failure(), Some(ServeFailure::NewerLibrary));
+    }
+
+    fn copy_error(path: PathBuf, source: CopyError) -> StartError {
+        StartError::Database(OpenError::Copy { path, source })
+    }
+
+    fn copy_sqlite_error(path: PathBuf, code: i32) -> StartError {
+        let error = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None);
+        copy_error(path, CopyError::Sqlite(error))
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_written_is_not_writable() {
+        for kind in [
+            io::ErrorKind::PermissionDenied,
+            io::ErrorKind::ReadOnlyFilesystem,
+        ] {
+            let error = copy_error(path(), CopyError::Io(io_error(kind)));
+            assert_eq!(error.failure(), Some(ServeFailure::NotWritable), "{error}");
+        }
+        for code in [rusqlite::ffi::SQLITE_READONLY, rusqlite::ffi::SQLITE_PERM] {
+            let error = copy_sqlite_error(path(), code);
+            assert_eq!(error.failure(), Some(ServeFailure::NotWritable), "{error}");
+        }
+        for error in [
+            copy_error(
+                path(),
+                CopyError::Io(io_error(io::ErrorKind::AlreadyExists)),
+            ),
+            copy_sqlite_error(path(), rusqlite::ffi::SQLITE_FULL),
+        ] {
+            assert_eq!(error.failure(), None, "{error}");
+        }
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_opened_in_a_folder_that_cannot_be_written_is_not_writable() {
+        if root() {
+            return;
+        }
+        let scratch = Scratch::new();
+        let database = scratch.path().join("hoard.db");
+        let error = || copy_sqlite_error(database.clone(), rusqlite::ffi::SQLITE_CANTOPEN);
+        let backups = scratch.path().join("backups");
+        fs::create_dir(&backups).unwrap();
+        assert_eq!(error().failure(), None);
+        set_mode(&backups, 0o500);
+        let failure = error().failure();
+        set_mode(&backups, 0o700);
+        assert_eq!(failure, Some(ServeFailure::NotWritable));
     }
 
     #[test]

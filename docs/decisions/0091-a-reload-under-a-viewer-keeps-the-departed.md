@@ -1,4 +1,4 @@
-# 0084: A reload under an open viewer keeps the departed at their places
+# 0091: A reload under an open viewer keeps the departed at their places
 
 - Date: 2026-12-23
 - Status: Accepted

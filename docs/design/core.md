@@ -524,7 +524,7 @@ start one item late for each item that left before it. So:
   whenever it was asked for.
 - **A reload in the same order keeps the departed** while a viewer is open, whoever asked
   for it: the app, or the core for a change it could not place
-  ([decision 0084](../decisions/0084-a-reload-under-a-viewer-keeps-the-departed.md)). They
+  ([decision 0091](../decisions/0091-a-reload-under-a-viewer-keeps-the-departed.md)). They
   stay at their positions, the count is what the new reads say and the departed, and
   `position` and what a step shows stay as they were. An item loaded whose page is not
   read again yet departs, at a command's answer, from the position it was held at, as any

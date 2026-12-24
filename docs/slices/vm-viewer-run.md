@@ -79,7 +79,7 @@ is that position less the departed before it.
    - `held: BTreeSet<u32>`, pages not to ask for until a command is answered (step 4).
    - A generation (`begin_generation`) empties `held` and keeps `commands`; it keeps
      `departed` when a viewer is open and the order stays, and empties it otherwise
-     (replanned, decision 0084). A page kept over it is `placed`: its tiles are still at
+     (replanned, decision 0091). A page kept over it is `placed`: its tiles are still at
      their positions of the run, so an item on it departs as one read in this generation.
      The first read is dropped while a command that may change its total is out, for an
      item loaded or departed. An answer that holds a departed item, or a first one too
@@ -169,7 +169,7 @@ Kotlin is not built here: the CI job `android` builds it and runs its tests.
 
 - #297 and #191 are taken, #192 is not (owner, 2026-12-23).
 - A reload in the same order under an open viewer keeps the departed (owner, 2026-12-23,
-  decision 0084).
+  decision 0091).
 
 ## State
 
@@ -190,7 +190,7 @@ items whose command was answered well (`Data::accounted`), since the notice can 
 the reload the answer began and would show the pill.
 
 The question of what a viewer steps to after a reload is answered (owner, 2026-12-23): a
-reload in the same order keeps the departed at their places. Decision 0084 and `core.md`
+reload in the same order keeps the departed at their places. Decision 0091 and `core.md`
 ("A grid under an open viewer") are written to it. The owner had it land in this track,
 with no pull request of its own.
 

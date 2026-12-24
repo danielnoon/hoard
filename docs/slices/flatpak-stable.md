@@ -25,7 +25,8 @@ On the pull request:
   an existing tag of a public repository, lightweight and annotated, and fails for a
   missing one. (2026-12-24: cli/cli v2.60.0, lightweight; git/git v2.45.0, annotated, gave the
   commit and not the tag object; a missing tag gave HTTP 422 and exit 1.)
-- [ ] The README and gnome.md give the same commands, with the backup first.
+- [x] The README and gnome.md give the same commands, with the backup first. (2026-12-24:
+  compared line by line.)
 
 After the merge, by the orchestrator, listed in the pull request as not verified until then:
 
@@ -96,7 +97,17 @@ None yet.
 
 ## State
 
-Approved by the owner, 2026-12-24.
+Approved by the owner, 2026-12-24. Steps 1 to 5 are built (2026-12-24).
+
+- The test script passes in the container below with a made-up bundle that names Flathub
+  as its runtime repository, the move included (flatpak 1.16.6).
+- The step "Decide which branch this publishes" was run as written against public
+  repositories: `main`, a lightweight and an annotated tag, a tag at another commit, a
+  missing tag and two names it refuses.
+- Added to the plan's commands, in the README and gnome.md: a conditional `flatpak
+  remote-add --user` of Flathub. A `--user` install does not fetch the runtime through a
+  system-wide Flathub and fails with "runtime ... not found" (seen in the container).
+- Not seen: a tag's run, and `head_branch` holding the tag's name in it.
 
 For running the test script before CI does: never with this machine's own Flatpak, whose
 installed app, remotes and `~/.var/app/dev.beaw.Hoard` are the owner's. Use a throwaway
@@ -108,4 +119,4 @@ not run there soon, leave it to CI and say so. Files outside the worktree go in
 
 ## Next step
 
-Implement the plan, steps 1 to 5.
+The orchestrator's: push, read CI, review.

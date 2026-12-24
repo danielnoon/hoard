@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests flatpak-remote.sh as the publishing workflow uses it: a web server on this machine
 # stands in for GitHub Pages, and a throwaway key, made here and removed at the end, for
-# the signing key. A Flatpak client with a home of its own installs from the result.
+# the signing key. Flatpak clients with homes of their own install from the result.
 #
 #   .github/scripts/test-flatpak-remote.sh <bundle>
 #
@@ -104,12 +104,13 @@ verify() {
 tip() { ostree rev-parse --repo="$tmp/stranger" "$app/$1"; }
 commits() { ostree log --repo="$tmp/stranger" "$app/$1" | sed -n 's/^commit //p'; }
 
+# The folder of the client that `client` runs as.
+home=$tmp/client
 client() {
-  env HOME="$tmp/client" XDG_DATA_HOME="$tmp/client/data" \
-    XDG_CONFIG_HOME="$tmp/client/config" XDG_CACHE_HOME="$tmp/client/cache" \
-    XDG_STATE_HOME="$tmp/client/state" FLATPAK_USER_DIR="$tmp/client/flatpak" \
-    FLATPAK_SYSTEM_DIR="$tmp/client/system" FLATPAK_CONFIG_DIR="$tmp/client/etc" \
-    flatpak "$@"
+  env HOME="$home" XDG_DATA_HOME="$home/data" XDG_CONFIG_HOME="$home/config" \
+    XDG_CACHE_HOME="$home/cache" XDG_STATE_HOME="$home/state" \
+    FLATPAK_USER_DIR="$home/flatpak" FLATPAK_SYSTEM_DIR="$home/system" \
+    FLATPAK_CONFIG_DIR="$home/etc" flatpak "$@"
 }
 installed() { client info --user --show-commit dev.beaw.Hoard//main; }
 
@@ -142,11 +143,34 @@ client install --user --noninteractive --no-deps hoard dev.beaw.Hoard//main
 [ "$(installed)" = "$first" ] || fail "the client did not install the first commit"
 passed "a client installs from the .flatpakrepo"
 
-# Another branch, then a second publication of main.
-fixture 100
-publish stable "$tmp/fixture-100.flatpak" 100
+# Another branch, of the real bundle.
+publish stable "$bundle" 100
 verify
 stable=$(tip stable)
+
+# The move onto `stable` that the README gives, for an install from a bundle, whose branch
+# is `master` as a local build's is. The app's data is in the client's home.
+home=$tmp/mover
+mkdir "$home"
+client install --user --noninteractive --no-deps --bundle "$bundle"
+[ "$(client list --user --app --columns=branch)" = master ] || fail "the bundle is not master"
+data=$home/.var/app/dev.beaw.Hoard/data/library
+mkdir -p "${data%/*}"
+echo "a library to keep" >"$data"
+cp -a "$home/.var/app/dev.beaw.Hoard" "$home/hoard-backup"
+client remote-add --user --if-not-exists hoard "$url/hoard.flatpakrepo"
+client install --user --noninteractive --no-deps hoard dev.beaw.Hoard//stable
+client uninstall --user --noninteractive dev.beaw.Hoard//master
+[ "$(client list --user --app --columns=branch)" = stable ] || fail "not stable alone"
+[ "$(client info --user --show-origin dev.beaw.Hoard//stable)" = hoard ] \
+  || fail "stable is not from the remote"
+[ "$(client info --user --show-commit dev.beaw.Hoard//stable)" = "$stable" ] \
+  || fail "not the published stable"
+[ "$(cat "$data")" = "a library to keep" ] || fail "the data did not survive the move"
+passed "an install from a bundle moves onto stable and keeps its data"
+home=$tmp/client
+
+# A second publication of main.
 fixture 2
 cp -r "$www/hoard" "$tmp/older"
 publish main "$tmp/fixture-2.flatpak" 2

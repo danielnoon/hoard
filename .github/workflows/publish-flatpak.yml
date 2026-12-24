@@ -1,5 +1,6 @@
-# Publishes the Flatpak that a passed CI run on main built, to Hoard's Flatpak remote on
-# GitHub Pages. Design: docs/design/tooling.md, "The Flatpak remote".
+# Publishes the Flatpak that a passed CI run built, to Hoard's Flatpak remote on GitHub
+# Pages: a run on main to the branch `main`, a run of a tag `v*` to the branch `stable`.
+# Design: docs/design/tooling.md, "The Flatpak remote".
 #
 # GitHub runs this file from main's copy, whatever commit the finished run was of, so the
 # steps beside the signing key are always ones that were merged. Nothing here runs code
@@ -19,14 +20,16 @@ defaults:
 
 jobs:
   publish:
-    # The branch's name proves nothing by itself, since a tag can be called main: the
-    # step "Check that the commit is on main" does.
+    # `head_branch` is the name of the branch or of the tag, and proves nothing by itself:
+    # a tag can be called main, and a branch v1. The steps "Check that the commit is on
+    # main" and "Decide which branch this publishes" do.
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.path == '.github/workflows/ci.yml' &&
-      github.event.workflow_run.head_branch == 'main'
+      (github.event.workflow_run.head_branch == 'main' ||
+      startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
     # Each publication starts from the last one, so they run one at a time. Up to 100
     # wait; GitHub cancels a further one, and does not promise the order. The step
@@ -65,6 +68,29 @@ jobs:
           status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$HEAD_SHA...$GITHUB_SHA" --jq .status)
           echo "from $HEAD_SHA to main: $status"
           [ "$status" = ahead ] || [ "$status" = identical ]
+      # Anything but main must be a tag that is at the run's commit now. The name comes
+      # through the environment, never written into the script.
+      - name: Decide which branch this publishes
+        id: target
+        env:
+          NAME: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          if [ "$NAME" = main ]; then
+            branch=main
+          else
+            if ! [[ $NAME =~ ^v[0-9A-Za-z._+-]+$ ]]; then
+              echo "::error::neither main nor a tag this publishes"
+              exit 1
+            fi
+            # The commit the tag names, for an annotated tag too.
+            commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$NAME" --jq .sha)
+            if [ "$commit" != "$HEAD_SHA" ]; then
+              echo "::error::the tag $NAME is at $commit, not at $HEAD_SHA"
+              exit 1
+            fi
+            branch=stable
+          fi
+          echo "branch=$branch" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: hoard-x86_64.flatpak
@@ -135,8 +161,10 @@ jobs:
       # A rerun of an old run must not move the branch back.
       - name: Decide whether this build is newer than the published one
         id: decide
+        env:
+          BRANCH: ${{ steps.target.outputs.branch }}
         run: |
-          source=$(.github/scripts/flatpak-remote.sh source "$RUNNER_TEMP/site" main)
+          source=$(.github/scripts/flatpak-remote.sh source "$RUNNER_TEMP/site" "$BRANCH")
           status=ahead
           if [ -n "$source" ]; then
             status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$source...$HEAD_SHA" --jq .status)
@@ -154,8 +182,9 @@ jobs:
         if: steps.decide.outputs.publish == 'true'
         env:
           URL: ${{ steps.address.outputs.url }}
+          BRANCH: ${{ steps.target.outputs.branch }}
         run: |
-          .github/scripts/flatpak-remote.sh add "$RUNNER_TEMP/site" "$URL" main \
+          .github/scripts/flatpak-remote.sh add "$RUNNER_TEMP/site" "$URL" "$BRANCH" \
             "$RUNNER_TEMP/build" "$HEAD_SHA"
           record=$(.github/scripts/flatpak-remote.sh record "$RUNNER_TEMP/site")
           echo "record=$record" | tee -a "$GITHUB_OUTPUT"

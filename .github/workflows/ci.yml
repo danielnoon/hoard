@@ -1,12 +1,13 @@
-# Everything `cargo xtask check` runs, on every pull request and on every push to main.
+# Everything `cargo xtask check` runs, on every pull request, every push to main and every
+# push of a tag `v*`.
 # Design: docs/design/tooling.md.
 #
 # The job named `ci` is the one check branch protection requires. It runs last, always,
 # and fails if any other job failed. Jobs that a change cannot affect are skipped by the
 # `changes` job, and a skipped job counts as passing.
 #
-# A run that passed on main starts publish-flatpak.yml, which publishes the bundle the
-# `flatpak` job uploaded.
+# A run that passed on main or on such a tag starts publish-flatpak.yml, which publishes
+# the bundle the `flatpak` job uploaded.
 name: ci
 
 on:
@@ -17,14 +18,15 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+    tags: ['v*']
 
 permissions:
   contents: read
 
-# A newer push to a pull request replaces its running check; every commit on main gets
-# its own run and is never cancelled.
+# A newer push to a pull request replaces its running check. Every commit on main gets
+# its own run, and so does a tag, even of a commit that main's run is checking.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: true
 
 defaults:
@@ -45,8 +47,8 @@ jobs:
       for_main: ${{ steps.aim.outputs.for_main }}
     steps:
       # A draft pull request is a track with a slice still open, whose slice file is
-      # meant to exist: only a ready pull request and a push to main are held to
-      # --for-main. The pull request is asked for its state now, because the event can
+      # meant to exist: only a ready pull request and a push (to main, or of a tag) are
+      # held to --for-main. The pull request is asked for its state now, because the event can
       # be stale: a push and "ready for review" made together each start a run, and the
       # one left running may be the push's, whose event still says draft. Anything but
       # a clear "draft" is held to --for-main.
@@ -82,7 +84,7 @@ jobs:
               | .github/scripts/changed-areas.sh \
               | tee -a "$GITHUB_OUTPUT"
           else
-            # On main, run everything.
+            # On a push, run everything.
             .github/scripts/changed-areas.sh --all | tee -a "$GITHUB_OUTPUT"
           fi
 

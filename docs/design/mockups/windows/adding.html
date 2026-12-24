@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Windows: adding files</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/fluent.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panels { display: flex; gap: 24px; align-items: flex-start; }
+.panel { position: relative; }
+.stack { display: flex; flex-direction: column; gap: 20px; } .stack > div { position: relative; }
+.urow { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 8px; } .urow .t { flex: 1; min-width: 0; line-height: 1.3; } .urow small { display: block; color: var(--dim); font-size: 12px; }
+
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="42">
+<div class="stage">
+<div class="panels">
+<div class="panel"><p class="cap">The add menu, and files on their way</p>
+<div class="mock win" style="width:1040px;height:660px">
+  <div class="titlebar"><span class="tbtn"><i data-i="back"></i></span><span class="tbtn"><i data-i="menu"></i></span><span class="appicon"></span><span class="name">Hoard</span><div class="center"><div class="entry" style="width:400px"><span class="placeholder grow">Search</span><i data-i="search"></i></div></div><span class="btn accent split"><span><i data-i="plus"></i>Add files</span><span><i class="chev" data-i="down"></i></span></span><div class="caption"><b><i data-i="min"></i></b><b><i data-i="max"></i></b><b><i data-i="close"></i></b></div></div>
+  <div class="frame"><div class="navpane"><div class="nitem" style="height:52px;margin-bottom:6px;background:var(--fill-subtle)"><i data-i="pc"></i><span class="label" style="line-height:1.25"><b style="font-weight:600">Studio</b><br><small class="dim" style="font-size:12px">On this PC</small></span><i data-i="down" style="width:10px;height:10px;opacity:.7"></i></div><div class="nav-list"><div class="nitem"><i data-i="library"></i><span class="label">All</span></div><div class="nitem"><i data-i="inbox"></i><span class="label">Inbox</span><span class="badge-count">128</span></div><div class="nitem"><i data-i="tag"></i><span class="label">Tags</span></div><div class="nitem"><i data-i="trash"></i><span class="label">Trash</span></div><h6>Collections<span class="spacer"></span><span class="btn subtle icon" style="width:28px;height:28px"><i data-i="plus" style="width:12px;height:12px"></i></span></h6><div class="nitem selected"><i data-i="collection"></i><span class="label">Reference</span></div><div class="nitem"><i data-i="collection"></i><span class="label">Wallpapers</span></div><div class="nitem"><i data-i="collection"></i><span class="label">Memes</span></div><div class="nitem"><i data-i="smart"></i><span class="label">Untagged videos</span></div></div><div class="nav-sep"></div><div class="nitem" style="height:56px;align-items:flex-start;padding-top:8px;flex-direction:column;gap:6px;background:var(--fill-subtle)"><div style="display:flex;width:100%"><span style="flex:1">Adding 7 of 12</span><span class="dim" style="font-size:12px">40 seconds left</span></div><div class="progress" style="width:100%"><b style="width:58%"></b></div></div><div class="nav-sep"></div><div class="nitem"><i data-i="share"></i><span class="label">Share with other devices</span></div><div class="nitem"><i data-i="settings"></i><span class="label">Settings</span></div></div>
+    <div class="content">
+      <div class="toolbar" style="padding:0 16px 0 20px;height:56px"><span class="subtitle">Reference</span><span class="dim" style="margin-left:12px">3 collections, 214 items</span><span class="spacer"></span><span class="btn"><i data-i="sort"></i>Sort and view<i class="chev" data-i="down"></i></span></div>
+      <div class="body" style="padding:0 20px 20px"><div class="grid" style="--cols:4;--gap:12px" data-tiles="12" data-seed="4"></div></div>
+    </div>
+  </div>
+  <div class="flyout" style="left:716px;top:44px;width:270px"><div class="menu-item">Add files…<span class="accel">Ctrl+O</span></div><div class="menu-item">Add folder…</div><div class="menu-item">Add with options…<span class="accel">Ctrl+Shift+O</span></div><div class="menu-sep"></div><div class="menu-item">New collection…<span class="accel">Ctrl+Shift+N</span></div></div>
+  <div class="flyout" style="left:292px;top:250px;width:390px;padding:8px">
+    <div style="display:flex;align-items:center;padding:4px 8px 8px"><b style="font-weight:600;flex:1">Adding 12 files</b><span class="btn">Cancel all</span></div>
+    <div class="urow"><i data-i="image"></i><div class="t">hands-ref-07.png<small>Added</small></div><i data-i="check"></i></div>
+    <div class="urow"><i data-i="video"></i><div class="t">harbour at dusk.mov<small>Converting, 40 %</small></div><span class="ring small"></span></div>
+    <div class="urow"><i data-i="image"></i><div class="t">study-12.jpg<small>Already in the library</small></div><span class="btn subtle link">Show</span></div>
+    <div class="urow"><i data-i="image"></i><div class="t">notes.pdf<small style="color:var(--destructive)">Couldn’t be added: Hoard takes pictures, video and sound</small></div></div>
+    <div class="urow"><i data-i="music"></i><div class="t">field-recording.flac<small>86 of 131 MB</small></div><span class="ring small"></span><i data-i="close" style="width:10px;height:10px"></i></div>
+    <div class="urow"><i data-i="image"></i><div class="t">sketch-03.png<small>Waiting</small></div><i data-i="close" style="width:10px;height:10px"></i></div>
+  </div>
+  <b class="co" style="left:694px;top:13px">1</b><b class="co" style="left:994px;top:100px">2</b><b class="co" style="left:262px;top:500px">3</b><b class="co" style="left:690px;top:262px">4</b><b class="co" style="left:690px;top:420px">5</b>
+</div></div>
+<div class="panel stack">
+ <div><p class="cap">Files dragged over the window</p>
+ <div class="mock win" style="width:520px;height:200px"><div class="frame"><div class="content flat" style="position:relative"><div class="body" style="padding:12px 16px;opacity:.5"><div class="grid" style="--cols:5;--gap:10px" data-tiles="10" data-seed="4"></div></div><div style="position:absolute;inset:8px;border:2px dashed var(--accent-bg);border-radius:8px;background:rgba(0,95,184,.12);display:grid;place-items:center"><div style="background:var(--accent-bg);color:#fff;border-radius:4px;padding:10px 18px;display:flex;gap:10px;align-items:center;font-weight:600"><i data-i="upload"></i>Drop to add 12 files</div></div></div></div>
+ <b class="co" style="left:110px;top:86px">6</b></div></div>
+ <div><p class="cap">When a batch has finished, window in front</p>
+ <div class="mock win" style="width:520px;height:96px"><div class="frame"><div class="content flat" style="position:relative"><div class="infobar float" style="bottom:24px"><span>10 items added</span><span class="btn" style="margin-left:8px">Show</span><span class="x"><i data-i="close"></i></span></div></div></div>
+ <b class="co" style="left:120px;top:34px">7</b></div></div>
+ <div><p class="cap">Window not in front: Windows’ own surfaces</p>
+ <div class="mock desk" style="width:520px;height:230px;border-radius:8px">
+   <div class="win" style="position:absolute;right:12px;top:14px;width:340px;padding:14px 16px;gap:10px;box-shadow:0 8px 20px rgba(0,0,0,.35)"><div style="display:flex;align-items:center;gap:8px;font-size:12px"><span class="titlebar" style="height:auto;padding:0"><span class="appicon" style="margin:0"></span></span>Hoard<span style="flex:1"></span><i data-i="more"></i><i data-i="close" style="width:10px;height:10px"></i></div><div><b style="font-weight:600">12 items added</b><br><span class="dim">They are in the Inbox.</span></div><div style="display:flex"><span class="btn" style="flex:1">Show</span></div></div>
+   <div class="taskbar" style="position:absolute;left:0;right:0;bottom:0;justify-content:center;gap:6px"><span class="tray"><i data-i="library"></i></span><span class="tray"><i data-i="search"></i></span><span class="tray hover" style="position:relative;width:40px;height:40px"><span class="appicon" style="width:22px;height:22px;border-radius:5px;background:linear-gradient(135deg,#8a6fd1,#4a8fe0)"></span><span style="position:absolute;left:6px;right:6px;bottom:2px;height:3px;border-radius:2px;background:rgba(0,0,0,.2)"><b style="display:block;width:58%;height:100%;background:#0f7b0f;border-radius:2px"></b></span></span><span class="tray"><i data-i="folder"></i></span></div>
+ </div>
+ <b class="co" style="left:140px;top:80px">8</b><b class="co" style="left:300px;top:196px">9</b></div>
+</div>
+</div>
+</div>
+<ol class="notes">
+  <li>Add files opens Windows' file picker, for pictures, video and sound; what is chosen starts uploading at once.</li>
+  <li>The arrow's menu: Add files, Add folder (a picker takes files or folders, never both), Add with options, which gathers files and takes tags and collections for all of them, and New collection.</li>
+  <li>Progress at the foot of the navigation pane, only while files are added or a failure has not been looked at. With the pane narrowed to icons it is a ring. A click opens the list.</li>
+  <li>The list: a row a file, with what it is doing and what can be done. Cancel all stops everything unfinished.</li>
+  <li>A file the library does not take says why, and has no Try again.</li>
+  <li>Dropping files or folders anywhere on the window adds them. Ctrl+V adds files or a picture from the clipboard.</li>
+  <li>A finished batch, with the window in front: the same short message as an undo's, with Show, which opens the Inbox.</li>
+  <li>With the window closed, minimised or behind another: a Windows notification, once per batch, with Show.</li>
+  <li>Hoard's button on the taskbar carries the batch's progress while the window exists, as File Explorer's does for a copy.</li>
+</ol>
+</body>
+</html>

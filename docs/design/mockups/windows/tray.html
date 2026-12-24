@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Windows: the notification area</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/fluent.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panels { display: flex; gap: 24px; align-items: flex-start; }
+.panel { position: relative; }
+
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="54">
+<div class="stage">
+<div class="panels">
+<div class="panel"><p class="cap">The icon and its menu</p>
+<div class="mock desk" style="width:520px;height:330px;border-radius:8px">
+  <div class="win" style="position:absolute;right:120px;bottom:60px;width:230px;padding:4px;box-shadow:0 8px 20px rgba(0,0,0,.35);background:var(--flyout-bg)"><div class="menu-item"><b style="font-weight:600">Open Hoard</b></div><div class="menu-item"><span class="dim">Shared on the network</span></div><div class="menu-sep"></div><div class="menu-item">Quit Hoard</div></div>
+  <div class="taskbar" style="position:absolute;left:0;right:0;bottom:0"><span class="tray"><i data-i="up"></i></span><span class="tray hover"><span class="appicon" style="width:16px;height:16px;border-radius:4px;background:linear-gradient(135deg,#8a6fd1,#4a8fe0);display:block"></span></span><span class="tray"><i data-i="wifi"></i></span><span class="tray"><i data-i="volume"></i></span><span class="clock">14:03<br>23/12/2026</span></div>
+  <b class="co" style="left:358px;top:276px">1</b><b class="co" style="left:140px;top:150px">2</b><b class="co" style="left:140px;top:186px">3</b><b class="co" style="left:140px;top:232px">4</b>
+</div></div>
+<div class="panel"><p class="cap">The first time the window is closed</p>
+<div class="mock desk" style="width:520px;height:330px;border-radius:8px">
+  <div class="win" style="position:absolute;right:12px;bottom:62px;width:350px;padding:14px 16px;gap:8px;box-shadow:0 8px 20px rgba(0,0,0,.35)"><div style="display:flex;align-items:center;gap:8px;font-size:12px"><span class="appicon" style="width:16px;height:16px;border-radius:4px;background:linear-gradient(135deg,#8a6fd1,#4a8fe0);display:block"></span>Hoard<span style="flex:1"></span><i data-i="more"></i><i data-i="close" style="width:10px;height:10px"></i></div><div style="line-height:1.4"><b style="font-weight:600">Hoard is still running</b><br><span class="dim">Your library stays reachable. Open or quit Hoard from its icon in the notification area.</span></div></div>
+  <div class="win" style="position:absolute;right:150px;bottom:56px;width:120px;padding:10px;flex-direction:row;gap:14px;flex-wrap:wrap;background:var(--flyout-bg);box-shadow:0 8px 20px rgba(0,0,0,.35);display:none"></div>
+  <div class="taskbar" style="position:absolute;left:0;right:0;bottom:0"><span class="tray hover"><i data-i="up"></i></span><span class="tray"><i data-i="wifi"></i></span><span class="tray"><i data-i="volume"></i></span><span class="clock">14:03<br>23/12/2026</span></div>
+  <b class="co" style="left:140px;top:176px">5</b><b class="co" style="left:336px;top:276px">6</b>
+</div></div>
+</div>
+</div>
+<ol class="notes">
+  <li>Hoard's icon in the notification area, while Hoard runs a library on this PC. A click, or a double-click, opens the window. Resting the pointer on it gives "Hoard" and one line of status.</li>
+  <li>The menu, on a right-click: Open Hoard, the default.</li>
+  <li>The status, which only shows: Library running; Shared on the network; Adding 5 files; Starting the library; Library stopped.</li>
+  <li>Quit Hoard stops the library. With files still being added it brings the window up and asks first.</li>
+  <li>Once, the first time closing the window leaves Hoard running: a Windows notification that says so and where to find it.</li>
+  <li>Windows keeps a new icon in the overflow behind this arrow until the user drags it out; an app cannot. The notice is there because of that.</li>
+</ol>
+</body>
+</html>

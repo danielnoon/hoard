@@ -133,6 +133,10 @@ What this makes easy, what it makes hard, what must be watched.
 | [0090](0090-the-windows-apps-library-is-removed-with-the-app.md) | The Windows app's library is removed with the app, as the GNOME app's is | Accepted |
 | [0091](0091-a-reload-under-a-viewer-keeps-the-departed.md) | A reload under an open viewer keeps the items this device took out at their places | Accepted |
 | [0092](0092-what-a-files-own-metadata-fills.md) | What a file's own metadata fills: a photo's title, description, artist and rating, a sound's cover, and tags that exist | Accepted |
+| [0093](0093-the-frame-of-the-windows-app.md) | The Windows app asks on a new install, pairs by link, and names its library at the head of the pane | Accepted |
+| [0094](0094-the-windows-app-draws-three-controls-itself.md) | The Windows app draws its search box, its player's bar and its short messages itself, and keeps GNOME's keys | Accepted |
+| [0095](0095-what-the-windows-app-shows-outside-its-window.md) | Outside its window the Windows app shows media controls, taskbar progress, a tray menu of three items, and can keep the PC awake | Accepted |
+| [0096](0096-the-windows-apps-strings-are-a-generated-c-sharp-class.md) | The Windows app's strings are a generated C# class, not Windows resources | Accepted |
 | [0097](0097-a-401-is-believed-from-an-address-that-just-proved-itself.md) | A 401 at a plain-HTTP address is believed only from one that has just proved itself | Accepted |
 | [0098](0098-the-local-networks-page-covers-every-place.md) | Without the local network permission, its page covers every place and can be dismissed to a banner | Accepted |
 | [0099](0099-ci-publishes-the-flatpak-to-a-signed-remote.md) | CI publishes the Flatpak to a signed remote, with a `main` branch for every merge and a `stable` branch for each `v*` tag | Accepted |

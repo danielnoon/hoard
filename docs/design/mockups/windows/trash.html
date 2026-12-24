@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Windows: the Trash, and an item's state</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/fluent.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panels { display: flex; gap: 24px; align-items: flex-start; }
+.panel { position: relative; }
+.stack { display: flex; flex-direction: column; gap: 20px; } .stack > div { position: relative; }
+.urow { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 8px; } .urow .t { flex: 1; min-width: 0; line-height: 1.3; } .urow small { display: block; color: var(--dim); font-size: 12px; }
+
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="40">
+<div class="stage">
+<div class="panels">
+<div class="panel"><p class="cap">The Trash, for an admin</p>
+<div class="mock win" style="width:1040px;height:660px">
+  <div class="titlebar"><span class="tbtn"><i data-i="back"></i></span><span class="tbtn"><i data-i="menu"></i></span><span class="appicon"></span><span class="name">Hoard</span><div class="center"></div><span class="btn accent split"><span><i data-i="plus"></i>Add files</span><span><i class="chev" data-i="down"></i></span></span><div class="caption"><b><i data-i="min"></i></b><b><i data-i="max"></i></b><b><i data-i="close"></i></b></div></div>
+  <div class="frame"><div class="navpane"><div class="nitem" style="height:52px;margin-bottom:6px;background:var(--fill-subtle)"><i data-i="pc"></i><span class="label" style="line-height:1.25"><b style="font-weight:600">Studio</b><br><small class="dim" style="font-size:12px">On this PC</small></span><i data-i="down" style="width:10px;height:10px;opacity:.7"></i></div><div class="nav-list"><div class="nitem"><i data-i="library"></i><span class="label">All</span></div><div class="nitem"><i data-i="inbox"></i><span class="label">Inbox</span><span class="badge-count">128</span></div><div class="nitem"><i data-i="tag"></i><span class="label">Tags</span></div><div class="nitem selected"><i data-i="trash"></i><span class="label">Trash</span></div><h6>Collections<span class="spacer"></span><span class="btn subtle icon" style="width:28px;height:28px"><i data-i="plus" style="width:12px;height:12px"></i></span></h6><div class="nitem"><i data-i="collection"></i><span class="label">Reference</span></div><div class="nitem"><i data-i="collection"></i><span class="label">Wallpapers</span></div><div class="nitem"><i data-i="collection"></i><span class="label">Memes</span></div><div class="nitem"><i data-i="smart"></i><span class="label">Untagged videos</span></div></div><div class="nav-sep"></div><div class="nitem"><i data-i="share"></i><span class="label">Share with other devices</span></div><div class="nitem"><i data-i="settings"></i><span class="label">Settings</span></div></div>
+    <div class="content">
+      <div class="toolbar" style="padding:0 16px 0 20px;height:56px"><span class="subtitle">Trash</span><span class="dim" style="margin-left:12px">214 items</span><span class="spacer"></span><span class="btn">Empty Trash…</span><span class="btn" style="margin-left:4px"><i data-i="sort"></i>Sort and view<i class="chev" data-i="down"></i></span></div>
+      <div class="body" style="padding:0 20px 20px"><div class="grid" style="--cols:4;--gap:12px" data-tiles="12" data-seed="8"></div>
+      <div class="flyout" style="left:230px;top:150px;width:290px"><div class="menu-item hover">Open</div><div class="menu-item">Details<span class="accel">Alt+Enter</span></div><div class="menu-sep"></div><div class="menu-item">Copy<span class="accel">Ctrl+C</span></div><div class="menu-item">Open in another app…</div><div class="menu-sep"></div><div class="menu-item">Restore</div><div class="menu-item">Delete permanently…<span class="accel">Delete</span></div></div></div>
+    </div>
+  </div>
+  <b class="co" style="left:250px;top:212px">1</b><b class="co" style="left:560px;top:30px">2</b><b class="co" style="left:480px;top:64px">3</b><b class="co" style="left:736px;top:98px">4</b><b class="co" style="left:814px;top:330px">5</b>
+</div></div>
+<div class="panel stack">
+ <div><p class="cap">Deleting asks first</p>
+ <div class="mock win" style="width:560px;height:300px"><div class="scrim" style="position:absolute"><div class="dialog" style="width:440px"><div class="dbody"><h3>Permanently delete “hands-ref-07.png”?</h3><p>It will be removed from the library with its files. This can’t be undone.</p></div><div class="dfoot"><span class="btn destructive">Delete</span><span class="btn" style="outline:2px solid var(--fg);outline-offset:1px">Cancel</span></div></div></div>
+ <b class="co" style="left:76px;top:226px">6</b><b class="co" style="left:290px;top:226px">7</b></div></div>
+ <div><p class="cap">Moving to the Trash does not: it can be undone</p>
+ <div class="mock win" style="width:560px;height:150px"><div class="frame"><div class="content flat" style="position:relative"><div class="body" style="padding:12px 16px"><div class="grid" style="--cols:5;--gap:10px" data-tiles="5" data-seed="3"></div></div><div class="infobar float"><span>“hands-ref-07.png” moved to Trash</span><span class="btn" style="margin-left:8px">Undo</span><span class="x"><i data-i="close"></i></span></div></div></div>
+ <b class="co" style="left:108px;top:76px">8</b></div></div>
+ <div><p class="cap">While the Trash is emptied</p>
+ <div class="mock win" style="width:560px;height:72px;justify-content:center"><div class="toolbar" style="padding:0 16px 0 20px"><span class="subtitle">Trash</span><span class="dim" style="margin-left:12px">1640 items</span><span class="spacer"></span><span class="ring small"></span><span style="margin-left:8px">Emptying… 500 of 2140</span></div>
+ <b class="co" style="left:300px;top:8px">9</b></div></div>
+</div>
+</div>
+</div>
+<ol class="notes">
+  <li>The Trash is the fourth place, for someone who may triage. It has no count.</li>
+  <li>The Trash cannot be searched: the title bar has no search box while it is shown. Add files stays, and what is added goes to the Inbox.</li>
+  <li>The row above the grid: the place's name and how many items it holds, most recently trashed first.</li>
+  <li>Empty Trash, for an admin. It asks first, as deleting one item does.</li>
+  <li>A tile's menu in the Trash ends with Restore and, for an admin, Delete permanently. Elsewhere it ends with Mark as triaged, in the Inbox, and Move to Trash.</li>
+  <li>The button that deletes is at the left, as Windows places the action, and named for what it does.</li>
+  <li>Cancel is the default and Escape's: Enter pressed at once deletes nothing.</li>
+  <li>After Move to Trash and Mark as triaged a short message at the foot of the window says what was done, with Undo, for five seconds. Ctrl+Z does the same while it shows. It is the app's own: Windows has no stock message of this kind.</li>
+  <li>The progress of an emptying shows where the button was, on every device that shows the Trash.</li>
+</ol>
+</body>
+</html>

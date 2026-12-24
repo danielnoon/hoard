@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Windows: search</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/fluent.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panels { display: flex; gap: 24px; align-items: flex-start; }
+.panel { position: relative; }
+.seg { display: inline-flex; height: 32px; border-radius: 4px; background: var(--fill-subtle); box-shadow: inset 0 0 0 1px var(--border); padding: 3px; gap: 2px; }
+.seg b { font-weight: 400; padding: 0 12px; border-radius: 3px; display: inline-flex; align-items: center; }
+.seg b.on { background: var(--card-bg); box-shadow: 0 0 0 1px var(--border); font-weight: 600; }
+.sug b { font-weight: 600; }
+.old { opacity: .45; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="22">
+<div class="stage">
+<div class="panels">
+<div class="panel"><p class="cap">Typing, in a collection</p>
+<div class="mock win" style="width:1100px;height:680px">
+  <div class="titlebar">
+    <span class="tbtn"><i data-i="back"></i></span><span class="tbtn"><i data-i="menu"></i></span>
+    <span class="appicon"></span><span class="name">Hoard</span>
+    <div class="center"><div class="entry focus" style="width:440px"><span>hands ske</span><span class="caret"></span><span class="grow"></span><i data-i="close" style="width:10px;height:10px"></i><i data-i="search"></i></div></div>
+    <span class="btn accent split"><span><i data-i="plus"></i>Add files</span><span><i class="chev" data-i="down"></i></span></span><div class="caption"><b><i data-i="min"></i></b><b><i data-i="max"></i></b><b><i data-i="close"></i></b></div>
+  </div>
+  <div class="frame">
+    <div class="navpane">
+      <div class="nitem" style="height:52px;margin-bottom:6px;background:var(--fill-subtle)"><i data-i="pc"></i><span class="label" style="line-height:1.25"><b style="font-weight:600">Studio</b><br><small class="dim" style="font-size:12px">On this PC</small></span><i data-i="down" style="width:10px;height:10px;opacity:.7"></i></div>
+      <div class="nav-list">
+        <div class="nitem"><i data-i="library"></i><span class="label">All</span></div>
+        <div class="nitem"><i data-i="inbox"></i><span class="label">Inbox</span><span class="badge-count">128</span></div>
+        <div class="nitem"><i data-i="tag"></i><span class="label">Tags</span></div>
+        <div class="nitem"><i data-i="trash"></i><span class="label">Trash</span></div>
+        <h6>Collections<span class="spacer"></span><span class="btn subtle icon" style="width:28px;height:28px"><i data-i="plus" style="width:12px;height:12px"></i></span></h6>
+        <div class="nitem selected"><i data-i="collection"></i><span class="label">Reference</span></div>
+        <div class="nitem"><i data-i="collection"></i><span class="label">Wallpapers</span></div>
+        <div class="nitem"><i data-i="collection"></i><span class="label">Memes</span></div>
+        <div class="nitem"><i data-i="collection"></i><span class="label">Clips</span></div>
+        <div class="nitem"><i data-i="smart"></i><span class="label">Untagged videos</span></div>
+      </div>
+      <div class="nav-sep"></div>
+      <div class="nitem"><i data-i="share"></i><span class="label">Share with other devices</span></div>
+      <div class="nitem"><i data-i="settings"></i><span class="label">Settings</span></div>
+    </div>
+    <div class="content">
+      <div class="toolbar" style="padding:0 16px 0 20px;height:56px;gap:12px">
+        <span class="seg"><b class="on">Anatomy</b><b>Everywhere</b></span><b style="font-weight:600">38 results</b><span class="dim">in Reference › Anatomy</span>
+        <span class="spacer"></span><span class="dim">Newest first</span>
+        <span class="btn"><i data-i="sort"></i>Sort and view<i class="chev" data-i="down"></i></span>
+      </div>
+      <div class="body" style="padding:0 20px 20px"><div class="grid" style="--cols:5;--gap:12px" data-tiles="15" data-seed="5"></div></div>
+    </div>
+  </div>
+  <div class="flyout sug" style="left:330px;top:44px;width:440px">
+    <div class="menu-title">Tags</div>
+    <div class="menu-item hover"><i data-i="tag"></i><span><b>ske</b>tch</span><small>in anatomy</small><span class="accel">214</span></div>
+    <div class="menu-item"><i data-i="tag"></i><span><b>ske</b>leton</span><small>in anatomy</small><span class="accel">31</span></div>
+    <div class="menu-item"><i data-i="tag"></i><span>gesture</span><small>also called <b>ske</b>tchbook</small><span class="accel">12</span></div>
+    <div class="menu-sep"></div>
+    <div class="menu-item" style="height:28px"><small>Tab completes, Enter completes and searches</small></div>
+  </div>
+  <b class="co" style="left:278px;top:13px">1</b><b class="co" style="left:782px;top:150px">2</b><b class="co" style="left:1066px;top:50px">3</b>
+</div></div>
+<div class="panel"><p class="cap">A mistake, in the smallest window</p>
+<div class="mock win" style="width:640px;height:680px">
+  <div class="titlebar">
+    <span class="tbtn"><i data-i="back"></i></span><span class="tbtn"><i data-i="menu"></i></span>
+    <span class="appicon"></span><span class="name">Hoard</span>
+    <div class="center" style="padding:0 10px"><div class="entry" style="width:100%"><span class="grow">hands <span class="err">raiting:5</span></span><i data-i="close" style="width:10px;height:10px"></i><i data-i="search"></i></div></div>
+    <span class="btn accent icon"><i data-i="plus"></i></span><div class="caption"><b><i data-i="min"></i></b><b><i data-i="max"></i></b><b><i data-i="close"></i></b></div>
+  </div>
+  <div class="frame">
+    <div class="navpane compact"><div class="nitem" style="padding:0 12px;background:var(--fill-subtle);margin-bottom:6px"><i data-i="pc"></i></div><div class="nav-list"><div class="nitem" style="padding:0 12px"><i data-i="library"></i></div><div class="nitem" style="padding:0 12px"><i data-i="inbox"></i></div><div class="nitem" style="padding:0 12px"><i data-i="tag"></i></div><div class="nitem" style="padding:0 12px"><i data-i="trash"></i></div><div class="nav-sep"></div><div class="nitem selected" style="padding:0 12px"><i data-i="collection"></i></div><div class="nitem" style="padding:0 12px"><i data-i="collection"></i></div><div class="nitem" style="padding:0 12px"><i data-i="collection"></i></div><div class="nitem" style="padding:0 12px"><i data-i="collection"></i></div><div class="nitem" style="padding:0 12px"><i data-i="smart"></i></div></div><div class="nav-sep"></div><div class="nitem" style="padding:0 12px"><i data-i="share"></i></div><div class="nitem" style="padding:0 12px"><i data-i="settings"></i></div></div>
+    <div class="content">
+      <div class="toolbar" style="padding:0 12px 0 16px;height:56px;gap:10px"><span class="seg"><b class="on">Anatomy</b><b>Everywhere</b></span><span class="spacer"></span><span class="btn icon"><i data-i="sort"></i></span></div>
+      <div class="toolbar" style="padding:0 16px;height:28px;gap:8px;color:var(--destructive)"><i data-i="warning"></i>No field is called “raiting”<span class="dim">· showing the last results</span></div>
+      <div class="body old" style="padding:8px 16px 16px"><div class="grid" style="--cols:3;--gap:12px" data-tiles="12" data-seed="5"></div></div>
+    </div>
+  </div>
+  <b class="co" style="left:330px;top:36px">4</b><b class="co" style="left:262px;top:64px">5</b><b class="co" style="left:480px;top:106px">6</b><b class="co" style="left:38px;top:150px">7</b><b class="co" style="left:478px;top:36px">8</b>
+</div></div>
+</div>
+</div>
+<ol class="notes">
+  <li>The search box in the title bar. Ctrl+F or Ctrl+E, or typing in the grid, puts the cursor in it. The grid follows the text a moment after the last key.</li>
+  <li>Suggestions hang from the box at its width: what completes the word at the cursor, tags by name or alias with their parent and how many items carry them. Up and Down choose, Tab completes, Enter completes and searches. While open they cover the row above the grid.</li>
+  <li>The row above the grid ends with the order in force and Sort and view. It begins with the scope (5), then "38 results" and "in Reference › Anatomy", which the suggestions cover here.</li>
+  <li>A mistake is underlined where it is, in the box.</li>
+  <li>The scope, while a search that began inside a place is shown: that place, or everywhere.</li>
+  <li>The reason takes the count's place, and the last good results stay, dimmed, and still open.</li>
+  <li>Under 1008 px wide the navigation pane is a strip of icons, each with its name as a tooltip, and the title bar's button slides the whole pane over the grid. The Collections heading and its plus are in the opened pane only; New collection is in the add menu at every width.</li>
+  <li>Add files is a plus alone when the bar is short of room. The window goes no smaller than 640 × 480 px (owner, 2026-12-23), so the pane never hides and nothing else changes with width.</li>
+</ol>
+</body>
+</html>

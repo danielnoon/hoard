@@ -1,8 +1,8 @@
 # Interaction model
 
-How a person moves through Hoard: the areas of both apps, the ways between them, and
-what each screen is for. The two apps share one model and differ in how their toolkit
-expresses it. The core's view-models are cut from the
+How a person moves through Hoard: the areas of each app, the ways between them, and
+what each screen is for. The three apps (GNOME, Android, Windows) share one model and
+differ in how their toolkit expresses it. The core's view-models are cut from the
 [last part of this file](#what-each-screen-needs-from-the-core).
 
 - Every area of v1 is here coarsely. The flows M2 builds are here in detail.
@@ -10,6 +10,10 @@ expresses it. The core's view-models are cut from the
   the exact layout, narrow and wide windows, the copy) in
   [gnome-screens.md](gnome-screens.md), and the Android app's in
   [android-screens.md](android-screens.md).
+- The Windows app is designed and not built. Its basic flows are
+  [below](#windows-the-basic-flows) and its screens are in
+  [windows-screens.md](windows-screens.md), written by reference to the GNOME app's:
+  the two desktop apps behave alike wherever the platform allows.
 - M3 and M4 begin with design slices that detail what is coarse here.
 
 Mockups are in [`mockups/`](mockups/README.md). A reference such as
@@ -32,7 +36,7 @@ It does not fix spacing, wording or icons: those are each app's design file's to
 
 Place, scope, grid, viewer and details are in the
 [glossary](overview.md#glossary) and are used with these meanings in the core's
-view-models and in both apps.
+view-models and in every app.
 
 ### Places
 
@@ -56,7 +60,8 @@ view-models and in both apps.
   ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)):
   [Acting on an item's state](#acting-on-an-items-state), and on GNOME
   [gnome-screens.md](gnome-screens.md#an-items-state). The same over a selection is
-  M3's. On Android all of it arrives in M4.
+  M3's. On Android all of it arrives in M4. The basic Windows app does what the GNOME
+  app of M2 does.
 
 ### Grids
 
@@ -119,23 +124,24 @@ view-models and in both apps.
 - A video or a sound plays in the viewer and nowhere else: no mini-player, no queue. It
   starts when its item is opened and stops when the viewer moves to another item or
   closes.
-- There is one details surface for the life of both apps. It shows an item, and it is
+- There is one details surface for the life of each app. It shows an item, and it is
   where the item's tags and fields are edited, each edit saving itself: on GNOME in M2
   ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)), on Android
-  from M4 ([Editing in the details](#editing-in-the-details)). Filing the item into
+  from M4, on Windows in its basic app ([Editing in the details](#editing-in-the-details)). Filing the item into
   collections from it is M3's (Android: M4).
   It stays open from item to item, which is what
   [tagging](search-and-viewing.md#tagging-ergonomics) asks for.
 - A tag or a collection named in the details is a way to that place. Going back from
   there returns to the item it was followed from.
-- Both apps reopen where they were left: the same library, place and scroll position.
+- Every app reopens where it was left: the same library, place and scroll position.
 
 ### Editing in the details
 
-The rules both apps share (owner, 2026-12-16,
+The rules every app shares (owner, 2026-12-16,
 [decision 0076](../decisions/0076-the-gnome-details-pane-while-it-is-edited.md)).
-GNOME's pane is in [gnome-screens.md](gnome-screens.md#editing-the-details); Android's
-is M4's design slice, which starts from these.
+GNOME's pane is in [gnome-screens.md](gnome-screens.md#editing-the-details) and
+Windows' in [windows-screens.md](windows-screens.md#details); Android's is M4's design
+slice, which starts from these.
 
 - **Who.** Someone whose role may edit items. For anyone else the details only show,
   and nothing in them suggests an edit
@@ -182,11 +188,12 @@ is M4's design slice, which starts from these.
 
 ### Acting on an item's state
 
-The rules both apps share (owner, 2026-12-23,
+The rules every app shares (owner, 2026-12-23,
 [decision 0083](../decisions/0083-how-the-gnome-app-acts-on-one-items-state.md)).
 GNOME's screens are in [gnome-screens.md](gnome-screens.md#an-items-state) and
-[its Trash](gnome-screens.md#the-trash); Android's are M4's design slice, which starts
-from these.
+[its Trash](gnome-screens.md#the-trash), Windows' in
+[windows-screens.md](windows-screens.md#an-items-state); Android's are M4's design
+slice, which starts from these.
 
 - **Who.** Someone whose role may triage marks an item triaged, moves one to the
   Trash, sees the Trash and restores from it. Only an admin deletes for good, one item
@@ -258,7 +265,7 @@ A grid can be open while another device adds files or an upload finishes.
 
 ### Waiting, nothing, and trouble
 
-The same rules in both apps; the pictures are
+The same rules in every app; the pictures are
 [gnome/grid-states](mockups/gnome/grid-states.png),
 [android/grid-states](mockups/android/grid-states.png),
 [gnome/viewer-states](mockups/gnome/viewer-states.png) and
@@ -291,29 +298,31 @@ and every administrative area appear only for those who can use them
 
 ## Every area of v1
 
-The maps: [map/gnome](mockups/map/gnome.png), [map/android](mockups/map/android.png).
-M2 is detailed below; the rest is the starting point of M3's and M4's design slices.
+The maps: [map/gnome](mockups/map/gnome.png), [map/android](mockups/map/android.png),
+[map/windows](mockups/map/windows.png). M2 is detailed below, and the basic Windows
+app; the rest is the starting point of M3's and M4's design slices. In the Windows
+column "M3" is the basic app, built alongside M3, and "M4" is its parity with GNOME.
 
-| Area | What it is for | GNOME | Android |
-|---|---|---|---|
-| Getting in | Reaching a library | The bundled library needs nothing. M2 | Pairing: scan or link, confirm. M2 |
-| Places | Moving between All, Inbox, Tags, collections, Trash | Sidebar; deeper levels in the content under a path bar. M2 | Navigation bar; back goes up. M2 (Trash, from the account list: M4) |
-| Grid | Looking through a place | M2 | M2 |
-| Search | Finding by query | Text, scope, suggestions: M2. Chips builder, saving: M3 | Text, scope, suggestions: M2. Chips, saving: M4 |
-| Viewer | Looking at or playing one item | Image, video, sound: M2. Pages, versions, attachments, rotate and crop: M3 | Image, video, sound: M2. The rest: M4 |
-| Details | Reading and editing what an item carries | Read, and editing tags, the title, the description and field values: M2. Filing into collections: M3 | Read: M2. Edit: M4 |
-| Adding | Getting files into the library | Choosers for files and folders, drop, paste, options, the upload list: M2. By address, several files as one item: M3 | Share to Hoard, pick files, by address, the upload list: M4 |
-| Selection | Acting on many items | A mode with an action bar: M3 | Long press starts it: M4 |
-| Reshaping | Combining items into one, splitting one, attaching a file, adding a version | From a selection and from details: M3 | M4 |
-| Triage | Emptying the Inbox | Marking one item triaged, from the viewer and the grid: M2. Over a selection: M3 | M4 |
-| Trash | Moving to it; restoring; deleting for good, one item or all of it (admin) | One item at a time, and Empty: M2. Over a selection: M3 | M4 |
-| Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Renaming, moving, ordering, deleting, drag and drop, smart collections: M3 ([below](#collections-and-the-tag-manager)) | M4 |
-| Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A screen from the main menu: M3 ([below](#collections-and-the-tag-manager)) | From the account list: M4 |
-| Slideshow | Playing a collection, a search or a selection | M3 | M4 |
-| Sharing | Opening the library to the network; adding a device | A switch and a code: M2. Invites: M3 | Add a Device: M4 |
-| Libraries | Pairing with more than one library and switching | M3 | The account list: M2 |
-| Library settings | Users and roles, invites, devices, who may see sensitive items, custom fields, export, import, wtag import | M3 | What an admin needs away from the desk: M4 |
-| App settings | This device: background running and start at login (GNOME); the device's name and forgetting a library (Android); showing sensitive items here | Preferences: M2 (sensitive M3) | Settings: M2 (sensitive M4) |
+| Area | What it is for | GNOME | Android | Windows |
+|---|---|---|---|---|
+| Getting in | Reaching a library | The bundled library needs nothing. M2 | Pairing: scan or link, confirm. M2 | A new install asks: start a library on this PC, or pair by link. M3 |
+| Places | Moving between All, Inbox, Tags, collections, Trash | Sidebar; deeper levels in the content under a path bar. M2 | Navigation bar; back goes up. M2 (Trash, from the account list: M4) | Navigation pane; deeper levels in the content under a path bar. M3 |
+| Grid | Looking through a place | M2 | M2 | M3 |
+| Search | Finding by query | Text, scope, suggestions: M2. Chips builder, saving: M3 | Text, scope, suggestions: M2. Chips, saving: M4 | Text, scope, suggestions: M3. Chips builder, saving: M4 |
+| Viewer | Looking at or playing one item | Image, video, sound: M2. Pages, versions, attachments, rotate and crop: M3 | Image, video, sound: M2. The rest: M4 | Image, video, sound: M3. The rest: M4 |
+| Details | Reading and editing what an item carries | Read, and editing tags, the title, the description and field values: M2. Filing into collections: M3 | Read: M2. Edit: M4 | Read, and editing tags, the title, the description and field values: M3. Filing into collections: M4 |
+| Adding | Getting files into the library | Choosers for files and folders, drop, paste, options, the upload list: M2. By address, several files as one item: M3 | Share to Hoard, pick files, by address, the upload list: M4 | Pickers for files and folders, drop, paste, options, the upload list: M3. By address, several files as one item: M4 |
+| Selection | Acting on many items | A mode with an action bar: M3 | Long press starts it: M4 | M4 |
+| Reshaping | Combining items into one, splitting one, attaching a file, adding a version | From a selection and from details: M3 | M4 | M4 |
+| Triage | Emptying the Inbox | Marking one item triaged, from the viewer and the grid: M2. Over a selection: M3 | M4 | Marking one item triaged: M3. Over a selection: M4 |
+| Trash | Moving to it; restoring; deleting for good, one item or all of it (admin) | One item at a time, and Empty: M2. Over a selection: M3 | M4 | One item at a time, and Empty: M3. Over a selection: M4 |
+| Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Renaming, moving, ordering, deleting, drag and drop, smart collections: M3 ([below](#collections-and-the-tag-manager)) | M4 | New collection: M3. The rest: M4 |
+| Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A screen from the main menu: M3 ([below](#collections-and-the-tag-manager)) | From the account list: M4 | M4 |
+| Slideshow | Playing a collection, a search or a selection | M3 | M4 | M4 |
+| Sharing | Opening the library to the network; adding a device | A switch and a code: M2. Invites: M3 | Add a Device: M4 | A switch and a code, for the library on this PC: M3. Invites: M4 |
+| Libraries | Pairing with more than one library and switching | M3 | The account list: M2 | The list at the head of the navigation pane, and Settings: M3 |
+| Library settings | Users and roles, invites, devices, who may see sensitive items, custom fields, export, import, wtag import | M3 | What an admin needs away from the desk: M4 | M4 |
+| App settings | This device: background running and start at login (GNOME, Windows); the device's name and forgetting a library (Android); showing sensitive items here | Preferences: M2 (sensitive M3) | Settings: M2 (sensitive M4) | Settings: the background, start at sign-in, keeping the PC awake, the paired libraries. M3 (sensitive M4) |
 
 ### Collections and the tag manager
 
@@ -718,6 +727,99 @@ The viewer is a screen of its own, edge to edge
   does not make a mini-player.
 - States: [android/viewer-states](mockups/android/viewer-states.png).
 
+## Windows: the basic flows
+
+One window ([windows/library](mockups/windows/library.png)), in WinUI 3, following
+Windows' design guidance. Designed and not built: nothing of it has been seen on
+Windows. Each screen's controls, its layout, its states and its copy are in
+[windows-screens.md](windows-screens.md), by reference to the GNOME app's; the flows
+under [GNOME: the M2 flows](#gnome-the-m2-flows) are the Windows app's too, with what
+follows in place of what they say of the window, of getting in and of the background
+([decision 0093](../decisions/0093-the-frame-of-the-windows-app.md),
+[decision 0094](../decisions/0094-the-windows-app-draws-three-controls-itself.md),
+[decision 0095](../decisions/0095-what-the-windows-app-shows-outside-its-window.md)).
+Its labels are in sentence case.
+
+### Getting in and libraries
+
+Purpose: reach a library, on this PC or someone else's, and move between them.
+
+- **A new install asks** ([windows/first-run](mockups/windows/first-run.png)): Start a
+  library on this PC, or Connect to a library. Nothing runs until one is chosen. The
+  first warns that the library is removed with the app.
+- **Pairing is by link** ([windows/pairing](mockups/windows/pairing.png)), pasted or
+  opened from another app: nothing is scanned and nothing is typed. The app asks the
+  library what the code carries, shows the library's name and address and who this PC
+  will be, takes the PC's name, and Pair uses the code. What can go wrong is what can
+  on [Android](#pairing).
+- **The library shown** is named at the head of the navigation pane, and a click there
+  lists the others ([windows/library](mockups/windows/library.png) (3, 4)): the one on
+  this PC first, then each paired library with who this PC is signed in as there. One
+  window shows one library at a time.
+- **An app with a library on this PC** stays in the notification area when its window
+  is closed, can start at sign-in, and can share its library with other devices
+  ([windows/share](mockups/windows/share.png),
+  [windows/tray](mockups/windows/tray.png)). **An app that only connects** does none of
+  it: closing its window quits it.
+
+### The window
+
+- **Title bar:** back, the button that narrows or opens the navigation pane, the search
+  box, always visible outside the Trash, and Add files at its end with a menu of the
+  other ways to add ([windows/library](mockups/windows/library.png) (1, 2, 8)).
+- **Navigation pane:** the library, then All, Inbox with its count, Tags, the Trash for
+  someone who may see it, then the top-level collections under a heading with a plus
+  (5, 6). At its foot, Share with other devices, for the library on this PC, and
+  Settings (7), and above them the progress of uploads while there are any.
+- **There is no main menu.** Settings is a page of the window
+  ([windows/settings](mockups/windows/settings.png)) and holds what GNOME's Preferences
+  holds, the paired libraries, the keyboard shortcuts and About.
+- **The window goes no smaller than 640 × 480 px.** Under 1008 px the pane is a strip
+  of icons that opens over the grid; nothing else changes with width
+  ([windows/search](mockups/windows/search.png) (7, 8)).
+- **The row above the grid** holds the path bar or the place's name, the counts, and
+  Sort and view (9): the order, its direction, the tile size.
+
+### Browsing, search, viewing, the Inbox and the Trash, adding, sharing
+
+As on GNOME ([browsing](#browsing-a-grid), [search](#search-1), [viewing](#viewing),
+[Inbox and Trash](#inbox-and-trash), [adding](#adding-files),
+[sharing](#sharing-and-adding-a-device)), with these differences:
+
+- **The grid** waits on `spike-windows-grid`, and **the player** on
+  `spike-windows-playback`
+  ([windows-screens.md](windows-screens.md#what-the-spikes-may-change)).
+- **The viewer's buttons are in the window's title bar**
+  ([windows/viewer](mockups/windows/viewer.png)). The details are a pane beside the
+  media at every width.
+- **What plays keeps playing while the window is minimised or behind another**, shows
+  in Windows' media controls with play and pause, and stops when the viewer moves on
+  or the window is closed
+  ([windows/viewer-video](mockups/windows/viewer-video.png) (6)). The media controls
+  are kept only if the player `spike-windows-playback` chooses makes them small to
+  fill.
+- **A message at the window's foot**, the app's own, says what was done, with Undo or
+  Show, where GNOME has a toast ([windows/trash](mockups/windows/trash.png) (8)).
+- **A question that destroys** (Delete permanently, Empty Trash, Stop adding files)
+  has the button that acts at the left and Cancel as the default.
+- **Adding** also shows on Hoard's taskbar button, and a batch that finishes out of
+  sight is a Windows notification ([windows/adding](mockups/windows/adding.png)
+  (8, 9)).
+- **Sharing** says that the library is reachable only while the user is signed in and
+  the PC is awake, and has a switch, off at first, that keeps the PC awake while
+  sharing and plugged in ([windows/share](mockups/windows/share.png) (1, 3)).
+
+The keys are GNOME's, in every table above, with these changes:
+
+| Do this | On Windows |
+|---|---|
+| Search here | Ctrl+E as well as Ctrl+F and typing |
+| Details | Alt+Enter or Ctrl+I, in the grid and in the viewer; not F9 |
+| Undo a move to the Trash or a mark, while its message shows | Ctrl+Z |
+| Move between the title bar, the pane, the content and the details | F6, Shift+F6 |
+| Keyboard shortcuts | F1 as well as Ctrl+? |
+| The main menu, and the sidebar in a narrow window | None: there is neither |
+
 ## What each screen needs from the core
 
 The core owns the state below; each app draws it and owns navigation: which screen is
@@ -735,8 +837,9 @@ For the sidebar or navigation bar, and for anything that is true of the whole li
 - The Inbox's count. The top-level collections: id, name, regular or smart.
 - The connection: reachable, or lost and retrying. One fact, shown by every screen in
   its own way. While retrying, which of the library's addresses the platform held back.
-  That the bundled server has stopped is the GNOME app's to know, since
-  the app supervises it ([gnome.md](gnome.md#the-bundled-servers-lifetime)).
+  That the bundled server has stopped is the desktop app's to know, since
+  the app supervises it ([gnome.md](gnome.md#the-bundled-servers-lifetime),
+  [windows.md](windows.md#the-bundled-servers-lifetime)).
 - A command that makes a regular collection, from a name and the collection it goes
   inside or none, answering with the new collection or why it was refused (GNOME M2).
 - For [an item's state](#acting-on-an-items-state) (GNOME M2, Android M4; built by
@@ -917,9 +1020,11 @@ that would interrupt one.
 
 - The paired libraries: name, the address in use and all that are kept, the user and
   device names there; which is active; switch; rename this device; forget, which also revokes this device's token
-  when the library can be reached. On the desktop the bundled library is the first and
-  needs no pairing.
-- Pairing (Android M2): take a scanned code or a link; **look at it without using it**,
+  when the library can be reached. On a desktop the bundled library is the first and
+  needs no pairing. The list may hold no bundled library, as on a Windows app that only
+  connects, and gain one later; it says of each library whether it is reachable, and
+  tells one that no longer accepts this device from one that does not answer.
+- Pairing (Android M2, and Windows by link alone): take a scanned code or a link; **look at it without using it**,
   which asks the library (library name, user, role, whether it adds a user or a device,
   when it runs out; the addresses are in the code, and the look says which answered);
   pair with a device name. Looking and
@@ -929,7 +1034,7 @@ that would interrupt one.
   which addresses not to ask meanwhile, and the core says which were left out. The
   platform also says when the network changed, so the core chooses an address again
   ([core.md](core.md#addresses)).
-- Sharing (GNOME M2): whether the bundled server's network listener is on, and where it
+- Sharing (GNOME M2, Windows): whether the bundled server's network listener is on, and where it
   can be reached, or why it could not be turned on; turn it on and off. While sharing
   is on and the screen is watching, an add-a-device code is kept ready (as a link; the
   app draws the QR) with the time it runs out; a new one replaces it when it is used or
@@ -1000,6 +1105,11 @@ found beyond these is in [gnome-screens.md](gnome-screens.md#findings-this-rests
   and Showtime set the keys people expect in a viewer and a player; the tables above
   follow them, except that Left and Right seek in a video, so Page Up and Page Down
   step between items in every kind.
+
+**Windows**
+
+What the Windows app's design read, on 2026-12-23, is in
+[windows-screens.md](windows-screens.md#findings-this-rests-on).
 
 **Android**
 

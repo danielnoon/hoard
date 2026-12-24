@@ -150,6 +150,20 @@ Round 1 (the frame), the owner on 2026-12-23, by the question tool and in conver
 - **Add files is in the title bar**, at its end, not in the row above the grid (the
   owner's own point, on seeing the first drawing). Sort and view stays in that row.
 
+Round 2 (a grid and search), the owner on 2026-12-23, by the question tool:
+
+- **The search box is the app's own**, behaving as GNOME's: Tab completes, Enter
+  completes and searches, a mistake is underlined in the text. Over WinUI's stock
+  `AutoSuggestBox`, which completes on Enter only and cannot mark a span.
+  (Recommended.)
+- **The smallest window is 640 × 480 px.** The navigation pane narrows to icons under
+  1008 px and never hides; there is no narrow layout. Over 480 × 360, which was
+  recommended, and over GNOME's 360.
+- **Keys are GNOME's, plus Windows' own:** Ctrl+E also searches, Ctrl+Z undoes the last
+  move to the Trash or mark, F6 moves between panes, Shift+F10 opens a menu; the
+  details are Alt+Enter and Ctrl+I, since Windows gives F10 to menus and has no F9
+  convention. Over Windows' conventions first. (Recommended.)
+
 ## State
 
 Approved by the owner, 2026-12-23.
@@ -167,8 +181,11 @@ for Windows exists on GitHub; issues this slice files will need one.
 
 ## Next step
 
-Round 1's answers are in (above) and its three mockups drawn; `map/windows` is not drawn
-yet, and nothing of `windows-screens.md` is written. Next: round 2, a grid and search,
-then write rounds 1 and 2 into `windows-screens.md`.
+Rounds 1 and 2 are answered (above); `first-run`, `pairing`, `library` and `search`
+are drawn. `map/windows` is not drawn yet, and nothing of `windows-screens.md` is
+written: it is written in one pass once the five rounds are answered. The research
+reports are in the scratch directory and in the shared notes folder of this group of
+sessions, outside the repository. Next: round 3, the viewer, the player and the
+details (`viewer`, `viewer-video`).
 The research reports are written to the session's scratch directory and are not in the
 repository until their findings are in `windows-screens.md`.

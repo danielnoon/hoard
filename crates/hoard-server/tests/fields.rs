@@ -470,6 +470,8 @@ async fn a_value_is_checked_against_its_fields_type() {
         ("rating", json!("3")),
         ("rating", json!(3.5)),
         ("source", json!(5)),
+        ("artist", json!(5)),
+        ("album", json!(5)),
         ("date", json!("x")),
         ("title", json!(5)),
         ("nope", json!("x")),

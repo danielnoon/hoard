@@ -997,6 +997,8 @@ async fn a_sounds_album_tag_fills_the_album_and_a_videos_fills_nothing() {
     let server = TestServer::start().await;
     let dir = Scratch::new();
     let tag = ["-metadata", "album=Tides"];
+    // A title beside the album shows that the probe read the tags.
+    let title = ["-metadata", "title=Song"];
     for (name, codec) in [
         ("a.mp3", "libmp3lame"),
         ("a.m4a", "aac"),
@@ -1021,13 +1023,18 @@ async fn a_sounds_album_tag_fills_the_album_and_a_videos_fills_nothing() {
             "yuv420p",
             tag[0],
             tag[1],
+            title[0],
+            title[1],
         ],
     );
+    assert_eq!(format_tag(&dir, "a.mp4", "album"), "Tides");
     let id = commit(&server, &video, None).await;
-    assert_eq!(item(&server, &id).await["album"], Value::Null);
+    let found = item(&server, &id).await;
+    assert_eq!(found["title"], "Song");
+    assert_eq!(found["album"], Value::Null);
 
     // Set by hand before the probe ends.
-    let mp3 = sound(&dir, "b.mp3", "libmp3lame", &tag);
+    let mp3 = sound(&dir, "b.mp3", "libmp3lame", &[tag, title].concat());
     let by_hand = server
         .add_item(support::ItemSpec::default().bytes(&mp3, None).processing())
         .await
@@ -1041,7 +1048,21 @@ async fn a_sounds_album_tag_fills_the_album_and_a_videos_fills_nothing() {
         .await;
     assert_eq!(patched.status, 204, "{patched:?}");
     probe_again(&server, &by_hand, None).await;
-    assert_eq!(item(&server, &by_hand).await["album"], "Mine");
+    let found = item(&server, &by_hand).await;
+    assert_eq!(found["title"], "Song");
+    assert_eq!(found["album"], "Mine");
+}
+
+/// What `ffprobe` reads as the tag `key` of the file `name` in `dir`.
+fn format_tag(dir: &Scratch, name: &str, key: &str) -> String {
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-show_entries"])
+        .arg(format!("format_tags={key}"))
+        .args(["-of", "default=noprint_wrappers=1:nokey=1"])
+        .arg(dir.path().join(name))
+        .output()
+        .expect("ffprobe is installed");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
 /// The same, with the picture in the file `cover` of `dir` as its cover.

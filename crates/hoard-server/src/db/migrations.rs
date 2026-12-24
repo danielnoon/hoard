@@ -780,6 +780,8 @@ mod tests {
         assert_eq!(searched(&connection, "stork"), ["first"]);
         assert_eq!(searched(&connection, "heron"), ["first"]);
         assert_eq!(searched(&connection, "okapi"), ["second"]);
+        connection.execute("DELETE FROM item_fields", []).unwrap();
+        assert!(searched(&connection, "okapi").is_empty());
     }
 
     #[test]
@@ -819,9 +821,10 @@ mod tests {
 
     #[test]
     fn a_custom_field_album_of_another_type_is_renamed() {
-        for (other, renamed) in [
-            (None, "album_custom"),
-            (Some("Album_Custom"), "album_custom_1"),
+        for (taken, renamed) in [
+            (&[][..], "album_custom"),
+            (&["Album_Custom"][..], "album_custom_2"),
+            (&["album_custom", "ALBUM_CUSTOM_2"][..], "album_custom_3"),
         ] {
             let mut connection = before_the_album();
             connection
@@ -836,12 +839,12 @@ mod tests {
                      VALUES (x'01000000000000000000000000000000', 1, 1);",
                 )
                 .unwrap();
-            if let Some(key) = other {
+            for key in taken {
                 connection
                     .execute(
-                        "INSERT INTO fields (id, key, key_folded, name, name_folded, type, \
+                        "INSERT INTO fields (key, key_folded, name, name_folded, type, \
                                              created_at) \
-                         VALUES (2, ?1, hoard_fold(?1), 'Other', 'other', 'number', 1)",
+                         VALUES (?1, hoard_fold(?1), ?1, hoard_fold(?1), 'number', 1)",
                         [key],
                     )
                     .unwrap();
@@ -869,6 +872,37 @@ mod tests {
                     "SELECT coalesce(album, '-') || ' ' || changed_at FROM items"
                 ),
                 ["- 7"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_saved_sort_follows_the_renamed_album_field_and_not_the_merged_one() {
+        for (field_type, sorts) in [
+            ("number", ["album_custom:asc", "album_custom:desc"]),
+            ("text", ["Album:asc", "album:desc"]),
+        ] {
+            let mut connection = before_the_album();
+            connection
+                .execute_batch(&format!(
+                    "INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at)
+                     VALUES (1, 'Album', 'album', 'Album', 'album', '{field_type}', 1);
+                     INSERT INTO collections (id, name, folded, position, smart, query, sort, created_at)
+                     VALUES (1, 'a', 'a', 0, 1, '', 'Album:asc', 1),
+                            (2, 'b', 'b', 1, 1, '', 'album:desc', 1),
+                            (3, 'c', 'c', 2, 1, '', 'title:asc', 1),
+                            (4, 'd', 'd', 3, 1, '', 'random:7', 1),
+                            (5, 'e', 'e', 4, 1, '', NULL, 1);"
+                ))
+                .unwrap();
+            migrate(&mut connection, MIGRATIONS).unwrap();
+            assert_eq!(
+                rows(
+                    &connection,
+                    "SELECT coalesce(sort, '-') FROM collections ORDER BY id"
+                ),
+                [sorts[0], sorts[1], "title:asc", "random:7", "-"],
+                "{field_type}"
             );
         }
     }

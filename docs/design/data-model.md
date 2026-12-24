@@ -218,18 +218,20 @@ every page to what the file says, replacing what the add guessed. It leaves the 
 date and changed by alone: reading a file is not an edit. The source is never filled
 from a file.
 
-**Keys of the built-in fields** (owner's choice, 2026-12-09,
-[decision 0041](../decisions/0041-a-custom-date-is-a-moment.md)): `title`, `description`,
-`artist`, `album`, `source`, `rating`, `date` (the content date), `added`,
-`added_by`, `changed`, `changed_by`, `kind`, `type` (the media type), `size`, `width`,
-`height`, `duration`, `pages` (the page count). Of these, `title`, `description`,
-`artist`, `album`, `source`, `rating` and `date` are edited by hand; the rest are the library's
-or the file's. A custom field's key may not be one of them, nor a keyword of the query
-language (`is`, `in`, `text`), nor a sort word (`random`, `trashed`). A field made with such a key before the rule
-keeps it, and cannot be sorted by. `album` became built in later, and migration
-`0020-item-album` left no custom field with its key: a text field's values moved into the
-built-in field and the custom field was removed, and a field of another type was given
-the key `album_custom` (`album_custom_<id>` where that was taken).
+**Keys of the built-in fields** (owner's choice, 2026-12-09, [decision
+0041](../decisions/0041-a-custom-date-is-a-moment.md)): `title`, `description`,
+`artist`, `album`, `source`, `rating`, `date` (the content date), `added`, `added_by`,
+`changed`, `changed_by`, `kind`, `type` (the media type), `size`, `width`, `height`,
+`duration`, `pages` (the page count). Of these, `title`, `description`, `artist`,
+`album`, `source`, `rating` and `date` are edited by hand; the rest are the library's or
+the file's. A custom field's key may not be one of them, nor a keyword of the query
+language (`is`, `in`, `text`), nor a sort word (`random`, `trashed`). A field made with
+such a key before the rule keeps it, and cannot be sorted by. `album` became built in
+later, and migration `0020-item-album` left no custom field with its key: a text field's
+values moved into the built-in field and the custom field was removed, and a field of
+another type was given the first free key of `album_custom`, `album_custom_2`,
+`album_custom_3`, ..., which a smart collection's saved sort by it followed. A stored
+query on the renamed field was not rewritten: it now reads the built-in album.
 
 **Custom field types** (owner's choice, 2026-12-09): each value may be empty, and there
 are no fields of several values in v1. A field has a key, a name, a type and, for a single

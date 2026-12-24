@@ -189,6 +189,12 @@ pub fn file_to_fetch(state: &ViewerState) -> Option<(&ViewerItem, &ViewerFile)> 
     Some((item, item.file.as_ref()?))
 }
 
+/// Whether an animation is playing or on its way, which hiding the window and the item's
+/// going to the Trash stop.
+pub fn animation_under_way(playing: bool, file: FileState, kind: Option<ItemKind>) -> bool {
+    playing || (file == FileState::Fetching && kind == Some(ItemKind::Animation))
+}
+
 /// The video's or sound's file to play for `state`: only a ready one has one.
 pub fn media_to_play(state: &ViewerState) -> Option<(&ViewerItem, &ViewerFile)> {
     if state.status != ViewerStatus::Ready {
@@ -339,6 +345,17 @@ mod tests {
 
     fn ready(kind: ItemKind) -> ViewerState {
         state(Some(item(kind, None, None)), ViewerStatus::Ready)
+    }
+
+    #[test]
+    fn an_animation_is_under_way_while_it_plays_or_is_fetched() {
+        let still = Some(ItemKind::Image);
+        let animation = Some(ItemKind::Animation);
+        assert!(animation_under_way(true, FileState::Decoded, animation));
+        assert!(animation_under_way(false, FileState::Fetching, animation));
+        assert!(!animation_under_way(false, FileState::Decoded, animation));
+        assert!(!animation_under_way(false, FileState::Fetching, still));
+        assert!(!animation_under_way(false, FileState::Idle, None));
     }
 
     #[test]

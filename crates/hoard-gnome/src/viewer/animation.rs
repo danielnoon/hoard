@@ -26,11 +26,17 @@ pub fn key_pauses(animating: bool, key: gdk::Key, plain: bool) -> bool {
     animating && plain && matches!(key, gdk::Key::space | gdk::Key::KP_Space)
 }
 
-/// Whether the release of a press on the picture pauses or resumes. A press that became a
-/// drag or a pinch does not; the second of a double-click does whatever the pointer did,
+/// Whether the release of a press on the picture pauses or resumes. A press that began
+/// before an animation was showing, or that became a drag or a pinch, does not; the second of a double-click does whatever the pointer did,
 /// so that the two leave the animation as it was.
-pub fn click_pauses(animating: bool, presses: i32, dragged: bool, pinched: bool) -> bool {
-    animating && !pinched && (presses > 1 || !dragged)
+pub fn click_pauses(
+    began_animating: bool,
+    animating: bool,
+    presses: i32,
+    dragged: bool,
+    pinched: bool,
+) -> bool {
+    began_animating && animating && !pinched && (presses > 1 || !dragged)
 }
 
 /// A frame and how long it is shown.
@@ -386,12 +392,14 @@ mod tests {
 
     #[test]
     fn a_click_pauses_and_a_drag_or_a_pinch_does_not() {
-        assert!(click_pauses(true, 1, false, false));
-        assert!(!click_pauses(true, 1, true, false));
-        assert!(!click_pauses(true, 1, false, true));
-        assert!(!click_pauses(false, 1, false, false));
+        assert!(click_pauses(true, true, 1, false, false));
+        assert!(!click_pauses(true, true, 1, true, false));
+        assert!(!click_pauses(true, true, 1, false, true));
+        assert!(!click_pauses(true, false, 1, false, false));
+        // Pressed on the thumbnail and released after the first frame came.
+        assert!(!click_pauses(false, true, 1, false, false));
         // The second release of a double-click, which the window's move to fullscreen
         // may have put far from its press.
-        assert!(click_pauses(true, 2, true, false));
+        assert!(click_pauses(true, true, 2, true, false));
     }
 }

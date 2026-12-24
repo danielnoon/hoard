@@ -278,8 +278,8 @@ pub struct ViewerPage {
     loading: RefCell<Option<glib::JoinHandle<()>>>,
     /// The frames of the animation shown.
     animation: RefCell<Option<Playing>>,
-    /// Where the press on the media began.
-    pressed_at: Cell<Option<(f64, f64)>>,
+    /// Whether an animation was showing when the press on the media began.
+    pressed_on_animation: Cell<bool>,
     /// The player of the video or sound shown.
     player: RefCell<Option<Player>>,
     /// The URL the player was started on.
@@ -751,7 +751,7 @@ impl ViewerPage {
             loads: Cell::new(0),
             loading: RefCell::new(None),
             animation: RefCell::new(None),
-            pressed_at: Cell::new(None),
+            pressed_on_animation: Cell::new(false),
             player: RefCell::new(None),
             played: RefCell::new(None),
             plays: Cell::new(0),
@@ -1044,9 +1044,9 @@ impl ViewerPage {
         let play_click = gtk::GestureClick::new();
         play_click.connect_pressed({
             let weak = weak.clone();
-            move |_, presses, x, y| {
+            move |_, presses, _, _| {
                 if let Some(page) = weak.upgrade() {
-                    page.pressed_at.set(Some((x, y)));
+                    page.pressed_on_animation.set(page.animating());
                     page.picture.forget_pinch();
                     page.media_pressed(presses);
                 }
@@ -1054,9 +1054,9 @@ impl ViewerPage {
         });
         play_click.connect_released({
             let weak = weak.clone();
-            move |_, presses, x, y| {
+            move |_, presses, _, _| {
                 if let Some(page) = weak.upgrade() {
-                    page.media_released(presses, (x, y));
+                    page.media_released(presses);
                 }
             }
         });
@@ -1239,6 +1239,17 @@ impl ViewerPage {
             move |_| {
                 if let Some(page) = weak.upgrade() {
                     page.activity();
+                }
+            }
+        });
+
+        // A window that is hidden takes the spinner's timer with it; shown again, the map
+        // handler draws, which starts it anew.
+        self.page.connect_unmap({
+            let weak = weak.clone();
+            move |_| {
+                if let Some(page) = weak.upgrade() {
+                    page.wait_for(false);
                 }
             }
         });
@@ -1876,8 +1887,9 @@ impl ViewerPage {
             self.file.set(FileState::Idle);
         }
         if matches!(state.status, ViewerStatus::Gone | ViewerStatus::Trashed)
-            && self.animation.take().is_some()
+            && self.animation_under_way()
         {
+            self.stop_loading();
             *self.fetched.borrow_mut() = None;
             self.file.set(FileState::Idle);
         }
@@ -2169,14 +2181,14 @@ impl ViewerPage {
 
     /// The release of a press on the media: on an animation, pause or resume, unless
     /// the press became a drag or a pinch.
-    fn media_released(&self, presses: i32, (x, y): (f64, f64)) {
-        let Some((from_x, from_y)) = self.pressed_at.take() else {
-            return;
-        };
-        let dragged =
-            self.stack
-                .drag_check_threshold(from_x as i32, from_y as i32, x as i32, y as i32);
-        if animation::click_pauses(self.animating(), presses, dragged, self.picture.pinched()) {
+    fn media_released(&self, presses: i32) {
+        if animation::click_pauses(
+            self.pressed_on_animation.take(),
+            self.animating(),
+            presses,
+            self.picture.dragged(),
+            self.picture.pinched(),
+        ) {
             self.toggle_animation();
         }
     }
@@ -2297,14 +2309,7 @@ impl ViewerPage {
     pub fn stop_playback(self: &Rc<Self>) {
         let playing = self.player.borrow().is_some();
         // An animation still on its way would start in the hidden window.
-        let animating = self.animation.borrow().is_some()
-            || (self.file.get() == FileState::Fetching
-                && self
-                    .state
-                    .borrow()
-                    .as_ref()
-                    .and_then(|state| state.item.as_ref())
-                    .is_some_and(|item| item.kind == ItemKind::Animation));
+        let animating = self.animation_under_way();
         if !playing && !animating {
             return;
         }
@@ -2318,6 +2323,17 @@ impl ViewerPage {
         }
         self.file.set(FileState::Idle);
         self.draw();
+    }
+
+    /// Whether the item's animation is playing or being fetched.
+    fn animation_under_way(&self) -> bool {
+        let kind = self
+            .state
+            .borrow()
+            .as_ref()
+            .and_then(|state| state.item.as_ref())
+            .map(|item| item.kind);
+        shown::animation_under_way(self.animation.borrow().is_some(), self.file.get(), kind)
     }
 
     /// Plays or pauses; after the end, plays from the start.
@@ -2542,9 +2558,10 @@ impl ViewerPage {
         self.stack.set_visible_child_name(STATUS);
     }
 
-    /// A spinner over the media once it has been waited for for more than a second.
+    /// A spinner over the media once it has been waited for for more than a second. A
+    /// page that is not on screen, as in a hidden window, waits for none.
     fn wait_for(self: &Rc<Self>, waiting: bool) {
-        if !waiting {
+        if !waiting || !self.page.is_mapped() {
             if let Some(timer) = self.wait.borrow_mut().take() {
                 timer.remove();
             }

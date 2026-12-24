@@ -817,7 +817,8 @@ language as GStreamer reports it, or "Track 2" when it has none.
   the media ([viewer-states](mockups/gnome/viewer-states.png) (1)). For a video or a
   sound that is until the player first plays, and while it buffers after a seek;
   the grid's thumbnail shows, fitted, until the first frame (seen under Weston with the
-  server stopped mid-seek, 2026-12-15).
+  server stopped mid-seek, 2026-12-15). A window that is hidden starts no spinner and drops
+  the one it was about to show.
 
 ### The two menus
 
@@ -856,10 +857,10 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 
 | Do this | With |
 |---|---|
-| Play or pause | A click on a video or an animation, or Space. On a video the click acts on the press; on an animation on the release, and a press that became a drag or a pinch does not count. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was (an animation that was paused may show a later frame) |
+| Play or pause | A click on a video or an animation, or Space. On a video the click acts on the press; on an animation on the release, and a press does not count that became a drag (it moved past GTK's drag threshold, even if it came back) or a pinch, or that began before the animation showed. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was (an animation that was paused may show a later frame) |
 | Fullscreen | A double-click on the media, whether a picture, a video or a sound ([decision 0068](../decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md)) |
 | Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next: down is next, up is previous |
-| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
+| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer. Zoomed in, a drag (once past GTK's drag threshold), a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
 | Move to Trash; in the Trash's viewer, for an admin, Delete Permanently… | Delete, with the focus on the media or the header; in the details it is the row's own key |

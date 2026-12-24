@@ -122,7 +122,8 @@ shown again starts it anew at fit (as videos do, and as planned).
 
 ## Next step
 
-Fix what the review found, then push. Nothing else of the slice is open but CI.
+The five findings below are fixed (2026-12-24). See them in the running app, then push.
+Nothing else of the slice is open but CI.
 
 1. **A press becomes a drag only past GTK's drag threshold** (`picture.rs`,
    `connect_drag_update`). On a zoomed picture the first motion claims the sequence, which

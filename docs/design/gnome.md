@@ -512,7 +512,7 @@ The build is cargo's `dev` profile: an incremental build of `hoard-gnome` took a
   or less is 100 ms, as in browsers. A new frame keeps the zoom and pan.
 - The frame task runs on the main loop and holds the page weakly. It is aborted, and the
   loader process with it, when the item is left, the viewer closed, the item trashed or the
-  window hidden; while the window is hidden an animation's file is not fetched, and a
+  window hidden, and in all four a fetch still on its way is dropped; while the window is hidden an animation's file is not fetched, and a
   window shown again fetches it and plays it anew.
 - Where the first frame cannot be had, the file is decoded as a still picture, and where
   that fails too the page is Can't Show This Image. A later frame that fails leaves the last

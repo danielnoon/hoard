@@ -66,10 +66,10 @@ Rules the check enforces:
 - A **note** is not empty and holds no control character but line breaks, since it
   becomes an XML comment and a doc comment.
 - `dialog`, `gnome` and `android` go only with `text`, not with a plural; `label` goes
-  with either. `dialog` only with `label`, on a text that does not already end in "…". A
-  `label`'s text holds no line break. An override uses the same placeholders as `text`
-  and differs from the form it replaces, so an override the rule has caught up with is
-  removed.
+  with either. `dialog` only with `label`, on a text that does not already end in "…"
+  or "...". A `label`'s text holds no line break. An override uses the same placeholders
+  as `text` and differs from the form it replaces, so an override the rule has caught up
+  with is removed.
 - Unknown fields are refused.
 
 ### Capitals
@@ -87,7 +87,10 @@ reliably ([decision 0055](../decisions/0055-strings-are-written-in-sentence-case
   via, yet. Punctuation around a word is ignored when it is looked up in the list ("on,"
   and "(and" are small words). A word that does not start with a lowercase letter, a
   placeholder included, is left as it is, as is a word or part that has a capital later
-  in it ("iPhone"). A `dialog` label then ends in "…".
+  in it ("iPhone"). Each part of a split word is judged on its own, by its own first
+  letter and its own later capitals: "wi-Fi" gives "Wi-Fi", "iPhone-ready" gives
+  "iPhone-Ready", and in "(mon–fri)" only "fri" is raised. A `dialog` label then ends
+  in "…".
 - The HIG also capitalises a short word of the list when it is part of a verb ("Turn
   On Sharing", where the rule gives "Turn on Sharing"). The rule cannot tell a part of
   speech; where it is wrong, the key carries the platform's own form

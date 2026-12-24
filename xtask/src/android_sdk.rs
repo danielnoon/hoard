@@ -53,13 +53,14 @@ fn compile_sdk(line: &str) -> Option<(&str, &str)> {
     (number(major) && number(minor)).then_some((major, minor))
 }
 
-/// The quoted version of a line that assigns one to `name`.
+/// The quoted version, digits and dots, of a line that assigns one to `name`.
 fn version<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     let version = line
         .strip_prefix(name)?
         .strip_prefix(" = \"")?
         .strip_suffix('"')?;
-    (!version.is_empty() && !version.contains('"')).then_some(version)
+    let numeric = version.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+    (!version.is_empty() && numeric).then_some(version)
 }
 
 #[cfg(test)]
@@ -109,6 +110,18 @@ mod tests {
         ] {
             fails_naming(&[line, BUILD_TOOLS, NDK], "compileSdk");
         }
+    }
+
+    #[test]
+    fn a_version_that_is_not_a_quoted_number_is_refused() {
+        fails_naming(
+            &[COMPILE_SDK, BUILD_TOOLS, "ndkVersion = \"$ndk\"\n"],
+            "ndkVersion",
+        );
+        fails_naming(
+            &[COMPILE_SDK, "buildToolsVersion = 4.5.6\n", NDK],
+            "buildToolsVersion",
+        );
     }
 
     #[test]

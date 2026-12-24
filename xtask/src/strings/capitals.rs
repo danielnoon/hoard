@@ -14,7 +14,10 @@ const SEPARATORS: [char; 3] = ['-', '/', '–'];
 /// a hyphen, a slash or an en dash, starts with a capital, except the small words when
 /// neither first nor last. A word or part that does not start with a lowercase letter, a
 /// `{placeholder}` included, or has a capital later in it ("iPhone"), is left as it is.
-/// Punctuation around a word is ignored when it is looked up in the list.
+/// Each part of a split word is judged on its own, by its own first letter and its own
+/// later capitals: "wi-Fi" gives "Wi-Fi", "iPhone-ready" gives "iPhone-Ready", and in
+/// "(mon–fri)" only "fri" is raised. Punctuation around a word is ignored when it is
+/// looked up in the list.
 pub fn title_case(text: &str) -> String {
     let words: Vec<&str> = text.split(' ').collect();
     let last = words.len() - 1;
@@ -96,6 +99,13 @@ mod tests {
     fn a_part_with_a_capital_inside_is_left_alone() {
         raises("open on iPhone", "Open on iPhone");
         raises("use iPhone/iPad", "Use iPhone/iPad");
+    }
+
+    #[test]
+    fn each_part_of_a_split_word_is_judged_on_its_own() {
+        raises("wi-Fi", "Wi-Fi");
+        raises("iPhone-ready", "iPhone-Ready");
+        raises("open (mon–fri)", "Open (mon–Fri)");
     }
 
     #[test]

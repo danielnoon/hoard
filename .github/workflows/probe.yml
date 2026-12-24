@@ -1,0 +1,29 @@
+# Temporary: removed by the next commit.
+name: probe
+on: pull_request
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: flatpak-remote-probe
+      queue: max
+    permissions:
+      deployments: read
+      contents: read
+      actions: read
+      pages: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api graphql -f owner="$GITHUB_REPOSITORY_OWNER" -f name="${GITHUB_REPOSITORY#*/}" -f query='
+            query($owner: String!, $name: String!) {
+              repository(owner: $owner, name: $name) {
+                deployments(environments: ["github-pages"], first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
+                  nodes { statuses(first: 100) { nodes { state createdAt environmentUrl } } }
+                }
+              }
+            }'
+          gh api "repos/$GITHUB_REPOSITORY/compare/bf9cf502...442283bd" --jq .status
+          gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url || echo "pages: not answered (off today)"

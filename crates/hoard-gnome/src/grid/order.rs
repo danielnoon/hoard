@@ -113,6 +113,7 @@ pub fn sort_name(field: &SortField) -> String {
         "title" => Some(strings::sort_title()),
         "description" => Some(strings::sort_description()),
         "artist" => Some(strings::sort_artist()),
+        "album" => Some(strings::sort_album()),
         "source" => Some(strings::sort_source()),
         "rating" => Some(strings::sort_rating()),
         "date" => Some(strings::sort_date()),
@@ -307,7 +308,7 @@ mod tests {
         }
     }
 
-    /// The core's `sortable`: the 17 built-in keys, then a custom number field.
+    /// The core's `sortable`: the 18 built-in keys, then a custom number field.
     fn sortable() -> Vec<SortField> {
         let mut fields: Vec<_> = hoard_api::BUILT_IN_KEYS
             .iter()
@@ -315,7 +316,9 @@ mod tests {
                 field(
                     key,
                     match *key {
-                        "title" | "description" | "artist" | "source" | "type" => SortKind::Text,
+                        "title" | "description" | "artist" | "album" | "source" | "type" => {
+                            SortKind::Text
+                        }
                         "rating" | "width" | "height" | "pages" => SortKind::Number,
                         "date" | "added" | "changed" => SortKind::Date,
                         "size" => SortKind::Size,
@@ -380,8 +383,8 @@ mod tests {
         expected.push("random".to_owned());
         assert_eq!(targets, expected);
         assert_eq!(options.sorts[0].name, "Title");
-        assert_eq!(options.sorts[6].name, "Date Added");
-        assert_eq!(options.sorts[17].name, "Mood");
+        assert_eq!(options.sorts[7].name, "Date Added");
+        assert_eq!(options.sorts[18].name, "Mood");
         assert_eq!(options.chosen.as_deref(), Some("field:added"));
         assert_eq!(
             options.direction,
@@ -402,7 +405,7 @@ mod tests {
         let options = options(&state).unwrap();
         assert_eq!(options.sorts[0].target, "collection");
         assert_eq!(options.sorts[0].name, "Collection Order");
-        assert_eq!(options.sorts.len(), 20);
+        assert_eq!(options.sorts.len(), 21);
         assert_eq!(options.chosen.as_deref(), Some("collection"));
         assert_eq!(options.direction, DirectionRow::None);
     }

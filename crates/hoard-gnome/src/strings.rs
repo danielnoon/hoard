@@ -1395,6 +1395,11 @@ pub fn sort_artist() -> &'static str {
 }
 
 /// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_album() -> &'static str {
+    "Album"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
 pub fn sort_source() -> &'static str {
     "Source"
 }
@@ -2127,6 +2132,11 @@ pub fn details_source() -> &'static str {
 /// Android viewer's details, the name of the built-in field
 pub fn details_artist() -> &'static str {
     "Artist"
+}
+
+/// Android viewer's details, the name of the built-in field
+pub fn details_album() -> &'static str {
+    "Album"
 }
 
 /// Android viewer's details, the name of the built-in field of the date the item was made; GNOME viewer's details, the name of the field for when the item's content was made

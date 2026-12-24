@@ -1301,6 +1301,11 @@ note = "GNOME and Android view options, a sort in the list of sorts"
 text = "Artist"
 label = true
 
+[sort_album]
+note = "GNOME and Android view options, a sort in the list of sorts"
+text = "Album"
+label = true
+
 [sort_source]
 note = "GNOME and Android view options, a sort in the list of sorts"
 text = "Source"
@@ -1995,6 +2000,10 @@ text = "Source"
 [details_artist]
 note = "Android viewer's details, the name of the built-in field"
 text = "Artist"
+
+[details_album]
+note = "Android viewer's details, the name of the built-in field"
+text = "Album"
 
 [details_created]
 note = "Android viewer's details, the name of the built-in field of the date the item was made; GNOME viewer's details, the name of the field for when the item's content was made"

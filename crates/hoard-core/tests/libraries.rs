@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hoard_api::{API_VERSION, ServerInfo};
+use hoard_api::{API_VERSION, Proof, ServerInfo};
+use hoard_core::addresses::AddressGate;
 use hoard_core::api::{ApiClient, ClientError};
 use hoard_core::http::testing::{HANG, MemoryHttpClient, Route, ScriptedServer};
 use hoard_core::http::{
@@ -19,6 +20,7 @@ use hoard_core::libraries::{
 use hoard_core::listener::ListenerError;
 use hoard_core::pairing;
 use hoard_core::secrets::{MemorySecretStore, SecretStore};
+use hoard_core::shell::Place;
 
 mod support;
 use support::Harness;
@@ -138,6 +140,7 @@ fn core_in(
         secrets.clone(),
         dir.path().join("device").to_string_lossy().into_owned(),
         None,
+        None,
     )
     .expect("a core starts")
 }
@@ -162,7 +165,9 @@ async fn look_uses_nothing_up_and_pair_adds_the_library_and_survives_a_restart()
 
     let look = core.look(link.clone()).await.unwrap();
     assert_eq!(look.library_name, info.library_name);
+    assert_eq!(look.library_id, info.library_id);
     assert_eq!(look.address, harness.base());
+    assert_eq!(look.replaces, None);
     assert_eq!(look.user_name, me.user.name);
     assert_eq!(look.role, LibraryRole::Admin);
     assert_eq!(look.kind, CodeKind::Device);
@@ -172,8 +177,9 @@ async fn look_uses_nothing_up_and_pair_adds_the_library_and_survives_a_restart()
     core.look(link.clone()).await.unwrap();
 
     let entry = core.pair(link, "Laptop".into()).await.unwrap();
-    assert_eq!(entry.id, harness.base());
+    assert_eq!(entry.id, info.library_id);
     assert_eq!(entry.address, harness.base());
+    assert_eq!(entry.addresses, [harness.base()]);
     assert_eq!(entry.name, info.library_name);
     assert_eq!(entry.user_name, me.user.name);
     assert_eq!(entry.device_name, "Laptop");
@@ -186,7 +192,7 @@ async fn look_uses_nothing_up_and_pair_adds_the_library_and_survives_a_restart()
     assert_eq!(recorder.seen().last(), Some(&state));
     assert!(
         secrets
-            .get(pairing::token_key(&harness.base()))
+            .get(pairing::token_key(&entry.id))
             .unwrap()
             .is_some()
     );
@@ -239,7 +245,7 @@ async fn rename_switch_and_forget() {
         .unwrap();
     assert_eq!(renamed.device_name, "Big Phone");
     assert_eq!(core.state().libraries[0].device_name, "Big Phone");
-    let on_server = ApiClient::paired(first.tcp(), one.id.clone(), &*secrets)
+    let on_server = ApiClient::paired(first.tcp(), one.address.clone(), &one.id, &*secrets)
         .unwrap()
         .me()
         .await
@@ -252,7 +258,7 @@ async fn rename_switch_and_forget() {
     );
 
     // Forget a reachable library: its device is revoked.
-    let client = ApiClient::paired(first.tcp(), one.id.clone(), &*secrets).unwrap();
+    let client = ApiClient::paired(first.tcp(), one.address.clone(), &one.id, &*secrets).unwrap();
     assert!(core.forget(one.id.clone()).await.unwrap());
     match client.me().await {
         Err(ClientError::Refused { status: 401, .. }) => {}
@@ -303,7 +309,7 @@ async fn pairing_errors_are_told_apart() {
 
     // An unknown one, and text that is no link.
     let unknown = format!(
-        "hoard://pair?at={}&code={}",
+        "hoard://pair?to={}&code={}",
         harness.base().replace(':', "%3A").replace('/', "%2F"),
         "0".repeat(32)
     );
@@ -319,7 +325,7 @@ async fn pairing_errors_are_told_apart() {
 
     // A dead address.
     let dead = format!(
-        "hoard://pair?at=http%3A%2F%2F127.0.0.1%3A1&code={}",
+        "hoard://pair?to=http%3A%2F%2F127.0.0.1%3A1&code={}",
         "0".repeat(32)
     );
     assert!(matches!(
@@ -352,13 +358,14 @@ fn info(api_version: u32) -> String {
         api_version,
         server_version: "9".into(),
         library_name: "lounge".into(),
+        library_id: "ab".repeat(16),
     })
     .unwrap()
 }
 
 fn link_to(server: &ScriptedServer) -> String {
     format!(
-        "hoard://pair?at=http%3A%2F%2F127.0.0.1%3A{}&code={}",
+        "hoard://pair?to=http%3A%2F%2F127.0.0.1%3A{}&code={}",
         server.port(),
         "ab".repeat(16)
     )
@@ -438,6 +445,7 @@ async fn the_bundled_library_is_first_has_no_token_and_cannot_be_forgotten() {
             store_secrets,
             store_dir,
             Some(Arc::new(ReqwestHttpClient::unix_socket(&socket))),
+            None,
         )
     })
     .await
@@ -728,7 +736,8 @@ async fn forgetting_a_library_paired_again_meanwhile_leaves_the_new_pairing() {
     let state = core.state();
     assert_eq!(state.libraries.len(), 1);
     assert_eq!(state.libraries[0].device_name, "Two");
-    let token_holder = ApiClient::paired(harness.tcp(), one.id.clone(), &*secrets).unwrap();
+    let token_holder =
+        ApiClient::paired(harness.tcp(), one.address.clone(), &one.id, &*secrets).unwrap();
     assert_eq!(token_holder.me().await.unwrap().device.name, "Two");
     harness.stop().await;
 }
@@ -770,6 +779,445 @@ async fn switch_never_makes_a_forgotten_library_active() {
     );
     first.stop().await;
     second.stop().await;
+}
+
+/// A link naming `addresses`, with a code just made for a device of the owner's.
+async fn link_naming(harness: &Harness, addresses: &[&str]) -> String {
+    link_with(
+        addresses,
+        &harness.owner().device_code().await.unwrap().code,
+    )
+}
+
+fn link_with(addresses: &[&str], code: &str) -> String {
+    let to: String = addresses
+        .iter()
+        .map(|address| format!("to={}&", address.replace(':', "%3A").replace('/', "%2F")))
+        .collect();
+    format!("hoard://pair?{to}code={code}")
+}
+
+/// Nothing listens on port 1.
+const DEAD: &str = "http://127.0.0.1:1";
+
+/// Waits until `client`'s device is revoked, which is done in the background.
+async fn revoked(client: &ApiClient) {
+    tokio::time::timeout(HANG, async {
+        while !matches!(
+            client.me().await,
+            Err(ClientError::Refused { status: 401, .. })
+        ) {
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing announces the revoke; the timeout around it bounds it"
+            )]
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the device was not revoked");
+}
+
+#[tokio::test]
+async fn a_library_is_paired_over_whichever_address_answers_and_kept_with_all() {
+    let harness = Harness::start().await;
+    let dir = Scratch::new();
+    let secrets = Arc::new(MemorySecretStore::new());
+    let core = core_in(&dir, harness.tcp(), &secrets);
+    let base = harness.base();
+    let library_id = harness.owner().server_info().await.unwrap().library_id;
+
+    let link = link_naming(&harness, &[DEAD, &base]).await;
+    let look = core.look(link.clone()).await.unwrap();
+    assert_eq!((&look.library_id, &look.address), (&library_id, &base));
+    let entry = core.pair(link, "Phone".into()).await.unwrap();
+    assert_eq!((&entry.id, &entry.address), (&library_id, &base));
+    assert_eq!(entry.addresses, [DEAD, base.as_str()]);
+    // It is used at the address that answered.
+    let me = core.active_client().unwrap().me().await.unwrap();
+    assert_eq!(me.device.name, "Phone");
+
+    let file = std::fs::read(dir.path().join("device/libraries.json")).unwrap();
+    let file: serde_json::Value = serde_json::from_slice(&file).unwrap();
+    assert_eq!(file["version"], 2);
+    assert_eq!(file["active"], library_id);
+    assert_eq!(file["libraries"][0]["library_id"], library_id);
+    assert_eq!(
+        file["libraries"][0]["addresses"],
+        serde_json::json!([DEAD, base])
+    );
+    // After a restart all are kept, and the first is the one shown.
+    let again = core_in(&dir, harness.tcp(), &secrets).state().libraries;
+    assert_eq!(again[0].addresses, entry.addresses);
+    assert_eq!(again[0].address, DEAD);
+    assert!(!again[0].needs_pairing);
+
+    let dead = link_naming(&harness, &[DEAD]).await;
+    for failed in [
+        core.look(dead.clone()).await.map(|_| ()),
+        core.pair(dead, "Phone".into()).await.map(|_| ()),
+    ] {
+        match failed {
+            Err(PairingError::NoAnswer {
+                asked, held_back, ..
+            }) => {
+                assert_eq!(asked, [DEAD]);
+                assert_eq!(held_back, [""; 0]);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn an_older_librarys_link_asks_nothing_and_says_the_server_needs_updating() {
+    let server = ScriptedServer::start(vec![json_route(
+        "/api/server-info",
+        200,
+        &info(API_VERSION),
+    )])
+    .await
+    .unwrap();
+    let dir = Scratch::new();
+    let secrets = Arc::new(MemorySecretStore::new());
+    let core = core_in(&dir, Arc::new(MemoryHttpClient::new()), &secrets);
+    let link = link_to(&server).replace("?to=", "?at=");
+    assert_eq!(
+        core.look(link.clone()).await,
+        Err(PairingError::UpdateServer)
+    );
+    assert_eq!(
+        core.pair(link, "A".into()).await,
+        Err(PairingError::UpdateServer)
+    );
+    assert_eq!(server.requests().len(), 0);
+}
+
+/// A gate that holds back one address.
+struct HoldsBack(String);
+
+#[async_trait::async_trait]
+impl AddressGate for HoldsBack {
+    async fn may_ask(&self, address: String) -> Result<bool, ListenerError> {
+        Ok(address != self.0)
+    }
+}
+
+#[tokio::test]
+async fn an_address_the_platforms_gate_holds_back_is_named_and_not_asked() {
+    let server = ScriptedServer::start(vec![json_route(
+        "/api/server-info",
+        200,
+        &info(API_VERSION),
+    )])
+    .await
+    .unwrap();
+    let held = format!("http://127.0.0.1:{}", server.port());
+    let dir = Scratch::new();
+    let core = HoardCore::new(
+        Arc::new(MemoryHttpClient::new()),
+        Arc::new(MemorySecretStore::new()),
+        dir.path().join("device").to_string_lossy().into_owned(),
+        None,
+        Some(Arc::new(HoldsBack(held.clone()))),
+    )
+    .unwrap();
+    let link = link_with(&[&held, DEAD], &"ab".repeat(16));
+    for failed in [
+        core.look(link.clone()).await.map(|_| ()),
+        core.pair(link, "A".into()).await.map(|_| ()),
+    ] {
+        match failed {
+            Err(PairingError::NoAnswer {
+                asked, held_back, ..
+            }) => {
+                assert_eq!(asked, [DEAD]);
+                assert_eq!(held_back, [held.as_str()]);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(server.requests().len(), 0);
+}
+
+#[tokio::test]
+async fn pairing_a_listed_library_again_replaces_its_entry_in_place() {
+    let (first, second) = (Harness::start().await, Harness::start().await);
+    let dir = Scratch::new();
+    let secrets = Arc::new(MemorySecretStore::new());
+    let core = core_in(&dir, first.tcp(), &secrets);
+    let one = core
+        .pair(device_link(&first).await, "One".into())
+        .await
+        .unwrap();
+    let other = core
+        .pair(device_link(&second).await, "Other".into())
+        .await
+        .unwrap();
+    let old = ApiClient::paired(first.tcp(), one.address.clone(), &one.id, &*secrets).unwrap();
+
+    // Known by its ID, though the link names another address first.
+    let link = link_naming(&first, &[DEAD, &first.base()]).await;
+    let look = core.look(link.clone()).await.unwrap();
+    assert_eq!(look.replaces, Some(one.id.clone()));
+    let two = core.pair(link, "Two".into()).await.unwrap();
+    assert_eq!(two.id, one.id);
+    assert_eq!(two.addresses, [DEAD.to_owned(), first.base()]);
+    assert_eq!(core.state().libraries, [two.clone(), other]);
+    assert_eq!(core.state().active, Some(two.id.clone()));
+    let new = ApiClient::paired(first.tcp(), two.address, &two.id, &*secrets).unwrap();
+    assert_eq!(new.me().await.unwrap().device.name, "Two");
+    revoked(&old).await;
+    first.stop().await;
+    second.stop().await;
+}
+
+/// A device's `libraries.json` as version 1 wrote it, with the libraries at `bases`, the
+/// first active, each used as the device `device_id`.
+fn write_version_1(dir: &Scratch, bases: &[&str], device_id: i64) -> Vec<u8> {
+    let libraries: Vec<_> = bases
+        .iter()
+        .map(|base| {
+            serde_json::json!({
+                "base": base, "name": "lounge", "user_name": "ann",
+                "device_name": "Old", "device_id": device_id, "role": "admin"
+            })
+        })
+        .collect();
+    let file = serde_json::to_vec(
+        &serde_json::json!({"version": 1, "active": bases[0], "libraries": libraries}),
+    )
+    .unwrap();
+    let device = dir.path().join("device");
+    std::fs::create_dir_all(&device).unwrap();
+    std::fs::write(device.join("libraries.json"), &file).unwrap();
+    file
+}
+
+/// A device paired with `harness` as version 1 kept it: the token under the address.
+async fn old_device(harness: &Harness, secrets: &MemorySecretStore) -> (i64, ApiClient) {
+    let link = pairing::parse(&device_link(harness).await).unwrap();
+    let paired = pairing::pair(harness.tcp(), None, &link, "Old".into())
+        .await
+        .unwrap();
+    secrets
+        .set(
+            pairing::token_key(&harness.base()),
+            paired.token.as_str().to_owned(),
+        )
+        .unwrap();
+    let client = ApiClient::with_token(harness.tcp(), harness.base(), paired.token);
+    (paired.device.id, client)
+}
+
+#[tokio::test]
+async fn a_version_1_file_is_read_as_it_is_and_written_as_version_2_at_a_change() {
+    let harness = Harness::start().await;
+    let base = harness.base();
+    let dir = Scratch::new();
+    let secrets = Arc::new(MemorySecretStore::new());
+    let (device_id, _) = old_device(&harness, &secrets).await;
+    let written = write_version_1(&dir, &[&base, "http://10.0.0.9:4673"], device_id);
+    let core = core_in(&dir, harness.tcp(), &secrets);
+
+    let state = core.state();
+    assert_eq!(state.active.as_deref(), Some(base.as_str()));
+    let [one, two] = &state.libraries[..] else {
+        panic!("{state:?}");
+    };
+    assert_eq!((&one.id, &one.address), (&base, &base));
+    assert_eq!(one.addresses, [base.as_str()]);
+    assert!(!one.needs_pairing);
+    assert_eq!(two.id, "http://10.0.0.9:4673");
+    assert!(two.needs_pairing);
+    let me = core.active_client().unwrap().me().await.unwrap();
+    assert_eq!(me.device.id, device_id);
+    let path = dir.path().join("device/libraries.json");
+    assert_eq!(std::fs::read(&path).unwrap(), written);
+
+    core.switch(two.id.clone()).unwrap();
+    let file: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(file["version"], 2);
+    assert_eq!(file["libraries"][0]["library_id"], serde_json::Value::Null);
+    assert_eq!(core_in(&dir, harness.tcp(), &secrets).state(), core.state());
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn pairing_replaces_every_entry_without_an_id_at_an_address_of_the_link() {
+    let harness = Harness::start().await;
+    let base = harness.base();
+    let dir = Scratch::new();
+    let secrets = Arc::new(MemorySecretStore::new());
+    let (device_id, old) = old_device(&harness, &secrets).await;
+    let stranger = "http://10.0.0.9:4673";
+    write_version_1(&dir, &[&base, stranger, DEAD], device_id);
+    secrets
+        .set(pairing::token_key(DEAD), "dead".into())
+        .unwrap();
+    let core = core_in(&dir, harness.tcp(), &secrets);
+    core.shell().keep_last_shown(Place::Inbox, 7).unwrap();
+    let kept = core.shell().last_shown();
+    assert!(kept.is_some());
+
+    // Its first in the list, whatever the link's order.
+    let link = link_naming(&harness, &[DEAD, &base]).await;
+    let look = core.look(link.clone()).await.unwrap();
+    assert_eq!(look.replaces.as_deref(), Some(base.as_str()));
+    let new = core.pair(link, "New".into()).await.unwrap();
+    assert_eq!(new.id, look.library_id);
+    let state = core.state();
+    assert_eq!(state.active, Some(new.id.clone()));
+    assert_eq!(state.libraries.len(), 2);
+    assert_eq!(state.libraries[0], new);
+    assert_eq!(state.libraries[1].id, stranger);
+
+    assert_eq!(core.shell().last_shown(), kept);
+    let file = std::fs::read_to_string(dir.path().join("device/kept.json")).unwrap();
+    assert!(!file.contains(&base), "{file}");
+    for gone in [&base, DEAD] {
+        assert_eq!(secrets.get(pairing::token_key(gone)).unwrap(), None);
+    }
+    let me = core.active_client().unwrap().me().await.unwrap();
+    assert_eq!(me.device.name, "New");
+    revoked(&old).await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn an_entry_with_the_id_and_one_without_are_replaced_together() {
+    let harness = Harness::start().await;
+    let base = harness.base();
+    let dir = Scratch::new();
+    let secrets = Arc::new(MemorySecretStore::new());
+    let (device_id, old) = old_device(&harness, &secrets).await;
+    write_version_1(&dir, &[&base], device_id);
+    let path = dir.path().join("device/libraries.json");
+    let one = {
+        let core = core_in(&dir, harness.tcp(), &secrets);
+        core.shell().keep_last_shown(Place::Inbox, 7).unwrap();
+        // The link names no address the old entry has, so both are listed after.
+        let other = harness.base().replace("127.0.0.1", "localhost");
+        let link = link_naming(&harness, &[&other]).await;
+        let one = core.pair(link, "One".into()).await.unwrap();
+        assert_eq!(core.state().libraries.len(), 2);
+        core.shell().keep_last_shown(Place::Trash, 9).unwrap();
+        one
+    };
+    let by_id = ApiClient::paired(harness.tcp(), one.address.clone(), &one.id, &*secrets).unwrap();
+    let core = core_in(&dir, harness.tcp(), &secrets);
+    let kept = core.shell().last_shown();
+    assert!(kept.is_some());
+
+    let link = link_naming(&harness, &[&base]).await;
+    let two = core.pair(link, "Two".into()).await.unwrap();
+    assert_eq!(core.state().libraries, std::slice::from_ref(&two));
+    // What was kept of the entry with the ID stays; the other's goes.
+    assert_eq!(core.shell().last_shown(), kept);
+    let file = std::fs::read_to_string(dir.path().join("device/kept.json")).unwrap();
+    assert!(!file.contains(&base), "{file}");
+    assert_eq!(secrets.get(pairing::token_key(&base)).unwrap(), None);
+    let file = std::fs::read_to_string(path).unwrap();
+    assert!(file.contains(&two.id), "{file}");
+    revoked(&old).await;
+    revoked(&by_id).await;
+    harness.stop().await;
+}
+
+/// A machine that says it is the library `library_id` and takes any code. The proof it
+/// gives matches no challenge.
+async fn impostor(library_id: &str) -> ScriptedServer {
+    let info = serde_json::to_string(&ServerInfo {
+        api_version: API_VERSION,
+        server_version: "9".into(),
+        library_name: "lounge".into(),
+        library_id: library_id.into(),
+    })
+    .unwrap();
+    let proof = serde_json::to_string(&Proof {
+        library_id: library_id.into(),
+        proof: "0".repeat(64),
+    })
+    .unwrap();
+    ScriptedServer::start(vec![
+        json_route("/api/server-info", 200, &info),
+        json_route("/api/prove", 200, &proof),
+        json_route(
+            "/api/codes/use",
+            200,
+            r#"{"token":"new-token","user":{"id":1,"name":"ann","role":"admin","sensitive_granted":false,"owner":true,"created_at":1},"device":{"id":99,"user_id":1,"name":"Phone","local":false,"shows_sensitive":false,"created_at":2,"last_seen_at":null},"library_name":"lounge"}"#,
+        ),
+    ])
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn an_old_token_goes_only_to_an_address_that_proves_itself_with_it() {
+    let harness = Harness::start().await;
+    let library_id = harness.owner().server_info().await.unwrap().library_id;
+    // Kept with its ID, and kept from before there were IDs.
+    for with_id in [true, false] {
+        let dir = Scratch::new();
+        let secrets = Arc::new(MemorySecretStore::new());
+        let (device_id, mut old) = old_device(&harness, &secrets).await;
+        if !with_id {
+            write_version_1(&dir, &[&harness.base()], device_id);
+        }
+        let core = core_in(&dir, harness.tcp(), &secrets);
+        if with_id {
+            let link = device_link(&harness).await;
+            let one = core.pair(link, "One".into()).await.unwrap();
+            old = ApiClient::paired(harness.tcp(), one.address, &one.id, &*secrets).unwrap();
+        }
+
+        let other = impostor(&library_id).await;
+        let address = format!("http://127.0.0.1:{}", other.port());
+        // The impostor is named first; the known address, second, is asked who it is.
+        let link = link_with(&[&address, &harness.base()], &"ab".repeat(16));
+        let paired = core.pair(link, "Two".into()).await.unwrap();
+        assert_eq!(paired.address, address);
+        assert_eq!(core.state().libraries, [paired]);
+
+        // Revoked at the address that proved itself, which is the last thing done with it.
+        // The impostor may have been asked for a proof too, and got no token.
+        revoked(&old).await;
+        for request in other.requests() {
+            assert_eq!(request.header_values("authorization").count(), 0);
+            assert!(
+                ["/api/server-info", "/api/codes/use", "/api/prove"].contains(&request.path()),
+                "{request:?}"
+            );
+        }
+    }
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_failed_save_puts_both_keys_and_the_entries_back() {
+    let harness = Harness::start().await;
+    let base = harness.base();
+    let dir = Scratch::new();
+    let secrets = Arc::new(MemorySecretStore::new());
+    let (device_id, old) = old_device(&harness, &secrets).await;
+    write_version_1(&dir, &[&base], device_id);
+    let library_id = harness.owner().server_info().await.unwrap().library_id;
+    let keys = [&base, &library_id].map(|id| pairing::token_key(id));
+    let tokens = || keys.clone().map(|key| secrets.get(key).unwrap());
+    let core = core_in(&dir, harness.tcp(), &secrets);
+    let before = (core.state(), tokens());
+    assert!(before.1[0].is_some() && before.1[1].is_none());
+    break_saving(&dir);
+
+    let result = core.pair(device_link(&harness).await, "New".into()).await;
+    assert!(
+        matches!(result, Err(PairingError::Storage { .. })),
+        "{result:?}"
+    );
+    assert_eq!((core.state(), tokens()), before);
+    assert_eq!(old.me().await.unwrap().device.id, device_id);
+    harness.stop().await;
 }
 
 /// Makes the next save of the libraries fail: the file's name is a directory with
@@ -847,6 +1295,7 @@ fn a_bundled_server_that_cannot_be_read_is_no_answer_whatever_the_failure() {
         secrets,
         dir.path().join("device").to_string_lossy().into_owned(),
         Some(Arc::new(Broken)),
+        None,
     );
     assert!(
         matches!(result, Err(LibraryError::NoAnswer { .. })),
@@ -945,7 +1394,7 @@ async fn the_secret_store_is_called_with_the_libraries_lock_released() {
         core: std::sync::OnceLock::new(),
     });
     let store_dir = dir.path().join("device").to_string_lossy().into_owned();
-    let core = HoardCore::new(harness.tcp(), store.clone(), store_dir, None).unwrap();
+    let core = HoardCore::new(harness.tcp(), store.clone(), store_dir, None, None).unwrap();
     core.pair(device_link(&harness).await, "Phone".into())
         .await
         .unwrap();
@@ -983,6 +1432,7 @@ async fn a_core_with_a_bundled_client_made_inside_a_runtime_fails_instead_of_pan
         Arc::new(MemorySecretStore::new()),
         dir.path().join("device").to_string_lossy().into_owned(),
         Some(Arc::new(MemoryHttpClient::new())),
+        None,
     );
     assert!(
         matches!(result, Err(LibraryError::Failed { .. })),
@@ -997,6 +1447,7 @@ fn an_empty_store_directory_is_refused() {
         Arc::new(MemoryHttpClient::new()),
         Arc::new(MemorySecretStore::new()),
         String::new(),
+        None,
         None,
     );
     assert!(
@@ -1048,11 +1499,11 @@ async fn pairing_an_address_again_revokes_the_device_it_replaces() {
         .pair(device_link(&harness).await, "One".into())
         .await
         .unwrap();
-    let first = ApiClient::paired(harness.tcp(), one.id.clone(), &*secrets).unwrap();
+    let first = ApiClient::paired(harness.tcp(), one.address.clone(), &one.id, &*secrets).unwrap();
     core.pair(device_link(&harness).await, "Two".into())
         .await
         .unwrap();
-    let second = ApiClient::paired(harness.tcp(), one.id.clone(), &*secrets).unwrap();
+    let second = ApiClient::paired(harness.tcp(), one.address.clone(), &one.id, &*secrets).unwrap();
 
     // The revoke is sent in the background: poll until the first token is refused.
     let refused = Arc::new(AtomicBool::new(false));
@@ -1091,26 +1542,21 @@ async fn a_revoke_that_fails_changes_nothing_about_the_new_pairing() {
         .pair(device_link(&harness).await, "One".into())
         .await
         .unwrap();
-    let first = ApiClient::paired(harness.tcp(), one.id.clone(), &*secrets).unwrap();
+    let first = ApiClient::paired(harness.tcp(), one.address.clone(), &one.id, &*secrets).unwrap();
     rigged.revoke_answers(Ok(503));
     let two = core
         .pair(device_link(&harness).await, "Two".into())
         .await
         .unwrap();
     assert_eq!(two.device_name, "Two");
-    assert_eq!(core.state().libraries, [two]);
+    assert_eq!(core.state().libraries, std::slice::from_ref(&two));
     // The best-effort revoke is answered 503 in the background; wait for that.
     tokio::time::timeout(HANG, rigged.answered.notified())
         .await
         .expect("the revoke was never sent");
     assert_eq!(core.state().libraries.len(), 1);
     assert_eq!(core.state().libraries[0].device_name, "Two");
-    let second = ApiClient::paired(
-        harness.tcp(),
-        core.state().libraries[0].id.clone(),
-        &*secrets,
-    )
-    .unwrap();
+    let second = ApiClient::paired(harness.tcp(), two.address, &two.id, &*secrets).unwrap();
     assert_eq!(second.me().await.unwrap().device.name, "Two");
     // Refused, so the old device is still there.
     assert_eq!(first.me().await.unwrap().device.name, "One");

@@ -1122,6 +1122,7 @@ mod tests {
                        "shows_sensitive": shows, "created_at": 0, "last_seen_at": null},
             "capabilities": [],
             "sees_sensitive": false,
+            "addresses": [],
         })
         .to_string()
     }

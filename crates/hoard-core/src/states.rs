@@ -57,7 +57,8 @@ impl From<ClientError> for StateError {
             ClientError::Refused { status: 403, .. } => StateError::NotAllowed,
             ClientError::Refused { status: 404, .. } => StateError::Gone,
             ClientError::Refused { status, .. } if status >= 500 => StateError::NoAnswer { detail },
-            ClientError::Http(
+            ClientError::NoAnswer { .. }
+            | ClientError::Http(
                 HttpError::Connect { .. }
                 | HttpError::Timeout { .. }
                 | HttpError::ConnectionLost { .. },

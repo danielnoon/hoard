@@ -28,6 +28,8 @@ class GridHolder(
     val logic: GridLogic,
     startPosition: Int,
     scope: kotlinx.coroutines.CoroutineScope,
+    /** The `id` of the library whose grid this is. */
+    val library: String,
     /** The search this grid shows, for a grid made by [GridsViewModel.searchHolder]; null for a place's own. */
     val searchId: Long? = null,
     /** The page over a viewer this grid is of, for a grid made by [GridsViewModel.overHolder]; null for the others. */
@@ -124,6 +126,14 @@ class GridHolder(
     var pulling by mutableStateOf(false)
         private set
 
+    /** How often the core has given the thumbnails without the token ([Ask.tokenless]). */
+    var tokenless by mutableIntStateOf(0)
+        private set
+
+    /** Whether the thumbnails had the token when they were last looked at. */
+    @Volatile internal var hadToken = false
+        private set
+
     /** The thumbnails that failed other than by 404, until the next reload. */
     val thumbnailFailures = ThumbnailFailures()
 
@@ -132,8 +142,15 @@ class GridHolder(
     private val job: Job = logic.views().onEach {
         view = it
         pulling = it.pulling
+        countTokenless()
         checkNewItems()
     }.launchIn(scope)
+
+    private fun countTokenless() {
+        val has = logic.thumbnailsHaveToken() ?: return
+        if (hadToken && !has) tokenless++
+        hadToken = has
+    }
 
     /**
      * Another device's change reloads quietly when the grid is at the top, once per flag.
@@ -238,7 +255,7 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
         } catch (e: GridException) {
             return null
         }
-        return GridHolder(logic, resumeAt.remove(place) ?: startPosition, scope()).also { holders[place] = it }
+        return GridHolder(logic, resumeAt.remove(place) ?: startPosition, scope(), library).also { holders[place] = it }
     }
 
     /**
@@ -258,7 +275,7 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
         } catch (e: GridException) {
             return null
         }
-        return GridHolder(logic, overResumeAt.remove(id) ?: startPosition, scope(), overId = id).also { overs[id] = it }
+        return GridHolder(logic, overResumeAt.remove(id) ?: startPosition, scope(), library, overId = id).also { overs[id] = it }
     }
 
     /** The pages over a viewer on the back stack are [ids]: the grids of others are closed, now or as they are released. */
@@ -308,7 +325,7 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
             logic.close()
             return null
         }
-        return GridHolder(logic, searchResumeAt.remove(id) ?: 0, scope(), id).also { searches[id] = it }
+        return GridHolder(logic, searchResumeAt.remove(id) ?: 0, scope(), library, id).also { searches[id] = it }
     }
 
     /** The library's recent searches, read through any grid that is open; none when none is. */

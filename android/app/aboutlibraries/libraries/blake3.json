@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:blake3",
+  "artifactVersion": "1.8.9",
+  "name": "blake3",
+  "website": "https://github.com/BLAKE3-team/BLAKE3",
+  "licenses": [
+    "rust:b3d3bef834cc74e3"
+  ]
+}

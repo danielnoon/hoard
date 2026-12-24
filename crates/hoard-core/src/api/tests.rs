@@ -31,6 +31,7 @@ fn info_body(api_version: u32) -> String {
         api_version,
         server_version: "9.9.9".into(),
         library_name: "lounge".into(),
+        library_id: "ab".repeat(16),
     })
     .unwrap()
 }
@@ -52,6 +53,35 @@ async fn a_success_decodes_and_the_request_carries_the_token() {
         ["Bearer sekrit-token"]
     );
     assert!(request.header_values("content-type").next().is_none());
+}
+
+#[tokio::test]
+async fn asking_for_a_proof_never_sends_the_token() {
+    let (server, client) = client_for(vec![json_route(
+        "/api/prove",
+        200,
+        r#"{"library_id":"ab","proof":"cd"}"#,
+    )])
+    .await;
+    let answer = client
+        .prove(hoard_api::ProveRequest {
+            device: 7,
+            challenge: "11".repeat(32),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        (answer.library_id.as_str(), answer.proof.as_str()),
+        ("ab", "cd")
+    );
+    let request = &server.requests()[0];
+    assert_eq!(request.method, "POST");
+    assert!(request.header_values("authorization").next().is_none());
+    assert!(!format!("{request:?}").contains("sekrit"), "{request:?}");
+    assert_eq!(
+        request.body,
+        format!(r#"{{"device":7,"challenge":"{}"}}"#, "11".repeat(32)).as_bytes()
+    );
 }
 
 #[tokio::test]
@@ -231,15 +261,16 @@ fn paired_reads_the_token_the_pairing_stored() {
     let store = MemorySecretStore::new();
     let http: Arc<dyn HttpClient> = Arc::new(MemoryHttpClient::new());
     assert_eq!(
-        ApiClient::paired(http.clone(), "http://h:1".into(), &store).unwrap_err(),
+        ApiClient::paired(http.clone(), "http://h:1".into(), "abc", &store).unwrap_err(),
         ClientError::NotPaired
     );
-    store
-        .set(pairing::token_key("http://h:1"), "tok".into())
-        .unwrap();
-    let client = ApiClient::paired(http, "http://h:1/".into(), &store).unwrap();
+    store.set(pairing::token_key("abc"), "tok".into()).unwrap();
+    let client = ApiClient::paired(http, "http://h:1/".into(), "abc", &store).unwrap();
     assert_eq!(client.base(), "http://h:1");
-    assert_eq!(client.token.unwrap().as_str(), "tok");
+    assert!(matches!(
+        client.server,
+        Server::Fixed { token: Some(token), .. } if token.as_str() == "tok"
+    ));
 }
 
 #[test]

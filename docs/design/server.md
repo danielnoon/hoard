@@ -2534,7 +2534,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 
 | Crate or module | Holds |
 |---|---|
-| `hoard-api` | Every request and response type, deriving `Serialize`, `Deserialize` and `ToSchema`; `API_VERSION`; `ApiError` and `ErrorCode`. Nothing server-only, since the core compiles it too |
+| `hoard-api` | Every request and response type, deriving `Serialize`, `Deserialize` and `ToSchema`; `API_VERSION`; `PROOF_LABEL`; `ApiError` and `ErrorCode`. Nothing server-only, since the core compiles it too |
 | `hoard-server`, `main.rs` | The command line only: parse, set up logging and signals, call the library |
 | `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs and enqueuing `reconcile`), its blob store, its thumbnails, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
 | `hoard_server::library` | The library directory and its lock; the `library` row; the library's name (`library::name`) |
@@ -2550,7 +2550,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |
 | `hoard_server::connections` | How both listeners serve their connections ([Listening](#listening)): `serve`, the head timeout, the cap (`Limits`), and `ConnectionHandle`, which the event stream marks its connection with |
-| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the thumbnails, the uploads, the network listener's `Sharing`, the library's name and the event hub, with `write_and_publish` for a write whose change is announced; `ApiFailure`, the error a handler returns |
+| `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the thumbnails, the uploads, the network listener's `Sharing`, the library's name and ID, the `StrangerKeys` and the event hub, with `write_and_publish` for a write whose change is announced; `ApiFailure`, the error a handler returns |
 | `hoard_server::api::media` | `GET /api/items/{id}/files/{blob}` and `.../thumbnails/{size}`: the range rules (`byte_range`) and the one response builder for 200 and 206 ([Media](#media)) |
 | `hoard_server::api::sharing` | `GET` and `PUT /api/sharing` |
 | `hoard_server::uploads` | The [upload](#uploads) store: `Uploads` (the files in `uploads/`, `claim`, `append`, `sweep`; `AppState` holds one), `UploadId`, and `uploads::rows`, the queries on the `uploads` table |
@@ -2558,15 +2558,16 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::ingest` | The [commit](#the-commit)'s write: `commit` (the one write, in a transaction), `check` (tags and collections, before anything moves), `matching` (the item that holds some bytes), `kind_of`, `file_of` (an upload's metadata), `enqueue_jobs`, and their `ingest::Error`. The request's side, `POST /api/items`, is in `api::items` |
 | `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
 | `hoard_server::api::extract` | `Body`, `Params` and `Query`, which a handler takes in place of axum's `Json`, `Path` and `Query` so that what does not parse is `invalid_request` |
-| `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code` |
+| `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code`; and what [proves the library](auth.md#proving-the-library): `Challenge`, `proof`, and `StrangerKeys`, the keys that answer for devices the library does not know |
 | `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), `file` (whether an item refers to a blob, for serving it; `ItemFile`), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `api::items` has the handlers of both |
 | `hoard_server::names` | How a tag's or collection's name is checked (`valid_name`) and compared (`fold`), and `names::Invalid` |
 | `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `suggestions` for completing a typed word, `resolve` for names, `subtree` and `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
 | `hoard_server::fields` | Custom fields in the database: `define`, `find`, `list`, `by_key`, `change` and `delete` of the definitions, `change_item` (the one edit of an item's fields, built-in ones included) and `of_item` for an item's custom values, `valid_key`, and their `fields::Error`. `api::fields` has the handlers; `PATCH /api/items/{id}/fields` is in `api::items` |
 | `hoard_server::search` | [Search](#search): `check`, `search` and `count`, with `search::values` (reading dates, sizes, durations, numbers, ranges and lists), `search::validate` (a parsed query against the library) and `search::compile` (a checked query to SQL). `api::search` has the handler |
 | `hoard_server::collections` | Collections in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_items` and `of_item` for a collection's items and an item's collections, `subtree` and `holds_sql` for matching, the order's helpers, and their `collections::Error`. `api::collections` has the handlers |
-| `hoard_server::accounts` | Users, devices and pairing codes in the database: `accounts::users`, `accounts::devices` (`principal` reads a device and its user by the device's ID), `accounts::codes`, and their `accounts::Error` |
+| `hoard_server::accounts` | Users, devices and pairing codes in the database: `accounts::users`, `accounts::devices` (`principal` reads a device and its user by the device's ID, `token_hash` the hash a proof is keyed with), `accounts::codes`, and their `accounts::Error` |
 | `hoard_server::api::codes` | The pairing endpoints; the link and its percent-encoding |
+| `hoard_server::api::prove` | `POST /api/prove`, one path for devices the library knows and those it does not ([auth.md](auth.md#proving-the-library)) |
 | `hoard_server::invite` | The command-line invite's client: one request over the local socket with hyper |
 
 ### Adding an endpoint

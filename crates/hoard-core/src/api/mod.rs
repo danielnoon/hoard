@@ -3,19 +3,27 @@
 //!
 //! A call sends its request through the trait, decodes a success as the operation's
 //! `hoard-api` type, and reads any other status as [`ClientError::Refused`] with the
-//! server's [`ErrorCode`]. The client does no retrying and no logging.
+//! server's [`ErrorCode`]. The client does no logging, and no retrying but one: a request
+//! the library did nothing with is sent once more when a paired library's address was
+//! chosen again for it ([`ApiClient::send_where_chosen`]).
 
 use std::fmt;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
 use hoard_api::{API_VERSION, ApiError, ErrorCode, QueryMistake, ServerInfo};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use tokio::sync::watch;
 
+use crate::addresses::is_https;
 use crate::events::shared::Answers;
-use crate::http::{HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse};
+use crate::http::{
+    HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead,
+};
 use crate::pairing;
+use crate::route::{self, Passed, Route};
 use crate::runtime::TaskFailed;
 use crate::secrets::{SecretStore, SecretStoreError};
 
@@ -23,7 +31,7 @@ mod calls;
 
 pub use calls::{GridPlace, NOT_HERE, OPERATIONS, ThumbnailSize};
 
-/// The limit on every request the client sends.
+/// The limit on every request a client sends, unless it was given another.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A device's bearer token. Its `Debug` form shows nothing of it.
@@ -51,6 +59,15 @@ impl fmt::Debug for DeviceToken {
 pub enum ClientError {
     /// The exchange failed; see [`HttpError`] for whether anything reached the server.
     Http(HttpError),
+    /// None of the library's addresses proved to be it. The request was not sent, or the
+    /// library did nothing with it.
+    NoAnswer {
+        detail: String,
+        /// The addresses that were asked, in the library's order.
+        asked: Vec<String>,
+        /// The addresses the platform held back, in the library's order.
+        held_back: Vec<String>,
+    },
     /// The server answered with a failure status. `code` is `Unknown`, and `message`
     /// empty, when the body was not an [`ApiError`]; `status` is then all there is
     /// (docs/design/server.md, "Errors").
@@ -77,6 +94,8 @@ pub enum ClientError {
     NotPaired,
     /// The text is not a pairing link.
     NotAPairingLink,
+    /// The text is a pairing link of a library too old for this client.
+    OlderLink,
     SecretStore(SecretStoreError),
     /// The core's own task failed: it panicked, or the core stopped.
     Internal {
@@ -88,6 +107,9 @@ impl fmt::Display for ClientError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ClientError::Http(error) => error.fmt(f),
+            ClientError::NoAnswer { detail, .. } => {
+                write!(f, "no address of the library answered: {detail}")
+            }
             ClientError::Refused {
                 status,
                 code,
@@ -122,6 +144,10 @@ impl fmt::Display for ClientError {
             ),
             ClientError::NotPaired => write!(f, "not paired with this server"),
             ClientError::NotAPairingLink => write!(f, "not a pairing link"),
+            ClientError::OlderLink => write!(
+                f,
+                "the pairing link is an older server's; the server needs updating"
+            ),
             ClientError::SecretStore(error) => error.fmt(f),
             ClientError::Internal { detail } => write!(f, "internal error: {detail}"),
         }
@@ -150,68 +176,102 @@ impl From<TaskFailed> for ClientError {
     }
 }
 
+/// Where a client's requests go.
+#[derive(Clone)]
+enum Server {
+    /// One address, asked with the token when there is one.
+    Fixed {
+        base: String,
+        token: Option<DeviceToken>,
+    },
+    /// The address chosen among a paired library's, which alone gets the token.
+    Routed(Arc<Route>),
+}
+
 /// A client for one server: the bundled one over its local socket (as the owner), or a
 /// library reached over the network as a paired device.
 #[derive(Clone)]
 pub struct ApiClient {
     http: Arc<dyn HttpClient>,
-    base: String,
-    token: Option<DeviceToken>,
+    server: Server,
     /// Told of every answer but the event stream's own, which the stream follows itself.
     answers: Option<Answers>,
+    /// The limit on each request.
+    limit: Duration,
 }
 
 impl fmt::Debug for ApiClient {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ApiClient")
-            .field("base", &self.base)
-            .field("token", &self.token.is_some())
+            .field("base", &self.base())
+            .field(
+                "token",
+                &!matches!(self.server, Server::Fixed { token: None, .. }),
+            )
             .finish()
     }
 }
 
 impl ApiClient {
-    /// The client for the bundled server; `http` is bound to its local socket, where the
-    /// peer is the owner and no token is needed.
-    pub fn local(http: Arc<dyn HttpClient>) -> ApiClient {
+    fn of(http: Arc<dyn HttpClient>, server: Server) -> ApiClient {
         ApiClient {
             http,
-            base: "http://localhost".to_owned(),
-            token: None,
+            server,
             answers: None,
+            limit: REQUEST_TIMEOUT,
         }
     }
 
-    /// A client for the server at `base` that holds no token, for what needs none:
-    /// reading and using a pairing code.
-    pub(crate) fn anonymous(http: Arc<dyn HttpClient>, base: String) -> ApiClient {
-        ApiClient {
+    /// The client for the bundled server; `http` is bound to its local socket, where the
+    /// peer is the owner and no token is needed.
+    pub fn local(http: Arc<dyn HttpClient>) -> ApiClient {
+        ApiClient::of(
             http,
-            base: base.trim_end_matches('/').to_owned(),
-            token: None,
-            answers: None,
-        }
+            Server::Fixed {
+                base: "http://localhost".to_owned(),
+                token: None,
+            },
+        )
+    }
+
+    /// A client for the server at `base` that holds no token, for what needs none:
+    /// reading and using a pairing code, and asking for a proof.
+    pub(crate) fn anonymous(http: Arc<dyn HttpClient>, base: String) -> ApiClient {
+        ApiClient::of(
+            http,
+            Server::Fixed {
+                base: base.trim_end_matches('/').to_owned(),
+                token: None,
+            },
+        )
     }
 
     /// A client for the server at `base`, as the device `token` belongs to.
     pub fn with_token(http: Arc<dyn HttpClient>, base: String, token: DeviceToken) -> ApiClient {
-        ApiClient {
+        ApiClient::of(
             http,
-            base: base.trim_end_matches('/').to_owned(),
-            token: Some(token),
-            answers: None,
-        }
+            Server::Fixed {
+                base: base.trim_end_matches('/').to_owned(),
+                token: Some(token),
+            },
+        )
     }
 
-    /// A client for the server at `base`, with the token `secrets` keeps for it, as
-    /// [`pairing::pair`] stored it. [`ClientError::NotPaired`] if there is none.
+    /// A client for the paired library `route` leads to, at whichever of its addresses is
+    /// chosen.
+    pub(crate) fn routed(http: Arc<dyn HttpClient>, route: Arc<Route>) -> ApiClient {
+        ApiClient::of(http, Server::Routed(route))
+    }
+
+    /// A client for the server at `base`, with the token `secrets` keeps for the library
+    /// `id` names ([`pairing::token_key`]). [`ClientError::NotPaired`] if there is none.
     pub fn paired(
         http: Arc<dyn HttpClient>,
         base: String,
+        id: &str,
         secrets: &dyn SecretStore,
     ) -> Result<ApiClient, ClientError> {
-        let base = base.trim_end_matches('/').to_owned();
-        match secrets.get(pairing::token_key(&base))? {
+        match secrets.get(pairing::token_key(id))? {
             Some(token) => Ok(ApiClient::with_token(http, base, DeviceToken::new(token))),
             None => Err(ClientError::NotPaired),
         }
@@ -225,8 +285,61 @@ impl ApiClient {
         }
     }
 
-    pub fn base(&self) -> &str {
-        &self.base
+    /// The client, giving each request `limit` in place of [`REQUEST_TIMEOUT`].
+    pub(crate) fn within(self, limit: Duration) -> ApiClient {
+        ApiClient { limit, ..self }
+    }
+
+    /// The server's address; of a library with several, the one in use or last used.
+    pub fn base(&self) -> String {
+        match &self.server {
+            Server::Fixed { base, .. } => base.clone(),
+            Server::Routed(route) => route.last(),
+        }
+    }
+
+    /// The route the client's address is chosen by, for a paired library's client.
+    pub(crate) fn route(&self) -> Option<&Arc<Route>> {
+        match &self.server {
+            Server::Fixed { .. } => None,
+            Server::Routed(route) => Some(route),
+        }
+    }
+
+    /// Told as an address is chosen and as it falls out of use, for who holds requests to
+    /// [`ApiClient::readdress`]; `None` when there is nothing to choose.
+    pub(crate) fn watch_address(&self) -> Option<watch::Receiver<Option<Passed>>> {
+        self.route().map(|route| route.watch())
+    }
+
+    /// Gives `request`, one of [`ApiClient::file_request`] or
+    /// [`ApiClient::thumbnail_request`], the address now in use and the token; whether
+    /// that changed it. While no address is in use it keeps its own and loses the token.
+    pub(crate) fn readdress(&self, request: &mut HttpRequest) -> bool {
+        let Some(route) = self.route() else {
+            return false;
+        };
+        // Its path, which no address has a part of.
+        let Some(path) = request.url.rfind("/api/items/") else {
+            return false;
+        };
+        let mut now = HttpRequest {
+            url: request.url[path..].to_owned(),
+            headers: request
+                .headers
+                .iter()
+                .filter(|header| header.name != "authorization")
+                .cloned()
+                .collect(),
+            ..request.clone()
+        };
+        match route.peek() {
+            Some(passed) => now = route.address(now, &passed),
+            None => route::address(&mut now, &request.url[..path], None),
+        }
+        let changed = *request != now;
+        *request = now;
+        changed
     }
 
     /// Reads the server's info and checks that it speaks this client's API version.
@@ -243,7 +356,8 @@ impl ApiClient {
         }
     }
 
-    /// The request for `path`, with the token when the client has one.
+    /// The request for `path`, which is its URL until it is [sent](Self::send_where_chosen):
+    /// only then is it given an address, and the token.
     fn request(
         &self,
         method: HttpMethod,
@@ -252,20 +366,68 @@ impl ApiClient {
         extra_headers: Vec<HttpHeader>,
     ) -> HttpRequest {
         let mut headers = extra_headers;
-        if let Some(token) = &self.token {
-            headers.push(HttpHeader::new(
-                "authorization",
-                format!("Bearer {}", token.as_str()),
-            ));
-        }
         if body.is_some() {
             headers.push(HttpHeader::new("content-type", "application/json"));
         }
         HttpRequest {
             method,
-            url: format!("{}{path}", self.base),
+            url: path.to_owned(),
             headers,
             body: body.unwrap_or_default(),
+        }
+    }
+
+    /// The `GET` of `path` for the platform to send.
+    fn media_request(&self, path: &str) -> HttpRequest {
+        let mut request = self.request(HttpMethod::Get, path, None, Vec::new());
+        match &self.server {
+            Server::Fixed { base, token } => {
+                route::address(&mut request, base, token.as_ref());
+                request
+            }
+            Server::Routed(route) => route.address_media(request),
+        }
+    }
+
+    /// Sends `request` with `send` to the server's address, with the token. Of a library
+    /// with several it is the one in use, which comes back with the answer. That one is
+    /// chosen again when it does not connect, does not answer in time or, over plain HTTP,
+    /// answers 401; and the request, which the library did nothing with in the first case
+    /// and the last, is sent once more to the address then chosen. What that answers
+    /// stands, a 401 included: the address has just passed.
+    async fn send_where_chosen<B, F, Fut>(
+        &self,
+        mut request: HttpRequest,
+        send: F,
+    ) -> Result<((HttpResponseHead, B), Option<Passed>), ClientError>
+    where
+        F: Fn(HttpRequest) -> Fut,
+        Fut: Future<Output = Result<(HttpResponseHead, B), HttpError>>,
+    {
+        let route = match &self.server {
+            Server::Fixed { base, token } => {
+                route::address(&mut request, base, token.as_ref());
+                return Ok((send(request).await?, None));
+            }
+            Server::Routed(route) => route,
+        };
+        let mut sent_again = false;
+        loop {
+            let passed = route.current().await?;
+            let result = send(route.address(request.clone(), &passed)).await;
+            let not_taken = match &result {
+                Err(HttpError::Connect { .. }) => true,
+                Ok((head, _)) => head.status == 401 && !is_https(&passed.address) && !sent_again,
+                Err(_) => false,
+            };
+            if not_taken || matches!(result, Err(HttpError::Timeout { .. })) {
+                route.doubt(passed.epoch);
+            }
+            if not_taken && !sent_again {
+                sent_again = true;
+                continue;
+            }
+            return Ok((result?, Some(passed)));
         }
     }
 
@@ -296,14 +458,22 @@ impl ApiClient {
 
     /// Sends `request` and returns the response if its status is a success.
     async fn exchange_request(&self, request: HttpRequest) -> Result<HttpResponse, ClientError> {
-        let response = self.http.send(request, REQUEST_TIMEOUT).await?;
+        let send = |request| async move {
+            let response = self.http.send(request, self.limit).await?;
+            Ok((response.head, response.body))
+        };
+        let ((head, body), passed) = self.send_where_chosen(request, send).await?;
         if let Some(answers) = &self.answers {
-            answers.note(response.head.status);
+            let in_use = match (self.route(), passed) {
+                (Some(route), Some(passed)) => route.is_at(passed.epoch),
+                _ => true,
+            };
+            answers.note(head.status, in_use);
         }
-        if (200..300).contains(&response.head.status) {
-            return Ok(response);
+        if (200..300).contains(&head.status) {
+            return Ok(HttpResponse { head, body });
         }
-        Err(Self::refusal(response.head.status, &response.body))
+        Err(Self::refusal(head.status, &body))
     }
 
     /// A call whose success body is a `T`.

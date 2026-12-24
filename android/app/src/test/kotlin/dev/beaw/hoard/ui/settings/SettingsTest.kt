@@ -10,6 +10,7 @@ import dev.beaw.hoard.core.ShellState
 import dev.beaw.hoard.core.TrashEmptying
 import dev.beaw.hoard.testing.CannedHttp
 import dev.beaw.hoard.testing.MemorySecrets
+import dev.beaw.hoard.testing.libraryId
 import dev.beaw.hoard.ui.library.RoleLine
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
@@ -26,6 +27,7 @@ class SettingsTest {
         id = "http://$id:4673",
         name = "Library $id",
         address = "http://$id:4673",
+        addresses = listOf("http://$id:4673"),
         userName = "Daniel",
         deviceName = "Phone $id",
         bundled = false,
@@ -106,10 +108,10 @@ class RenameTest {
     private val core = HoardCore(http, MemorySecrets(), Files.createTempDirectory("hoard-rename-test").toString(), null)
     private val log = CopyOnWriteArrayList<String>()
     private val logic = SettingsLogic(core) { log.add(it) }
-    private val id = "http://10.0.0.5:4673"
+    private val id = libraryId("10.0.0.5")
 
     init {
-        runBlocking { core.pair("hoard://pair?at=http%3A%2F%2F10.0.0.5%3A4673&code=${"ab".repeat(16)}", "Phone") }
+        runBlocking { core.pair("hoard://pair?to=http%3A%2F%2F10.0.0.5%3A4673&code=${"ab".repeat(16)}", "Phone") }
     }
 
     @Test
@@ -150,10 +152,10 @@ class RenamingTest {
     private val core = HoardCore(http, MemorySecrets(), Files.createTempDirectory("hoard-renaming-test").toString(), null)
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
     private val renaming = Renaming(SettingsLogic(core), scope)
-    private val id = "http://10.0.0.5:4673"
+    private val id = libraryId("10.0.0.5")
 
     init {
-        runBlocking { core.pair("hoard://pair?at=http%3A%2F%2F10.0.0.5%3A4673&code=${"ab".repeat(16)}", "Phone") }
+        runBlocking { core.pair("hoard://pair?to=http%3A%2F%2F10.0.0.5%3A4673&code=${"ab".repeat(16)}", "Phone") }
     }
 
     @org.junit.After

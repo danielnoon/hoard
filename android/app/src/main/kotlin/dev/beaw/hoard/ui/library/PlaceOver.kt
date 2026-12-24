@@ -28,12 +28,13 @@ import dev.beaw.hoard.ui.grid.GridsViewModel
 import dev.beaw.hoard.ui.grid.MissingThumbnails
 import dev.beaw.hoard.ui.grid.TileSizeStore
 import dev.beaw.hoard.ui.windowWidthDp
+import dev.beaw.hoard.net.LocalNetworkAsker
 
 /**
  * A tag's or a collection's place as a full-window page over the viewer it was followed from
  * (docs/design/android-screens.md, "Details"): its bar (back, the name, the parent's name
  * beneath) with the view options and no search, and its grid, with no navigation bar or rail,
- * in the app's own theme, under the banner while the library does not answer. It moves as a page does, which the navigation draws. [onOpenPlace]
+ * in the app's own theme, under a banner while the library does not answer. It moves as a page does, which the navigation draws. [onOpenPlace]
  * opens a folder tile's place over it and [onOpenItem] a viewer at an item's position;
  * [onClose] pops it.
  */
@@ -42,6 +43,8 @@ fun PlaceOverScreen(
     key: PlaceOver,
     /** The state the library's own pages read, for its connection's banner. */
     frame: FrameState,
+    asker: LocalNetworkAsker,
+    retryNow: () -> Unit,
     grids: GridsViewModel,
     missing: MissingThumbnails,
     tileSizes: TileSizeStore,
@@ -81,6 +84,7 @@ fun PlaceOverScreen(
                 hasViewOptions = true,
                 searchBar = { _, _ -> },
                 banner = { Banner(frame.libraryName) },
+                localNetworkBanner = { LocalNetworkBanner(localNetworkButton(asker, retryNow)) },
                 connectionPage = { _, _ -> },
                 onBack = onClose,
                 onOpen = onOpenPlace,

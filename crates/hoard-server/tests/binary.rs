@@ -398,7 +398,7 @@ async fn an_invite_from_the_command_line_pairs_a_device() {
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
     let link = stdout.trim();
-    let rest = link.strip_prefix("hoard://pair?at=").expect(link);
+    let rest = link.strip_prefix("hoard://pair?to=").expect(link);
     let (at, code) = rest.split_once("&code=").expect(link);
     assert_eq!(code.len(), 32, "{link}");
     assert_eq!(at, format!("http%3A%2F%2F127.0.0.1%3A{port}"), "{link}");

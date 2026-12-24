@@ -19,12 +19,13 @@ import org.junit.Test
 /** The frame's rules (docs/design/android-screens.md, "A grid's states"). */
 class FrameTest {
     private val address = "http://100.101.12.7:4673"
-    private val retrying = ShellConnection.Retrying(1000uL)
+    private val retrying = ShellConnection.Retrying(1000uL, emptyList())
+    private val heldBack = ShellConnection.Retrying(1000uL, listOf("http://192.168.1.20:4673"))
     private val revoked = ShellConnection.Ended(ConnectionEnd.DeviceRevoked)
     private val refused = ShellConnection.Ended(ConnectionEnd.Refused(500u, "no"))
 
-    private fun page(connection: ShellConnection, since: Boolean = false, local: Boolean = false) =
-        framePage(connection, since, local, address)
+    private fun page(connection: ShellConnection, since: Boolean = false, onWifi: Boolean = false, dismissed: Boolean = false) =
+        framePage(connection, since, onWifi, address, dismissed)
 
     @Test
     fun grids_start_over_only_when_the_connection_leaves_ended_for_a_working_one() {
@@ -45,35 +46,46 @@ class FrameTest {
     fun a_connection_that_is_not_failing_leaves_the_place_alone() {
         for (connection in listOf(ShellConnection.NoLibrary, ShellConnection.Connecting, ShellConnection.Connected)) {
             for (since in listOf(false, true)) {
-                for (local in listOf(false, true)) {
-                    assertEquals(FramePage.None, page(connection, since, local))
+                for (onWifi in listOf(false, true)) {
+                    assertEquals(FramePage.None, page(connection, since, onWifi))
                 }
             }
         }
     }
 
     @Test
-    fun retrying_after_the_library_answered_is_the_banner_whatever_the_address() {
-        assertEquals(FramePage.Banner, page(retrying, since = true))
-        assertEquals(FramePage.Banner, page(retrying, since = true, local = true))
+    fun retrying_after_the_library_answered_is_the_banner_when_the_local_network_is_not_the_matter() {
+        assertEquals(FramePage.Banner, page(retrying, since = true, onWifi = true))
+        assertEquals(FramePage.Banner, page(heldBack, since = true, onWifi = false, dismissed = true))
     }
 
     @Test
-    fun retrying_before_it_answered_is_the_local_network_page_when_local_without_permission() {
-        assertEquals(FramePage.LocalNetwork(address), page(retrying, local = true))
+    fun retrying_with_an_address_held_back_on_wifi_or_ethernet_is_the_local_networks_page_in_every_place() {
+        // Only a place that has shown something has something to go on looking at.
+        assertEquals(FramePage.LocalNetwork(dismissible = true), page(heldBack, since = true, onWifi = true))
+        assertEquals(FramePage.LocalNetwork(dismissible = false), page(heldBack, onWifi = true))
     }
 
     @Test
-    fun retrying_before_it_answered_otherwise_is_cant_reach_with_the_host_and_port() {
-        assertEquals(FramePage.CantReach("100.101.12.7", 4673), page(retrying))
+    fun dismissed_a_place_that_has_shown_something_gets_the_local_networks_banner() {
+        assertEquals(FramePage.LocalNetworkBanner, page(heldBack, since = true, onWifi = true, dismissed = true))
+        assertEquals(FramePage.LocalNetwork(dismissible = false), page(heldBack, onWifi = true, dismissed = true))
+    }
+
+    @Test
+    fun retrying_otherwise_is_cant_reach_with_the_host_and_port() {
+        val cantReach = FramePage.CantReach("100.101.12.7", 4673)
+        // Nothing held back; or on mobile data, where no local address can be the library's.
+        assertEquals(cantReach, page(retrying, onWifi = true))
+        assertEquals(cantReach, page(heldBack, onWifi = false))
     }
 
     @Test
     fun an_end_is_its_own_page_whatever_came_before() {
         for (since in listOf(false, true)) {
-            for (local in listOf(false, true)) {
-                assertEquals(FramePage.NoLongerPaired, page(revoked, since, local))
-                assertEquals(FramePage.CouldntOpen, page(refused, since, local))
+            for (onWifi in listOf(false, true)) {
+                assertEquals(FramePage.NoLongerPaired, page(revoked, since, onWifi, dismissed = true))
+                assertEquals(FramePage.CouldntOpen, page(refused, since, onWifi))
             }
         }
     }
@@ -90,12 +102,13 @@ class FrameTest {
     @Test
     fun the_grid_of_the_place_shown_decides_the_banner_for_every_place() {
         // A grid that has shown something: the banner; one that has not, or none yet: Can't reach.
-        assertEquals(FramePage.Banner, pageForGrid(retrying, view(true), false, address))
-        assertEquals(FramePage.CantReach("100.101.12.7", 4673), pageForGrid(retrying, view(false), false, address))
-        assertEquals(FramePage.CantReach("100.101.12.7", 4673), pageForGrid(retrying, null, false, address))
+        assertEquals(FramePage.Banner, pageForGrid(retrying, view(true), false, address, false))
+        assertEquals(FramePage.CantReach("100.101.12.7", 4673), pageForGrid(retrying, view(false), false, address, false))
+        assertEquals(FramePage.CantReach("100.101.12.7", 4673), pageForGrid(retrying, null, false, address, false))
         // Two places at once, as during a page move: each has its own page.
-        assertEquals(FramePage.LocalNetwork(address), pageForGrid(retrying, view(false), true, address))
-        assertEquals(FramePage.Banner, pageForGrid(retrying, view(true), true, address))
+        assertEquals(FramePage.LocalNetwork(dismissible = false), pageForGrid(heldBack, view(false), true, address, false))
+        assertEquals(FramePage.LocalNetwork(dismissible = true), pageForGrid(heldBack, view(true), true, address, false))
+        assertEquals(FramePage.LocalNetworkBanner, pageForGrid(heldBack, view(true), true, address, true))
     }
 
     @Test
@@ -141,7 +154,7 @@ class FrameTest {
     }
 
     private fun entry(id: String, role: LibraryRole? = null) =
-        LibraryEntry(id, id, id, "ann", "Phone", false, role, false)
+        LibraryEntry(id, id, id, listOf(id), "ann", "Phone", false, role, false)
 
     @Test
     fun the_role_is_the_shells_when_read_else_the_entrys() {
@@ -229,20 +242,24 @@ class FrameTest {
     }
 
     @Test
-    fun activity_asks_for_a_retry_only_while_retrying_with_the_banner_as_the_page() {
-        assertEquals(true, retryOnActivity(retrying, shownSomething = true))
-        // Can't reach has its own Try again.
-        assertEquals(false, retryOnActivity(retrying, shownSomething = false))
-        for (c in listOf(ShellConnection.NoLibrary, ShellConnection.Connecting, ShellConnection.Connected, revoked, refused)) {
-            assertEquals("$c", false, retryOnActivity(c, shownSomething = true))
-        }
+    fun activity_asks_for_a_retry_only_while_a_banner_is_the_page() {
+        assertEquals(true, retryOnActivity(FramePage.Banner))
+        assertEquals(true, retryOnActivity(FramePage.LocalNetworkBanner))
+        // The pages have buttons of their own.
+        val pages = listOf(
+            FramePage.None, FramePage.CantReach("100.101.12.7", 4673), FramePage.LocalNetwork(dismissible = true),
+            FramePage.LocalNetwork(dismissible = false), FramePage.NoLongerPaired, FramePage.CouldntOpen,
+        )
+        for (p in pages) assertEquals("$p", false, retryOnActivity(p))
     }
 
     @Test
-    fun a_place_over_a_viewer_shows_the_banner_when_the_librarys_own_pages_do() {
-        for (c in listOf(ShellConnection.NoLibrary, ShellConnection.Connecting, ShellConnection.Connected, retrying)) {
-            assertEquals("$c", page(c, since = true), pageOverViewer(c))
+    fun a_place_over_a_viewer_has_a_banner_and_never_the_page() {
+        assertEquals(FramePage.Banner, pageOverViewer(retrying, onLocalNetwork = true))
+        assertEquals(FramePage.Banner, pageOverViewer(heldBack, onLocalNetwork = false))
+        assertEquals(FramePage.LocalNetworkBanner, pageOverViewer(heldBack, onLocalNetwork = true))
+        for (c in listOf(ShellConnection.NoLibrary, ShellConnection.Connecting, ShellConnection.Connected, revoked, refused)) {
+            assertEquals("$c", FramePage.None, pageOverViewer(c, onLocalNetwork = true))
         }
-        assertEquals(FramePage.Banner, pageOverViewer(retrying))
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,7 +28,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -133,7 +136,8 @@ fun PlacesArea(
  * One place's page: its grid, or a connection's page in its place, under its bar. The bar
  * (the search bar at a top level, [PlaceBar] inside a place) and the [banner], which is drawn
  * above it with its colour under the status bar, slide away together as the grid scrolls down
- * and return as it scrolls up, so each page has its own.
+ * and return as it scrolls up, so each page has its own. The [localNetworkBanner] is drawn in
+ * the banner's position and stays, and the bar slides under it.
  */
 @Composable
 fun PlacePage(
@@ -148,6 +152,7 @@ fun PlacePage(
     hasViewOptions: Boolean,
     searchBar: @Composable (viewOptions: (@Composable () -> Unit)?, controls: OptionsControls?) -> Unit,
     banner: @Composable () -> Unit,
+    localNetworkBanner: @Composable () -> Unit,
     connectionPage: @Composable (FramePage, Modifier) -> Unit,
     onBack: () -> Unit,
     onOpen: (Place) -> Unit,
@@ -163,6 +168,7 @@ fun PlacePage(
     val density = LocalDensity.current
     val bar = remember { BarScroll() }
     var topPx by remember { mutableIntStateOf(0) }
+    var staysPx by remember { mutableIntStateOf(0) }
     val topDp = with(density) { topPx.toDp() }
     val barBottom = { (topPx - bar.hidden).coerceAtLeast(0f).roundToInt() }
     val gridView = holder?.view
@@ -174,8 +180,12 @@ fun PlacePage(
     val optionsButton: (@Composable () -> Unit)? = controls?.let { c -> { ViewOptionsButton(c.open, c.anchor) } }
     // Each page has its own: one leaving during a move does not follow the one arriving.
     val page = pageFor(gridView)
-    val showsGrid = page == FramePage.None || page == FramePage.Banner
     val bannerShown = page == FramePage.Banner
+    val bannerStays = page == FramePage.LocalNetworkBanner
+    val showsGrid = page == FramePage.None || bannerShown || bannerStays
+    val resizeBar = { bar.resize(topPx.toFloat(), if (bannerStays) staysPx.toFloat() else 0f) }
+    // For one banner in another's place that leaves the column as tall as it was.
+    SideEffect { resizeBar() }
     val listPage = showsGrid && gridView?.page == GridPage.Grid
     LaunchedEffect(listPage) { bar.reset() }
     // At the very top the bar is shown in full, however the grid got there.
@@ -211,12 +221,25 @@ fun PlacePage(
                 .offset { IntOffset(0, -bar.hidden.roundToInt()) }
                 .onSizeChanged {
                     topPx = it.height
-                    bar.resize(it.height.toFloat())
+                    // Now, not after the next composition: a hidden bar would show for a frame.
+                    // The banner in the column is measured before it.
+                    resizeBar()
                 },
         ) {
             if (bannerShown) banner()
-            // Under the banner the status bar is already covered.
-            val barInsets = if (bannerShown) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+            if (bannerStays) {
+                // Moved back by what the column has slid, and over the bar that slides under it.
+                Box(
+                    Modifier
+                        .zIndex(1f)
+                        .offset { IntOffset(0, bar.hidden.roundToInt()) }
+                        .onSizeChanged { staysPx = it.height }
+                        // A touch beside the button is the banner's, not the hidden bar's or a tile's under it.
+                        .pointerInput(Unit) {},
+                ) { localNetworkBanner() }
+            }
+            // Under a banner the status bar is already covered.
+            val barInsets = if (bannerShown || bannerStays) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             if (nested && !searching) {
                 val state = gridView?.state
                 Box(

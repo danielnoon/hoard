@@ -2,6 +2,7 @@
 
 uniffi::setup_scaffolding!();
 
+pub mod addresses;
 pub mod api;
 mod backoff;
 pub mod events;
@@ -13,6 +14,7 @@ pub mod libraries;
 pub mod listener;
 pub mod pairing;
 pub mod query;
+mod route;
 pub mod runtime;
 pub mod secrets;
 pub mod sharing;

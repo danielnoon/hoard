@@ -6,8 +6,9 @@
 //! never roles themselves.
 
 use std::fmt;
+use std::sync::Arc;
 
-use hoard_api::{Device, User};
+use hoard_api::{Device, PROOF_LABEL, User};
 
 pub use hoard_api::{Capability, Role};
 
@@ -188,6 +189,57 @@ impl fmt::Debug for Code {
     }
 }
 
+/// What a device asks a library to prove itself over: 32 random bytes, written as 64 hex
+/// characters, which the device makes for one request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Challenge([u8; 32]);
+
+impl Challenge {
+    /// Reads a challenge's written form. Anything other than 64 hex characters is not a
+    /// challenge.
+    pub fn parse(text: &str) -> Option<Challenge> {
+        decode_hex(text).map(Challenge)
+    }
+}
+
+/// The proof, as 64 lowercase hex characters, that whoever answers `challenge` holds
+/// `key`, a device's [`Token::hash`]. [`PROOF_LABEL`] says what is hashed.
+pub fn proof(key: &[u8; 32], challenge: &Challenge) -> String {
+    blake3::Hasher::new_keyed(key)
+        .update(PROOF_LABEL)
+        .update(&challenge.0)
+        .finalize()
+        .to_hex()
+        .to_string()
+}
+
+/// The keys that answer for devices the library does not know. Each is made from the
+/// device's ID and a secret of this run of the server, so an answer is steady while the
+/// server runs and matches for no one.
+#[derive(Clone)]
+pub struct StrangerKeys(Arc<[u8; 32]>);
+
+impl StrangerKeys {
+    /// A new secret from the operating system's random-number generator.
+    pub fn generate() -> Result<StrangerKeys, getrandom::Error> {
+        let mut secret = [0; 32];
+        getrandom::fill(&mut secret)?;
+        Ok(StrangerKeys(Arc::new(secret)))
+    }
+
+    /// The key that stands in for the token hash of `device`.
+    pub fn key(&self, device: i64) -> [u8; 32] {
+        *blake3::keyed_hash(&self.0, &device.to_le_bytes()).as_bytes()
+    }
+}
+
+/// Never the secret, so that it cannot reach a log by accident.
+impl fmt::Debug for StrangerKeys {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("StrangerKeys(..)")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,6 +371,42 @@ mod tests {
         ] {
             assert_eq!(Token::parse(bad), None, "{bad:?}");
         }
+    }
+
+    /// Worked out apart from [`proof`]. A client's own computation is held to the same
+    /// three values.
+    #[test]
+    fn a_proof_is_the_fixed_vector() {
+        let token = Token::parse(&"00".repeat(32)).unwrap();
+        let challenge = Challenge::parse(&"11".repeat(32)).unwrap();
+        assert_eq!(
+            proof(&token.hash(), &challenge),
+            "68bed45737dd0b447e9a3d7ace895eabd45e8e539839c72b6d58203645948f79"
+        );
+    }
+
+    #[test]
+    fn a_challenge_is_64_hex_characters_in_either_case() {
+        let good = "0123456789abcdef".repeat(4);
+        let challenge = Challenge::parse(&good).unwrap();
+        assert_eq!(Challenge::parse(&good.to_uppercase()), Some(challenge));
+        for bad in ["", &good[..62], &format!("{good}00"), &"g".repeat(64)] {
+            assert_eq!(Challenge::parse(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_strangers_key_is_its_ids_and_the_secrets() {
+        let strangers = StrangerKeys::generate().unwrap();
+        assert_eq!(strangers.key(7), strangers.clone().key(7));
+        assert_ne!(strangers.key(7), strangers.key(8));
+        assert_ne!(strangers.key(7), StrangerKeys::generate().unwrap().key(7));
+    }
+
+    #[test]
+    fn debug_never_shows_the_strangers_secret() {
+        let strangers = StrangerKeys::generate().unwrap();
+        assert_eq!(format!("{strangers:?}"), "StrangerKeys(..)");
     }
 
     #[test]

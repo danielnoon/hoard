@@ -467,7 +467,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   `ShellState::emptying`, made from the `purge` job's events; the viewer's item saying
   whether it is in the Inbox and in the Trash, and `ViewerStatus::Trashed` apart from
   `Gone`, which each app shows as it shows `Gone` until its own slice. A command in the developer client for any call that has none.
-- [ ] `vm-viewer-run` (large; after `vm-item-states`): a grid under an open viewer
+- [x] `vm-viewer-run` (large; after `vm-item-states`): a grid under an open viewer
   keeps each item this device took out as departed, at its position, reads on past it
   with nothing skipped or shown twice, takes it back at an undo, meets its own
   command's notice whichever of notice and answer comes first, keeps the departed over

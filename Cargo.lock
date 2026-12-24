@@ -1322,6 +1322,8 @@ dependencies = [
  "hoard-api",
  "hoard-core",
  "libadwaita",
+ "libglycin-gtk4-rebind",
+ "libglycin-rebind",
  "qrcode",
  "rustix",
 ]
@@ -1809,6 +1811,58 @@ checksum = "a9fd2f41a1cba099f79a0b6b6c35656cf7c03351a7bae8ff0f28f25270f929d2"
 dependencies = [
  "arbitrary",
  "cc",
+]
+
+[[package]]
+name = "libglycin-gtk4-rebind"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "897c6ad17e6e3b00b35fe322acb3b885ee89f03169a7baaefe2d808ad6f4c468"
+dependencies = [
+ "gdk4",
+ "gio",
+ "glib",
+ "libc",
+ "libglycin-gtk4-rebind-sys",
+ "libglycin-rebind",
+]
+
+[[package]]
+name = "libglycin-gtk4-rebind-sys"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bdcb0d86235d26251ce2c254d9d1e3cd73e7cc49ccfba6d44539781c91a3818"
+dependencies = [
+ "gdk4-sys",
+ "glib-sys",
+ "libc",
+ "libglycin-rebind-sys",
+ "system-deps 7.0.8",
+]
+
+[[package]]
+name = "libglycin-rebind"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dce49a371434ab7715f8eff1fbe618c46834a71be828980e60fc1012aabb111d"
+dependencies = [
+ "gio",
+ "glib",
+ "libc",
+ "libglycin-rebind-sys",
+]
+
+[[package]]
+name = "libglycin-rebind-sys"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d81df05d922413e5cd8a30f6598ae6c0c0dd835e7cfb8990ef9953b4aa188ed3"
+dependencies = [
+ "gio-sys",
+ "glib-sys",
+ "gobject-sys",
+ "libc",
+ "system-deps 7.0.8",
 ]
 
 [[package]]

@@ -32,6 +32,7 @@ use crate::item_states::{
 use crate::strings;
 use crate::tag_entry::DetailsEvents;
 
+use self::animation::{Frame, Glycin, MainLoop, Playing};
 use self::controls::{Control, Controls};
 use self::details_pane::{DetailsPane, PaneEvents};
 use self::editing::{Edits, EscapeState, EscapeStep, escape_step};
@@ -44,6 +45,9 @@ use self::wheel::{ScrollWheel, Stepper};
 
 /// When the header and the controls hide.
 pub mod chrome;
+
+/// The frames of an animated picture.
+pub mod animation;
 
 /// The control bar of a video or a sound and its menus.
 pub mod controls;
@@ -272,6 +276,10 @@ pub struct ViewerPage {
     /// Counts the files asked for: an answer to an earlier one is dropped.
     loads: Cell<u64>,
     loading: RefCell<Option<glib::JoinHandle<()>>>,
+    /// The frames of the animation shown.
+    animation: RefCell<Option<Playing>>,
+    /// Where the press on the media began.
+    pressed_at: Cell<Option<(f64, f64)>>,
     /// The player of the video or sound shown.
     player: RefCell<Option<Player>>,
     /// The URL the player was started on.
@@ -742,6 +750,8 @@ impl ViewerPage {
             fetched: RefCell::new(None),
             loads: Cell::new(0),
             loading: RefCell::new(None),
+            animation: RefCell::new(None),
+            pressed_at: Cell::new(None),
             player: RefCell::new(None),
             played: RefCell::new(None),
             plays: Cell::new(0),
@@ -1027,14 +1037,26 @@ impl ViewerPage {
         });
         self.toolbar.add_controller(click);
 
-        // A click on a video plays or pauses it; a double-click on any item, whose two
-        // clicks leave playback as it was, is fullscreen.
+        // A click on a video or an animation plays or pauses it; a double-click on any
+        // item, whose two clicks leave playback as it was, is fullscreen. A video's
+        // click acts on the press, an animation's on the release, when it is known not to
+        // have been a drag.
         let play_click = gtk::GestureClick::new();
         play_click.connect_pressed({
             let weak = weak.clone();
-            move |_, presses, _, _| {
+            move |_, presses, x, y| {
                 if let Some(page) = weak.upgrade() {
+                    page.pressed_at.set(Some((x, y)));
+                    page.picture.forget_pinch();
                     page.media_pressed(presses);
+                }
+            }
+        });
+        play_click.connect_released({
+            let weak = weak.clone();
+            move |_, presses, x, y| {
+                if let Some(page) = weak.upgrade() {
+                    page.media_released(presses, (x, y));
                 }
             }
         });
@@ -1228,7 +1250,9 @@ impl ViewerPage {
             move |_| {
                 if let Some(page) = weak.upgrade() {
                     page.watch_window();
-                    if let Some(state) = page.state.borrow().clone() {
+                    let state = page.state.borrow().clone();
+                    if let Some(state) = state {
+                        page.fetch_if_needed(&state);
                         page.play_if_needed(&state);
                         page.draw();
                     }
@@ -1493,6 +1517,7 @@ impl ViewerPage {
             {
                 self.item_action(crate::item_actions::Verb::Copy);
             }
+            _ if animation::key_pauses(self.animating(), key, plain) => self.toggle_animation(),
             gdk::Key::Page_Up if plain => self.step(false),
             gdk::Key::Page_Down if plain => self.step(true),
             gdk::Key::Left if plain => self.viewer.previous(),
@@ -1850,6 +1875,12 @@ impl ViewerPage {
             self.stop_player();
             self.file.set(FileState::Idle);
         }
+        if matches!(state.status, ViewerStatus::Gone | ViewerStatus::Trashed)
+            && self.animation.take().is_some()
+        {
+            *self.fetched.borrow_mut() = None;
+            self.file.set(FileState::Idle);
+        }
         self.fetch_if_needed(&state);
         self.play_if_needed(&state);
         *self.state.borrow_mut() = Some(state);
@@ -1865,10 +1896,7 @@ impl ViewerPage {
         *self.played.borrow_mut() = None;
         *self.item.borrow_mut() = state.item.as_ref().map(|item| item.id.clone());
         self.acted.borrow_mut().clear();
-        self.loads.set(self.loads.get() + 1);
-        if let Some(loading) = self.loading.borrow_mut().take() {
-            loading.abort();
-        }
+        self.stop_loading();
         *self.fetched.borrow_mut() = None;
         self.file.set(FileState::Idle);
         if let Some(token) = self.thumbnail_token.take() {
@@ -1920,26 +1948,43 @@ impl ViewerPage {
         self.picture.set_thumbnail(Some(texture));
     }
 
-    /// Fetches the picture's file when the item is ready and it has not been asked for.
+    /// Drops what is being fetched and stops the animation's frames.
+    fn stop_loading(&self) {
+        self.loads.set(self.loads.get() + 1);
+        if let Some(loading) = self.loading.borrow_mut().take() {
+            loading.abort();
+        }
+        self.animation.take();
+    }
+
+    /// Fetches the picture's file when the item is ready and it has not been asked for;
+    /// an animation's only while the window is shown.
     fn fetch_if_needed(self: &Rc<Self>, state: &ViewerState) {
-        let Some((_, file)) = shown::file_to_fetch(state) else {
+        let Some((item, file)) = shown::file_to_fetch(state) else {
             return;
         };
-        if self.fetched.borrow().as_deref() == Some(file.request.url.as_str()) {
+        let animated = item.kind == ItemKind::Animation;
+        if self.fetched.borrow().as_deref() == Some(file.request.url.as_str())
+            || (animated && self.window().is_none_or(|window| !window.is_visible()))
+        {
             return;
         }
         *self.fetched.borrow_mut() = Some(file.request.url.clone());
         self.file.set(FileState::Fetching);
-        let load = self.loads.get() + 1;
-        self.loads.set(load);
-        if let Some(loading) = self.loading.borrow_mut().take() {
-            loading.abort();
-        }
+        self.stop_loading();
+        let load = self.loads.get();
         // Dropping the fetch, with the task that waits for it, cancels the request.
         let fetched = self.thumbnails.fetch(file.request.clone());
         let weak = Rc::downgrade(self);
         let handle = glib::spawn_future_local(async move {
-            let answer = file::load(fetched).await;
+            let answer = file::load(fetched, async |bytes| {
+                if animated {
+                    Glycin::open(bytes).await
+                } else {
+                    None
+                }
+            })
+            .await;
             let Some(page) = weak.upgrade() else { return };
             if page.loads.get() == load {
                 page.arrived(answer);
@@ -1953,6 +1998,21 @@ impl ViewerPage {
             Answer::Decoded(texture) => {
                 self.file.set(FileState::Decoded);
                 self.picture.set_picture(texture);
+            }
+            Answer::Animated {
+                first: Frame { picture, shown_for },
+                frames,
+            } => {
+                self.file.set(FileState::Decoded);
+                self.picture.set_picture(picture);
+                let weak = Rc::downgrade(self);
+                let playing =
+                    Playing::start(MainLoop::default(), frames, shown_for, move |texture| {
+                        if let Some(page) = weak.upgrade() {
+                            page.picture.set_frame(texture);
+                        }
+                    });
+                *self.animation.borrow_mut() = Some(playing);
             }
             Answer::CouldNotDecode => self.file.set(FileState::CouldNotDecode),
             Answer::CouldNotFetch => self.file.set(FileState::CouldNotFetch),
@@ -2107,6 +2167,31 @@ impl ViewerPage {
         }
     }
 
+    /// The release of a press on the media: on an animation, pause or resume, unless
+    /// the press became a drag or a pinch.
+    fn media_released(&self, presses: i32, (x, y): (f64, f64)) {
+        let Some((from_x, from_y)) = self.pressed_at.take() else {
+            return;
+        };
+        let dragged =
+            self.stack
+                .drag_check_threshold(from_x as i32, from_y as i32, x as i32, y as i32);
+        if animation::click_pauses(self.animating(), presses, dragged, self.picture.pinched()) {
+            self.toggle_animation();
+        }
+    }
+
+    /// Whether an animation is what is shown, playing or paused.
+    fn animating(&self) -> bool {
+        self.shown.get() == Some(Page::Picture) && self.animation.borrow().is_some()
+    }
+
+    fn toggle_animation(&self) {
+        if let Some(animation) = &*self.animation.borrow() {
+            animation.toggle_pause();
+        }
+    }
+
     /// Whether a video is what is shown, with its player.
     fn video_shown(&self) -> bool {
         self.controls_shown()
@@ -2210,11 +2295,27 @@ impl ViewerPage {
 
     /// The window closed: what plays stops, and starts again if the window is shown.
     pub fn stop_playback(self: &Rc<Self>) {
-        if self.player.borrow().is_none() {
+        let playing = self.player.borrow().is_some();
+        // An animation still on its way would start in the hidden window.
+        let animating = self.animation.borrow().is_some()
+            || (self.file.get() == FileState::Fetching
+                && self
+                    .state
+                    .borrow()
+                    .as_ref()
+                    .and_then(|state| state.item.as_ref())
+                    .is_some_and(|item| item.kind == ItemKind::Animation));
+        if !playing && !animating {
             return;
         }
-        self.stop_player();
-        *self.played.borrow_mut() = None;
+        if playing {
+            self.stop_player();
+            *self.played.borrow_mut() = None;
+        }
+        if animating {
+            self.stop_loading();
+            *self.fetched.borrow_mut() = None;
+        }
         self.file.set(FileState::Idle);
         self.draw();
     }
@@ -2474,9 +2575,7 @@ impl Drop for ViewerPage {
         for timer in [self.hide.take(), self.wait.take()].into_iter().flatten() {
             timer.remove();
         }
-        if let Some(loading) = self.loading.take() {
-            loading.abort();
-        }
+        self.stop_loading();
         if let Some(token) = self.thumbnail_token.take() {
             self.thumbnails.cancel(token);
         }

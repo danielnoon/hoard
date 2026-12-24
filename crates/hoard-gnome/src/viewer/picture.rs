@@ -32,6 +32,8 @@ mod imp {
         pub pointer: Cell<Option<(f64, f64)>>,
         pub pinch: RefCell<Option<gtk::GestureZoom>>,
         pub scale_handler: RefCell<Option<(gdk::Surface, glib::SignalHandlerId)>>,
+        /// Whether there was a pinch since [`super::Picture::forget_pinch`].
+        pub pinched: Cell<bool>,
         /// The zoom a pinch began with.
         pub pinch_from: RefCell<Option<Zoom>>,
         /// Where the drag was when last moved.
@@ -130,6 +132,16 @@ mod imp {
     }
 }
 
+/// Puts `frame` where the picture is, leaving its zoom alone. Without a picture there is
+/// nothing it could be a frame of.
+fn next_frame<T>(picture: &mut Option<T>, zoom: &Option<Zoom>, frame: T) -> bool {
+    if zoom.is_none() {
+        return false;
+    }
+    *picture = Some(frame);
+    true
+}
+
 glib::wrapper! {
     /// A picture in the viewer.
     pub struct Picture(ObjectSubclass<imp::Picture>) @extends gtk::Widget, @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
@@ -189,6 +201,25 @@ impl Picture {
         *imp.zoom.borrow_mut() = Some(Zoom::new(size, room, device));
         *imp.texture.borrow_mut() = Some(texture);
         self.changed();
+    }
+
+    /// Shows `texture` as the next frame of the picture, at the zoom and pan of the one
+    /// before; a frame of another size is drawn in that one's place.
+    pub fn set_frame(&self, texture: gdk::Texture) {
+        let imp = self.imp();
+        if next_frame(&mut imp.texture.borrow_mut(), &imp.zoom.borrow(), texture) {
+            self.queue_draw();
+        }
+    }
+
+    /// Forgets the pinches so far.
+    pub fn forget_pinch(&self) {
+        self.imp().pinched.set(false);
+    }
+
+    /// Whether there was a pinch since the last [`forget_pinch`](Self::forget_pinch).
+    pub fn pinched(&self) -> bool {
+        self.imp().pinched.get()
     }
 
     /// Shows nothing: the item is another one.
@@ -313,6 +344,7 @@ impl Picture {
             let picture = self.downgrade();
             move |_, _| {
                 if let Some(picture) = picture.upgrade() {
+                    picture.imp().pinched.set(true);
                     *picture.imp().pinch_from.borrow_mut() = picture.zoom();
                 }
             }
@@ -373,5 +405,25 @@ impl Picture {
 impl Default for Picture {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_keeps_the_zoom_and_the_position() {
+        let mut zoom = Zoom::new((4000, 3000), (800.0, 600.0), 1.0);
+        zoom.zoom_by(3.0, (100.0, 100.0));
+        zoom.pan_by(-40.0, -20.0);
+        let (mut picture, zoom) = (Some(1), Some(zoom));
+        let before = zoom.clone();
+        assert!(next_frame(&mut picture, &zoom, 2));
+        assert_eq!((picture, zoom), (Some(2), before));
+        // A frame that arrives when nothing is shown is not shown.
+        let mut picture = None;
+        assert!(!next_frame(&mut picture, &None, 2));
+        assert_eq!(picture, None);
     }
 }

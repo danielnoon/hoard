@@ -7,33 +7,47 @@ use gtk::{gdk, gio, glib};
 use hoard_core::http::{HttpError, HttpResponse};
 use hoard_core::runtime::TaskFailed;
 
+use super::animation::{Frame, Glycin};
+
 /// What came of fetching and decoding a file.
 #[derive(Clone, Debug)]
 pub enum Answer {
     Decoded(gdk::Texture),
+    /// An animation's first frame, and where the others come from.
+    Animated {
+        first: Frame<gdk::Texture>,
+        frames: Glycin,
+    },
     /// The bytes came and would not decode.
     CouldNotDecode,
     /// The file did not come: no answer, an error status or a timeout.
     CouldNotFetch,
 }
 
-/// Waits for `fetched`, then decodes the body on a worker thread. The caller drops
-/// the answer of an item no longer shown, and dropping this future cancels the fetch.
+/// Waits for `fetched`, then decodes the body. `animate` opens it as an animation: where
+/// it gives nothing, and for what is no animation, the body is decoded as a still picture.
+/// The caller drops the answer of an item no longer shown, and dropping this future
+/// cancels the fetch.
 pub async fn load(
     fetched: impl Future<Output = Result<Result<HttpResponse, HttpError>, TaskFailed>>,
+    animate: impl AsyncFnOnce(&glib::Bytes) -> Option<(Frame<gdk::Texture>, Glycin)>,
 ) -> Answer {
     match fetched.await {
-        Ok(Ok(response)) if response.head.status == 200 => decode(response.body).await,
+        Ok(Ok(response)) if response.head.status == 200 => {
+            let bytes = glib::Bytes::from_owned(response.body);
+            match animate(&bytes).await {
+                Some((first, frames)) => Answer::Animated { first, frames },
+                None => decode(bytes).await,
+            }
+        }
         _ => Answer::CouldNotFetch,
     }
 }
 
-/// `body` as a texture, decoded on a worker thread: GNOME 51's gdk-pixbuf hands AVIF
+/// `bytes` as a texture, decoded on a worker thread: GNOME 51's gdk-pixbuf hands AVIF
 /// and the like to glycin's sandboxed loaders. An animation gives its first frame.
-pub async fn decode(body: Vec<u8>) -> Answer {
-    match gio::spawn_blocking(move || gdk::Texture::from_bytes(&glib::Bytes::from_owned(body)))
-        .await
-    {
+async fn decode(bytes: glib::Bytes) -> Answer {
+    match gio::spawn_blocking(move || gdk::Texture::from_bytes(&bytes)).await {
         Ok(Ok(texture)) => Answer::Decoded(texture),
         Ok(Err(error)) => {
             eprintln!("hoard-gnome: a picture could not be decoded: {error}");
@@ -69,7 +83,7 @@ mod tests {
     }
 
     fn run(answer: Result<Result<HttpResponse, HttpError>, TaskFailed>) -> Answer {
-        glib::MainContext::new().block_on(load(async { answer }))
+        glib::MainContext::new().block_on(load(async { answer }, async |_| None))
     }
 
     #[test]
@@ -86,6 +100,25 @@ mod tests {
             run(response(200, b"not a picture")),
             Answer::CouldNotDecode
         ));
+    }
+
+    /// An animation whose frames cannot be had.
+    #[test]
+    fn without_frames_it_is_decoded_as_a_still_picture() {
+        let run = |body: &[u8]| {
+            let mut asked = false;
+            let answer = glib::MainContext::new().block_on(load(
+                async { response(200, body) },
+                async |_| {
+                    asked = true;
+                    None
+                },
+            ));
+            assert!(asked);
+            answer
+        };
+        assert!(matches!(run(PNG), Answer::Decoded(_)));
+        assert!(matches!(run(b"not a picture"), Answer::CouldNotDecode));
     }
 
     #[test]

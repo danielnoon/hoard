@@ -33,7 +33,7 @@ file is the platform under them.
   APKs](#16-kb-page-size) by `cargo xtask check` and by CI whenever a change can affect
   the app. A plain `./gradlew assembleDebug` does not check.
 - ABIs: `arm64-v8a` alone ships
-  ([decision 0101](../decisions/0101-ci-signs-the-android-release-on-a-tag.md)).
+  ([decision 0102](../decisions/0102-ci-signs-the-android-release-on-a-tag.md)).
   `-Pabis=arm64-v8a,x86_64` adds the emulator's.
 
 ## Building the core in
@@ -1189,5 +1189,5 @@ Not observed:
 
 - **Release signing** is decided and not built: CI signs the APK when a tag `v*` is
   pushed, in a workflow of its own that holds the key
-  ([decision 0101](../decisions/0101-ci-signs-the-android-release-on-a-tag.md)). The
+  ([decision 0102](../decisions/0102-ci-signs-the-android-release-on-a-tag.md)). The
   slice `android-release-signing` builds it.

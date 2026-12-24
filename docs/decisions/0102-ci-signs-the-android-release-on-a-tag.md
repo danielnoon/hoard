@@ -1,4 +1,4 @@
-# 0101: CI signs the Android release when a tag is pushed, and it ships for arm64-v8a
+# 0102: CI signs the Android release when a tag is pushed, and it ships for arm64-v8a
 
 - Date: 2026-12-24
 - Status: Accepted

@@ -641,7 +641,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
 - [ ] `android-release-signing` (large; after `android-release-build`): a pushed tag `v*`
   on a commit of `main` has CI sign the release APK that its run built, in a workflow of
   its own with the key in an environment that admits only `main`
-  ([decision 0101](decisions/0101-ci-signs-the-android-release-on-a-tag.md)). CI gains
+  ([decision 0102](decisions/0102-ci-signs-the-android-release-on-a-tag.md)). CI gains
   the tag trigger that `flatpak-stable` also needs. The slice writes the owner's exact
   steps for the key and the environment. The first signed APK, on the owner's phone, is
   seen after the merge. Large for who can reach the signing key, a security check.

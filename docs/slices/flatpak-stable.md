@@ -98,6 +98,14 @@ None yet.
 
 Approved by the owner, 2026-12-24.
 
+For running the test script before CI does: never with this machine's own Flatpak, whose
+installed app, remotes and `~/.var/app/dev.beaw.Hoard` are the owner's. Use a throwaway
+`ubuntu:26.04` container with `--rm --memory 2g --cpus 2`, reached from here with
+`distrobox-host-exec podman`, and a small made-up bundle, as tooling.md says ("The script
+and its test"). No Flatpak build and no cargo is needed. Put a time limit on it. If it does
+not run there soon, leave it to CI and say so. Files outside the worktree go in
+`/tmp/claude-1000/s/453376081629/scratchpad/impl`.
+
 ## Next step
 
 Implement the plan, steps 1 to 5.

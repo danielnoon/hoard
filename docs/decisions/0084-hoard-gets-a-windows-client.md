@@ -35,7 +35,7 @@ Owner's choices, 2026-12-23:
 - **The owner tests on a real Windows 11 machine and in a virtual machine** on Bazzite.
 
 How it is built is in decisions [0085](0085-the-windows-client-is-winui-3-in-c-sharp.md)
-to [0089](0089-windows-device-tokens-are-kept-in-credential-manager.md), and the design
+to [0090](0090-the-windows-apps-library-is-removed-with-the-app.md), and the design
 is [windows.md](../design/windows.md).
 
 ## Consequences

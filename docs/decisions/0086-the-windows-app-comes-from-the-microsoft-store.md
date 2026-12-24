@@ -1,4 +1,4 @@
-# 0086: The Windows app is an MSIX from the Microsoft Store, stays in the tray, ships an LGPL ffmpeg, and its library is removed with it
+# 0086: The Windows app is an MSIX from the Microsoft Store, stays in the tray, and ships an LGPL ffmpeg
 
 - Date: 2026-12-23
 - Status: Accepted
@@ -39,11 +39,8 @@ Owner's choices, 2026-12-23:
 
 - **An MSIX delivered through the Microsoft Store**, over a signed or unsigned installer
   on GitHub Releases and over both.
-- **If the Store refuses the app, what to do is decided then**, over keeping the app
-  able to run outside a package from the start.
-- **The library is removed with the app**, as the GNOME app's is, so that the apps
-  behave alike. The owner wants the app to warn of it where it can, and the rule looked
-  at again later (issue #322).
+- **Whether the app is kept able to run outside the Store's package is decided after
+  the trial submission**, over keeping it able from the start.
 - **The app stays in the notification area and can start at sign-in**, supervising the
   server as the GNOME app does, over a Windows service and over a server that stops
   with the window.
@@ -59,9 +56,8 @@ Owner's choices, 2026-12-23:
 - A developer account, a privacy policy page and a listing are the owner's to set up.
   An individual's account has its identity checked, and the listing shows a publisher
   name, which the owner chooses.
-- A friend who uninstalls the app loses the library it hosted. A packaged app runs no
-  code when it is uninstalled, so it cannot warn at that moment
-  ([windows.md](../design/windows.md#packaging)).
+- A packaged app's own data is deleted when it is uninstalled, which is where the
+  library is ([decision 0090](0090-the-windows-apps-library-is-removed-with-the-app.md)).
 - Which networks the firewall rules open the listener on is still the owner's to
   decide.
 - A library on a PC that sleeps is unreachable, and the app has to say so.

@@ -138,14 +138,16 @@ page, which the Store requires of a desktop app; the listing. Whether the listin
 private to named Microsoft accounts or public and reached by its link is chosen at the
 first submission; public cannot go back to private.
 
-**If the Store refuses the app**, what to do is put to the owner then (owner's choice,
-2026-12-23, over keeping the app able to run unpackaged from the start). The route seen
-on 2026-12-23 is an installer on GitHub Releases (Velopack 1.2.161, MIT) signed with a
-bought certificate. Until then nothing is built twice for it.
+**Whether the app is kept able to run outside the Store's package** is decided after
+the trial submission (owner's choice, 2026-12-23, over keeping it able from the start).
+The route seen on 2026-12-23 for an app the Store refuses is an installer on GitHub
+Releases (Velopack 1.2.161, MIT) signed with a bought certificate. Until that decision
+nothing is built twice.
 
 **Where the library lives.** In the app's own data, and removed with the app, as on
 GNOME ([gnome.md](gnome.md#the-bundled-servers-lifetime); owner's choice, 2026-12-23,
-so that the apps behave alike). A packaged app's files under AppData go to the
+so that the apps behave alike,
+[decision 0090](../decisions/0090-the-windows-apps-library-is-removed-with-the-app.md)). A packaged app's files under AppData go to the
 package's own place, which Windows deletes when the app is uninstalled; the server, a
 child in the package, writes there too. The owner wants the app to warn of this where
 it can, and the rule looked at again (issue #322). A packaged app runs no code when it
@@ -217,27 +219,47 @@ server run by hand or by a test may have no standard input at all.
 
 Whoever connects to the local endpoint is the library's owner, with no token
 ([auth.md](auth.md#local-trust-and-bootstrap)). On Unix a socket file of mode 0600 in
-the library says who may. A pipe has none of that, so `server-on-windows` must hold to
-all of these, and its review checks each:
+the library says who may. A pipe has none of that. What must hold instead is in two
+lists, and the review of each slice checks its list.
 
-- **An access list naming the server's own user.** A pipe's default lets others in.
+**The server's side**, in `server-on-windows`:
+
+- **An access list naming the server's own user**, set when the pipe is made, before
+  anything can connect. A pipe's default access list is not that user alone.
   Administrators and the system can still connect, as root can on Linux.
 - **No remote clients.** A pipe can be reached from another machine unless it refuses.
-- **The first instance only.** Pipe names are global to the machine: another program
-  can make the name first and wait for the app. The server asks to be the first
-  instance of its name and fails otherwise.
-- **The client checks whom it reached**, at every connection and not only at the
-  readiness probe: the pipe's server process is the child it started. The core's HTTP
-  client connects again whenever it needs to.
+- **The first instance only, and always one waiting.** Pipe names are global to the
+  machine: another program can make the name first and wait for the app. The server
+  asks to be the first instance of its name and fails otherwise, and it makes the next
+  instance before it serves the one that connected, so the name is never free while it
+  runs. A program that took the name first stops the server from starting; that is
+  accepted.
 - **A name made from the library's path** by a hash: a pipe's name holds no path and is
   short.
+
+**A client's side**, in the slice that adds the pipe's client to `hoard-core`, which is
+`server-on-windows` too since the spikes after it talk over the pipe:
+
+- **A client lets the server identify it and no more.** A pipe's server can act as
+  whoever connects unless the client forbids it when opening. tokio's client forbids
+  it by default; the requirement is written so that it does not hold by accident.
+- **The app checks whom it reached**, at every connection and before it sends a byte:
+  the pipe's server process is the child it started, compared against the process
+  handle the supervisor holds, not a bare number. reqwest's `windows_named_pipe` opens
+  the pipe itself and gives no place for that check. So the slice either supplies the
+  local endpoint's connector itself, or puts to the owner whether the server's side
+  above is enough without it.
+- **A client that did not start the server**, the `invite` command and the developer
+  client among them, cannot make that check. What it does instead, such as checking
+  that the pipe's server runs as its own user, is the slice's to settle.
 
 ## The server on Windows
 
 The server's Unix assumptions are listed in [server.md](server.md#on-windows). They are
 closed by the `server-on-windows` slice, which takes issue #33, and whose tests run in
-the Windows job. It needs no C# and no bindings, so it is the first Windows slice. It
-is sized large for [the pipe](#the-local-pipe).
+the Windows job. It adds the pipe's client to `hoard-core` as well, and ports the
+core's Unix-only tests. It needs no C# and no bindings, so it is the first Windows
+slice. It is sized large for [the pipe](#the-local-pipe).
 
 ### ffmpeg
 
@@ -364,8 +386,9 @@ change can affect it
 | From | The job runs |
 |---|---|
 | `server-on-windows` | `hoard-server`'s, `hoard-api`'s and `hoard-query`'s tests on Windows, and `hoard-core`'s once its Unix-only tests are ported; cargo-deny judges the Windows target |
-| `spike-windows-bindings` | The bindings generated and a C# program built with MSBuild |
-| The first app slice | `hoard-windows`'s tests, the app, the pinned ffmpeg checked for what the server names, and the package, uploaded as an artifact |
+| `spike-windows-package` | A C# window built with MSBuild, the pinned ffmpeg checked for what the server names, and the package, uploaded as an artifact |
+| `spike-windows-bindings` | The bindings generated, and a C# program that uses them |
+| The first app slice | The app in the spike's place, and the tests of the Rust beside the core |
 
 `hoard-gnome`, `hoard-dev` and `xtask` are not built on Windows: the first needs GTK,
 and all three have Unix-only code.
@@ -404,7 +427,7 @@ the GNOME app follows alongside Android's, in M4.
 | What happens when the app and a library are of different versions: the Store updates a friend's app on its own schedule and cannot go back, and a library it hosts is migrated by whatever the Store installs | Not scheduled; before the first release to friends |
 | Whether a library should outlive its app, and where the app warns that it does not | Issue #322; the warning's place, `design-windows` |
 | How a session checks Windows code before pushing | The owner, with the first Windows slice |
-| What to do if the Store refuses the app | The owner, after the trial submission |
+| Whether the app is kept able to run outside the Store's package | The owner, after the trial submission |
 | The lowest Windows 11 release; Native AOT | The first slice that builds the app |
 | The tray icon's library, the credential store's crate, the smoke test's library | Asked of the owner by the slice that adds each |
 | Private audience or public by link; the publisher's name | The owner, at the first Store submission |

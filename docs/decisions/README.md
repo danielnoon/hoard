@@ -124,9 +124,10 @@ What this makes easy, what it makes hard, what must be watched.
 | [0081](0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md) | The GNOME app acts on the Inbox and the Trash in M2, one item at a time | Accepted; the undo of a mark is set by 0083 |
 | [0082](0082-one-trashed-item-can-be-deleted-for-good.md) | One trashed item can be deleted for good, by an admin, in the request itself | Accepted |
 | [0083](0083-how-the-gnome-app-acts-on-one-items-state.md) | How the GNOME app acts on one item's Inbox and Trash state | Accepted |
-| [0084](0084-hoard-gets-a-windows-client.md) | Hoard gets a Windows client, with its own library and at parity with GNOME; more platforms stay possible | Accepted |
+| [0084](0084-hoard-gets-a-windows-client.md) | Hoard gets a Windows client, and more platforms stay possible | Accepted |
 | [0085](0085-the-windows-client-is-winui-3-in-c-sharp.md) | The Windows client is WinUI 3 in C#, over generated bindings, built only in CI | Accepted |
-| [0086](0086-the-windows-app-comes-from-the-microsoft-store.md) | The Windows app is an MSIX from the Microsoft Store, stays in the tray, ships an LGPL ffmpeg, and its library is removed with it | Accepted |
+| [0086](0086-the-windows-app-comes-from-the-microsoft-store.md) | The Windows app is an MSIX from the Microsoft Store, stays in the tray, and ships an LGPL ffmpeg | Accepted |
 | [0087](0087-how-the-windows-app-shows-media.md) | The Windows app decodes pictures in Rust and plays through FFmpegInteropX | Accepted |
 | [0088](0088-uniffi-upgrades-wait-for-both-generators.md) | UniFFI's version moves only when the Kotlin and C# generators both support it | Accepted |
 | [0089](0089-windows-device-tokens-are-kept-in-credential-manager.md) | The Windows app keeps device tokens in Credential Manager | Accepted |
+| [0090](0090-the-windows-apps-library-is-removed-with-the-app.md) | The Windows app's library is removed with the app, as the GNOME app's is | Accepted |

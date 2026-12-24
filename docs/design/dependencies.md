@@ -107,7 +107,7 @@ before it is added.
 
 Chosen in design on 2026-12-23
 ([windows.md](windows.md); decisions [0085](../decisions/0085-the-windows-client-is-winui-3-in-c-sharp.md)
-to [0089](../decisions/0089-windows-device-tokens-are-kept-in-credential-manager.md)). **None
+to [0090](../decisions/0090-the-windows-apps-library-is-removed-with-the-app.md)). **None
 is in the repository yet**, and nothing here was built or run: the slice that adds each
 checks its version again, and a spike confirms the ones marked so. NuGet packages and
 bundled programs are outside cargo-deny's sight; their licences are recorded here.
@@ -121,7 +121,7 @@ bundled programs are outside cargo-deny's sight; their licences are recorded her
 | Pictures | image with `avif-native` (dav1d), in the app's Rust | image 0.25.10 | Owner's choice, 2026-12-23, over Windows' own codecs (WebP and AVIF are removable Store extensions, absent from CI's runners; full-chroma AVIF unconfirmed; an open WinUI drawing bug, microsoft-ui-xaml 12373) and over a spike of both. dav1d is BSD-2-Clause, C, built with meson and nasm, and found by the feature through pkg-config; a build for MSVC is untried. `image`'s own decoders read WebP, animated WebP and GIF |
 | Playback | FFmpegInteropX, with its FFmpeg package; to be confirmed by `spike-windows-playback` | 2.1.0 (2026-07-08); FFmpeg package 8.1.2 | Owner's choice, 2026-12-23, over LibVLCSharp 3.10.2 (LGPL-2.1 or later; VideoLAN's own WinUI control; libVLC is about 140 MB; reports of blocking reads on an app's stream), which is the fallback, and over the stock player (does not promise HEVC, Ogg, Vorbis or WebM). Feeds `MediaPlayerElement` from a stream the app supplies. Wrapper Apache-2.0; its FFmpeg package LGPL-2.1 or later, linked dynamically. Few maintainers |
 | Token store | Windows Credential Manager, a generic credential with local persistence | none | Owner's choice, 2026-12-23, over a file encrypted with DPAPI. `PasswordVault` roams with the Microsoft account. Which crate or call writes it is asked when it is built: keyring-core 1.1.0 with windows-native-keyring-store 1.1.0 (MIT OR Apache-2.0) defaults to a persistence that roams in a domain profile |
-| Delivery | An MSIX through the Microsoft Store | none | Owner's choice, 2026-12-23, over an installer on GitHub Releases. Free for an individual; Microsoft signs and updates the package. What to do if the Store refuses the app is decided then (owner's choice, 2026-12-23); Velopack (1.2.161, MIT) with a bought certificate was the route seen |
+| Delivery | An MSIX through the Microsoft Store | none | Owner's choice, 2026-12-23, over an installer on GitHub Releases. Free for an individual; Microsoft signs and updates the package. Whether the app is kept able to run outside the Store's package is decided after the trial submission (owner's choice, 2026-12-23); Velopack (1.2.161, MIT) with a bought certificate was the route seen |
 | Tray icon | Open: H.NotifyIcon.WinUI, or `Shell_NotifyIcon` by hand | 2.4.1 (MIT) | WinUI 3 has none of its own (microsoft-ui-xaml 2020, open). Asked when it is built |
 | Smoke tests | Proposed: FlaUI | 5.0.0 (2025-02-25) | MIT. WinAppDriver's last release was in 2020, and appium-windows-driver was archived on 2026-11-07. Asked when there are screens to drive |
 

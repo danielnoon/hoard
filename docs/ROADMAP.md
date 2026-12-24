@@ -822,7 +822,7 @@ what each stands on:
 
 - `server-on-windows` (large; takes issue #33): the server builds, runs and passes its
   tests on Windows: the named pipe and [who may open it](design/windows.md#the-local-pipe),
-  stopping, file permissions, ffmpeg's place. It brings the `windows` job to CI and the
+  with the core's client of it, stopping, file permissions, ffmpeg's place. It brings the `windows` job to CI and the
   Windows target to cargo-deny. It needs no C#.
 - `spike-windows-package` (large; after `server-on-windows`): an MSIX holding the
   server and ffmpeg behind a throwaway window, its firewall rules, its start at sign-in

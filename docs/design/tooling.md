@@ -210,7 +210,7 @@ which says what the job runs and from which slice). What the first Windows slice
   owner, and says what it could not see.
 - **The `windows` job**, on GitHub's `windows-2025` runner (seen 2026-12-23: Visual
   Studio 2026, .NET 10, Rust 1.100.1), runs when a change touches `windows/`,
-  `hoard-windows`, `hoard-server`, `hoard-core`, `hoard-api`, `hoard-query`, `strings/`,
+  `hoard-windows` if that crate is made, `hoard-server`, `hoard-core`, `hoard-api`, `hoard-query`, `strings/`,
   the root Cargo files, the toolchain pin, `.cargo/` or `.github/`
   ([path filters](#path-filters)). The app is built with MSBuild, not `dotnet build`,
   whose resource step fails on WinUI projects. The runner is Windows Server with a

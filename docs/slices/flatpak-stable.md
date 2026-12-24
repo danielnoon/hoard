@@ -1,0 +1,102 @@
+# Slice: flatpak-stable
+
+- Track: flatpak-channel, milestone M2 (second pull request)
+- Design areas: [tooling.md](../design/tooling.md#the-flatpak-remote),
+  [gnome.md](../design/gnome.md#installing-and-updating)
+- Issues taken: none
+- Model: medium. The hardest decision left is how the publishing workflow tells a tag from
+  `main` without trusting a name; the plan settles it.
+
+## Goal
+
+Pushing a tag `v*` on a commit of `main` republishes the app's `stable` branch, and the
+README tells a person how to install it or move an existing install onto it with the
+library kept.
+
+## Acceptance checks
+
+On the pull request:
+
+- [ ] CI passes with the changed `ci.yml`.
+- [ ] The `flatpak-remote` job's test installs the bundle as a local build installs (branch
+  `master`), puts a file in the app's data folder, runs the documented move onto `stable`,
+  and finds `stable` installed from the remote, `master` gone and the file unchanged.
+- [ ] The tag lookup the workflow uses, run by hand with `gh api`, returns the commit for
+  an existing tag of a public repository, lightweight and annotated, and fails for a
+  missing one.
+- [ ] The README and gnome.md give the same commands, with the backup first.
+
+After the merge, by the orchestrator, listed in the pull request as not verified until then:
+
+- [ ] The merge's own publication restores the first one from Pages against its record.
+- [ ] The owner pushes the first tag: its run publishes `stable`, `main` keeps its commit,
+  and both verify when pulled from the public address.
+- [ ] The owner moves their install and reports.
+
+## Out of scope
+
+- A default branch in `hoard.flatpakrepo`: the commands name `stable`.
+- GitHub Releases, version numbers in the app, and a rule that protects `v*` tags (the
+  owner's to add).
+- Moving `stable` back to an older commit: a tag on a commit that is not newer than the
+  published one publishes nothing, as for `main`.
+- A failed update on a stale cache: issue #354. AppStream metainfo: issue #126.
+- Pushing a tag that is not on `main` to watch it refused: it would leave a failed
+  deployment, which costs the next publication eleven minutes. The check is the one that
+  already ran for `main`.
+
+## Plan
+
+1. `.github/workflows/ci.yml`: `push` gains `tags: ['v*']`. The concurrency group for a
+   push becomes the ref and the commit (`github.ref` and `github.sha`), so a tag's run and
+   `main`'s run of one commit do not cancel each other; a pull request's stays its number.
+   Every job runs for a tag, as `changes` already does for any push. Update the comments
+   that say "main".
+2. `.github/workflows/publish-flatpak.yml`:
+   - The job's condition admits `head_branch == 'main'` or `startsWith(head_branch, 'v')`.
+   - A step before the bundle is downloaded, "Decide which branch this publishes", with
+     `head_branch` passed through `env`, never written into the script. `main` gives
+     `main`. Anything else must match `^v[0-9A-Za-z._+-]+$`, and
+     `gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha` must equal
+     `HEAD_SHA`; that gives `stable`. Otherwise the step fails. This refuses a branch
+     named like a tag, and a tag since moved or deleted. It sets the output `branch`.
+   - The step that checks the commit is on `main` stays as it is, for both.
+   - "Decide whether this build is newer" and "Add the build" use that output in place of
+     the literal `main`.
+   - Permissions do not change. No new action.
+3. `.github/scripts/test-flatpak-remote.sh`: the move, in a second client with folders of
+   its own, using the real bundle published to `stable`. Follow the file's `client`,
+   `publish` and `passed` helpers. `flatpak-remote.sh` does not change.
+4. The commands, in the README ("Installing on a desktop", short) and gnome.md
+   ("Installing and updating", with the reasons). For a new install:
+
+       flatpak remote-add --user --if-not-exists hoard https://danielnoon.github.io/hoard/hoard.flatpakrepo
+       flatpak install --user hoard dev.beaw.Hoard//stable
+
+   For an install from a bundle or a local build: quit Hoard, also from Background Apps;
+   then
+
+       cp -a ~/.var/app/dev.beaw.Hoard ~/hoard-backup
+       flatpak remote-add --user --if-not-exists hoard https://danielnoon.github.io/hoard/hoard.flatpakrepo
+       flatpak install --user hoard dev.beaw.Hoard//stable
+       flatpak uninstall --user dev.beaw.Hoard//master
+
+   Never with `--delete-data`. `stable` is installed before `master` is removed, so a
+   failed download leaves the old app. If the test shows Flatpak does not allow that
+   order, return with what it said. Say that the runtime comes from Flathub, that the
+   builds carry no promise, and that a library a newer build has migrated does not open in
+   an older one.
+5. tooling.md and gnome.md describe `stable` as built: replace "What `stable` still needs"
+   and the lines that say the slice adds it, and say what has not been seen (a tag's run).
+
+## Decisions made here
+
+None yet.
+
+## State
+
+Waiting for the owner's approval.
+
+## Next step
+
+The owner approves the plan; then dispatch the implementer.

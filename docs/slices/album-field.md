@@ -79,8 +79,11 @@ type renamed ([data-model.md](../design/data-model.md#fields)).
 
 ## State
 
-Approved by the owner, 2026-12-23. Step 1 to 3 built (server, API, OpenAPI).
+All six steps built, 2026-12-23. One open question for the owner: the check "a plain word
+and `text:` find it" asks for more than `artist` does. A bare word of a query is a tag
+([search-and-viewing.md](../design/search-and-viewing.md)), so only `text:` searches the
+words; that is what is built and tested.
 
 ## Next step
 
-Step 4 of the plan.
+The orchestrator settles the question, then pushes and reads CI.

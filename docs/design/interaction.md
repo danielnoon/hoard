@@ -142,7 +142,7 @@ is M4's design slice, which starts from these.
   ([below](#what-a-role-cannot-do-is-not-shown)).
 - **What.** An item's tags, added with suggestions and removed, a new tag made by
   typing its name; its title and description; the built-in fields a person sets
-  (rating, artist, source, the content date); the values of the custom fields the
+  (rating, artist, album, source, the content date); the values of the custom fields the
   library has. Defining fields, filing into collections, and marking an item
   sensitive, triaged or trashed are not edits of the details in M2.
 - **Every field has its place** in the details of someone who may edit, whether the

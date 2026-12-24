@@ -209,8 +209,8 @@ fn every_field_is_listed_typed_in_order_with_what_an_editor_needs() {
     assert_eq!(
         keys,
         [
-            "rating", "artist", "album", "source", "date", "mood", "weight", "seen", "shot", "note",
-            "home", "unset", "added", "changed"
+            "rating", "artist", "album", "source", "date", "mood", "weight", "seen", "shot",
+            "note", "home", "unset", "added", "changed"
         ]
     );
     let by = |key: &str| listed.iter().find(|f| f.key == key).unwrap().clone();
@@ -373,8 +373,8 @@ fn values_of_fields_not_read_are_typed_from_their_json_and_cannot_be_edited() {
     assert_eq!(
         keys,
         [
-            "rating", "artist", "album", "source", "date", "mood", "weight", "seen", "shot", "note",
-            "home", "added", "changed"
+            "rating", "artist", "album", "source", "date", "mood", "weight", "seen", "shot",
+            "note", "home", "added", "changed"
         ]
     );
     assert!(listed[..5].iter().all(|f| f.value.is_none() && f.editable));

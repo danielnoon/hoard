@@ -289,7 +289,7 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   payload's device and the item's sensitivity as `hidden`. A file that cannot be
   removed is logged and left to reconcile, and the job succeeds. Otherwise it reads every version of every page, sets each version's
   kind, media type, width, height and duration where they differ, and fills the item's
-  content date, title, description, artist and rating where they are empty. For a
+  content date, title, description, artist, album and rating where they are empty. For a
   processing item whose first page is a sound and that has no `cover` attachment, it
   takes the sound's embedded cover out once every page is judged, stores it holding the
   store's `Pin` until its row is written, and adds the attachment in the same write,
@@ -1050,11 +1050,12 @@ measured, and a 10-bit encode's speed is not known.
     0045](../decisions/0045-a-zoneless-date-is-read-in-the-clients-zone.md)); an
     orientation of 5 to 8 swaps the width and height read. Anything else comes from
     ffprobe's tags, the format's then the first audio stream's, ignoring case: `title`,
-    `description` (then `com.apple.quicktime.description`), `artist`, and a date, the first of these that parses: QuickTime's
+    `description` (then `com.apple.quicktime.description`), `artist`, `album` (which fills
+    a sound's item only, not a video's or a picture's), and a date, the first of these that parses: QuickTime's
     `com.apple.quicktime.creationdate` (when the video was shot), a `date` that holds a
     moment, `creation_time` (when it was muxed), a `date` that is a year or a day. A
     moment is RFC 3339, or ISO 8601 with a `+hhmm` offset as Apple writes it; a year or a
-    day is midnight in the zone. An album is not read. `ffprobe` names the
+    day is midnight in the zone. `ffprobe` names the
     `DESCRIPTION` of an Ogg or a FLAC `comment`, as it does a comment, so theirs is not
     read either.
   - A sound's cover ([decision
@@ -1558,7 +1559,7 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
 | `POST /api/fields` | `define_fields` | 201 with the `Field` made from `key`, `name`, `type` and, for `choice`, `choices` (names, at least one). `invalid_request` for a key the query language cannot write or that holds a control character, a built-in key, a query keyword or a sort word (`random`, `trashed`), one over 64 characters, an empty, over-long or control-character name, `choices` on another type or none on a choice, an unknown type; `name_taken` for a key or name another field has, or two choices the same ignoring case |
 | `PATCH /api/fields/{id}` | `define_fields` | Renames (`name`), changes the key (`key`) and the type (`type`), and adds (`add_choices`, names), renames (`rename_choices`, `id` and `name`) and removes (`remove_choices`, IDs) choices, all or none, applied in the order choices removed, renamed, added, then name, key, type; the `Field`. A changed key rewrites the smart collections' saved sorts that name the field ([Collections](#collections)). A type that differs while any item has a value for the field, and removing a choice an item uses, are `in_use`; a choice that is not the field's, choices added to a field that is not a choice after the change, and a change that would leave a choice field with no choice are `invalid_request`; a key or name another field has is `name_taken` |
 | `DELETE /api/fields/{id}` | `define_fields` | 204; the field, its choices and every item's value for it are deleted |
-| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request. Keys are matched by `names::fold`, ignoring case and surrounding whitespace (owner's choice, 2026-12-11). A value is checked against the field's type: a string for text (the empty string clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist` and `source` (strings; empty clears; `source` takes any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). An unknown key, a built-in key that cannot be edited, a key given twice and a value of the wrong type are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
+| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request. Keys are matched by `names::fold`, ignoring case and surrounding whitespace (owner's choice, 2026-12-11). A value is checked against the field's type: a string for text (the empty string clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist`, `album` and `source` (strings; empty clears; `source` takes any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). An unknown key, a built-in key that cannot be edited, a key given twice and a value of the wrong type are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
 
 - **Values.** Each custom value is a row of `item_fields` with one typed column
   ([data-model.md](data-model.md#fields)); `fields::change_item` resolves each key by fold
@@ -1801,11 +1802,12 @@ a `GridRange` of its matches:
   ([decision 0025](../decisions/0025-an-empty-quoted-tag-is-dropped.md)). The statements
   are prepared each time, not cached, as their text varies with the query; no index
   serves a search yet, and its time at the full library size is not measured.
-- **Full text.** `text:` searches the table `item_text` of migration `0011-search`, an FTS5
+- **Full text.** `text:` searches the table `item_text` (migration `0011-search`, made
+  again by `0014-item-text-key` and `0020-item-album`), an FTS5
   table (`unicode61`, `remove_diacritics 2`, so case and accents are ignored) of each
-  item's title, description, artist, and custom text values joined by spaces, whose rowid
+  item's title, description, artist, album, and custom text values joined by spaces, whose rowid
   is the item's `text_key`. Triggers keep it right: after an insert into, an update of the
-  title, description or artist of, and a delete from `items`, and after any insert,
+  title, description, artist or album of, and a delete from `items`, and after any insert,
   update or delete on `item_fields`, which rebuilds that item's custom text. Each word
   given is an FTS5 phrase with a prefix (`"pand"*`, a `"` inside doubled), side by side so
   that all must match; FTS5 splits a word at punctuation as it splits the text, and a
@@ -2632,7 +2634,7 @@ port is never in their way. Unit tests that need a directory use the `Scratch` t
    documentation for `ALTER TABLE` describes; the runner keeps the rows that refer to
    it. A rebuild of `items` copies `text_key` too and remakes the seven triggers that
    read it (`item_text_on_insert`, `_update`, `_delete`, `_field_insert`, `_field_update`,
-   `_field_delete` and `items_text_key_on_update`, of migration 0014); a test checks that
+   `_field_delete` and `items_text_key_on_update`, of migrations 0014 and 0020); a test checks that
    they exist after `migrate`.
 2. Write the queries as functions in the module of their area, taking
    `&rusqlite::Connection` to read and `&rusqlite::Transaction` to write, as

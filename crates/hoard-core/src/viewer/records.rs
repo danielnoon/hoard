@@ -518,9 +518,7 @@ pub fn details_fields(item: &Item, fields: &[Field]) -> Vec<DetailsField> {
         built_in(
             "album",
             FieldKind::Text,
-            item.album
-                .clone()
-                .map(|value| DetailsValue::Text { value }),
+            item.album.clone().map(|value| DetailsValue::Text { value }),
             true,
         ),
         DetailsField {

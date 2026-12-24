@@ -191,7 +191,7 @@ async fn text_sorts_both_ways_ignoring_case_with_no_value_last() {
     define(&server, "note", "text", &[]).await;
     define(&server, "link", "url", &[]).await;
     for (item, word) in items.iter().zip(words) {
-        for key in ["description", "artist", "note"] {
+        for key in ["description", "artist", "album", "note"] {
             set(&server, *item, key, json!(word)).await;
         }
         let url = format!("https://example.com/{word}");
@@ -210,7 +210,7 @@ async fn text_sorts_both_ways_ignoring_case_with_no_value_last() {
         values.push(Value::Null);
         <[Value; 5]>::try_from(values).unwrap()
     };
-    for key in ["title", "description", "artist", "note"] {
+    for key in ["title", "description", "artist", "album", "note"] {
         assert_sorts_both_ways(
             &server,
             key,

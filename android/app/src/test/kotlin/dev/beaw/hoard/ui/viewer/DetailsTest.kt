@@ -106,6 +106,7 @@ class DetailsTest {
     fun built_in_fields_are_named_from_the_catalog_and_custom_ones_by_their_name_or_key() {
         val fields = listOf(
             field("artist", null, DetailsValue.Text("Ann")),
+            field("album", null, DetailsValue.Text("Tides")),
             field("source", null, DetailsValue.Text("https://example.org/a"), "https://example.org/a"),
             field("rating", null, DetailsValue.Rating(4u)),
             field("date", null, DetailsValue.Date(0L)),
@@ -123,6 +124,7 @@ class DetailsTest {
         assertEquals(
             listOf(
                 DetailsRow("Artist", RowValue.Text("Ann")),
+                DetailsRow("Album", RowValue.Text("Tides")),
                 DetailsRow("Source", RowValue.Url("https://example.org/a", "https://example.org/a")),
                 DetailsRow("Rating", RowValue.Stars(4)),
                 DetailsRow("Created", RowValue.Text("2 Dec 2026")),

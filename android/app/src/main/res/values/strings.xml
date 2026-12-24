@@ -573,6 +573,8 @@
     <!-- GNOME and Android view options, a sort in the list of sorts -->
     <string name="sort_artist">Artist</string>
     <!-- GNOME and Android view options, a sort in the list of sorts -->
+    <string name="sort_album">Album</string>
+    <!-- GNOME and Android view options, a sort in the list of sorts -->
     <string name="sort_source">Source</string>
     <!-- GNOME and Android view options, a sort in the list of sorts -->
     <string name="sort_rating">Rating</string>
@@ -868,6 +870,8 @@
     <string name="details_source">Source</string>
     <!-- Android viewer's details, the name of the built-in field -->
     <string name="details_artist">Artist</string>
+    <!-- Android viewer's details, the name of the built-in field -->
+    <string name="details_album">Album</string>
     <!-- Android viewer's details, the name of the built-in field of the date the item was made; GNOME viewer's details, the name of the field for when the item's content was made -->
     <string name="details_created">Created</string>
     <!-- Android viewer's details, the name of the built-in field of when and by whom the item was added; GNOME viewer's details, the name of the field for when and by whom the item was added -->

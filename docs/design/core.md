@@ -174,7 +174,7 @@ impl ItemViewer {
     pub async fn add_tag(&self, item: String, tag: TagToAdd) -> Result<(), EditError>;
     pub async fn remove_tag(&self, item: String, tag: i64) -> Result<(), EditError>;
     /// Sets a field by its key: `title`, `description`, a built-in field a person sets
-    /// (`rating`, `artist`, `source`, `date`) or a custom field.
+    /// (`rating`, `artist`, `album`, `source`, `date`) or a custom field.
     pub async fn set_field(&self, item: String, key: String, value: DetailsValue)
         -> Result<(), EditError>;
     pub async fn clear_field(&self, item: String, key: String) -> Result<(), EditError>;
@@ -266,9 +266,9 @@ pub enum ValueProblem {
   above; any other value has none. Both apps open a field by its `link` and by nothing
   else, so a source such as "Scanned artwork" is plain text in both.
 
-  The order is `rating`, `artist`, `source`, `date`, then the custom fields as
+  The order is `rating`, `artist`, `album`, `source`, `date`, then the custom fields as
   `GET /api/fields` orders them (by name), then `added` and `changed`. `editable` is
-  true for the first four and for a custom field whose definition the viewer has read;
+  true for the first five and for a custom field whose definition the viewer has read;
   it is false for `added` and `changed`, and for a custom value typed from its JSON
   because the fields could not be read (which is listed only where the item has it).
   A field of a type this build does not know is left out, as its value is today. It
@@ -1123,8 +1123,8 @@ with `at` and no `to`, which an app lets through as a link and `look` answers wi
   library holds. For one item it is `None` until read. `type_name` is from a table of the media
   types the probe knows, the convertible formats' included (PNG, JPEG, JPEG XL, HEIC,
   HEIF, TIFF, ICO, Matroska, ...), else the file name's extension: named for the
-  convertible formats whose capitals are not their name (`jxl` is JPEG XL, as the probe
-  gives a JPEG XL file no media type; `tif` TIFF; `hif` HEIF), in capitals otherwise;
+  convertible formats whose capitals are not their name (`jxl` is JPEG XL, `tif` TIFF,
+  `hif` HEIF), in capitals otherwise;
   else `None`. The file is always in the [set](server.md#formats), so every platform shows
   it. `kind` is one of the four kinds (`ItemKind`: `Image`, `Animation`, `Video`,
   `Audio`), with `Other` only what a kind this build does not know becomes.
@@ -1137,13 +1137,13 @@ with `at` and no `to`, which an app lets through as a link and `look` answers wi
   are `Details { title, description, tags, collections, fields, files }` read with the
   item: tags and collections with their id, name and path (`PathStep`s), and `fields`
   every field, listed by `details_fields(item, fields)` (`hoard_core::viewer`, which the
-  developer client shares): `rating`, `artist`, `source`, `date`, then the custom fields
+  developer client shares): `rating`, `artist`, `album`, `source`, `date`, then the custom fields
   as `GET /api/fields` orders them, then `added` and `changed`. Each `DetailsField` has
   its `key`, a custom field's `name`, its `kind` (`FieldKind`: `Text`, `Url`, `Number`,
   `Rating`, `Date`, `YesNo`, `Choice`, `Moment`; the source's is `Text`), its `value`
   (`None` where the item has none; a `DetailsValue` typed by the field's type: `Text`,
   `Url`, `Number`, `Rating`, `Date`, `YesNo`, `Choice { name }`, `Moment { ms, by }`
-  with the user's name), `editable` (true for the first four and for a custom field
+  with the user's name), `editable` (true for the first five and for a custom field
   read, false for `added`, `changed` and a value typed from its JSON), a choice field's
   `choices` by name and the `link` it opens (`link_of`: for `source` and a `Url` field,
   the value when it is an `http` or `https` address, or with `https://` before it when

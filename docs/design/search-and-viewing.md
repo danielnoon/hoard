@@ -204,10 +204,10 @@ fits that type, and the vocabularies of keys such as `is` and `in`. The core's q
 editing uses the same validation for chips and suggestions.
 
 **Keys** (owner's choice, 2026-12-09): the built-in fields' keys
-([data-model.md](data-model.md#fields)): `title`, `description`, `artist`, `source`,
-`rating`, `date`, `added`, `added_by`, `changed`, `changed_by`, `kind`, `type`, `size`,
+([data-model.md](data-model.md#fields)): `title`, `description`, `artist`, `album`,
+`source`, `rating`, `date`, `added`, `added_by`, `changed`, `changed_by`, `kind`, `type`, `size`,
 `width`, `height`, `duration`, `pages`; the keywords `text` (full-text over title,
-description, artist and custom text fields), `in` (a collection) and `is` (`inbox`,
+description, artist, album and custom text fields), `in` (a collection) and `is` (`inbox`,
 `sensitive`, `untagged`); and every custom field by its key. Keys are compared ignoring
 case, as field keys are. No key reaches the Trash yet. How each
 reads its value is under [Values](#values).
@@ -235,12 +235,12 @@ for, or one after an operator).
 
 The owner's choices of 2026-12-09, for `search-execution`:
 
-- **Text** (`title`, `description`, `artist`, `source`, `type`, and custom text and URL
+- **Text** (`title`, `description`, `artist`, `album`, `source`, `type`, and custom text and URL
   fields): `key:value` matches a value that contains it, ignoring case and normal form,
   and keeping the spaces around the value: `title:" cat"` finds "the cat" and not
   "bobcat" (owner's choice, 2026-12-11); a value of only spaces, `title:" "`, matches every title that holds that space). `text:` is the
   full-text key instead: it matches words that start with each word given, all of them,
-  ignoring case and accents, over the title, description, artist and custom text fields
+  ignoring case and accents, over the title, description, artist, album and custom text fields
   (`text:pand` finds "Red Panda").
 - **Dates** (`date`, `added`, `changed`, custom dates) are ISO prefixes, each naming a
   span: `2026`, `2026-01`, `2026-01-15`. `added:2026-01` is within that month,

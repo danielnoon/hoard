@@ -124,6 +124,7 @@ pub fn field_name(field: &DetailsField) -> String {
     }
     match field.key.as_str() {
         "artist" => strings::sort_artist(),
+        "album" => strings::sort_album(),
         "source" => strings::sort_source(),
         "rating" => strings::sort_rating(),
         "date" => strings::details_created(),
@@ -382,6 +383,7 @@ mod tests {
     fn a_built_in_key_has_the_catalogs_word_and_a_custom_field_its_own_name() {
         let named = |key: &str| field_name(&field(key, None, text("x")));
         assert_eq!(named("artist"), "Artist");
+        assert_eq!(named("album"), "Album");
         assert_eq!(named("source"), "Source");
         assert_eq!(named("rating"), "Rating");
         assert_eq!(named("date"), "Created");

@@ -61,7 +61,7 @@ interface DetailsFormat {
 }
 
 /** The row names the details use. */
-enum class DetailsLabel { Rating, Source, Artist, Created, Added, Changed, Kind, Size, Length, Pages, Versions, Attachments }
+enum class DetailsLabel { Rating, Source, Artist, Album, Created, Added, Changed, Kind, Size, Length, Pages, Versions, Attachments }
 
 /** What a chip stands for, which says its icon. */
 enum class ChipKind { Tag, Collection }
@@ -113,6 +113,7 @@ private fun labelOfKey(key: String): DetailsLabel? = when (key.lowercase()) {
     "rating" -> DetailsLabel.Rating
     "source" -> DetailsLabel.Source
     "artist" -> DetailsLabel.Artist
+    "album" -> DetailsLabel.Album
     "date" -> DetailsLabel.Created
     "added" -> DetailsLabel.Added
     "changed" -> DetailsLabel.Changed

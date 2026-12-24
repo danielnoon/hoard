@@ -7,32 +7,41 @@
 //! read, refuses the item, which is deleted with the blobs nothing else names and
 //! announced as refused; so does the probe's own failure for good. Otherwise
 //! the probe sets a version's kind, media type, width, height and duration, overriding
-//! what the commit guessed, and fills the item's content date, title and artist where
-//! they are empty, from the first page's default version. It never touches the item's
-//! changed date or changed by: a probe is the library's own work, not an edit. It marks
-//! each judged default version outside the set as convertible, and the write that ends it enqueues a `convert` for each such page, or
+//! what the commit guessed, and fills the item's content date, title, description, artist
+//! and rating where they are empty, from the first page's default version: a picture's
+//! from what [`crate::embedded`] reads, else from ffprobe's tags. A sound's album tag
+//! fills its album too. A new sound's embedded cover becomes the item's `cover`
+//! attachment, and a new picture's keywords tag it with the tags the library has. It
+//! never touches the item's changed date or changed by: a probe is the library's own
+//! work, not an edit. It marks each judged default version outside the set as
+//! convertible, and the write that ends it enqueues a `convert` for each such page, or
 //! the item's `thumbnails` when there is none. It can run again to the same result.
 
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufReader;
-use std::path::Path;
-use std::process::Stdio;
+use std::path::{Path, PathBuf};
+use std::process::{Output, Stdio};
 use std::time::Duration;
 
-use hoard_api::{ItemId, Kind};
+use hoard_api::{AttachmentRole, ItemId, Kind};
 use jiff::tz::{Offset, TimeZone};
 use rusqlite::{Transaction, params};
 use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
+use crate::accounts::now;
+use crate::blobs::{Pin, Stored};
 use crate::convert;
+use crate::embedded::{self, Embedded};
 use crate::events::{ItemsChange, Notice, Refusal};
 use crate::formats::{self, Judgement};
 use crate::items::refuse::RefusalReason;
 use crate::items::{self, Actor};
 use crate::jobs::{self, Context, Failure, Job, Outcome};
 use crate::purge;
+use crate::tags;
 use crate::thumbnails::MakeThumbnails;
 
 /// The program that reads a file's streams, found on the `PATH`.
@@ -40,6 +49,12 @@ const FFPROBE: &str = "ffprobe";
 
 /// How long one `ffprobe` may run before it is killed and tried again later.
 const TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The program that takes a sound's cover out, found on the `PATH`, how long it may run,
+/// and the most bytes a cover may have.
+const FFMPEG: &str = "ffmpeg";
+const COVER_TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_COVER_BYTES: u64 = 64 << 20;
 
 /// The job: probe the files of one item. `time_zone` is the IANA name of the zone the
 /// uploading client is in, which a zoneless date is read in; UTC without one. `device` is
@@ -115,6 +130,12 @@ impl Job for Probe {
         let mut updates = Vec::new();
         let mut meta = Meta::default();
         let mut refused = None;
+        // The sound whose embedded cover is to be the item's, and the cover's stream.
+        let mut covered: Option<(PathBuf, usize)> = None;
+        let has_cover = found
+            .attachments
+            .iter()
+            .any(|attachment| attachment.role == AttachmentRole::Cover);
         'pages: for (index, page) in found.pages.iter().enumerate() {
             for version in &page.versions {
                 if context.is_stopping() {
@@ -162,10 +183,22 @@ impl Job for Probe {
                     convertible: judged.then_some(read.judgement == Judgement::Convertible),
                 });
                 if index == 0 && version.is_default {
+                    if judged && kind == Kind::Audio && !has_cover {
+                        covered = read.cover.map(|stream| (path, stream));
+                    }
                     meta = Meta {
-                        title: read.tags.title,
-                        artist: read.tags.artist,
-                        content_at: read.exif_date.or(read.tags.date),
+                        title: read.embedded.title.or(read.tags.title),
+                        description: read.embedded.description.or(read.tags.description),
+                        artist: read.embedded.artist.or(read.tags.artist),
+                        album: read.tags.album.filter(|_| kind == Kind::Audio),
+                        rating: read.embedded.rating,
+                        content_at: read.embedded.date.or(read.tags.date),
+                        // Only a new item's file tags it.
+                        keywords: if judged {
+                            read.embedded.keywords
+                        } else {
+                            Vec::new()
+                        },
                     };
                 }
             }
@@ -182,13 +215,28 @@ impl Job for Probe {
             };
         }
 
+        let cover = match covered {
+            Some((path, stream)) => match save_cover(&context, &path, stream).await {
+                Ok(cover) => Some(cover),
+                Err(error) => {
+                    // A cover never refuses its sound, nor is it tried for again.
+                    tracing::warn!("item {item} gets no cover: {error}");
+                    None
+                }
+            },
+            None => None,
+        };
+
         // The write and its notice run in a task of their own, so that a job dropped at
-        // the stop deadline still announces a change it has committed.
+        // the stop deadline still announces a change it has committed. The cover's pin
+        // goes with them: it is held until its row is written.
         let (database, events) = (context.database().clone(), context.events().clone());
         let task = tokio::spawn(async move {
+            let (cover, pin) = cover.map_or((None, None), |(cover, pin)| (Some(cover), Some(pin)));
             let changed = database
-                .write(move |tx| apply(tx, item, &updates, &meta))
+                .write(move |tx| apply(tx, item, &updates, &meta, cover.as_ref()))
                 .await?;
+            drop(pin);
             // A processing item is announced once, when it becomes ready.
             if let Some(state) = changed.filter(|state| !state.processing) {
                 events.items_changed(ItemsChange {
@@ -259,8 +307,11 @@ struct Read {
     facts: Facts,
     judgement: Judgement,
     tags: Tags,
-    exif_date: Option<i64>,
+    /// What a picture says of itself; nothing for any other file.
+    embedded: Embedded,
     orientation: Option<u32>,
+    /// The stream that is a sound's cover.
+    cover: Option<usize>,
 }
 
 /// Reads one file; `None` when `ffprobe` says it is not media.
@@ -276,32 +327,154 @@ async fn read_file(path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure
             (facts.width, facts.height) = (Some(width), Some(height));
         }
     }
+    if by_brand(&report).is_some_and(|(kind, _)| kind == Kind::Image)
+        && let Some((width, height)) = tile_grid(path).await
+    {
+        // The streams of a HEIF or AVIF made of tiles are its tiles.
+        (facts.width, facts.height) = (Some(width), Some(height));
+    }
     let judgement = formats::judge(&report, &facts);
-    let (mut taken, mut orientation) = (None, None);
+    let (mut embedded, mut orientation) = (Embedded::default(), None);
     if facts.kind == Some(Kind::Image) {
         let (path, zone) = (path.to_owned(), zone.clone());
         // Blocking file work, off the async threads.
-        let from_exif = tokio::task::spawn_blocking(move || {
-            read_exif(&path).map(|exif| (exif_date(&exif, &zone), exif_orientation(&exif)))
+        (embedded, orientation) = tokio::task::spawn_blocking(move || {
+            let exif = read_exif(&path);
+            (
+                embedded::of_picture(&path, exif.as_ref(), &zone),
+                exif.as_ref().and_then(exif_orientation),
+            )
         })
         .await
-        .expect("reading EXIF does not panic");
-        if let Some((date, turned)) = from_exif {
-            (taken, orientation) = (date, turned);
-        }
+        .expect("reading a picture's metadata does not panic");
     }
     Ok(Some(Read {
         tags: tags(&report, zone),
+        cover: report.cover(),
         facts,
         judgement,
-        exif_date: taken,
+        embedded,
         orientation,
     }))
 }
 
+/// Takes the picture that is the stream `stream` out of the sound at `path` and stores
+/// it. The pin is held from before it is stored, and is to be until its row is written.
+async fn save_cover(context: &Context, path: &Path, stream: usize) -> Result<(Cover, Pin), String> {
+    let bytes = take_cover(FFMPEG, path, stream).await?;
+    let media_type = cover_type(&bytes).ok_or("it is neither a JPEG nor a PNG")?;
+    let not_stored = |error: crate::blobs::Error| format!("it could not be stored: {error}");
+    let pin = context.blobs().pin().await;
+    let mut writer = context.blobs().writer().await.map_err(not_stored)?;
+    writer
+        .write_all(&bytes)
+        .await
+        .map_err(|error| not_stored(error.into()))?;
+    let stored = writer.finish().await.map_err(not_stored)?;
+    Ok((Cover { stored, media_type }, pin))
+}
+
+/// The bytes of the stream `stream` of the file at `path`, as they are in it.
+async fn take_cover(program: &str, path: &Path, stream: usize) -> Result<Vec<u8>, String> {
+    let mut child = Command::new(program)
+        .args(["-v", "error", "-nostdin", "-i"])
+        .arg(path)
+        .args(["-map", &format!("0:{stream}"), "-c", "copy"])
+        .args(["-frames:v", "1", "-f", "image2pipe", "-"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| format!("{program} did not run: {error}"))?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .expect("stdout was piped")
+        .take(MAX_COVER_BYTES + 1);
+    let run = async {
+        let mut bytes = Vec::new();
+        stdout.read_to_end(&mut bytes).await?;
+        if bytes.len() as u64 > MAX_COVER_BYTES {
+            return Ok(Err("it is too large".to_owned()));
+        }
+        let status = child.wait().await?;
+        Ok::<_, std::io::Error>(if status.success() {
+            Ok(bytes)
+        } else {
+            Err(format!("{program} ended with {status}"))
+        })
+    };
+    match tokio::time::timeout(COVER_TIMEOUT, run).await {
+        Err(_) => Err(format!("{program} ran over {COVER_TIMEOUT:?}")),
+        Ok(Err(error)) => Err(format!("{program} did not run: {error}")),
+        Ok(Ok(taken)) => taken,
+    }
+}
+
+/// The media type of a cover by its first bytes, which a sound's tags may have wrong.
+fn cover_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else {
+        None
+    }
+}
+
+/// The size of the picture that the file at `path` holds as tiles; `None` when it is not
+/// in tiles, or `ffprobe` does not say (one before 7.0 cannot).
+async fn tile_grid(path: &Path) -> Option<(u32, u32)> {
+    let output = run_ffprobe(FFPROBE, &["-show_stream_groups"], path)
+        .await
+        .ok()?;
+    main_tile_grid(&output.stdout)
+}
+
+/// The size of the default tile grid, the file's main picture, else of the first.
+fn main_tile_grid(json: &[u8]) -> Option<(u32, u32)> {
+    #[derive(Deserialize)]
+    struct Groups {
+        #[serde(default)]
+        stream_groups: Vec<Group>,
+    }
+    #[derive(Deserialize)]
+    struct Group {
+        r#type: Option<String>,
+        #[serde(default)]
+        components: Vec<Component>,
+        #[serde(default)]
+        disposition: GroupDisposition,
+    }
+    #[derive(Default, Deserialize)]
+    struct GroupDisposition {
+        #[serde(default)]
+        default: i64,
+    }
+    #[derive(Deserialize)]
+    struct Component {
+        width: Option<u32>,
+        height: Option<u32>,
+    }
+    let groups: Groups = serde_json::from_slice(json).ok()?;
+    let grids = || {
+        groups
+            .stream_groups
+            .iter()
+            .filter(|group| group.r#type.as_deref() == Some("Tile Grid"))
+    };
+    let grid = grids()
+        .find(|group| group.disposition.default == 1)
+        .or_else(|| grids().next())?
+        .components
+        .first()?;
+    let positive = |size: Option<u32>| size.filter(|size| *size > 0);
+    Some((positive(grid.width)?, positive(grid.height)?))
+}
+
 /// The canvas of a WebP whose header says it is animated.
 async fn animated_webp(path: &Path) -> Option<(u32, u32)> {
-    use tokio::io::AsyncReadExt;
     let mut head = [0u8; 30];
     tokio::fs::File::open(path)
         .await
@@ -343,17 +516,30 @@ struct Update {
 #[derive(Debug, Default)]
 struct Meta {
     title: Option<String>,
+    description: Option<String>,
     artist: Option<String>,
+    album: Option<String>,
+    rating: Option<u8>,
     content_at: Option<i64>,
+    /// A new picture's, which tag it with the tags the library has.
+    keywords: Vec<String>,
 }
 
-/// The one write: sets what differs, changes no changed date, and answers the item's
-/// state if anything changed.
+/// A sound's embedded cover, stored.
+#[derive(Debug)]
+struct Cover {
+    stored: Stored,
+    media_type: &'static str,
+}
+
+/// The one write: sets what differs, adds `cover` to an item that is there and has none,
+/// tags one still processing by its keywords, changes no changed date, and answers the item's state if anything changed.
 fn apply(
     tx: &Transaction<'_>,
     item: ItemId,
     updates: &[Update],
     meta: &Meta,
+    cover: Option<&Cover>,
 ) -> Result<Option<items::State>, Failure> {
     let mut changed = 0;
     for update in updates {
@@ -386,21 +572,67 @@ fn apply(
     }
     changed += tx.execute(
         "UPDATE items SET title = coalesce(title, ?2), artist = coalesce(artist, ?3), \
-                          content_at = coalesce(content_at, ?4) \
+                          content_at = coalesce(content_at, ?4), \
+                          description = coalesce(description, ?5), \
+                          rating = coalesce(rating, ?6), album = coalesce(album, ?7) \
          WHERE id = ?1 AND ((title IS NULL AND ?2 IS NOT NULL) \
                             OR (artist IS NULL AND ?3 IS NOT NULL) \
-                            OR (content_at IS NULL AND ?4 IS NOT NULL))",
+                            OR (content_at IS NULL AND ?4 IS NOT NULL) \
+                            OR (description IS NULL AND ?5 IS NOT NULL) \
+                            OR (rating IS NULL AND ?6 IS NOT NULL) \
+                            OR (album IS NULL AND ?7 IS NOT NULL))",
         params![
             item.as_bytes().as_slice(),
             meta.title,
             meta.artist,
-            meta.content_at
+            meta.content_at,
+            meta.description,
+            meta.rating,
+            meta.album
         ],
     )?;
+    if let Some(cover) = cover {
+        changed += add_cover(tx, item, cover)?;
+    }
+    if !meta.keywords.is_empty()
+        && items::state(tx, item, SEES_ALL)?.is_some_and(|state| state.processing)
+    {
+        changed += tags::add_named(tx, item, &meta.keywords)?;
+    }
     if changed == 0 {
         return Ok(None);
     }
     Ok(items::state(tx, item, SEES_ALL)?)
+}
+
+/// Adds `cover` as the item's cover attachment, unless the item is gone or has one;
+/// answers how many it added.
+fn add_cover(tx: &Transaction<'_>, item: ItemId, cover: &Cover) -> Result<usize, Failure> {
+    let wanted = tx
+        .prepare_cached(
+            "SELECT 1 FROM items WHERE id = ?1 AND NOT EXISTS \
+             (SELECT 1 FROM attachments WHERE item_id = ?1 AND role = 'cover')",
+        )?
+        .exists([item.as_bytes().as_slice()])?;
+    if !wanted {
+        return Ok(0);
+    }
+    items::record_blob(tx, &cover.stored).map_err(|error| Failure::retry(error.to_string()))?;
+    let file_name = match cover.media_type {
+        "image/png" => "cover.png",
+        _ => "cover.jpg",
+    };
+    Ok(tx.execute(
+        "INSERT INTO attachments (item_id, role, blob_id, file_name, media_type, added_at) \
+         VALUES (?1, 'cover', ?2, ?3, ?4, ?5)",
+        params![
+            item.as_bytes().as_slice(),
+            cover.stored.id.to_string(),
+            file_name,
+            cover.media_type,
+            now()
+        ],
+    )?)
 }
 
 /// What `ffprobe -print_format json` says, as far as the probe reads it.
@@ -612,6 +844,15 @@ impl Report {
         )
     }
 
+    /// The first attached picture that is a JPEG or a PNG, by its index in the file.
+    fn cover(&self) -> Option<usize> {
+        self.streams.iter().position(|stream| {
+            stream.is_video()
+                && !stream.is_picture()
+                && matches!(stream.codec_name(), Some("mjpeg" | "png"))
+        })
+    }
+
     /// Whether the file's picture has its alpha plane as a second video stream: a
     /// picture stream, not a cover, in a gray pixel format and the first one's size.
     pub fn has_alpha_stream(&self) -> bool {
@@ -640,24 +881,7 @@ pub async fn ffprobe(path: &Path) -> Result<Option<Report>, Failure> {
 }
 
 async fn ffprobe_with(program: &str, path: &Path) -> Result<Option<Report>, Failure> {
-    let mut command = Command::new(program);
-    command
-        .args(["-v", "error", "-print_format", "json", "-show_format"])
-        .args(["-show_streams", "-i"])
-        .arg(path)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    let output = match tokio::time::timeout(TIMEOUT, command.output()).await {
-        Err(_) => return Err(Failure::retry(format!("{program} ran over {TIMEOUT:?}"))),
-        Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(Failure::permanent(format!(
-                "{program} is not installed, or not on the PATH"
-            )));
-        }
-        Ok(Err(error)) => return Err(Failure::retry(format!("{program} did not run: {error}"))),
-        Ok(Ok(output)) => output,
-    };
+    let output = run_ffprobe(program, &["-show_format", "-show_streams"], path).await?;
     match output.status.code() {
         Some(0) => Ok(serde_json::from_slice(&output.stdout).ok()),
         // ffprobe's error exit: it could not read the file.
@@ -667,6 +891,28 @@ async fn ffprobe_with(program: &str, path: &Path) -> Result<Option<Report>, Fail
             "{program} ended with {}",
             output.status
         ))),
+    }
+}
+
+/// Runs `ffprobe` on the file at `path` for the sections `show` asks for, in JSON,
+/// however it ends.
+async fn run_ffprobe(program: &str, show: &[&str], path: &Path) -> Result<Output, Failure> {
+    let mut command = Command::new(program);
+    command
+        .args(["-v", "error", "-print_format", "json"])
+        .args(show)
+        .arg("-i")
+        .arg(path)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    match tokio::time::timeout(TIMEOUT, command.output()).await {
+        Err(_) => Err(Failure::retry(format!("{program} ran over {TIMEOUT:?}"))),
+        Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => Err(Failure::permanent(
+            format!("{program} is not installed, or not on the PATH"),
+        )),
+        Ok(Err(error)) => Err(Failure::retry(format!("{program} did not run: {error}"))),
+        Ok(Ok(output)) => Ok(output),
     }
 }
 
@@ -819,20 +1065,48 @@ fn media_type(report: &Report, kind: Kind) -> Option<&'static str> {
         "mp3" => "audio/mpeg",
         "flac" => "audio/flac",
         "wav" => "audio/wav",
+        // The rest are outside the set.
+        "jpegxl_pipe" | "jpegxl_anim" => "image/jxl",
+        "j2k_pipe" => "image/jp2",
+        "psd_pipe" => "image/vnd.adobe.photoshop",
+        "qoi_pipe" => "image/qoi",
+        "exr_pipe" => "image/x-exr",
+        "pbm_pipe" => "image/x-portable-bitmap",
+        "pgm_pipe" => "image/x-portable-graymap",
+        "ppm_pipe" => "image/x-portable-pixmap",
+        "pam_pipe" => "image/x-portable-arbitrarymap",
+        "avi" => "video/x-msvideo",
+        "flv" => "video/x-flv",
+        "mpegts" => "video/mp2t",
+        "mpeg" | "mpegvideo" => "video/mpeg",
+        "asf" if kind == Kind::Audio => "audio/x-ms-wma",
+        "asf" => "video/x-ms-wmv",
+        "aiff" => "audio/aiff",
+        "aac" => "audio/aac",
+        "ac3" => "audio/ac3",
+        "eac3" => "audio/eac3",
+        "dts" | "dtshd" => "audio/vnd.dts",
+        "wv" => "audio/x-wavpack",
+        "ape" => "audio/x-ape",
+        "tak" => "audio/x-tak",
+        "tta" => "audio/x-tta",
+        "caf" => "audio/x-caf",
         _ => return None,
     })
 }
 
-/// What a file's tags say of its title, artist and date.
+/// What a file's tags say of its title, description, artist, album and date.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Tags {
     pub title: Option<String>,
+    pub description: Option<String>,
     pub artist: Option<String>,
+    pub album: Option<String>,
     /// Milliseconds since the Unix epoch.
     pub date: Option<i64>,
 }
 
-/// Reads the title, artist and date from the format's tags, then the first audio
+/// Reads the title, description, artist, album and date from the format's tags, then the first audio
 /// stream's. A date without a time is midnight in `zone`.
 pub fn tags<'a>(report: &'a Report, zone: &TimeZone) -> Tags {
     let audio = report.streams.iter().find(|stream| stream.is("audio"));
@@ -847,7 +1121,11 @@ pub fn tags<'a>(report: &'a Report, zone: &TimeZone) -> Tags {
     };
     Tags {
         title: find("title").map(str::to_owned),
+        description: find("description")
+            .or_else(|| find("com.apple.quicktime.description"))
+            .map(str::to_owned),
         artist: find("artist").map(str::to_owned),
+        album: find("album").map(str::to_owned),
         date: content_date(&find, zone),
     }
 }
@@ -957,6 +1235,8 @@ pub fn swaps_axes(orientation: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::blobs::BlobId;
+    use crate::items::{NewItem, NewVersion};
     use serde_json::json;
 
     fn report(value: serde_json::Value) -> Report {
@@ -970,6 +1250,41 @@ mod tests {
     fn picture(codec: &str, frames: Option<&str>) -> serde_json::Value {
         json!({"codec_type": "video", "codec_name": codec, "width": 64, "height": 48,
                "nb_frames": frames, "disposition": {"attached_pic": 0}})
+    }
+
+    #[test]
+    fn keywords_tag_an_item_only_while_it_is_processing() {
+        let mut db = crate::accounts::new_database();
+        let tx = db.transaction().unwrap();
+        tags::create(&tx, "Cats", None, 1).unwrap();
+        let picture = NewVersion {
+            blob: Stored {
+                id: BlobId::of(b"picture"),
+                size: 1,
+            },
+            file_name: None,
+            media_type: None,
+            kind: Kind::Image,
+        };
+        let new = NewItem {
+            pages: vec![picture],
+            attachments: vec![],
+        };
+        let item = items::create(&tx, &new, 1).unwrap();
+        items::make_ready(&tx, item).unwrap();
+        let meta = Meta {
+            keywords: vec!["Cats".into()],
+            ..Meta::default()
+        };
+        let pairs = || -> i64 {
+            tx.query_row("SELECT count(*) FROM item_tags", [], |row| row.get(0))
+                .unwrap()
+        };
+        assert!(apply(&tx, item, &[], &meta, None).unwrap().is_none());
+        assert_eq!(pairs(), 0);
+        let gone = ItemId::new_v7(0, [0; 10]);
+        assert!(apply(&tx, gone, &[], &meta, None).unwrap().is_none());
+        assert_eq!(pairs(), 0);
     }
 
     #[test]
@@ -1084,7 +1399,7 @@ mod tests {
             let streams: Vec<_> = codecs
                 .iter()
                 .map(|codec| {
-                    let kind = if matches!(*codec, "opus" | "vorbis" | "aac") {
+                    let kind = if matches!(*codec, "opus" | "vorbis" | "aac" | "wmav2") {
                         "audio"
                     } else {
                         "video"
@@ -1102,7 +1417,125 @@ mod tests {
         );
         assert_eq!(of("ogg", &["vorbis"]), Some("audio/ogg"));
         assert_eq!(of("mov,mp4,m4a,3gp,3g2,mj2", &["aac"]), Some("audio/mp4"));
-        assert_eq!(of("avi", &["mpeg4"]), None);
+        for (format, codec, media_type) in [
+            ("jpegxl_pipe", "jpegxl", "image/jxl"),
+            ("jpegxl_anim", "jpegxl_anim", "image/jxl"),
+            ("j2k_pipe", "jpeg2000", "image/jp2"),
+            ("tiff_pipe", "tiff", "image/tiff"),
+            ("bmp_pipe", "bmp", "image/bmp"),
+            ("psd_pipe", "psd", "image/vnd.adobe.photoshop"),
+            ("qoi_pipe", "qoi", "image/qoi"),
+            ("exr_pipe", "exr", "image/x-exr"),
+            ("pbm_pipe", "pbm", "image/x-portable-bitmap"),
+            ("pgm_pipe", "pgm", "image/x-portable-graymap"),
+            ("ppm_pipe", "ppm", "image/x-portable-pixmap"),
+            ("pam_pipe", "pam", "image/x-portable-arbitrarymap"),
+            ("avi", "mpeg4", "video/x-msvideo"),
+            ("flv", "flv1", "video/x-flv"),
+            ("mpegts", "h264", "video/mp2t"),
+            ("mpeg", "mpeg2video", "video/mpeg"),
+            ("mpegvideo", "mpeg2video", "video/mpeg"),
+            ("asf", "wmv2", "video/x-ms-wmv"),
+            ("asf", "wmav2", "audio/x-ms-wma"),
+            ("aiff", "pcm_s16be", "audio/aiff"),
+            ("aac", "aac", "audio/aac"),
+            ("ac3", "ac3", "audio/ac3"),
+            ("eac3", "eac3", "audio/eac3"),
+            ("dts", "dts", "audio/vnd.dts"),
+            ("dtshd", "dts", "audio/vnd.dts"),
+            ("wv", "wavpack", "audio/x-wavpack"),
+            ("ape", "ape", "audio/x-ape"),
+            ("tak", "tak", "audio/x-tak"),
+            ("tta", "tta", "audio/x-tta"),
+            ("caf", "alac", "audio/x-caf"),
+        ] {
+            assert_eq!(of(format, &[codec]), Some(media_type), "{format}");
+        }
+        assert_eq!(of("nut", &["mpeg4"]), None);
+    }
+
+    #[test]
+    fn the_default_tile_grid_gives_its_size_else_the_first() {
+        let read = |groups: serde_json::Value| {
+            main_tile_grid(json!({"stream_groups": groups}).to_string().as_bytes())
+        };
+        let grid = |width: i64, height: i64| {
+            json!({"type": "Tile Grid", "components": [
+                {"nb_tiles": 48, "coded_width": 3072, "coded_height": 4096,
+                 "width": width, "height": height, "subcomponents": [{"stream_index": 0}]}]})
+        };
+        let other = json!({"type": "IAMF Audio Element", "components": [{}]});
+        assert_eq!(
+            read(json!([other, grid(3024, 4032), grid(320, 240)])),
+            Some((3024, 4032))
+        );
+        let marked = |mut group: serde_json::Value, default: i64| {
+            group["disposition"] = json!({"default": default});
+            group
+        };
+        assert_eq!(
+            read(json!([
+                marked(grid(320, 240), 0),
+                marked(grid(3024, 4032), 1)
+            ])),
+            Some((3024, 4032))
+        );
+        assert_eq!(
+            read(json!([
+                marked(grid(3024, 4032), 0),
+                marked(grid(320, 240), 0)
+            ])),
+            Some((3024, 4032))
+        );
+        for none in [
+            json!([]),
+            json!([other]),
+            json!([grid(0, 4032)]),
+            json!([grid(-1, 4032)]),
+            json!([{"type": "Tile Grid"}]),
+        ] {
+            assert_eq!(read(none), None);
+        }
+        // What an ffprobe that does not know the option prints.
+        assert_eq!(main_tile_grid(b""), None);
+        assert_eq!(main_tile_grid(b"{}"), None);
+    }
+
+    #[test]
+    fn a_description_is_read_from_the_tags() {
+        let of = |tags: serde_json::Value| tags_of(tags).description;
+        let apple = "com.apple.quicktime.description";
+        assert_eq!(
+            of(json!({"DESCRIPTION": " By the sea ", apple: "Other"})).as_deref(),
+            Some("By the sea")
+        );
+        assert_eq!(
+            of(json!({"description": " ", apple: "Apple's"})).as_deref(),
+            Some("Apple's")
+        );
+        assert_eq!(of(json!({"comment": "Not one"})), None);
+    }
+
+    #[test]
+    fn a_cover_is_the_first_attached_jpeg_or_png() {
+        let attached = |codec: &str| {
+            let mut stream = picture(codec, None);
+            stream["disposition"]["attached_pic"] = json!(1);
+            stream
+        };
+        let of = |streams: serde_json::Value| report(json!({"streams": streams})).cover();
+        let sound = json!({"codec_type": "audio", "codec_name": "mp3"});
+        assert_eq!(
+            of(json!([
+                sound,
+                attached("bmp"),
+                attached("png"),
+                attached("mjpeg")
+            ])),
+            Some(2)
+        );
+        assert_eq!(of(json!([sound, picture("mjpeg", None)])), None);
+        assert_eq!(of(json!([sound])), None);
     }
 
     #[test]
@@ -1210,7 +1643,9 @@ mod tests {
             tags(&ogg, &zone("Europe/Berlin")),
             Tags {
                 title: Some("Format title".into()),
+                description: None,
                 artist: Some("Band".into()),
+                album: None,
                 date: Some(1_546_297_200_000),
             }
         );
@@ -1543,6 +1978,39 @@ mod tests {
                 .unwrap_err();
             assert!(!failure.is_permanent(), "{name}: {failure}");
             assert!(failure.to_string().contains(says), "{name}: {failure}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cover_that_cannot_be_taken_out_is_an_error_that_says_why() {
+        let scratch = crate::scratch::Scratch::new();
+        let endless = format!("head -c {} /dev/zero", MAX_COVER_BYTES + 2);
+        for (name, script, says) in [
+            ("fails", "echo part; exit 1", "ended with"),
+            ("killed", "kill -9 $$", "signal"),
+            ("endless", endless.as_str(), "too large"),
+        ] {
+            let program = scripted(&scratch, name, script);
+            let error = take_cover(&program, Path::new("/dev/null"), 1)
+                .await
+                .unwrap_err();
+            assert!(error.contains(says), "{name}: {error}");
+        }
+        let missing = take_cover("hoard-no-such-program", Path::new("/dev/null"), 1).await;
+        assert!(missing.unwrap_err().contains("did not run"));
+        let works = scripted(&scratch, "works", "printf cover");
+        assert_eq!(
+            take_cover(&works, Path::new("/dev/null"), 1).await.unwrap(),
+            b"cover"
+        );
+    }
+
+    #[test]
+    fn a_covers_type_is_told_by_its_bytes() {
+        assert_eq!(cover_type(b"\xFF\xD8\xFF\xE0"), Some("image/jpeg"));
+        assert_eq!(cover_type(b"\x89PNG\r\n\x1a\n\0"), Some("image/png"));
+        for other in [&b""[..], b"GIF89a", b"\xFF\xD8", b"<svg"] {
+            assert_eq!(cover_type(other), None);
         }
     }
 

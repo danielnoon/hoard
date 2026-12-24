@@ -799,8 +799,9 @@ language as GStreamer reports it, or "Track 2" when it has none.
   `none` cursor on the media's toolbar view.
 - A sound shows its cover, or `audio-x-generic-symbolic` on a tinted square, with its
   title and description under it ([viewer-audio](mockups/gnome/viewer-audio.png) (1)).
-  Its header and controls do not hide. In M2 a sound has no cover attachment, so it
-  always shows the square (240 px, `#8f7ab3`, the class `hoard-viewer-sound-art`).
+  Its header and controls do not hide. As built it always shows the square (240 px,
+  `#8f7ab3`, the class `hoard-viewer-sound-art`): it does not read the cover attachment
+  yet.
 - A wait for the file or the stream of more than a second shows an `AdwSpinner` over
   the media ([viewer-states](mockups/gnome/viewer-states.png) (1)). For a video or a
   sound that is until the player first plays, and while it buffers after a seek;
@@ -1001,7 +1002,7 @@ the role change; a field renamed keeps its row, which moves to its place with it
 | (no heading) | An `AdwPreferencesGroup` of two rows that are always there: [Title and Description](#title-and-description) (1) |
 | Tags | [The tag entry](#tags-in-the-details), always there (2) |
 | Collections | As in the other form: chips that go to their place, left out when the item is in no collection (3). Filing an item is M3's |
-| Fields | An `AdwPreferencesGroup` with [a row for every field](#a-row-for-each-type-of-field), set or not: Rating, Artist, Source, Created, each custom field by its name, then Added and Changed, which nobody edits (4, 5) |
+| Fields | An `AdwPreferencesGroup` with [a row for every field](#a-row-for-each-type-of-field), set or not: Rating, Artist, Album, Source, Created, each custom field by its name, then Added and Changed, which nobody edits (4, 5) |
 | File | As in the other form |
 
 - **Every field has its row on every item**, in the same order (owner), so that going
@@ -1102,7 +1103,7 @@ change is saved as it is made:
 
 | Type | Fields | Row | With no value |
 |---|---|---|---|
-| Text | Artist; Source; a custom text | An `AdwEntryRow` titled with the field's name (1). Source's has, while what is saved is a web address, a flat `adw-external-link-symbolic` button at its end, tooltip "Open Link", which opens it with `GtkUriLauncher` (2) | The title alone |
+| Text | Artist; Album; Source; a custom text | An `AdwEntryRow` titled with the field's name (1). Source's has, while what is saved is a web address, a flat `adw-external-link-symbolic` button at its end, tooltip "Open Link", which opens it with `GtkUriLauncher` (2) | The title alone |
 | Web address | A custom URL | An `AdwEntryRow` whose input purpose is a URL, taking 2,048 characters, with the same button | The title alone |
 | Number | A custom number | An `AdwEntryRow` whose input purpose is a number (3) | The title alone |
 | Rating | Rating | An `AdwActionRow` with five stars at its end (4), custom | Five empty stars |
@@ -1343,7 +1344,7 @@ Under 700 sp the form is the same rows in the same order, in
 
 | Where | Copy |
 |---|---|
-| Rows | Title; Description; Rating; Artist; Source; Created; Added; Changed |
+| Rows | Title; Description; Rating; Artist; Album; Source; Created; Added; Changed |
 | The tag entry | Add tags (placeholder); New tag “gestur”; Remove (tooltip) |
 | A list's first entry; a date with no value | Not Set |
 | A yes/no | Yes; No |

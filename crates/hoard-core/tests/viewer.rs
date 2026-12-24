@@ -513,6 +513,12 @@ async fn the_details_give_what_is_known_of_the_item() {
         }
     );
     assert_eq!(
+        value("album").value.unwrap(),
+        DetailsValue::Text {
+            value: "Tides".into()
+        }
+    );
+    assert_eq!(
         value("source").value.unwrap(),
         DetailsValue::Text {
             value: "https://example.org/a".into()
@@ -566,6 +572,7 @@ async fn ada_sets(ada: &ApiClient, id: ItemId) {
         ("title", text("A title")),
         ("description", text("About it")),
         ("artist", text("Ann")),
+        ("album", text("Tides")),
         ("source", text("https://example.org/a")),
         ("rating", FieldValue::Integer(4)),
         ("date", FieldValue::Integer(1_000)),
@@ -998,6 +1005,7 @@ async fn each_field_set_or_cleared_shows_at_once_and_is_on_the_server_after() {
     // Each set: the value given, then what the details and the server have.
     let sets = [
         ("artist", text(" Ann "), text("Ann")),
+        ("album", text(" Tides "), text("Tides")),
         ("source", text("Scanned artwork"), text("Scanned artwork")),
         (
             "rating",
@@ -1082,10 +1090,10 @@ async fn each_field_set_or_cleared_shows_at_once_and_is_on_the_server_after() {
 
     // Cleared, by `clear_field` or by text that is blank once trimmed.
     for key in [
-        "artist", "source", "rating", "date", "note", "home", "weight", "shot", "seen", "mood",
-        "title",
+        "artist", "album", "source", "rating", "date", "note", "home", "weight", "shot", "seen",
+        "mood", "title",
     ] {
-        let blank = matches!(key, "artist" | "note" | "home");
+        let blank = matches!(key, "artist" | "album" | "note" | "home");
         let clearing = spawn_edit(&viewer, move |v| async move {
             match key {
                 "home" => v.set_field(id.to_string(), key.into(), url("  ")).await,
@@ -1507,7 +1515,7 @@ async fn the_details_list_every_field_with_what_an_editor_needs() {
         .into_iter()
         .map(|f| f.key)
         .collect();
-    let mut wanted = vec!["rating", "artist", "source", "date"];
+    let mut wanted = vec!["rating", "artist", "album", "source", "date"];
     wanted.extend(custom.iter().map(String::as_str));
     wanted.extend(["added", "changed"]);
     assert_eq!(keys, wanted);

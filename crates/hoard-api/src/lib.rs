@@ -327,6 +327,7 @@ pub struct Item {
     pub title: Option<String>,
     pub description: Option<String>,
     pub artist: Option<String>,
+    pub album: Option<String>,
     pub source: Option<String>,
     /// 1 to 5.
     pub rating: Option<u8>,
@@ -897,6 +898,7 @@ pub const BUILT_IN_KEYS: &[&str] = &[
     "title",
     "description",
     "artist",
+    "album",
     "source",
     "rating",
     "date",
@@ -914,7 +916,15 @@ pub const BUILT_IN_KEYS: &[&str] = &[
 ];
 
 /// The built-in keys an operation may set or clear.
-pub const EDITABLE_KEYS: &[&str] = &["title", "description", "artist", "source", "rating", "date"];
+pub const EDITABLE_KEYS: &[&str] = &[
+    "title",
+    "description",
+    "artist",
+    "album",
+    "source",
+    "rating",
+    "date",
+];
 
 /// Keys the query language keeps for itself. A custom field's key is none of these.
 pub const QUERY_KEYWORDS: &[&str] = &["is", "in", "text"];

@@ -35,6 +35,7 @@ private val BUILT_IN_NAMES = mapOf(
     "title" to R.string.sort_title,
     "description" to R.string.sort_description,
     "artist" to R.string.sort_artist,
+    "album" to R.string.sort_album,
     "source" to R.string.sort_source,
     "rating" to R.string.sort_rating,
     "date" to R.string.sort_date,

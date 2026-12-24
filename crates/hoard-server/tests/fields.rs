@@ -470,6 +470,8 @@ async fn a_value_is_checked_against_its_fields_type() {
         ("rating", json!("3")),
         ("rating", json!(3.5)),
         ("source", json!(5)),
+        ("artist", json!(5)),
+        ("album", json!(5)),
         ("date", json!("x")),
         ("title", json!(5)),
         ("nope", json!("x")),
@@ -526,6 +528,7 @@ async fn the_built_in_fields_are_set_and_cleared_through_the_same_operation() {
                 {"key": "title", "value": "New title"},
                 {"key": "description", "value": "About"},
                 {"key": "artist", "value": "Someone"},
+                {"key": "album", "value": "Some album"},
                 {"key": "source", "value": "https://example.com/post/1"},
                 {"key": "rating", "value": 5},
                 {"key": "date", "value": 1_234_567},
@@ -539,6 +542,7 @@ async fn the_built_in_fields_are_set_and_cleared_through_the_same_operation() {
             got["title"].clone(),
             got["description"].clone(),
             got["artist"].clone(),
+            got["album"].clone(),
             got["source"].clone(),
             got["rating"].clone(),
             got["content_at"].clone(),
@@ -548,6 +552,7 @@ async fn the_built_in_fields_are_set_and_cleared_through_the_same_operation() {
             json!("New title"),
             json!("About"),
             json!("Someone"),
+            json!("Some album"),
             json!("https://example.com/post/1"),
             json!(5),
             json!(1_234_567),
@@ -557,7 +562,7 @@ async fn the_built_in_fields_are_set_and_cleared_through_the_same_operation() {
     let reply = clear(
         &server,
         x,
-        json!(["description", "artist", "source", "rating", "date"]),
+        json!(["description", "artist", "album", "source", "rating", "date"]),
     )
     .await;
     assert_eq!(reply.status, 204, "{reply:?}");
@@ -567,6 +572,7 @@ async fn the_built_in_fields_are_set_and_cleared_through_the_same_operation() {
         "title",
         "description",
         "artist",
+        "album",
         "source",
         "rating",
         "content_at",
@@ -580,7 +586,7 @@ async fn a_blank_text_value_clears_a_built_in_or_custom_field() {
     let server = TestServer::start().await;
     define(&server, "note", "text", &[]).await;
     let x = server.add_item(ItemSpec::titled("x")).await;
-    for key in ["title", "description", "artist", "source", "note"] {
+    for key in ["title", "description", "artist", "album", "source", "note"] {
         assert_eq!(
             set(&server, x, key, json!("kept")).await.status,
             204,
@@ -593,7 +599,7 @@ async fn a_blank_text_value_clears_a_built_in_or_custom_field() {
         );
     }
     let got = item(&server, x).await;
-    for key in ["title", "description", "artist", "source"] {
+    for key in ["title", "description", "artist", "album", "source"] {
         assert_eq!(got[key], Value::Null, "{key}");
     }
     assert_eq!(got["fields"], json!([]));

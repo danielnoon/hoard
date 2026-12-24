@@ -399,8 +399,8 @@ Seen 2026-12-23 with a right-click and with Shift+F10, under Weston and Xwayland
   with the host's xdg-desktop-portal in the session: the launch reached the OpenURI
   portal, whose GTK backend then logged "Unhandled parent window type" and "Failed to
   associate portal window with parent window", and its chooser window did not appear
-  in a screenshot. What the chooser looks like was not seen; a refused or failed launch
-  is logged, not shown.
+  in a screenshot. What the chooser looks like was not seen. A refused or failed launch
+  is logged and shows the toast "Couldn't open the file"; closing the chooser says nothing.
 - **The toast** is an `AdwToast` with no timeout and "Cancel", added after one second
   of waiting (a GLib timeout) and dismissed when the wait ends; Cancel ends the read of
   the item and stops the fetch for everyone waiting on it and says nothing more. "Copied to clipboard" (only when the clipboard took the item) and "Couldn't
@@ -1916,6 +1916,9 @@ picture is named.
   "Adding 7 of 12" counts a file once its item is ready. When every byte is sent and
   files are still being processed (the upload list's `finishing`), the line reads
   "Finishing up…" in place of the time left, and the bar pulses instead of sitting full.
+  When a folder's walk passed files over, that dimmed line ends with how many: "40
+  seconds left · 5 skipped", "Finishing up… · 5 skipped", or "5 skipped" alone while there
+  is no estimate (owner, 2026-12-24).
   The foot is there only while files are waiting, uploading or being processed, or a
   failure has not been looked at; then
   it reads `dialog-warning-symbolic` "2 files couldn't be added"
@@ -1962,7 +1965,11 @@ picture is named.
 - **Window in front:** an `AdwToast`, "10 items added", with the button "Show", which
   opens the Inbox (1). "1 item added" for one. Files that were already in the library
   are not counted; a batch of nothing but those says "Already in the library". A batch
-  that was cancelled, or that added nothing because every file failed, has no toast.
+  that was cancelled, or that added nothing because every file failed, has no toast. Files a
+  folder's walk passed over are said at the end of the toast, "10 items added, 5 files
+  skipped"; when they are all there was, the toast is "5 files skipped: Hoard takes
+  pictures, video and sound", with no button (owner, 2026-12-24, over a line that stays in
+  the foot). The notification does not count them.
 - **Window closed, hidden or behind another:** a desktop notification in its place
   (`GNotification`), once per batch: "12 Items Added", "They are in the Inbox", with
   the button "Show", which brings the window up at the Inbox (3). A click on the

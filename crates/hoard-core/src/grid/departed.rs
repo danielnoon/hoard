@@ -343,9 +343,10 @@ impl Data {
             if self.comes_back(state) {
                 self.departed.remove(&at);
                 self.count_departure();
-                // Read again, to find an item that did not come back where it was.
+                // Read again, to find an item that did not come back where it was. A page
+                // not read in this generation yet is read anyway.
                 let page = (at / PAGE) as u32;
-                if self.items.pages.contains_key(&page) {
+                if self.items.fresh(page) {
                     self.ask_refresh([page]);
                 }
             }
@@ -389,8 +390,8 @@ impl Data {
     /// an open viewer this device's own is left alone for the items that departed, unless
     /// what became of one is uncertain, for those that a command out would take out and
     /// for those of a page not read again yet with a command out, whose answer accounts
-    /// for them, and for those not loaded whose command
-    /// was accounted for: its notice comes after a reload that read what it says.
+    /// for them, and for those not loaded in this generation whose command was accounted
+    /// for: its notice comes after a reload that read what it says.
     pub(super) fn items_changed(
         &mut self,
         items: &[ItemId],

@@ -94,6 +94,9 @@ struct World {
     /// with none open, or to an item held in another run, whose place in this one is not
     /// known. What is held is off its places until the grid is read with no viewer open.
     loose: bool,
+    /// A reload found items trashed again at the front of the Trash: the pages it has not
+    /// read again yet are off their places.
+    moved: bool,
     reads: Vec<Read>,
     /// Each item's commands, in the order taken; only the first is with the library.
     commands: BTreeMap<usize, VecDeque<Command>>,
@@ -119,6 +122,7 @@ impl World {
             clock: 0,
             watched: false,
             loose: false,
+            moved: false,
             reads: Vec::new(),
             commands: BTreeMap::new(),
             notices: VecDeque::new(),
@@ -137,12 +141,11 @@ impl World {
         world
     }
 
-    /// The items the library answers for the grid at the snapshot `until`, always in the
-    /// order of their numbers: an item trashed again is not moved to the front, which a
-    /// new generation would not mind.
+    /// The items the library answers for the grid at the snapshot `until`, in the order of
+    /// their numbers, but in the Trash the last trashed first.
     fn list(&self, until: i64) -> Vec<usize> {
         let holds = self.data.holds();
-        (0..self.rows.len())
+        let mut list: Vec<usize> = (0..self.rows.len())
             .filter(|n| {
                 let row = self.rows[*n];
                 !row.deleted
@@ -152,7 +155,11 @@ impl World {
                         Holds::Trash => row.trashed && row.trashed_at <= until,
                     }
             })
-            .collect()
+            .collect();
+        if holds == Holds::Trash {
+            list.sort_by_key(|n| std::cmp::Reverse(self.rows[*n].trashed_at));
+        }
+        list
     }
 
     /// What follows every change of the data, as `Inner::mutate` and `Inner::pump` do it.
@@ -203,7 +210,7 @@ impl World {
         let total = self.data.items.total;
         assert!(total.is_none_or(|total| total == self.run.len() as u64));
         for (page, loaded) in &self.data.items.pages {
-            if !loaded.placed {
+            if !loaded.placed || (self.moved && !loaded.fresh) {
                 continue;
             }
             for (at, held) in loaded.tiles.iter().enumerate() {
@@ -280,6 +287,8 @@ impl World {
             self.commands.remove(&n);
         }
         let unplaced = self.unplaced(id(n));
+        // It would depart from a place it is not at any more.
+        self.loose |= self.moved && self.data.fresh_position_of(id(n)).is_none();
         self.data.command_answered(id(n), command.change, &result);
         self.loose |= unplaced && self.data.reload_pending;
         self.follow();
@@ -334,9 +343,26 @@ impl World {
             self.loose &= !self.data.viewers.is_empty() || self.data.reload_pending;
             self.loose |= self.data.commands.keys().any(|item| self.unplaced(*item))
                 && !self.data.viewers.is_empty();
+            let again: Vec<usize> = (run.iter().copied())
+                .filter(|n| self.data.holds() == Holds::Trash && self.rows[*n].trashed_at > 0)
+                .collect();
             if self.watched && !self.loose {
-                assert_eq!(run, self.run, "nothing moved under the viewer");
+                // The departed keep their positions, not their neighbours, where an item
+                // moved to the front.
+                let departed: Vec<usize> = (self.data.departed.values())
+                    .filter(|_| !again.is_empty())
+                    .map(|departed| self.number(departed.item))
+                    .collect();
+                let rest = |run: &[usize]| {
+                    let rest = (run.iter().copied())
+                        .filter(|n| !again.contains(n) && !departed.contains(n));
+                    rest.collect::<Vec<usize>>()
+                };
+                assert_eq!(rest(&run), rest(&self.run), "nothing else moved");
             }
+            let mut pages = self.data.items.pages.values();
+            self.moved = pages.any(|loaded| loaded.placed && !loaded.fresh)
+                && (self.moved || (!again.is_empty() && run != self.run));
             self.run = run;
             self.watched = !self.data.viewers.is_empty();
         }
@@ -1396,4 +1422,59 @@ fn a_restore_out_when_the_viewer_closes_leaves_a_total_that_counts_it_in_doubt()
     world.land(0);
     assert!(world.data.items.learned);
     assert!(world.data.in_doubt(250) && !world.data.in_doubt(249));
+}
+
+#[test]
+fn an_undo_in_the_trash_while_a_reload_reads_shows_no_pill() {
+    let mut world = World::two_of_three(Data::new(Place::Trash, None));
+    world.look(210);
+    world.read_all();
+    world.take(210, Change::Restore);
+    world.apply(210);
+    world.answer(210);
+    world.notice();
+    assert!(world.data.reload().is_none());
+    world.follow();
+    // It is trashed again, which puts it first, with the first read out.
+    world.take(210, Change::MoveToTrash);
+    world.apply(210);
+    world.answer(210);
+    assert!(!world.data.items.learned);
+    world.read_all();
+    world.notice();
+    assert!(!world.data.state.may_have_changed);
+    assert_eq!(world.data.tile_at(0), tile(210));
+    assert_eq!(world.data.tile_at(210), tile(209));
+    world.finish();
+    world.close();
+}
+
+#[test]
+fn a_late_notice_after_the_reload_of_its_answer_shows_no_pill() {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    world.data.viewers.clear();
+    world.watched = false;
+    world.take(3, Change::MoveToTrash);
+    world.apply(3);
+    world.answer(3);
+    assert_eq!(world.data.generation, 2);
+    world.data.viewers.insert(VIEWER);
+    world.read_all();
+    assert!(!world.holds(3));
+    world.notice();
+    assert!(!world.data.state.may_have_changed);
+}
+
+#[test]
+fn a_notice_before_the_answer_for_an_item_not_read_again_yet_shows_no_pill() {
+    let mut world = stale_page();
+    // It stays in All.
+    world.take(210, Change::MarkTriaged);
+    world.apply(210);
+    world.notice();
+    assert!(!world.data.state.may_have_changed);
+    world.answer(210);
+    assert!(!world.data.state.may_have_changed);
+    world.finish();
+    world.close();
 }

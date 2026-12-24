@@ -511,14 +511,15 @@ start one item late for each item that left before it. So:
   `restore` alone. Nothing comes back into the Trash's grid, where an item trashed
   again is newer than the snapshot, nor does a deleted item anywhere. The item
   is taken to be where it was, which is so in every order but Changed (below). Its
-  page, if loaded, is read again in place, which sets `may_have_changed` when it did
-  not come back there.
+  page, if read in this generation, is read again in place, which sets `may_have_changed`
+  when it did not come back there.
 - **The library's notice of the command** comes on the stream, and may come before the
   command's answer. Of one that carries this device, a grid under an open viewer leaves
-  alone the items departed and those, loaded, that a command not yet answered would
-  take out; it meets the notice for the others, if any, as another device's. When the
-  command whose notice was left alone then fails, or does not take the item out, the
-  notice is met at the answer.
+  alone the items departed, those, loaded, that a command not yet answered would take
+  out, and those of a page not read again yet with any command not yet answered; it meets
+  the notice for the others, if any, as another device's. When the command whose notice
+  was left alone then fails, or does not take the item out, the notice is met at the
+  answer.
 - **A range asked for before a departure or a return was recorded and answered after
   it** is dropped and asked for again at once. A read that failed is met as a failure
   whenever it was asked for.
@@ -545,8 +546,8 @@ start one item late for each item that left before it. So:
   once the first reads have landed, which under a viewer opened meanwhile closes the run
   up by that item. Loaded before the
   answer, it departs as any other. An item the grid never held reloads nothing. The late
-  notice of a command answered well, for an item the grid had accounted for and holds no
-  more, is left alone too.
+  notice of a command answered well, for an item the grid had accounted for and has not
+  read in this generation, is left alone too.
 - **A departed item whose command got no answer** (`NoAnswer`) is uncertain, since the
   library may have brought it back: its next notice is met as another device's, unless a
   command answered well came first.

@@ -69,7 +69,7 @@ impl List {
             .get((position % PAGE) as usize)
     }
 
-    fn fresh(&self, page: u32) -> bool {
+    pub(super) fn fresh(&self, page: u32) -> bool {
         self.pages.get(&page).is_some_and(|loaded| loaded.fresh)
     }
 }

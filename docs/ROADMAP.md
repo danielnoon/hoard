@@ -189,8 +189,7 @@ its own session; how many run at once is the owner's call.
   and comes first because the owner's install moves to the remote only once it has
   merged. It touches the migration runner and the CI workflow, which no track in flight
   changes, and may start at once. `flatpak-remote` waits, inside the track, for what
-  only the owner can do: Pages turned on, the environment made, the key made and its
-  secret added.
+  only the owner can do: Pages turned on, the key made and its secret added.
 - Tracks meet each other in `Cargo.lock`, `docs/design/dependencies.md`, the checked-in
   OpenAPI document, the numbered migrations, the decision index, `strings/catalog.toml`
   and the files generated from it, and each app's tracks in its manifest, its build
@@ -816,19 +815,21 @@ design is [tooling.md](design/tooling.md#the-flatpak-remote),
   ([decision 0100](decisions/0100-the-server-copies-the-database-before-it-migrates.md)).
   [server.md](design/server.md#migrations) gains the copies' folder and names and the
   steps that put one back.
-- [ ] `flatpak-remote` (large: who can reach the signing key is a security check;
-  after `migration-copy`, and after the owner has turned Pages on, made the
-  environment and added the key): on a push to `main`, CI's `publish` job commits the
-  `flatpak` job's build to the app's `main` branch in a signed OSTree repository,
+- [ ] `flatpak-remote` (large; after `migration-copy`, and after the owner has turned
+  Pages on and added the key): after a push to `main`, a publishing workflow commits
+  the `flatpak` job's build to the app's `main` branch in a signed OSTree repository,
   restores what the remote already holds, and deploys it to GitHub Pages with a
-  `.flatpakrepo`, as [tooling.md](design/tooling.md#the-flatpak-remote) gives it; the
-  build job and a pull request's run cannot reach the key. Shown by the job's run on
-  `main` and by the published summary, its signature and the `.flatpakrepo` fetched
-  and checked against the key. The slice writes the owner's exact steps for Pages, the
-  environment and the key, and waits for them.
-- [ ] `flatpak-stable` (medium; after `flatpak-remote`): a pushed tag `v*` republishes
-  the app's `stable` branch and leaves `main` in place, and a push to `main` leaves
-  `stable`; the README and [gnome.md](design/gnome.md#installing-and-updating) give
+  `.flatpakrepo`, as [tooling.md](design/tooling.md#the-flatpak-remote) gives it, and
+  settles what that section leaves to it. Shown by the workflow's run after a push to
+  `main`; by the published summary, its signature and the `.flatpakrepo` fetched and
+  checked against the key; and by a pull request's run that names the environment
+  being refused the key. The slice writes the owner's exact steps for Pages, the
+  environment and the key, and waits for them. Large for who can reach the signing
+  key, which is a security check.
+- [ ] `flatpak-stable` (medium; after `flatpak-remote`): a pushed tag `v*` on a commit
+  of `main` republishes the app's `stable` branch and leaves `main` in place, a push
+  to `main` leaves `stable`, and a tag on a commit that is not on `main` publishes
+  nothing; the README and [gnome.md](design/gnome.md#installing-and-updating) give
   the commands that add the remote, install `stable`, and move an install that came
   from a bundle or a local build onto it with its library kept. Shown by a tag's run
   and both branches read from the published remote. The owner moves their own

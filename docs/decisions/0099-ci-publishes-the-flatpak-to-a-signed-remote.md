@@ -37,10 +37,14 @@ Every choice below is the owner's, 2026-12-24.
   passphrase and no expiry, made by the owner, who keeps a copy offline. Over a signing
   subkey with the primary kept offline, which has no confirmed run with Flatpak, and
   over an unsigned remote.
-- **The key is a secret of a GitHub environment that admits only `main` and `v*`
-  tags**, read by one publishing job that runs no code from the build. The build job,
-  a pull request and a fork never see it. It is imported with `gpg --batch --import`,
-  over a third-party action that would read the key.
+- **The key is a secret of a GitHub environment that admits only `main`**, read by one
+  publishing job that runs no code from the build, on GitHub's plain runner. It is
+  imported with `gpg --batch --import`, over a third-party action that would read the
+  key. The owner chose an environment that admitted `v*` tags as well; the review of
+  this record's pull request found that a tag can be put on any commit and brings
+  that commit's workflow, so publishing became a workflow that GitHub starts when
+  CI's run ends and always runs from `main`'s copy, and it publishes a tag's build
+  only when the tagged commit is on `main`.
 - **The site is deployed with GitHub's own Pages actions**
   (`actions/upload-pages-artifact`, `actions/deploy-pages`), over pushing to a
   `gh-pages` branch, which needs a token that writes to the repository and keeps every
@@ -61,9 +65,11 @@ Every choice below is the owner's, 2026-12-24.
   library differ in version stays an open question
   ([design/README.md](../design/README.md#open-questions)).
 - A leaked key means a new key, and every install adds the remote again. The key is in
-  GitHub's hands as well as the owner's.
+  GitHub's hands as well as the owner's, and behind `main`'s protection, no further:
+  whoever can merge a changed publishing workflow can read it.
 - Every deployment replaces the site, so each publishing run first restores the other
-  branch from the live remote, and fails rather than publish a remote that lost one.
+  branch as last published, and fails rather than publish a remote that lost one or
+  moved one back. How it restores is the building slice's to settle.
 - Unattended updates reach the owner's desktop the night after a tag (`uupd.timer`); an
   app left running in the background keeps the old build until it is quit.
 - AppStream metainfo (issue #126) is still missing, so a software centre shows little

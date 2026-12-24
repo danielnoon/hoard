@@ -14,8 +14,8 @@ This file is the engineering. What a person sees, screen by screen, is in
 One Flatpak contains the app and the `hoard-server` binary. Nothing is installed on the
 host, which matters on an immutable system like Bazzite. The Flatpak needs network
 access so the server can listen for other devices. It is built in CI
-([tooling.md](tooling.md#flatpak)), which also publishes it to the remote an install
-updates from ([below](#installing-and-updating)).
+([tooling.md](tooling.md#flatpak)). A remote that an install updates from is designed
+and not built ([below](#installing-and-updating)).
 
 The manifest is `flatpak/dev.beaw.Hoard.yml`, app id `dev.beaw.Hoard`, on the GNOME 51
 platform and SDK, with the pinned Rust in a build-only module and the crates from a sources
@@ -52,7 +52,7 @@ Designed on 2026-12-24 and not built
 track `flatpak-channel` builds it and writes the commands a person types here and in
 the repository's README.
 
-The app is installed from Hoard's Flatpak remote
+The app is to be installed from Hoard's Flatpak remote
 ([tooling.md](tooling.md#the-flatpak-remote)), added from its `.flatpakrepo` file, and
 `flatpak update` or the system's unattended updates keep it current. The runtime comes
 from Flathub. The remote has two branches of the app:

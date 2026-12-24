@@ -113,8 +113,8 @@ named `NNNN-slug.sql`, listed in order in `db::migrations::MIGRATIONS`. The data
   database with nothing pending, are not copied. A copy it cannot write stops the
   server as a library it cannot write does (exit status 4). It keeps the newest few
   copies and removes the older ones. Only the database is copied: no migration touches
-  the blob store, and [reconcile](#blob-store) holds a file no row names for 30 days, so
-  a copy put back within that time loses no file. Putting a copy back is done by hand
+  the blob store, and [reconcile](#jobs) holds a file no row names for 30 days from when
+  it finds it so, so a copy put back before then loses no file. Putting a copy back is done by hand
   with the server stopped, and the slice writes the steps here. The slice settles the
   copies' folder and names, how many are kept, and how the copy is made consistent.
 - A database whose version is higher than the server knows was written by a newer

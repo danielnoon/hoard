@@ -25,7 +25,7 @@ library and over a design slice for backups first).
 Only the database is copied. The files in the blob store are not: a migration does not
 touch them, and reconcile holds a file no row names for 30 days
 ([decision 0074](0074-reconcile-holds-what-no-row-names.md)), so a database put back
-within that time loses no file.
+before then loses no file.
 
 Putting a copy back is done by hand, with the server stopped, and is written down
 where the migrations are ([server.md](../design/server.md#migrations)). No app offers

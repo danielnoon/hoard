@@ -9,8 +9,8 @@
 //! the probe sets a version's kind, media type, width, height and duration, overriding
 //! what the commit guessed, and fills the item's content date, title, description, artist
 //! and rating where they are empty, from the first page's default version: a picture's
-//! from what [`crate::embedded`] reads, else from ffprobe's tags. A new sound's embedded
-//! cover becomes the item's `cover` attachment. It never touches the item's changed date
+//! from what [`crate::embedded`] reads, else from ffprobe's tags. A sound's album tag
+//! fills its album too. A new sound's embedded cover becomes the item's `cover` attachment. It never touches the item's changed date
 //! or changed by: a probe is the library's own work, not an edit. It marks each judged
 //! default version outside the set as convertible, and the write that ends it enqueues a
 //! `convert` for each such page, or the item's `thumbnails` when there is none. It can run
@@ -188,6 +188,7 @@ impl Job for Probe {
                         title: read.embedded.title.or(read.tags.title),
                         description: read.embedded.description.or(read.tags.description),
                         artist: read.embedded.artist.or(read.tags.artist),
+                        album: read.tags.album.filter(|_| kind == Kind::Audio),
                         rating: read.embedded.rating,
                         content_at: read.embedded.date.or(read.tags.date),
                     };
@@ -509,6 +510,7 @@ struct Meta {
     title: Option<String>,
     description: Option<String>,
     artist: Option<String>,
+    album: Option<String>,
     rating: Option<u8>,
     content_at: Option<i64>,
 }
@@ -562,19 +564,21 @@ fn apply(
         "UPDATE items SET title = coalesce(title, ?2), artist = coalesce(artist, ?3), \
                           content_at = coalesce(content_at, ?4), \
                           description = coalesce(description, ?5), \
-                          rating = coalesce(rating, ?6) \
+                          rating = coalesce(rating, ?6), album = coalesce(album, ?7) \
          WHERE id = ?1 AND ((title IS NULL AND ?2 IS NOT NULL) \
                             OR (artist IS NULL AND ?3 IS NOT NULL) \
                             OR (content_at IS NULL AND ?4 IS NOT NULL) \
                             OR (description IS NULL AND ?5 IS NOT NULL) \
-                            OR (rating IS NULL AND ?6 IS NOT NULL))",
+                            OR (rating IS NULL AND ?6 IS NOT NULL) \
+                            OR (album IS NULL AND ?7 IS NOT NULL))",
         params![
             item.as_bytes().as_slice(),
             meta.title,
             meta.artist,
             meta.content_at,
             meta.description,
-            meta.rating
+            meta.rating,
+            meta.album
         ],
     )?;
     if let Some(cover) = cover {
@@ -1076,17 +1080,18 @@ fn media_type(report: &Report, kind: Kind) -> Option<&'static str> {
     })
 }
 
-/// What a file's tags say of its title, description, artist and date.
+/// What a file's tags say of its title, description, artist, album and date.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Tags {
     pub title: Option<String>,
     pub description: Option<String>,
     pub artist: Option<String>,
+    pub album: Option<String>,
     /// Milliseconds since the Unix epoch.
     pub date: Option<i64>,
 }
 
-/// Reads the title, description, artist and date from the format's tags, then the first audio
+/// Reads the title, description, artist, album and date from the format's tags, then the first audio
 /// stream's. A date without a time is midnight in `zone`.
 pub fn tags<'a>(report: &'a Report, zone: &TimeZone) -> Tags {
     let audio = report.streams.iter().find(|stream| stream.is("audio"));
@@ -1105,6 +1110,7 @@ pub fn tags<'a>(report: &'a Report, zone: &TimeZone) -> Tags {
             .or_else(|| find("com.apple.quicktime.description"))
             .map(str::to_owned),
         artist: find("artist").map(str::to_owned),
+        album: find("album").map(str::to_owned),
         date: content_date(&find, zone),
     }
 }
@@ -1587,6 +1593,7 @@ mod tests {
                 title: Some("Format title".into()),
                 description: None,
                 artist: Some("Band".into()),
+                album: None,
                 date: Some(1_546_297_200_000),
             }
         );

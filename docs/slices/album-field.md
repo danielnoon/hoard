@@ -79,8 +79,8 @@ type renamed ([data-model.md](../design/data-model.md#fields)).
 
 ## State
 
-Approved by the owner, 2026-12-23. Nothing built yet.
+Approved by the owner, 2026-12-23. Step 1 to 3 built (server, API, OpenAPI).
 
 ## Next step
 
-Step 1 of the plan.
+Step 4 of the plan.

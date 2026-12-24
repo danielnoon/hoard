@@ -992,6 +992,58 @@ fn sound(dir: &Scratch, name: &str, codec: &str, tags: &[&str]) -> Vec<u8> {
     make(dir, name, &args)
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sounds_album_tag_fills_the_album_and_a_videos_fills_nothing() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let tag = ["-metadata", "album=Tides"];
+    for (name, codec) in [
+        ("a.mp3", "libmp3lame"),
+        ("a.m4a", "aac"),
+        ("a.flac", "flac"),
+    ] {
+        let bytes = sound(&dir, name, codec, &tag);
+        let id = commit(&server, &bytes, None).await;
+        assert_eq!(item(&server, &id).await["album"], "Tides", "{name}");
+    }
+
+    let video = make(
+        &dir,
+        "a.mp4",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x48:rate=5:duration=1",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            tag[0],
+            tag[1],
+        ],
+    );
+    let id = commit(&server, &video, None).await;
+    assert_eq!(item(&server, &id).await["album"], Value::Null);
+
+    // Set by hand before the probe ends.
+    let mp3 = sound(&dir, "b.mp3", "libmp3lame", &tag);
+    let by_hand = server
+        .add_item(support::ItemSpec::default().bytes(&mp3, None).processing())
+        .await
+        .to_string();
+    let patched = server
+        .send(
+            Method::PATCH,
+            &format!("/api/items/{by_hand}/fields"),
+            json!({"set": [{"key": "album", "value": "Mine"}]}),
+        )
+        .await;
+    assert_eq!(patched.status, 204, "{patched:?}");
+    probe_again(&server, &by_hand, None).await;
+    assert_eq!(item(&server, &by_hand).await["album"], "Mine");
+}
+
 /// The same, with the picture in the file `cover` of `dir` as its cover.
 fn sound_with_cover(dir: &Scratch, name: &str, codec: &str, cover: &str, title: &str) -> Vec<u8> {
     let cover = dir.path().join(cover);

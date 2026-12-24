@@ -540,14 +540,16 @@ fn wrong_type(key: &str, wants: &str) -> Error {
 /// The value to put in the column of a built-in key; null clears.
 fn built_in_value(key: &str, value: &FieldValue) -> Result<Value, Error> {
     match (key, value) {
-        ("title" | "description" | "artist" | "source", FieldValue::Text(text)) => {
+        ("title" | "description" | "artist" | "album" | "source", FieldValue::Text(text)) => {
             Ok(if text.trim().is_empty() {
                 Value::Null
             } else {
                 Value::Text(text.clone())
             })
         }
-        ("title" | "description" | "artist" | "source", _) => Err(wrong_type(key, "a string")),
+        ("title" | "description" | "artist" | "album" | "source", _) => {
+            Err(wrong_type(key, "a string"))
+        }
         ("rating", FieldValue::Integer(rating)) if (1..=5).contains(rating) => {
             Ok(Value::Integer(*rating))
         }
@@ -566,6 +568,7 @@ fn built_in_column(key: &str) -> &'static str {
         "title" => "title",
         "description" => "description",
         "artist" => "artist",
+        "album" => "album",
         _ => "rating",
     }
 }

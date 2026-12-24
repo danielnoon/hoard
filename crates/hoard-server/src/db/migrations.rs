@@ -48,6 +48,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0017-four-kinds"),
     migration!("0018-refused-items"),
     migration!("0019-originals"),
+    migration!("0020-item-album"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own
@@ -738,6 +739,149 @@ mod tests {
             .unwrap();
         assert!(searched(&connection, "zebra").is_empty());
         assert_eq!(searched(&connection, "okapi"), ["second"]);
+    }
+
+    /// A database at version 19, the one before `album` was built in.
+    fn before_the_album() -> Connection {
+        let mut connection = Connection::open_in_memory().unwrap();
+        assert_eq!(MIGRATIONS[19].name, "0020-item-album");
+        migrate(&mut connection, &MIGRATIONS[..19]).unwrap();
+        connection
+    }
+
+    #[test]
+    fn words_found_before_the_album_are_found_after_it() {
+        let mut connection = before_the_album();
+        connection
+            .execute_batch(
+                "INSERT INTO items (id, title, description, artist, added_at, changed_at)
+                 VALUES (x'01000000000000000000000000000000', 'first', 'heron', 'egret', 1, 1),
+                        (x'02000000000000000000000000000000', 'second', NULL, NULL, 1, 1);
+                 INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at)
+                 VALUES (1, 'note', 'note', 'Note', 'note', 'text', 1);
+                 INSERT INTO item_fields (item_id, field_id, text_value)
+                 VALUES (x'02000000000000000000000000000000', 1, 'zebra');",
+            )
+            .unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        for (word, title) in [("heron", "first"), ("egret", "first"), ("zebra", "second")] {
+            assert_eq!(searched(&connection, word), [title], "{word}");
+        }
+
+        connection
+            .execute_batch(
+                "INSERT INTO items (id, title, album, added_at, changed_at)
+                 VALUES (x'03000000000000000000000000000000', 'third', 'ibis', 1, 1);
+                 UPDATE items SET album = 'stork' WHERE title = 'first';
+                 UPDATE item_fields SET text_value = 'okapi';",
+            )
+            .unwrap();
+        assert_eq!(searched(&connection, "ibis"), ["third"]);
+        assert_eq!(searched(&connection, "stork"), ["first"]);
+        assert_eq!(searched(&connection, "heron"), ["first"]);
+        assert_eq!(searched(&connection, "okapi"), ["second"]);
+    }
+
+    #[test]
+    fn a_custom_text_field_of_the_key_album_becomes_the_built_in_album() {
+        let mut connection = before_the_album();
+        connection
+            .execute_batch(
+                "INSERT INTO items (id, title, added_at, changed_at)
+                 VALUES (x'01000000000000000000000000000000', 'first', 1, 7),
+                        (x'02000000000000000000000000000000', 'second', 1, 8);
+                 INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at)
+                 VALUES (1, 'Album', 'album', 'Record', 'record', 'text', 1),
+                        (2, 'note', 'note', 'Note', 'note', 'text', 1);
+                 INSERT INTO item_fields (item_id, field_id, text_value)
+                 VALUES (x'01000000000000000000000000000000', 1, 'Tides'),
+                        (x'01000000000000000000000000000000', 2, 'zebra');",
+            )
+            .unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+
+        assert_eq!(
+            rows(
+                &connection,
+                "SELECT title || ' ' || coalesce(album, '-') || ' ' || changed_at
+                 FROM items ORDER BY title"
+            ),
+            ["first Tides 7", "second - 8"]
+        );
+        assert_eq!(rows(&connection, "SELECT key FROM fields"), ["note"]);
+        assert_eq!(
+            rows(&connection, "SELECT text_value FROM item_fields"),
+            ["zebra"]
+        );
+        assert_eq!(searched(&connection, "tides"), ["first"]);
+        assert_eq!(searched(&connection, "zebra"), ["first"]);
+    }
+
+    #[test]
+    fn a_custom_field_album_of_another_type_is_renamed() {
+        for (other, renamed) in [
+            (None, "album_custom"),
+            (Some("Album_Custom"), "album_custom_1"),
+        ] {
+            let mut connection = before_the_album();
+            connection
+                .execute_batch(
+                    "INSERT INTO items (id, title, added_at, changed_at)
+                     VALUES (x'01000000000000000000000000000000', 'first', 1, 7);
+                     INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at)
+                     VALUES (1, 'ALBUM', 'album', 'Album', 'album', 'choice', 1);
+                     INSERT INTO field_choices (id, field_id, name, folded, position)
+                     VALUES (1, 1, 'Blue', 'blue', 0);
+                     INSERT INTO item_fields (item_id, field_id, choice_id)
+                     VALUES (x'01000000000000000000000000000000', 1, 1);",
+                )
+                .unwrap();
+            if let Some(key) = other {
+                connection
+                    .execute(
+                        "INSERT INTO fields (id, key, key_folded, name, name_folded, type, \
+                                             created_at) \
+                         VALUES (2, ?1, hoard_fold(?1), 'Other', 'other', 'number', 1)",
+                        [key],
+                    )
+                    .unwrap();
+            }
+            migrate(&mut connection, MIGRATIONS).unwrap();
+
+            assert_eq!(
+                rows(
+                    &connection,
+                    "SELECT key || ' ' || key_folded || ' ' || name FROM fields WHERE id = 1"
+                ),
+                [format!("{renamed} {renamed} Album")]
+            );
+            assert_eq!(
+                rows(
+                    &connection,
+                    "SELECT field_choices.name FROM item_fields
+                     JOIN field_choices ON field_choices.id = item_fields.choice_id"
+                ),
+                ["Blue"]
+            );
+            assert_eq!(
+                rows(
+                    &connection,
+                    "SELECT coalesce(album, '-') || ' ' || changed_at FROM items"
+                ),
+                ["- 7"]
+            );
+        }
+    }
+
+    /// The one text column of `sql`'s rows.
+    fn rows(connection: &Connection, sql: &str) -> Vec<String> {
+        connection
+            .prepare(sql)
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
     }
 
     /// The titles `text:word` finds through the search, sorted.

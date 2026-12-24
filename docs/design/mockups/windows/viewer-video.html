@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Windows: the viewer, playing a video</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/fluent.css">
+<style>
+.vt { line-height: 1.25; margin-left: 8px; min-width: 0; } .vt b { font-weight: 600; font-size: 13px; } .vt small { display: block; font-size: 12px; color: var(--dim); }
+.stagearea { flex: 1; position: relative; display: grid; place-items: center; background: #111; min-width: 0; }
+.side { position: absolute; top: 50%; margin-top: -20px; }
+.frow { display: flex; align-items: center; min-height: 40px; gap: 12px; } .frow > span:first-child { width: 92px; flex: none; color: var(--dim); } .frow .entry, .frow .combo { flex: 1; }
+.sect { font-weight: 600; margin: 18px 0 8px; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="32">
+<div class="stage">
+<div class="mock win dark" style="width:1200px;height:760px">
+  <div class="titlebar" style="background:#1c1c1c">
+    <span class="tbtn"><i data-i="back"></i></span>
+    <div class="vt"><b>Harbour at dusk.webm</b><small>40 of 1,204</small></div>
+    <span class="spacer"></span>
+    <span class="btn subtle icon"><i data-i="check"></i></span><span class="btn subtle icon"><i data-i="trash"></i></span>
+    <span class="btn subtle icon"><i data-i="sidebar-end"></i></span><span class="btn subtle icon"><i data-i="more"></i></span><div class="caption"><b><i data-i="min"></i></b><b><i data-i="max"></i></b><b><i data-i="close"></i></b></div>
+  </div>
+  <div class="frame">
+    <div class="stagearea">
+      <div class="media" style="--h:215;width:1060px;height:596px"></div>
+      <span class="btn osd round side" style="left:16px"><i data-i="left"></i></span><span class="btn osd round side" style="right:16px"><i data-i="right"></i></span>
+      <div class="osd-bar" style="position:absolute;left:50%;transform:translateX(-50%);bottom:20px;width:720px"><span class="btn subtle icon"><i data-i="pause"></i></span><span class="time">0:47</span><div class="scale"><b style="width:34%"></b></div><span class="time">2:18</span><span class="btn subtle icon"><i data-i="volume"></i></span><span class="btn subtle icon"><i data-i="subtitles"></i></span><span class="btn subtle icon active"><i data-i="settings"></i></span><span class="btn subtle icon"><i data-i="fullscreen"></i></span></div>
+      <div class="flyout" style="right:250px;bottom:76px;width:220px"><div class="menu-title">Speed</div><div class="menu-item">0.5×</div><div class="menu-item checked">Normal</div><div class="menu-item">1.5×</div><div class="menu-item">2×</div><div class="menu-sep"></div><div class="menu-item">Audio track<i data-i="right" style="margin-left:auto;width:10px;height:10px"></i></div><div class="menu-item">Repeat</div></div>
+      <div class="open-mark" style="left:8px;top:8px;right:8px;bottom:8px"><span>Open: spike-windows-playback</span></div>
+    </div>
+  </div>
+  <div class="dark" style="position:absolute;right:28px;top:64px;width:300px;border-radius:8px;background:#2c2c2c;box-shadow:0 0 0 1px rgba(255,255,255,.1),0 8px 16px rgba(0,0,0,.4);padding:14px;display:flex;gap:12px;align-items:center;z-index:46"><div class="media" style="--h:215;width:56px;height:56px;border-radius:4px;flex:none"></div><div style="flex:1;line-height:1.3;min-width:0"><b style="font-weight:600">Harbour at dusk.webm</b><br><small class="dim">Hoard</small></div><i data-i="pause" style="width:20px;height:20px"></i></div>
+  <b class="co" style="left:232px;top:716px">1</b><b class="co" style="left:590px;top:690px">2</b><b class="co" style="left:804px;top:690px">3</b><b class="co" style="left:890px;top:690px">4</b><b class="co" style="left:700px;top:470px">5</b><b class="co" style="left:860px;top:56px">6</b><b class="co" style="left:600px;top:330px">7</b>
+</div>
+</div>
+<ol class="notes">
+  <li>Play or pause: Space, or a click on the picture. The bar is the app's own, the same on a video and a sound, since Windows' stock one has no full screen button.</li>
+  <li>Time played, the seek bar, the length. Left and Right seek ten seconds.</li>
+  <li>Volume, with mute: Up, Down and M.</li>
+  <li>Subtitles when the item has any, playback options, full screen (F11, F, a double-click).</li>
+  <li>Playback options: speed, for this item only; the audio track when there is more than one; Repeat, which is remembered.</li>
+  <li>Windows' own media controls (the flyout over the taskbar, the keyboard's media keys) show what is playing, with play and pause. Drawn here over the window to show what they carry; they are Windows', not the app's.</li>
+  <li>Which player plays the set of formats, what it does while it waits and seeks, and which of these menus it can fill wait on spike-windows-playback. What a person is meant to see is drawn.</li>
+</ol>
+</body>
+</html>

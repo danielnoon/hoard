@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Windows: the viewer, with the details</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/fluent.css">
+<style>
+.vt { line-height: 1.25; margin-left: 8px; min-width: 0; } .vt b { font-weight: 600; font-size: 13px; } .vt small { display: block; font-size: 12px; color: var(--dim); }
+.stagearea { flex: 1; position: relative; display: grid; place-items: center; background: #111; min-width: 0; }
+.side { position: absolute; top: 50%; margin-top: -20px; }
+.frow { display: flex; align-items: center; min-height: 40px; gap: 12px; } .frow > span:first-child { width: 92px; flex: none; color: var(--dim); } .frow .entry, .frow .combo { flex: 1; }
+.sect { font-weight: 600; margin: 18px 0 8px; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="30">
+<div class="stage">
+<div class="mock win dark" style="width:1200px;height:760px">
+  <div class="titlebar" style="background:#1c1c1c">
+    <span class="tbtn"><i data-i="back"></i></span>
+    <div class="vt"><b>Red panda, study 3</b><small>12 of 1,204</small></div>
+    <span class="spacer"></span>
+    <span class="btn subtle icon"><i data-i="check"></i></span><span class="btn subtle icon"><i data-i="trash"></i></span>
+    <span class="btn subtle icon active"><i data-i="sidebar-end"></i></span><span class="btn subtle icon"><i data-i="more"></i></span><div class="caption"><b><i data-i="min"></i></b><b><i data-i="max"></i></b><b><i data-i="close"></i></b></div>
+  </div>
+  <div class="frame">
+    <div class="stagearea">
+      <div class="media" style="--h:22;width:520px;height:600px"></div>
+      <span class="btn osd round side" style="left:16px"><i data-i="left"></i></span><span class="btn osd round side" style="right:16px"><i data-i="right"></i></span>
+      <div class="osd-bar" style="position:absolute;right:16px;bottom:16px"><span class="btn subtle icon"><i data-i="zoom-out"></i></span><span class="btn subtle" style="min-width:56px">Fit</span><span class="btn subtle icon"><i data-i="zoom-in"></i></span><span class="btn subtle icon"><i data-i="fullscreen"></i></span></div>
+      <div class="flyout" style="left:480px;top:8px;width:300px"><div class="menu-item">Copy<span class="accel">Ctrl+C</span></div><div class="menu-item">Open in another app…</div><div class="menu-item">Full screen<span class="accel">F11</span></div><div class="menu-sep"></div><div class="menu-item">Mark as triaged<span class="accel">Ctrl+M</span></div><div class="menu-item">Move to Trash<span class="accel">Delete</span></div></div>
+    </div>
+    <div class="pane" style="padding:4px 16px 16px;overflow:hidden">
+      <div class="sect" style="margin-top:8px;font-size:16px">Details</div>
+      <div class="field" style="margin-bottom:10px"><label>Title</label><div class="entry"><span class="grow">Red panda, study 3</span></div></div>
+      <div class="field"><label>Description</label><div class="entry multi" style="min-height:56px"><span class="placeholder">Add a description</span></div></div>
+      <div class="sect">Tags</div>
+      <div class="entry multi focus" style="flex-wrap:wrap;gap:6px;padding:6px"><span class="chip"><i data-i="tag"></i>red panda<i data-i="close" style="width:8px;height:8px"></i></span><span class="chip"><i data-i="tag"></i>sketch<i data-i="close" style="width:8px;height:8px"></i></span><span class="chip"><i data-i="tag"></i>ink<i data-i="close" style="width:8px;height:8px"></i></span><span style="padding:4px 2px">ges</span><span class="caret" style="margin:5px 0 0 -4px"></span></div>
+      <div class="sect">Collections</div>
+      <div class="chips"><span class="chip"><i data-i="collection"></i>Reference › Animals</span></div>
+      <div class="sect">Fields</div>
+      <div class="frow"><span>Rating</span><span class="stars"><i data-i="starf"></i><i data-i="starf"></i><i data-i="starf"></i><i data-i="starf"></i><i class="off" data-i="star"></i></span></div>
+      <div class="frow"><span>Artist</span><div class="entry"><span class="grow">Mika Lund</span></div></div>
+      <div class="frow"><span>Album</span><div class="entry"><span class="grow"></span></div></div>
+      <div class="frow"><span>Source</span><div class="entry"><span class="grow">example.org/red-panda</span><i data-i="share"></i></div></div>
+      <div class="frow"><span>Created</span><div class="combo"><span class="grow">14 Mar 2026</span><i data-i="clock"></i></div></div>
+      <div class="frow"><span>Medium</span><div class="combo"><span class="grow">Ink</span><i data-i="down"></i></div></div>
+      <div class="frow"><span>Added</span><span class="dim">2 Dec 2026, Robin</span></div>
+    </div>
+  </div>
+  <b class="co" style="left:30px;top:30px">1</b><b class="co" style="left:260px;top:14px">2</b><b class="co" style="left:880px;top:13px">3</b><b class="co" style="left:1000px;top:44px">4</b><b class="co" style="left:1040px;top:44px">5</b><b class="co" style="left:452px;top:100px">6</b><b class="co" style="left:60px;top:370px">7</b><b class="co" style="left:690px;top:690px">8</b><b class="co" style="left:860px;top:100px">9</b><b class="co" style="left:860px;top:262px">10</b><b class="co" style="left:860px;top:420px">11</b>
+</div>
+</div>
+<ol class="notes">
+  <li>Back to the grid, at the item last shown. Escape and Alt+Left do the same.</li>
+  <li>The title, or the file name, and the position in the grid the item was opened from. The viewer covers the navigation pane and is always dark, title bar and window buttons included.</li>
+  <li>For someone who may triage: Mark as triaged, while the item is in the Inbox, and Move to Trash.</li>
+  <li>Details, which opens and closes the pane: Alt+Enter or Ctrl+I.</li>
+  <li>More: the item's menu (6).</li>
+  <li>The item's menu: Copy, Open in another app, Open original in another app for an item the library converted, Full screen, and for someone who may triage the two actions again.</li>
+  <li>Previous and next, through the whole grid: Page Up and Page Down from anywhere, Left and Right on a picture, the wheel.</li>
+  <li>Zoom out, the level (which fits the picture again), zoom in, full screen. They fade with the title bar's buttons when the pointer rests.</li>
+  <li>The details, beside the media at every width: for someone who may edit, a form in which every part has its place on every item and each edit saves itself.</li>
+  <li>The tags: chips, each with a cross that removes it, and an entry with suggestions. Ctrl+T puts the cursor here from anywhere in the viewer.</li>
+  <li>A row for every field the library has, by its type: stars, text, a date, a list. Added and Changed only show.</li>
+</ol>
+</body>
+</html>

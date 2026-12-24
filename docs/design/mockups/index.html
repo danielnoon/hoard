@@ -623,6 +623,54 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>Under 1008 px wide the navigation pane is a strip of icons, each with its name as a tooltip, and the title bar's button slides the whole pane over the grid. The Collections heading and its plus are in the opened pane only; New collection is in the add menu at every width.</li>
   <li>Add files is a plus alone when the bar is short of room. The window goes no smaller than 640 × 480 px (owner, 2026-12-23), so the pane never hides and nothing else changes with width.</li></ol>
 </section>
+<section><h3>Windows: the viewer, with the details<small>windows/viewer.html</small></h3>
+<div class="pic"><img src="windows/viewer.png" alt="Windows: the viewer, with the details" loading="lazy"></div>
+<ol><li>Back to the grid, at the item last shown. Escape and Alt+Left do the same.</li>
+  <li>The title, or the file name, and the position in the grid the item was opened from. The viewer covers the navigation pane and is always dark, title bar and window buttons included.</li>
+  <li>For someone who may triage: Mark as triaged, while the item is in the Inbox, and Move to Trash.</li>
+  <li>Details, which opens and closes the pane: Alt+Enter or Ctrl+I.</li>
+  <li>More: the item's menu (6).</li>
+  <li>The item's menu: Copy, Open in another app, Open original in another app for an item the library converted, Full screen, and for someone who may triage the two actions again.</li>
+  <li>Previous and next, through the whole grid: Page Up and Page Down from anywhere, Left and Right on a picture, the wheel.</li>
+  <li>Zoom out, the level (which fits the picture again), zoom in, full screen. They fade with the title bar's buttons when the pointer rests.</li>
+  <li>The details, beside the media at every width: for someone who may edit, a form in which every part has its place on every item and each edit saves itself.</li>
+  <li>The tags: chips, each with a cross that removes it, and an entry with suggestions. Ctrl+T puts the cursor here from anywhere in the viewer.</li>
+  <li>A row for every field the library has, by its type: stars, text, a date, a list. Added and Changed only show.</li></ol>
+</section>
+<section><h3>Windows: the viewer, playing a video<small>windows/viewer-video.html</small></h3>
+<div class="pic"><img src="windows/viewer-video.png" alt="Windows: the viewer, playing a video" loading="lazy"></div>
+<ol><li>Play or pause: Space, or a click on the picture. The bar is the app's own, the same on a video and a sound, since Windows' stock one has no full screen button.</li>
+  <li>Time played, the seek bar, the length. Left and Right seek ten seconds.</li>
+  <li>Volume, with mute: Up, Down and M.</li>
+  <li>Subtitles when the item has any, playback options, full screen (F11, F, a double-click).</li>
+  <li>Playback options: speed, for this item only; the audio track when there is more than one; Repeat, which is remembered.</li>
+  <li>Windows' own media controls (the flyout over the taskbar, the keyboard's media keys) show what is playing, with play and pause. Drawn here over the window to show what they carry; they are Windows', not the app's.</li>
+  <li>Which player plays the set of formats, what it does while it waits and seeks, and which of these menus it can fill wait on spike-windows-playback. What a person is meant to see is drawn.</li></ol>
+</section>
+<section><h3>Windows: the Trash, and an item&#x27;s state<small>windows/trash.html</small></h3>
+<div class="pic"><img src="windows/trash.png" alt="Windows: the Trash, and an item&#x27;s state" loading="lazy"></div>
+<ol><li>The Trash is the fourth place, for someone who may triage. It has no count.</li>
+  <li>The Trash cannot be searched: the title bar has no search box while it is shown. Add files stays, and what is added goes to the Inbox.</li>
+  <li>The row above the grid: the place's name and how many items it holds, most recently trashed first.</li>
+  <li>Empty Trash, for an admin. It asks first, as deleting one item does.</li>
+  <li>A tile's menu in the Trash ends with Restore and, for an admin, Delete permanently. Elsewhere it ends with Mark as triaged, in the Inbox, and Move to Trash.</li>
+  <li>The button that deletes is at the left, as Windows places the action, and named for what it does.</li>
+  <li>Cancel is the default and Escape's: Enter pressed at once deletes nothing.</li>
+  <li>After Move to Trash and Mark as triaged a short message at the foot of the window says what was done, with Undo, for five seconds. Ctrl+Z does the same while it shows. It is the app's own: Windows has no stock message of this kind.</li>
+  <li>The progress of an emptying shows where the button was, on every device that shows the Trash.</li></ol>
+</section>
+<section><h3>Windows: adding files<small>windows/adding.html</small></h3>
+<div class="pic"><img src="windows/adding.png" alt="Windows: adding files" loading="lazy"></div>
+<ol><li>Add files opens Windows' file picker, for pictures, video and sound; what is chosen starts uploading at once.</li>
+  <li>The arrow's menu: Add files, Add folder (a picker takes files or folders, never both), Add with options, which gathers files and takes tags and collections for all of them, and New collection.</li>
+  <li>Progress at the foot of the navigation pane, only while files are added or a failure has not been looked at. With the pane narrowed to icons it is a ring. A click opens the list.</li>
+  <li>The list: a row a file, with what it is doing and what can be done. Cancel all stops everything unfinished.</li>
+  <li>A file the library does not take says why, and has no Try again.</li>
+  <li>Dropping files or folders anywhere on the window adds them. Ctrl+V adds files or a picture from the clipboard.</li>
+  <li>A finished batch, with the window in front: the same short message as an undo's, with Show, which opens the Inbox.</li>
+  <li>With the window closed, minimised or behind another: a Windows notification, once per batch, with Show.</li>
+  <li>Hoard's button on the taskbar carries the batch's progress while the window exists, as File Explorer's does for a copy.</li></ol>
+</section>
 </main>
 </body>
 </html>

@@ -164,6 +164,28 @@ Round 2 (a grid and search), the owner on 2026-12-23, by the question tool:
   details are Alt+Enter and Ctrl+I, since Windows gives F10 to menus and has no F9
   convention. Over Windows' conventions first. (Recommended.)
 
+Round 3 (the viewer, the player, the details), the owner on 2026-12-23, by the question
+tool, the recommended option of each:
+
+- **The player's control bar is the app's own**, as GNOME's, over Windows' stock
+  transport controls extended (they have no working full screen button).
+- **What plays shows in Windows' media controls, with play and pause only**; it keeps
+  playing while the window is minimised or behind another and stops when the viewer
+  moves on or the window is closed. Over previous and next there too, and over staying
+  out of them.
+- **The viewer's buttons are in the title bar**: Mark as triaged, Move to Trash,
+  Details and the item's menu. Over a command bar with labels under it.
+
+Round 4 (an item's state, the Trash, adding), the owner on 2026-12-23, by the question
+tool, the recommended option of each:
+
+- **Short messages are the app's own, at the window's foot**, five seconds, one at a
+  time, with Undo or Show; Ctrl+Z undoes while one shows. Over an `InfoBar` across the
+  top and over no message.
+- **Adding uses Windows' surfaces too:** progress on the taskbar button, and a Windows
+  notification for a batch that finishes out of sight. Over the notification alone and
+  over neither.
+
 ## State
 
 Approved by the owner, 2026-12-23.
@@ -181,11 +203,11 @@ for Windows exists on GitHub; issues this slice files will need one.
 
 ## Next step
 
-Rounds 1 and 2 are answered (above); `first-run`, `pairing`, `library` and `search`
-are drawn. `map/windows` is not drawn yet, and nothing of `windows-screens.md` is
+Rounds 1 to 4 are answered (above); `first-run`, `pairing`, `library`, `search`,
+`viewer`, `viewer-video`, `trash` and `adding` are drawn. `map/windows` is not drawn yet, and nothing of `windows-screens.md` is
 written: it is written in one pass once the five rounds are answered. The research
 reports are in the scratch directory and in the shared notes folder of this group of
-sessions, outside the repository. Next: round 3, the viewer, the player and the
-details (`viewer`, `viewer-video`).
+sessions, outside the repository. Next: round 5, sharing, settings, the tray and
+the strings file (`share`, `settings`, `tray`).
 The research reports are written to the session's scratch directory and are not in the
 repository until their findings are in `windows-screens.md`.

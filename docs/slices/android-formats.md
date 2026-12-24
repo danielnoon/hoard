@@ -85,6 +85,32 @@ Approved by the owner, 2026-12-24. Built, 2026-12-24: all seven plan steps.
 - An `OTHER` item's viewer page has `broken_image` too, not only its tile.
 - Not seen on a phone: the menu entry, the Original row, the wait, the chooser.
 
+Reviewed once, 2026-12-24 (Opus); what is to be fixed is under Next step. Dropped: GNOME's
+same layout with a shown file named `original`, since GNOME empties its cache on quitting.
+
 ## Next step
 
-Review, then CI on the pushed head.
+Fix what the review found, in one round.
+
+1. **`OpenInAnotherApp.open`**: the outcome is sent before the job is over, so a press right
+   after it can be dropped. In the `finally`, for this fetch's own job, forget the job and
+   clear the dialog, and send the outcome after that (a cancelled fetch still sends none).
+2. **`ViewerViewModel.show`** sets `viewNow` before `view`, so that who sees `view` finds the
+   flow as new.
+3. **`authorizedRequest`** knows the file by its path (`filePath`) as well as its item. When
+   the same item is shown trashed or gone, or its file of that `which` is another one, it
+   ends at once in `Failed(Refused)`, "the library answered, but not with the file". It
+   keeps waiting while the item is not yet read or, as after `followGrids`, another item is
+   shown for a moment. No token in the bound stays `NoAnswer`. Tests for trashed and for
+   another file.
+4. **`OpenElsewhere.fetch`**: a shown file kept under the name `original` stands where the
+   original's directory goes; when that is a file, it is deleted before the directory is
+   made. A test.
+5. **Tests that prove less than they say.** `DetailsTest`'s fake `size` depends on the bytes,
+   and the Original row expects its own size, not the file's.
+   `cancel_ends_the_wait_and_nothing_is_asked_once_an_address_comes` gets a sentinel (for
+   instance a second fetch whose request and outcome are the only ones), as tooling.md's
+   "Tests and time" asks.
+6. **Design.** android.md, about l. 484-494: the original's place, whose `.part` files are
+   cleared, the wait for the token and how it ends. android-screens.md: the title bar's
+   Menu row names Open original in another app; the wait's bullet has item 3's ending.

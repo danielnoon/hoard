@@ -116,6 +116,34 @@ Approved by the owner, 2026-12-24, with pausing added. All nine steps are built;
 crate's tests and clippy pass. Seen under Weston (playback) and through GTK's broadway
 backend (Space, click, double-click, drag, zoom, stepping) on 2026-12-24.
 
+Reviewed once, 2026-12-24 (Opus); the findings to fix are under Next step. Dropped: on an
+animation Space no longer presses a focused button, and a changed address or a window
+shown again starts it anew at fit (as videos do, and as planned).
+
 ## Next step
 
-The orchestrator's: review, push and CI.
+Fix what the review found, then push. Nothing else of the slice is open but CI.
+
+1. **A press becomes a drag only past GTK's drag threshold** (`picture.rs`,
+   `connect_drag_update`). On a zoomed picture the first motion claims the sequence, which
+   cancels the page's click: a click with a pixel of movement does not pause, and a
+   double-click whose second click moves leaves the animation toggled and may miss
+   fullscreen. Claim and pan only once the drag's offset has passed the threshold
+   (`drag_check_threshold` on the widget), and from then on for the rest of that press; the
+   picture then follows the pointer without a jump.
+2. **A drag out and back is a drag.** The picture remembers, as it does a pinch, that the
+   press passed the threshold, fitted or zoomed, and `media_released` asks that instead of
+   comparing the press's and the release's positions; `pressed_at` goes if nothing else
+   needs it.
+3. **Trashed or gone while the animation is still loading** (`mod.rs`, `take`): the load is
+   dropped too, with `stop_loading` and the same condition `stop_playback` uses. Put that
+   condition in one pure function in `shown.rs` used by both places, with a test over
+   playing, fetching, and a still picture that is fetching.
+4. **A press counts only if an animation was showing when it began**, so a press on the
+   thumbnail that is released after the first frame came does not pause it.
+5. **No spinner timer runs while the window is hidden** (`wait_for`): the map handler
+   already draws again, which starts it.
+
+Tests: the rules above as pure functions where they can be; what only the running app can
+show (the claim reaching the page's click) seen through broadway with a click that moves a
+pixel on a zoomed animation, and a double-click whose second click moves.

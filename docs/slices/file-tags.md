@@ -65,4 +65,14 @@ pass, clippy and fmt are clean. CI not run yet.
 
 ## Next step
 
-Review, then push and read CI.
+The review ran once (large, 2026-12-23, on 091920ac): no defect. Do its four hardening
+points; they are not reviewed again:
+
+1. `tags::add_named`: the part after the last `|` is looked up also when the whole
+   keyword is no valid name (over-long, or a control character in an earlier part). Unit
+   case; correct server.md's parenthesis and step 2 above.
+2. A unit test of `probe::apply` with keywords: a ready item gets no pair, an item that is
+   gone gives `None`.
+3. `tests/probe.rs`: an item of two pages, a plain picture and then `photoshop.jpg`, with
+   a tag of its keyword in the library, gets no tag.
+4. `tags::resolve` prepares its statement cached.

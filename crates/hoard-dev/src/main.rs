@@ -17,16 +17,17 @@ use hoard_api::{
     ApiError, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery,
     CollectionsQuery, CommitRequest, DeviceChange, ErrorCode, FieldChange, FieldId, GridQuery,
     InviteRequest, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, NewCollection,
-    NewField, NewTag, Role, SearchQuery, SearchScope, ServerEvent, SmartQuery, Sort, TagChange,
-    TagChoice, TagId, TagSuggestionsQuery, TagsQuery, UserChange,
+    NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, ServerEvent, SmartQuery, Sort,
+    TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsQuery, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace, REQUEST_TIMEOUT, ThumbnailSize};
 use hoard_core::events::{Connection, EventStream, Subscription, Update};
 use hoard_core::http::{
     Body, HttpClient, HttpHeader, HttpRequest, ReqwestHttpClient, StreamTimeouts,
 };
-use hoard_core::pairing;
+use hoard_core::pairing::{self, Unpaired};
 use hoard_core::runtime::Core;
+use hoard_core::secrets::SecretStore;
 use hoard_core::upload_queue::TagToAdd;
 use hoard_core::uploads::{FileSource, UploadError, UploadId, UploadMetadata, Uploader};
 use hoard_core::viewer::{
@@ -65,13 +66,22 @@ enum Command {
     Look {
         link: String,
     },
-    /// Pairs this machine from a link, keeping the token in the store.
+    /// Pairs this machine from a link, keeping the token in the store for every address
+    /// the link names, so that --server takes any of them.
     Pair {
         link: String,
         #[arg(long)]
         name: String,
     },
     Me,
+    /// Asks the server to prove it is the library of the device with this ID. The token
+    /// is not sent.
+    Prove {
+        #[arg(allow_hyphen_values = true)]
+        device: i64,
+        /// 64 hex characters.
+        challenge: String,
+    },
     DeviceChange {
         #[arg(long)]
         name: Option<String>,
@@ -527,8 +537,12 @@ impl Context {
             }
             (None, Some(server)) => {
                 let http: Arc<dyn HttpClient> = Arc::new(ReqwestHttpClient::new());
-                let client =
-                    ApiClient::paired(http.clone(), server.clone(), self.secrets()?.as_ref())?;
+                let client = ApiClient::paired(
+                    http.clone(),
+                    server.clone(),
+                    server.trim_end_matches('/'),
+                    self.secrets()?.as_ref(),
+                )?;
                 Ok((http, client))
             }
             (None, None) => Err(Failure::Usage(
@@ -554,6 +568,12 @@ enum Failure {
 impl From<UploadError> for Failure {
     fn from(error: UploadError) -> Failure {
         Failure::Upload(error)
+    }
+}
+
+impl From<Unpaired> for Failure {
+    fn from(unpaired: Unpaired) -> Failure {
+        Failure::Client(unpaired.error)
     }
 }
 
@@ -602,14 +622,32 @@ async fn run(command: Command, context: Context) -> Result<Value, Failure> {
     let http: Arc<dyn HttpClient> = Arc::new(ReqwestHttpClient::new());
     match command {
         Command::Look { link } => {
-            let look = pairing::look(http, &pairing::parse(&link)?).await?;
-            Ok(json!({"server": look.server, "code": look.code}))
+            let look = pairing::look(http, None, &pairing::parse(&link)?).await?;
+            Ok(json!({
+                "address": look.address,
+                "library_id": look.server.library_id,
+                "server": look.server,
+                "code": look.code,
+            }))
         }
         Command::Pair { link, name } => {
             let link = pairing::parse(&link)?;
-            let paired = pairing::pair(http, context.secrets()?.as_ref(), &link, name).await?;
+            let secrets = context.secrets()?;
+            let paired = pairing::pair(http, None, &link, name).await?;
+            // `--server` names an address, and there is no list of libraries here to find
+            // its library in: the token is kept under each address.
+            for address in link.addresses() {
+                secrets
+                    .set(
+                        pairing::token_key(address),
+                        paired.token.as_str().to_owned(),
+                    )
+                    .map_err(ClientError::from)?;
+            }
             // Never the token.
             Ok(json!({
+                "address": paired.address,
+                "library_id": paired.library_id,
                 "user": value(&paired.user)?,
                 "device": value(&paired.device)?,
                 "library_name": paired.library_name,
@@ -623,6 +661,9 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
     match command {
         Command::Info => value(&client.server_info().await?),
         Command::Me => value(&client.me().await?),
+        Command::Prove { device, challenge } => {
+            value(&client.prove(ProveRequest { device, challenge }).await?)
+        }
         Command::DeviceChange {
             name,
             shows_sensitive,
@@ -983,7 +1024,7 @@ fn update_line(update: &Update) -> Value {
             "error": error.to_string(),
             "next_attempt_in_ms": next_attempt_in.as_millis() as u64,
         }),
-        Update::Connection(Connection::Ended { error }) => {
+        Update::Connection(Connection::Ended { error } | Connection::Unpaired { error }) => {
             json!({"connection": "ended", "error": error.to_string()})
         }
     }
@@ -2022,6 +2063,18 @@ mod tests {
     }
 
     #[test]
+    fn prove_takes_a_device_and_a_challenge() {
+        for device in ["7", "-1"] {
+            let cli = Cli::try_parse_from(["hoard-dev", "prove", device, "0f"]).unwrap();
+            assert!(matches!(
+                cli.command,
+                Command::Prove { device: id, challenge } if id.to_string() == device && challenge == "0f"
+            ));
+        }
+        assert!(Cli::try_parse_from(["hoard-dev", "prove", "7"]).is_err());
+    }
+
+    #[test]
     fn global_options_may_follow_the_command() {
         let cli = Cli::try_parse_from(["hoard-dev", "me", "--server", "http://x:1"]).unwrap();
         assert_eq!(cli.server.as_deref(), Some("http://x:1"));
@@ -2187,6 +2240,66 @@ mod tests {
         );
         assert!(value(&vec![Role::Admin, Role::Unknown]).is_err());
         assert!(value(&Role::Admin).is_ok());
+    }
+
+    #[test]
+    fn a_link_is_looked_at_and_paired_over_the_address_that_answers_and_kept_for_all() {
+        use hoard_core::http::testing::{Route, ScriptedServer};
+        let route =
+            |path: &str, body: &str| Route::new(path).sized(200, body.len()).chunk(body).finish();
+        let library_id = "ab".repeat(16);
+        let info = format!(
+            r#"{{"api_version":{},"server_version":"9","library_name":"lounge","library_id":"{library_id}"}}"#,
+            hoard_api::API_VERSION
+        );
+        let core = Core::new().unwrap();
+        let server = core
+            .block_on(ScriptedServer::start(vec![
+                route("/api/server-info", &info),
+                route(
+                    "/api/codes/read",
+                    r#"{"kind":"device","library_name":"lounge","user_name":"ann","role":"editor","expires_at":1000}"#,
+                ),
+                route(
+                    "/api/codes/use",
+                    r#"{"token":"tok","user":{"id":1,"name":"ann","role":"editor","sensitive_granted":false,"owner":false,"created_at":1},"device":{"id":7,"user_id":1,"name":"Phone","local":false,"shows_sensitive":false,"created_at":2,"last_seen_at":null},"library_name":"lounge"}"#,
+                ),
+            ]))
+            .unwrap()
+            .unwrap();
+        let dir = std::env::temp_dir().join(format!("hoard-dev-pair-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let context = |server: Option<String>| Context {
+            socket: None,
+            server,
+            store: Some(dir.join("tokens.json")),
+        };
+        let answered = format!("http://127.0.0.1:{}", server.port());
+        let link = format!(
+            "hoard://pair?to=http%3A%2F%2F127.0.0.1%3A1&to={}&code={}",
+            answered.replace(':', "%3A").replace('/', "%2F"),
+            "ab".repeat(16)
+        );
+
+        let look = Command::Look { link: link.clone() };
+        let look = core.block_on(run(look, context(None))).unwrap().unwrap();
+        assert_eq!(look["address"], answered);
+        assert_eq!(look["library_id"], library_id);
+        assert_eq!(look["code"]["user_name"], "ann");
+
+        let name = "Phone".to_owned();
+        let pair = core.block_on(run(Command::Pair { link, name }, context(None)));
+        let paired = pair.unwrap().unwrap();
+        assert_eq!(paired["address"], answered);
+        assert!(!paired.to_string().contains("tok"), "{paired}");
+        for address in ["http://127.0.0.1:1", &answered, &format!("{answered}/")] {
+            assert!(
+                context(Some(address.to_owned())).client().is_ok(),
+                "{address}"
+            );
+        }
+        assert!(context(Some("http://127.0.0.1:2".into())).client().is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

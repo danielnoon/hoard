@@ -5,6 +5,8 @@ import dev.beaw.hoard.core.HttpMethod
 import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.ItemKind
 import dev.beaw.hoard.core.Thumbnails
+import dev.beaw.hoard.ui.Ask
+import dev.beaw.hoard.ui.Asked
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -126,10 +128,33 @@ class TilesTest {
     @Test
     fun a_thumbnail_that_failed_stays_failed_until_the_reload_count_moves() {
         val failures = ThumbnailFailures()
-        assertFalse(failures.failed("http://x/a", 0))
-        failures.fail("http://x/a", 0)
-        assertTrue(failures.failed("http://x/a", 0))
-        assertFalse(failures.failed("http://x/b", 0))
-        assertFalse(failures.failed("http://x/a", 1))
+        val asked = Ask(Asked("http://x/a", listOf("authorization" to "Bearer t")))
+        assertFalse(failures.failed("a", asked, 0))
+        failures.fail("a", asked, 0)
+        assertTrue(failures.failed("a", asked, 0))
+        assertFalse(failures.failed("b", asked, 0))
+        assertFalse(failures.failed("a", asked, 1))
+    }
+
+    @Test
+    fun a_thumbnail_that_failed_is_asked_for_again_once_the_core_gives_another_request() {
+        val failures = ThumbnailFailures()
+        val asked = Ask(Asked("http://x/a", listOf("authorization" to "Bearer t")))
+        val bare = Ask(asked.asked.copy(headers = emptyList()), 1)
+        failures.fail("a", asked, 0)
+        assertFalse(failures.failed("a", bare, 0))
+        // Also when the first one comes back.
+        assertFalse(failures.failed("a", asked, 0))
+    }
+
+    @Test
+    fun a_thumbnails_failure_stands_only_for_the_count_it_was_made_at() {
+        val failures = ThumbnailFailures()
+        val asked = Asked("http://x/a", listOf("authorization" to "Bearer t"))
+        failures.fail("a", Ask(asked, 0), 0)
+        assertFalse(failures.failed("a", Ask(asked, 1), 0))
+        // One reported late is dropped too.
+        failures.fail("a", Ask(asked, 0), 0)
+        assertFalse(failures.failed("a", Ask(asked, 1), 0))
     }
 }

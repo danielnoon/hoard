@@ -85,6 +85,36 @@ async fn an_open_listener_reports_its_addresses_on_the_port_bound() {
 }
 
 #[tokio::test]
+async fn me_gives_the_listeners_addresses_while_it_is_open() {
+    let server = TestServer::sharing().await;
+    // Two, in an order of their own, so that all are given and as they are.
+    let addresses = vec![
+        format!("http://127.0.0.1:{}", server.port()),
+        "http://10.0.0.1:1".to_owned(),
+    ];
+    server.state().sharing.fix_addresses(addresses.clone());
+    assert_eq!(
+        server.get("/api/sharing").await.json()["addresses"],
+        json!(addresses)
+    );
+    let vic = server.pair("Vic", Role::Viewer).await;
+    let me = server.tcp(Some(&vic.token)).get("/api/me").await;
+    assert_eq!(me.status, 200, "{me:?}");
+    assert_eq!(me.json()["addresses"], json!(addresses));
+    assert_eq!(
+        server.get("/api/me").await.json()["addresses"],
+        json!(addresses)
+    );
+
+    let reply = server
+        .send(Method::PUT, "/api/sharing", json!({"on": false}))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(server.get("/api/me").await.json()["addresses"], json!([]));
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn put_opens_and_closes_the_listener() {
     let server = TestServer::start().await;
     let on = server

@@ -443,6 +443,7 @@ async fn desktop(harness: &Harness) -> Desktop {
             Arc::new(MemorySecretStore::new()),
             store.to_string_lossy().into_owned(),
             Some(bundled),
+            None,
         )
         .expect("a core starts")
     })
@@ -1042,6 +1043,7 @@ async fn without_a_library_adding_and_the_tree_say_so() {
             tcp,
             Arc::new(MemorySecretStore::new()),
             store.to_string_lossy().into_owned(),
+            None,
             None,
         )
         .unwrap()

@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:constant_time_eq",
+  "artifactVersion": "0.6.2",
+  "name": "constant_time_eq",
+  "website": "https://codeberg.org/cesarb/constant_time_eq",
+  "licenses": [
+    "rust:4af69f2528fed097"
+  ]
+}

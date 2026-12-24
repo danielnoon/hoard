@@ -70,7 +70,7 @@ async fn an_invite_pairs_a_new_user_end_to_end() {
     );
     let at = format!("http://127.0.0.1:{}", server.port());
     let link = made["link"].as_str().unwrap();
-    let rest = link.strip_prefix("hoard://pair?at=").expect(link);
+    let rest = link.strip_prefix("hoard://pair?to=").expect(link);
     let (encoded_at, link_code) = rest.split_once("&code=").expect(link);
     assert_eq!(percent_decode(encoded_at), at);
     assert!(
@@ -108,6 +108,39 @@ async fn an_invite_pairs_a_new_user_end_to_end() {
 
     assert_error(&use_code(&server, code, "Tablet").await, 410, "code_used");
     assert_error(&read(&server, code).await, 410, "code_used");
+    server.stop().await;
+}
+
+/// A link's keys and decoded values, in order.
+fn link_parts(link: &str) -> Vec<(String, String)> {
+    link.strip_prefix("hoard://pair?")
+        .expect(link)
+        .split('&')
+        .map(|part| part.split_once('=').expect(link))
+        .map(|(key, value)| (key.to_owned(), percent_decode(value)))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_link_names_every_address_the_listener_reports_in_its_order() {
+    let server = TestServer::sharing().await;
+    let addresses = ["http://100.64.0.1:4673", "http://10.0.0.1:4673"].map(str::to_owned);
+    server.state().sharing.fix_addresses(addresses.to_vec());
+    let device = server
+        .send(Method::POST, "/api/me/codes", json!(null))
+        .await
+        .json();
+    for made in [invite(&server, "Sam", "editor").await, device] {
+        let [first, second] = addresses.clone();
+        assert_eq!(
+            link_parts(made["link"].as_str().unwrap()),
+            [
+                ("to".to_owned(), first),
+                ("to".to_owned(), second),
+                ("code".to_owned(), made["code"].as_str().unwrap().to_owned()),
+            ]
+        );
+    }
     server.stop().await;
 }
 

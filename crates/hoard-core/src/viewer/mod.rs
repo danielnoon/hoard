@@ -21,6 +21,7 @@ use crate::events::{EventStream, Update};
 use crate::grid::{self, GridFailure, GridItem, Tile};
 use crate::libraries::Shared;
 use crate::listener::{ListenerError, Listeners};
+use crate::route::Passed;
 use crate::runtime::{Core, Task};
 use crate::states::{self, StateError};
 use crate::upload_queue::TagToAdd;
@@ -274,6 +275,8 @@ impl Inner {
                         data.absent = Some(Absent::Gone);
                     } else if let Some(Tile::Item { item }) = peek.tile {
                         let mut shown = from_tile(&item);
+                        // The grid may not have been told yet of the address now in use.
+                        shown.readdress(&self.client);
                         if let Ok(id) = shown.id.parse() {
                             shown.title = data.title_held(id, shown.title);
                         }
@@ -608,6 +611,21 @@ async fn follow_grid(inner: Arc<Inner>, mut changes: tokio::sync::watch::Receive
     std::future::pending::<()>().await;
 }
 
+/// Gives the files shown the address in use, with the token, as one is chosen, and takes
+/// the token off them as it falls out of use.
+async fn follow_address(
+    inner: Arc<Inner>,
+    mut chosen: tokio::sync::watch::Receiver<Option<Passed>>,
+) {
+    while chosen.changed().await.is_ok() {
+        inner.update(|data| {
+            if let Some(item) = &mut data.state.item {
+                item.readdress(&inner.client);
+            }
+        });
+    }
+}
+
 /// Reads the shared event stream for as long as the viewer lives, holding its share of
 /// it.
 async fn follow_events(
@@ -653,6 +671,7 @@ pub struct ItemViewer {
     _announcer: Task,
     _events: Task,
     _grid: Option<Task>,
+    _address: Option<Task>,
     inner: Arc<Inner>,
 }
 
@@ -736,8 +755,14 @@ impl ItemViewer {
         let announcer = core.spawn(inner.clone().announce());
         let events = core.spawn(follow_events(inner.clone(), stream, updates));
         let grid_task = changes.map(|changes| core.spawn(follow_grid(inner.clone(), changes)));
+        // Watched before the item is read, so that no later choice is missed.
+        let address = inner
+            .client
+            .watch_address()
+            .map(|chosen| core.spawn(follow_address(inner.clone(), chosen)));
         inner.advance();
         Arc::new(ItemViewer {
+            _address: address,
             _announcer: announcer,
             _events: events,
             _grid: grid_task,

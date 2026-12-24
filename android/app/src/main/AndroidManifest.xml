@@ -4,6 +4,10 @@
     <!-- Android 17 blocks local addresses until the person allows this (decision 0013). -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
+    <!-- The default network is followed, so a library's address is chosen again when it
+         changes (docs/design/android.md, "Network"). A normal permission: no prompt. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- The scanner. Not required: a device with no camera pairs with a link. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />

@@ -677,7 +677,7 @@ mod tests {
                     r#"{"id":4,"kind":"device","expires_at":1,"state":"used","used_at":1,"used_by":null}"#
                 }
                 "me/codes" => {
-                    r#"{"id":5,"code":"00000000000000000000000000000005","link":"hoard://pair?at=x&code=5","expires_at":9999999999999}"#
+                    r#"{"id":5,"code":"00000000000000000000000000000005","link":"hoard://pair?to=x&code=5","expires_at":9999999999999}"#
                 }
                 _ => panic!("not scripted: {path}"),
             };
@@ -800,7 +800,7 @@ mod tests {
             data.watched = true;
             data.view.on = true;
             data.view.code = CodeView::Ready {
-                link: "hoard://pair?at=x&code=4".into(),
+                link: "hoard://pair?to=x&code=4".into(),
                 expires_at: 9_999_999_999_999,
             };
             data.code_id = Some(4);

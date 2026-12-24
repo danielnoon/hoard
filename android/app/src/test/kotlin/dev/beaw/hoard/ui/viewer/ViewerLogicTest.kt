@@ -1,5 +1,7 @@
 package dev.beaw.hoard.ui.viewer
 
+import dev.beaw.hoard.ui.Ask
+import dev.beaw.hoard.ui.asked
 import dev.beaw.hoard.core.GridFailure
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.HttpRequest
@@ -294,19 +296,92 @@ class ViewerLogicTest {
 
     @Test
     fun a_picture_coil_could_not_show_is_its_page_until_try_again() {
+        // With the stream open the address is chosen again only when the network changes.
+        http.streamUp = true
         library(2)
         val viewer = viewer(grid(), 0)
-        val ready = viewer.until { it.state.status == ViewerStatus.Ready }
-        viewer.imageFailed(ready.state.item!!.id, ImageFailure.Decode)
+        // A failure counts once the request carries the token.
+        fun ViewerView.withToken() = state.status == ViewerStatus.Ready && state.item?.file?.request?.asked()?.authorized == true
+        val ready = viewer.until { it.withToken() }
+        viewer.imageFailed(ready.state.item!!.id, ready.state.item!!.file!!.request.ask(), ImageFailure.Decode)
         assertEquals(ViewerPage.CannotDecode("PNG"), viewer.until { it.page is ViewerPage.CannotDecode }.page)
         // Another item's failure is not this one's.
         viewer.next()
-        assertTrue(viewer.until { it.state.position == 1uL && it.state.status == ViewerStatus.Ready }.page is ViewerPage.Picture)
-        viewer.imageFailed(id(2), ImageFailure.Fetch)
+        val second = viewer.until { it.state.position == 1uL && it.withToken() }
+        assertTrue(second.page is ViewerPage.Picture)
+        viewer.imageFailed(id(2), Ask(second.state.item!!.file!!.request.asked(), second.tokenless), ImageFailure.Fetch)
         assertEquals(ViewerPage.Failed(GridReason.NoAnswer, true), viewer.until { it.page is ViewerPage.Failed }.page)
         viewer.retry()
         assertTrue(viewer.until { it.attempt == 1 }.page is ViewerPage.Picture)
     }
+
+    @Test
+    fun a_picture_that_did_not_come_is_asked_for_again_when_the_core_gives_another_request() {
+        http.streamUp = true
+        library(2)
+        val viewer = viewer(grid(), 0)
+        val ready = viewer.until { it.state.status == ViewerStatus.Ready && it.state.item?.file?.request?.asked()?.authorized == true }
+        val item = ready.state.item!!
+        viewer.imageFailed(item.id, Ask(item.file!!.request.asked(), ready.tokenless), ImageFailure.Fetch)
+        viewer.until { it.page is ViewerPage.Failed }
+        // The network changed: while an address is chosen the core gives the request without the token.
+        http.holdPath = "/api/prove"
+        core.networkChanged()
+        val again = viewer.until { it.page is ViewerPage.Picture }
+        assertFalse((again.page as ViewerPage.Picture).file.request.asked().authorized)
+        http.release.complete(Unit)
+    }
+
+    @Test
+    fun a_failure_is_forgotten_though_the_same_request_is_given_again_after_one_without_the_token() {
+        for (failed in ImageFailure.entries) assertForgotten(failed)
+    }
+
+    private fun assertForgotten(failed: ImageFailure) {
+        val http = CannedHttp()
+        val core = HoardCore(http, MemorySecrets(), Files.createTempDirectory("hoard-viewer-test").toString(), null)
+        http.extra["/api/places/all/items"] = items(1)
+        http.extra[itemPath(1)] = itemJson(1)
+        // With the stream open the address is chosen again only when the network changes.
+        http.streamUp = true
+        runBlocking { core.pair(dev.beaw.hoard.testing.PAIRING_LINK, "Phone") }
+        val grid = GridLogic(core, Place.All, 0) { CompletableDeferred<Unit>().await() }.also { grids.add(it) }
+        val viewer = viewer(grid, 0)
+        val ready = viewer.until { it.state.status == ViewerStatus.Ready && it.state.item?.file?.request?.asked()?.authorized == true }
+        val item = ready.state.item!!
+        val request = item.file!!.request
+        viewer.imageFailed(item.id, Ask(request.asked(), ready.tokenless), failed)
+        viewer.until { it.page !is ViewerPage.Picture }
+        http.holdPath = "/api/prove"
+        core.networkChanged()
+        viewer.until { it.state.item?.file?.request?.asked()?.authorized == false }
+        http.release.complete(Unit)
+        val again = viewer.until { it.state.item?.file?.request?.asked()?.authorized == true }
+        assertEquals(request.asked(), again.state.item!!.file!!.request.asked())
+        assertTrue("$failed", again.page is ViewerPage.Picture)
+        // The one made before is reported late: it is dropped.
+        viewer.imageFailed(item.id, Ask(request.asked(), ready.tokenless), failed)
+        assertTrue("$failed", viewer.until { true }.page is ViewerPage.Picture)
+        // One of the picture made now stands.
+        viewer.imageFailed(item.id, Ask(request.asked(), again.tokenless), failed)
+        viewer.until { it.page !is ViewerPage.Picture }
+    }
+
+    @Test
+    fun no_failure_of_a_request_without_the_token_counts() {
+        http.streamUp = true
+        library(1)
+        val viewer = viewer(grid(), 0)
+        val ready = viewer.until { it.state.status == ViewerStatus.Ready }
+        val item = ready.state.item!!
+        val bare = item.file!!.request.asked().copy(headers = emptyList())
+        for (failed in ImageFailure.entries) {
+            viewer.imageFailed(item.id, Ask(bare, ready.tokenless), failed)
+            assertTrue("$failed", viewer.until { true }.page is ViewerPage.Picture)
+        }
+    }
+
+    private fun HttpRequest.ask() = Ask(asked())
 
     @Test
     fun a_viewer_restored_before_its_grid_is_read_opens_at_its_position() {

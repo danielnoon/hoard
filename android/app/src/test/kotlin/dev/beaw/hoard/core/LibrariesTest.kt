@@ -1,8 +1,10 @@
 package dev.beaw.hoard.core
 
 import dev.beaw.hoard.testing.CannedHttp
+import dev.beaw.hoard.testing.DEVICE_TOKEN
 import dev.beaw.hoard.testing.MemorySecrets
 import dev.beaw.hoard.testing.PAIRING_LINK
+import dev.beaw.hoard.testing.libraryId
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.runBlocking
@@ -61,9 +63,10 @@ class LibrariesTest {
         assertTrue(core.state().libraries.isEmpty())
 
         val entry = core.pair(link, "Phone")
-        assertEquals("http://10.0.0.5:4673", entry.id)
+        assertEquals(libraryId("10.0.0.5"), entry.id)
+        assertEquals(listOf("http://10.0.0.5:4673"), entry.addresses)
         assertEquals("Phone", entry.deviceName)
-        assertEquals("tok", secrets.kept["device-token http://10.0.0.5:4673"])
+        assertEquals(DEVICE_TOKEN, secrets.kept["device-token ${entry.id}"])
         assertEquals(listOf(entry), core.state().libraries)
         assertEquals(entry.id, core.state().active)
 

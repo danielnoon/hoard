@@ -12,12 +12,21 @@ async fn server_info_reports_the_api_version() {
     let reply = server.get("/api/server-info").await;
     assert_eq!(reply.status, 200);
     assert_eq!(reply.header("content-type"), Some("application/json"));
+    let library_id = server
+        .state()
+        .database
+        .read(hoard_server::library::identity)
+        .await
+        .unwrap()
+        .id;
+    assert_eq!(library_id.len(), 32);
     assert_eq!(
         reply.json(),
         json!({
             "api_version": hoard_api::API_VERSION,
             "server_version": env!("CARGO_PKG_VERSION"),
             "library_name": hoard_server::library::name(),
+            "library_id": library_id,
         })
     );
     server.stop().await;

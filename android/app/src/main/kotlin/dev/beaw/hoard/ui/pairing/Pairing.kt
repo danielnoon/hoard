@@ -9,7 +9,10 @@ import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.LibrariesState
 import dev.beaw.hoard.core.LibraryEntry
 import dev.beaw.hoard.core.LibraryRole
+import dev.beaw.hoard.core.LinkRead
 import dev.beaw.hoard.core.PairingException
+import dev.beaw.hoard.core.pairingLink
+import dev.beaw.hoard.net.LocalNetworkGate
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
@@ -41,6 +44,8 @@ data class LookedCode(
     val userName: String,
     val role: LookedRole,
     val kind: LookedKind,
+    /** The `id` of the listed library pairing would replace (`CodeLook.replaces`). */
+    val replaces: String? = null,
 )
 
 /** The pages for a pairing that did not work. [library] is its name, else its host. */
@@ -49,11 +54,13 @@ sealed interface Problem {
     @Serializable data object Used : Problem
     @Serializable data object Expired : Problem
     @Serializable data object NotHoards : Problem
-    @Serializable data class NoAnswer(val address: String) : Problem
+    /** Nothing answered at any of the link's [addresses]. */
+    @Serializable data class NoAnswer(val addresses: List<String>) : Problem
     /** The library is at a local address and Android has not been given the permission. */
     @Serializable data class LocalNetwork(val library: String?, val address: String) : Problem
     @Serializable data class UpdateApp(val library: String) : Problem
-    @Serializable data class UpdateServer(val library: String) : Problem
+    /** [library] is null for a link from a library older than the app, which names none. */
+    @Serializable data class UpdateServer(val library: String?) : Problem
     @Serializable data class NameTaken(val library: String, val userName: String) : Problem
     @Serializable data object Failed : Problem
 
@@ -86,48 +93,52 @@ fun addressInWords(address: String): AddressInWords {
     return AddressInWords(host, explicit ?: if (scheme == "https") 443 else 80)
 }
 
-/** The library already listed at [address], if any. */
-fun alreadyPaired(state: LibrariesState, address: String): LibraryEntry? =
-    state.libraries.firstOrNull { it.address == address }
+/** Several addresses as hosts and ports; [sharedPort] is the port they all have, if they do. */
+data class AddressesInWords(val each: List<AddressInWords>, val sharedPort: Int?)
+
+fun addressesInWords(addresses: List<String>): AddressesInWords {
+    val each = addresses.map(::addressInWords)
+    return AddressesInWords(each, each.map { it.port }.distinct().singleOrNull())
+}
 
 /**
- * The page for [error], while looking at a code at [address] or while pairing with one.
+ * The addresses as the no-answer page says them: the hosts joined by [or] and the port once
+ * when they share it, else each host with its port, joined by [orApart].
+ */
+fun placeInWords(
+    addresses: AddressesInWords,
+    hostAndPort: (String, Int) -> String,
+    or: (String, String) -> String,
+    orApart: (String, String) -> String,
+): String {
+    val shared = addresses.sharedPort
+    if (shared == null) return addresses.each.map { hostAndPort(it.host, it.port) }.reduceOrNull(orApart).orEmpty()
+    return hostAndPort(addresses.each.map { it.host }.reduce(or), shared)
+}
+
+/** The listed library with the [id] a look said pairing would replace (`CodeLook.replaces`), if any. */
+fun alreadyPaired(state: LibrariesState, id: String?): LibraryEntry? =
+    state.libraries.firstOrNull { it.id == id }
+
+/**
+ * The page for [error], while looking at a link with [addresses] or while pairing with one.
  * [look] is what the code said, once it has been looked at. An invalid device name is
  * not a page: pairing keeps it on the confirmation, and it cannot happen while looking.
  */
-fun problemFor(error: PairingException, address: String, look: LookedCode?): Problem {
-    val library = look?.libraryName ?: addressInWords(address).host
+fun problemFor(error: PairingException, addresses: List<String>, look: LookedCode?): Problem {
+    // An older library's link, and text that is no link, have no addresses.
+    val named = look?.libraryName ?: addresses.firstOrNull()?.let { addressInWords(it).host }
+    val library = named.orEmpty()
     return when (error) {
         is PairingException.Used -> Problem.Used
         is PairingException.Expired -> Problem.Expired
         is PairingException.NotAHoardCode -> Problem.NotHoards
-        is PairingException.NoAnswer -> Problem.NoAnswer(address)
+        is PairingException.NoAnswer -> Problem.NoAnswer(addresses)
         is PairingException.UpdateApp -> Problem.UpdateApp(library)
-        is PairingException.UpdateServer -> Problem.UpdateServer(library)
+        is PairingException.UpdateServer -> Problem.UpdateServer(named)
         is PairingException.NameTaken -> Problem.NameTaken(library, look?.userName.orEmpty())
         is PairingException.InvalidDeviceName, is PairingException.Unreadable, is PairingException.Failed -> Problem.Failed
         is PairingException.Storage -> Problem.Storage
-    }
-}
-
-/** The pairing flow asks for the local-network permission before a request that needs it. */
-fun mustAskFirst(local: Boolean, holds: Boolean): Boolean = local && !holds
-
-/** A no-answer at a local address without the permission is the permission's page. */
-fun problemAfterFailure(problem: Problem, local: Boolean, holds: Boolean, library: String?): Problem =
-    if (problem is Problem.NoAnswer && local && !holds) Problem.LocalNetwork(library, problem.address) else problem
-
-/** The two checks the decision needs, passed in so host tests need no Android. */
-class LocalNetworkGate(
-    private val isLocal: suspend (String) -> Boolean = { false },
-    private val holds: () -> Boolean = { true },
-) {
-    suspend fun mustAsk(address: String): Boolean = !holds() && mustAskFirst(isLocal(address), holds = false)
-
-    suspend fun refine(problem: Problem, address: String, library: String?, isLink: Boolean = true): Problem {
-        if (problem !is Problem.NoAnswer || !isLink) return problem
-        val holds = holds()
-        return problemAfterFailure(problem, local = !holds && isLocal(address), holds = holds, library = library)
     }
 }
 
@@ -147,6 +158,7 @@ fun CodeLook.toLooked(): LookedCode? = LookedCode(
         // A kind this app does not know: a library newer than the app.
         CodeKind.OTHER -> return null
     },
+    replaces = replaces,
 )
 
 sealed interface Looked {
@@ -161,6 +173,12 @@ sealed interface Paired {
     data class Failed(val problem: Problem) : Paired
 }
 
+/** The addresses the pairing link [text] names; none for an older library's link and for other text. */
+fun linkAddresses(text: String): List<String> = (pairingLink(text) as? LinkRead.Addresses)?.addresses.orEmpty()
+
+/** The local network would be needed and was not allowed; [address] is one that was held back. */
+private class HeldBack(val address: String) : Exception()
+
 /** The look and pair calls over the core. [log] gets the detail of a failure with no page of its own. */
 class Pairing(
     private val core: HoardCore,
@@ -169,21 +187,20 @@ class Pairing(
 ) {
 
     /**
-     * Looks at the code in [link]; uses nothing up. At a local address without the
-     * permission, [ask] runs first; false is a refusal.
+     * Looks at the code in [link]; uses nothing up. [ask] asks for the local-network
+     * permission when nothing else can do ([askingForTheNetwork]); false is a refusal.
      */
     suspend fun look(link: String, ask: suspend () -> Boolean = { true }): Looked {
-        val address = dev.beaw.hoard.core.pairingLinkAddress(link) ?: link
-        // A text that is not a link has no address to check.
-        val isLink = dev.beaw.hoard.core.pairingLinkAddress(link) != null
+        val addresses = linkAddresses(link)
         return try {
-            if (isLink && gate.mustAsk(address) && !ask()) return Looked.Failed(Problem.LocalNetwork(null, address))
-            val look = core.look(link)
+            val look = askingForTheNetwork(addresses, ask) { core.look(link) }
             val code = look.toLooked()
                 ?: return Looked.Failed(Problem.UpdateApp(look.libraryName))
             Looked.Code(code)
+        } catch (e: HeldBack) {
+            Looked.Failed(Problem.LocalNetwork(null, e.address))
         } catch (e: PairingException) {
-            Looked.Failed(gate.refine(problemFor(e, address, null), address, null, isLink).also { note(e, it) })
+            Looked.Failed(problemFor(e, addresses, null).also { note(e, it) })
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             log("looking at a code failed: $e")
@@ -198,17 +215,16 @@ class Pairing(
         deviceName: String,
         ask: suspend () -> Boolean = { true },
     ): Paired {
-        val address = look?.address ?: dev.beaw.hoard.core.pairingLinkAddress(link) ?: link
+        val addresses = linkAddresses(link)
         return try {
-            if (dev.beaw.hoard.core.pairingLinkAddress(link) != null && gate.mustAsk(address) && !ask()) {
-                return Paired.Failed(Problem.LocalNetwork(look?.libraryName, address))
-            }
-            core.pair(link, deviceName)
+            askingForTheNetwork(addresses, ask) { core.pair(link, deviceName) }
             Paired.Done
+        } catch (e: HeldBack) {
+            Paired.Failed(Problem.LocalNetwork(look?.libraryName, e.address))
         } catch (e: PairingException.InvalidDeviceName) {
             if (look != null) Paired.NameRefused else Paired.Failed(Problem.Failed)
         } catch (e: PairingException) {
-            Paired.Failed(gate.refine(problemFor(e, address, look), address, look?.libraryName).also { note(e, it) })
+            Paired.Failed(problemFor(e, addresses, look).also { note(e, it) })
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             log("pairing failed: $e")
@@ -216,10 +232,36 @@ class Pairing(
         }
     }
 
+    /**
+     * [call], with [ask] first when every one of [addresses] is held back, and once more
+     * after [ask] when nothing answered and some were. It is asked once at most; refused,
+     * or still nothing with some held back, is [HeldBack].
+     */
+    private suspend fun <T> askingForTheNetwork(
+        addresses: List<String>,
+        ask: suspend () -> Boolean,
+        call: suspend () -> T,
+    ): T {
+        var asked = false
+        if (addresses.isNotEmpty() && addresses.none { gate.mayAsk(it) }) {
+            if (!ask()) throw HeldBack(addresses.first())
+            asked = true
+        }
+        while (true) {
+            try {
+                return call()
+            } catch (e: PairingException.NoAnswer) {
+                val held = e.heldBack.firstOrNull() ?: throw e
+                if (asked || !ask()) throw HeldBack(held)
+                asked = true
+            }
+        }
+    }
+
     private fun note(e: PairingException, problem: Problem) {
         if (problem == Problem.Failed || problem == Problem.Storage) log("pairing failed: ${e.message}")
     }
 
-    /** The library already paired at [address], from the core's current state. */
-    fun alreadyPaired(address: String): LibraryEntry? = alreadyPaired(core.state(), address)
+    /** The library pairing would replace, from the core's current state. */
+    fun alreadyPaired(id: String?): LibraryEntry? = alreadyPaired(core.state(), id)
 }

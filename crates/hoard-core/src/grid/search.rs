@@ -235,6 +235,7 @@ impl Data {
             self.begin_generation_keeping_place(false);
             self.children = List::default();
             self.items = List::default();
+            self.answered = false;
             self.apply_mode();
             self.state.order = self.requested.clone().map(GridOrder::from);
             self.state.default_order = None;
@@ -333,6 +334,7 @@ impl Data {
         let sort = self.search_order.clone()?;
         self.good_seq = Some(self.search_seq);
         self.search_out = true;
+        self.connects_at_search = self.connects;
         Some(SearchJob {
             seq: self.search_seq,
             place: self.place(),

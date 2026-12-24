@@ -1,6 +1,7 @@
 package dev.beaw.hoard.http
 
 import java.io.IOException
+import okhttp3.CacheControl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -39,6 +40,15 @@ class AnswerReporterTest {
     @Test
     fun a_request_that_gets_no_answer_tells_nothing() {
         assertThrows(IOException::class.java) { get("http://10.0.0.5:4673/api/me") { throw IOException("refused") } }
+        assertEquals(emptyList<Any>(), told)
+    }
+
+    @Test
+    fun a_request_only_the_cache_may_answer_tells_nothing() {
+        // OkHttp answers it 504 itself, without the network: that is no answer of the library's.
+        val client = OkHttpClient.Builder().addInterceptor(AnswerReporter { at, status -> told.add(at to status) }).build()
+        val request = Request.Builder().url("http://127.0.0.1:1/api/me").cacheControl(CacheControl.FORCE_CACHE).build()
+        client.newCall(request).execute().use { assertEquals(504, it.code) }
         assertEquals(emptyList<Any>(), told)
     }
 }

@@ -70,6 +70,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -139,12 +140,16 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import coil3.compose.AsyncImage
 import coil3.gif.MovieDrawable
 import coil3.gif.repeatCount
-import coil3.network.NetworkHeaders
-import coil3.network.httpHeaders
 import coil3.request.ImageRequest
+import dev.beaw.hoard.ui.Ask
+import dev.beaw.hoard.ui.HeldPicture
+import dev.beaw.hoard.ui.LocalPictureLibrary
+import dev.beaw.hoard.ui.asked
+import dev.beaw.hoard.ui.filePath
+import dev.beaw.hoard.ui.pictureRequest
+import dev.beaw.hoard.ui.sent
 import dev.beaw.hoard.HoardApplication
 import dev.beaw.hoard.R
-import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.ItemKind
 import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.Thumbnails
@@ -202,12 +207,6 @@ private fun toTile(aspect: Float, w: Float, h: Float, tile: Rect): Xform {
     val small = fitted(aspect, tile)
     val s = small.width / page.width
     return Xform(s, small.left - s * page.left, small.top - s * page.top)
-}
-
-/** Coil's request for the core's [request], with its headers. */
-private fun requestOf(context: Context, request: HttpRequest): ImageRequest.Builder {
-    val headers = NetworkHeaders.Builder().apply { request.headers.forEach { add(it.name, it.value) } }.build()
-    return ImageRequest.Builder(context).data(request.url).httpHeaders(headers)
 }
 
 /**
@@ -332,7 +331,9 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
             }
             p.currentMediaItem?.mediaId != request.id && started -> {
                 // What the player may fetch, and with which headers, before the item that fetches it.
-                app.playbackFiles.set(request)
+                // The newest of this item's requests: the core may have given one since this was composed.
+                val newest = model.view?.let(::playRequest)?.takeIf { it.id == request.id } ?: request
+                app.playbackFiles.set(request, model, now = newest)
                 // The same request set by this viewer before: it came back to an item another viewer
                 // replaced meanwhile, which waits paused at its start; anything else plays.
                 val setting = model.lastSet.set(request)
@@ -343,14 +344,15 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
     // The media controls' picture, fetched by the app and handed to the session as bytes once the
     // item is set (rule 3 of mediaItemOf); an item set before (the activity was made anew) has it.
     val artwork = nowPlaying?.artwork
+    val pictures = LocalPictureLibrary.current
     val itemSet = request != null && playerState?.mediaId == request.id
-    var picture by remember(request?.id, artwork) { mutableStateOf<ByteArray?>(null) }
+    var picture by remember(request?.id, artwork?.let { filePath(it.url) }) { mutableStateOf<ByteArray?>(null) }
     LaunchedEffect(player, request?.id, itemSet, artwork) {
         val p = player ?: return@LaunchedEffect
         val source = artwork ?: return@LaunchedEffect
         if (!itemSet || picture != null) return@LaunchedEffect
         picture = p.currentMediaItem?.takeIf { it.mediaId == request.id }?.mediaMetadata?.artworkData
-            ?: artworkBytes(context, source)
+            ?: artworkBytes(context, pictures, source)
     }
     // What the controls show of the item, kept up with it in place while it is still the player's:
     // a library's name that comes after the item was set, a rename, the picture once fetched.
@@ -360,7 +362,9 @@ fun ViewerScreen(model: ViewerViewModel, exits: ViewerExits, exitKey: Any, onOpe
         val current = p.currentMediaItem
         if (!itemSet || current?.mediaId != r.id) return@LaunchedEffect
         val bytes = picture ?: current.mediaMetadata.artworkData
-        val item = mediaItemOf(r, nowPlaying).let { if (bytes != null) withArtwork(it, bytes) else it }
+        // The item is left as it was set: the player's files follow the core's addresses
+        // (PlaybackFiles), and a new URL here would load it again.
+        val item = mediaItemOf(app.playbackFiles.itemRequest(r), nowPlaying).let { if (bytes != null) withArtwork(it, bytes) else it }
         if (item.mediaMetadata != current.mediaMetadata) p.replaceMediaItem(p.currentMediaItemIndex, item)
     }
     LaunchedEffect(player, repeat) { player?.repeatMode = if (repeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
@@ -968,7 +972,7 @@ private fun CurrentPage(
     view: ViewerView,
     onTap: () -> Unit,
     onZoomed: (Boolean) -> Unit,
-    onFailed: (String, ImageFailure) -> Unit,
+    onFailed: (String, Ask, ImageFailure) -> Unit,
     onRetry: () -> Unit,
     onOpenElsewhere: () -> Unit,
     onNext: () -> Unit,
@@ -987,10 +991,10 @@ private fun CurrentPage(
     if (reported != null && reported != aspect) aspect = reported
     when (val page = view.page) {
         ViewerPage.Waiting -> Box(Modifier.fillMaxSize().tapToToggle(onTap)) {
-            Enlarged(item)
+            Enlarged(item, view?.tokenless ?: 0)
             RingAfterASecond(waiting = true, key = item?.id)
         }
-        is ViewerPage.Picture -> Picture(item!!.id, item.thumbnail, item.kind, page, view.attempt, onTap, onZoomed, onFailed)
+        is ViewerPage.Picture -> Picture(item!!.id, item.thumbnail, item.kind, page, view.attempt, view.tokenless, onTap, onZoomed, onFailed)
         is ViewerPage.Video -> VideoPage(
             player = player,
             playing = playerState?.playing == true,
@@ -1000,9 +1004,9 @@ private fun CurrentPage(
             onSeek = { by -> player?.let { it.seekTo((it.currentPosition + by).coerceAtLeast(0)) } },
             itemId = item?.id,
             aspect = aspect,
-        ) { Enlarged(item) }
-        is ViewerPage.Sound -> SoundPage(view.title, view.state.details?.description, page.cover, noPicture = false, onTap = onTap)
-        is ViewerPage.SoundOfVideo -> SoundPage(view.title, view.state.details?.description, null, noPicture = true, onTap = onTap)
+        ) { Enlarged(item, view.tokenless) }
+        is ViewerPage.Sound -> SoundPage(view.title, view.state.details?.description, page.cover, noPicture = false, tokenless = view.tokenless, onTap = onTap)
+        is ViewerPage.SoundOfVideo -> SoundPage(view.title, view.state.details?.description, null, noPicture = true, tokenless = view.tokenless, onTap = onTap)
         is ViewerPage.CannotPlay -> StatusPage(
             if (page.video) R.drawable.videocam else R.drawable.music_note,
             stringResource(if (page.video) R.string.viewer_cant_play_video else R.string.viewer_cant_play_sound),
@@ -1064,20 +1068,17 @@ private fun Picture(
     kind: ItemKind,
     page: ViewerPage.Picture,
     attempt: Int,
+    tokenless: Int,
     onTap: () -> Unit,
     onZoomed: (Boolean) -> Unit,
-    onFailed: (String, ImageFailure) -> Unit,
+    onFailed: (String, Ask, ImageFailure) -> Unit,
 ) {
     val context = LocalContext.current
     val spots = LocalTileSpots.current
     val failed by rememberUpdatedState(onFailed)
-    val request = remember(page.file.request.url, attempt) {
-        requestOf(context, page.file.request)
-            .placeholderMemoryCacheKey(spots?.thumbnail(itemId)?.key)
-            .apply { if (page.animated) repeatCount(MovieDrawable.REPEAT_INFINITE) }
-            .listener(onError = { _, result -> failed(itemId, imageFailure(errorOf(result.throwable))) })
-            .build()
-    }
+    val library = LocalPictureLibrary.current
+    val path = filePath(page.file.request.url)
+    val held = remember(path, attempt) { HeldPicture<ImageRequest>() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Telephoto's limit is a multiple of full size: twice the fit when that is more (a small picture).
         val width = page.file.width?.toFloat() ?: 0f
@@ -1093,18 +1094,29 @@ private fun Picture(
             hardwareShortcutsSpec = HardwareShortcutsSpec(shortcutDetector = CtrlWheelZoom),
         )
         val image = rememberZoomableImageState(zoom)
+        if (image.isImageDisplayed) held.shown = true
+        val (ask, request) = held.of(Ask(page.file.request.asked(), tokenless)) { ask ->
+            pictureRequest(context, library, ask.asked, held::newest)
+                .placeholderMemoryCacheKey(spots?.thumbnail(itemId)?.key)
+                .apply { if (page.animated) repeatCount(MovieDrawable.REPEAT_INFINITE) }
+                .listener(onError = { _, result -> failed(itemId, result.request.sent ?: ask, imageFailure(errorOf(result.throwable))) })
+                .build()
+        }
         LaunchedEffect(zoom) { snapshotFlow { zoomedIn(zoom.zoomFraction) }.collect(onZoomed) }
         // The thumbnail at once, enlarged, until the file is drawn.
-        if (!image.isImageDisplayed) EnlargedThumbnail(itemId, thumbnail, kind)
-        ZoomableAsyncImage(
-            model = request,
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            state = image,
-            onClick = { onTap() },
-            onDoubleClick = DoubleTapZoom,
-        )
-        RingAfterASecond(waiting = !image.isImageDisplayed, key = page.file.request.url to attempt)
+        if (!image.isImageDisplayed) EnlargedThumbnail(itemId, thumbnail, kind, tokenless)
+        // A new request while nothing is shown is a new picture: Coil does not compare headers.
+        key(ask) {
+            ZoomableAsyncImage(
+                model = request,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                state = image,
+                onClick = { onTap() },
+                onDoubleClick = DoubleTapZoom,
+            )
+        }
+        RingAfterASecond(waiting = !image.isImageDisplayed, key = path to attempt)
     }
 }
 
@@ -1116,14 +1128,14 @@ private fun NeighbourPage(holder: GridHolder?, tile: Long?, onTap: () -> Unit) {
         if (holder == null || tile == null || tile < 0) null else (holder.logic.tiles(tile.toInt(), 1).firstOrNull() as? Tile.Item)?.item
     }
     Box(Modifier.fillMaxSize().tapToToggle(onTap)) {
-        if (item != null) EnlargedThumbnail(item.id, item.thumbnail, item.kind)
+        if (item != null) EnlargedThumbnail(item.id, item.thumbnail, item.kind, holder?.tokenless ?: 0)
     }
 }
 
 /** The current item before its file: its thumbnail enlarged, or its kind's square. */
 @Composable
-private fun BoxScope.Enlarged(item: ViewerItem?) {
-    if (item != null) EnlargedThumbnail(item.id, item.thumbnail, item.kind)
+private fun BoxScope.Enlarged(item: ViewerItem?, tokenless: Int) {
+    if (item != null) EnlargedThumbnail(item.id, item.thumbnail, item.kind, tokenless)
 }
 
 /**
@@ -1131,25 +1143,32 @@ private fun BoxScope.Enlarged(item: ViewerItem?) {
  * kind's square when the item has none or it does not come (a sound's thumbnail is a 404).
  */
 @Composable
-private fun BoxScope.EnlargedThumbnail(itemId: String, thumbnails: Thumbnails?, kind: ItemKind) {
+private fun BoxScope.EnlargedThumbnail(itemId: String, thumbnails: Thumbnails?, kind: ItemKind, tokenless: Int) {
     val request = thumbnails?.large
-    var failed by remember(request?.url) { mutableStateOf(false) }
-    if (request == null || failed) {
+    val library = LocalPictureLibrary.current
+    val context = LocalContext.current
+    val spots = LocalTileSpots.current
+    val held = remember(request?.let { filePath(it.url) }) { HeldPicture<ImageRequest>() }
+    val drawn = request?.let {
+        held.of(Ask(it.asked(), tokenless)) { ask ->
+            pictureRequest(context, library, ask.asked, held::newest).placeholderMemoryCacheKey(spots?.thumbnail(itemId)?.key).build()
+        }
+    }
+    var failed by remember(drawn?.first) { mutableStateOf(false) }
+    if (drawn == null || failed) {
         KindSquare(kind)
         return
     }
-    val context = LocalContext.current
-    val spots = LocalTileSpots.current
-    val model = remember(request.url) {
-        requestOf(context, request).placeholderMemoryCacheKey(spots?.thumbnail(itemId)?.key).build()
+    key(drawn.first) {
+        AsyncImage(
+            model = drawn.second,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit,
+            onSuccess = { held.shown = true },
+            onError = { failed = true },
+        )
     }
-    AsyncImage(
-        model = model,
-        contentDescription = null,
-        modifier = Modifier.fillMaxSize(),
-        contentScale = ContentScale.Fit,
-        onError = { failed = true },
-    )
 }
 
 /** A tinted square with the kind's icon, for an item with no thumbnail: a sound's `music_note`. */

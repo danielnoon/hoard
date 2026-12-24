@@ -41,7 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.beaw.hoard.R
-import dev.beaw.hoard.core.pairingLinkAddress
+import dev.beaw.hoard.core.pairingLink
 import dev.beaw.hoard.ui.PairingColumn
 import kotlinx.coroutines.launch
 
@@ -67,7 +67,7 @@ fun PairingTopBar(title: String?, onBack: () -> Unit, backEnabled: Boolean = tru
 fun PairWithLinkScreen(looking: Boolean, onContinue: (String) -> Unit, onBack: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     var showError by rememberSaveable { mutableStateOf(false) }
-    val isLink = remember(text) { pairingLinkAddress(text) != null }
+    val isLink = remember(text) { pairingLink(text) != null }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val clipboard = LocalClipboard.current
@@ -119,7 +119,7 @@ fun PairWithLinkScreen(looking: Boolean, onContinue: (String) -> Unit, onBack: (
                                         ?.getItemAt(0)?.coerceToText(context)?.toString()
                                     if (pasted != null) {
                                         text = pasted
-                                        showError = pairingLinkAddress(pasted) == null
+                                        showError = pairingLink(pasted) == null
                                     }
                                 }
                             },

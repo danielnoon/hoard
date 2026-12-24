@@ -18,10 +18,11 @@ use hoard_api::{
 use tokio::sync::{Notify, watch};
 
 use crate::api::{ApiClient, ClientError, GridPlace};
-use crate::events::{EventStream, Update};
+use crate::events::{Connection, EventStream, Update};
 use crate::libraries::Shared;
 use crate::listener::{ListenerError, Listeners};
 use crate::query::{QueryState, TextUnits};
+use crate::route::Passed;
 use crate::runtime::{Core, Task};
 use crate::shell::{Place, ShellCollectionKind};
 use crate::states::{self, StateError};
@@ -98,6 +99,17 @@ struct Answer {
     orders: Option<(String, String)>,
 }
 
+impl Answer {
+    /// Gives the tiles' requests the address now in use: another may have been chosen
+    /// since they were made. Called with the grid's lock held, as [`Data::readdress`] is,
+    /// so that no tile is missed by both.
+    fn readdress(&mut self, client: &ApiClient) {
+        for tile in &mut self.tiles {
+            tile.readdress(client);
+        }
+    }
+}
+
 /// What a read of a collection or tag answered.
 struct Info {
     name: String,
@@ -111,10 +123,11 @@ impl Inner {
     /// Changes the data, brings the state up to date with it, announces a change and
     /// reads what is now wanted.
     fn mutate<R>(self: &Arc<Self>, change: impl FnOnce(&mut Data) -> R) -> R {
-        let result = {
+        let (result, search) = {
             let mut data = self.data.lock().expect("grid lock");
             let before = data.state.clone();
             let result = change(&mut data);
+            let search = data.read_again();
             data.follow_up();
             if data.state != before {
                 data.version += 1;
@@ -124,8 +137,9 @@ impl Inner {
                 self.changes.send_replace(data.version);
             }
             data.nudge = false;
-            result
+            (result, search)
         };
+        self.spawn_search(search);
         self.pump();
         result
     }
@@ -190,12 +204,16 @@ impl Inner {
                 limit,
                 departures,
             } => {
-                let answer = self.read_page(list, (offset, limit), until, sort).await;
+                let mut answer = self.read_page(list, (offset, limit), until, sort).await;
                 if self.stopped.load(Ordering::SeqCst) {
                     return;
                 }
-                let forget =
-                    self.mutate(|data| data.answered((generation, departures), list, page, answer));
+                let forget = self.mutate(|data| {
+                    if let Ok(answer) = &mut answer {
+                        answer.readdress(&self.client);
+                    }
+                    data.answered((generation, departures), list, page, answer)
+                });
                 self.forget(forget);
             }
         }
@@ -480,7 +498,7 @@ impl Inner {
             place: job.place,
             everywhere: job.everywhere,
         };
-        let (outcome, learned) = self.search_first(job).await;
+        let (mut outcome, learned) = self.search_first(job).await;
         // A text the library refused is no search to come back to, whatever was done
         // since: it is dropped even where the grid is gone, and before the state says it
         // was refused, so that the list is right when it does.
@@ -494,6 +512,9 @@ impl Inner {
         self.mutate(|data| {
             if let Some((kind, saved)) = learned {
                 data.learn_collection(kind, saved);
+            }
+            if let SearchOutcome::Found(_, answer) = &mut outcome {
+                answer.readdress(&self.client);
             }
             data.search_answered(seq, outcome);
         });
@@ -658,6 +679,31 @@ impl states::Observer for Inner {
 }
 
 impl Data {
+    /// The event stream says it is `Connected`.
+    fn connected(&mut self) {
+        self.connects += 1;
+    }
+
+    /// Reads again what got no answer, once the stream has been heard to be `Connected`
+    /// since that read began: a place that has shown nothing, or a search's first read,
+    /// which is returned to be made. A read still out waits for its answer, and one that
+    /// failed for another reason is left.
+    fn read_again(&mut self) -> Option<SearchJob> {
+        if self.failure != Some(GridFailure::NoAnswer) {
+            return None;
+        }
+        if self.failure_is_search {
+            let good = (self.state.search.as_ref())
+                .is_some_and(|view| view.check.state == QueryState::Good);
+            if good && self.connects != self.connects_at_search {
+                return self.begin_search_read();
+            }
+        } else if !self.answered && self.connects != self.connects_at_read {
+            self.begin_generation(true);
+        }
+        None
+    }
+
     /// Begins the reload that waited for the first reads, once they have answered or
     /// failed, and brings the state up to date: what follows every change.
     fn follow_up(&mut self) {
@@ -964,6 +1010,7 @@ async fn follow_events(
             Update::Event(ServerEvent::MeChanged { device }) => {
                 inner.notice_changed(Notice::Me, device)
             }
+            Update::Connection(Connection::Connected) => inner.mutate(Data::connected),
             Update::Event(ServerEvent::Reset) => inner.mutate(|data| {
                 if react_to_reset() == Reaction::MayHaveChanged {
                     data.state.may_have_changed = true;
@@ -977,12 +1024,21 @@ async fn follow_events(
     std::future::pending::<()>().await;
 }
 
+/// Gives the thumbnails held the address in use, with the token, as one is chosen, and
+/// takes the token off them as it falls out of use.
+async fn follow_address(inner: Arc<Inner>, mut chosen: watch::Receiver<Option<Passed>>) {
+    while chosen.changed().await.is_ok() {
+        inner.mutate(|data| data.readdress(&inner.client));
+    }
+}
+
 /// The grid view-model of one place.
 #[derive(uniffi::Object)]
 pub struct GridModel {
     // Stop the tasks when the model is dropped, before the runtime goes.
     _announcer: Task,
     _events: Task,
+    _address: Option<Task>,
     inner: Arc<Inner>,
 }
 
@@ -1025,10 +1081,16 @@ impl GridModel {
         inner.shared.states.observe(observer);
         let announcer = core.spawn(inner.clone().announce());
         let events = core.spawn(follow_events(inner.clone(), stream, updates));
+        // Watched before a tile is read, so that no later choice is missed.
+        let address = inner
+            .client
+            .watch_address()
+            .map(|chosen| core.spawn(follow_address(inner.clone(), chosen)));
         inner.pump();
         Arc::new(GridModel {
             _announcer: announcer,
             _events: events,
+            _address: address,
             inner,
         })
     }

@@ -29,8 +29,9 @@ pub(crate) struct Answers {
 
 impl Answers {
     /// The library answered with `status`. A 5xx is no sign of it: a proxy in front of a
-    /// library that does not answer sends one.
-    pub(crate) fn note(&self, status: u16) {
+    /// library that does not answer sends one. `in_use` is whether the answer came from the
+    /// address in use; another may be another machine's here.
+    pub(crate) fn note(&self, status: u16, in_use: bool) {
         if status >= 500 {
             return;
         }
@@ -44,7 +45,7 @@ impl Answers {
             .and_then(Weak::upgrade);
         // With the lock released: this may be the last to hold the stream.
         if let Some(stream) = stream {
-            stream.answered();
+            stream.answered(in_use);
         }
     }
 }

@@ -2,6 +2,7 @@ package dev.beaw.hoard.ui.pairing
 
 import androidx.lifecycle.SavedStateHandle
 import dev.beaw.hoard.core.HoardCore
+import dev.beaw.hoard.net.LocalNetworkGate
 import dev.beaw.hoard.testing.CannedHttp
 import dev.beaw.hoard.testing.MemorySecrets
 import dev.beaw.hoard.testing.PAIRING_LINK

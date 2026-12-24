@@ -9,6 +9,7 @@ import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.ViewerStatus
 import dev.beaw.hoard.testing.CannedHttp
+import dev.beaw.hoard.testing.DEVICE_TOKEN
 import dev.beaw.hoard.testing.MemorySecrets
 import dev.beaw.hoard.testing.PAIRING_LINK
 import dev.beaw.hoard.ui.GridRef
@@ -103,9 +104,10 @@ class ViewerViewModelTest {
         players: PlayerUsers = PlayerUsers.None,
         libraryNames: Flow<String> = emptyFlow(),
         work: CoroutineScope = scope,
+        files: PlaybackFiles = PlaybackFiles(),
     ): ViewerViewModel {
         val key = Viewer("lib", GridRef.OfPlace(token(Place.All)), position)
-        val factory = viewModelFactory { initializer { ViewerViewModel(grids, key, saved, opener, details, work, players, libraryNames) } }
+        val factory = viewModelFactory { initializer { ViewerViewModel(grids, key, saved, opener, details, work, players, libraryNames, files) } }
         return ViewModelProvider.create(into, factory)[ViewerViewModel::class]
     }
 
@@ -263,6 +265,82 @@ class ViewerViewModelTest {
     }
 
     /** Waits for [condition], which another thread brings about; the bound only stops a hang. */
+    @Test
+    fun the_players_files_follow_the_address_the_core_chooses_with_the_item_left_as_set() {
+        val addresses = listOf("http://10.0.0.5:4673", "http://10.0.0.6:4673")
+        http.oneLibrary = "10.0.0.5"
+        http.extra["/api/places/all/items"] = items(1).replace("\"kind\":\"image\"", "\"kind\":\"video\"")
+        http.extra["/api/items/${id(1)}"] = itemJson(1)
+            .replace("\"kind\":\"image\"", "\"kind\":\"video\"")
+            .replace("image/png", "video/mp4")
+        runBlocking { core.pair(PAIRING_LINK.replace("&code=", "&to=http%3A%2F%2F10.0.0.6%3A4673&code="), "Phone") }
+        val files = PlaybackFiles()
+        val model = model(0, files = files)
+        val request = playRequest(model.ready(0))!!
+        assertTrue(request.url.startsWith(addresses[0]))
+        // As the screen does when it sets the item.
+        files.set(request)
+        http.downHosts.add("10.0.0.5")
+        core.networkChanged()
+        waitFor { files.fileFor(request.url)?.url?.startsWith(addresses[1]) == true }
+        val played = files.fileFor(request.url)!!
+        assertEquals(request.url.removePrefix(addresses[0]), played.url.removePrefix(addresses[1]))
+        assertEquals("Bearer $DEVICE_TOKEN", played.headers["authorization"])
+    }
+
+    /** The request the model's own view has for the item at [position], once it carries the token. */
+    private fun ViewerViewModel.playable(position: Int): PlayRequest {
+        fun now() = view?.takeIf { it.state.position == position.toULong() }?.let(::playRequest)
+            ?.takeIf { request -> request.headers.any { it.first == "authorization" } }
+        var request: PlayRequest? = null
+        waitFor { now()?.also { request = it } != null }
+        return request!!
+    }
+
+    /** A library of two videos and a picture, in that order. */
+    private fun videos() {
+        http.extra["/api/places/all/items"] = items(3)
+        for (n in 1..3) {
+            http.extra["/api/items/${id(n)}"] =
+                if (n == 3) itemJson(n)
+                else itemJson(n).replace("\"kind\":\"image\"", "\"kind\":\"video\"").replace("image/png", "video/mp4")
+        }
+        http.streamUp = true
+        runBlocking { core.pair(PAIRING_LINK, "Phone") }
+    }
+
+    @Test
+    fun the_players_files_are_emptied_when_the_viewer_that_set_them_no_longer_has_the_item() {
+        videos()
+        val files = PlaybackFiles()
+        val model = model(0, files = files)
+        val first = model.playable(0)
+        files.set(first, by = model)
+        // Another item with a file, and then one with nothing to play, with nothing composed.
+        model.logic!!.next()
+        waitFor { !files.holds(first.url) }
+        model.logic!!.previous()
+        waitFor { files.holds(first.url) }
+        model.logic!!.go(2)
+        waitFor { !files.holds(first.url) }
+    }
+
+    @Test
+    fun a_covered_viewer_never_empties_what_the_one_on_top_set() {
+        videos()
+        val files = PlaybackFiles()
+        val covered = model(0, into = ViewModelStore(), files = files)
+        val top = model(1, files = files)
+        val second = top.playable(1)
+        files.set(second, by = top)
+        covered.ready(0)
+        covered.logic!!.next()
+        covered.ready(1)
+        covered.logic!!.next()
+        covered.ready(2)
+        assertTrue(files.holds(second.url))
+    }
+
     private fun waitFor(condition: () -> Boolean) = runBlocking {
         withTimeout(30.seconds) { while (!condition()) yield() }
     }

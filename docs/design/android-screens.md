@@ -294,8 +294,18 @@ permission, and a refusal looks like a timeout ([android.md](android.md#network)
 - **Later, not only in pairing.** Whenever a library answers at none of its addresses
   and a local one was not tried because the app does not hold the permission, the page
   above is shown in place of "Can’t reach Home library" or "No answer from the
-  library", with its second button reading "Try again" outside pairing. Android's
-  prompt comes from the page's Allow, not by itself. This is where someone who paired
+  library", with its second button reading "Try again" outside pairing. It is shown in
+  every place, one with a grid on screen included. There the second button reads "Not
+  now" instead: it puts the grid back where it was, with a banner above it, "Hoard can’t
+  reach your network" and a text button that does what the page's Allow does (and reads
+  "Open settings" when that does). One Not now counts for every place that has shown
+  something, until the library is reached again or the app starts anew; a place that has
+  shown nothing keeps the page with Try again. The banner has the colour and position of
+  [the plain one](#a-grids-states) and does not slide away as the grid scrolls, since it
+  waits for the person. A place opened over the viewer shows the banner and never the
+  page (owner, 2026-12-24;
+  [decision 0098](../decisions/0098-the-local-networks-page-covers-every-place.md)).
+  Android's prompt comes from Allow, not by itself. This is where someone who paired
   over Tailscale is first asked, at home with Tailscale off. A permission taken away
   in Android's settings is found this way too. The page is shown only while the phone
   is on Wi-Fi or Ethernet: on mobile data no local address can be the library's, and
@@ -536,7 +546,8 @@ and the navigation stay.
   It has no button; the app keeps trying by itself, every few seconds while it is on
   screen, so the banner goes soon after the library is back with nothing touched (owner,
   2026-12-22). Tiles not yet loaded stay
-  empty wells.
+  empty wells. When a local address was not tried because the permission is missing,
+  [the local network's page](#the-local-network), or its own banner, is shown instead.
 - **Can’t reach** (3) is shown on opening the app, or a library, that does not answer.
   The app keeps trying behind it, and Try again tries at once. The avatar still leads
   to the other libraries. When a local address was not tried because the permission is

@@ -42,6 +42,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,14 +71,17 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.network.HttpException
-import coil3.network.NetworkHeaders
-import coil3.network.httpHeaders
 import coil3.request.ImageRequest
+import dev.beaw.hoard.ui.Ask
+import dev.beaw.hoard.ui.HeldPicture
+import dev.beaw.hoard.ui.asked
+import dev.beaw.hoard.ui.pictureKey
+import dev.beaw.hoard.ui.pictureRequest
+import dev.beaw.hoard.ui.sent
 import dev.beaw.hoard.R
 import dev.beaw.hoard.core.GridChild
 import dev.beaw.hoard.core.GridItem
 import dev.beaw.hoard.core.Place
-import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.Tile
 import dev.beaw.hoard.ui.StatusButton
 import dev.beaw.hoard.ui.StatusPage
@@ -300,7 +304,7 @@ private fun TileGrid(
                     item(span = { GridItemSpan(maxLineSpan - children % maxLineSpan) }) { Spacer(Modifier.height(0.dp)) }
                 }
                 items(itemCount) { index ->
-                    TileView(window.at(children + index), tilePx, missing, holder.thumbnailFailures, holder.reloads) {
+                    TileView(window.at(children + index), tilePx, holder.library, missing, holder.thumbnailFailures, holder.reloads, holder.tokenless) {
                         onOpenItem(index.toLong())
                     }
                 }
@@ -367,7 +371,7 @@ private fun FolderTile(child: GridChild?, tilePx: Int, onOpen: (Place) -> Unit) 
  * the viewer, which grows from where the tile tells [LocalTileSpots] it is.
  */
 @Composable
-private fun TileView(tile: Tile, tilePx: Int, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int, onOpen: () -> Unit) {
+private fun TileView(tile: Tile, tilePx: Int, library: String, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int, tokenless: Int, onOpen: () -> Unit) {
     val item = (tile as? Tile.Item)?.item
     val speech = if (item != null) tileDescription(item) else null
     val spots = LocalTileSpots.current
@@ -392,7 +396,7 @@ private fun TileView(tile: Tile, tilePx: Int, missing: MissingThumbnails, failur
             .then(if (item != null) Modifier.clickable(onClick = onOpen) else Modifier),
     ) {
         if (item != null) {
-            Thumbnail(item, tilePx, missing, failures, reloads, owner)
+            Thumbnail(item, tilePx, library, missing, failures, reloads, tokenless, owner)
             badgeOf(item)?.let { Badge(it) }
         }
     }
@@ -421,45 +425,47 @@ private fun tileDescription(item: GridItem): String {
  * until the grid's next reload ([reloads]).
  */
 @Composable
-private fun BoxScope.Thumbnail(item: GridItem, tilePx: Int, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int, owner: Any) {
+private fun BoxScope.Thumbnail(item: GridItem, tilePx: Int, library: String, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int, tokenless: Int, owner: Any) {
     val spots = LocalTileSpots.current
     val request = remember(item.thumbnail, tilePx) { item.thumbnail?.let { thumbnailRequest(it, tilePx) } }
-    var notFound by remember(request?.url) { mutableStateOf(false) }
+    val file = request?.let { pictureKey(library, it.url) }
+    val context = LocalContext.current
+    val held = remember(file) { HeldPicture<ImageRequest>() }
+    val drawn = request?.let {
+        held.of(Ask(it.asked(), tokenless)) { ask -> pictureRequest(context, library, ask.asked, held::newest).build() }
+    }
+    var notFound by remember(file) { mutableStateOf(false) }
     // The failure is kept with the grid, so a tile scrolled off and back does not ask again.
-    var failedNow by remember(request?.url, reloads) { mutableStateOf(false) }
+    var failedNow by remember(drawn?.first, reloads) { mutableStateOf(false) }
     when {
-        request == null || notFound || missing.isMissing(request.url) -> Glyph(kindIcon(item.kind).drawable)
-        failedNow || (request != null && failures.failed(request.url, reloads)) -> Glyph(R.drawable.broken_image)
-        else -> {
-            val context = LocalContext.current
-            val model = remember(request) { imageRequest(context, request) }
+        file == null || drawn == null || notFound || missing.isMissing(file) -> Glyph(kindIcon(item.kind).drawable)
+        !held.shown && (failedNow || failures.failed(file, drawn.first, reloads)) -> Glyph(R.drawable.broken_image)
+        // A new request while nothing is shown is a new picture: Coil does not compare headers.
+        else -> key(drawn.first) {
             AsyncImage(
-                model = model,
+                model = drawn.second,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
                 onSuccess = { success ->
+                    held.shown = true
                     val image = success.result.image
                     spots?.loaded(item.id, owner, LoadedThumbnail(success.result.memoryCacheKey, image.width, image.height))
                 },
                 onError = { error ->
-                    if ((error.result.throwable as? HttpException)?.response?.code == 404) {
-                        missing.markMissing(request.url)
+                    // Without the token it may be any machine that answers: nothing is concluded.
+                    val sent = error.result.request.sent ?: drawn.first
+                    if (sent.asked.authorized && (error.result.throwable as? HttpException)?.response?.code == 404) {
+                        missing.markMissing(file)
                         notFound = true
                     } else {
-                        failures.fail(request.url, reloads)
+                        failures.fail(file, sent, reloads)
                         failedNow = true
                     }
                 },
             )
         }
     }
-}
-
-/** Coil's request for the core's: its URL, and each of its headers. */
-fun imageRequest(context: android.content.Context, request: HttpRequest): ImageRequest {
-    val headers = NetworkHeaders.Builder().apply { request.headers.forEach { add(it.name, it.value) } }.build()
-    return ImageRequest.Builder(context).data(request.url).httpHeaders(headers).build()
 }
 
 @get:DrawableRes

@@ -259,6 +259,7 @@ impl Inner {
         });
         self.shared
             .note_identity(key, None, Some(&me_name), Some(role));
+        self.shared.note_addresses(key, &me.addresses);
         true
     }
 
@@ -541,7 +542,11 @@ impl ShellModel {
         ShellModel::with_events(core, shared, EventSettings::default())
     }
 
-    fn with_events(core: Arc<Core>, shared: Arc<Shared>, events: EventSettings) -> Arc<ShellModel> {
+    pub(crate) fn with_events(
+        core: Arc<Core>,
+        shared: Arc<Shared>,
+        events: EventSettings,
+    ) -> Arc<ShellModel> {
         let active = shared.active();
         let view = ShellState::unread(
             active
@@ -761,8 +766,8 @@ mod tests {
     use crate::libraries::HoardCore;
     use crate::secrets::MemorySecretStore;
 
-    const ME: &str = r#"{"user":{"id":1,"name":"ann","role":"admin","sensitive_granted":false,"owner":true,"created_at":1},"device":{"id":2,"user_id":1,"name":"Phone","local":true,"shows_sensitive":false,"created_at":1,"last_seen_at":null},"capabilities":[],"sees_sensitive":false}"#;
-    const INFO: &str = r#"{"api_version":1,"server_version":"9","library_name":"lounge"}"#;
+    const ME: &str = r#"{"user":{"id":1,"name":"ann","role":"admin","sensitive_granted":false,"owner":true,"created_at":1},"device":{"id":2,"user_id":1,"name":"Phone","local":true,"shows_sensitive":false,"created_at":1,"last_seen_at":null},"capabilities":[],"sees_sensitive":false,"addresses":[]}"#;
+    const INFO: &str = r#"{"api_version":1,"server_version":"9","library_name":"lounge","library_id":"abababababababababababababababab"}"#;
 
     /// A bundled library's server: answers who and what it is, refuses the rest, and
     /// opens the event stream only once `up` is set.
@@ -843,6 +848,7 @@ mod tests {
                 Arc::new(MemorySecretStore::new()),
                 store,
                 Some(server),
+                None,
             )
             .unwrap()
         })
@@ -996,6 +1002,7 @@ mod tests {
                 Arc::new(Server::default()),
                 Arc::new(MemorySecretStore::new()),
                 store,
+                None,
                 None,
             )
             .unwrap()

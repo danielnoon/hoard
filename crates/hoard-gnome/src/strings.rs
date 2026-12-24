@@ -347,14 +347,24 @@ pub fn no_answer_title() -> &'static str {
     "No Answer From the Library"
 }
 
-/// Android pairing page's body: nothing answered, with the address the person can check
-pub fn no_answer_body(host: &str, port: u64) -> String {
+/// Android pairing page's body: nothing answered, with every address tried, which the person can check: library_address, address_or and address_or_apart put the place together
+pub fn no_answer_body(place: &str) -> String {
     format!(
-        "Nothing answered at {host}, port {port}. Check that the library is running and shared, and that this device is on its network."
+        "Nothing answered at {place}. Check that the library is running and shared, and that this device is on its network or has Tailscale on."
     )
 }
 
-/// Android pairing page's and library frame's title: Android has not allowed the app to reach the local network
+/// Android no-answer page: two hosts that share a port, inside no_answer_body's place
+pub fn address_or(first: &str, last: &str) -> String {
+    format!("{first} or {last}")
+}
+
+/// Android no-answer page: two addresses, each already said with its own port (library_address)
+pub fn address_or_apart(first: &str, last: &str) -> String {
+    format!("{first}, or {last}")
+}
+
+/// Android pairing page's and library frame's title, and the text of the library's local-network banner: Android has not allowed the app to reach the local network
 pub fn local_network_title() -> &'static str {
     "Hoard Can’t Reach Your Network"
 }
@@ -366,12 +376,17 @@ pub fn local_network_body(library: &str) -> String {
     )
 }
 
-/// Android local-network page's filled button, in the pairing screens and in the library's frame: shows Android's permission prompt again
+/// Android local-network page's filled button, in the pairing screens and in the library's frame, and the button of the library's local-network banner: shows Android's permission prompt again
 pub fn allow() -> &'static str {
     "Allow"
 }
 
-/// Android local-network page's filled button once Android no longer shows the prompt, in the pairing screens and in the library's frame: opens the app's page in settings
+/// Android local-network page's text button in the library's frame, over a place that has shown something: puts the page aside, leaving its banner
+pub fn not_now() -> &'static str {
+    "Not Now"
+}
+
+/// Android local-network page's filled button once Android no longer shows the prompt, in the pairing screens and in the library's frame, and its banner's button then: opens the app's page in settings
 pub fn open_settings() -> &'static str {
     "Open Settings"
 }
@@ -389,6 +404,11 @@ pub fn update_app_body(library: &str) -> String {
 /// Android pairing page's title: the library is older than the app works with
 pub fn update_server_title(library: &str) -> String {
     format!("{library} Needs Updating")
+}
+
+/// Android pairing page's title: the link is from a library older than the app works with, and names none
+pub fn update_server_unnamed_title() -> &'static str {
+    "The Library Needs Updating"
 }
 
 /// Android pairing page's body: the library is older than the app works with

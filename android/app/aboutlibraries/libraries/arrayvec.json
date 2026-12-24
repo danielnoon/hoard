@@ -1,0 +1,9 @@
+{
+  "uniqueId": "rust:arrayvec",
+  "artifactVersion": "0.7.9",
+  "name": "arrayvec",
+  "website": "https://github.com/bluss/arrayvec",
+  "licenses": [
+    "rust:f78e6c718a763ed7"
+  ]
+}

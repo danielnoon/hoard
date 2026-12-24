@@ -17,16 +17,14 @@ use super::{ApiFailure, AppState};
 use crate::accounts::{self, Error, codes};
 use crate::auth::{Code, Principal};
 
-/// The first address the network listener reports, which a link carries; or the failure
-/// when there is none.
-fn first_address(state: &AppState) -> Result<String, ApiFailure> {
+/// The addresses the network listener reports, which a link carries; or the failure when
+/// there is none.
+fn addresses(state: &AppState) -> Result<Vec<String>, ApiFailure> {
     let sharing = state.sharing.state();
-    let open = sharing.on;
-    sharing
-        .addresses
-        .into_iter()
-        .next()
-        .ok_or_else(|| not_sharing(open))
+    if sharing.addresses.is_empty() {
+        return Err(not_sharing(sharing.on));
+    }
+    Ok(sharing.addresses)
 }
 
 /// `not_sharing`, saying which case it is: the listener is closed, or it is open and the
@@ -44,9 +42,14 @@ fn not_sharing(listener_open: bool) -> ApiFailure {
     )
 }
 
-/// The link a QR code holds: `hoard://pair?at=<address, percent-encoded>&code=<code>`.
-fn link(at: &str, code: &Code) -> String {
-    format!("hoard://pair?at={}&code={code}", percent_encode(at))
+/// The link a QR code holds: `hoard://pair?to=<address, percent-encoded>&code=<code>`,
+/// with one `to` for each address, in order.
+fn link(addresses: &[String], code: &Code) -> String {
+    let to: String = addresses
+        .iter()
+        .map(|address| format!("to={}&", percent_encode(address)))
+        .collect();
+    format!("hoard://pair?{to}code={code}")
 }
 
 /// Escapes every byte outside RFC 3986's unreserved set.
@@ -73,17 +76,17 @@ fn parse(text: &str) -> Result<Code, ApiFailure> {
     })
 }
 
-fn made(row: codes::CodeRow, code: &Code, address: &str) -> Json<CodeMade> {
+fn made(row: codes::CodeRow, code: &Code, addresses: &[String]) -> Json<CodeMade> {
     Json(CodeMade {
         id: row.id,
         code: code.to_string(),
-        link: link(address, code),
+        link: link(addresses, code),
         expires_at: row.expires_at,
     })
 }
 
 /// Makes an invite for a new user, valid for 24 hours. The code is shown only in this
-/// answer. The network listener must be open, since the link carries its address.
+/// answer. The network listener must be open, since the link carries its addresses.
 #[utoipa::path(
     post,
     path = "/invites",
@@ -100,7 +103,7 @@ pub async fn invite(
     principal: Principal,
     Body(request): Body<InviteRequest>,
 ) -> Result<Json<CodeMade>, ApiFailure> {
-    let address = first_address(&state)?;
+    let addresses = addresses(&state)?;
     let maker = principal.user.id;
     let (row, code) = state
         .database
@@ -108,7 +111,7 @@ pub async fn invite(
             codes::make_invite(tx, maker, &request.name, request.role, accounts::now())
         })
         .await?;
-    Ok(made(row, &code, &address))
+    Ok(made(row, &code, &addresses))
 }
 
 /// Makes a code that adds a device to the asking user, valid for 10 minutes. The code is
@@ -127,13 +130,13 @@ pub async fn for_device(
     State(state): State<AppState>,
     principal: Principal,
 ) -> Result<Json<CodeMade>, ApiFailure> {
-    let address = first_address(&state)?;
+    let addresses = addresses(&state)?;
     let user = principal.user.id;
     let (row, code) = state
         .database
         .write(move |tx| codes::make_for_device(tx, user, accounts::now()))
         .await?;
-    Ok(made(row, &code, &address))
+    Ok(made(row, &code, &addresses))
 }
 
 /// What a code carries, without using it: the library's name, the user the device would
@@ -263,12 +266,16 @@ mod tests {
     }
 
     #[test]
-    fn a_link_escapes_the_address_and_carries_the_code() {
+    fn a_link_escapes_each_address_and_carries_the_code() {
         let code = Code::parse(&"ab".repeat(16)).unwrap();
         assert_eq!(
-            link("http://100.64.0.1:4673", &code),
+            link(
+                &["http://100.64.0.1:4673", "http://10.0.0.5:4673"].map(str::to_owned),
+                &code
+            ),
             format!(
-                "hoard://pair?at=http%3A%2F%2F100.64.0.1%3A4673&code={}",
+                "hoard://pair?to=http%3A%2F%2F100.64.0.1%3A4673\
+                 &to=http%3A%2F%2F10.0.0.5%3A4673&code={}",
                 "ab".repeat(16)
             )
         );

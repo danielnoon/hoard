@@ -734,7 +734,8 @@ For the sidebar or navigation bar, and for anything that is true of the whole li
   for good, administer), so that absent controls are absent.
 - The Inbox's count. The top-level collections: id, name, regular or smart.
 - The connection: reachable, or lost and retrying. One fact, shown by every screen in
-  its own way. That the bundled server has stopped is the GNOME app's to know, since
+  its own way. While retrying, which of the library's addresses the platform held back.
+  That the bundled server has stopped is the GNOME app's to know, since
   the app supervises it ([gnome.md](gnome.md#the-bundled-servers-lifetime)).
 - A command that makes a regular collection, from a name and the collection it goes
   inside or none, answering with the new collection or why it was refused (GNOME M2).
@@ -781,7 +782,8 @@ Given back:
 - The item count, or that it is not known yet.
 - Per loaded position: the item's id, its kind, where its thumbnail loads from (the
   platform's image loader fetches it, with the headers the core supplies; every item
-  given has its thumbnail made, so one not found means it has none), what its
+  given has its thumbnail made, so one not found means it has none; given again, as a
+  viewer's files are, when the library is reached at another address), what its
   badge needs (duration, page count, animated), a title for accessibility, and the
   value it is sorted by, which the scroll handle shows while it is dragged.
 - The state: loading; ready; empty, with which kind of empty; failed, with whether

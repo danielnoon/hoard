@@ -3,6 +3,8 @@
 // "The viewer" and "The viewer's states").
 package dev.beaw.hoard.ui.viewer
 
+import dev.beaw.hoard.ui.Ask
+import dev.beaw.hoard.ui.asked
 import dev.beaw.hoard.core.ItemKind
 import dev.beaw.hoard.core.ItemViewer
 import dev.beaw.hoard.core.ViewerAttachment
@@ -206,6 +208,9 @@ fun neighbourTile(state: ViewerState, page: Int): Long? {
     return tile.toLong() - position.toLong() + page
 }
 
+/** What Coil reported for an item's file, and the request that failed. */
+private data class FailedPicture(val itemId: String, val ask: Ask, val failed: ImageFailure)
+
 /** What the viewer draws. */
 data class ViewerView(
     val state: ViewerState,
@@ -213,6 +218,8 @@ data class ViewerView(
     val title: String,
     /** How many times Try again was asked: a picture is asked for again at each. */
     val attempt: Int,
+    /** How often a file was given without the token until now ([Ask.tokenless]). */
+    val tokenless: Int = 0,
 )
 
 /** The viewer over a grid, at one of its items, over the core's `ItemViewer`. */
@@ -242,11 +249,15 @@ class ViewerLogic private constructor(private val viewer: ItemViewer) {
     private val closedSignal = CompletableDeferred<Unit>()
 
     /** The current item's id, with what Coil reported for its file. */
-    private val failure = MutableStateFlow<Pair<String, ImageFailure>?>(null)
+    private val failure = MutableStateFlow<FailedPicture?>(null)
 
     /** The current item's id, with what the player reported for its file. */
     private val playFailure = MutableStateFlow<Pair<String, PlayFailure>?>(null)
     private val attempts = MutableStateFlow(0)
+
+    /** How often the current item's file was given without the token ([Ask.tokenless]). */
+    private var tokenless = 0
+    private var hadToken = false
 
     /** The core's state now; null once closed. */
     fun state(): ViewerState? = if (closed) null else viewer.state()
@@ -254,11 +265,25 @@ class ViewerLogic private constructor(private val viewer: ItemViewer) {
     /** What to draw, from now on; it ends when the viewer is closed. */
     fun views(): Flow<ViewerView> = merge<Any>(
         combine(viewer.states().catch { if (!closed) throw it }, failure, playFailure, attempts) { state, failed, played, attempt ->
-            val mine = failed?.takeIf { it.first == state.item?.id }?.second
+            val request = state.item?.file?.request?.asked()
+            if (request != null) {
+                if (hadToken && !request.authorized) tokenless++
+                hadToken = request.authorized
+            }
+            // A file that did not come is forgotten once the core gives another request for it,
+            // which a new address or a new header is: it is asked for again. And any failure is
+            // once the core has given the file without the token since its picture was made,
+            // though the same request came back with nothing drawn in between.
+            val again = failed?.takeIf {
+                it.itemId == state.item?.id &&
+                    (it.ask.tokenless != tokenless || it.failed == ImageFailure.Fetch && it.ask.asked != request)
+            }
+            if (again != null) failure.compareAndSet(again, null)
+            val mine = failed?.takeIf { it !== again && it.itemId == state.item?.id }?.failed
             val kept = keptPlayFailure(played, state.item?.id)
             if (kept !== played) playFailure.compareAndSet(played, kept)
             val playMine = kept?.takeIf { it.first == state.item?.id }?.second
-            ViewerView(state, viewerPage(state, mine, playMine), viewerTitle(state.item), attempt)
+            ViewerView(state, viewerPage(state, mine, playMine), viewerTitle(state.item), attempt, tokenless)
         },
         flow {
             closedSignal.await()
@@ -290,9 +315,11 @@ class ViewerLogic private constructor(private val viewer: ItemViewer) {
         viewer.go(position.toULong())
     }
 
-    /** Coil could not show the file of the item [itemId]. */
-    fun imageFailed(itemId: String, failed: ImageFailure) {
-        failure.value = itemId to failed
+    /** Coil could not show the file of the item [itemId], sent as [ask] has it. */
+    fun imageFailed(itemId: String, ask: Ask, failed: ImageFailure) {
+        // Without the token nothing was asked of the library: nothing is concluded.
+        if (!ask.asked.authorized) return
+        failure.value = FailedPicture(itemId, ask, failed)
     }
 
     /** The player could not play the file of the item [itemId] as it is ([failureOf]). */

@@ -6,10 +6,13 @@
 // "Playing with Hoard out of sight").
 package dev.beaw.hoard.ui.viewer
 
+import java.io.IOException
+import java.io.InterruptedIOException
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import dev.beaw.hoard.ui.filePath
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.ItemKind
 import dev.beaw.hoard.core.LibrariesState
@@ -19,7 +22,11 @@ import dev.beaw.hoard.flows.states
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.math.roundToInt
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -86,29 +93,98 @@ fun subtitleType(mediaType: String?, fileName: String?): String? {
     }
 }
 
-/**
- * The files the player may fetch and the headers each sends: the file and the subtitle
- * attachments of the item set last. They live in the app's process only, never in a media item,
- * so no controller sees the core's headers, and a URL not here is not fetched. Set on the main
- * thread, read on the player's loading threads.
- */
-class PlaybackFiles {
-    @Volatile
-    private var files: Map<String, Map<String, String>> = emptyMap()
-
-    /** What [request] may fetch, in place of what was set before; null: nothing. */
-    fun set(request: PlayRequest?) {
-        files = request?.let(::filesOf).orEmpty()
-    }
-
-    /** The headers to send for [url]; null when the player may not fetch it. */
-    fun headersFor(url: String): Map<String, String>? = files[url]
+/** What the player is to send: the address and headers set last for a file. */
+data class PlayedFile(val url: String, val headers: Map<String, String>) {
+    /** Whether it carries the device's token: the core gives it without while an address is being chosen. */
+    val authorized get() = headers.keys.any { it.equals("authorization", ignoreCase = true) }
 }
 
-/** Each URL [request] fetches, with its headers; a name that repeats is joined, as HTTP allows for a list. */
-fun filesOf(request: PlayRequest): Map<String, Map<String, String>> =
+/**
+ * The files the player may fetch: the file and the subtitle attachments of the item set last,
+ * each by the path of its URL, with the address and headers the core gave last. They live in
+ * the app's process only, never in a media item, so no controller sees the core's headers, and
+ * a file not here is not fetched. Set and updated on the main thread, read on the player's
+ * loading threads, which wait up to [wait] for a file that has no token yet.
+ */
+class PlaybackFiles(private val wait: Duration = 10.seconds) {
+    private val lock = ReentrantLock()
+    private val changed = lock.newCondition()
+    private var id: String? = null
+    private var made: PlayRequest? = null
+    private var owner: Any? = null
+    private var files: Map<String, PlayedFile> = emptyMap()
+
+    /** What [request] may fetch, in place of what was set before; null: nothing. */
+    fun set(request: PlayRequest?, by: Any? = null, now: PlayRequest? = request) = lock.withLock {
+        id = request?.id
+        made = request
+        owner = by
+        files = now?.let(::filesOf).orEmpty()
+        changed.signalAll()
+    }
+
+    /** Whether the file [url] names is one of those set, with or without a token. */
+    fun holds(url: String): Boolean = lock.withLock { filePath(url) in files }
+
+    /** The request the player's item was made from when it is [request]'s, else [request]. */
+    fun itemRequest(request: PlayRequest): PlayRequest = lock.withLock { made?.takeIf { it.id == request.id } ?: request }
+
+    /**
+     * What the viewer [by] shows now to play, null when that is nothing. For the item set, its
+     * newer addresses and headers; anything else from the viewer that [set] the files empties
+     * them (its item is trashed or gone, or it shows another), until that viewer shows the item
+     * again. What another viewer shows never empties them: a covered one is behind the one
+     * that set them.
+     */
+    fun follow(by: Any, request: PlayRequest?) = lock.withLock {
+        val same = id != null && request?.id == id
+        files = when {
+            same && (files.isNotEmpty() || by === owner) -> filesOf(request!!)
+            !same && by === owner -> emptyMap()
+            else -> return@withLock
+        }
+        changed.signalAll()
+    }
+
+    /**
+     * Where to fetch [url] from, with what headers; null when the player may not fetch it, or
+     * no token came for it in [wait]. While the core has no address in use it waits for one,
+     * and ends at once, with [InterruptedException], when the thread is interrupted.
+     */
+    fun fileFor(url: String): PlayedFile? = lock.withLock {
+        val path = filePath(url)
+        var left = wait.inWholeNanoseconds
+        var file = files[path]
+        while (file != null && !file.authorized) {
+            if (left <= 0) return null
+            left = changed.awaitNanos(left)
+            file = files[path]
+        }
+        file
+    }
+}
+
+/**
+ * What the player's data source sends for [url]: the address and the core's headers set for
+ * that file, waiting for the token ([PlaybackFiles.fileFor]). A file not set, or one with no
+ * address within the wait, is refused.
+ */
+fun playedFile(files: PlaybackFiles, url: String): PlayedFile {
+    val file = try {
+        files.fileFor(url)
+    } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw InterruptedIOException()
+    }
+    return file ?: throw IOException("Not a file the viewer set, or no address for it")
+}
+
+/** Each file [request] fetches, by its path; a header named twice is joined, as HTTP allows for a list. */
+fun filesOf(request: PlayRequest): Map<String, PlayedFile> =
     (listOf(request.url to request.headers) + request.subtitles.map { it.url to it.headers })
-        .associate { (url, headers) -> url to headers.groupBy({ it.first }, { it.second }).mapValues { it.value.joinToString(", ") } }
+        .associate { (url, headers) ->
+            filePath(url) to PlayedFile(url, headers.groupBy({ it.first }, { it.second }).mapValues { it.value.joinToString(", ") })
+        }
 
 /** What a controller of the player's session may do ([controllerAccess]). */
 enum class ControllerAccess {

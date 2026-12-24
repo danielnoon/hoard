@@ -1,15 +1,23 @@
 package dev.beaw.hoard
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.gif.AnimatedImageDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import dev.beaw.hoard.core.HoardCore
-import dev.beaw.hoard.http.AnswerReporter
+import dev.beaw.hoard.http.onNetworkChange
+import dev.beaw.hoard.http.reportingClient
 import dev.beaw.hoard.http.LibraryCheck
 import dev.beaw.hoard.http.OkHttpHttpClient
+import dev.beaw.hoard.net.LocalNetworkGate
+import dev.beaw.hoard.net.NetworkChanges
+import dev.beaw.hoard.net.holdsLocalNetwork
+import dev.beaw.hoard.net.isLocal
 import dev.beaw.hoard.secrets.KeystoreCipher
 import dev.beaw.hoard.secrets.KeystoreSecretStore
 import dev.beaw.hoard.ui.grid.MissingThumbnails
@@ -18,6 +26,7 @@ import dev.beaw.hoard.ui.grid.TileSizeStore
 import dev.beaw.hoard.ui.viewer.DetailsOpenStore
 import dev.beaw.hoard.ui.viewer.OpenElsewhere
 import dev.beaw.hoard.ui.viewer.PlaybackConnection
+import dev.beaw.hoard.ui.SendsNewest
 import dev.beaw.hoard.ui.viewer.PlaybackFiles
 import dev.beaw.hoard.ui.viewer.PreferencesDetailsOpenStore
 import dev.beaw.hoard.ui.viewer.PreferencesRepeatStore
@@ -53,12 +62,11 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
     /**
      * [okHttp] for the requests the app sends itself: the image loader's, the player's and
      * Open in another app's. The core sees the answers to its own requests; it is told of these.
-     * They come from pages that have the core; with none made there is nothing to tell.
+     * They come from pages that have the core; with none made there is nothing to tell. Its
+     * calls are cancelled at each change of network ([onNetworkChange]).
      */
     val reportingOkHttp: OkHttpClient by lazy {
-        okHttp.newBuilder()
-            .addInterceptor(AnswerReporter { url, status -> coreStartup.made?.answered(url, status.toUShort()) })
-            .build()
+        reportingClient(okHttp) { url, status -> coreStartup.made?.answered(url, status.toUShort()) }
     }
 
     /** Asks a library that is being tried again whether it is back, over [reportingOkHttp]. */
@@ -96,6 +104,7 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components {
+                add(SendsNewest())
                 add(OkHttpNetworkFetcherFactory(callFactory = { reportingOkHttp }))
                 add(AnimatedImageDecoder.Factory())
             }
@@ -103,6 +112,9 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
 
     /** Asks for the local-network permission on behalf of whichever activity is showing. */
     val localNetworkAsker = dev.beaw.hoard.net.LocalNetworkAsker()
+
+    /** Holds back a local address while Android has not let the app reach the local network. */
+    val localNetworkGate by lazy { LocalNetworkGate({ isLocal(it) }, { holdsLocalNetwork(this) }) }
 
     /** The core's HTTP client over [okHttp]. */
     private val http: OkHttpHttpClient by lazy { OkHttpHttpClient(okHttp) }
@@ -119,6 +131,22 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
     lateinit var coreStartup: CoreStartup<HoardCore>
         private set
 
+    /** Tells [core] of each change of the default network, for the process's life. */
+    private fun followNetwork(core: HoardCore) {
+        val changes = NetworkChanges { onNetworkChange(reportingOkHttp) { core.networkChanged() } }
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        changes.start(hasNetwork = connectivity.activeNetwork != null)
+        connectivity.registerDefaultNetworkCallback(
+            object : ConnectivityManager.NetworkCallback() {
+                // Android follows each new default network with its capabilities.
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
+                    changes.report(network.networkHandle, capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+
+                override fun onLost(network: Network) = changes.report(null, false)
+            },
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
         coreStartup = CoreStartup(applicationScope, Dispatchers.IO) {
@@ -128,7 +156,8 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
                 KeystoreSecretStore(File(noBackupFilesDir, "device-tokens"), KeystoreCipher()),
                 File(filesDir, "core").apply { mkdirs() }.path,
                 null,
-            )
+                localNetworkGate,
+            ).also(::followNetwork)
         }
     }
 }

@@ -115,8 +115,11 @@ named `NNNN-slug.sql`, listed in order in `db::migrations::MIGRATIONS`. The data
   copies and removes the older ones. Only the database is copied: no migration touches
   the blob store, and [reconcile](#jobs) holds a file no row names for 30 days from when
   it finds it so, so a copy put back before then loses no file. Putting a copy back is done by hand
-  with the server stopped, and the slice writes the steps here. The slice settles the
-  copies' folder and names, how many are kept, and how the copy is made consistent.
+  with the server stopped, and the slice writes the steps here. The copies go to
+  `backups/` in the library, named `hoard-<NNNN>.db` for the version the database was
+  at; the three newest are kept; a copy is made with `VACUUM INTO` under a temporary
+  name and renamed when complete, so a copy that is there is whole (owner's choices,
+  2026-12-24).
 - A database whose version is higher than the server knows was written by a newer
   Hoard, and a negative one by none; the server refuses either and does not start. There
   are no down migrations: a database never goes back to an older version.

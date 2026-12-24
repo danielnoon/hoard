@@ -1267,7 +1267,8 @@ pub struct CodeMade {
     /// The code: 32 lowercase hex characters.
     pub code: String,
     /// What a QR code holds and a person opens:
-    /// `hoard://pair?at=<server's base URL, percent-encoded>&code=<code>`.
+    /// `hoard://pair?to=<address, percent-encoded>&to=<another>&code=<code>`, with one
+    /// `to` for each address `GET /api/sharing` reports, in its order.
     pub link: String,
     /// Milliseconds since the Unix epoch, UTC.
     pub expires_at: i64,
@@ -2469,7 +2470,7 @@ mod tests {
         let made = CodeMade {
             id: 1,
             code: "0".repeat(32),
-            link: "hoard://pair?at=x&code=y".into(),
+            link: "hoard://pair?to=x&code=y".into(),
             expires_at: 5,
         };
         let value = serde_json::to_value(&made).unwrap();
@@ -2496,7 +2497,7 @@ mod tests {
     #[test]
     fn pairing_code_dtos_redact_secrets_in_debug() {
         let secret = "0123456789abcdef0123456789abcdef";
-        let link = format!("hoard://pair?at=http%3A%2F%2F127.0.0.1%3A4673&code={secret}");
+        let link = format!("hoard://pair?to=http%3A%2F%2F127.0.0.1%3A4673&code={secret}");
 
         let made = CodeMade {
             id: 42,

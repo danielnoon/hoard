@@ -936,7 +936,7 @@
         "tags": [
           "pairing"
         ],
-        "summary": "Makes an invite for a new user, valid for 24 hours. The code is shown only in this\nanswer. The network listener must be open, since the link carries its address.",
+        "summary": "Makes an invite for a new user, valid for 24 hours. The code is shown only in this\nanswer. The network listener must be open, since the link carries its addresses.",
         "operationId": "invite",
         "requestBody": {
           "content": {
@@ -3350,7 +3350,7 @@
           },
           "link": {
             "type": "string",
-            "description": "What a QR code holds and a person opens:\n`hoard://pair?at=<server's base URL, percent-encoded>&code=<code>`."
+            "description": "What a QR code holds and a person opens:\n`hoard://pair?to=<address, percent-encoded>&to=<another>&code=<code>`, with one\n`to` for each address `GET /api/sharing` reports, in its order."
           }
         }
       },

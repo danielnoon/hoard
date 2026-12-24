@@ -1979,8 +1979,9 @@ picture is named.
   are not counted; a batch of nothing but those says "Already in the library". A batch
   that was cancelled, or that added nothing because every file failed, has no toast. Files a
   folder's walk passed over are said at the end of the toast, "10 items added, 5 files
-  skipped"; when nothing was added and nothing was already in the library, failures or not, the
-  toast is "5 files skipped: Hoard takes pictures, video and sound", with no button
+  skipped"; when nothing was added, the batch was not cancelled and the "Already in the
+  library" toast does not apply (failures or not), the toast is
+  "5 files skipped: Hoard takes pictures, video and sound", with no button
   (owner, 2026-12-24, over a line that stays in the foot).
 - **Window closed, hidden or behind another:** a desktop notification in its place
   (`GNotification`), once per batch: "12 Items Added", "They are in the Inbox", with

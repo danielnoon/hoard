@@ -120,32 +120,10 @@ has no page or icon left for a file that is not media.
 
 ## State
 
-Approved by the owner, 2026-12-24. Steps 1 to 10 are built. Passed on 2026-12-24:
-`hoard-gnome` tests, the grid tests of `hoard-core` and `hoard-server`, the new server test
-in `convert.rs`, clippy for the four crates. Not run: Android's tests (CI), and the app
-itself was not driven.
+Approved by the owner, 2026-12-24. Steps 1 to 10 and the review's round of fixes are
+built. Passed on 2026-12-24 after the fixes: `hoard-gnome` and `hoard-api` tests, clippy
+for both. Not run: Android's tests (CI), and the app itself was not driven.
 
 ## Next step
 
-The review's round of fixes, for the implementer:
-
-1. `hoard_api::GridItem.has_original` gets `#[serde(default)]` and the sentence
-   `Version.original` has ("False from a server that answered before it was added"), with a
-   test that parses a grid item without it. Regenerate `openapi.json`.
-2. `progress::notification` says skipped files, as gnome-screens.md's When a batch has
-   finished now words it, for each case: added; added and failed; failed alone; already in
-   the library; skipped alone (no button: change its return type as that needs, and
-   `application.rs` with it); cancelled with nothing added, none.
-3. gnome-screens.md and `toast` disagree on two held, one failed and five skipped: the
-   library held something, so by the document there is no "5 files skipped: ..." toast.
-   Make it "5 files skipped: ..." there too, and word the document for it: that toast shows
-   whenever nothing was added, the batch was not cancelled and the "Already in the library"
-   toast does not apply.
-4. `originals::extension_of` gets the media types of the convertible formats
-   (server.md's Formats, and the names `probe.rs` gives them), with a test.
-5. Rename the test `an_item_of_another_kind_shows_the_generic_file_icon` to what it now
-   asserts; the note of `viewer_kind_file` in the catalog names its two uses (the header's
-   title, and the toast of a slow fetch) and no other.
-6. Tests: `item_actions::source` picks the original's request for `Which::Original` and
-   gives none without one; the enabling rule of `viewer.open-original` as a plain function
-   if that is a small change, else say so.
+The orchestrator checks the fixes and closes the slice.

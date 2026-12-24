@@ -3954,8 +3954,7 @@
         "required": [
           "id",
           "kind",
-          "page_count",
-          "has_original"
+          "page_count"
         ],
         "properties": {
           "duration_ms": {
@@ -3983,7 +3982,7 @@
           },
           "has_original": {
             "type": "boolean",
-            "description": "Whether the first page keeps the file as it was added beside its conversion."
+            "description": "Whether the first page keeps the file as it was added beside its conversion.\nFalse from a server that answered before it was added."
           },
           "id": {
             "$ref": "#/components/schemas/ItemId"

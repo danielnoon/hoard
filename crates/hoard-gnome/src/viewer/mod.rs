@@ -1375,13 +1375,7 @@ impl ViewerPage {
             .is_some()
             .then(|| self.item_with_file())
             .flatten();
-        let ready = item.is_some();
-        let original = item.is_some_and(|item| item.original.is_some());
-        for (name, enabled) in [
-            ("copy", ready),
-            ("open-with", ready),
-            ("open-original", original),
-        ] {
+        for (name, enabled) in item_actions_on(item.as_ref()) {
             if let Some(action) = self
                 .item_group
                 .lookup_action(name)
@@ -2529,6 +2523,18 @@ fn tag_events(
     }
 }
 
+/// The item actions by name, and whether each is on for `item`: the one shown, once it
+/// has its file to hand over.
+fn item_actions_on(item: Option<&ViewerItem>) -> [(&'static str, bool); 3] {
+    let ready = item.is_some();
+    let original = item.is_some_and(|item| item.original.is_some());
+    [
+        ("copy", ready),
+        ("open-with", ready),
+        ("open-original", original),
+    ]
+}
+
 /// The item menu: Copy and Open in Another App, with Open Original in Another App for an
 /// item with one, then Fullscreen. The section of
 /// Fullscreen is given back, to change it while the window is fullscreen.
@@ -2576,6 +2582,37 @@ fn fullscreen_item(fullscreen: bool) -> gio::MenuItem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_item_actions_are_on_for_the_files_the_item_has() {
+        let on = |item: Option<&ViewerItem>| item_actions_on(item).map(|(_, on)| on);
+        let mut item = ViewerItem {
+            id: "1".to_owned(),
+            kind: ItemKind::Image,
+            title: None,
+            thumbnail: None,
+            file: None,
+            subtitles: Vec::new(),
+            cover: None,
+            original: None,
+            in_inbox: None,
+            trashed: None,
+        };
+        assert_eq!(on(None), [false, false, false]);
+        assert_eq!(on(Some(&item)), [true, true, false]);
+        item.original = Some(hoard_core::viewer::ViewerOriginal {
+            request: hoard_core::http::HttpRequest::new(
+                hoard_core::http::HttpMethod::Get,
+                "http://x/original".to_owned(),
+            ),
+            file_name: None,
+            media_type: None,
+            type_name: None,
+            size: 1,
+        });
+        assert_eq!(on(Some(&item)), [true, true, true]);
+        assert_eq!(item_actions_on(None)[2].0, "open-original");
+    }
 
     #[test]
     fn open_original_follows_open_with_and_is_hidden_while_off() {

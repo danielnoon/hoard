@@ -393,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn an_item_of_another_kind_shows_the_generic_file_icon() {
+    fn an_item_of_another_kind_shows_the_missing_image_icon() {
         assert_eq!(kind_icon(ItemKind::Other, false), "image-missing-symbolic");
         assert_eq!(kind_icon(ItemKind::Other, true), "image-missing-symbolic");
     }

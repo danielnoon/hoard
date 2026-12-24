@@ -213,27 +213,57 @@ pub fn toast(batch: &BatchSummary) -> Option<(String, bool)> {
     })
 }
 
-/// The notification at a batch's end with no window in front: its title, its body, and
-/// whether its button is Show Details (otherwise Show).
-pub fn notification(batch: &BatchSummary) -> Option<(String, Option<String>, bool)> {
+/// What a notification's button does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotificationButton {
+    /// Show: the Inbox.
+    Show,
+    /// Show Details: the list of files.
+    Details,
+    /// There is none; a click brings the window up.
+    NoButton,
+}
+
+/// The notification at a batch's end with no window in front: its title, its body and its
+/// button.
+pub fn notification(batch: &BatchSummary) -> Option<(String, Option<String>, NotificationButton)> {
+    let skipped = u64::from(batch.passed_over);
+    // The body ends with how many files were skipped.
+    let with_skipped = |body: Option<String>| match body {
+        _ if skipped == 0 => body,
+        Some(body) => Some(strings::notification_body_skipped(&body, skipped)),
+        None => Some(strings::notification_were_skipped(skipped)),
+    };
     if batch.failed > 0 {
         let body =
             (batch.added > 0).then(|| strings::notification_items_were_added(batch.added.into()));
         Some((
             strings::notification_files_not_added(batch.failed.into()),
-            body,
-            true,
+            with_skipped(body),
+            NotificationButton::Details,
         ))
     } else if batch.added > 0 {
         Some((
             strings::notification_items_added(batch.added.into()),
-            Some(strings::notification_in_the_inbox().to_owned()),
-            false,
+            with_skipped(Some(strings::notification_in_the_inbox().to_owned())),
+            NotificationButton::Show,
         ))
-    } else if batch.already_held > 0 && batch.cancelled == 0 {
-        Some((strings::notification_already_held().to_owned(), None, false))
-    } else {
+    } else if batch.cancelled > 0 {
         None
+    } else if batch.already_held > 0 {
+        Some((
+            strings::notification_already_held().to_owned(),
+            with_skipped(None),
+            NotificationButton::Show,
+        ))
+    } else {
+        (skipped > 0).then(|| {
+            (
+                strings::notification_files_skipped(skipped),
+                Some(strings::add_reason_not_media().to_owned()),
+                NotificationButton::NoButton,
+            )
+        })
     }
 }
 
@@ -678,53 +708,94 @@ mod tests {
             skipping(1, summary(0, 0, 0, 0)),
             alone("1 file skipped: Hoard takes pictures, video and sound")
         );
+        assert_eq!(skipping(5, summary(0, 2, 1, 0)), alone(all));
         assert_eq!(skipping(5, summary(0, 0, 0, 3)), None);
     }
 
     #[test]
     fn the_notification_has_a_title_a_body_and_a_button() {
+        use NotificationButton::{Details, NoButton, Show};
+        let skipping = |passed_over, mut summary: BatchSummary| {
+            summary.passed_over = passed_over;
+            notification(&summary)
+        };
+        let told = |title: &str, body: Option<&str>, button| {
+            Some((title.to_owned(), body.map(str::to_owned), button))
+        };
         assert_eq!(
             notification(&summary(12, 0, 0, 0)),
-            Some((
-                "12 Items Added".into(),
-                Some("They are in the Inbox".into()),
-                false
-            ))
+            told("12 Items Added", Some("They are in the Inbox"), Show)
         );
         assert_eq!(
             notification(&summary(1, 4, 0, 2)),
-            Some((
-                "1 Item Added".into(),
-                Some("They are in the Inbox".into()),
-                false
-            ))
+            told("1 Item Added", Some("They are in the Inbox"), Show)
         );
         assert_eq!(
             notification(&summary(10, 0, 2, 0)),
-            Some((
-                "2 Files Couldn't Be Added".into(),
-                Some("10 items were added".into()),
-                true
-            ))
+            told(
+                "2 Files Couldn't Be Added",
+                Some("10 items were added"),
+                Details
+            )
         );
         assert_eq!(
             notification(&summary(0, 0, 1, 0)),
-            Some(("1 File Couldn't Be Added".into(), None, true))
+            told("1 File Couldn't Be Added", None, Details)
         );
         assert_eq!(
             notification(&summary(0, 3, 0, 0)),
-            Some(("Already in the Library".into(), None, false))
+            told("Already in the Library", None, Show)
         );
         assert_eq!(
             notification(&summary(4, 1, 2, 3)),
-            Some((
-                "2 Files Couldn't Be Added".into(),
-                Some("4 items were added".into()),
-                true
-            ))
+            told(
+                "2 Files Couldn't Be Added",
+                Some("4 items were added"),
+                Details
+            )
         );
         assert_eq!(notification(&summary(0, 0, 0, 5)), None);
         assert_eq!(notification(&summary(0, 3, 0, 1)), None);
+
+        assert_eq!(
+            skipping(5, summary(12, 0, 0, 0)),
+            told(
+                "12 Items Added",
+                Some("They are in the Inbox. 5 files were skipped"),
+                Show
+            )
+        );
+        assert_eq!(
+            skipping(1, summary(10, 0, 2, 0)),
+            told(
+                "2 Files Couldn't Be Added",
+                Some("10 items were added. 1 file was skipped"),
+                Details
+            )
+        );
+        assert_eq!(
+            skipping(5, summary(0, 0, 1, 0)),
+            told(
+                "1 File Couldn't Be Added",
+                Some("5 files were skipped"),
+                Details
+            )
+        );
+        assert_eq!(
+            skipping(5, summary(0, 3, 0, 0)),
+            told("Already in the Library", Some("5 files were skipped"), Show)
+        );
+        let takes = Some("Hoard takes pictures, video and sound");
+        assert_eq!(
+            skipping(5, summary(0, 0, 0, 0)),
+            told("5 Files Skipped", takes, NoButton)
+        );
+        assert_eq!(
+            skipping(1, summary(0, 0, 0, 0)),
+            told("1 File Skipped", takes, NoButton)
+        );
+        assert_eq!(skipping(5, summary(0, 0, 0, 3)), None);
+        assert_eq!(skipping(5, summary(0, 3, 0, 1)), None);
     }
 
     #[test]

@@ -1874,7 +1874,7 @@ pub fn viewer_kind_sound() -> &'static str {
     "Sound"
 }
 
-/// GNOME viewer, the header's title for a file of another kind with no title and no file name; also the name of its type when none is known
+/// GNOME viewer, the header's title for a file of another kind with no title and no file name, and its Kind row in the details; also the name, in the toast shown while it is fetched, of a file that has none
 pub fn viewer_kind_file() -> &'static str {
     "File"
 }
@@ -2860,7 +2860,7 @@ pub fn add_reason_device_revoked() -> &'static str {
     "The library no longer knows this device"
 }
 
-/// Why a file could not be added: it is not a picture, video or sound. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added
+/// Why a file could not be added: it is not a picture, video or sound. One sentence, no full stop; after "Couldn't be added:" in GNOME's list of files being added; the body of GNOME's notification when a batch skipped files and did nothing else
 pub fn add_reason_not_media() -> &'static str {
     "Hoard takes pictures, video and sound"
 }
@@ -2922,6 +2922,33 @@ pub fn notification_files_not_added(count: u64) -> String {
         "1 File Couldn't Be Added".to_owned()
     } else {
         format!("{count} Files Couldn't Be Added")
+    }
+}
+
+/// GNOME notification of a batch in which a folder's files were skipped and nothing was added, failed or already in the library, its title
+pub fn notification_files_skipped(count: u64) -> String {
+    if count == 1 {
+        "1 File Skipped".to_owned()
+    } else {
+        format!("{count} Files Skipped")
+    }
+}
+
+/// GNOME notification of a batch in which some of a folder's files were skipped, its body when nothing else is in it
+pub fn notification_were_skipped(count: u64) -> String {
+    if count == 1 {
+        "1 file was skipped".to_owned()
+    } else {
+        format!("{count} files were skipped")
+    }
+}
+
+/// GNOME notification of a batch in which some of a folder's files were skipped, its body: what it says of the batch, such as They are in the Inbox, then how many were skipped
+pub fn notification_body_skipped(body: &str, count: u64) -> String {
+    if count == 1 {
+        format!("{body}. 1 file was skipped")
+    } else {
+        format!("{body}. {count} files were skipped")
     }
 }
 

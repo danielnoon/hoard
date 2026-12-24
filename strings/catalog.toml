@@ -1752,7 +1752,7 @@ note = "GNOME viewer, the header's title for a sound with no title and no file n
 text = "Sound"
 
 [viewer_kind_file]
-note = "GNOME viewer, the header's title for a file of another kind with no title and no file name; also the name of its type when none is known"
+note = "GNOME viewer, the header's title for a file of another kind with no title and no file name, and its Kind row in the details; also the name, in the toast shown while it is fetched, of a file that has none"
 text = "File"
 
 [viewer_previous]
@@ -2681,7 +2681,7 @@ note = "Why a file could not be added: the library has removed this device. One 
 text = "The library no longer knows this device"
 
 [add_reason_not_media]
-note = "Why a file could not be added: it is not a picture, video or sound. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added"
+note = "Why a file could not be added: it is not a picture, video or sound. One sentence, no full stop; after \"Couldn't be added:\" in GNOME's list of files being added; the body of GNOME's notification when a batch skipped files and did nothing else"
 text = "Hoard takes pictures, video and sound"
 
 [add_reason_not_convertible]
@@ -2727,6 +2727,25 @@ args = { count = "number" }
 one = "1 file couldn't be added"
 other = "{count} files couldn't be added"
 label = true
+
+[notification_files_skipped]
+note = "GNOME notification of a batch in which a folder's files were skipped and nothing was added, failed or already in the library, its title"
+args = { count = "number" }
+one = "1 file skipped"
+other = "{count} files skipped"
+label = true
+
+[notification_were_skipped]
+note = "GNOME notification of a batch in which some of a folder's files were skipped, its body when nothing else is in it"
+args = { count = "number" }
+one = "1 file was skipped"
+other = "{count} files were skipped"
+
+[notification_body_skipped]
+note = "GNOME notification of a batch in which some of a folder's files were skipped, its body: what it says of the batch, such as They are in the Inbox, then how many were skipped"
+args = { body = "text", count = "number" }
+one = "{body}. 1 file was skipped"
+other = "{body}. {count} files were skipped"
 
 [notification_items_were_added]
 note = "GNOME notification of a batch with files that could not be added and some that were, its body"

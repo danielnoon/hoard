@@ -351,6 +351,58 @@ impl ItemActions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hoard_core::grid::ItemKind;
+    use hoard_core::http::{HttpMethod, HttpRequest};
+    use hoard_core::viewer::{ViewerFile, ViewerOriginal};
+
+    fn request(url: &str) -> HttpRequest {
+        HttpRequest::new(HttpMethod::Get, url.to_owned())
+    }
+
+    fn item(original: Option<ViewerOriginal>) -> ViewerItem {
+        ViewerItem {
+            id: "1".to_owned(),
+            kind: ItemKind::Image,
+            title: None,
+            thumbnail: None,
+            file: Some(ViewerFile {
+                request: request("http://x/shown"),
+                file_name: Some("a.png".to_owned()),
+                media_type: Some("image/png".to_owned()),
+                type_name: None,
+                size: 1,
+                width: None,
+                height: None,
+                duration_ms: None,
+            }),
+            subtitles: Vec::new(),
+            cover: None,
+            original,
+            in_inbox: None,
+            trashed: None,
+        }
+    }
+
+    #[test]
+    fn each_of_an_items_files_has_its_own_request() {
+        let converted = item(Some(ViewerOriginal {
+            request: request("http://x/original"),
+            file_name: Some("a.jxl".to_owned()),
+            media_type: Some("image/jxl".to_owned()),
+            type_name: None,
+            size: 2,
+        }));
+        let url = |item, which| source(item, which).map(|file| file.request.url.clone());
+        assert_eq!(
+            url(&converted, Which::Shown).as_deref(),
+            Some("http://x/shown")
+        );
+        assert_eq!(
+            url(&converted, Which::Original).as_deref(),
+            Some("http://x/original")
+        );
+        assert_eq!(url(&item(None), Which::Original), None);
+    }
 
     #[test]
     fn a_newer_request_replaces_the_older() {

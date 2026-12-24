@@ -1110,18 +1110,23 @@ impl App {
             }
             return;
         }
-        let Some((title, body, details)) = progress::notification(batch) else {
+        let Some((title, body, button)) = progress::notification(batch) else {
             return;
         };
-        let (action, button) = if details {
-            ("app.show-uploads", strings::show_details())
-        } else {
-            ("app.show-inbox", strings::show())
+        let button = match button {
+            progress::NotificationButton::Show => Some(("app.show-inbox", strings::show())),
+            progress::NotificationButton::Details => {
+                Some(("app.show-uploads", strings::show_details()))
+            }
+            // With no default action a click activates the app, which shows the window.
+            progress::NotificationButton::NoButton => None,
         };
         let notification = gio::Notification::new(&title);
         notification.set_body(body.as_deref());
-        notification.set_default_action(action);
-        notification.add_button(button, action);
+        if let Some((action, label)) = button {
+            notification.set_default_action(action);
+            notification.add_button(label, action);
+        }
         self.application
             .send_notification(Some(BATCH_NOTIFICATION), &notification);
     }

@@ -729,7 +729,7 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   rotation, and an AVIF's alpha. Takes issues #105 and #109 (#108 is delivered by
   `items-ready`). Probing again (#106) waited until `formats-server` had settled what a
   probe does to a ready item (owner, 2026-12-16).
-- [ ] `probe-metadata` (large; after `formats-server`): the probe reads the metadata it
+- [x] `probe-metadata` (large; after `formats-server`): the probe reads the metadata it
   does not read yet ([decision 0092](decisions/0092-what-a-files-own-metadata-fills.md)):
   a photo's title, description, artist, rating and date from XMP, IPTC and EXIF, a
   sound's or video's description, and a sound's cover art, saved as its cover

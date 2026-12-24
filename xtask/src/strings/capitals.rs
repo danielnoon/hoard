@@ -7,10 +7,17 @@ const SMALL_WORDS: &[&str] = &[
     "so", "the", "to", "via", "yet",
 ];
 
-/// Raises a sentence-case text to title case: each word, and each part of a hyphenated
-/// word, starts with a capital, except the small words when neither first nor last. A
-/// word or part that does not start with a lowercase letter, a `{placeholder}` included,
-/// is left as it is. Punctuation around a word is ignored when it is looked up in the list.
+/// What parts a word, each part of which is capitalised on its own.
+const SEPARATORS: [char; 3] = ['-', '/', '–'];
+
+/// Raises a sentence-case text to title case: each word, and each part of a word split by
+/// a hyphen, a slash or an en dash, starts with a capital, except the small words when
+/// neither first nor last. A word or part that does not start with a lowercase letter, a
+/// `{placeholder}` included, or has a capital later in it ("iPhone"), is left as it is.
+/// Each part of a split word is judged on its own, by its own first letter and its own
+/// later capitals: "wi-Fi" gives "Wi-Fi", "iPhone-ready" gives "iPhone-Ready", and in
+/// "(mon–fri)" only "fri" is raised. Punctuation around a word is ignored when it is
+/// looked up in the list.
 pub fn title_case(text: &str) -> String {
     let words: Vec<&str> = text.split(' ').collect();
     let last = words.len() - 1;
@@ -21,10 +28,9 @@ pub fn title_case(text: &str) -> String {
             if index != 0 && index != last && SMALL_WORDS.contains(&bare(word)) {
                 (*word).to_owned()
             } else {
-                word.split('-')
+                word.split_inclusive(SEPARATORS)
                     .map(capitalize)
-                    .collect::<Vec<_>>()
-                    .join("-")
+                    .collect::<String>()
             }
         })
         .collect::<Vec<_>>()
@@ -36,11 +42,14 @@ fn bare(word: &str) -> &str {
     word.trim_matches(|c: char| !c.is_alphanumeric())
 }
 
-/// A word with its first character raised, if that is a lowercase letter.
+/// A word with its first character raised, if that is a lowercase letter and no capital
+/// follows it.
 fn capitalize(word: &str) -> String {
     let mut chars = word.chars();
     match chars.next() {
-        Some(first) if first.is_lowercase() => first.to_uppercase().chain(chars).collect(),
+        Some(first) if first.is_lowercase() && !chars.as_str().contains(char::is_uppercase) => {
+            first.to_uppercase().chain(chars).collect()
+        }
         _ => word.to_owned(),
     }
 }
@@ -78,6 +87,25 @@ mod tests {
     fn each_part_of_a_hyphenated_word_is_capitalised() {
         raises("self-test", "Self-Test");
         raises("run a self-test now", "Run a Self-Test Now");
+    }
+
+    #[test]
+    fn each_side_of_a_slash_or_an_en_dash_is_capitalised() {
+        raises("show/hide sidebar", "Show/Hide Sidebar");
+        raises("sort a–z", "Sort A–Z");
+    }
+
+    #[test]
+    fn a_part_with_a_capital_inside_is_left_alone() {
+        raises("open on iPhone", "Open on iPhone");
+        raises("use iPhone/iPad", "Use iPhone/iPad");
+    }
+
+    #[test]
+    fn each_part_of_a_split_word_is_judged_on_its_own() {
+        raises("wi-Fi", "Wi-Fi");
+        raises("iPhone-ready", "iPhone-Ready");
+        raises("open (mon–fri)", "Open (mon–Fri)");
     }
 
     #[test]

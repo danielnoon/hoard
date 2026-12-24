@@ -3,8 +3,6 @@
 <resources>
     <!-- The app's name: the Android launcher label, the Android first pairing screen's title, and GNOME's window title, sidebar title and About dialog -->
     <string name="app_name">Hoard</string>
-    <!-- Not shown yet. The version the Rust core reports, after the core's name -->
-    <string name="core_version">hoard-core %1$s</string>
     <!-- Android first pairing screen, under the app's name, on a device with a camera -->
     <string name="first_pairing_body">Pair this device with a library to browse it. Scan the code shown by a device that is already paired, or by an invite.</string>
     <!-- Android first pairing screen, under the app's name, on a device with no camera -->

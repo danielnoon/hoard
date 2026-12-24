@@ -771,11 +771,11 @@ libraries, and the view-models that follow hang off it. Making it fails with
 called inside an async runtime (it reads the bundled server before it answers). The
 secret store is never called with the libraries' state locked, so a store that calls
 back into `HoardCore` does not deadlock. The exported surface so far is
-`core_version()`, which no app calls any more, `pairing_link(text)` (`None` for text
-that is not a pairing link, else a `LinkRead`: `Addresses`, the normalized addresses the
-link names, in its order, a repeated one once and the first eight at most, so an app can tell a link, and which addresses it may need a permission for,
-before any request; or `OlderLibrary` for a link with `at` and no `to`, which an app
-lets through as a link and `look` answers with `UpdateServer`, asking nothing) and
+`pairing_link(text)` (`None` for text that is not a pairing link; `Addresses`, the
+normalized addresses the link names, in its order, a repeated one once and the first
+eight at most, so an app can tell a link, and which addresses it may need a permission
+for, before any request; or `OlderLibrary` for a link with `at` and no `to`, which an
+app lets through as a link and `look` answers with `UpdateServer`, asking nothing) and
 `HoardCore`:
 
 - `state()` is a `LibrariesState`: `libraries` (`LibraryEntry`: `id`, `name`, `address`

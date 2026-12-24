@@ -9,11 +9,6 @@ pub fn app_name() -> &'static str {
     "Hoard"
 }
 
-/// Not shown yet. The version the Rust core reports, after the core's name
-pub fn core_version(version: &str) -> String {
-    format!("hoard-core {version}")
-}
-
 /// Android first pairing screen, under the app's name, on a device with a camera
 pub fn first_pairing_body() -> &'static str {
     "Pair this device with a library to browse it. Scan the code shown by a device that is already paired, or by an invite."

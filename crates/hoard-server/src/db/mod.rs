@@ -4,6 +4,7 @@
 //! Queries are functions in the module of their area, taking `&Connection` to read or
 //! `&Transaction` to write, and run inside [`Database::read`] or [`Database::write`].
 
+mod copies;
 pub mod migrations;
 
 use std::collections::{HashMap, HashSet};
@@ -16,6 +17,8 @@ use rusqlite::hooks::Action;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use tokio::sync::{Mutex, Notify, OwnedSemaphorePermit, Semaphore};
 
+pub use copies::CopyError;
+pub(crate) use copies::folder as copies_folder;
 use migrations::{MIGRATIONS, Migration, MigrationError};
 
 /// An error from SQLite. A read's or write's closure may return its own error type
@@ -60,10 +63,28 @@ impl Database {
         };
         let mut writer = Connection::open(path).map_err(sqlite)?;
         configure(&writer, false).map_err(sqlite)?;
+        // A database that already holds a library is copied before it is migrated. A
+        // version outside this range has nothing pending, or is one `migrate` refuses.
+        let found = migrations::version(&writer).map_err(sqlite)?;
+        let pending =
+            usize::try_from(found).is_ok_and(|version| (1..migrations.len()).contains(&version));
+        let copy = pending
+            .then(|| copies::write(&writer, path, found))
+            .transpose()
+            .map_err(|source| OpenError::Copy {
+                path: path.to_owned(),
+                source,
+            })?;
         migrations::migrate(&mut writer, migrations).map_err(|source| OpenError::Migration {
             path: path.to_owned(),
             source,
         })?;
+        // Only now: after a migration that failed, every copy stays.
+        if let Some(copy) = copy
+            && let Err(error) = copies::prune(path, copies::KEPT, &copy)
+        {
+            tracing::warn!("could not remove old copies of the database: {error}");
+        }
         let inserts = Arc::new(Inserts::default());
         let written = inserts.written.clone();
         writer
@@ -406,6 +427,11 @@ pub enum OpenError {
         path: PathBuf,
         source: MigrationError,
     },
+    /// The copy made before migrating could not be written; nothing was migrated.
+    Copy {
+        path: PathBuf,
+        source: CopyError,
+    },
 }
 
 impl fmt::Display for OpenError {
@@ -421,6 +447,7 @@ impl fmt::Display for OpenError {
                 );
             }
             OpenError::Migration { path, source } => (path, source),
+            OpenError::Copy { path, source } => (path, source),
         };
         write!(
             f,
@@ -436,12 +463,16 @@ impl std::error::Error for OpenError {
             OpenError::Sqlite { source, .. } => Some(source),
             OpenError::NotWal { .. } => None,
             OpenError::Migration { source, .. } => Some(source),
+            OpenError::Copy { source, .. } => Some(source),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::PermissionsExt;
     use std::sync::Barrier;
     use std::sync::mpsc;
 
@@ -1017,5 +1048,287 @@ mod tests {
             .pragma_query_value(None, "journal_mode", |row| row.get(0))
             .unwrap();
         assert_eq!(mode, "delete");
+    }
+
+    const EXTRA: Migration = Migration {
+        name: "0002-extra",
+        sql: "CREATE TABLE extra (x INTEGER) STRICT;",
+    };
+
+    /// A library's database at version 1, holding 7 in `counter`, and closed.
+    fn at_version_1(scratch: &Scratch) -> PathBuf {
+        let path = scratch.path().join(FILE);
+        drop(open(scratch));
+        Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE counter SET n = 7", [])
+            .unwrap();
+        path
+    }
+
+    /// The names in the database's `backups/`, sorted.
+    fn backups(scratch: &Scratch) -> Vec<String> {
+        let mut names: Vec<_> = std::fs::read_dir(scratch.path().join("backups"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn version_and_extra(path: &Path) -> (i64, bool) {
+        let connection = Connection::open(path).unwrap();
+        let extra = connection.table_exists(None, "extra").unwrap();
+        (migrations::version(&connection).unwrap(), extra)
+    }
+
+    #[test]
+    fn pending_migrations_copy_the_database_as_it_was_first() {
+        let scratch = Scratch::new();
+        let path = at_version_1(&scratch);
+        drop(Database::open_with(&path, &[COUNTER, EXTRA]).unwrap());
+
+        let copy = scratch.path().join("backups").join("hoard-0001.db");
+        assert_eq!(version_and_extra(&copy), (1, false));
+        assert_eq!(count(&Connection::open(&copy).unwrap()).unwrap(), 7);
+        assert_eq!(version_and_extra(&path), (2, true));
+        let folder = std::fs::metadata(scratch.path().join("backups")).unwrap();
+        assert_eq!(folder.permissions().mode() & 0o777, 0o700);
+    }
+
+    #[test]
+    fn a_library_whose_folder_is_not_utf_8_is_copied() {
+        let scratch = Scratch::new();
+        let library = scratch.path().join(OsStr::from_bytes(b"\xff"));
+        std::fs::create_dir(&library).unwrap();
+        let path = library.join(FILE);
+        drop(Database::open_with(&path, &[COUNTER]).unwrap());
+        drop(Database::open_with(&path, &[COUNTER, EXTRA]).unwrap());
+        let copy = library.join("backups").join("hoard-0001.db");
+        assert_eq!(version_and_extra(&copy), (1, false));
+    }
+
+    #[test]
+    fn a_new_library_is_not_copied() {
+        let scratch = Scratch::new();
+        drop(Database::open_with(&scratch.path().join(FILE), &[COUNTER, EXTRA]).unwrap());
+        assert!(!scratch.path().join("backups").exists());
+    }
+
+    #[test]
+    fn a_database_with_nothing_pending_is_not_copied() {
+        let scratch = Scratch::new();
+        at_version_1(&scratch);
+        drop(open(&scratch));
+        assert!(!scratch.path().join("backups").exists());
+    }
+
+    #[test]
+    fn a_database_of_an_unknown_version_is_refused_and_not_copied() {
+        let scratch = Scratch::new();
+        let path = at_version_1(&scratch);
+        let refused = |version: i64| {
+            Connection::open(&path)
+                .unwrap()
+                .pragma_update(None, "user_version", version)
+                .unwrap();
+            let error = Database::open_with(&path, &[COUNTER, EXTRA]).unwrap_err();
+            assert!(!scratch.path().join("backups").exists());
+            match error {
+                OpenError::Migration { source, .. } => source,
+                error => panic!("{error}"),
+            }
+        };
+        assert!(matches!(
+            refused(3),
+            MigrationError::TooNew { found: 3, .. }
+        ));
+        assert!(matches!(refused(-1), MigrationError::Unknown { found: -1 }));
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_written_stops_the_open_before_any_migration() {
+        let scratch = Scratch::new();
+        let path = at_version_1(&scratch);
+        std::fs::write(scratch.path().join("backups"), b"").unwrap();
+        let error = Database::open_with(&path, &[COUNTER, EXTRA]).unwrap_err();
+        assert!(matches!(error, OpenError::Copy { .. }), "{error:?}");
+        assert!(error.to_string().contains("copy"), "{error}");
+        assert_eq!(version_and_extra(&path), (1, false));
+    }
+
+    #[test]
+    fn a_copy_that_fails_part_way_leaves_no_temporary_file_or_journal() {
+        let scratch = Scratch::new();
+        let path = at_version_1(&scratch);
+        let mut connection = Connection::open(&path).unwrap();
+        // More than SQLite's page cache holds, so that the copy is written as it goes.
+        connection
+            .execute_batch(
+                "CREATE TABLE big (b BLOB) STRICT;
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 8)
+                 INSERT INTO big SELECT randomblob(1048576) FROM n;",
+            )
+            .unwrap();
+        let folder = scratch.path().join("backups");
+        let temporary = folder.join("hoard-0001.db.tmp");
+        let journal = folder.join("hoard-0001.db.tmp-journal");
+        // Stops the copy once some of it is written, with a journal beside it, as a full
+        // disk leaves them.
+        connection
+            .progress_handler(
+                1,
+                Some(move || {
+                    let there = std::fs::metadata(&temporary).is_ok_and(|file| file.len() > 0);
+                    if there {
+                        std::fs::write(&journal, b"cut off").unwrap();
+                    }
+                    there
+                }),
+            )
+            .unwrap();
+        let error = copies::write(&connection, &path, 1).unwrap_err();
+        assert!(error.to_string().contains("interrupted"), "{error}");
+        assert_eq!(backups(&scratch), [""; 0]);
+    }
+
+    #[test]
+    fn a_copy_that_cannot_take_its_name_leaves_no_temporary_file() {
+        let scratch = Scratch::new();
+        let path = at_version_1(&scratch);
+        // A file cannot be renamed onto a directory.
+        std::fs::create_dir_all(scratch.path().join("backups").join("hoard-0001.db")).unwrap();
+        let error = Database::open_with(&path, &[COUNTER, EXTRA]).unwrap_err();
+        assert!(matches!(error, OpenError::Copy { .. }), "{error:?}");
+        assert_eq!(backups(&scratch), ["hoard-0001.db"]);
+        assert_eq!(version_and_extra(&path), (1, false));
+    }
+
+    #[test]
+    fn the_copy_just_made_is_kept_though_three_of_higher_versions_are_there() {
+        let scratch = Scratch::new();
+        let path = at_version_1(&scratch);
+        let folder = scratch.path().join("backups");
+        std::fs::create_dir(&folder).unwrap();
+        for name in ["hoard-0002.db", "hoard-0003.db", "hoard-0004.db"] {
+            std::fs::write(folder.join(name), b"").unwrap();
+        }
+        drop(Database::open_with(&path, &[COUNTER, EXTRA]).unwrap());
+        assert_eq!(
+            backups(&scratch),
+            ["hoard-0001.db", "hoard-0003.db", "hoard-0004.db"]
+        );
+    }
+
+    #[test]
+    fn a_failing_migration_leaves_the_copy_and_nothing_is_pruned() {
+        let scratch = Scratch::new();
+        let path = at_version_1(&scratch);
+        let folder = scratch.path().join("backups");
+        std::fs::create_dir(&folder).unwrap();
+        for name in ["hoard-0002.db", "hoard-0003.db", "hoard-0004.db"] {
+            std::fs::write(folder.join(name), b"").unwrap();
+        }
+        let broken = Migration {
+            name: "0002-broken",
+            sql: "CREATE TABLE nonsense (",
+        };
+        let error = Database::open_with(&path, &[COUNTER, broken]).unwrap_err();
+        assert!(matches!(error, OpenError::Migration { .. }), "{error:?}");
+        assert_eq!(
+            backups(&scratch),
+            [
+                "hoard-0001.db",
+                "hoard-0002.db",
+                "hoard-0003.db",
+                "hoard-0004.db"
+            ]
+        );
+        assert_eq!(version_and_extra(&folder.join("hoard-0001.db")), (1, false));
+    }
+
+    #[test]
+    fn only_the_three_newest_copies_remain_and_other_files_are_left() {
+        let scratch = Scratch::new();
+        let path = scratch.path().join(FILE);
+        let steps: Vec<_> = [
+            "CREATE TABLE a (x INTEGER) STRICT;",
+            "CREATE TABLE b (x INTEGER) STRICT;",
+            "CREATE TABLE c (x INTEGER) STRICT;",
+            "CREATE TABLE d (x INTEGER) STRICT;",
+            "CREATE TABLE e (x INTEGER) STRICT;",
+        ]
+        .map(|sql| Migration { name: "step", sql })
+        .into();
+        drop(Database::open_with(&path, &steps[..1]).unwrap());
+        let folder = scratch.path().join("backups");
+        std::fs::create_dir(&folder).unwrap();
+        let others = [
+            "hoard-.db",
+            "hoard-0000.db.bak",
+            "hoard-0000.db.tmp",
+            "hoard-+1.db",
+            "hoard-old.db",
+            "notes.txt",
+        ];
+        for name in others {
+            std::fs::write(folder.join(name), b"").unwrap();
+        }
+        for known in 2..=steps.len() {
+            drop(Database::open_with(&path, &steps[..known]).unwrap());
+        }
+        let mut expected = others.to_vec();
+        expected.extend(["hoard-0002.db", "hoard-0003.db", "hoard-0004.db"]);
+        expected.sort();
+        assert_eq!(backups(&scratch), expected);
+    }
+
+    #[test]
+    fn copies_are_newest_by_version_number_not_by_name() {
+        let scratch = Scratch::new();
+        let folder = scratch.path().join("backups");
+        std::fs::create_dir(&folder).unwrap();
+        for version in ["3", "9999", "10000", "0002", "10"] {
+            std::fs::write(folder.join(format!("hoard-{version}.db")), b"").unwrap();
+        }
+        let made = folder.join("hoard-0002.db");
+        copies::prune(&scratch.path().join(FILE), 3, &made).unwrap();
+        assert_eq!(
+            backups(&scratch),
+            ["hoard-0002.db", "hoard-10000.db", "hoard-9999.db"]
+        );
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_pruned_does_not_stop_the_open() {
+        let scratch = Scratch::new();
+        let path = at_version_1(&scratch);
+        let folder = scratch.path().join("backups");
+        // A directory under a copy's name cannot be removed as a file, even by root.
+        std::fs::create_dir_all(folder.join("hoard-0000.db")).unwrap();
+        for name in ["hoard-0002.db", "hoard-0003.db"] {
+            std::fs::write(folder.join(name), b"").unwrap();
+        }
+        drop(Database::open_with(&path, &[COUNTER, EXTRA]).unwrap());
+        assert_eq!(version_and_extra(&path), (2, true));
+        assert!(folder.join("hoard-0000.db").exists());
+    }
+
+    #[test]
+    fn a_copy_replaces_what_an_earlier_run_left_and_leaves_no_temporary_file() {
+        let scratch = Scratch::new();
+        let path = at_version_1(&scratch);
+        let folder = scratch.path().join("backups");
+        std::fs::create_dir(&folder).unwrap();
+        for name in [
+            "hoard-0001.db",
+            "hoard-0001.db.tmp",
+            "hoard-0001.db.tmp-journal",
+        ] {
+            std::fs::write(folder.join(name), b"cut off").unwrap();
+        }
+        drop(Database::open_with(&path, &[COUNTER, EXTRA]).unwrap());
+        assert_eq!(backups(&scratch), ["hoard-0001.db"]);
+        assert_eq!(version_and_extra(&folder.join("hoard-0001.db")), (1, false));
     }
 }

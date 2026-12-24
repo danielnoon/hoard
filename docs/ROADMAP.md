@@ -817,14 +817,14 @@ design is [tooling.md](design/tooling.md#the-flatpak-remote),
 [gnome.md](design/gnome.md#installing-and-updating) and
 [server.md](design/server.md#migrations).
 
-- [ ] `migration-copy` (medium): before the server applies pending migrations to a
+- [x] `migration-copy` (medium): before the server applies pending migrations to a
   database that already holds a library, it writes a copy of the database into the
   library and migrates only once the copy is complete; a copy it cannot write stops
   the server; it keeps the newest few
   ([decision 0100](decisions/0100-the-server-copies-the-database-before-it-migrates.md)).
   [server.md](design/server.md#migrations) gains the copies' folder and names and the
   steps that put one back.
-- [ ] `flatpak-remote` (large; after `migration-copy`, and after the owner has turned
+- [x] `flatpak-remote` (large; after `migration-copy`, and after the owner has turned
   Pages on and added the key): after a push to `main`, a publishing workflow commits
   the `flatpak` job's build to the app's `main` branch in a signed OSTree repository,
   restores what the remote already holds, and deploys it to GitHub Pages with a
@@ -835,7 +835,9 @@ design is [tooling.md](design/tooling.md#the-flatpak-remote),
   being refused the key. The slice writes the owner's exact steps for Pages, the
   environment and the key, and waits for them. Large for who can reach the signing
   key, which is a security check.
-- [ ] `flatpak-stable` (medium; after `flatpak-remote`): a pushed tag `v*` on a commit
+- [ ] `flatpak-stable` (medium; after `flatpak-remote` has merged and its first
+  publication has been seen, in a pull request of its own: the owner's choice,
+  2026-12-24, because the publishing workflow exists only once it is on `main`): a pushed tag `v*` on a commit
   of `main` republishes the app's `stable` branch and leaves `main` in place, a push
   to `main` leaves `stable`, and a tag on a commit that is not on `main` publishes
   nothing; the README and [gnome.md](design/gnome.md#installing-and-updating) give

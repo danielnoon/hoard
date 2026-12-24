@@ -228,6 +228,12 @@ impl Shared {
         self.secrets
             .set(key.clone(), paired.token.as_str().to_owned())
             .map_err(|error| failed(error.to_string()))?;
+        // Kept under the new id before it is announced, since a listener reads it then. A
+        // failure leaves the place or the orders behind, which does no harm.
+        let copied = replaced
+            .iter()
+            .filter(|old| old.record.id != id)
+            .any(|old| self.kept.copy(&old.record.id, &id).unwrap_or(false));
         let is_replaced =
             |listed: &Entry| replaced.iter().any(|old| old.record.id == listed.record.id);
         let committed = self.commit(|state| {
@@ -247,6 +253,9 @@ impl Shared {
                 Some(before) => self.secrets.set(key, before),
                 None => self.secrets.remove(key),
             };
+            if copied {
+                let _ = self.kept.forget(&id);
+            }
             return Err(failed(detail));
         }
 
@@ -256,7 +265,7 @@ impl Shared {
             } else {
                 // A failure leaves a token or a place kept for a library no longer listed,
                 // which does no harm.
-                let _ = self.kept.rename(&old.record.id, &id);
+                let _ = self.kept.forget(&old.record.id);
                 let old_key = pairing::token_key(&old.record.id);
                 let token = self.secrets.get(old_key.clone()).ok().flatten();
                 let _ = self.secrets.remove(old_key);
@@ -819,7 +828,12 @@ impl HoardCore {
                     })?;
                 shared
                     .commit(
-                        |state| match state.entries.iter_mut().find(|e| e.record.id == id) {
+                        // A library paired again meanwhile is another device now.
+                        |state| match state
+                            .entries
+                            .iter_mut()
+                            .find(|e| e.record.id == id && e.device_id == entry.device_id)
+                        {
                             Some(listed) => {
                                 listed.record.device_name = device.name;
                                 (true, Ok(listed.record.clone()))

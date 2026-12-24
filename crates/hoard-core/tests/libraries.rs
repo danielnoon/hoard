@@ -1085,6 +1085,46 @@ async fn pairing_replaces_every_entry_without_an_id_at_an_address_of_the_link() 
     harness.stop().await;
 }
 
+#[tokio::test]
+async fn an_entry_with_the_id_and_one_without_are_replaced_together() {
+    let harness = Harness::start().await;
+    let base = harness.base();
+    let dir = Scratch::new();
+    let secrets = Arc::new(MemorySecretStore::new());
+    let (device_id, old) = old_device(&harness, &secrets).await;
+    write_version_1(&dir, &[&base], device_id);
+    let path = dir.path().join("device/libraries.json");
+    let one = {
+        let core = core_in(&dir, harness.tcp(), &secrets);
+        core.shell().keep_last_shown(Place::Inbox, 7).unwrap();
+        // The link names no address the old entry has, so both are listed after.
+        let other = harness.base().replace("127.0.0.1", "localhost");
+        let link = link_naming(&harness, &[&other]).await;
+        let one = core.pair(link, "One".into()).await.unwrap();
+        assert_eq!(core.state().libraries.len(), 2);
+        core.shell().keep_last_shown(Place::Trash, 9).unwrap();
+        one
+    };
+    let by_id = ApiClient::paired(harness.tcp(), one.address.clone(), &one.id, &*secrets).unwrap();
+    let core = core_in(&dir, harness.tcp(), &secrets);
+    let kept = core.shell().last_shown();
+    assert!(kept.is_some());
+
+    let link = link_naming(&harness, &[&base]).await;
+    let two = core.pair(link, "Two".into()).await.unwrap();
+    assert_eq!(core.state().libraries, std::slice::from_ref(&two));
+    // What was kept of the entry with the ID stays; the other's goes.
+    assert_eq!(core.shell().last_shown(), kept);
+    let file = std::fs::read_to_string(dir.path().join("device/kept.json")).unwrap();
+    assert!(!file.contains(&base), "{file}");
+    assert_eq!(secrets.get(pairing::token_key(&base)).unwrap(), None);
+    let file = std::fs::read_to_string(path).unwrap();
+    assert!(file.contains(&two.id), "{file}");
+    revoked(&old).await;
+    revoked(&by_id).await;
+    harness.stop().await;
+}
+
 /// A machine that says it is the library `library_id` and takes any code.
 async fn impostor(library_id: &str) -> ScriptedServer {
     let info = serde_json::to_string(&ServerInfo {

@@ -135,7 +135,7 @@ class LibraryFrameLogicTest {
         // The stream's next attempt hangs, and a thumbnail arrives, by the app's own client.
         http.holdStream = CompletableDeferred()
         val before = seen.size
-        core.answered("$library/api/items/1/files/ab/thumbnails/256", 200u)
+        core.answered("${address("10.0.0.5")}/api/items/1/files/ab/thumbnails/256", 200u)
         waitUntil { seen.drop(before).any { it.shell.connection == ShellConnection.Connecting } }
         val after = seen.drop(before).first { it.shell.connection == ShellConnection.Connecting }
         assertEquals(FramePage.None, after.pageFor(view(true), false))

@@ -10,6 +10,8 @@ use crate::strings;
 const COLLECTION: &str = "collection";
 /// The target of the sort that is Random.
 const RANDOM: &str = "random";
+/// The target of the sort that is Date Trashed.
+const TRASHED: &str = "trashed";
 /// What a field's target starts with: the prefix keeps a custom key such as `random` apart
 /// from Random.
 const FIELD: &str = "field:";
@@ -17,24 +19,26 @@ const FIELD: &str = "field:";
 /// What a sort's action target names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
+    Trashed,
     Collection,
     Random,
     Field(String),
 }
 
-/// The action target of `order`; none for the Trash's order, which is never offered.
-pub fn target(order: &GridOrder) -> Option<String> {
+/// The action target of `order`.
+pub fn target(order: &GridOrder) -> String {
     match order {
-        GridOrder::Collection => Some(COLLECTION.to_owned()),
-        GridOrder::Random { .. } => Some(RANDOM.to_owned()),
-        GridOrder::Field { key, .. } => Some(format!("{FIELD}{key}")),
-        GridOrder::Trashed { .. } => None,
+        GridOrder::Collection => COLLECTION.to_owned(),
+        GridOrder::Random { .. } => RANDOM.to_owned(),
+        GridOrder::Field { key, .. } => format!("{FIELD}{key}"),
+        GridOrder::Trashed { .. } => TRASHED.to_owned(),
     }
 }
 
 /// The sort a target names, none for text that is no target.
 pub fn parse_target(text: &str) -> Option<Target> {
     match text {
+        TRASHED => Some(Target::Trashed),
         COLLECTION => Some(Target::Collection),
         RANDOM => Some(Target::Random),
         _ => text
@@ -43,11 +47,12 @@ pub fn parse_target(text: &str) -> Option<Target> {
     }
 }
 
-/// Whether a place has an order to choose: All, the Inbox, a collection and a tag.
+/// Whether a place has an order to choose: All, the Inbox, a collection, a tag and the
+/// Trash.
 pub fn offers_orders(place: Place) -> bool {
     matches!(
         place,
-        Place::All | Place::Inbox | Place::Collection { .. } | Place::Tag { .. }
+        Place::All | Place::Inbox | Place::Collection { .. } | Place::Tag { .. } | Place::Trash
     )
 }
 
@@ -187,6 +192,12 @@ pub fn options(state: &GridState) -> Option<Options> {
     }
     let order = in_force(state)?;
     let mut sorts = Vec::new();
+    if state.trashed_order {
+        sorts.push(SortRow {
+            target: TRASHED.to_owned(),
+            name: strings::sort_trashed().to_owned(),
+        });
+    }
     if state.own_order {
         sorts.push(SortRow {
             target: COLLECTION.to_owned(),
@@ -205,7 +216,7 @@ pub fn options(state: &GridState) -> Option<Options> {
         GridOrder::Field { key, .. } => {
             field_of(state, key).map(|field| format!("{FIELD}{}", field.key))
         }
-        other => target(other),
+        other => Some(target(other)),
     };
     let pair = |kind, descending| {
         let (desc, asc) = words(kind);
@@ -237,6 +248,8 @@ pub fn options(state: &GridState) -> Option<Options> {
 pub fn choose(state: &GridState, target: &Target, seed: impl FnOnce() -> u32) -> Option<GridOrder> {
     let order = in_force(state);
     match target {
+        Target::Trashed => (!matches!(order, Some(GridOrder::Trashed { .. })))
+            .then_some(GridOrder::Trashed { descending: true }),
         Target::Collection => {
             (!matches!(order, Some(GridOrder::Collection))).then_some(GridOrder::Collection)
         }
@@ -407,6 +420,52 @@ mod tests {
         assert_eq!(options.direction, DirectionRow::None);
     }
 
+    fn trash(order: GridOrder) -> GridState {
+        let mut state = state(Place::Trash, Some(order));
+        state.trashed_order = true;
+        state.default_order = Some(GridOrder::Trashed { descending: true });
+        state
+    }
+
+    #[test]
+    fn the_trash_lists_date_trashed_first_and_then_every_other_order() {
+        let state = trash(GridOrder::Trashed { descending: true });
+        let options = options(&state).unwrap();
+        assert_eq!(options.sorts[0].target, "trashed");
+        assert_eq!(options.sorts[0].name, "Date Trashed");
+        // The sortable fields and Random after it.
+        assert_eq!(options.sorts.len(), sortable().len() + 2);
+        assert_eq!(options.sorts[1].target, "field:title");
+        assert_eq!(options.chosen.as_deref(), Some("trashed"));
+        assert_eq!(
+            options.direction,
+            DirectionRow::Pair {
+                descending: "Newest First",
+                ascending: "Oldest First",
+                ascending_first: false,
+                chosen_descending: true,
+            }
+        );
+    }
+
+    #[test]
+    fn date_trashed_and_the_other_orders_are_chosen_and_come_back_from() {
+        let newest = Some(GridOrder::Trashed { descending: true });
+        let trashed = trash(GridOrder::Trashed { descending: false });
+        assert_eq!(choose(&trashed, &Target::Trashed, || 1), None);
+        assert_eq!(
+            choose(&trashed, &Target::Field("title".into()), || 1),
+            Some(by("title", false))
+        );
+        assert_eq!(
+            choose(&trashed, &Target::Random, || 7),
+            Some(GridOrder::Random { seed: 7 })
+        );
+        for other in [by("title", false), GridOrder::Random { seed: 7 }] {
+            assert_eq!(choose(&trash(other), &Target::Trashed, || 1), newest);
+        }
+    }
+
     #[test]
     fn a_random_order_offers_shuffle_again_and_chooses_random() {
         let state = state(Place::Inbox, Some(GridOrder::Random { seed: 9 }));
@@ -460,19 +519,18 @@ mod tests {
     #[test]
     fn no_order_known_or_a_place_without_orders_offers_none() {
         assert_eq!(options(&state(Place::All, None)), None);
-        let mut state_ = state(Place::Tags, Some(by("title", false)));
-        assert_eq!(options(&state_), None);
-        state_.place = Place::Trash;
+        let state_ = state(Place::Tags, Some(by("title", false)));
         assert_eq!(options(&state_), None);
         for place in [
             Place::All,
             Place::Inbox,
             Place::Collection { id: 1 },
             Place::Tag { id: 1 },
+            Place::Trash,
         ] {
             assert!(offers_orders(place));
         }
-        for place in [Place::Tags, Place::Trash, Place::Collections] {
+        for place in [Place::Tags, Place::Collections] {
             assert!(!offers_orders(place));
         }
     }
@@ -516,8 +574,9 @@ mod tests {
             GridOrder::Random { seed: 4 },
             by("title", false),
             by("random", true),
+            GridOrder::Trashed { descending: true },
         ] {
-            let text = target(&order).unwrap();
+            let text = target(&order);
             let parsed = parse_target(&text).unwrap();
             assert_eq!(
                 parsed,
@@ -525,11 +584,10 @@ mod tests {
                     GridOrder::Collection => Target::Collection,
                     GridOrder::Random { .. } => Target::Random,
                     GridOrder::Field { key, .. } => Target::Field(key),
-                    GridOrder::Trashed { .. } => unreachable!(),
+                    GridOrder::Trashed { .. } => Target::Trashed,
                 }
             );
         }
-        assert_eq!(target(&GridOrder::Trashed { descending: true }), None);
         assert_eq!(parse_target(""), None);
         assert_eq!(parse_target("field"), None);
     }

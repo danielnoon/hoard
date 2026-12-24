@@ -17,6 +17,7 @@ pub enum Place {
     All,
     Inbox,
     Tags,
+    Trash,
     Collection { id: i64, name: String },
 }
 
@@ -27,6 +28,7 @@ impl Place {
             Place::All => strings::place_all().to_owned(),
             Place::Inbox => strings::place_inbox().to_owned(),
             Place::Tags => strings::place_tags().to_owned(),
+            Place::Trash => strings::place_trash().to_owned(),
             Place::Collection { name, .. } => name.clone(),
         }
     }
@@ -37,6 +39,7 @@ impl Place {
             Place::All => Top::All,
             Place::Inbox => Top::Inbox,
             Place::Tags => Top::Tags,
+            Place::Trash => Top::Trash,
             Place::Collection { id, .. } => Top::Collection(*id),
         }
     }
@@ -48,21 +51,21 @@ pub fn core_place(place: &Place) -> shell::Place {
         Place::All => shell::Place::All,
         Place::Inbox => shell::Place::Inbox,
         Place::Tags => shell::Place::Tags,
+        Place::Trash => shell::Place::Trash,
         Place::Collection { id, .. } => shell::Place::Collection { id: *id },
     }
 }
 
 /// The place to show for one the shell kept, and the sidebar's row to choose for it now:
-/// a tag's is Tags; a collection's is left to `Sidebar::follow` once its path is read;
-/// the places the app never shows (the Trash, the collections' top level) give All.
+/// a tag's is Tags; a collection's is left to `Sidebar::follow` once its path is read, and
+/// the Trash's once the role gives its row; the collections' top level, which the app
+/// never shows, gives All.
 pub fn restore(place: shell::Place) -> (shell::Place, Option<Place>) {
     match place {
         shell::Place::Inbox => (place, Some(Place::Inbox)),
         shell::Place::Tags | shell::Place::Tag { .. } => (place, Some(Place::Tags)),
-        shell::Place::Collection { .. } => (place, None),
-        shell::Place::All | shell::Place::Trash | shell::Place::Collections => {
-            (shell::Place::All, Some(Place::All))
-        }
+        shell::Place::Collection { .. } | shell::Place::Trash => (place, None),
+        shell::Place::All | shell::Place::Collections => (shell::Place::All, Some(Place::All)),
     }
 }
 
@@ -79,6 +82,8 @@ pub struct CollectionRow {
 pub struct Rows {
     /// The Inbox's count, only above zero.
     pub inbox_count: Option<u64>,
+    /// Whether the role can see the Trash: its row ends the first section.
+    pub trash: bool,
     /// The collections in the state's order; none while they are unread.
     pub collections: Vec<CollectionRow>,
     /// Whether the role can make a collection: the Collections heading has its plus.
@@ -94,6 +99,7 @@ pub fn rows(state: &ShellState) -> Rows {
     let can_make = state.abilities.make_collection;
     Rows {
         can_make,
+        trash: state.abilities.see_trash,
         placeholder: can_make && state.collections.as_ref().is_some_and(Vec::is_empty),
         inbox_count: state.inbox_count.filter(|count| *count > 0),
         collections: state
@@ -118,6 +124,7 @@ pub fn rows(state: &ShellState) -> Rows {
 /// (no place) when there is one, then the collections.
 pub fn places(rows: &Rows) -> Vec<Option<Place>> {
     let mut places: Vec<Option<Place>> = FIXED.iter().cloned().map(Some).collect();
+    places.extend(rows.trash.then_some(Some(Place::Trash)));
     places.extend(rows.placeholder.then_some(None));
     places.extend(rows.collections.iter().map(|row| {
         Some(Place::Collection {
@@ -130,8 +137,11 @@ pub fn places(rows: &Rows) -> Vec<Option<Place>> {
 
 /// The place that stays chosen when the rows change: the same place, a collection by its
 /// id under its present name, or All when the collection is gone, as it is while the
-/// collections are unread (after the active library changes).
+/// collections are unread (after the active library changes), or when the Trash's row is.
 pub fn keep(chosen: &Place, rows: &Rows) -> Place {
+    if *chosen == Place::Trash && !rows.trash {
+        return Place::All;
+    }
     let Place::Collection { id, .. } = chosen else {
         return chosen.clone();
     };
@@ -149,27 +159,70 @@ pub fn keep(chosen: &Place, rows: &Rows) -> Place {
 pub enum Follow {
     /// Select this row.
     Select(Place),
-    /// A collection not shown because the collections are unread: wait for them.
-    Pending(i64),
+    /// A row not there yet, a collection's because the collections are unread or the
+    /// Trash's because the role is: wait for it.
+    Pending(Top),
     /// A collection not among those read: the row stays, and no wait is left over.
     Keep,
 }
 
-/// The row that follows `top`, over the collections `shown`, which are `read` or not.
-pub fn follow_row(top: Top, shown: &[CollectionRow], read: bool) -> Follow {
+/// The row that follows `top`, over the collections `shown`, which are `read` or not,
+/// with the Trash's row there if `trash`.
+pub fn follow_row(top: Top, shown: &[CollectionRow], read: bool, trash: bool) -> Follow {
     match top {
         Top::All => Follow::Select(Place::All),
         Top::Inbox => Follow::Select(Place::Inbox),
         Top::Tags => Follow::Select(Place::Tags),
+        Top::Trash if trash => Follow::Select(Place::Trash),
+        Top::Trash => Follow::Pending(top),
         Top::Collection(id) => match shown.iter().find(|row| row.id == id) {
             Some(row) => Follow::Select(Place::Collection {
                 id,
                 name: row.name.clone(),
             }),
             None if read => Follow::Keep,
-            None => Follow::Pending(id),
+            None => Follow::Pending(top),
         },
     }
+}
+
+/// The place to choose for the row waited for, now that the sidebar is to show `rows`,
+/// the collections `read` or not; none while it must still wait.
+pub fn waited_for(top: Top, rows: &Rows, read: bool) -> Option<Place> {
+    match top {
+        // The name comes from the row that `keep` finds.
+        Top::Collection(id) if read => Some(Place::Collection {
+            id,
+            name: String::new(),
+        }),
+        Top::Trash if rows.trash => Some(Place::Trash),
+        _ => None,
+    }
+}
+
+/// The place to choose and the row still waited for, now that the sidebar is to show
+/// `rows`, from the place `chosen`, the row `waited` for and the collection `awaiting` its
+/// listing, which is the third to come back. A row waited for is forgotten when the place
+/// moves by itself, so that it does not take the content somewhere later.
+pub fn settle(
+    chosen: &Place,
+    waited: Option<Top>,
+    awaiting: Option<i64>,
+    rows: &Rows,
+    read: bool,
+) -> (Place, Option<Top>, Option<i64>) {
+    let found = waited.and_then(|top| waited_for(top, rows, read));
+    let waited = waited.filter(|_| found.is_none());
+    let wanted = found.unwrap_or_else(|| chosen.clone());
+    if let Place::Collection { id, .. } = wanted
+        && awaiting == Some(id)
+        && !rows.collections.iter().any(|row| row.id == id)
+    {
+        return (wanted, waited, awaiting);
+    }
+    let kept = keep(&wanted, rows);
+    let waited = waited.filter(|_| kept.top() == wanted.top());
+    (kept, waited, None)
 }
 
 /// The sidebar's places before the collections, in order.
@@ -182,6 +235,9 @@ type ChosenChanged = Box<dyn Fn(&Place, bool)>;
 pub struct Sidebar {
     view: adw::ToolbarView,
     sidebar: adw::Sidebar,
+    /// The first section, which the Trash's item ends while the role can see it.
+    fixed: adw::SidebarSection,
+    trash_item: adw::SidebarItem,
     collections: adw::SidebarSection,
     inbox_count: gtk::Label,
     /// The place of each item, by its index in the sidebar; none for the placeholder.
@@ -192,8 +248,11 @@ pub struct Sidebar {
     /// A collection just made and chosen before the state lists it: it stays chosen
     /// until it is listed.
     awaiting: Cell<Option<i64>>,
-    /// A collection to choose once the collections are read.
-    pending: RefCell<Option<i64>>,
+    /// A row to choose once it can be: a collection's once the collections are read,
+    /// the Trash's once it is there.
+    pending: RefCell<Option<Top>>,
+    /// Whether the Trash's row is shown.
+    trash: Cell<bool>,
     /// Whether the person has chosen a place: the place kept from the last run is then
     /// not restored.
     person_chose: Cell<bool>,
@@ -262,7 +321,7 @@ impl Sidebar {
         }
 
         let sidebar = adw::Sidebar::new();
-        sidebar.append(first);
+        sidebar.append(first.clone());
         sidebar.append(collections.clone());
         sidebar.set_selected(0);
 
@@ -273,6 +332,8 @@ impl Sidebar {
         let this = Rc::new(Sidebar {
             view,
             sidebar: sidebar.clone(),
+            fixed: first,
+            trash_item: item(strings::place_trash(), "user-trash-symbolic"),
             collections,
             inbox_count,
             places: RefCell::new(FIXED.iter().cloned().map(Some).collect()),
@@ -280,6 +341,7 @@ impl Sidebar {
             read: Cell::new(false),
             awaiting: Cell::new(None),
             pending: RefCell::new(None),
+            trash: Cell::new(false),
             person_chose: Cell::new(false),
             shown: RefCell::new(Vec::new()),
             placeholder: Cell::new(false),
@@ -356,15 +418,15 @@ impl Sidebar {
     }
 
     /// Selects the row of `top` without telling the content, which is already there: a
-    /// collection waits as pending until the collections are read.
+    /// row not there yet waits as pending.
     pub fn follow(&self, top: Top) {
-        let follow = follow_row(top, &self.shown.borrow(), self.read.get());
+        let follow = follow_row(top, &self.shown.borrow(), self.read.get(), self.trash.get());
         match follow {
             Follow::Select(place) => {
                 self.pending.borrow_mut().take();
                 self.select(&place);
             }
-            Follow::Pending(id) => *self.pending.borrow_mut() = Some(id),
+            Follow::Pending(top) => *self.pending.borrow_mut() = Some(top),
             Follow::Keep => {
                 self.pending.borrow_mut().take();
             }
@@ -387,27 +449,23 @@ impl Sidebar {
             self.read.set(true);
         }
         let before = self.chosen.borrow().clone();
-        let wanted = match *self.pending.borrow() {
-            Some(id) if state.collections.is_some() => Place::Collection {
-                id,
-                name: String::new(),
-            },
-            _ => before.clone(),
-        };
-        if state.collections.is_some() {
-            self.pending.borrow_mut().take();
-        }
-        let listed = |id: i64| rows.collections.iter().any(|row| row.id == id);
-        let chosen = match (&wanted, self.awaiting.get()) {
-            (Place::Collection { id, .. }, Some(awaited)) if *id == awaited && !listed(awaited) => {
-                wanted.clone()
-            }
-            _ => {
-                self.awaiting.set(None);
-                keep(&wanted, &rows)
-            }
-        };
+        let (chosen, pending, awaiting) = settle(
+            &before,
+            *self.pending.borrow(),
+            self.awaiting.get(),
+            &rows,
+            state.collections.is_some(),
+        );
+        *self.pending.borrow_mut() = pending;
+        self.awaiting.set(awaiting);
         self.plus.set_visible(rows.can_make);
+        if self.trash.replace(rows.trash) != rows.trash {
+            if rows.trash {
+                self.fixed.append(self.trash_item.clone());
+            } else {
+                self.fixed.remove(&self.trash_item);
+            }
+        }
         // Rebuilt only when the collections differ, so that a row keeps its focus and
         // tooltip while the Inbox's count changes.
         if *self.shown.borrow() != rows.collections || self.placeholder.get() != rows.placeholder {
@@ -506,18 +564,21 @@ mod tests {
             icon: "collection-symbolic",
         }];
         assert_eq!(
-            follow_row(Top::Collection(4), &shown, true),
+            follow_row(Top::Collection(4), &shown, true, false),
             Follow::Select(named(4, "Hands"))
         );
         // Unread: wait for them.
         assert_eq!(
-            follow_row(Top::Collection(9), &[], false),
-            Follow::Pending(9)
+            follow_row(Top::Collection(9), &[], false, false),
+            Follow::Pending(Top::Collection(9))
         );
         // Read, and not among them: nothing waits, so no row jumps later.
-        assert_eq!(follow_row(Top::Collection(9), &shown, true), Follow::Keep);
         assert_eq!(
-            follow_row(Top::Tags, &shown, true),
+            follow_row(Top::Collection(9), &shown, true, false),
+            Follow::Keep
+        );
+        assert_eq!(
+            follow_row(Top::Tags, &shown, true, false),
             Follow::Select(Place::Tags)
         );
     }
@@ -668,9 +729,111 @@ mod tests {
 
     #[test]
     fn a_place_the_app_never_shows_gives_all() {
-        for place in [shell::Place::Trash, shell::Place::Collections] {
-            assert_eq!(restore(place), (shell::Place::All, Some(Place::All)));
-        }
+        assert_eq!(
+            restore(shell::Place::Collections),
+            (shell::Place::All, Some(Place::All))
+        );
+    }
+
+    fn triager(mut state: ShellState) -> ShellState {
+        state.abilities.see_trash = true;
+        state
+    }
+
+    #[test]
+    fn the_trash_ends_the_first_section_for_someone_who_may_see_it() {
+        let collections = vec![collection(7, "Trips", ShellCollectionKind::Regular)];
+        let with = rows(&triager(state(None, Some(collections.clone()))));
+        assert_eq!(
+            places(&with),
+            [
+                Some(Place::All),
+                Some(Place::Inbox),
+                Some(Place::Tags),
+                Some(Place::Trash),
+                Some(named(7, "Trips")),
+            ]
+        );
+        let without = rows(&state(None, Some(collections)));
+        assert!(!places(&without).contains(&Some(Place::Trash)));
+        assert_eq!(places(&without).len(), 4);
+    }
+
+    #[test]
+    fn a_trash_whose_row_goes_gives_all() {
+        assert_eq!(
+            keep(&Place::Trash, &rows(&triager(state(None, None)))),
+            Place::Trash
+        );
+        assert_eq!(keep(&Place::Trash, &rows(&state(None, None))), Place::All);
+    }
+
+    #[test]
+    fn a_trash_is_restored_itself_and_its_row_follows_once_there() {
+        assert_eq!(core_place(&Place::Trash), shell::Place::Trash);
+        assert_eq!(restore(shell::Place::Trash), (shell::Place::Trash, None));
+        assert_eq!(
+            follow_row(Top::Trash, &[], false, false),
+            Follow::Pending(Top::Trash)
+        );
+        assert_eq!(
+            follow_row(Top::Trash, &[], false, true),
+            Follow::Select(Place::Trash)
+        );
+    }
+
+    #[test]
+    fn a_trash_waited_for_is_chosen_once_and_not_again_after_the_role_goes() {
+        let without = rows(&state(None, None));
+        let with = rows(&triager(state(None, None)));
+        let step = |chosen: &Place, waited, rows: &Rows| {
+            let (chosen, waited, _) = settle(chosen, waited, None, rows, false);
+            (chosen, waited)
+        };
+        // The role is not read yet.
+        let unread = step(&Place::All, Some(Top::Trash), &without);
+        assert_eq!(unread, (Place::All, Some(Top::Trash)));
+        let read = step(&unread.0, unread.1, &with);
+        assert_eq!(read, (Place::Trash, None));
+        let lost = step(&read.0, read.1, &without);
+        assert_eq!(lost, (Place::All, None));
+        assert_eq!(step(&lost.0, lost.1, &with), (Place::All, None));
+    }
+
+    #[test]
+    fn a_row_waited_for_is_forgotten_when_the_chosen_place_moves_by_itself() {
+        let gone = rows(&state(None, Some(vec![])));
+        assert_eq!(
+            settle(&named(7, "Trips"), Some(Top::Trash), None, &gone, true),
+            (Place::All, None, None)
+        );
+        // A rename moves nothing.
+        let renamed = rows(&state(
+            None,
+            Some(vec![collection(7, "Trips 2", ShellCollectionKind::Regular)]),
+        ));
+        assert_eq!(
+            settle(&named(7, "Trips"), Some(Top::Trash), None, &renamed, true),
+            (named(7, "Trips 2"), Some(Top::Trash), None)
+        );
+        // One just made, not listed yet, stays and is still awaited.
+        assert_eq!(
+            settle(&named(9, "New"), None, Some(9), &gone, true),
+            (named(9, "New"), None, Some(9))
+        );
+    }
+
+    #[test]
+    fn what_is_waited_for_is_chosen_once_its_row_can_be() {
+        let without = rows(&state(None, None));
+        let with = rows(&triager(state(None, None)));
+        assert_eq!(waited_for(Top::Trash, &without, false), None);
+        assert_eq!(waited_for(Top::Trash, &with, false), Some(Place::Trash));
+        assert_eq!(waited_for(Top::Collection(7), &with, false), None);
+        assert_eq!(
+            waited_for(Top::Collection(7), &without, true),
+            Some(named(7, ""))
+        );
     }
 
     #[test]
@@ -678,6 +841,7 @@ mod tests {
         assert_eq!(Place::All.top(), Top::All);
         assert_eq!(Place::Inbox.top(), Top::Inbox);
         assert_eq!(Place::Tags.top(), Top::Tags);
+        assert_eq!(Place::Trash.top(), Top::Trash);
         assert_eq!(named(7, "Trips").top(), Top::Collection(7));
     }
 
@@ -686,6 +850,7 @@ mod tests {
         assert_eq!(Place::All.title(), "All");
         assert_eq!(Place::Inbox.title(), "Inbox");
         assert_eq!(Place::Tags.title(), "Tags");
+        assert_eq!(Place::Trash.title(), "Trash");
         assert_eq!(named(1, "Trips").title(), "Trips");
     }
 }

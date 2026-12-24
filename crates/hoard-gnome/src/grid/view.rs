@@ -10,20 +10,24 @@ use adw::prelude::*;
 use futures_util::StreamExt;
 use gtk::{gdk, gio, glib};
 use hoard_core::grid::{
-    EmptyKind, GridChild, GridError, GridFailure, GridModel, GridOrder, GridState, GridStatus, Tile,
+    EmptyKind, GridChild, GridError, GridFailure, GridItem, GridModel, GridOrder, GridState,
+    GridStatus, Tile,
 };
 use hoard_core::query::QueryState;
-use hoard_core::shell::{Place, ShellCollectionKind};
+use hoard_core::shell::{Abilities, Place, ShellCollectionKind, TrashEmptying};
 use hoard_core::viewer::ItemViewer;
 
 use super::layout::{self, GAP, TileSize};
 use super::model::{self, GridListModel, Slot};
-use super::place_row::PlaceRow;
+use super::place_row::{self, End, PlaceRow};
 use super::thumbnails::Thumbnails;
 use super::tile;
 use super::tile_menu;
 use crate::item_actions::Verb;
-use crate::navigation::{count_text, path_parts};
+use crate::item_states::{
+    self, Change as StateChange, Command, Dimming, Leaving, Run, Stage, Subject,
+};
+use crate::navigation::{count_leads, count_text, path_parts};
 use crate::search::{self, ResultLine, Width};
 use crate::strings;
 use hoard_core::api::ThumbnailSize;
@@ -43,6 +47,7 @@ pub enum Page {
     /// The empty library, for a role that cannot.
     NothingHereYet,
     EmptyInbox,
+    EmptyTrash,
     /// An empty regular collection, with how to put items in it.
     EmptyCollection {
         name: String,
@@ -76,6 +81,7 @@ pub enum PageKind {
     All,
     Inbox,
     Tags,
+    Trash,
     Collection { smart: bool, name: String },
     Tag { name: String },
 }
@@ -92,7 +98,8 @@ impl PageKind {
                 name: name(),
             },
             Place::Tag { .. } => PageKind::Tag { name: name() },
-            Place::All | Place::Trash | Place::Collections => PageKind::All,
+            Place::Trash => PageKind::Trash,
+            Place::All | Place::Collections => PageKind::All,
         }
     }
 }
@@ -122,6 +129,7 @@ pub fn page_for(
         } => match kind {
             PageKind::All | PageKind::Inbox => Page::EmptyInbox,
             PageKind::Tags => Page::NoTags,
+            PageKind::Trash => Page::EmptyTrash,
             PageKind::Tag { name } => Page::NoItems { tag: name.clone() },
             PageKind::Collection { smart: true, .. } => Page::EmptySmartCollection,
             PageKind::Collection { name, .. } => match can_add {
@@ -243,9 +251,17 @@ pub enum Change {
 pub struct Changes {
     reloading: bool,
     pill: bool,
+    /// A viewer is open over the grid.
+    covered: bool,
 }
 
 impl Changes {
+    /// A viewer opened over the grid, or closed: under one the grid is not read again,
+    /// which would move what the viewer goes through.
+    pub fn set_covered(&mut self, covered: bool) {
+        self.covered = covered;
+    }
+
     /// A state came, with `may_have_changed`, while the grid is `at_top` or not.
     pub fn take(&mut self, may_have_changed: bool, at_top: bool) -> Change {
         if !may_have_changed {
@@ -259,7 +275,7 @@ impl Changes {
         if self.reloading {
             return Change::Nothing;
         }
-        if at_top {
+        if at_top && !self.covered {
             self.reloading = true;
             return Change::Reload;
         }
@@ -270,7 +286,7 @@ impl Changes {
     /// The grid was scrolled to its top: whether, with the pill shown, to reload it
     /// quietly.
     pub fn reached_top(&mut self) -> bool {
-        if self.pill && !self.reloading {
+        if self.pill && !self.reloading && !self.covered {
             self.reloading = true;
             return true;
         }
@@ -290,6 +306,7 @@ const COUNTING: &str = "counting";
 const EMPTY_LIBRARY: &str = "empty-library";
 const NOTHING_HERE_YET: &str = "nothing-here-yet";
 const EMPTY_INBOX: &str = "empty-inbox";
+const EMPTY_TRASH: &str = "empty-trash";
 const EMPTY_COLLECTION: &str = "empty-collection";
 const EMPTY_SMART_COLLECTION: &str = "empty-smart-collection";
 const NO_ITEMS: &str = "no-items";
@@ -320,6 +337,53 @@ pub struct PageEvents {
     pub search_everywhere: Box<dyn Fn()>,
     /// Copy or Open in Another App was chosen for the item with this id.
     pub item_action: Box<dyn Fn(Verb, String)>,
+    /// Move to Trash, Mark as Triaged or Restore was chosen for an item.
+    pub state_action: Box<dyn Fn(StateChange, Subject)>,
+    /// Delete Permanently was chosen for an item, which is asked about first.
+    pub ask_delete: Box<dyn Fn(Subject)>,
+    /// "Empty Trash…" above the Trash's grid was pressed.
+    pub empty_trash: Box<dyn Fn()>,
+    /// Whether the key being pressed repeats because it is held.
+    pub is_repeat: Box<dyn Fn() -> bool>,
+}
+
+/// Where the focus goes when the list of `count` got shorter than the position it was
+/// on: the last one. None while it is still there, or nothing is.
+fn focus_past_end(focused: Option<u32>, count: u32) -> Option<u32> {
+    focused.filter(|&at| at >= count)?;
+    count.checked_sub(1)
+}
+
+/// No role yet: nothing is offered.
+const NO_ABILITIES: Abilities = Abilities {
+    add: false,
+    make_collection: false,
+    see_trash: false,
+    administer: false,
+    edit: false,
+    make_tags: false,
+    triage: false,
+    delete_for_good: false,
+};
+
+/// The change `key` asks of the item under the focus in a grid of `run`: Delete, which
+/// in the Trash deletes for good, and Ctrl+M.
+fn state_key(key: gdk::Key, modifiers: gdk::ModifierType, run: Run) -> Option<StateChange> {
+    let held = modifiers
+        & (gdk::ModifierType::CONTROL_MASK
+            | gdk::ModifierType::ALT_MASK
+            | gdk::ModifierType::SHIFT_MASK);
+    match key {
+        gdk::Key::Delete | gdk::Key::KP_Delete if held.is_empty() => Some(if run == Run::Trash {
+            StateChange::DeleteForGood
+        } else {
+            StateChange::Trash
+        }),
+        gdk::Key::m | gdk::Key::M if held == gdk::ModifierType::CONTROL_MASK => {
+            Some(StateChange::Triage)
+        }
+        _ => None,
+    }
 }
 
 /// The text scale: the `gtk-xft-dpi` setting over 96 dpi in thousandths, as libadwaita
@@ -384,8 +448,18 @@ pub struct GridPage {
     /// (the core's position), which its actions are for.
     menu: gtk::PopoverMenu,
     menu_for: RefCell<Option<tile_menu::Target>>,
-    item_menu: gio::Menu,
     folder_menu: gio::Menu,
+    /// The run of the tiles shown and what was done to their items: which tiles the
+    /// factory dims.
+    dimming: Rc<Dimming>,
+    abilities: Cell<Abilities>,
+    /// The menu's Mark as Triaged, Move to Trash, Restore and Delete Permanently.
+    triage: gio::SimpleAction,
+    trash: gio::SimpleAction,
+    restore: gio::SimpleAction,
+    delete: gio::SimpleAction,
+    /// What the shell says of emptying the Trash.
+    emptying: Cell<TrashEmptying>,
 }
 
 impl GridPage {
@@ -414,6 +488,10 @@ impl GridPage {
         let guard = gtk::Settings::default()
             .map_or(400, |settings| settings.gtk_double_click_time())
             .max(0) as u64;
+        let dimming: Rc<Dimming> = Rc::default();
+        dimming
+            .run
+            .set(item_states::run_of(&grid.state(), Run::default()));
         let page = Rc::new_cyclic(|weak: &std::rc::Weak<GridPage>| {
             let open: Rc<dyn Fn(u64)> = Rc::new({
                 let page = weak.clone();
@@ -433,7 +511,13 @@ impl GridPage {
             });
             let view = gtk::GridView::builder()
                 .model(&gtk::NoSelection::new(Some(list.clone())))
-                .factory(&tile::factory(loader.clone(), side.clone(), open, menu))
+                .factory(&tile::factory(
+                    loader.clone(),
+                    side.clone(),
+                    dimming.clone(),
+                    open,
+                    menu,
+                ))
                 .enable_rubberband(false)
                 .single_click_activate(false)
                 .min_columns(1)
@@ -483,6 +567,14 @@ impl GridPage {
                     strings::grid_empty_inbox_body(),
                 ),
                 Some(EMPTY_INBOX),
+            );
+            stack.add_named(
+                &status_page(
+                    "user-trash-symbolic",
+                    strings::grid_empty_trash(),
+                    strings::grid_empty_trash_body(),
+                ),
+                Some(EMPTY_TRASH),
             );
             let empty_collection =
                 status_page("collection-symbolic", strings::grid_empty_collection(), "");
@@ -585,21 +677,35 @@ impl GridPage {
                 xft_dpi: RefCell::new(None),
                 menu: gtk::PopoverMenu::from_model(None::<&gio::MenuModel>),
                 menu_for: RefCell::new(None),
-                item_menu: tile_menu::item(),
                 folder_menu: tile_menu::folder(),
+                dimming: dimming.clone(),
+                abilities: Cell::new(NO_ABILITIES),
+                triage: gio::SimpleAction::new("triage", None),
+                trash: gio::SimpleAction::new("trash", None),
+                restore: gio::SimpleAction::new("restore", None),
+                delete: gio::SimpleAction::new("delete", None),
+                emptying: Cell::new(TrashEmptying::No),
             }
         });
         page.menu.set_parent(&page.view);
         page.menu.set_has_arrow(false);
         page.menu.set_halign(gtk::Align::Start);
         page.install_tile_actions();
+        page.row.connect_empty({
+            let page = Rc::downgrade(&page);
+            move || {
+                if let Some(page) = page.upgrade() {
+                    (page.events.empty_trash)();
+                }
+            }
+        });
 
         let weak = Rc::downgrade(&page);
         page.try_again.connect_clicked({
             let page = weak.clone();
             move |_| {
                 if let Some(page) = page.upgrade() {
-                    page.reload();
+                    page.reload_asked();
                 }
             }
         });
@@ -617,7 +723,7 @@ impl GridPage {
                 if let Some(page) = page.upgrade() {
                     page.changes.borrow_mut().clicked();
                     page.pill.set_visible(false);
-                    page.reload();
+                    page.reload_asked();
                     page.scrolled.vadjustment().set_value(0.0);
                 }
             }
@@ -672,9 +778,18 @@ impl GridPage {
                     )
                 {
                     if let Some(position) = page.focused()
-                        && let Some(Tile::Item { item }) = page.grid.tiles(position, 1).pop()
+                        && let Some(item) = page.item_at(position)
                     {
                         (page.events.item_action)(Verb::Copy, item.id);
+                    }
+                    return glib::Propagation::Stop;
+                }
+                // Delete and Ctrl+M act on the item under the focus.
+                if let Some(change) = state_key(key, state, page.run()) {
+                    if let Some(position) = page.focused()
+                        && !(page.events.is_repeat)()
+                    {
+                        page.state_change(position, change);
                     }
                     return glib::Propagation::Stop;
                 }
@@ -826,11 +941,18 @@ impl GridPage {
         self.view.grab_focus();
     }
 
-    /// Reads the place again (F5, Ctrl+R, Try Again, and a change at the grid's top),
+    /// Reads the place again (asked for, or for a change at the grid's top),
     /// and the thumbnails that failed.
     pub fn reload(&self) {
         self.grid.reload();
         self.retry_thumbnails();
+    }
+
+    /// Reads the place again because the person asked (F5, Ctrl+R, Try Again, the
+    /// pill): the answered items are forgotten.
+    pub fn reload_asked(&self) {
+        self.dimming.leaving.borrow_mut().forget_answered();
+        self.reload();
     }
 
     /// Asks again for the thumbnails that failed, not those the library has none of (a
@@ -845,6 +967,107 @@ impl GridPage {
     pub fn set_can_add(&self, can_add: Option<bool>) {
         if self.can_add.replace(can_add) != can_add {
             self.draw();
+        }
+    }
+
+    /// What the user's role lets the app offer.
+    pub fn set_abilities(&self, abilities: Abilities) {
+        self.abilities.set(abilities);
+        self.offer();
+        self.show_row();
+    }
+
+    /// Whether the Trash is being emptied, which the row above its grid shows.
+    pub fn set_emptying(&self, emptying: TrashEmptying) {
+        if self.emptying.replace(emptying) != emptying {
+            self.show_row();
+        }
+    }
+
+    /// Has the menu's actions on an item's state as the place and the role offer
+    /// them.
+    fn offer(&self) {
+        let offered = item_states::offered(self.run(), self.abilities.get());
+        self.triage.set_enabled(offered.triage);
+        self.trash.set_enabled(offered.trash);
+        self.restore.set_enabled(offered.restore);
+        self.delete.set_enabled(offered.delete);
+    }
+
+    /// The run of the tiles shown, for which items leave it.
+    pub fn run(&self) -> Run {
+        self.dimming.run.get()
+    }
+
+    /// What was done to the items of the grid, for a viewer opened over it.
+    pub fn leaving(&self) -> Leaving {
+        self.dimming.leaving.borrow().clone()
+    }
+
+    /// A viewer opened over the grid, or closed. Uncovered at its top, a grid that may
+    /// have changed reads itself again.
+    pub fn set_covered(&self, covered: bool) {
+        self.changes.borrow_mut().set_covered(covered);
+        if !covered && self.at_top() && self.changes.borrow_mut().reached_top() {
+            self.pill.set_visible(false);
+            self.reload();
+        }
+    }
+
+    fn at_top(&self) -> bool {
+        self.scrolled.vadjustment().value() <= 0.0 && self.scroll_to.get().is_none()
+    }
+
+    /// A command got to `stage`: its item's tile dims, or is as it was.
+    pub fn stage(&self, command: &Command, stage: Stage) {
+        self.dimming.leaving.borrow_mut().stage(command, stage);
+        self.prune_leaving();
+        self.list.refill();
+    }
+
+    /// Forgets the answered items no tile shows any more.
+    fn prune_leaving(&self) {
+        // With none on its way, the tiles are not looked through.
+        if !self.dimming.leaving.borrow().is_empty() {
+            let mut leaving = self.dimming.leaving.borrow_mut();
+            leaving.prune(|id| self.list.shows(id));
+        }
+    }
+
+    /// The item at `position` of the core's, unless it is on its way out: such a tile
+    /// takes no click, key or menu.
+    fn item_at(&self, position: u64) -> Option<GridItem> {
+        match self.grid.tiles(position, 1).pop() {
+            Some(Tile::Item { item }) if !self.dimming.dims(&item.id) => Some(item),
+            _ => None,
+        }
+    }
+
+    /// Whether the tile at `position` is on its way out.
+    fn is_leaving(&self, position: u64) -> bool {
+        matches!(
+            self.grid.tiles(position, 1).pop(),
+            Some(Tile::Item { item }) if self.dimming.dims(&item.id)
+        )
+    }
+
+    /// Does `change` to the item at `position`, if the place and the role offer it.
+    fn state_change(&self, position: u64, change: StateChange) {
+        let offered = item_states::offered(self.run(), self.abilities.get());
+        let allowed = match change {
+            StateChange::Trash => offered.trash,
+            StateChange::Triage => offered.triage,
+            StateChange::Restore => offered.restore,
+            StateChange::DeleteForGood => offered.delete,
+            StateChange::ReturnToInbox => false,
+        };
+        if allowed && let Some(item) = self.item_at(position) {
+            let subject = Subject::new(item.id, item.title);
+            if change == StateChange::DeleteForGood {
+                (self.events.ask_delete)(subject);
+            } else {
+                (self.events.state_action)(change, subject);
+            }
         }
     }
 
@@ -976,6 +1199,28 @@ impl GridPage {
         add("open-with", |page, target| {
             page.item_action(Verb::OpenWith, target);
         });
+        for (action, change) in [
+            (&self.triage, StateChange::Triage),
+            (&self.trash, StateChange::Trash),
+            (&self.restore, StateChange::Restore),
+            (&self.delete, StateChange::DeleteForGood),
+        ] {
+            let weak = weak.clone();
+            action.connect_activate(move |_, _| {
+                let Some(page) = weak.upgrade() else { return };
+                let target = page.menu_for.borrow().clone();
+                if let Some(target) = target
+                    && page
+                        .grid
+                        .tiles(target.position(), 1)
+                        .pop()
+                        .is_some_and(|tile| target.is_still(&tile))
+                {
+                    page.state_change(target.position(), change);
+                }
+            });
+            group.add_action(action);
+        }
         self.view
             .insert_action_group(tile_menu::GROUP, Some(&group));
     }
@@ -995,7 +1240,9 @@ impl GridPage {
 
     /// Asks the window to do `verb` to the item the menu opened on.
     fn item_action(&self, verb: Verb, target: &tile_menu::Target) {
-        if let tile_menu::Target::Item { id, .. } = target {
+        if let tile_menu::Target::Item { id, .. } = target
+            && !self.dimming.dims(id)
+        {
             (self.events.item_action)(verb, id.clone());
         }
     }
@@ -1016,6 +1263,9 @@ impl GridPage {
     /// Opens the menu of the tile at `position`: at the pointer, whose place in the
     /// tile's coordinates is `at`, or at the tile when the keyboard asked.
     fn open_menu(&self, tile: &gtk::Widget, position: u64, at: Option<(f64, f64)>) {
+        if self.is_leaving(position) {
+            return;
+        }
         let Some(target) = self
             .grid
             .tiles(position, 1)
@@ -1024,9 +1274,13 @@ impl GridPage {
         else {
             return;
         };
+        self.offer();
         let model = match target {
-            tile_menu::Target::Item { .. } => &self.item_menu,
-            tile_menu::Target::Folder { .. } => &self.folder_menu,
+            tile_menu::Target::Item { .. } => {
+                let offered = item_states::offered(self.run(), self.abilities.get());
+                tile_menu::item(offered)
+            }
+            tile_menu::Target::Folder { .. } => self.folder_menu.clone(),
         };
         let rect = match at {
             Some((x, y)) => tile
@@ -1043,9 +1297,18 @@ impl GridPage {
         };
         let Some(rect) = rect else { return };
         *self.menu_for.borrow_mut() = Some(target);
-        self.menu.set_menu_model(Some(model));
+        self.menu.set_menu_model(Some(&model));
         self.menu.set_pointing_to(Some(&rect));
-        self.menu.popup();
+        // A menu popped up in the turn its model was set in is given a height without its
+        // last row, and keeps it: seen on Wayland and X11, 2026-12-23.
+        let menu = self.menu.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(menu) = menu.upgrade()
+                && menu.parent().is_some()
+            {
+                menu.popup();
+            }
+        });
     }
 
     /// The positions a page moves by: the rows on screen, less the one that stays.
@@ -1080,7 +1343,7 @@ impl GridPage {
 
     /// Opens the tile at `position`; an item with its details shown when `details`.
     fn open_with(&self, position: u64, details: bool) {
-        if Instant::now() < self.guarded_until {
+        if Instant::now() < self.guarded_until || self.is_leaving(position) {
             return;
         }
         match self.grid.tiles(position, 1).pop() {
@@ -1100,7 +1363,23 @@ impl GridPage {
     /// Takes a state of the grid. A new `tiles_version` refreshes the tiles' objects,
     /// and only a tile whose item or thumbnail changed asks for its thumbnail again.
     fn take(self: &Rc<Self>, state: GridState) {
+        let focused = self.focused();
+        // Before the tiles are filled, which the run dims by.
+        let run = item_states::run_of(&state, self.run());
+        let run_changed = self.dimming.run.replace(run) != run;
         self.list.update(&state);
+        self.prune_leaving();
+        if run_changed {
+            self.list.refill();
+            self.offer();
+        }
+        // The list got shorter than the tile the focus was on: the focus goes to the
+        // last one.
+        let spaced = self.list.spaced();
+        let focused = focused.map(|core| spaced.to_list(core));
+        if let Some(last) = focus_past_end(focused, spaced.n_items()) {
+            self.view.scroll_to(last, gtk::ListScrollFlags::FOCUS, None);
+        }
         let loading = state.status == GridStatus::Loading;
         if !loading {
             if let Some(timer) = self.counting.borrow_mut().take() {
@@ -1126,7 +1405,7 @@ impl GridPage {
         self.show_row();
         // At its top a grid that may have changed reads again at once; scrolled down
         // (or with a kept position still to scroll to) it shows the pill.
-        let at_top = self.scrolled.vadjustment().value() <= 0.0 && self.scroll_to.get().is_none();
+        let at_top = self.at_top();
         let change = self.changes.borrow_mut().take(may_have_changed, at_top);
         match change {
             Change::Reload => {
@@ -1148,11 +1427,13 @@ impl GridPage {
         let state = self.state.borrow();
         let Some(state) = &*state else { return };
         if let Some(line) = &*self.line_override.borrow() {
+            self.set_row_end(End::None);
             self.row.set_visible(true);
             self.row.set_line(Some(line.clone()));
             return;
         }
         if state.search.is_some() {
+            self.set_row_end(End::None);
             self.row.set_visible(true);
             self.row
                 .set_line(Some(search::result_line(state, self.window.get())));
@@ -1161,9 +1442,16 @@ impl GridPage {
         self.row.set_line(None);
         let has_row = matches!(
             state.place,
-            Place::Tags | Place::Tag { .. } | Place::Collection { .. }
+            Place::Tags | Place::Tag { .. } | Place::Collection { .. } | Place::Trash
         );
-        let read = state.place == Place::Tags || state.name.is_some();
+        let read = matches!(state.place, Place::Tags | Place::Trash) || state.name.is_some();
+        self.row.set_count_leads(count_leads(state.place));
+        self.set_row_end(if state.place == Place::Trash {
+            let empty = state.item_count.is_none_or(|count| count == 0);
+            place_row::trash_end(&self.emptying.get(), self.abilities.get(), empty)
+        } else {
+            End::None
+        });
         // A place with no row of its own still has one while it holds the scope switch.
         self.row
             .set_visible((has_row && read) || self.row.has_visible_start());
@@ -1177,6 +1465,21 @@ impl GridPage {
                     self.window.get() != Width::Wide,
                 ),
             );
+        }
+    }
+
+    /// The question "Empty Trash…" asked has closed: the button it was asked from may
+    /// have gone meanwhile, and with it where the focus goes back to.
+    pub fn empty_question_closed(&self) {
+        if !self.row.has_empty_button() {
+            self.view.grab_focus();
+        }
+    }
+
+    fn set_row_end(&self, end: End) {
+        // The keyboard is not left nowhere by the button's going.
+        if self.row.set_end(end) {
+            self.view.grab_focus();
         }
     }
 
@@ -1199,6 +1502,7 @@ impl GridPage {
             Page::EmptyLibrary => EMPTY_LIBRARY,
             Page::NothingHereYet => NOTHING_HERE_YET,
             Page::EmptyInbox => EMPTY_INBOX,
+            Page::EmptyTrash => EMPTY_TRASH,
             Page::EmptyCollection { name } => {
                 self.empty_collection
                     .set_description(Some(&strings::grid_empty_collection_body(&name)));
@@ -1504,6 +1808,7 @@ mod tests {
                 }
             );
             assert_eq!(page(&PageKind::Tags, can_add), Page::NoTags);
+            assert_eq!(page(&PageKind::Trash, can_add), Page::EmptyTrash);
         }
     }
 
@@ -1581,6 +1886,8 @@ mod tests {
         assert_eq!(PageKind::of(&state), PageKind::Inbox);
         state.place = Place::All;
         assert_eq!(PageKind::of(&state), PageKind::All);
+        state.place = Place::Trash;
+        assert_eq!(PageKind::of(&state), PageKind::Trash);
     }
 
     #[test]
@@ -1719,6 +2026,64 @@ mod tests {
         assert_eq!(changes.take(false, true), Change::Clear);
         // A restore that ends at the top with no pill reloads nothing.
         assert!(!changes.reached_top());
+    }
+
+    #[test]
+    fn the_focus_past_a_shortened_list_goes_to_the_last_tile() {
+        assert_eq!(focus_past_end(Some(9), 9), Some(8));
+        assert_eq!(focus_past_end(Some(12), 9), Some(8));
+        assert_eq!(focus_past_end(Some(8), 9), None);
+        assert_eq!(focus_past_end(Some(0), 0), None);
+        assert_eq!(focus_past_end(None, 9), None);
+    }
+
+    #[test]
+    fn delete_and_control_m_ask_a_change_of_the_item() {
+        use gtk::gdk::{Key, ModifierType};
+        let none = ModifierType::empty();
+        let ctrl = ModifierType::CONTROL_MASK;
+        for run in [Run::Inbox, Run::Elsewhere] {
+            assert_eq!(state_key(Key::Delete, none, run), Some(StateChange::Trash));
+        }
+        for key in [Key::Delete, Key::KP_Delete] {
+            assert_eq!(
+                state_key(key, none, Run::Trash),
+                Some(StateChange::DeleteForGood)
+            );
+        }
+        assert_eq!(
+            state_key(Key::KP_Delete, none, Run::Inbox),
+            Some(StateChange::Trash)
+        );
+        assert_eq!(
+            state_key(Key::m, ctrl, Run::Inbox),
+            Some(StateChange::Triage)
+        );
+        assert_eq!(
+            state_key(Key::M, ctrl, Run::Inbox),
+            Some(StateChange::Triage)
+        );
+        assert_eq!(
+            state_key(Key::Delete, ModifierType::SHIFT_MASK, Run::Trash),
+            None
+        );
+        assert_eq!(state_key(Key::m, none, Run::Inbox), None);
+        assert_eq!(
+            state_key(Key::m, ctrl | ModifierType::SHIFT_MASK, Run::Trash),
+            None
+        );
+    }
+
+    #[test]
+    fn a_grid_under_a_viewer_does_not_read_again_until_it_is_closed() {
+        let mut changes = Changes::default();
+        changes.set_covered(true);
+        // At its top, but behind the viewer: the pill, and no reload from the scroll.
+        assert_eq!(changes.take(true, true), Change::Pill);
+        assert!(!changes.reached_top());
+        changes.set_covered(false);
+        assert!(changes.reached_top());
+        assert_eq!(changes.take(false, true), Change::Clear);
     }
 
     #[test]

@@ -43,6 +43,8 @@
     <string name="details_server_version">hoard-server %1$s</string>
     <!-- GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library; Android's navigation bar and rail, the first of the four places -->
     <string name="place_all">All</string>
+    <!-- GNOME the sidebar's row, the content header's title and the window title of the Trash -->
+    <string name="place_trash">Trash</string>
     <!-- GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away; Android's navigation bar and rail, the second of the four places -->
     <string name="place_inbox">Inbox</string>
     <!-- GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places; GNOME Add With Options, the title of the tags' group; GNOME search suggestions, the heading over the tags -->
@@ -558,6 +560,10 @@
     <string name="grid_no_tags">No tags</string>
     <!-- GNOME grid of Tags, under "No Tags" -->
     <string name="grid_no_tags_body">Tags appear here once items have them</string>
+    <!-- GNOME grid of the Trash, a status page's title when nothing is in it -->
+    <string name="grid_empty_trash">Trash is empty</string>
+    <!-- GNOME grid of the Trash, under "Trash Is Empty" -->
+    <string name="grid_empty_trash_body">Items moved to the Trash wait here until they are restored or deleted</string>
     <!-- GNOME and Android view options, the button in a place's header and the popover, sheet or card it opens -->
     <string name="view_options">View options</string>
     <!-- GNOME and Android view options, a sort in the list of sorts -->
@@ -594,6 +600,8 @@
     <string name="sort_duration">Length</string>
     <!-- GNOME and Android view options, a sort in the list of sorts -->
     <string name="sort_pages">Pages</string>
+    <!-- GNOME view options in the Trash, the sort by when items were moved there, first in the list of sorts -->
+    <string name="sort_trashed">Date trashed</string>
     <!-- GNOME and Android view options, a sort in the list of sorts -->
     <string name="sort_random">Random</string>
     <!-- GNOME and Android view options, a sort in the list of sorts -->
@@ -1194,6 +1202,78 @@
     <string name="cannot_make_tags">You can\'t make new tags in this library</string>
     <!-- GNOME viewer, a toast: the library refused an edit because the role no longer allows editing items -->
     <string name="can_no_longer_edit">You can no longer edit items in this library</string>
+    <!-- GNOME tile menu, item menu, header button tooltip and Keyboard Shortcuts: take the item out of the Inbox -->
+    <string name="mark_as_triaged">Mark as triaged</string>
+    <!-- GNOME tile menu, item menu, header button tooltip and Keyboard Shortcuts: move the item to the Trash -->
+    <string name="move_to_trash">Move to Trash</string>
+    <!-- GNOME toast, the button that takes back a move to the Trash or a mark as triaged -->
+    <string name="undo">Undo</string>
+    <!-- GNOME toast after an item was moved to the Trash. The name is its title or file name -->
+    <string name="moved_to_trash">“%1$s” moved to Trash</string>
+    <!-- GNOME toast after an item with neither title nor file name was moved to the Trash -->
+    <string name="item_moved_to_trash">Item moved to Trash</string>
+    <!-- GNOME toast after an item was marked as triaged. The name is its title or file name -->
+    <string name="marked_triaged">“%1$s” marked as triaged</string>
+    <!-- GNOME toast after an item with neither title nor file name was marked as triaged -->
+    <string name="item_marked_triaged">Item marked as triaged</string>
+    <!-- GNOME toast: moving an item to the Trash did not work. The name is its title or file name -->
+    <string name="could_not_trash">Couldn\'t move “%1$s” to the Trash</string>
+    <!-- GNOME toast: moving an item to the Trash did not work, for an item with neither title nor file name -->
+    <string name="could_not_trash_item">Couldn\'t move the item to the Trash</string>
+    <!-- GNOME toast: marking an item as triaged did not work. The name is its title or file name -->
+    <string name="could_not_triage">Couldn\'t mark “%1$s” as triaged</string>
+    <!-- GNOME toast: marking an item as triaged did not work, for an item with neither title nor file name -->
+    <string name="could_not_triage_item">Couldn\'t mark the item as triaged</string>
+    <!-- GNOME toast: restoring an item from the Trash did not work. The name is its title or file name -->
+    <string name="could_not_restore">Couldn\'t restore “%1$s”</string>
+    <!-- GNOME toast: restoring an item from the Trash did not work, for an item with neither title nor file name -->
+    <string name="could_not_restore_item">Couldn\'t restore the item</string>
+    <!-- GNOME toast: putting an item back in the Inbox did not work. The name is its title or file name -->
+    <string name="could_not_return_to_inbox">Couldn\'t put “%1$s” back in the Inbox</string>
+    <!-- GNOME toast: putting an item back in the Inbox did not work, for an item with neither title nor file name -->
+    <string name="could_not_return_to_inbox_item">Couldn\'t put the item back in the Inbox</string>
+    <!-- GNOME toast: the library refused because the role no longer allows triaging -->
+    <string name="can_no_longer_triage">You can no longer change the Inbox and the Trash of this library</string>
+    <!-- GNOME tile menu, viewer's item menu and Keyboard Shortcuts: delete an item that is in the Trash for good; it asks first -->
+    <string name="delete_permanently">Delete permanently</string>
+    <!-- GNOME Keyboard Shortcuts, for an admin, under "Move to Trash" (the Delete key): what the same key does in the Trash -->
+    <string name="shortcut_delete_in_trash">In the Trash, Delete Permanently</string>
+    <!-- GNOME dialog's heading before an item is deleted for good. The name is its title or file name -->
+    <string name="permanently_delete">Permanently delete “%1$s”?</string>
+    <!-- GNOME dialog's heading before an item with neither title nor file name is deleted for good -->
+    <string name="permanently_delete_item">Permanently delete this item?</string>
+    <!-- GNOME dialog, under the heading that asks whether to delete an item for good -->
+    <string name="permanently_delete_body">It will be removed from the library with its files. This can\'t be undone.</string>
+    <!-- GNOME dialog's destructive button that deletes an item for good -->
+    <string name="delete">Delete</string>
+    <!-- GNOME toast: deleting an item for good did not work. The name is its title or file name -->
+    <string name="could_not_delete">Couldn\'t delete “%1$s”</string>
+    <!-- GNOME toast: deleting an item for good did not work, for an item with neither title nor file name -->
+    <string name="could_not_delete_item">Couldn\'t delete the item</string>
+    <!-- GNOME dialog's destructive button that empties the Trash -->
+    <string name="empty_trash">Empty Trash</string>
+    <!-- GNOME the button above the Trash's grid that empties it, after asking -->
+    <string name="empty_trash_button">Empty Trash</string>
+    <!-- GNOME dialog's heading before the Trash is emptied -->
+    <string name="empty_the_trash_question">Empty the Trash?</string>
+    <!-- GNOME dialog, under "Empty the Trash?" -->
+    <string name="empty_the_trash_body">Every item in the Trash will be permanently deleted with its files. This can\'t be undone.</string>
+    <!-- GNOME above the Trash's grid, beside a spinner, while the Trash is emptied and nothing is counted yet -->
+    <string name="emptying">Emptying…</string>
+    <!-- GNOME above the Trash's grid, beside a spinner, while the Trash is emptied: how many items are deleted, of how many -->
+    <string name="emptying_count">Emptying… %1$d of %2$d</string>
+    <!-- GNOME toast: the library did not take the request to empty the Trash -->
+    <string name="could_not_empty_trash">Couldn\'t empty the Trash</string>
+    <!-- GNOME toast: emptying the Trash began and then failed -->
+    <string name="trash_not_emptied">The Trash could not be emptied completely</string>
+    <!-- GNOME toast: the library refused to delete an item for good, or to empty the Trash, because the role no longer allows it -->
+    <string name="can_no_longer_delete">You can no longer delete items permanently</string>
+    <!-- GNOME viewer, the title of the page where the media would be, for an item that is in the Trash -->
+    <string name="viewer_in_trash">In the Trash</string>
+    <!-- GNOME viewer, under "In the Trash" -->
+    <string name="viewer_in_trash_body">This item was moved to the Trash</string>
+    <!-- GNOME the button that takes an item out of the Trash: in the viewer's header and under "In the Trash", and in the menus of a tile and of the viewer -->
+    <string name="restore">Restore</string>
     <!-- GNOME viewer's editing details, the title of the row the item's title is typed in -->
     <string name="edit_title">Title</string>
     <!-- GNOME viewer's editing details, the caption of the row the item's description is typed in -->

@@ -258,8 +258,9 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
 
 ### The row above the grid
 
-A row 44 sp high between the header and the grid, in a collection or a tag and at the
-top level of Tags. All and the Inbox have none.
+A row 44 sp high between the header and the grid, in a collection or a tag, at the top
+level of Tags and in the Trash. All and the Inbox have none. The Trash has no path: its
+count is at the row's start ([The Trash](#its-grid)).
 
 - **Path bar**, at its start ([collection](mockups/gnome/collection.png) (2)): custom,
   a box of flat buttons with `go-next-symbolic` between them, one per place from the
@@ -362,7 +363,12 @@ the items are the menu items' `accel` attribute: the actions do not own the keys
 Seen under Weston (2026-12-15) opened from the keyboard path, at the tile, for an item
 and for a folder, with the screenshots; a right-click and a long press were not driven
 (there is no input injection), and neither were Shift+F10, the Menu key and Ctrl+C on a
-tile.
+tile. `gnome-item-states` added the last section (the actions `tile.triage` and
+`tile.trash`, and `gnome-trash-place` added Restore there, `tile.restore`; each opening
+makes the model with what is offered then), Delete and Ctrl+M
+([In a grid](#in-a-grid)). The menu pops up a turn of the main loop after its model is
+set: in the same turn the popover is given a height without its last row, and keeps it.
+Seen 2026-12-23 with a right-click and with Shift+F10, under Weston and Xwayland.
 
 - **The file** is fetched to `<user cache dir>/hoard/originals/<item id>/<file
   name>` (`originals.rs`): the file name is the viewer file's, made safe for a path (the
@@ -1402,7 +1408,7 @@ The media is a `GtkStack` that holds the keyboard's focus itself (so that every 
 works whichever child is shown): the picture widget, the kind's icon for a video or a
 sound with no thumbnail, and the status page. Seen under Weston: Can't Show This Image
 (a file the server calls an image whose bytes do not decode) and
-This Item Is Gone with Back to the Grid (an item trashed with `hoard-dev` while open).
+This Item Is Gone with Back to the Grid.
 Couldn't Load This Item, the spinner after a second, and This Item Is Gone with Next
 Item are covered by the unit tests of `shown.rs` and not seen.
 
@@ -1464,6 +1470,42 @@ can be undone for as long as its toast shows. The rules both apps share are in
 ([decision 0083](../decisions/0083-how-the-gnome-app-acts-on-one-items-state.md)). The
 Trash, with Restore and the two actions that destroy, is [below](#the-trash).
 
+Built by `gnome-item-states` and seen on a scratch library under Weston and Xwayland, with
+real keys and clicks (2026-12-23); for a role that may not triage, tested and not seen.
+The commands, their toasts
+and Undo are `item_states::ItemStates`, one per window; what decides (which actions are
+offered, what leaves a run, the texts, the next position) is in functions without GTK
+there and in `viewer::shown`. Each command is counted for quitting as an edit is, and
+tells the grid shown and the viewer open when it begins, is done or fails.
+
+- **A held key** is told by one `item_states::Repeats` for the window, the set of keys
+  down, which a capture-phase key controller on the window feeds before the grid's and
+  the viewer's handlers run, since the focus moves between a press and its release. It
+  is cleared when the window stops being the active one.
+- **What is on its way out** is one record per item of the commands sent to it that have
+  not failed (`item_states::Leaving`), from which it is worked out for the run asked
+  about: an Undo or a Restore that fails leaves the item gone, and an earlier command's
+  late answer changes nothing for a newer one.
+- **The run** of a grid is that of the tiles it shows: while a search of another scope is
+  read, or its text has a mistake, the last result and its run stay. A viewer takes the
+  run of the grid it is opened from, and what was done to its items.
+- **A dimmed tile** is the class `hoard-tile-leaving` (opacity 0.5), set each time a
+  recycled tile is filled. An answered item stays on record until no tile shows it, so a
+  tile does not flash back before the grid's reload; only the person's own reload (F5,
+  Ctrl+R, Try Again, the pill) forgets the answered ones sooner.
+- **One toast.** Restore of an item also takes down the "moved to Trash" toast of that
+  item, whose Undo has nothing left to do.
+- **The header's buttons** for an item's state, the check mark and the bin, or in the
+  Trash Restore, which has a label, are packed after Details, so they sit before it, and do
+  not take the focus on a click. One that goes while it holds the keyboard's focus
+  gives the focus to the media.
+- **In the viewer** an action marks the item acted on until the state shown says so
+  itself: until another item is shown, or the action fails or is undone
+  (`item_states::Acted`). After a move to the Trash neither action repeats; after a mark
+  that stays on the item, Move to Trash still works. The next position is chosen from
+  the items that left the run. An Undo goes back to the item leaving the focus as a step
+  does.
+
 ### Where the actions are
 
 | Action | On a tile | In the viewer |
@@ -1490,8 +1532,10 @@ Trash, with Restore and the two actions that destroy, is [below](#the-trash).
 - **Before the item is read** the viewer goes by the place it was opened from, as a
   tile does: Ctrl+M acts in a run of the Inbox and does nothing elsewhere, and Delete
   moves the item to the Trash, or in the Trash asks to delete it. The library changes
-  nothing for an item already in the state asked for.
-- **A held key acts once.** Delete and Ctrl+M do not repeat.
+  nothing for an item already in the state asked for. An item the viewer has just
+  restored, and not read again, is not asked about: Delete does nothing to it.
+- **A held key acts once.** Delete and Ctrl+M do not repeat. When a question closes the
+  keys held are forgotten: a key let go while it opened did not reach the window.
 - **Delete** acts with the focus in the grid, or in the viewer on the media or the
   header. With the focus in the details it is the row's own key, as it is in the search
   entry. **Ctrl+M** acts from anywhere on the viewer's page, the details included: text
@@ -1580,7 +1624,7 @@ longer dimmed: the item is still where it was, to be stepped back to.
 | What happened | The toast | Button |
 |---|---|---|
 | The library did not answer, or failed | "Couldn't move “hands-ref-07.png” to the Trash", "Couldn't mark “hands-ref-07.png” as triaged"; for an Undo, "Couldn't restore “hands-ref-07.png”", "Couldn't put “hands-ref-07.png” back in the Inbox" | Try Again, which sends the same command again |
-| The role no longer allows it | "You can no longer change the Inbox and the Trash of this library" | |
+| The role no longer allows it | "You can no longer change the Inbox and the Trash of this library"; for Delete Permanently and Empty Trash, "You can no longer delete items permanently" (owner, 2026-12-23) | |
 | The item is gone | None: the grid is reloaded and no longer holds the tile, and the viewer shows [This Item Is Gone](#states-1) | |
 
 - An item with neither title nor file name is "the item" in these: "Couldn't move the
@@ -1701,19 +1745,33 @@ tile's menu, the viewer's item menu, and Delete on the focused tile or in the vi
   removed from the library with its files. This can't be undone.", and the responses
   "Cancel", which is the default and Escape's, and "Delete" in the `destructive`
   style. An item with neither title nor file name: "Permanently Delete This Item?".
+  Until the person has moved the focus in the question (Tab, Shift+Tab, an arrow), Enter
+  and Space answer Cancel whatever has the focus, and a focus that lands on another
+  button by itself goes back to Cancel: Enter pressed at once deletes nothing, at any
+  width.
+  Only "Delete" deletes, and only the item the question named, taken when it was asked,
+  whatever the grid or the viewer shows by then. One question is open at a time. A
+  window closed or a role lost under it deletes nothing; "Delete" answered by someone
+  who may no longer is refused, and says so.
 - Then it behaves as the other actions do: the tile dims and the grid reloads without
-  it; the viewer shows the next item, and the deleted one, stepped back to, is
-  [This Item Is Gone](#states-1). There is no toast and no Undo.
-- A failure says "Couldn't delete “hands-ref-07.png”", with Try Again where that can
-  help, which does not ask again.
+  it; the viewer shows the next item (if it is still on that one; else it stays), and
+  the deleted one, stepped back to, is [This Item Is Gone](#states-1). There is no
+  toast and no Undo, and the toast of the move that put the item in the Trash, still
+  showing, goes with its Undo.
+- A failure says "Couldn't delete “hands-ref-07.png”" ("Couldn't delete the item" for
+  one with no name), with Try Again where that can help, which does not ask again. A
+  newer command naming the item takes that toast down.
 
 ### Empty Trash
 
-For an admin, the button at the end of the row above the Trash's grid.
+For an admin, the button at the end of the row above the Trash's grid. When the button
+goes with the keyboard's focus on it, or has gone by the time its question closes, the
+focus goes to the grid.
 
 - **It asks first** (4): an `AdwAlertDialog`, heading "Empty the Trash?", body "Every
   item in the Trash will be permanently deleted with its files. This can't be undone.",
-  "Cancel" as the default, and "Empty Trash" in the `destructive` style. It gives no
+  "Cancel" as the default, and "Empty Trash" in the `destructive` style, its keys
+  guarded as [Delete Permanently](#delete-permanently)'s are. It gives no
   count: the library also deletes what this user does not see
   ([server.md](server.md#jobs)).
 - **The library then empties it in the background**, a batch at a time
@@ -1731,7 +1789,8 @@ For an admin, the button at the end of the row above the Trash's grid.
   trashed after the emptying began), and "Trash Is Empty" beneath the row otherwise.
   Nothing says that it worked.
 - **When it fails:** a request the library did not take says "Couldn't empty the
-  Trash" in a toast, with Try Again where that can help, which does not ask again. An
+  Trash" in a toast, with Try Again where that can help, which does not ask again, and
+  which goes when the Trash is being emptied after all. An
   emptying that began and then failed says "The Trash could not be emptied completely"
   in a toast to an admin, with no button; the row has Empty Trash… again.
 - Quitting Hoard while the Trash is emptied stops the library between two batches.
@@ -1750,7 +1809,9 @@ narrow window.
   cut, with an ellipsis.
 - **The two dialogs** stay centred over the window (3): an `AdwAlertDialog` floats at
   every width and is never a sheet from the bottom. Their two buttons sit one above
-  the other when they do not fit side by side, the destructive one on top.
+  the other when they do not fit side by side, the destructive one on top. There
+  libadwaita 1.10.0 gives the focus to the destructive one by itself, which the
+  [guard of the question's keys](#delete-permanently) answers.
 - A toast is as wide as the window allows, and its title is cut before its button is.
 
 ## Adding
@@ -2071,8 +2132,9 @@ M3 adds whether sensitive items are shown on this computer.
   (focus, Home and End, Open, Details, the tile's menu on Shift+F10 and Menu, Copy, Back,
   Forward, Up, Reload, tile size, Search here with "Or just start typing" under it,
   Search everywhere), the viewer's and the media keys. For someone who may triage the
-  Library and Viewer sections each list "Move to Trash" (Delete) and "Mark as triaged"
-  (Ctrl+M); they are not listed for anyone else. `AdwShortcutLabel` draws a key by
+  Library and Viewer sections each list "Move to Trash" (Delete) and "Mark as Triaged"
+  (Ctrl+M); they are not listed for anyone else. For an admin, "Move to Trash" has
+  "In the Trash, Delete Permanently" under it. `AdwShortcutLabel` draws a key by
   its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
   accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,
   libadwaita 1.10), and an item with no accelerator shows "No Shortcut".
@@ -2201,10 +2263,11 @@ A slice that finds the design cannot be built as written stops and says so.
 - For [an item's state](#an-items-state) and [the Trash](#the-trash): whether a toast's
   button can be reached from the keyboard while the focus is on the viewer's media;
   that a toast shown while the viewer's header is faded is still seen (it is the
-  window's, not the page's); how a tile is dimmed inside a `GtkGridView` whose list
-  items are recycled; a button with a label in the viewer's header beside its icon
-  buttons, at 360 px; and that Delete reaches the grid's and the viewer's key handlers
-  and not a focused header button.
+  window's, not the page's); and a button with a label in the viewer's header beside its
+  icon buttons, at 360 px. Settled by `gnome-item-states`, and seen: a
+  recycled tile is dimmed by a class set whenever it is filled, and Delete reaches the
+  grid's and the viewer's key handlers, which run in the capture phase, before any
+  focused widget (the header's buttons take no focus on a click).
 
 ## Findings this rests on
 

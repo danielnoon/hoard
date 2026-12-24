@@ -14,6 +14,7 @@ pub enum Top {
     All,
     Inbox,
     Tags,
+    Trash,
     Collection(i64),
 }
 
@@ -126,8 +127,9 @@ pub fn top_of(place: Place, read: bool, path: &[PathStep]) -> Option<Top> {
             }
             Some(Top::Collection(path.first().map_or(id, |step| step.id)))
         }
+        Place::Trash => Some(Top::Trash),
         // Never shown by the GNOME app.
-        Place::Trash | Place::Collections => None,
+        Place::Collections => None,
     }
 }
 
@@ -228,13 +230,19 @@ pub fn fold(widths: &[i32], ellipsis: i32, separator: i32, room: i32) -> usize {
     most
 }
 
+/// Whether the count stands at the start of the row above the grid, in place of the path:
+/// in the Trash, which has none.
+pub fn count_leads(place: Place) -> bool {
+    place == Place::Trash
+}
+
 /// Whether the path and the count both fit `room`, `spacing` apart.
 pub fn fits(path: i32, count: i32, spacing: i32, room: i32) -> bool {
     path + spacing + count <= room
 }
 
 /// The count above the grid: "3 collections, 214 items" in a collection, "3 tags, 214
-/// items" in a tag, "1240 tags" at the top level of Tags. A part that is zero or not yet
+/// items" in a tag, "1240 tags" at the top level of Tags, "214 items" in the Trash. A part that is zero or not yet
 /// known is left out; `narrow` gives the items alone (the tags, at the top level). None
 /// where there is nothing to say.
 pub fn count_text(
@@ -247,6 +255,7 @@ pub fn count_text(
     let items = items.filter(|count| *count > 0);
     let items = items.map(strings::count_items);
     match place {
+        Place::Trash => items,
         Place::Tags => children.map(strings::count_tags),
         Place::Collection { .. } | Place::Tag { .. } => {
             let children = if narrow {
@@ -326,6 +335,12 @@ impl<E> History<E> {
     /// The place went back to next, none with no history.
     pub fn newest_back(&self) -> Option<&E> {
         self.back.last()
+    }
+
+    /// Drops the places `keep` does not want, behind and ahead.
+    pub fn retain(&mut self, keep: impl Fn(&E) -> bool) {
+        self.back.retain(&keep);
+        self.forward.retain(&keep);
     }
 
     pub fn can_back(&self) -> bool {
@@ -564,7 +579,8 @@ mod tests {
         );
         // Unread, the path is not known.
         assert_eq!(top_of(collection(9), false, &[]), None);
-        assert_eq!(top_of(Place::Trash, true, &[]), None);
+        assert_eq!(top_of(Place::Trash, false, &[]), Some(Top::Trash));
+        assert_eq!(top_of(Place::Collections, true, &[]), None);
     }
 
     #[test]
@@ -671,8 +687,40 @@ mod tests {
     }
 
     #[test]
+    fn the_count_leads_the_row_in_the_trash_alone() {
+        assert!(count_leads(Place::Trash));
+        for place in [Place::All, Place::Tags, tag(1), collection(1)] {
+            assert!(!count_leads(place), "{place:?}");
+        }
+    }
+
+    #[test]
+    fn visits_can_leave_the_history_from_both_ends() {
+        let mut history = History::default();
+        for place in [1, 9, 2, 9] {
+            history.visit(place);
+        }
+        // Back twice: 9 and 2 are ahead.
+        let current = history.back(3).unwrap();
+        let current = history.back(current).unwrap();
+        assert_eq!(current, 2);
+        history.retain(|place| *place != 9 && *place != 3);
+        assert!(!history.can_forward());
+        assert_eq!(history.back(current), Ok(1));
+        assert!(!history.can_back());
+    }
+
+    #[test]
     fn the_count_says_what_is_inside() {
         let text = |place, children, items, narrow| count_text(place, children, items, narrow);
+        // The Trash has no child places, and the items at any width.
+        for narrow in [false, true] {
+            assert_eq!(
+                text(Place::Trash, Some(0), Some(214), narrow).as_deref(),
+                Some("214 items")
+            );
+            assert_eq!(text(Place::Trash, Some(0), Some(0), narrow), None);
+        }
         assert_eq!(
             text(collection(1), Some(3), Some(214), false).as_deref(),
             Some("3 collections, 214 items")

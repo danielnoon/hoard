@@ -106,6 +106,11 @@ note = "GNOME sidebar, the first row, and the content header's title while it is
 text = "All"
 label = true
 
+[place_trash]
+note = "GNOME the sidebar's row, the content header's title and the window title of the Trash"
+text = "Trash"
+label = true
+
 [place_inbox]
 note = "GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away; Android's navigation bar and rail, the second of the four places"
 text = "Inbox"
@@ -1274,6 +1279,15 @@ label = true
 note = "GNOME grid of Tags, under \"No Tags\""
 text = "Tags appear here once items have them"
 
+[grid_empty_trash]
+note = "GNOME grid of the Trash, a status page's title when nothing is in it"
+text = "Trash is empty"
+label = true
+
+[grid_empty_trash_body]
+note = "GNOME grid of the Trash, under \"Trash Is Empty\""
+text = "Items moved to the Trash wait here until they are restored or deleted"
+
 # View options (docs/design/gnome-screens.md and android-screens.md, View options).
 
 [view_options]
@@ -1364,6 +1378,11 @@ label = true
 [sort_pages]
 note = "GNOME and Android view options, a sort in the list of sorts"
 text = "Pages"
+label = true
+
+[sort_trashed]
+note = "GNOME view options in the Trash, the sort by when items were moved there, first in the list of sorts"
+text = "Date trashed"
 label = true
 
 [sort_random]
@@ -2703,6 +2722,174 @@ text = "You can't make new tags in this library"
 [can_no_longer_edit]
 note = "GNOME viewer, a toast: the library refused an edit because the role no longer allows editing items"
 text = "You can no longer edit items in this library"
+
+# An item's state (GNOME; docs/design/gnome-screens.md, An item's state).
+
+[mark_as_triaged]
+note = "GNOME tile menu, item menu, header button tooltip and Keyboard Shortcuts: take the item out of the Inbox"
+text = "Mark as triaged"
+label = true
+
+[move_to_trash]
+note = "GNOME tile menu, item menu, header button tooltip and Keyboard Shortcuts: move the item to the Trash"
+text = "Move to Trash"
+label = true
+
+[undo]
+note = "GNOME toast, the button that takes back a move to the Trash or a mark as triaged"
+text = "Undo"
+label = true
+
+[moved_to_trash]
+note = "GNOME toast after an item was moved to the Trash. The name is its title or file name"
+args = { name = "text" }
+text = "“{name}” moved to Trash"
+
+[item_moved_to_trash]
+note = "GNOME toast after an item with neither title nor file name was moved to the Trash"
+text = "Item moved to Trash"
+
+[marked_triaged]
+note = "GNOME toast after an item was marked as triaged. The name is its title or file name"
+args = { name = "text" }
+text = "“{name}” marked as triaged"
+
+[item_marked_triaged]
+note = "GNOME toast after an item with neither title nor file name was marked as triaged"
+text = "Item marked as triaged"
+
+[could_not_trash]
+note = "GNOME toast: moving an item to the Trash did not work. The name is its title or file name"
+args = { name = "text" }
+text = "Couldn't move “{name}” to the Trash"
+
+[could_not_trash_item]
+note = "GNOME toast: moving an item to the Trash did not work, for an item with neither title nor file name"
+text = "Couldn't move the item to the Trash"
+
+[could_not_triage]
+note = "GNOME toast: marking an item as triaged did not work. The name is its title or file name"
+args = { name = "text" }
+text = "Couldn't mark “{name}” as triaged"
+
+[could_not_triage_item]
+note = "GNOME toast: marking an item as triaged did not work, for an item with neither title nor file name"
+text = "Couldn't mark the item as triaged"
+
+[could_not_restore]
+note = "GNOME toast: restoring an item from the Trash did not work. The name is its title or file name"
+args = { name = "text" }
+text = "Couldn't restore “{name}”"
+
+[could_not_restore_item]
+note = "GNOME toast: restoring an item from the Trash did not work, for an item with neither title nor file name"
+text = "Couldn't restore the item"
+
+[could_not_return_to_inbox]
+note = "GNOME toast: putting an item back in the Inbox did not work. The name is its title or file name"
+args = { name = "text" }
+text = "Couldn't put “{name}” back in the Inbox"
+
+[could_not_return_to_inbox_item]
+note = "GNOME toast: putting an item back in the Inbox did not work, for an item with neither title nor file name"
+text = "Couldn't put the item back in the Inbox"
+
+[can_no_longer_triage]
+note = "GNOME toast: the library refused because the role no longer allows triaging"
+text = "You can no longer change the Inbox and the Trash of this library"
+
+[delete_permanently]
+note = "GNOME tile menu, viewer's item menu and Keyboard Shortcuts: delete an item that is in the Trash for good; it asks first"
+text = "Delete permanently"
+label = true
+dialog = true
+
+[shortcut_delete_in_trash]
+note = "GNOME Keyboard Shortcuts, for an admin, under \"Move to Trash\" (the Delete key): what the same key does in the Trash"
+text = "In the Trash, Delete Permanently"
+
+[permanently_delete]
+note = "GNOME dialog's heading before an item is deleted for good. The name is its title or file name"
+args = { name = "text" }
+text = "Permanently delete “{name}”?"
+label = true
+
+[permanently_delete_item]
+note = "GNOME dialog's heading before an item with neither title nor file name is deleted for good"
+text = "Permanently delete this item?"
+label = true
+
+[permanently_delete_body]
+note = "GNOME dialog, under the heading that asks whether to delete an item for good"
+text = "It will be removed from the library with its files. This can't be undone."
+
+[delete]
+note = "GNOME dialog's destructive button that deletes an item for good"
+text = "Delete"
+label = true
+
+[could_not_delete]
+note = "GNOME toast: deleting an item for good did not work. The name is its title or file name"
+args = { name = "text" }
+text = "Couldn't delete “{name}”"
+
+[could_not_delete_item]
+note = "GNOME toast: deleting an item for good did not work, for an item with neither title nor file name"
+text = "Couldn't delete the item"
+
+[empty_trash]
+note = "GNOME dialog's destructive button that empties the Trash"
+text = "Empty Trash"
+label = true
+
+[empty_trash_button]
+note = "GNOME the button above the Trash's grid that empties it, after asking"
+text = "Empty Trash"
+label = true
+dialog = true
+
+[empty_the_trash_question]
+note = "GNOME dialog's heading before the Trash is emptied"
+text = "Empty the Trash?"
+
+[empty_the_trash_body]
+note = "GNOME dialog, under \"Empty the Trash?\""
+text = "Every item in the Trash will be permanently deleted with its files. This can't be undone."
+
+[emptying]
+note = "GNOME above the Trash's grid, beside a spinner, while the Trash is emptied and nothing is counted yet"
+text = "Emptying…"
+
+[emptying_count]
+note = "GNOME above the Trash's grid, beside a spinner, while the Trash is emptied: how many items are deleted, of how many"
+args = { done = "number", total = "number" }
+text = "Emptying… {done} of {total}"
+
+[could_not_empty_trash]
+note = "GNOME toast: the library did not take the request to empty the Trash"
+text = "Couldn't empty the Trash"
+
+[trash_not_emptied]
+note = "GNOME toast: emptying the Trash began and then failed"
+text = "The Trash could not be emptied completely"
+
+[can_no_longer_delete]
+note = "GNOME toast: the library refused to delete an item for good, or to empty the Trash, because the role no longer allows it"
+text = "You can no longer delete items permanently"
+
+[viewer_in_trash]
+note = "GNOME viewer, the title of the page where the media would be, for an item that is in the Trash"
+text = "In the Trash"
+label = true
+
+[viewer_in_trash_body]
+note = "GNOME viewer, under \"In the Trash\""
+text = "This item was moved to the Trash"
+
+[restore]
+note = "GNOME the button that takes an item out of the Trash: in the viewer's header and under \"In the Trash\", and in the menus of a tile and of the viewer"
+text = "Restore"
+label = true
 
 # Editing typed text in the details (GNOME; docs/design/gnome-screens.md, A row for each type of field, An edit that is not saved, A change from another device).
 

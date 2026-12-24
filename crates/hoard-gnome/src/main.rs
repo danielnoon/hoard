@@ -49,6 +49,9 @@ mod progress_widgets;
 /// Copy and Open in Another App, of the tile's menu and the viewer's.
 mod item_actions;
 
+// Moving an item to the Trash and marking one triaged.
+mod item_states;
+
 /// An item's original, fetched into the app's cache.
 mod originals;
 

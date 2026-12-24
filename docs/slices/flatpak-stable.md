@@ -117,6 +117,11 @@ and its test"). No Flatpak build and no cargo is needed. Put a time limit on it.
 not run there soon, leave it to CI and say so. Files outside the worktree go in
 `/tmp/claude-1000/s/453376081629/scratchpad/impl`.
 
+Checked by the orchestrator, 2026-12-24: the diff against the plan (one addition kept, the
+Flathub command for a runtime that is not found); a tag's run carries the tag's name in
+`head_branch` in public repositories (flatpak/flatpak 1.18.6, sharkdp/bat v0.27.0,
+BurntSushi/ripgrep 16.0.0). Review and CI are running.
+
 ## Next step
 
-The orchestrator's: push, read CI, review.
+Read CI on the pushed head, sort the review's findings.

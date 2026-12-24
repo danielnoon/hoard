@@ -646,7 +646,7 @@ Takes issue #298. The design is [auth.md](design/auth.md#proving-the-library),
   gate holding addresses back; a library is kept by its ID with all its addresses, in
   `libraries.json` version 2, version 1 read as it is; the developer client follows.
   Large for the choice among addresses asked at once.
-- [ ] `core-address-choice` (large; after `core-pairing-addresses`): a paired library's
+- [x] `core-address-choice` (large; after `core-pairing-addresses`): a paired library's
   address is chosen by proof before any request carries the token, again when a
   request cannot connect and when the platform says the network changed; a 401 is
   believed only after a proof; a failed proof with the library's ID, once nothing

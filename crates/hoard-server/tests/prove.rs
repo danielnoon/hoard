@@ -256,7 +256,15 @@ async fn proving_does_not_mark_the_device_as_seen() {
     let server = TestServer::sharing().await;
     let sam = server.pair("Sam", Role::Viewer).await;
     let ada = server.pair("Ada", Role::Viewer).await;
-    prove(&server, sam.device.id, &"0f".repeat(32)).await;
+    let challenge = "0f".repeat(32);
+    prove(&server, sam.device.id, &challenge).await;
+    // Nor does one that carries the token by mistake.
+    let body = json!({"device": sam.device.id, "challenge": challenge});
+    let reply = server
+        .device(&sam)
+        .send(Method::POST, "/api/prove", Some(body))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
     // The boundary marks a device beside its request. Once a later request's mark is
     // written, by the one writer, one of the proof's would have been too.
     let before = hoard_server::accounts::now();

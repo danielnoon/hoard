@@ -70,4 +70,8 @@ listener, and not in 600 later runs; the cause is not established.
 
 ## Next step
 
-The orchestrator's check and review.
+CI on the head commit, then close out. Checked 2026-12-23: every acceptance check shown by its
+test, scope matches the plan, documents match. Reviewed on the extra-large model: no defect;
+two missing tests added (`prove` with a token leaves the device unseen; `hoard-dev prove`
+parses, a negative ID too), not reviewed again. Dropped: new required fields with no version
+bump, which decision 0080 accepts (an older library cannot be used).

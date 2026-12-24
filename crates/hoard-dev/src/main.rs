@@ -75,6 +75,7 @@ enum Command {
     /// Asks the server to prove it is the library of the device with this ID. The token
     /// is not sent.
     Prove {
+        #[arg(allow_hyphen_values = true)]
         device: i64,
         /// 64 hex characters.
         challenge: String,
@@ -2029,6 +2030,18 @@ mod tests {
             Command::Edit { action: EditAction::AddTag { tag }, .. } if tag == "Cats"
         ));
         assert!(Cli::try_parse_from(["hoard-dev", "details", &id]).is_ok());
+    }
+
+    #[test]
+    fn prove_takes_a_device_and_a_challenge() {
+        for device in ["7", "-1"] {
+            let cli = Cli::try_parse_from(["hoard-dev", "prove", device, "0f"]).unwrap();
+            assert!(matches!(
+                cli.command,
+                Command::Prove { device: id, challenge } if id.to_string() == device && challenge == "0f"
+            ));
+        }
+        assert!(Cli::try_parse_from(["hoard-dev", "prove", "7"]).is_err());
     }
 
     #[test]

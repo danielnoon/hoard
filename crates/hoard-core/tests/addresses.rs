@@ -68,6 +68,11 @@ struct Net {
     passed: Mutex<HashSet<String>>,
     /// The tokens sent to a machine that is not the library, or before it passed.
     leaks: Mutex<Vec<(Machine, Seen)>>,
+    /// The requests with a token that met nobody. Not leaks: one may have been on its way
+    /// when the machine went. Shown when there is a leak.
+    unmet: Mutex<Vec<Seen>>,
+    /// How many times a machine was put at an address.
+    puts: Mutex<HashMap<String, u64>>,
     /// The addresses `me` names, in place of the server's own.
     named: Mutex<Vec<String>>,
     /// The next this many PATCHes go through, and then the machine asked is gone.
@@ -107,6 +112,8 @@ impl Net {
             log: Mutex::default(),
             passed: Mutex::default(),
             leaks: Mutex::default(),
+            unmet: Mutex::default(),
+            puts: Mutex::default(),
             named: Mutex::default(),
             patches: Mutex::default(),
             processing: AtomicBool::new(false),
@@ -122,6 +129,7 @@ impl Net {
         // Together, as `receive` reads them: a request finds the old machine or the new one.
         let mut machines = self.machines.lock().unwrap();
         self.passed.lock().unwrap().remove(address);
+        *self.puts.lock().unwrap().entry(address.into()).or_default() += 1;
         machines.insert(address.to_owned(), machine);
     }
 
@@ -134,7 +142,22 @@ impl Net {
     }
 
     fn check(&self) {
-        assert_eq!(*self.leaks.lock().unwrap(), []);
+        let unmet = self.unmet.lock().unwrap();
+        assert_eq!(*self.leaks.lock().unwrap(), [], "met nobody: {unmet:?}");
+    }
+
+    /// The machine at `address`, by its number there.
+    fn put_number(&self, address: &str) -> Option<u64> {
+        self.puts.lock().unwrap().get(address).copied()
+    }
+
+    /// `address` proved to be the library, unless another machine was put there since the
+    /// one numbered `asked` was.
+    fn pass(&self, address: String, asked: Option<u64>) {
+        let _machines = self.machines.lock().unwrap();
+        if self.put_number(&address) == asked {
+            self.passed.lock().unwrap().insert(address);
+        }
     }
 
     fn receive(&self, request: &HttpRequest) -> Result<(Machine, Seen), HttpError> {
@@ -168,6 +191,9 @@ impl Net {
         let may_have_token = match machine {
             Library(_) => self.passed.lock().unwrap().contains(address),
             Nobody => {
+                if seen.has_token {
+                    self.unmet.lock().unwrap().push(seen);
+                }
                 return Err(HttpError::Connect {
                     detail: "refused".into(),
                 });
@@ -207,6 +233,9 @@ impl HttpClient for Net {
         mut request: HttpRequest,
         timeout: Duration,
     ) -> Result<HttpResponse, HttpError> {
+        let at = request.url.find("/api/").expect("a path of the API");
+        // Before the request arrives, so that a machine put there meanwhile has not passed.
+        let asked = self.put_number(&request.url[..at]);
         let (machine, seen) = self.receive(&request)?;
         let base = match machine {
             Library(base) => base,
@@ -231,7 +260,7 @@ impl HttpClient for Net {
         request.url = format!("{base}{}", seen.path);
         let mut response = self.inner.send(request, timeout).await?;
         if seen.path == "/api/prove" && response.head.status == 200 {
-            self.passed.lock().unwrap().insert(seen.address);
+            self.pass(seen.address, asked);
         } else if seen.path == "/api/me" && response.head.status == 200 {
             let mut me: Me = serde_json::from_slice(&response.body).unwrap();
             me.addresses = self.named.lock().unwrap().clone();

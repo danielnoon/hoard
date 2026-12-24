@@ -112,9 +112,10 @@ are opened until they are left, and Space or a click pauses them.
 
 ## State
 
-Approved by the owner, 2026-12-24, with pausing added. Steps 1 to 7 are built and the
-crate's tests and clippy pass.
+Approved by the owner, 2026-12-24, with pausing added. All nine steps are built; the
+crate's tests and clippy pass. Seen under Weston (playback) and through GTK's broadway
+backend (Space, click, double-click, drag, zoom, stepping) on 2026-12-24.
 
 ## Next step
 
-Step 8: see it under Weston. Then step 9, the design files.
+The orchestrator's: review, push and CI.

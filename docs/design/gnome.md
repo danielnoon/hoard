@@ -502,12 +502,26 @@ The build is cargo's `dev` profile: an incremental build of `hoard-gnome` took a
   The clipboard takes a `GdkTexture` (decoded off the main thread) and a `GdkFileList`,
   and Open in Another App is `gtk::FileLauncher` with `always-ask`, which is the OpenURI
   portal's app chooser ([gnome-screens.md](gnome-screens.md#the-tiles-menu)).
-- An animated image shows its first frame until `gnome-animations` plays it
-  ([roadmap](../ROADMAP.md#gnome), issue #227): the set's GIF and animated WebP are
-  meant to play on every client. The glycin crate itself would do it, at about 60 to
-  100 crates and two system libraries; GStreamer, which the app already has, is the
-  other candidate, and whether it plays an animated WebP was not checked. That slice's
-  plan puts the choice to the owner.
+- An animation (the set's GIF and animated WebP) plays in the viewer through `libglycin`,
+  glycin's own C library, and its GTK 4 half, by their Rust bindings (`viewer/animation.rs`;
+  owner's choice, 2026-12-24, [dependencies.md](dependencies.md)). glycin decodes a frame at
+  a time in its sandboxed loader process and goes back to the first after the last by
+  itself, so every animation repeats for as long as it is shown, whatever its own count of
+  loops says. The next frame is asked for while one is showing, and a frame's time counts
+  from when it was shown, so a late one does not make those after it race. A delay of 10 ms
+  or less is 100 ms, as in browsers. A new frame keeps the zoom and pan.
+- The frame task runs on the main loop and holds the page weakly. It is aborted, and the
+  loader process with it, when the item is left, the viewer closed, the item trashed or the
+  window hidden; while the window is hidden an animation's file is not fetched, and a
+  window shown again fetches it and plays it anew.
+- Where the first frame cannot be had, the file is decoded as a still picture, and where
+  that fails too the page is Can't Show This Image. A later frame that fails leaves the last
+  one on screen.
+- Some lossy animated WebPs ghost, where one frame shows through the next: the runtime's
+  WebP loader uses image-webp 0.2.4, and 0.2.5 fixes it.
+- Seen on 2026-12-24 in the dev container (glycin 2.2.1): a GIF and an animated WebP
+  playing under headless Weston; after stepping through a dozen animations and closing the
+  viewer, no more loader processes than the still pictures' own.
 
 ## Video and audio
 

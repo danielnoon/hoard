@@ -736,6 +736,10 @@ and `details.rs`; `details_pane.rs` is the pane's widget.
   one.
 - Opening shows the grid's thumbnail at once, enlarged, and the file replaces it
   ([viewer-states](mockups/gnome/viewer-states.png) (1)).
+- An animation plays by itself from when it is opened until it is left, over and over, at
+  whatever zoom it is given ([gnome.md](gnome.md#images)). Space or a click pauses it on the
+  frame it shows and resumes it; there is no button, no sign that it is paused and no bar.
+  Tiles in the grid stay still, and Copy takes the first frame.
 
 ### Header
 
@@ -852,7 +856,7 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 
 | Do this | With |
 |---|---|
-| Play or pause | A click on a video or an animation. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was |
+| Play or pause | A click on a video or an animation, or Space. On a video the click acts on the press; on an animation on the release, and a press that became a drag or a pinch does not count. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was (an animation that was paused may show a later frame) |
 | Fullscreen | A double-click on the media, whether a picture, a video or a sound ([decision 0068](../decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md)) |
 | Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next: down is next, up is previous |
 | Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |

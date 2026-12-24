@@ -14,19 +14,19 @@ A new picture carries the library's existing tags that its keywords name.
 
 ## Acceptance checks
 
-- [ ] `tests/probe.rs`: the committed `photoshop.jpg` (keywords "test keyword 1" and
+- [x] `tests/probe.rs`: the committed `photoshop.jpg` (keywords "test keyword 1" and
   "test keyword 2"), added to a library with a tag named "Test Keyword 1" and another tag
   with the alias "TEST KEYWORD 2", carries both once ready, beside a tag chosen in the
   commit; in a library without them it carries only the chosen one and no tag was made.
-- [ ] The pairs' `added_by` is who added the item; the item's changed date and changed by
+- [x] The pairs' `added_by` is who added the item; the item's changed date and changed by
   stay.
-- [ ] A probe run again adds no tag to a ready item, one removed since included.
-- [ ] Unit tests: keywords from XMP `dc:subject` (a bag, attribute or single text) and
+- [x] A probe run again adds no tag to a ready item, one removed since included.
+- [x] Unit tests: keywords from XMP `dc:subject` (a bag, attribute or single text) and
   every IPTC 2:25, together, each once; "Animals|Birds|Heron" is looked up whole, then as
   "Heron"; a blank, over-long or control-character keyword is ignored; two keywords of one
   tag tag once; keywords past the 1,000th are ignored; a keyword naming a parent and one
   naming its child give both tags.
-- [ ] A keyword that is not a tag never fails the probe, nor does a tag deleted while the
+- [x] A keyword that is not a tag never fails the probe, nor does a tag deleted while the
   file is read.
 - [ ] CI green on the head commit.
 
@@ -60,8 +60,9 @@ only existing tags; pictures only.
 
 ## State
 
-Approved by the owner, 2026-12-23. Nothing built yet.
+Built, 2026-12-23: steps 1 to 4. `cargo test -p hoard-server --lib` and `--test probe`
+pass, clippy and fmt are clean. CI not run yet.
 
 ## Next step
 
-Step 1 of the plan.
+Review, then push and read CI.

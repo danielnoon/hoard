@@ -1025,6 +1025,10 @@ measured, and a 10-bit encode's speed is not known.
     | Artist | `dc:creator`, all, joined with ", " | 2:80, all, joined with ", " | `Artist` |
     | Rating | `xmp:Rating`, 1 to 5, a decimal rounded; 0 and -1 are none | | |
 
+    Keywords are every `dc:subject` of XMP, then every 2:25 of IPTC, each once, the
+    first 1,000 ([Tags](#tags) says what they do). They are read from the first page's
+    default version of a new item, so before any conversion.
+
     An XMP text in several languages gives its `x-default`, else its first. A
     description that cameras write by themselves ("SONY DSC", "OLYMPUS DIGITAL CAMERA",
     DJI's `DCIM\` paths and the like, a constant list) is skipped in every source, since
@@ -1066,7 +1070,8 @@ measured, and a 10-bit encode's speed is not known.
     same cover share its blob. It is taken from the file as added, so a converted sound
     has it whatever its new container holds. An item that is ready gets none.
   - Item-level fields come from the default version of the first page only, and only
-    where empty: a value set by hand, before or after, is never overwritten. The probe
+    where empty: a value set by hand, before or after, is never overwritten. Keywords'
+    tags are added beside those of the commit. The probe
     does not touch the item's changed date or changed by. Running it again changes
     nothing.
 
@@ -1643,6 +1648,14 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   tag is read, but ordering them takes a temporary B-tree (accepted with the slice's
   plan), so a very large tag's range costs more than All's. A unit test
   checks the plan.
+- **A file's keywords** (slice `file-tags`). `tags::add_named` puts on an item the tags
+  its picture's keywords name ([data-model.md](data-model.md#tags)): each keyword that is
+  a valid name is resolved, and one that names no tag and holds a `|` is resolved again
+  by its part after the last one (one over 128 characters or with a control character is
+  skipped whole). The pairs are recorded as added by who added the item; the item's row
+  is not touched, and no tag is made. The `probe` job calls it in its write, for a
+  processing item only, so nothing is announced for it: the item is announced when it is
+  ready.
 - **Tagging.** `change_item` resolves the choices, makes tags for names that match none
   (when allowed), adds the pairs that are new (recording the caller and the time) and
   removes those named, in one write. It answers whether the item's tags changed,

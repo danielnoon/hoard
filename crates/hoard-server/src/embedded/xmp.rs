@@ -34,6 +34,7 @@ pub(super) struct Xmp {
     pub description: Option<String>,
     /// Every creator, joined with commas.
     pub artist: Option<String>,
+    pub keywords: Vec<String>,
     /// 1 to 5.
     pub rating: Option<u8>,
     /// When the picture was taken, or its content made, the first the better.
@@ -66,6 +67,10 @@ pub(super) fn parse(packet: &[u8]) -> Option<Xmp> {
         title: alternative(values(rdf, DC, "title")),
         description: alternative(values(rdf, DC, "description")),
         artist: joined(values(rdf, DC, "creator")),
+        keywords: values(rdf, DC, "subject")
+            .into_iter()
+            .map(|value| value.text)
+            .collect(),
         rating: only(BASIC, "Rating").and_then(|text| rating(&text)),
         taken: [
             only(EXIF, "DateTimeOriginal"),
@@ -321,6 +326,16 @@ pub(super) mod tests {
             Some("Ann, Bo")
         );
         assert_eq!(artist("<rdf:li/>"), None);
+    }
+
+    #[test]
+    fn keywords_are_a_bag_an_attribute_or_one_text() {
+        let keywords = |attributes: &str, elements: &str| read(attributes, elements).keywords;
+        let bag = "<dc:subject><rdf:Bag><rdf:li>Heron</rdf:li><rdf:li> </rdf:li>\
+                   <rdf:li> Animals|Birds </rdf:li></rdf:Bag></dc:subject>";
+        assert_eq!(keywords("", bag), ["Heron", "Animals|Birds"]);
+        assert_eq!(keywords("dc:subject='Heron'", ""), ["Heron"]);
+        assert_eq!(keywords("", "<dc:subject>Heron</dc:subject>"), ["Heron"]);
     }
 
     #[test]

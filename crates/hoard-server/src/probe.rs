@@ -10,11 +10,12 @@
 //! what the commit guessed, and fills the item's content date, title, description, artist
 //! and rating where they are empty, from the first page's default version: a picture's
 //! from what [`crate::embedded`] reads, else from ffprobe's tags. A sound's album tag
-//! fills its album too. A new sound's embedded cover becomes the item's `cover` attachment. It never touches the item's changed date
-//! or changed by: a probe is the library's own work, not an edit. It marks each judged
-//! default version outside the set as convertible, and the write that ends it enqueues a
-//! `convert` for each such page, or the item's `thumbnails` when there is none. It can run
-//! again to the same result.
+//! fills its album too. A new sound's embedded cover becomes the item's `cover`
+//! attachment, and a new picture's keywords tag it with the tags the library has. It
+//! never touches the item's changed date or changed by: a probe is the library's own
+//! work, not an edit. It marks each judged default version outside the set as
+//! convertible, and the write that ends it enqueues a `convert` for each such page, or
+//! the item's `thumbnails` when there is none. It can run again to the same result.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -40,6 +41,7 @@ use crate::items::refuse::RefusalReason;
 use crate::items::{self, Actor};
 use crate::jobs::{self, Context, Failure, Job, Outcome};
 use crate::purge;
+use crate::tags;
 use crate::thumbnails::MakeThumbnails;
 
 /// The program that reads a file's streams, found on the `PATH`.
@@ -191,6 +193,12 @@ impl Job for Probe {
                         album: read.tags.album.filter(|_| kind == Kind::Audio),
                         rating: read.embedded.rating,
                         content_at: read.embedded.date.or(read.tags.date),
+                        // Only a new item's file tags it.
+                        keywords: if judged {
+                            read.embedded.keywords
+                        } else {
+                            Vec::new()
+                        },
                     };
                 }
             }
@@ -513,6 +521,8 @@ struct Meta {
     album: Option<String>,
     rating: Option<u8>,
     content_at: Option<i64>,
+    /// A new picture's, which tag it with the tags the library has.
+    keywords: Vec<String>,
 }
 
 /// A sound's embedded cover, stored.
@@ -523,7 +533,7 @@ struct Cover {
 }
 
 /// The one write: sets what differs, adds `cover` to an item that is there and has none,
-/// changes no changed date, and answers the item's state if anything changed.
+/// tags one still processing by its keywords, changes no changed date, and answers the item's state if anything changed.
 fn apply(
     tx: &Transaction<'_>,
     item: ItemId,
@@ -583,6 +593,11 @@ fn apply(
     )?;
     if let Some(cover) = cover {
         changed += add_cover(tx, item, cover)?;
+    }
+    if !meta.keywords.is_empty()
+        && items::state(tx, item, SEES_ALL)?.is_some_and(|state| state.processing)
+    {
+        changed += tags::add_named(tx, item, &meta.keywords)?;
     }
     if changed == 0 {
         return Ok(None);

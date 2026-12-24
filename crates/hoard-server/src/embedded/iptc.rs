@@ -11,6 +11,7 @@ pub(super) struct Iptc {
     pub title: Option<String>,
     pub description: Option<String>,
     pub artist: Option<String>,
+    pub keywords: Vec<String>,
     day: Option<String>,
     time: Option<String>,
 }
@@ -45,6 +46,7 @@ pub(super) fn parse(records: &[u8]) -> Iptc {
         title: of(5).next(),
         description: of(120).next(),
         artist: (!artists.is_empty()).then(|| artists.join(", ")),
+        keywords: of(25).collect(),
         day: of(55).next(),
         time: of(60).next(),
     }
@@ -118,6 +120,7 @@ pub(super) mod tests {
         assert_eq!(iptc.title.as_deref(), Some("Harbour"));
         assert_eq!(iptc.description.as_deref(), Some("At dusk"));
         assert_eq!(iptc.artist.as_deref(), Some("Ann, Bo"));
+        assert_eq!(iptc.keywords, ["a keyword"]);
         assert_eq!(parse(&record(5, b" ")), Iptc::default());
     }
 

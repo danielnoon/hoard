@@ -93,6 +93,42 @@ pub fn resolve(connection: &Connection, name: &str) -> rusqlite::Result<Option<T
         .optional()
 }
 
+/// Puts on `item` the tags there are that `keywords`, a file's, name by name or alias,
+/// and answers how many it added. A keyword written as a path, `Animals|Birds|Heron`,
+/// that names none counts by its last name. A keyword that is no name or no tag is
+/// ignored, and no tag is made. The pairs are recorded as added by who added the item,
+/// whose row stays as it was: reading a file is not an edit.
+pub(crate) fn add_named(
+    tx: &Transaction<'_>,
+    item: ItemId,
+    keywords: &[String],
+) -> rusqlite::Result<usize> {
+    let now = crate::accounts::now();
+    let mut added = 0;
+    for keyword in keywords {
+        let Ok(name) = valid_name(keyword) else {
+            continue;
+        };
+        let mut found = resolve(tx, &name)?;
+        if found.is_none()
+            && let Some((_, last)) = name.rsplit_once('|')
+            && let Ok(last) = valid_name(last)
+        {
+            found = resolve(tx, &last)?;
+        }
+        if let Some(tag) = found {
+            added += tx
+                .prepare_cached(
+                    "INSERT INTO item_tags (tag_id, item_id, added_at, added_by) \
+                     SELECT ?1, id, ?3, added_by FROM items WHERE id = ?2 \
+                     ON CONFLICT (tag_id, item_id) DO NOTHING",
+                )?
+                .execute(params![tag.0, item.as_bytes().as_slice(), now])?;
+        }
+    }
+    Ok(added)
+}
+
 /// The tag and every tag beneath it, by ID: what a search's tag term matches, resolved
 /// before the statement so that each term costs no recursive query of its own.
 pub fn subtree(connection: &Connection, id: TagId) -> rusqlite::Result<Vec<i64>> {
@@ -905,6 +941,102 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap()
+    }
+
+    /// Runs [`add_named`] with `keywords` on `item`.
+    fn add_keywords(connection: &mut Connection, item: ItemId, keywords: &[&str]) -> usize {
+        let keywords: Vec<String> = keywords.iter().map(|text| (*text).to_owned()).collect();
+        let tx = connection.transaction().unwrap();
+        let added = add_named(&tx, item, &keywords).unwrap();
+        tx.commit().unwrap();
+        added
+    }
+
+    fn carried(connection: &Connection, item: ItemId) -> Vec<TagId> {
+        let mut ids: Vec<TagId> = of_item(connection, item)
+            .unwrap()
+            .into_iter()
+            .map(|tag| tag.id)
+            .collect();
+        ids.sort_by_key(|id| id.0);
+        ids
+    }
+
+    #[test]
+    fn a_keyword_that_is_no_tag_or_no_name_is_ignored_and_no_tag_is_made() {
+        let mut db = new_database();
+        let cats = tag(&mut db, "Cats", None);
+        let a = item(&mut db, 1);
+        let long = "x".repeat(MAX_NAME_CHARS + 1);
+        let gone = tag(&mut db, "Gone", None);
+        let tx = db.transaction().unwrap();
+        delete(&tx, gone).unwrap();
+        tx.commit().unwrap();
+        let keywords = ["Dogs", "  ", &long, "Ca\tts", "Gone", "Cats|", "cats"];
+        assert_eq!(add_keywords(&mut db, a, &keywords), 1);
+        assert_eq!(carried(&db, a), [cats]);
+        let tags: i64 = db
+            .query_row("SELECT count(*) FROM tags", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(tags, 1);
+    }
+
+    #[test]
+    fn a_keyword_written_as_a_path_is_looked_up_whole_then_by_its_last_name() {
+        let mut db = new_database();
+        let heron = tag(&mut db, "Heron", None);
+        let path = tag(&mut db, "Animals|Birds|Heron", None);
+        let a = item(&mut db, 1);
+        assert_eq!(add_keywords(&mut db, a, &["Animals|Birds|Heron"]), 1);
+        assert_eq!(carried(&db, a), [path]);
+        assert_eq!(add_keywords(&mut db, a, &["Places|Zoo| HERON "]), 1);
+        assert_eq!(carried(&db, a), [heron, path]);
+        // Only the last name, and none of those before it.
+        let b = item(&mut db, 2);
+        assert_eq!(add_keywords(&mut db, b, &["Heron|Grey"]), 0);
+    }
+
+    #[test]
+    fn a_parent_and_its_child_both_tag_and_two_keywords_of_one_tag_tag_once() {
+        let mut db = new_database();
+        let animals = tag(&mut db, "Animals", None);
+        let heron = tag(&mut db, "Heron", Some(animals));
+        patch(
+            &mut db,
+            heron,
+            &TagChange {
+                add_aliases: vec!["Ardea".into()],
+                ..TagChange::default()
+            },
+        )
+        .unwrap();
+        let a = item(&mut db, 1);
+        assert_eq!(add_keywords(&mut db, a, &["heron", "Ardea", "animals"]), 2);
+        assert_eq!(carried(&db, a), [animals, heron]);
+    }
+
+    #[test]
+    fn a_keywords_pair_is_the_adders_and_the_items_row_stays() {
+        let mut db = new_database();
+        tag(&mut db, "Cats", None);
+        let a = item(&mut db, 1);
+        // Another than the owner added it, and another changed it.
+        db.execute_batch(
+            "INSERT INTO users (id, name, role, created_at) VALUES (2, 'Bo', 'editor', 0); \
+             UPDATE items SET added_by = 2, changed_at = 5;",
+        )
+        .unwrap();
+        add_keywords(&mut db, a, &["Cats"]);
+        let pair: i64 = db
+            .query_row("SELECT added_by FROM item_tags", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(pair, 2);
+        let row: (i64, i64) = db
+            .query_row("SELECT changed_at, changed_by FROM items", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(row, (5, 1));
     }
 
     #[test]

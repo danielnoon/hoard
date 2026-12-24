@@ -114,6 +114,11 @@ Owner's choices, 2026-12-09, with `ingest-commit`
   the pairs an item carries, each with who added it and when, and a remove deletes the
   pair.
 - Using a name that does not exist creates the tag at the root.
+- A new picture's keywords (XMP `dc:subject`, IPTC 2:25) put on it the tags the library
+  already has, matched by name or alias as a typed name is
+  ([decision 0092](../decisions/0092-what-a-files-own-metadata-fills.md)). A keyword
+  written as a path, `Animals|Birds|Heron`, that names no tag counts by its last name. A
+  keyword that is no tag is ignored: a file never makes one.
 - Deleting a tag removes it from every item and moves its children to its parent, or
   to the root (owner's choice, 2026-12-09).
 - A tag as a place shows the items carrying that tag itself, after its child tags. Its
@@ -210,7 +215,8 @@ The `probe` job fills what a file supplies (`probe-and-metadata`, 2026-12-09;
 kind, media type, width, height and duration, and, from the embedded metadata of the
 first page's default version, the item's content date, title, description and artist,
 for a photo its rating and for a sound its album
-([server.md](server.md#derivatives) names the sources). It
+([server.md](server.md#derivatives) names the sources). A new picture it also tags by its
+keywords ([Tags](#tags)). It
 fills those fields only while they are empty, so a value set by hand is never
 overwritten. It saves a sound's embedded cover as the item's `cover` attachment when it
 has none. It sets the kind, media type, width, height and duration of every version of

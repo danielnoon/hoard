@@ -885,6 +885,108 @@ async fn a_photoshop_jpeg_gives_its_title_description_artist_and_date() {
     assert_eq!(found["content_at"], at("2015-06-29T18:15:36+01:00"));
 }
 
+/// Makes a tag named `name` with `aliases`; its ID.
+async fn make_tag(server: &TestServer, name: &str, aliases: &[&str]) -> i64 {
+    let made = server
+        .send(Method::POST, "/api/tags", json!({"name": name}))
+        .await;
+    assert_eq!(made.status, 201, "{made:?}");
+    let id = made.json()["id"].as_i64().unwrap();
+    let changed = server
+        .send(
+            Method::PATCH,
+            &format!("/api/tags/{id}"),
+            json!({"add_aliases": aliases}),
+        )
+        .await;
+    assert_eq!(changed.status, 200, "{changed:?}");
+    id
+}
+
+/// Commits `photoshop.jpg` with the tag `chosen`, waits for it to be ready, and answers
+/// the item's ID and the names of its tags.
+async fn commit_tagged(server: &TestServer, chosen: i64) -> (String, Vec<String>) {
+    let upload = upload(server, &sample("photoshop.jpg"), &[]).await;
+    let reply = commit_body(server, json!({"uploads": [upload], "tags": [chosen]})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["item"].as_str().unwrap().to_owned();
+    probed(server).await;
+    let found = item(server, &id).await;
+    assert_eq!(found["processing"], false);
+    (id, tag_names(&found))
+}
+
+fn tag_names(item: &Value) -> Vec<String> {
+    let tags = item["tags"].as_array().unwrap();
+    tags.iter()
+        .map(|tag| tag["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pictures_keywords_tag_it_with_the_tags_the_library_has() {
+    let server = TestServer::start().await;
+    let chosen = make_tag(&server, "Chosen", &[]).await;
+    let first = make_tag(&server, "Test Keyword 1", &[]).await;
+    make_tag(&server, "Second", &["TEST KEYWORD 2"]).await;
+    let (id, tags) = commit_tagged(&server, chosen).await;
+    assert_eq!(tags, ["Chosen", "Second", "Test Keyword 1"]);
+
+    // A ready item is not tagged again, with a tag removed since.
+    let removed = server
+        .send(
+            Method::PATCH,
+            &format!("/api/items/{id}/tags"),
+            json!({"remove": [first]}),
+        )
+        .await;
+    assert_eq!(removed.status, 200, "{removed:?}");
+    let before = item(&server, &id).await;
+    probe_again(&server, &id, None).await;
+    assert_eq!(item(&server, &id).await, before);
+    assert_eq!(tag_names(&before), ["Chosen", "Second"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keywords_tag_is_the_adders_and_no_edit_of_the_item() {
+    let server = TestServer::start().await;
+    make_tag(&server, "Test Keyword 1", &[]).await;
+    let id = server
+        .add_item(
+            support::ItemSpec::default()
+                .bytes(&sample("photoshop.jpg"), None)
+                .processing(),
+        )
+        .await
+        .to_string();
+    // A changed date the probe's moment cannot be.
+    server
+        .sql("UPDATE items SET changed_at = 5", Vec::new())
+        .await;
+    let before = item(&server, &id).await;
+    probe_again(&server, &id, None).await;
+    let found = item(&server, &id).await;
+    assert_eq!(tag_names(&found), ["Test Keyword 1"]);
+    assert_eq!(found["changed_at"], before["changed_at"]);
+    assert_eq!(found["changed_by"], before["changed_by"]);
+    let adders = server
+        .sql_integer(
+            "SELECT count(*) FROM item_tags JOIN items ON items.id = item_tags.item_id \
+             WHERE item_tags.added_by = items.added_by",
+        )
+        .await;
+    assert_eq!(adders, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keyword_that_is_no_tag_makes_none() {
+    let server = TestServer::start().await;
+    let chosen = make_tag(&server, "Chosen", &[]).await;
+    let (_, tags) = commit_tagged(&server, chosen).await;
+    assert_eq!(tags, ["Chosen"]);
+    assert_eq!(server.sql_integer("SELECT count(*) FROM tags").await, 1);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_iphones_heic_has_the_size_of_its_picture_and_not_of_a_tile() {
     let server = TestServer::start().await;

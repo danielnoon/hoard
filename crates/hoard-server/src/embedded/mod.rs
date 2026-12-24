@@ -1,6 +1,7 @@
-//! What a picture's file says of itself: its title, description, artist, rating and
-//! date, read from its XMP, its IPTC and its EXIF (docs/design/server.md, "Probing, as
-//! built"; decision 0092). The `probe` job fills an item's empty fields from it.
+//! What a picture's file says of itself: its title, description, artist, rating, date
+//! and keywords, read from its XMP, its IPTC and its EXIF (docs/design/server.md, "Probing, as
+//! built"; decision 0092). The `probe` job fills an item's empty fields from it, and
+//! tags it by the keywords.
 //!
 //! The file is anyone's. What does not parse says nothing, and is never an error.
 
@@ -8,6 +9,7 @@ mod container;
 mod iptc;
 mod xmp;
 
+use std::collections::HashSet;
 use std::fs::File;
 use std::path::Path;
 
@@ -36,6 +38,9 @@ const WRITTEN_BY_CAMERAS: [&str; 8] = [
     "default",
 ];
 
+/// The most keywords of one picture that are looked at.
+const MAX_KEYWORDS: usize = 1000;
+
 /// How the path that DJI's cameras write as a description starts, in lower case.
 const CAMERA_PATH: &str = "dcim\\";
 
@@ -49,10 +54,13 @@ pub struct Embedded {
     pub rating: Option<u8>,
     /// Milliseconds since the Unix epoch.
     pub date: Option<i64>,
+    /// XMP's, then IPTC's, each once, at most [`MAX_KEYWORDS`].
+    pub keywords: Vec<String>,
 }
 
 /// Reads the picture at `path`, whose EXIF is `exif`. Each field is the first there is of
-/// its XMP, its IPTC and its EXIF, but the date, which is the EXIF's first. A date
+/// its XMP, its IPTC and its EXIF, but the date, which is the EXIF's first, and the
+/// keywords, which are every one of XMP's and IPTC's. A date
 /// without an offset is read in `zone`. Reads the file on this thread.
 pub fn of_picture(path: &Path, exif: Option<&Exif>, zone: &TimeZone) -> Embedded {
     let found = File::open(path).map(container::packets).unwrap_or_default();
@@ -92,7 +100,17 @@ pub fn of_picture(path: &Path, exif: Option<&Exif>, zone: &TimeZone) -> Embedded
             .or_else(|| xmp.taken.iter().find_map(xmp_date))
             .or_else(|| iptc.date(zone))
             .or_else(|| xmp_date(&xmp.created)),
+        keywords: each_once(xmp.keywords.into_iter().chain(iptc.keywords)),
     }
+}
+
+/// The first [`MAX_KEYWORDS`] of `keywords`, without repeats.
+fn each_once(keywords: impl Iterator<Item = String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    keywords
+        .filter(|keyword| seen.insert(keyword.clone()))
+        .take(MAX_KEYWORDS)
+        .collect()
 }
 
 /// `text` without NULs and trimmed; `None` when nothing is left.
@@ -292,6 +310,38 @@ mod tests {
     }
 
     #[test]
+    fn keywords_are_xmps_and_iptcs_together_each_once() {
+        let xmp = |entries: &str| {
+            let subject = format!("<dc:subject><rdf:Bag>{entries}</rdf:Bag></dc:subject>");
+            packet("", &subject).into_bytes()
+        };
+        let iptc = [
+            record(25, b"Harbour"),
+            record(25, b" "),
+            record(25, b"Dusk"),
+            record(25, b"Dusk"),
+        ]
+        .concat();
+        let both = xmp("<rdf:li>Heron</rdf:li><rdf:li>Harbour</rdf:li>");
+        assert_eq!(
+            read(&a_jpeg(&both, &iptc), vec![]).keywords,
+            ["Heron", "Harbour", "Dusk"]
+        );
+    }
+
+    #[test]
+    fn keywords_past_the_thousandth_are_ignored() {
+        // A repeat is not counted.
+        let iptc: Vec<u8> = std::iter::once(0)
+            .chain(0..1001)
+            .flat_map(|n| record(25, n.to_string().as_bytes()))
+            .collect();
+        let keywords = read(&a_jpeg(b"", &iptc), vec![]).keywords;
+        assert_eq!(keywords.len(), 1000);
+        assert_eq!(keywords.last(), some("999").as_ref());
+    }
+
+    #[test]
     fn a_date_comes_from_exif_then_when_it_was_taken_then_when_the_file_was_made() {
         let taken = (Tag::DateTimeOriginal, ascii("2000:01:01 00:00:00"));
         let xmp = |attributes: &str| packet(attributes, "").into_bytes();
@@ -450,6 +500,7 @@ mod tests {
                 artist: some("Test author string for metadata-extractor"),
                 rating: None,
                 date: at("2015-06-29T18:15:36+01:00"),
+                keywords: vec!["test keyword 1".into(), "test keyword 2".into()],
             }
         );
     }

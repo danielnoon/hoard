@@ -21,7 +21,7 @@ jobs:
   sign:
     # For a push of a tag, `head_branch` is the tag's name. CI runs on pushes of main and
     # of `v*` tags alone. The name proves nothing about the commit: the step "Check that
-    # the commit is on main" does.
+    # the commit was a tip of main" does.
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
@@ -43,15 +43,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0 # the next step reads main's history
           persist-credentials: false
-      # github.sha is a commit of main; the finished run's must be it or behind it.
-      - name: Check that the commit is on main
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # github.sha is main's tip. Pull requests merge by merge commit, so main's own past
+      # tips are its first parents. A commit of a merged branch is behind main too, but
+      # main never was it, and it may hold what the branch took back before it merged.
+      - name: Check that the commit was a tip of main
         run: |
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$HEAD_SHA...$GITHUB_SHA" --jq .status)
-          echo "from $HEAD_SHA to main: $status"
-          [ "$status" = ahead ] || [ "$status" = identical ]
+          tips=$(git rev-list --first-parent "$GITHUB_SHA")
+          if ! grep -qxF "$HEAD_SHA" <<<"$tips"; then
+            echo "::error::$HEAD_SHA was never a tip of main"
+            exit 1
+          fi
       # A tag's name may hold a slash or a quote; the APK is named after it.
       - name: Check that the tag can name a file
         run: '[[ $TAG =~ ^v[A-Za-z0-9._-]+$ ]]'

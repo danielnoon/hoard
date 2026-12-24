@@ -9,7 +9,7 @@
 
 ## Goal
 
-A tag `v*` pushed on a commit of `main` leaves, as a run artifact, the release APK that
+A tag `v*` pushed on a commit that is or was `main`'s tip leaves, as a run artifact, the release APK that
 CI's run of that tag built, signed with the owner's release key.
 
 ## Acceptance checks
@@ -23,7 +23,7 @@ CI's run of that tag built, signed with the owner's release key.
   leaving no signed APK, when the certificate is not the expected one.
 - [ ] `sign-android.yml` starts only from a finished run of `ci.yml` in this repository that
   passed, was of a push, and was of a ref whose name starts with `v`; it checks that the
-  commit is on `main` before any step is given the key.
+  commit is or was `main`'s tip before any step is given the key.
 - [ ] The key's secrets are given to one step, in a job that names the environment
   `android-release` and checks out `main`'s copy alone; that job's token can read the
   repository and its runs, and write nothing.
@@ -34,7 +34,7 @@ CI's run of that tag built, signed with the owner's release key.
   secrets, seen by name with `gh`.
 
 After the merge, so listed as not verified in the pull request, with an issue that stays
-open until each is seen: a tag's run signs; a tag on a commit that is not on `main` signs
+open until each is seen: a tag's run signs; a tag on a commit that never was `main`'s tip signs
 nothing; the signed APK runs on the owner's phone.
 
 ## Out of scope
@@ -68,8 +68,9 @@ them with `git show`; do not merge that branch.
 4. **`.github/workflows/sign-android.yml`**: `workflow_run` of `ci`, completed;
    `permissions: {}` at the top. One job, with the conditions above, on `ubuntu-latest`,
    `environment: android-release`, `permissions` `actions: read` and `contents: read`.
-   Steps: check out `main` at `github.sha` without credentials; compare the run's commit
-   with `github.sha` through the API and go on only when `main` is ahead of it or identical;
+   Steps: check out `main` at `github.sha`, with its history and without credentials; go on
+   only when the run's commit is among the first parents of `github.sha`, so was itself a tip
+   of `main`;
    fetch the artifact with `gh run download`; write the key's file, mode 600, under
    `$RUNNER_TEMP` and run the script, the only step given the secrets `ANDROID_KEYSTORE`
    (the PKCS #12 file in Base64) and `ANDROID_KEYSTORE_PASSWORD`; remove the key's file,
@@ -118,31 +119,18 @@ workflow's shell steps were run by hand with a throwaway key. No CI run has been
 `CERTIFICATE_SHA256` in `sign-android.yml` is 64 zeros.
 
 **Review, one pass on the extra-large model, 2026-12-24**, and the orchestrator's reading of
-the diff: a defect and three things to harden or correct, below. The fixes are not reviewed
-again. CI's `android` job passed on 7cd88115: the script's test ran there, and the artifact
-is on the run.
+the diff: a defect and three things to harden or correct, all done the same day and not
+reviewed again. CI's `android` job passed on 7cd88115: the script's test ran there, and the
+artifact is on the run.
+
+- The signing job admits only a commit that was itself a tip of `main` (first parents), not
+  every ancestor.
+- No job of CI uses a cache on a tag. The review asked it of `android`; the other jobs of the
+  run can reach its artifact, so they have it too.
+- tooling.md says both, what keeps the secrets from the job's actions, and that a rerun signs
+  again.
 
 ## Next step
 
-Implementer, in one round:
-
-1. **Defect: the check admits commits that `main` never was.** Pull requests merge by merge
-   commit, so every commit of a merged branch is an ancestor of `main` and passes the compare.
-   One that was reverted before the merge, and so was in no final diff, could be tagged and
-   signed. Require that the commit was itself a tip of `main`: check out with
-   `fetch-depth: 0` and look for `HEAD_SHA` in `git rev-list --first-parent "$GITHUB_SHA"`,
-   in place of the compare. Mind `pipefail` with a `grep -q` that ends early. Show it on real
-   commits: `main`'s tip and an older merge pass; the second parent of a merge on `main`, and
-   an unmerged tip, are refused.
-2. **Close the cache route**, rather than describe it: the `android` job restores and saves no
-   build cache on a tag (`github.ref_type == 'tag'`), neither rust-cache's nor setup-gradle's.
-   A tag's run is slower for it. Look for any other cache that job can restore.
-3. **tooling.md**: say what 1 and 2 now do in "What starts it" and "What this rests on"; say
-   that the runner gives a job's secrets to its process, so that what keeps them from the
-   job's two actions is that both are GitHub's own and pinned by commit (check GitHub's
-   documentation for how far that is stated, and say so if it is not); drop the history from
-   "The Flatpak remote" ("since `android-release-signing`"); add that a rerun of a tag's CI
-   run signs again.
-4. The plan's and the acceptance checks' wording of "on `main`" follows 1.
-
-Then the orchestrator: push, CI, the owner's steps, the fingerprint.
+Orchestrator: push, CI, the owner's steps (tooling.md, "The owner's steps"), and the owner's
+fingerprint in `sign-android.yml`.

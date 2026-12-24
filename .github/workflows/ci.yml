@@ -27,6 +27,11 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: true
 
+# No job restores or saves a cache on a tag. GitHub keeps a cache under the tag's name, so a
+# tag put on another commit first and then moved to main would restore what that commit's
+# run saved, into the build sign-android.yml signs. Every job, not `android` alone: jobs of
+# one run share its artifacts.
+
 defaults:
   run:
     # Naming the shell makes GitHub run it with `-eo pipefail`, so a failure anywhere in
@@ -129,6 +134,7 @@ jobs:
       - name: Install the toolchain pinned in rust-toolchain.toml
         run: runuser -u builder -m -- bash -c 'rustup show active-toolchain || rustup toolchain install'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.ref_type != 'tag'
       - name: Hand what the cache restored to builder
         run: chown -R builder "$GITHUB_WORKSPACE" "$HOME"
       # The deny and android steps run in their own jobs below.
@@ -195,6 +201,7 @@ jobs:
           rustup target add aarch64-linux-android
       # Also keeps ~/.cargo/bin, so cargo-ndk is built once and then restored.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.ref_type != 'tag'
       # The runner image ships the Android command-line tools with ANDROID_HOME set; this
       # adds exactly the packages the build pins. The list is captured first, so that a
       # failure to read it fails the step.
@@ -210,6 +217,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: basic
+          cache-disabled: ${{ github.ref_type == 'tag' }}
       # With no cache to restore (a new set of build files, or an evicted entry) every
       # plugin is downloaded, and Gradle reports a download that fails as "Plugin ... was
       # not found" and gives up. Fetching them is tried again here, in a step that runs no
@@ -250,6 +258,7 @@ jobs:
       - name: Install the toolchain pinned in rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.ref_type != 'tag'
       - run: cargo xtask flatpak-sources
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -286,6 +295,7 @@ jobs:
         with:
           manifest-path: flatpak/dev.beaw.Hoard.yml
           bundle: hoard.flatpak
+          cache: ${{ github.ref_type != 'tag' }}
           build-dir: flatpak/build-dir
           # The action restores by the prefix `flatpak-builder-<arch>` when the exact key is
           # missing, and saves under this key plus `-<arch>`; starting with that prefix

@@ -459,8 +459,9 @@ every push to `main` and on every push of a tag `v*`. A second one
 [signs the Android release](#signing-the-android-release) a tag's run built. CI runs when a pull request is opened or reopened, at each
 push to it, and when a draft is marked ready. Third-party actions are pinned by commit hash. A new push to a pull request
 cancels the run still in progress for it; a run on `main` or on a tag is never cancelled
-by a newer push. A tag's run and the run of the commit it names do not cancel each other:
-the concurrency group of a push is its ref and its commit.
+by a newer push. A tag's run restores and saves no cache, so it is slower
+([why](#signing-the-android-release)). A tag's run and the run of the commit it names do
+not cancel each other: the concurrency group of a push is its ref and its commit.
 
 | Job | Runs | Does |
 |---|---|---|
@@ -522,8 +523,8 @@ rests on Flatpak's and GitHub's documentation as read on 2026-12-24, not on a ru
   `main`, republished after every push to it. `stable` is the build of the newest tag
   `v*`, republished only when such a tag is pushed. A tag alone does it; there is no
   GitHub Release.
-- **The CI workflow runs on a push of a tag `v*`**, every job of it, as it does on `main`
-  (since `android-release-signing`), so `stable` is a build that run checked.
+- **The CI workflow runs on a push of a tag `v*`**, every job of it, as it does on `main`,
+  so `stable` is a build that run checked.
 - **What a pull request gets** is unchanged: the bundle as a run artifact. Nothing of a
   pull request is published.
 - **Publishing is a workflow of its own**, started when a run of the CI workflow ends
@@ -605,7 +606,7 @@ differ in version is [open](README.md#open-questions).
 
 A pushed tag `v*` leaves the release APK, signed with the owner's key, as a run artifact
 ([decision 0102](../decisions/0102-ci-signs-the-android-release-on-a-tag.md)). A release
-is two commands, on a commit of `main`: `git tag v<version> <commit>` and
+is two commands, on a commit that is or was `main`'s tip: `git tag v<version> <commit>` and
 `git push origin v<version>`.
 
 **Not yet seen (2026-12-24):** a run of the signing workflow. GitHub starts it only from
@@ -618,8 +619,11 @@ repository's run list, that a tag push's run carries the tag's name as `head_bra
   workflow ends (`workflow_run`). GitHub runs it from the copy of its file on `main`, with
   `main` as its ref, whatever commit the finished run was of. Its job goes on only when that
   run was of `ci.yml` in this repository, passed, was of a push, and was of a ref whose
-  name starts with `v`. Then GitHub's compare API must say that the run's commit is on
-  `main`; otherwise the job fails before the key is read.
+  name starts with `v`. Then the run's commit must have been a tip of `main`: `main` as it is
+  or as an earlier pull request's merge left it (`git rev-list --first-parent`). Otherwise
+  the job fails before the key is read. A commit of a merged branch is refused, although
+  `main` holds it as an ancestor: the branch may have taken back what that commit did before
+  it merged. Rerunning a tag's CI run, once it passes, signs again.
 - **The tag's name** is in the APK's file name, so it may hold letters, digits, `.`, `_`
   and `-` only. Any other fails the job, also before the key is read. More than three tags
   pushed at once start nothing: GitHub makes no event for them.
@@ -641,11 +645,20 @@ repository's run list, that a tag push's run carries the tag's name as `head_bra
   the APK is uploaded, whether signing passed or not. The job checks out `main`'s copy
   alone, and its token can read the repository and its runs and write nothing. CI's
   `android` job, which runs the build, has no key, and a fork's run gets no secret.
+- **What the other steps of the signing job could do.** Giving the secrets to one step is no
+  wall between steps: GitHub's documentation says that secrets a workflow refers to can be
+  taken from the runner's memory by an attacker who runs code on it. So what keeps them
+  from the job's two actions, `checkout` and `upload-artifact`, is that both are GitHub's
+  own and pinned to a full commit hash, which GitHub's documentation advises.
 - **What this rests on.** `main`'s protection: whoever can merge a changed signing workflow
   can read the key, and an administrator can lift the rules. And push access: whoever can
-  push a tag asks for a signature, and a tag first pushed on another commit and then moved
-  to `main` can restore the build cache its first run saved (GitHub keeps caches apart by
-  tag name), so what is signed could hold code that was never on `main`.
+  push a tag can have any past tip of `main` signed.
+- **No cache on a tag.** GitHub keeps a cache under the tag's name. A tag pushed on another
+  commit and then moved to `main` would restore what the first run saved, and code that was
+  never on `main` could be signed. So no job of CI restores or saves a cache on a tag:
+  rust-cache's step is skipped, setup-gradle has `cache-disabled` and flatpak-builder has
+  `cache: false`. That is every job, because the jobs of a run share its artifacts, the
+  unsigned APK among them. A step that brings a new cache needs the same condition.
 
 #### The owner's steps
 

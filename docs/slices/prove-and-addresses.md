@@ -11,17 +11,17 @@ A running server gives its library's ID, proves to a paired device that it is th
 
 ## Acceptance checks
 
-- [ ] `GET /api/server-info` answers `library_id`, equal to the ID in the library's database, the same after a restart.
-- [ ] `POST /api/prove` with a paired device's ID and a challenge, with no credential, answers `library_id` and the proof a test computes by itself from the device's token.
-- [ ] The answer for an ID no device has, for a removed device and for the local device is 200 of the same shape. Its proof equals neither the removed device's old proof nor a hash keyed by anything the answer or the request holds; it is the same for the same question asked twice of one running server, and differs after a restart.
-- [ ] Two challenges give two proofs, and two devices give two proofs for one challenge.
-- [ ] A challenge that is not 64 hex characters, a missing field and an unknown field are 400 `invalid_request`.
-- [ ] `prove` does not mark the device as seen, and is declared `security(())` in the OpenAPI document.
-- [ ] `GET /api/me` answers `addresses` equal to `GET /api/sharing`'s while the listener is open, for a viewer too, and empty over the socket while it is closed.
-- [ ] A pairing code's link is as it was (`at`, one address): its existing tests pass unchanged.
-- [ ] `ApiClient::prove` sends no `Authorization` header, even from a client that holds a token.
-- [ ] `hoard-dev prove <device> <challenge>` prints the answer.
-- [ ] One fixed vector (token, challenge, proof) is written out in a test, for the core to be held to in `core-address-choice`.
+- [x] `GET /api/server-info` answers `library_id`, equal to the ID in the library's database, the same after a restart.
+- [x] `POST /api/prove` with a paired device's ID and a challenge, with no credential, answers `library_id` and the proof a test computes by itself from the device's token.
+- [x] The answer for an ID no device has, for a removed device and for the local device is 200 of the same shape. Its proof equals neither the removed device's old proof nor a hash keyed by anything the answer or the request holds; it is the same for the same question asked twice of one running server, and differs after a restart.
+- [x] Two challenges give two proofs, and two devices give two proofs for one challenge.
+- [x] A challenge that is not 64 hex characters, a missing field and an unknown field are 400 `invalid_request`.
+- [x] `prove` does not mark the device as seen, and is declared `security(())` in the OpenAPI document.
+- [x] `GET /api/me` answers `addresses` equal to `GET /api/sharing`'s while the listener is open, for a viewer too, and empty over the socket while it is closed.
+- [x] A pairing code's link is as it was (`at`, one address): its existing tests pass unchanged.
+- [x] `ApiClient::prove` sends no `Authorization` header, even from a client that holds a token.
+- [x] `hoard-dev prove <device> <challenge>` prints the answer.
+- [x] One fixed vector (token, challenge, proof) is written out in a test, for the core to be held to in `core-address-choice`.
 
 ## Out of scope
 
@@ -63,9 +63,11 @@ None beyond the design's (decision 0080).
 
 Approved by the owner, 2026-12-23.
 
-Steps 1 to 11 are written. The tests of `hoard-api` and `hoard-server` the plan names pass.
+Built: every step of the plan. The tests the plan names and clippy for the four changed
+crates pass. `a_paired_device_over_tcp_calls_every_operation` (`api_client.rs`) failed once
+with a connection reset at the first request after the test closes and reopens the
+listener, and not in 600 later runs; the cause is not established.
 
 ## Next step
 
-Run the `hoard-core` tests the plan names, clippy for the changed crates, and try
-`hoard-dev prove` against a running server.
+The orchestrator's check and review.

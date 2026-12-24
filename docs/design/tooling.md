@@ -510,19 +510,21 @@ the choices are the owner's, 2026-12-24). The app's `main` branch is built. The 
 branch is not: slice `flatpak-stable` ([roadmap](../ROADMAP.md#flatpak-update-channel))
 adds it.
 
-**Not yet seen (2026-12-24):** a run of the publishing workflow. GitHub starts it only
-from `main`'s copy of its file, so no publication, record or restore from Pages has been
-observed; what is said of them rests on GitHub's documentation and the actions' source.
-Seen in pull requests' runs on 2026-12-24:
+**Seen on 2026-12-24:**
 
+- The first publication, of `main` at 7eb1ca72 (run 51679988239), after the eleven
+  minutes' wait that a failed deployment before it asked for. Pulled from the public
+  address with OSTree 2025.7, the commit and the summary verified against the key named
+  [below](#the-owners-steps) and were refused with another; the commit names its source,
+  and the deployment's address holds the record.
 - The script passes its test with the real bundle ([below](#the-script-and-its-test)).
-- GitHub accepts a job with `queue: max`, and a token with `deployments: read` may run the
-  query that reads the record (run 51665601374).
 - A pull request's job that names the `github-pages` environment is rejected before its
   first step ("Branch "refs/pull/346/merge" is not allowed to deploy to github-pages due to
   environment protection rules"), and one that does not name it is given an empty secret
-  (run 51667893355). The rejected job left a deployment that ended in `failure`, so the
-  first publication begins with the eleven minutes' wait that the list below describes.
+  (run 51667893355).
+
+**Not yet seen:** a second publication, which is the first to restore the remote from
+Pages against a record.
 
 - **Where.** An OSTree repository of static files, `repo/`, on GitHub Pages at the
   repository's default Pages address, with `hoard.flatpakrepo` beside it, which names the
@@ -637,7 +639,7 @@ They change the repository's settings or handle the key, so only the owner does 
 once, before the first publication. Done on 2026-12-24, and seen through GitHub's API: Pages
 deploys from Actions, the environment admits the branch `main` alone, and the secret is the
 environment's and not the repository's. The key's fingerprint is
-`A4B05BC86858A930979013EA3004DD0ADFE7F033`.
+`EE58D06B991045A238C184035FF12A3F27C89165`.
 
 1. Settings, Pages, "Build and deployment", Source: **GitHub Actions**.
 2. Settings, Environments, `github-pages` (New environment with that name when it is not

@@ -49,8 +49,7 @@ frame of such a video, converts none, and plays none.
 
 Designed on 2026-12-24
 ([decision 0099](../decisions/0099-ci-publishes-the-flatpak-to-a-signed-remote.md)). CI
-publishes the `main` branch, though no publication has been seen yet
-([tooling.md](tooling.md#the-flatpak-remote)). `stable` is not built: slice
+publishes the `main` branch ([tooling.md](tooling.md#the-flatpak-remote)). `stable` is not built: slice
 `flatpak-stable` builds it and writes the commands a person types here and in the
 repository's README.
 

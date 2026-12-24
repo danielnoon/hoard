@@ -114,6 +114,11 @@ pub fn place_all() -> &'static str {
     "All"
 }
 
+/// GNOME the sidebar's row, the content header's title and the window title of the Trash
+pub fn place_trash() -> &'static str {
+    "Trash"
+}
+
 /// GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away; Android's navigation bar and rail, the second of the four places
 pub fn place_inbox() -> &'static str {
     "Inbox"
@@ -1374,6 +1379,16 @@ pub fn grid_no_tags_body() -> &'static str {
     "Tags appear here once items have them"
 }
 
+/// GNOME grid of the Trash, a status page's title when nothing is in it
+pub fn grid_empty_trash() -> &'static str {
+    "Trash Is Empty"
+}
+
+/// GNOME grid of the Trash, under "Trash Is Empty"
+pub fn grid_empty_trash_body() -> &'static str {
+    "Items moved to the Trash wait here until they are restored or deleted"
+}
+
 /// GNOME and Android view options, the button in a place's header and the popover, sheet or card it opens
 pub fn view_options() -> &'static str {
     "View Options"
@@ -1462,6 +1477,11 @@ pub fn sort_duration() -> &'static str {
 /// GNOME and Android view options, a sort in the list of sorts
 pub fn sort_pages() -> &'static str {
     "Pages"
+}
+
+/// GNOME view options in the Trash, the sort by when items were moved there, first in the list of sorts
+pub fn sort_trashed() -> &'static str {
+    "Date Trashed"
 }
 
 /// GNOME and Android view options, a sort in the list of sorts
@@ -3006,7 +3026,7 @@ pub fn viewer_in_trash_body() -> &'static str {
     "This item was moved to the Trash"
 }
 
-/// GNOME viewer, the button under "In the Trash" that takes the item out of the Trash
+/// GNOME the button that takes an item out of the Trash: in the viewer's header and under "In the Trash", and in the menus of a tile and of the viewer
 pub fn restore() -> &'static str {
     "Restore"
 }

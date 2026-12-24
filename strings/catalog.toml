@@ -111,6 +111,11 @@ note = "GNOME sidebar, the first row, and the content header's title while it is
 text = "All"
 label = true
 
+[place_trash]
+note = "GNOME the sidebar's row, the content header's title and the window title of the Trash"
+text = "Trash"
+label = true
+
 [place_inbox]
 note = "GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away; Android's navigation bar and rail, the second of the four places"
 text = "Inbox"
@@ -1279,6 +1284,15 @@ label = true
 note = "GNOME grid of Tags, under \"No Tags\""
 text = "Tags appear here once items have them"
 
+[grid_empty_trash]
+note = "GNOME grid of the Trash, a status page's title when nothing is in it"
+text = "Trash is empty"
+label = true
+
+[grid_empty_trash_body]
+note = "GNOME grid of the Trash, under \"Trash Is Empty\""
+text = "Items moved to the Trash wait here until they are restored or deleted"
+
 # View options (docs/design/gnome-screens.md and android-screens.md, View options).
 
 [view_options]
@@ -1369,6 +1383,11 @@ label = true
 [sort_pages]
 note = "GNOME and Android view options, a sort in the list of sorts"
 text = "Pages"
+label = true
+
+[sort_trashed]
+note = "GNOME view options in the Trash, the sort by when items were moved there, first in the list of sorts"
+text = "Date trashed"
 label = true
 
 [sort_random]
@@ -2794,7 +2813,7 @@ note = "GNOME viewer, under \"In the Trash\""
 text = "This item was moved to the Trash"
 
 [restore]
-note = "GNOME viewer, the button under \"In the Trash\" that takes the item out of the Trash"
+note = "GNOME the button that takes an item out of the Trash: in the viewer's header and under \"In the Trash\", and in the menus of a tile and of the viewer"
 text = "Restore"
 label = true
 

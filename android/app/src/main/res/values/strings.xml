@@ -45,6 +45,8 @@
     <string name="details_server_version">hoard-server %1$s</string>
     <!-- GNOME sidebar, the first row, and the content header's title while it is chosen: every item in the library; Android's navigation bar and rail, the first of the four places -->
     <string name="place_all">All</string>
+    <!-- GNOME the sidebar's row, the content header's title and the window title of the Trash -->
+    <string name="place_trash">Trash</string>
     <!-- GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away; Android's navigation bar and rail, the second of the four places -->
     <string name="place_inbox">Inbox</string>
     <!-- GNOME sidebar, the third row, and the content header's title while it is chosen: the library's tags; Android's navigation bar and rail, the fourth of the four places; GNOME Add With Options, the title of the tags' group; GNOME search suggestions, the heading over the tags -->
@@ -560,6 +562,10 @@
     <string name="grid_no_tags">No tags</string>
     <!-- GNOME grid of Tags, under "No Tags" -->
     <string name="grid_no_tags_body">Tags appear here once items have them</string>
+    <!-- GNOME grid of the Trash, a status page's title when nothing is in it -->
+    <string name="grid_empty_trash">Trash is empty</string>
+    <!-- GNOME grid of the Trash, under "Trash Is Empty" -->
+    <string name="grid_empty_trash_body">Items moved to the Trash wait here until they are restored or deleted</string>
     <!-- GNOME and Android view options, the button in a place's header and the popover, sheet or card it opens -->
     <string name="view_options">View options</string>
     <!-- GNOME and Android view options, a sort in the list of sorts -->
@@ -596,6 +602,8 @@
     <string name="sort_duration">Length</string>
     <!-- GNOME and Android view options, a sort in the list of sorts -->
     <string name="sort_pages">Pages</string>
+    <!-- GNOME view options in the Trash, the sort by when items were moved there, first in the list of sorts -->
+    <string name="sort_trashed">Date trashed</string>
     <!-- GNOME and Android view options, a sort in the list of sorts -->
     <string name="sort_random">Random</string>
     <!-- GNOME and Android view options, a sort in the list of sorts -->
@@ -1232,7 +1240,7 @@
     <string name="viewer_in_trash">In the Trash</string>
     <!-- GNOME viewer, under "In the Trash" -->
     <string name="viewer_in_trash_body">This item was moved to the Trash</string>
-    <!-- GNOME viewer, the button under "In the Trash" that takes the item out of the Trash -->
+    <!-- GNOME the button that takes an item out of the Trash: in the viewer's header and under "In the Trash", and in the menus of a tile and of the viewer -->
     <string name="restore">Restore</string>
     <!-- GNOME viewer's editing details, the title of the row the item's title is typed in -->
     <string name="edit_title">Title</string>

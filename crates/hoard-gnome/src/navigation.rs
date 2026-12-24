@@ -14,6 +14,7 @@ pub enum Top {
     All,
     Inbox,
     Tags,
+    Trash,
     Collection(i64),
 }
 
@@ -126,8 +127,9 @@ pub fn top_of(place: Place, read: bool, path: &[PathStep]) -> Option<Top> {
             }
             Some(Top::Collection(path.first().map_or(id, |step| step.id)))
         }
+        Place::Trash => Some(Top::Trash),
         // Never shown by the GNOME app.
-        Place::Trash | Place::Collections => None,
+        Place::Collections => None,
     }
 }
 
@@ -234,7 +236,7 @@ pub fn fits(path: i32, count: i32, spacing: i32, room: i32) -> bool {
 }
 
 /// The count above the grid: "3 collections, 214 items" in a collection, "3 tags, 214
-/// items" in a tag, "1240 tags" at the top level of Tags. A part that is zero or not yet
+/// items" in a tag, "1240 tags" at the top level of Tags, "214 items" in the Trash. A part that is zero or not yet
 /// known is left out; `narrow` gives the items alone (the tags, at the top level). None
 /// where there is nothing to say.
 pub fn count_text(
@@ -247,6 +249,7 @@ pub fn count_text(
     let items = items.filter(|count| *count > 0);
     let items = items.map(strings::count_items);
     match place {
+        Place::Trash => items,
         Place::Tags => children.map(strings::count_tags),
         Place::Collection { .. } | Place::Tag { .. } => {
             let children = if narrow {
@@ -564,7 +567,8 @@ mod tests {
         );
         // Unread, the path is not known.
         assert_eq!(top_of(collection(9), false, &[]), None);
-        assert_eq!(top_of(Place::Trash, true, &[]), None);
+        assert_eq!(top_of(Place::Trash, false, &[]), Some(Top::Trash));
+        assert_eq!(top_of(Place::Collections, true, &[]), None);
     }
 
     #[test]
@@ -673,6 +677,14 @@ mod tests {
     #[test]
     fn the_count_says_what_is_inside() {
         let text = |place, children, items, narrow| count_text(place, children, items, narrow);
+        // The Trash has no child places, and the items at any width.
+        for narrow in [false, true] {
+            assert_eq!(
+                text(Place::Trash, Some(0), Some(214), narrow).as_deref(),
+                Some("214 items")
+            );
+            assert_eq!(text(Place::Trash, Some(0), Some(0), narrow), None);
+        }
         assert_eq!(
             text(collection(1), Some(3), Some(214), false).as_deref(),
             Some("3 collections, 214 items")

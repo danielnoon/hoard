@@ -265,6 +265,7 @@ impl Content {
             shell::Place::All => strings::place_all().to_owned(),
             shell::Place::Inbox => strings::place_inbox().to_owned(),
             shell::Place::Tags => strings::place_tags().to_owned(),
+            shell::Place::Trash => strings::place_trash().to_owned(),
             _ => location.name.clone().unwrap_or_default(),
         }
     }

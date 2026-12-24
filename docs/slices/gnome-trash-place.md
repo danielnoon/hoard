@@ -103,8 +103,9 @@ None yet.
 
 ## State
 
-Approved by the owner, 2026-12-23. Nothing is built yet.
+Steps 1 and 2 are built (sidebar, navigation, the Trash's strings). 3 to 8 are not, but
+for the strings already in the catalogue.
 
 ## Next step
 
-The implementer (medium) builds the plan from step 1.
+Step 3, the header.

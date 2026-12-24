@@ -184,7 +184,44 @@ group, not together with `cancel-in-progress: true`. No local Flatpak build and 
 installed on the host: `ostree` is not on it. The test script runs in CI, or in a
 container if one is at hand; it never uses the user's own Flatpak installation.
 
+Seen by the orchestrator: CI run 51662456894 on 442283bd, every job passed, `flatpak-remote`
+with the real bundle and every case of its test. Review run once, 2026-12-24 (Fable): no way
+found to reach the key from anything but `main`'s workflow, or to publish a commit that is not
+on `main`. Its findings are under Next step.
+
 ## Next step
 
-The orchestrator pushes, reads CI's `flatpak-remote` job, and does the checks listed as
-its own. What CI shows goes back to an implementer if a script must change.
+The implementer fixes these, in the files the slice already changed:
+
+1. **The record can lag behind the site**, and with a stale cache a publication is then built
+   on an older site. Three changes in `publish-flatpak.yml`:
+   - A run that publishes nothing writes `record` of the site it restored, not the record it
+     read.
+   - The record comes from the deployment whose `success` status is newest by time, not the one
+     of the highest id. Read the last 100 deployments of `github-pages` with their statuses in
+     one GraphQL call in place of one REST call each.
+   - When a deployment other than this run's own is newer than that success and ended without
+     one (failed or cancelled, perhaps after the site went live), nothing says what it
+     published. The job then waits eleven minutes, longer than Pages' cache, before it
+     restores, so what the address serves is the newest; `restore` already accepts a branch
+     past the record. Say so in a comment and in tooling.md.
+2. **The bundle is parsed while the key is readable.** A new subcommand `import <bundle>
+   <build>` does what `add` does first (`build-import-bundle` and the check of the ref) and
+   the workflow runs it before the key's step; `add` takes that repository in place of the
+   bundle. `import`, `source` and `record` do not ask for `GNUPGHOME`.
+3. `add` passes `--force` to `build-commit-from`, so a build whose content did not change
+   still gets a commit that names its source. Test: the same bundle under another commit
+   moves the branch and `source`.
+4. Tests that prove what they say: "a bundle of another app" checks the message of the ref's
+   check; a new case has commits signed by the right key and a summary signed by another, and
+   fails when `gpg-verify-summary` is off. The catch-up case allows 60 seconds, not 30.
+5. "Starting the remote again" in tooling.md, as commands that work: GitHub deletes only
+   inactive deployments when there is more than one, and every run of the job makes one. Give
+   the `gh api` commands that mark each `github-pages` deployment inactive and delete it, say
+   that they have not been tried, and that it is not known whether the Pages API still answers
+   after unpublishing.
+6. The queue: up to 100 waiting runs, a further one is cancelled, and the order is not
+   guaranteed; the check that a build is newer covers both. Comment and tooling.md.
+
+Verify each new test by taking the behaviour away once and seeing it fail. Then the
+orchestrator: CI, the refused pull request run (after the owner's steps), close out.

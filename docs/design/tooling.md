@@ -136,7 +136,9 @@ address for the same server, and a port with no reverse is "No answer".
 The GNOME app's Flatpak is built in CI, not on the owner's machine
 ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)): a job runs
 `flatpak/flatpak-github-actions` inside the GNOME build container and uploads the bundle
-as a run artifact. A local build on the host, with `org.flatpak.Builder`, is for
+as a run artifact. Publishing the build to a remote that an install updates from is
+designed and not built ([the Flatpak remote](#the-flatpak-remote)).
+A local build on the host, with `org.flatpak.Builder`, is for
 debugging and uses the same manifest. It and the runtime runs below are the
 exceptions to building in the container: `org.flatpak.Builder`, the GNOME SDK and the
 app under test are installed as the owner's user Flatpaks, which leaves the host image
@@ -495,6 +497,107 @@ cache can help.
   the job fails if it cannot read it.
 - A new action or image that would pull from Docker Hub is put to the owner with this in
   mind.
+
+### The Flatpak remote
+
+**Designed on 2026-12-24 and not built.** CI is to publish the Flatpak to a Flatpak
+remote, so that an install updates itself
+([decision 0099](../decisions/0099-ci-publishes-the-flatpak-to-a-signed-remote.md);
+the choices are the owner's, 2026-12-24). Track `flatpak-channel` builds it
+([roadmap](../ROADMAP.md#flatpak-update-channel)); its slices bring the rest of this
+file to what they build and replace this section's "is to" with what was seen. It
+rests on Flatpak's and GitHub's documentation as read on 2026-12-24, not on a run.
+
+- **Where.** An OSTree repository of static files on GitHub Pages, at the repository's
+  default Pages address, with a `.flatpakrepo` file beside it that names the address
+  and carries the public key. The remote is public, as the repository is: anyone can
+  add it. Its title and comment say the builds are a developer's own, with no promise.
+- **Two branches of `dev.beaw.Hoard`.** `main` is the build of the newest commit on
+  `main`, republished after every push to it. `stable` is the build of the newest tag
+  `v*`, republished only when such a tag is pushed. A tag alone does it; there is no
+  GitHub Release.
+- **The CI workflow gains a trigger**, a push of a tag `v*`, and runs every job on it
+  as it does on `main`, so `stable` is a build that run checked. A tag's run and the
+  run of the commit it names must not cancel each other, which the workflow's
+  concurrency group, keyed on the commit, would do today.
+- **What a pull request gets** is unchanged: the bundle as a run artifact. Nothing of a
+  pull request is published.
+- **Publishing is a workflow of its own**, started when a run of the CI workflow ends
+  (`workflow_run`). GitHub runs such a workflow from the copy of its file on `main`,
+  with `main` as its ref, whatever commit the finished run was of. It goes on only
+  when that run was of a push in this repository, passed, and was of a commit that is
+  on `main`: for a tag, the tagged commit must be reachable from `main`. So the steps
+  that hold the key are always ones that reached `main` through a pull request, and a
+  tag put on a commit that never merged publishes nothing. A tag-triggered job that
+  held the key was ruled out for that reason: a tag can be put on any commit by anyone
+  who can push, and its run uses that commit's workflow.
+- **Signing.** Flatpak verifies a remote by GPG only (1.18.6). The commits and the
+  summary are signed with a key used for nothing else, RSA 4096, with no passphrase
+  and no expiry. The owner makes it and keeps a copy offline; no session creates it or
+  is given its private half. The public key in the `.flatpakrepo` is exported from the
+  imported key by the job, so the two cannot differ.
+- **Who can reach the key.** It is a secret of the `github-pages` environment, whose
+  rule admits only the branch `main`. A secret of an environment reaches only a job
+  that names the environment, in a run on a ref the rule admits. Only the publishing
+  workflow's job names it. CI's `flatpak` job, which runs the build and so every
+  crate's build script, has no key and passes none to the action: it uploads the
+  repository it built, as one tar file, as a run artifact; the publishing job
+  downloads that from the finished run, treats it as data, commits the build to the
+  remote's branch and signs there (`flatpak build-commit-from`). It checks out no code
+  of the finished run. A fork's run gets no secret at all. This holds as long as
+  `main`'s protection does: a person, or a session with the owner's credentials, who
+  could merge a changed publishing workflow could read the key, and an administrator
+  can lift the rules.
+- **Where the job runs.** On GitHub's plain runner, with the distribution's `flatpak`,
+  `ostree` and `gpg` packages, not in the Flatpak build's image: nothing third-party
+  runs beside the key. The key is imported by `gpg --batch --import` into a GnuPG home
+  in the runner's temporary directory.
+- **Permissions.** The job has `pages: write` and `id-token: write`, which deploying
+  to Pages needs, `actions: read` for the finished run's artifact, and reads the
+  repository. No job writes to the repository.
+- **Deploying.** GitHub's own `actions/upload-pages-artifact` and
+  `actions/deploy-pages`, pinned by commit ([dependencies.md](dependencies.md#tooling)).
+- **Each deployment replaces the whole site**, so the job first restores the remote
+  as last published, adds its build, rewrites the summary (`flatpak build-update-repo`,
+  signed, pruning all but the last few commits of each branch) and deploys the result.
+  It must know that each branch it restored is the commit the last publication wrote:
+  a remote is never published with a branch missing or moved back. A restore it cannot
+  prove fails the job.
+- **One publication at a time.** Publications are serialised, and a tag's is never
+  dropped in favour of a later one of `main`.
+- **Size.** A Pages site holds 1 GB; a build is about 5 MB. No static deltas.
+
+**For `flatpak-remote` to settle**, each with a run, and write here:
+
+- How the remote is restored. Pulling every ref from the live address (`ostree pull
+  --mirror`, with a depth) is the plain way, but Pages is served from a cache, so a
+  publication soon after another could restore a branch as it was before; no example
+  of the pull against Pages was found. A list of each ref's commit kept with the
+  site, or the last publication's own artifact, are the other ways seen.
+- How the first publication, with nothing to restore, is asked for, without leaving a
+  switch that publishes a remote with a branch missing.
+- How publications queue: a GitHub concurrency group keeps one pending run and drops
+  an older one that waits.
+- That a pull request's run, and a tag on a commit that is not on `main`, get no key
+  and publish nothing.
+- The workflow's comments, the sentence that opens [CI](#ci), the table of jobs and
+  [Path filters](#path-filters), which today speak of pull requests and `main` only.
+
+What the owner does once, since it changes the repository's settings or handles the
+key: turn Pages on with GitHub Actions as its source, which makes the `github-pages`
+environment; see that its rule admits `main` alone; make the key and add its private
+half as that environment's secret. A rule set that keeps `v*` tags from being moved
+or deleted is theirs to add. The slice writes the exact steps into this section
+before it asks.
+
+Installing from the remote and moving an install onto it are in
+[gnome.md](gnome.md#installing-and-updating).
+
+**A tag is the owner's gate.** The owner's install follows `stable`, so it moves only
+when they push a tag. Before they do: the build on `main` is one they want on their
+desktop, and the phone's app works with its server (a library is updated before the
+app that needs it). Nothing checks either. What happens when an app and a library
+differ in version is [open](README.md#open-questions).
 
 ### The Android job's toolchain
 

@@ -50,7 +50,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0006](0006-multi-file-items.md) | An item is pages, versions and attachments | Accepted |
 | [0007](0007-merge-commits.md) | Pull requests land as merge commits | Accepted |
 | [0008](0008-model-sizing.md) | Models are sized to the hardest decision in the work | Accepted |
-| [0009](0009-flatpak-built-in-ci.md) | The GNOME Flatpak is built in CI | Accepted |
+| [0009](0009-flatpak-built-in-ci.md) | The GNOME Flatpak is built in CI | Accepted; the bundle is joined by a published remote, 0099 |
 | [0010](0010-quit-on-close-when-background-refused.md) | When background running is refused, closing the window quits the app | Accepted |
 | [0011](0011-avif-kept-after-measurement.md) | AVIF stays after measurement, at 256 and 512 px, speed 8, quality 70 | Accepted |
 | [0012](0012-streamed-responses-are-pulled.md) | The core pulls a streamed HTTP response; the platform does not push it | Accepted |
@@ -139,3 +139,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0096](0096-the-windows-apps-strings-are-a-generated-c-sharp-class.md) | The Windows app's strings are a generated C# class, not Windows resources | Accepted |
 | [0097](0097-a-401-is-believed-from-an-address-that-just-proved-itself.md) | A 401 at a plain-HTTP address is believed only from one that has just proved itself | Accepted |
 | [0098](0098-the-local-networks-page-covers-every-place.md) | Without the local network permission, its page covers every place and can be dismissed to a banner | Accepted |
+| [0099](0099-ci-publishes-the-flatpak-to-a-signed-remote.md) | CI publishes the Flatpak to a signed remote, with a `main` branch for every merge and a `stable` branch for each `v*` tag | Accepted |
+| [0100](0100-the-server-copies-the-database-before-it-migrates.md) | The server copies the database before it migrates | Accepted |

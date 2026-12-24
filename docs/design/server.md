@@ -105,6 +105,18 @@ named `NNNN-slug.sql`, listed in order in `db::migrations::MIGRATIONS`. The data
   reference. Enforcement is back on before the server serves.
 - The database is put in WAL mode after migrating, so a database the server refuses is
   left as it was.
+- **Designed on 2026-12-24 and not built** (`migration-copy`,
+  [decision 0100](../decisions/0100-the-server-copies-the-database-before-it-migrates.md)):
+  before it applies pending migrations to a database that already holds a library, the
+  server writes a copy of the database into the library, named for the version the
+  database was at, and migrates only once the copy is complete. A new library, and a
+  database with nothing pending, are not copied. A copy it cannot write stops the
+  server as a library it cannot write does (exit status 4). It keeps the newest few
+  copies and removes the older ones. Only the database is copied: no migration touches
+  the blob store, and [reconcile](#jobs) holds a file no row names for 30 days from when
+  it finds it so, so a copy put back before then loses no file. Putting a copy back is done by hand
+  with the server stopped, and the slice writes the steps here. The slice settles the
+  copies' folder and names, how many are kept, and how the copy is made consistent.
 - A database whose version is higher than the server knows was written by a newer
   Hoard, and a negative one by none; the server refuses either and does not start. There
   are no down migrations: a database never goes back to an older version.

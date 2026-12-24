@@ -1,7 +1,7 @@
 # 0009: The GNOME Flatpak is built in CI
 
 - Date: 2026-12-06
-- Status: Accepted
+- Status: Accepted; the bundle is joined by a published remote, 0099
 
 ## Context
 

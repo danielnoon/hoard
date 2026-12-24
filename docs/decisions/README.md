@@ -50,7 +50,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0006](0006-multi-file-items.md) | An item is pages, versions and attachments | Accepted |
 | [0007](0007-merge-commits.md) | Pull requests land as merge commits | Accepted |
 | [0008](0008-model-sizing.md) | Models are sized to the hardest decision in the work | Accepted |
-| [0009](0009-flatpak-built-in-ci.md) | The GNOME Flatpak is built in CI | Accepted |
+| [0009](0009-flatpak-built-in-ci.md) | The GNOME Flatpak is built in CI | Accepted; the bundle is joined by a published remote, 0099 |
 | [0010](0010-quit-on-close-when-background-refused.md) | When background running is refused, closing the window quits the app | Accepted |
 | [0011](0011-avif-kept-after-measurement.md) | AVIF stays after measurement, at 256 and 512 px, speed 8, quality 70 | Accepted |
 | [0012](0012-streamed-responses-are-pulled.md) | The core pulls a streamed HTTP response; the platform does not push it | Accepted |
@@ -133,3 +133,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0090](0090-the-windows-apps-library-is-removed-with-the-app.md) | The Windows app's library is removed with the app, as the GNOME app's is | Accepted |
 | [0091](0091-a-reload-under-a-viewer-keeps-the-departed.md) | A reload under an open viewer keeps the items this device took out at their places | Accepted |
 | [0092](0092-what-a-files-own-metadata-fills.md) | What a file's own metadata fills: a photo's title, description, artist and rating, a sound's cover, and tags that exist | Accepted |
+| [0099](0099-ci-publishes-the-flatpak-to-a-signed-remote.md) | CI publishes the Flatpak to a signed remote, with a `main` branch for every merge and a `stable` branch for each `v*` tag | Accepted |
+| [0100](0100-the-server-copies-the-database-before-it-migrates.md) | The server copies the database before it migrates | Accepted |

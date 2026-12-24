@@ -92,6 +92,7 @@ its own session; how many run at once is the owner's call.
 | `backlog-gnome` | `gnome-supervisor`, `gnome-background-sharing` | `gnome-adding` |
 | `backlog-android` | `android-pairing-hardening`, `android-screens` | `android-viewer` |
 | `pairing-addresses` | `prove-and-addresses`, `core-pairing-addresses`, `core-address-choice`, `android-addresses` | `backlog-android`, `backlog-core` |
+| `flatpak-channel` | `migration-copy`, `flatpak-remote`, `flatpak-stable` | nothing |
 
 - A backlog track's "Starts after" keeps it from running beside a feature track that
   changes the same code: the GNOME and Android ones run after their app's feature
@@ -180,6 +181,16 @@ its own session; how many run at once is the owner's call.
   is paired again to gain the others. The GNOME app has no slice: the Share dialog
   draws whatever link the server makes, and the owner scanning its denser code is part
   of `android-addresses`.
+- `flatpak-channel` builds
+  [decision 0099](decisions/0099-ci-publishes-the-flatpak-to-a-signed-remote.md): CI
+  publishes the Flatpak to a signed remote an install updates from. Its first slice is
+  the server's, the copy of the database before a migration
+  ([decision 0100](decisions/0100-the-server-copies-the-database-before-it-migrates.md)),
+  and comes first because the owner's install moves to the remote only once it has
+  merged. It touches the migration runner and the CI workflow, which no track in flight
+  changes, and may start at once. `flatpak-remote` waits, inside the track, for what
+  only the owner can do: Pages turned on, the environment made, the key made and its
+  secret added.
 - Tracks meet each other in `Cargo.lock`, `docs/design/dependencies.md`, the checked-in
   OpenAPI document, the numbered migrations, the decision index, `strings/catalog.toml`
   and the files generated from it, and each app's tracks in its manifest, its build
@@ -789,6 +800,39 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   that cannot be made and a camera that cannot be opened; the scanner legible over a
   bright picture, not acting twice on a code, and checked on a phone; the first screen
   opening at its buttons. Takes issues #152, #157, #174, #175, #176 and #177.
+
+### Flatpak update channel
+
+An install of the GNOME app updates itself from what CI builds
+([decision 0099](decisions/0099-ci-publishes-the-flatpak-to-a-signed-remote.md)). The
+design is [tooling.md](design/tooling.md#the-flatpak-remote),
+[gnome.md](design/gnome.md#installing-and-updating) and
+[server.md](design/server.md#migrations).
+
+- [ ] `migration-copy` (medium): before the server applies pending migrations to a
+  database that already holds a library, it writes a copy of the database into the
+  library and migrates only once the copy is complete; a copy it cannot write stops
+  the server; it keeps the newest few
+  ([decision 0100](decisions/0100-the-server-copies-the-database-before-it-migrates.md)).
+  [server.md](design/server.md#migrations) gains the copies' folder and names and the
+  steps that put one back.
+- [ ] `flatpak-remote` (large: who can reach the signing key is a security check;
+  after `migration-copy`, and after the owner has turned Pages on, made the
+  environment and added the key): on a push to `main`, CI's `publish` job commits the
+  `flatpak` job's build to the app's `main` branch in a signed OSTree repository,
+  restores what the remote already holds, and deploys it to GitHub Pages with a
+  `.flatpakrepo`, as [tooling.md](design/tooling.md#the-flatpak-remote) gives it; the
+  build job and a pull request's run cannot reach the key. Shown by the job's run on
+  `main` and by the published summary, its signature and the `.flatpakrepo` fetched
+  and checked against the key. The slice writes the owner's exact steps for Pages, the
+  environment and the key, and waits for them.
+- [ ] `flatpak-stable` (medium; after `flatpak-remote`): a pushed tag `v*` republishes
+  the app's `stable` branch and leaves `main` in place, and a push to `main` leaves
+  `stable`; the README and [gnome.md](design/gnome.md#installing-and-updating) give
+  the commands that add the remote, install `stable`, and move an install that came
+  from a bundle or a local build onto it with its library kept. Shown by a tag's run
+  and both branches read from the published remote. The owner moves their own
+  install and reports; until then that is listed as not verified.
 
 ### Not in M2
 

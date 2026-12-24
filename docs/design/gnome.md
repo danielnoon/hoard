@@ -14,7 +14,8 @@ This file is the engineering. What a person sees, screen by screen, is in
 One Flatpak contains the app and the `hoard-server` binary. Nothing is installed on the
 host, which matters on an immutable system like Bazzite. The Flatpak needs network
 access so the server can listen for other devices. It is built in CI
-([tooling.md](tooling.md#flatpak)).
+([tooling.md](tooling.md#flatpak)), which also publishes it to the remote an install
+updates from ([below](#installing-and-updating)).
 
 The manifest is `flatpak/dev.beaw.Hoard.yml`, app id `dev.beaw.Hoard`, on the GNOME 51
 platform and SDK, with the pinned Rust in a build-only module and the crates from a sources
@@ -24,7 +25,8 @@ file generated before the build. It installs `hoard-gnome` and `hoard-server` to
 socket for playback's sound (PipeWire serves it on GNOME); nothing else yet. The
 bundled library is in the app's own data directory, which needs no filesystem
 permission ([below](#the-bundled-servers-lifetime)). Not yet in it: AppStream metainfo
-(issue #126) and an aarch64 build (issue #127).
+(issue #126), without which a software centre shows little of the app though `flatpak
+update` works, and an aarch64 build (issue #127).
 
 The server runs `ffmpeg` and `ffprobe` from the runtime. Read in freedesktop-sdk
 26.08.6, which GNOME 51 is built on, on 2026-12-09: its `ffmpeg` element builds the
@@ -42,6 +44,41 @@ listed too, but only from the `codecs-extra` extension, which is GPL, and Hoard 
 neither. The decoders `h264` and `hevc` come from that extension as well, for ffmpeg
 and for GStreamer (`avdec_h264`, `avdec_h265`): a system without it makes no poster
 frame of such a video, converts none, and plays none.
+
+### Installing and updating
+
+Designed on 2026-12-24 and not built
+([decision 0099](../decisions/0099-ci-publishes-the-flatpak-to-a-signed-remote.md));
+track `flatpak-channel` builds it and writes the commands a person types here and in
+the repository's README.
+
+The app is installed from Hoard's Flatpak remote
+([tooling.md](tooling.md#the-flatpak-remote)), added from its `.flatpakrepo` file, and
+`flatpak update` or the system's unattended updates keep it current. The runtime comes
+from Flathub. The remote has two branches of the app:
+
+| Branch | Is | For |
+|---|---|---|
+| `stable` | The build of the newest `v*` tag | An install that holds a library somebody keeps. The owner's follows it |
+| `main` | The build of the newest commit on `main` | Trying what merged. It migrates a library as soon as a migration merges |
+
+- Both branches are one app, `dev.beaw.Hoard`, with one set of folders
+  (`~/.var/app/dev.beaw.Hoard`): installing the other branch opens the same library,
+  and a library `main` has migrated cannot be opened by an older `stable`
+  ([server.md](server.md#migrations)). An install that keeps a library stays on
+  `stable`.
+- An update takes effect when the app next starts. An app left running in the
+  background keeps the build it started with until it is quit.
+- On Bazzite's desktop images `uupd.timer` updates the user's Flatpaks daily, from
+  every remote (read in ublue-os/uupd on 2026-12-24; not observed on the owner's
+  desktop).
+- An update's first start migrates the library, after the server has copied its
+  database ([server.md](server.md#migrations)).
+- **Moving an install that came from a bundle or a local build** onto the remote:
+  uninstalling the app keeps its folders unless Flatpak is told to delete the data, and
+  the install from the remote finds the library there. The steps name copying
+  `~/.var/app/dev.beaw.Hoard` aside first. The owner's install is theirs to move; no
+  session touches it, its remotes or its library.
 
 ## The bundled server's lifetime
 

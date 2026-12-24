@@ -113,8 +113,8 @@ has no page or icon left for a file that is not media.
 
 ## State
 
-Planned.
+Approved by the owner, 2026-12-24.
 
 ## Next step
 
-The owner approves the plan.
+Step 1 of the plan: the server's `has_original`, test first.

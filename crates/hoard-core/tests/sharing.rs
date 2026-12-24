@@ -276,6 +276,7 @@ async fn desktop_with(harness: &Harness, taps: Taps) -> Desktop {
             Arc::new(MemorySecretStore::new()),
             store.to_string_lossy().into_owned(),
             Some(Arc::new(tap)),
+            None,
         )
         .expect("a core starts")
     })
@@ -301,6 +302,7 @@ async fn another_device(harness: &Harness) -> (Arc<HoardCore>, Scratch) {
             tcp,
             Arc::new(MemorySecretStore::new()),
             store.to_string_lossy().into_owned(),
+            None,
             None,
         )
         .unwrap()
@@ -341,7 +343,7 @@ async fn the_switch_and_the_code_follow_each_other() {
     // The listener took the port it was given when it opened.
     assert_eq!(state.addresses, [harness.base()]);
     let (link, expires_at) = recorder.code(SOON).await;
-    assert!(link.starts_with("hoard://pair?at="), "{link}");
+    assert!(link.starts_with("hoard://pair?to="), "{link}");
     assert!(expires_at > 0);
     assert!(readable(&harness, &link).await);
     assert_eq!(recorder.last().unwrap().addresses, state.addresses);
@@ -611,6 +613,7 @@ async fn without_a_bundled_library_there_is_nothing_to_share() {
         Arc::new(ReqwestHttpClient::new()),
         Arc::new(MemorySecretStore::new()),
         dir.path().join("device").to_string_lossy().into_owned(),
+        None,
         None,
     )
     .unwrap();

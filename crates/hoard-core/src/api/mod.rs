@@ -23,7 +23,7 @@ mod calls;
 
 pub use calls::{GridPlace, NOT_HERE, OPERATIONS, ThumbnailSize};
 
-/// The limit on every request the client sends.
+/// The limit on every request a client sends, unless it was given another.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A device's bearer token. Its `Debug` form shows nothing of it.
@@ -77,6 +77,8 @@ pub enum ClientError {
     NotPaired,
     /// The text is not a pairing link.
     NotAPairingLink,
+    /// The text is a pairing link of a library too old for this client.
+    OlderLink,
     SecretStore(SecretStoreError),
     /// The core's own task failed: it panicked, or the core stopped.
     Internal {
@@ -122,6 +124,10 @@ impl fmt::Display for ClientError {
             ),
             ClientError::NotPaired => write!(f, "not paired with this server"),
             ClientError::NotAPairingLink => write!(f, "not a pairing link"),
+            ClientError::OlderLink => write!(
+                f,
+                "the pairing link is an older server's; the server needs updating"
+            ),
             ClientError::SecretStore(error) => error.fmt(f),
             ClientError::Internal { detail } => write!(f, "internal error: {detail}"),
         }
@@ -159,6 +165,8 @@ pub struct ApiClient {
     token: Option<DeviceToken>,
     /// Told of every answer but the event stream's own, which the stream follows itself.
     answers: Option<Answers>,
+    /// The limit on each request.
+    limit: Duration,
 }
 
 impl fmt::Debug for ApiClient {
@@ -179,6 +187,7 @@ impl ApiClient {
             base: "http://localhost".to_owned(),
             token: None,
             answers: None,
+            limit: REQUEST_TIMEOUT,
         }
     }
 
@@ -190,6 +199,7 @@ impl ApiClient {
             base: base.trim_end_matches('/').to_owned(),
             token: None,
             answers: None,
+            limit: REQUEST_TIMEOUT,
         }
     }
 
@@ -200,18 +210,19 @@ impl ApiClient {
             base: base.trim_end_matches('/').to_owned(),
             token: Some(token),
             answers: None,
+            limit: REQUEST_TIMEOUT,
         }
     }
 
-    /// A client for the server at `base`, with the token `secrets` keeps for it, as
-    /// [`pairing::pair`] stored it. [`ClientError::NotPaired`] if there is none.
+    /// A client for the server at `base`, with the token `secrets` keeps for the library
+    /// `id` names ([`pairing::token_key`]). [`ClientError::NotPaired`] if there is none.
     pub fn paired(
         http: Arc<dyn HttpClient>,
         base: String,
+        id: &str,
         secrets: &dyn SecretStore,
     ) -> Result<ApiClient, ClientError> {
-        let base = base.trim_end_matches('/').to_owned();
-        match secrets.get(pairing::token_key(&base))? {
+        match secrets.get(pairing::token_key(id))? {
             Some(token) => Ok(ApiClient::with_token(http, base, DeviceToken::new(token))),
             None => Err(ClientError::NotPaired),
         }
@@ -223,6 +234,11 @@ impl ApiClient {
             answers: Some(answers),
             ..self
         }
+    }
+
+    /// The client, giving each request `limit` in place of [`REQUEST_TIMEOUT`].
+    pub(crate) fn within(self, limit: Duration) -> ApiClient {
+        ApiClient { limit, ..self }
     }
 
     pub fn base(&self) -> &str {
@@ -296,7 +312,7 @@ impl ApiClient {
 
     /// Sends `request` and returns the response if its status is a success.
     async fn exchange_request(&self, request: HttpRequest) -> Result<HttpResponse, ClientError> {
-        let response = self.http.send(request, REQUEST_TIMEOUT).await?;
+        let response = self.http.send(request, self.limit).await?;
         if let Some(answers) = &self.answers {
             answers.note(response.head.status);
         }

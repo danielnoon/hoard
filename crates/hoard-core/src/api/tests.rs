@@ -261,13 +261,11 @@ fn paired_reads_the_token_the_pairing_stored() {
     let store = MemorySecretStore::new();
     let http: Arc<dyn HttpClient> = Arc::new(MemoryHttpClient::new());
     assert_eq!(
-        ApiClient::paired(http.clone(), "http://h:1".into(), &store).unwrap_err(),
+        ApiClient::paired(http.clone(), "http://h:1".into(), "abc", &store).unwrap_err(),
         ClientError::NotPaired
     );
-    store
-        .set(pairing::token_key("http://h:1"), "tok".into())
-        .unwrap();
-    let client = ApiClient::paired(http, "http://h:1/".into(), &store).unwrap();
+    store.set(pairing::token_key("abc"), "tok".into()).unwrap();
+    let client = ApiClient::paired(http, "http://h:1/".into(), "abc", &store).unwrap();
     assert_eq!(client.base(), "http://h:1");
     assert_eq!(client.token.unwrap().as_str(), "tok");
 }

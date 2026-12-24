@@ -1385,6 +1385,7 @@ fn wait_and_make(
             Arc::new(MemorySecretStore::new()),
             store.to_string_lossy().into_owned(),
             Some(Arc::new(ReqwestHttpClient::unix_socket(socket))),
+            None,
         )
         .map_err(|error| format!("could not make the core: {error}"))
     }))

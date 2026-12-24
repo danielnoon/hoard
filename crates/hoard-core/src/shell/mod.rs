@@ -843,6 +843,7 @@ mod tests {
                 Arc::new(MemorySecretStore::new()),
                 store,
                 Some(server),
+                None,
             )
             .unwrap()
         })
@@ -996,6 +997,7 @@ mod tests {
                 Arc::new(Server::default()),
                 Arc::new(MemorySecretStore::new()),
                 store,
+                None,
                 None,
             )
             .unwrap()

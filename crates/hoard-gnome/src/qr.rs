@@ -140,8 +140,13 @@ mod tests {
 
     #[test]
     fn a_pairing_link_makes_a_square_grid_of_a_versions_width_with_dark_modules() {
-        let link = "hoard://pair?at=http%3A%2F%2F100.101.12.7%3A4673&code=ABCDEFGHJKLMNPQR";
-        let modules = modules(link).unwrap();
+        // As long as a real one: Tailscale's address and the local network's, and a code.
+        let link = format!(
+            "hoard://pair?to=http%3A%2F%2F100.101.12.7%3A4673\
+             &to=http%3A%2F%2F192.168.100.120%3A4673&code={}",
+            "ab".repeat(16)
+        );
+        let modules = modules(&link).unwrap();
         // Version v is 17 + 4v modules wide.
         assert!(modules.width >= 21 && (modules.width - 17).is_multiple_of(4));
         assert_eq!(modules.dark.len(), modules.width * modules.width);

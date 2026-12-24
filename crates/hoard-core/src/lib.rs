@@ -2,6 +2,7 @@
 
 uniffi::setup_scaffolding!();
 
+pub mod addresses;
 pub mod api;
 mod backoff;
 pub mod events;

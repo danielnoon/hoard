@@ -44,8 +44,6 @@ enum Way {
 /// `pairing::pair`, which needs no peer. `revoke_my_device` is refused for the local
 /// device and ends a paired device's access, so it comes last.
 async fn calls_every_operation(harness: &Harness, client: &ApiClient, way: Way) {
-    let secrets = MemorySecretStore::new();
-
     // Server info and the version check.
     let info = client.server_info().await.unwrap();
     assert_eq!(info.api_version, API_VERSION);
@@ -104,7 +102,7 @@ async fn calls_every_operation(harness: &Harness, client: &ApiClient, way: Way) 
         })
         .await
         .unwrap();
-    assert!(made.link.starts_with("hoard://pair?at="));
+    assert!(made.link.starts_with("hoard://pair?to="));
     let read = client.read_code(&made.code).await.unwrap();
     assert_eq!(
         (read.kind, read.user_name.as_str(), read.role),
@@ -132,10 +130,11 @@ async fn calls_every_operation(harness: &Harness, client: &ApiClient, way: Way) 
         })
         .await
         .unwrap();
-    let bea = pairing::pair(harness.tcp(), &secrets, &link_of(&made), "Phone".into())
+    let bea = pairing::pair(harness.tcp(), None, &link_of(&made), "Phone".into())
         .await
         .unwrap();
     assert_eq!(bea.user.name, "Bea");
+    let beas = ApiClient::with_token(harness.tcp(), bea.address, bea.token);
     assert_eq!(
         client.code_state(made.id).await.unwrap().state,
         CodeStatus::Used
@@ -152,10 +151,7 @@ async fn calls_every_operation(harness: &Harness, client: &ApiClient, way: Way) 
         (409, ErrorCode::NameTaken)
     );
     // A viewer's device is refused what an admin's is not.
-    assert_eq!(
-        refusal(bea.client.users().await),
-        (403, ErrorCode::Forbidden)
-    );
+    assert_eq!(refusal(beas.users().await), (403, ErrorCode::Forbidden));
 
     // Users and their devices.
     let users = client.users().await.unwrap();
@@ -293,15 +289,16 @@ async fn a_paired_device_over_tcp_calls_every_operation() {
     // The owner makes a code for a device of their own; this device pairs from its link.
     let owner = harness.owner();
     let made = owner.device_code().await.unwrap();
-    assert!(made.link.starts_with("hoard://pair?at="));
+    assert!(made.link.starts_with("hoard://pair?to="));
     let link = link_of(&made);
-    assert_eq!(link.at(), harness.base());
+    assert_eq!(link.addresses(), [harness.base()]);
 
     // Looking twice uses nothing up.
-    let look = pairing::look(harness.tcp(), &link).await.unwrap();
+    let look = pairing::look(harness.tcp(), None, &link).await.unwrap();
+    assert_eq!(look.address, harness.base());
     assert_eq!(look.server.api_version, API_VERSION);
     assert_eq!(look.code.kind, CodeKind::Device);
-    pairing::look(harness.tcp(), &link).await.unwrap();
+    pairing::look(harness.tcp(), None, &link).await.unwrap();
     assert_eq!(
         owner.code_state(made.id).await.unwrap().state,
         CodeStatus::Waiting
@@ -310,9 +307,10 @@ async fn a_paired_device_over_tcp_calls_every_operation() {
     // A link that nothing answers on is no connection, and the code stays usable.
     let dead = pairing::parse(&made.link.replace(&format!("%3A{}", harness.port), "%3A1")).unwrap();
     assert!(matches!(
-        pairing::pair(harness.tcp(), &secrets, &dead, "X".into())
+        pairing::pair(harness.tcp(), None, &dead, "X".into())
             .await
-            .unwrap_err(),
+            .unwrap_err()
+            .error,
         ClientError::Http(HttpError::Connect { .. })
     ));
     assert_eq!(
@@ -320,26 +318,26 @@ async fn a_paired_device_over_tcp_calls_every_operation() {
         CodeStatus::Waiting
     );
 
-    // Pairing keeps the token, and `paired` reads it back.
-    let paired = pairing::pair(harness.tcp(), &secrets, &link, "Laptop".into())
+    // Pairing gives the token, and `paired` reads it back from where it is kept.
+    let paired = pairing::pair(harness.tcp(), None, &link, "Laptop".into())
         .await
         .unwrap();
     assert_eq!(paired.device.name, "Laptop");
     assert!(paired.user.owner);
-    let key = pairing::token_key(&harness.base());
-    assert!(
-        !secrets
-            .get(key)
-            .unwrap()
-            .expect("a token was stored")
-            .is_empty()
-    );
-    let client = ApiClient::paired(harness.tcp(), harness.base(), &secrets).unwrap();
+    assert_eq!(paired.library_id, look.server.library_id);
+    let key = pairing::token_key(&paired.library_id);
+    secrets.set(key, paired.token.as_str().to_owned()).unwrap();
+    let client =
+        ApiClient::paired(harness.tcp(), paired.address, &paired.library_id, &secrets).unwrap();
     assert_eq!(client.me().await.unwrap().device.id, paired.device.id);
 
     // The same code again is spent.
     assert_eq!(
-        refusal(pairing::pair(harness.tcp(), &secrets, &link, "Again".into()).await),
+        refusal(
+            pairing::pair(harness.tcp(), None, &link, "Again".into())
+                .await
+                .map_err(|unpaired| unpaired.error)
+        ),
         (410, ErrorCode::CodeUsed)
     );
 

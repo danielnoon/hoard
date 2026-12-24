@@ -3,19 +3,25 @@
 
 use std::fmt;
 
-use hoard_api::{CodeContents, CodeKind as ApiCodeKind, ErrorCode, Role};
+use hoard_api::{CodeKind as ApiCodeKind, ErrorCode, Role};
 
 use crate::api::ClientError;
 use crate::http::HttpError;
+use crate::pairing::{Look, Unpaired};
 use crate::runtime::TaskFailed;
 
 /// One library this device knows.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct LibraryEntry {
-    /// What names it in every command: the library's base URL, or `"bundled"`.
+    /// What names it in every command: the library's ID, its address for one kept from
+    /// before libraries had IDs, or `"bundled"`.
     pub id: String,
     pub name: String,
+    /// The address in use, or the first of `addresses` while none is.
     pub address: String,
+    /// Every address kept for it, in the order the library gave them; none for the
+    /// bundled one.
+    pub addresses: Vec<String>,
     /// The user's name there.
     pub user_name: String,
     /// This device's name there.
@@ -99,7 +105,11 @@ impl From<ApiCodeKind> for CodeKind {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CodeLook {
     pub library_name: String,
+    pub library_id: String,
+    /// The address that answered.
     pub address: String,
+    /// The `id` of the listed library that pairing would replace: the first of them.
+    pub replaces: Option<String>,
     pub user_name: String,
     pub role: LibraryRole,
     pub kind: CodeKind,
@@ -108,10 +118,13 @@ pub struct CodeLook {
 }
 
 impl CodeLook {
-    pub(super) fn new(address: String, code: CodeContents) -> CodeLook {
+    pub(super) fn new(look: Look, replaces: Option<String>) -> CodeLook {
+        let code = look.code;
         CodeLook {
             library_name: code.library_name,
-            address,
+            library_id: look.server.library_id,
+            address: look.address,
+            replaces,
             user_name: code.user_name,
             role: code.role.into(),
             kind: code.kind.into(),
@@ -126,8 +139,13 @@ pub enum PairingError {
     Used,
     Expired,
     NotAHoardCode,
+    /// No address of the library answered, or one that was held back might have.
     NoAnswer {
         detail: String,
+        /// The addresses that were asked, in the link's order.
+        asked: Vec<String>,
+        /// The addresses the platform's gate held back, in the link's order.
+        held_back: Vec<String>,
     },
     /// The server speaks a newer API than this app.
     UpdateApp,
@@ -156,7 +174,7 @@ impl fmt::Display for PairingError {
             PairingError::Used => write!(f, "the code was used already"),
             PairingError::Expired => write!(f, "the code has expired"),
             PairingError::NotAHoardCode => write!(f, "not a Hoard code"),
-            PairingError::NoAnswer { detail } => write!(f, "no answer: {detail}"),
+            PairingError::NoAnswer { detail, .. } => write!(f, "no answer: {detail}"),
             PairingError::UpdateApp => write!(f, "the app is older than the server"),
             PairingError::UpdateServer => write!(f, "the server is older than the app"),
             PairingError::NameTaken => write!(f, "the name is taken"),
@@ -201,9 +219,11 @@ impl From<ClientError> for PairingError {
                 | HttpError::ConnectionLost { .. }),
             ) => PairingError::NoAnswer {
                 detail: error.to_string(),
+                asked: Vec::new(),
+                held_back: Vec::new(),
             },
             ClientError::ServerTooNew { .. } => PairingError::UpdateApp,
-            ClientError::ServerTooOld { .. } => PairingError::UpdateServer,
+            ClientError::ServerTooOld { .. } | ClientError::OlderLink => PairingError::UpdateServer,
             error @ ClientError::Protocol { .. } => PairingError::Unreadable {
                 detail: error.to_string(),
             },
@@ -213,6 +233,19 @@ impl From<ClientError> for PairingError {
             other => PairingError::Failed {
                 detail: other.to_string(),
             },
+        }
+    }
+}
+
+impl From<Unpaired> for PairingError {
+    fn from(unpaired: Unpaired) -> Self {
+        match PairingError::from(unpaired.error) {
+            PairingError::NoAnswer { detail, .. } => PairingError::NoAnswer {
+                detail,
+                asked: unpaired.asked,
+                held_back: unpaired.held_back,
+            },
+            other => other,
         }
     }
 }

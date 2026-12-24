@@ -34,6 +34,7 @@ async fn editor(harness: &Harness, dir: &Scratch, units: TextUnits) -> Arc<Query
             Arc::new(MemorySecretStore::new()),
             store.to_string_lossy().into_owned(),
             Some(Arc::new(bundled) as _),
+            None,
         )
         .expect("a core starts")
     })
@@ -128,6 +129,7 @@ async fn tapped(
             Arc::new(MemorySecretStore::new()),
             store.to_string_lossy().into_owned(),
             Some(tap as _),
+            None,
         )
         .expect("a core starts")
     })
@@ -414,6 +416,7 @@ async fn another_device(harness: &Harness) -> (Arc<HoardCore>, ApiClient) {
             Arc::new(MemorySecretStore::new()),
             store.to_string_lossy().into_owned(),
             None,
+            None,
         )
         .expect("a core starts")
     })
@@ -523,6 +526,7 @@ async fn a_switch_of_library_closes_the_stream_the_editor_held_for_the_old_one()
             Arc::new(MemorySecretStore::new()),
             store.to_string_lossy().into_owned(),
             Some(Arc::new(bundled) as _),
+            None,
         )
         .expect("a core starts")
     })
@@ -703,6 +707,7 @@ async fn with_no_active_library_suggestions_are_refused() {
             tcp,
             Arc::new(MemorySecretStore::new()),
             store.to_string_lossy().into_owned(),
+            None,
             None,
         )
         .unwrap()

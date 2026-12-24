@@ -21,9 +21,10 @@ On the pull request:
 - [ ] The `flatpak-remote` job's test installs the bundle as a local build installs (branch
   `master`), puts a file in the app's data folder, runs the documented move onto `stable`,
   and finds `stable` installed from the remote, `master` gone and the file unchanged.
-- [ ] The tag lookup the workflow uses, run by hand with `gh api`, returns the commit for
+- [x] The tag lookup the workflow uses, run by hand with `gh api`, returns the commit for
   an existing tag of a public repository, lightweight and annotated, and fails for a
-  missing one.
+  missing one. (2026-12-24: cli/cli v2.60.0, lightweight; git/git v2.45.0, annotated, gave the
+  commit and not the tag object; a missing tag gave HTTP 422 and exit 1.)
 - [ ] The README and gnome.md give the same commands, with the backup first.
 
 After the merge, by the orchestrator, listed in the pull request as not verified until then:
@@ -95,8 +96,8 @@ None yet.
 
 ## State
 
-Waiting for the owner's approval.
+Approved by the owner, 2026-12-24.
 
 ## Next step
 
-The owner approves the plan; then dispatch the implementer.
+Implement the plan, steps 1 to 5.

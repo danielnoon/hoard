@@ -4,6 +4,9 @@
 # The job named `ci` is the one check branch protection requires. It runs last, always,
 # and fails if any other job failed. Jobs that a change cannot affect are skipped by the
 # `changes` job, and a skipped job counts as passing.
+#
+# A run that passed on main starts publish-flatpak.yml, which publishes the bundle the
+# `flatpak` job uploaded.
 name: ci
 
 on:
@@ -285,9 +288,30 @@ jobs:
           # --runtime: the Platform the app ships with, not the SDK.
           flatpak build --runtime flatpak/build-dir /app/bin/hoard-server --help
 
+  # Tests the script that publish-flatpak.yml runs, on the runner that workflow uses, with
+  # the bundle built above, a web server in place of GitHub Pages, and a key made for the
+  # run (docs/design/tooling.md#the-flatpak-remote).
+  flatpak-remote:
+    needs: [changes, flatpak]
+    if: needs.changes.outputs.gnome != 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Flatpak and OSTree
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak ostree
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hoard-x86_64.flatpak
+          path: ${{ runner.temp }}/bundle
+      - run: .github/scripts/test-flatpak-remote.sh "$RUNNER_TEMP"/bundle/*.flatpak
+
   ci:
     if: always()
-    needs: [changes, check, deny, android, flatpak-sources, flatpak]
+    needs: [changes, check, deny, android, flatpak-sources, flatpak, flatpak-remote]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job passed or was skipped

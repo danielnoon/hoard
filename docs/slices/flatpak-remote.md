@@ -167,7 +167,14 @@ nothing at the address, and is a first one. Every install adds the remote again.
 
 ## State
 
-Approved by the owner, 2026-12-24. Nothing is built.
+Approved by the owner, 2026-12-24. Steps 1 to 6 are built and committed: both scripts,
+the `flatpak-remote` job, `publish-flatpak.yml` and the documents. The test script passes
+in an `ubuntu:26.04` container with a made-up bundle in place of the real one. Not seen:
+either workflow file on GitHub, and the test with the real bundle on the runner.
+
+Departures from the plan: `add` takes the address, `add <site> <url> <branch> <bundle>
+<sha>`, because it writes it into `hoard.flatpakrepo`; the Pages artifact is named with the
+run's attempt, because `deploy-pages` refuses a run with two artifacts of one name.
 
 Things read or seen on 2026-12-24 that the plan rests on: `ubuntu-latest` is Ubuntu 26.04,
 whose flatpak is 1.16.6 (the owner's desktop has 1.18.6); the `flatpak` job's artifact is
@@ -179,6 +186,5 @@ container if one is at hand; it never uses the user's own Flatpak installation.
 
 ## Next step
 
-The implementer (large, Opus) builds the plan. It cannot run the CI job: it returns when
-the scripts are as proven as they can be here, and the orchestrator pushes and sends back
-what CI shows.
+The orchestrator pushes, reads CI's `flatpak-remote` job, and does the checks listed as
+its own. What CI shows goes back to an implementer if a script must change.

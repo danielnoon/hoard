@@ -115,6 +115,14 @@ Android 17.2 16 KB image (`PAGE_SIZE` 16384, paired, grid), no keep rule had to 
 after the first run, and the 16 KB image and its AVD are deleted. What was seen is in
 android.md. Profile APK for `arm64-v8a`: 47,584,012 bytes unminified, 12,208,487 minified.
 
+**Orchestrator's check, 2026-12-24.** Seen on the build output: the release APK is unsigned,
+`arm64-v8a` alone and not debuggable; the 15 `NavKey`s map to themselves; `PlaybackService`
+and the `FileProvider` are not exported. Seen on the API 37 emulator with the minified
+`x86_64` build, unpaired: it starts, and Pair with a link comes back in a new process
+after `am kill`. The paired runs and the 16 KB run are the implementer's observations.
+Scope and documents compared with the diff: they match. Open: CI on `c6f4f0b5`, the
+independent review, the owner's phone.
+
 ## Next step
 
-The orchestrator: push, read CI's `android` job, the owner's phone run.
+Orchestrator: take the review's findings, read CI, then ask the owner for the phone run.

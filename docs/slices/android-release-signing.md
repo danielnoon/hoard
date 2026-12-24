@@ -117,8 +117,32 @@ Steps 1 to 6 are built, 2026-12-24. The signing test passes locally, and the sig
 workflow's shell steps were run by hand with a throwaway key. No CI run has been seen.
 `CERTIFICATE_SHA256` in `sign-android.yml` is 64 zeros.
 
+**Review, one pass on the extra-large model, 2026-12-24**, and the orchestrator's reading of
+the diff: a defect and three things to harden or correct, below. The fixes are not reviewed
+again. CI's `android` job passed on 7cd88115: the script's test ran there, and the artifact
+is on the run.
+
 ## Next step
 
-Push and read CI's `android` job: the signing test and the artifact
-`hoard-android-unsigned`. Then the review, the owner's steps (tooling.md, "The owner's
-steps"), and the owner's fingerprint in `sign-android.yml`.
+Implementer, in one round:
+
+1. **Defect: the check admits commits that `main` never was.** Pull requests merge by merge
+   commit, so every commit of a merged branch is an ancestor of `main` and passes the compare.
+   One that was reverted before the merge, and so was in no final diff, could be tagged and
+   signed. Require that the commit was itself a tip of `main`: check out with
+   `fetch-depth: 0` and look for `HEAD_SHA` in `git rev-list --first-parent "$GITHUB_SHA"`,
+   in place of the compare. Mind `pipefail` with a `grep -q` that ends early. Show it on real
+   commits: `main`'s tip and an older merge pass; the second parent of a merge on `main`, and
+   an unmerged tip, are refused.
+2. **Close the cache route**, rather than describe it: the `android` job restores and saves no
+   build cache on a tag (`github.ref_type == 'tag'`), neither rust-cache's nor setup-gradle's.
+   A tag's run is slower for it. Look for any other cache that job can restore.
+3. **tooling.md**: say what 1 and 2 now do in "What starts it" and "What this rests on"; say
+   that the runner gives a job's secrets to its process, so that what keeps them from the
+   job's two actions is that both are GitHub's own and pinned by commit (check GitHub's
+   documentation for how far that is stated, and say so if it is not); drop the history from
+   "The Flatpak remote" ("since `android-release-signing`"); add that a rerun of a tag's CI
+   run signs again.
+4. The plan's and the acceptance checks' wording of "on `main`" follows 1.
+
+Then the orchestrator: push, CI, the owner's steps, the fingerprint.

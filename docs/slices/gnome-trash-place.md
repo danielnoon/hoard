@@ -103,9 +103,9 @@ None yet.
 
 ## State
 
-Steps 1 to 4 are built (sidebar, navigation, header, the row above the grid). 5 to 8 are
-not, but for the strings already in the catalogue.
+All eight steps are built, the strings and the design files with them. The crate's tests
+(576) and clippy pass locally. Nothing has been seen running, and CI has not run.
 
 ## Next step
 
-Step 5, the order.
+The orchestrator: the checks marked "Seen", CI, and the review.

@@ -363,7 +363,8 @@ Seen under Weston (2026-12-15) opened from the keyboard path, at the tile, for a
 and for a folder, with the screenshots; a right-click and a long press were not driven
 (there is no input injection), and neither were Shift+F10, the Menu key and Ctrl+C on a
 tile. `gnome-item-states` added the last section (the actions `tile.triage` and
-`tile.trash`; each opening makes the model with what is offered then), Delete and Ctrl+M
+`tile.trash`, and `gnome-trash-place` added Restore there, `tile.restore`; each opening
+makes the model with what is offered then), Delete and Ctrl+M
 ([In a grid](#in-a-grid)). The menu pops up a turn of the main loop after its model is
 set: in the same turn the popover is given a height without its last row, and keeps it.
 Seen 2026-12-23 with a right-click and with Shift+F10, under Weston and Xwayland.
@@ -1675,6 +1676,13 @@ A place in the sidebar for someone who may triage, the fourth row of the first s
 ([trash](mockups/gnome/trash.png) (1); owner, 2026-12-23). It holds what was moved to
 it until an item is restored, or deleted for good by an admin
 ([data-model.md](data-model.md#state)).
+
+Built by `gnome-trash-place`: the sidebar's row, [its grid](#its-grid) without "Empty
+Trash…", [Restore](#restore), [its viewer](#the-trashs-viewer) without Delete
+Permanently…, and [the narrow window](#the-narrow-window)'s first two points. Not built
+yet, and the job of `gnome-delete-for-good`: [Delete Permanently](#delete-permanently)
+with the Delete key in the Trash, and [Empty Trash](#empty-trash), with its button and
+progress in the row above the grid.
 
 ### Its grid
 

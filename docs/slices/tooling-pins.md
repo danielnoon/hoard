@@ -12,20 +12,20 @@ title-case rule handles its three known edge cases, and the unused `core_version
 
 ## Acceptance checks
 
-- [ ] `cargo xtask android-sdk` prints exactly, one per line on standard output:
+- [x] `cargo xtask android-sdk` prints exactly, one per line on standard output:
   `platforms;android-37.2`, `build-tools;37.0.0`, `ndk;30.0.16248370`.
-- [ ] It fails, naming `android/app/build.gradle.kts` and the setting, when one of the
+- [x] It fails, naming `android/app/build.gradle.kts` and the setting, when one of the
   three cannot be read (unit tests).
-- [ ] `git grep -nE 'platforms;android-|build-tools;[0-9]|ndk;[0-9]' -- .github docs/design`
+- [x] `git grep -nE 'platforms;android-|build-tools;[0-9]|ndk;[0-9]' -- .github docs/design`
   finds nothing: neither the workflow nor the design documents repeat a package name.
 - [ ] CI's `android` job installs what the command prints and passes.
-- [ ] Unit tests of `title_case`: "show/hide sidebar" gives "Show/Hide Sidebar",
+- [x] Unit tests of `title_case`: "show/hide sidebar" gives "Show/Hide Sidebar",
   "sort a–z" gives "Sort A–Z", "open on iPhone" gives "Open on iPhone".
-- [ ] A `dialog = true` text that already ends in "…" is refused, with a message that
+- [x] A `dialog = true` text that already ends in "…" is refused, with a message that
   says to remove it (unit test).
-- [ ] After `cargo xtask strings`, the two generated files differ from `main` only by the
+- [x] After `cargo xtask strings`, the two generated files differ from `main` only by the
   removal of `core_version`.
-- [ ] `git grep -niE 'core_?version' -- crates android strings docs/design` finds nothing.
+- [x] `git grep -niE 'core_?version' -- crates android strings docs/design` finds nothing.
 
 ## Out of scope
 
@@ -97,10 +97,10 @@ Owner, 2026-12-23:
 
 ## State
 
-All plan steps built, 2026-12-23. `cargo test -p xtask` (110 passed), `cargo clippy -p
-xtask --all-targets`, `cargo check -p hoard-core` and both `git grep` checks pass here.
-`hoard-gnome`'s test and CI's `android` job have not run.
+Built in 57b9117f and pushed. finish-slice steps 1, 3 and 4 are done, 2026-12-23: every
+check but CI's was shown again by the orchestrator, every changed file is in the plan, and
+the design files match. CI run 51488304540 (step 2) and the review (step 5) are running.
 
 ## Next step
 
-Orchestrator: push, read CI's `android` job and the GNOME tests, then review.
+Read the CI run and the review, and sort the findings.

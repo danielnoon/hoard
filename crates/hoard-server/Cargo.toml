@@ -35,6 +35,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 utoipa.workspace = true
 uuid.workspace = true
 utoipa-axum = "0.3.0"
+roxmltree = "0.21.3"
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["io-util", "test-util"] }

@@ -114,6 +114,7 @@ private class AndroidDetailsFormat(private val context: Context, private val loc
             DetailsLabel.Rating -> R.string.details_rating
             DetailsLabel.Source -> R.string.details_source
             DetailsLabel.Artist -> R.string.details_artist
+            DetailsLabel.Album -> R.string.details_album
             DetailsLabel.Created -> R.string.details_created
             DetailsLabel.Added -> R.string.details_added
             DetailsLabel.Changed -> R.string.details_changed

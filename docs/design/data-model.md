@@ -114,6 +114,11 @@ Owner's choices, 2026-12-09, with `ingest-commit`
   the pairs an item carries, each with who added it and when, and a remove deletes the
   pair.
 - Using a name that does not exist creates the tag at the root.
+- A new picture's keywords (XMP `dc:subject`, IPTC 2:25) put on it the tags the library
+  already has, matched by name or alias as a typed name is
+  ([decision 0092](../decisions/0092-what-a-files-own-metadata-fills.md)). A keyword
+  written as a path, `Animals|Birds|Heron`, that names no tag counts by its last name. A
+  keyword that is no tag is ignored: a file never makes one.
 - Deleting a tag removes it from every item and moves its children to its parent, or
   to the root (owner's choice, 2026-12-09).
 - A tag as a place shows the items carrying that tag itself, after its child tags. Its
@@ -194,7 +199,8 @@ is not empty, does not start with `-`, and holds no whitespace, `(`, `)`, `"` or
 ([search-and-viewing.md](search-and-viewing.md#canonical-text)).
 
 **Built-in fields** (owner's choice, 2026-12-09): title, description, artist (one text
-value), source (one text value: where the item came from, a web address or anything
+value), album (one text value; added 2026-12-23,
+[decision 0092](../decisions/0092-what-a-files-own-metadata-fills.md)), source (one text value: where the item came from, a web address or anything
 else, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), rating (1 to 5), content date (extracted from the file or set by
 hand), added date, added by, changed date, changed by, kind, media type, size, width,
 height, duration, page count. Media type, width, height and duration belong to each
@@ -203,24 +209,35 @@ converted file is the conversion and not the original; size is
 the blob's; page count is counted. Every field a person or the file supplies may be
 empty, and none is needed to add an item: not every library looks the same.
 
-The `probe` job fills what a file supplies (`probe-and-metadata`, 2026-12-09): each
-version's kind, media type, width, height and duration, and the item's content date,
-title and artist from the embedded metadata of its first page's default version. It
-fills the item's content date, title and artist only while they are empty, so a value set
-by hand is never overwritten. It sets the kind, media type, width, height and duration of
-every version of every page to what the file says, replacing what the add guessed. It
-leaves the changed date and changed by alone: reading a file is not an edit. Description,
-source and rating are never filled from a file.
+The `probe` job fills what a file supplies (`probe-and-metadata`, 2026-12-09;
+`probe-metadata`, 2026-12-23,
+[decision 0092](../decisions/0092-what-a-files-own-metadata-fills.md)): each version's
+kind, media type, width, height and duration, and, from the embedded metadata of the
+first page's default version, the item's content date, title, description and artist,
+for a photo its rating and for a sound its album
+([server.md](server.md#derivatives) names the sources). A new picture it also tags by its
+keywords ([Tags](#tags)). It
+fills those fields only while they are empty, so a value set by hand is never
+overwritten. It saves a sound's embedded cover as the item's `cover` attachment when it
+has none. It sets the kind, media type, width, height and duration of every version of
+every page to what the file says, replacing what the add guessed. It leaves the changed
+date and changed by alone: reading a file is not an edit. The source is never filled
+from a file.
 
-**Keys of the built-in fields** (owner's choice, 2026-12-09,
-[decision 0041](../decisions/0041-a-custom-date-is-a-moment.md)): `title`, `description`,
-`artist`, `source`, `rating`, `date` (the content date), `added`,
-`added_by`, `changed`, `changed_by`, `kind`, `type` (the media type), `size`, `width`,
-`height`, `duration`, `pages` (the page count). Of these, `title`, `description`,
-`artist`, `source`, `rating` and `date` are edited by hand; the rest are the library's
-or the file's. A custom field's key may not be one of them, nor a keyword of the query
-language (`is`, `in`, `text`), nor a sort word (`random`, `trashed`). A field made with such a key before the rule
-keeps it, and cannot be sorted by.
+**Keys of the built-in fields** (owner's choice, 2026-12-09, [decision
+0041](../decisions/0041-a-custom-date-is-a-moment.md)): `title`, `description`,
+`artist`, `album`, `source`, `rating`, `date` (the content date), `added`, `added_by`,
+`changed`, `changed_by`, `kind`, `type` (the media type), `size`, `width`, `height`,
+`duration`, `pages` (the page count). Of these, `title`, `description`, `artist`,
+`album`, `source`, `rating` and `date` are edited by hand; the rest are the library's or
+the file's. A custom field's key may not be one of them, nor a keyword of the query
+language (`is`, `in`, `text`), nor a sort word (`random`, `trashed`). A field made with
+such a key before the rule keeps it, and cannot be sorted by. `album` became built in
+later, and migration `0020-item-album` left no custom field with its key: a text field's
+values moved into the built-in field and the custom field was removed, and a field of
+another type was given the first free key of `album_custom`, `album_custom_2`,
+`album_custom_3`, ..., which a smart collection's saved sort by it followed. A stored
+query on the renamed field was not rewritten: it now reads the built-in album.
 
 **Custom field types** (owner's choice, 2026-12-09): each value may be empty, and there
 are no fields of several values in v1. A field has a key, a name, a type and, for a single
@@ -250,14 +267,15 @@ at most 128 characters. A value is:
   restriction on a choice meets no cascade.
 - **Editing.** An item's fields are edited by one operation on one field of one item,
   each named by its key: `set` and `clear`. The editable built-in fields (`title`,
-  `description`, `artist`, `source`, `rating`, `date`) are set and cleared the same way,
-  title, description, artist and source by a string (the empty string clears; the
-  source is any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)),
-  `rating` by an integer from 1 to 5, `date` by an integer of milliseconds.
-  A key no field has, a built-in key that is not editable, a key given twice, and a value
-  of the wrong type are refused, and the edit applies in full or not at all. An edit that
-  changes something sets the item's changed date and changed by; setting the value an
-  item has, or clearing one it lacks, changes nothing.
+  `description`, `artist`, `album`, `source`, `rating`, `date`) are set and cleared the
+  same way, title, description, artist, album and source by a string (the empty string
+  clears; the source is any text, [decision
+  0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` by an integer from
+  1 to 5, `date` by an integer of milliseconds. A key no field has, a built-in key that
+  is not editable, a key given twice, and a value of the wrong type are refused, and the
+  edit applies in full or not at all. An edit that changes something sets the item's
+  changed date and changed by; setting the value an item has, or clearing one it lacks,
+  changes nothing.
 
 ## State
 

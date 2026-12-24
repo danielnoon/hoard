@@ -132,4 +132,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0089](0089-windows-device-tokens-are-kept-in-credential-manager.md) | The Windows app keeps device tokens in Credential Manager | Accepted |
 | [0090](0090-the-windows-apps-library-is-removed-with-the-app.md) | The Windows app's library is removed with the app, as the GNOME app's is | Accepted |
 | [0091](0091-a-reload-under-a-viewer-keeps-the-departed.md) | A reload under an open viewer keeps the items this device took out at their places | Accepted |
+| [0092](0092-what-a-files-own-metadata-fills.md) | What a file's own metadata fills: a photo's title, description, artist and rating, a sound's cover, and tags that exist | Accepted |
 | [0093](0093-a-401-is-believed-from-an-address-that-just-proved-itself.md) | A 401 at a plain-HTTP address is believed only from one that has just proved itself | Accepted |

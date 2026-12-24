@@ -124,6 +124,7 @@ pub(crate) fn built_in(folded: &str) -> Option<Key> {
         "title" => Key::Text(Of::Item("title")),
         "description" => Key::Text(Of::Item("description")),
         "artist" => Key::Text(Of::Item("artist")),
+        "album" => Key::Text(Of::Item("album")),
         "source" => Key::Text(Of::Item("source")),
         "type" => Key::Text(Of::FirstVersion("media_type")),
         "rating" => Key::Ordered(Of::Item("rating"), Read::Integer),

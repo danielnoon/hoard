@@ -15,7 +15,7 @@ use adw::prelude::*;
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt;
 use gtk::{gdk, gio, glib};
-use hoard_core::grid::{GridModel, ItemKind, PathStep};
+use hoard_core::grid::{GridModel, ItemKind, PathStep, Tile};
 use hoard_core::listener::ListenerError;
 use hoard_core::query::QueryEditor;
 use hoard_core::shell::{Abilities, Place};
@@ -23,8 +23,12 @@ use hoard_core::viewer::{ItemViewer, ViewerItem, ViewerListener, ViewerState, Vi
 
 use crate::grid::layout::kind_icon;
 use crate::grid::thumbnails::{Shown, Thumbnails, Token};
-use crate::grid::tile_menu::menu_item;
+use crate::grid::tile_menu::{menu_item, state_section};
 use crate::item_actions::{ItemActions, Target};
+use crate::item_states::{
+    Acted, Change, Command, Leaving, Run, Stage, StateActions, Subject, Undone, leaves,
+    next_position,
+};
 use crate::strings;
 use crate::tag_entry::DetailsEvents;
 
@@ -103,6 +107,9 @@ const SHEET_SHARE: f64 = 0.45;
 const WIDE_LAYOUT: &str = "wide";
 const NARROW_LAYOUT: &str = "narrow";
 
+/// Asks about an item before it is deleted for good.
+type AskDelete = Box<dyn Fn(Subject, Box<dyn FnOnce()>)>;
+
 /// What the page tells the window.
 pub struct ViewerEvents {
     /// A tag or collection chip of the details was pressed: go to that place, whose
@@ -112,6 +119,13 @@ pub struct ViewerEvents {
     pub details_changed: Box<dyn Fn(bool)>,
     /// Repeat was turned on or off in the playback menu.
     pub repeat_changed: Box<dyn Fn(bool)>,
+    /// The item's state is to be changed; the last is called if that is undone.
+    pub state_action: Box<dyn Fn(Change, Subject, Undone)>,
+    /// The item is to be asked about and, on "Delete", deleted for good; the last is
+    /// called once it has been.
+    pub ask_delete: AskDelete,
+    /// Whether the key being pressed repeats because it is held.
+    pub is_repeat: Box<dyn Fn() -> bool>,
 }
 
 /// What editing the details needs of the window.
@@ -148,6 +162,8 @@ enum Action {
     OpenWith,
     /// Goes to the item at this position.
     Go(u64),
+    /// Takes the item out of the Trash.
+    Restore,
     Back,
 }
 
@@ -192,6 +208,20 @@ pub struct ViewerPage {
     item_group: gio::SimpleActionGroup,
     /// Copy and Open in Another App; none when the app has no core.
     actions: Option<Rc<ItemActions>>,
+    /// The header's Mark as Triaged, Move to Trash and Restore.
+    triage_button: gtk::Button,
+    trash_button: gtk::Button,
+    restore_button: gtk::Button,
+    state_action: Box<dyn Fn(Change, Subject, Undone)>,
+    ask_delete: AskDelete,
+    is_repeat: Box<dyn Fn() -> bool>,
+    /// What is being gone through, for which items leave it.
+    run: Run,
+    /// What was done to the grid's items, before this viewer and under it, which says
+    /// what left the run: it is stepped over after an action.
+    left: RefCell<Leaving>,
+    /// The action on the item shown that its state may not yet say.
+    acted: RefCell<Acted>,
     /// Whether the details are open, as a pane or as a sheet.
     details_open: Cell<bool>,
     /// Whether the page is in its narrow layout, where the details are a sheet.
@@ -200,8 +230,8 @@ pub struct ViewerPage {
     multi: adw::MultiLayoutView,
     viewer: Arc<ItemViewer>,
     back: gtk::Button,
-    /// Keeps the grid's model, which the viewer follows, for as long as the viewer is.
-    _model: Option<Arc<GridModel>>,
+    /// The grid's model, which the viewer follows, kept for as long as the viewer is.
+    model: Option<Arc<GridModel>>,
     watch: u64,
     thumbnails: Rc<Thumbnails>,
     toolbar: adw::ToolbarView,
@@ -275,8 +305,6 @@ pub struct ViewerPage {
     hides: Cell<bool>,
     /// Whether the viewer made the window fullscreen, which it then leaves when it goes.
     made_fullscreen: Cell<bool>,
-    /// The tile of the grid to go back to, once the grid has counted its children.
-    tile: Cell<Option<u64>>,
     wait: RefCell<Option<glib::SourceId>>,
     last_activity: Cell<Instant>,
     last_pointer: Cell<(f64, f64)>,
@@ -288,7 +316,8 @@ impl ViewerPage {
     /// A page over `viewer`, which follows `model`'s items; `thumbnails` is where the
     /// grid's thumbnails are had from, and the file is fetched. `details` is whether the
     /// details are open; `repeat` whether Repeat is on; `scroll_wheel` what the plain
-    /// wheel does.
+    /// wheel does; `from` the run of the tiles it was opened from, and what was done to
+    /// their items.
     #[allow(
         clippy::too_many_arguments,
         reason = "each is one thing the caller has at hand, and a record of them would only be built to be taken apart"
@@ -304,6 +333,7 @@ impl ViewerPage {
         events: ViewerEvents,
         editing: Option<EditSetup>,
         abilities: Abilities,
+        from: (Run, Leaving),
     ) -> Rc<ViewerPage> {
         let picture = Picture::new();
         picture.set_scroll_wheel(scroll_wheel.clone());
@@ -488,6 +518,26 @@ impl ViewerPage {
             .focus_on_click(false)
             .build();
         header.pack_end(&details_button);
+        // Packed after Details, so that they sit before it, the check mark first.
+        let state_button = |icon: &str, tooltip: &str| {
+            gtk::Button::builder()
+                .icon_name(icon)
+                .tooltip_text(tooltip)
+                .focus_on_click(false)
+                .visible(false)
+                .build()
+        };
+        // Where those two are not, in the Trash. No icon says it, so it has its label.
+        let restore_button = gtk::Button::builder()
+            .label(strings::restore())
+            .focus_on_click(false)
+            .visible(false)
+            .build();
+        header.pack_end(&restore_button);
+        let trash_button = state_button("user-trash-symbolic", strings::move_to_trash());
+        header.pack_end(&trash_button);
+        let triage_button = state_button("object-select-symbolic", strings::mark_as_triaged());
+        header.pack_end(&triage_button);
         let toolbar = adw::ToolbarView::builder()
             .extend_content_to_top_edge(true)
             .top_bar_style(adw::ToolbarStyle::Flat)
@@ -512,6 +562,7 @@ impl ViewerPage {
             edits.set_make_tags(abilities.make_tags);
             edits
         });
+        let (run, left) = from;
         let pane = DetailsPane::new(
             PaneEvents {
                 go_to: Box::new({
@@ -562,6 +613,7 @@ impl ViewerPage {
             stack.clone().upcast(),
             editor,
             abilities,
+            run,
         );
         let details_changed = events.details_changed;
         let repeat_changed = events.repeat_changed;
@@ -641,13 +693,22 @@ impl ViewerPage {
             fullscreen_section,
             item_group: gio::SimpleActionGroup::new(),
             actions,
+            triage_button,
+            trash_button,
+            restore_button,
+            state_action: events.state_action,
+            ask_delete: events.ask_delete,
+            is_repeat: events.is_repeat,
+            run,
+            left: RefCell::new(left),
+            acted: RefCell::default(),
             details_open: Cell::new(details),
             narrow: Cell::new(false),
             details_changed,
             multi,
             viewer,
             back,
-            _model: model,
+            model,
             watch,
             thumbnails,
             toolbar,
@@ -700,7 +761,6 @@ impl ViewerPage {
             shown: Cell::new(None),
             hides: Cell::new(true),
             made_fullscreen: Cell::new(false),
-            tile: Cell::new(None),
             wait: RefCell::new(None),
             last_activity: Cell::new(Instant::now()),
             last_pointer: Cell::new((-1.0, -1.0)),
@@ -733,9 +793,170 @@ impl ViewerPage {
         self.item.borrow().clone()
     }
 
-    /// The grid's tile of the item last shown, once the grid's children are counted.
-    pub fn tile(&self) -> Option<u64> {
-        self.tile.get()
+    /// The tile the grid will hold for the item shown once this viewer is gone, or for
+    /// one that left the grid the tile that takes its place; none where no item will be
+    /// left, or until the grid is counted.
+    pub fn tile_after(&self) -> Option<u64> {
+        self.viewer.state().tile_after
+    }
+
+    /// Which of the actions on the item's state the header and the menu have, and,
+    /// with `keys`, which the keys do.
+    fn state_actions(&self, keys: bool) -> StateActions {
+        let state = self.state.borrow();
+        let Some(state) = state.as_ref() else {
+            return StateActions::default();
+        };
+        let offered = if keys {
+            let left = state
+                .item
+                .as_ref()
+                .is_some_and(|item| self.left.borrow().out(self.run, &item.id));
+            shown::key_actions(state, self.abilities.get(), self.run, left)
+        } else {
+            shown::state_actions(state, self.abilities.get(), self.run)
+        };
+        match &state.item {
+            Some(item) => self.acted.borrow().mask(&item.id, offered),
+            None => offered,
+        }
+    }
+
+    /// Shows or hides the header's buttons and the menu's entries of those actions.
+    fn update_state_actions(&self) {
+        let offered = self.state_actions(false);
+        for (button, name, on) in [
+            (&self.triage_button, "triage", offered.triage),
+            (&self.trash_button, "trash", offered.trash),
+            (&self.restore_button, "restore", offered.restore),
+        ] {
+            // A button that goes with the focus in it would leave the page's keys
+            // nowhere.
+            if !on && button.is_focus() {
+                self.stack.grab_focus();
+            }
+            button.set_visible(on);
+            if let Some(action) = self
+                .item_group
+                .lookup_action(name)
+                .and_downcast::<gio::SimpleAction>()
+            {
+                action.set_enabled(on);
+            }
+        }
+        if let Some(action) = self
+            .item_group
+            .lookup_action("delete")
+            .and_downcast::<gio::SimpleAction>()
+        {
+            action.set_enabled(offered.delete);
+        }
+    }
+
+    /// Does `change` to the item shown, if it is offered; then, if the item leaves what
+    /// is gone through, shows the next one, or goes back to the grid.
+    fn change_state(self: &Rc<Self>, change: Change) {
+        let Some(state) = self.state.borrow().clone() else {
+            return;
+        };
+        let Some(item) = &state.item else { return };
+        let allowed = match change {
+            Change::Trash => self.state_actions(true).trash,
+            Change::Triage => self.state_actions(true).triage,
+            // The header's and the menu's in the Trash, or the button of the page In the
+            // Trash.
+            Change::Restore => {
+                self.state_actions(true).restore
+                    || self.abilities.get().triage && state.status == ViewerStatus::Trashed
+            }
+            Change::DeleteForGood => self.state_actions(true).delete,
+            Change::ReturnToInbox => false,
+        };
+        if !allowed {
+            return;
+        }
+        self.save_typed();
+        let subject = Subject::new(item.id.clone(), Some(self.item_name()));
+        // Asked about first; what follows is done once it is answered "Delete".
+        if change == Change::DeleteForGood {
+            let (page, id) = (Rc::downgrade(self), item.id.clone());
+            (self.ask_delete)(
+                subject,
+                Box::new(move || {
+                    if let Some(page) = page.upgrade() {
+                        page.deleted(&id);
+                    }
+                }),
+            );
+            return;
+        }
+        let undone: Undone = state.position.map(|position| {
+            let page = Rc::downgrade(self);
+            Rc::new(move || {
+                if let Some(page) = page.upgrade() {
+                    page.leave_focus();
+                    page.viewer.go(position);
+                }
+            }) as Rc<dyn Fn()>
+        });
+        (self.state_action)(change, subject, undone);
+        if leaves(self.run, change) {
+            self.advance(&state);
+        }
+    }
+
+    /// The item `id` is being deleted for good: shows the next one if it is still the
+    /// one shown.
+    fn deleted(self: &Rc<Self>, id: &str) {
+        let state = self.state.borrow().clone();
+        if let Some(state) = state
+            && self.item.borrow().as_deref() == Some(id)
+        {
+            self.advance(&state);
+        }
+    }
+
+    /// Shows the nearest item to the one of `state` that has not left what is gone
+    /// through, or goes back to the grid.
+    fn advance(self: &Rc<Self>, state: &ViewerState) {
+        let next = state
+            .position
+            .zip(state.count)
+            .and_then(|(position, count)| {
+                next_position(position, count, |at| self.has_left(at, state))
+            });
+        match next {
+            Some(next) => {
+                self.leave_focus();
+                self.viewer.go(next);
+            }
+            None => self.pop(),
+        }
+    }
+
+    /// Whether the item at `position` of the run left it; one whose tile is not loaded
+    /// counts as not left.
+    fn has_left(&self, position: u64, shown: &ViewerState) -> bool {
+        let (Some(model), Some(tile), Some(at)) = (&self.model, shown.tile, shown.position) else {
+            return false;
+        };
+        // The tiles are the items after the child folders.
+        let Some(children) = tile.checked_sub(at) else {
+            return false;
+        };
+        matches!(
+            model.tiles(children + position, 1).pop(),
+            Some(Tile::Item { item }) if self.left.borrow().out(self.run, &item.id)
+        )
+    }
+
+    /// A command got to `stage`.
+    pub fn stage(&self, command: &Command, stage: Stage) {
+        self.left.borrow_mut().stage(command, stage);
+        self.acted
+            .borrow_mut()
+            .stage(self.item.borrow().as_deref(), command, stage);
+        self.update_state_actions();
     }
 
     /// Goes back to the grid.
@@ -1102,6 +1323,35 @@ impl ViewerPage {
             });
             group.add_action(&action);
         }
+        for (name, button, change) in [
+            ("triage", &self.triage_button, Change::Triage),
+            ("trash", &self.trash_button, Change::Trash),
+            ("restore", &self.restore_button, Change::Restore),
+        ] {
+            let action = gio::SimpleAction::new(name, None);
+            let weak = Rc::downgrade(self);
+            action.connect_activate(move |_, _| {
+                if let Some(page) = weak.upgrade() {
+                    page.change_state(change);
+                }
+            });
+            button.connect_clicked({
+                let action = action.clone();
+                move |_| action.activate(None)
+            });
+            group.add_action(&action);
+        }
+        // The item menu's alone: the header has no button for it.
+        let delete = gio::SimpleAction::new("delete", None);
+        delete.connect_activate({
+            let weak = Rc::downgrade(self);
+            move |_, _| {
+                if let Some(page) = weak.upgrade() {
+                    page.change_state(Change::DeleteForGood);
+                }
+            }
+        });
+        group.add_action(&delete);
         self.page.insert_action_group("viewer", Some(group));
         self.update_item_actions();
     }
@@ -1187,10 +1437,12 @@ impl ViewerPage {
         let in_details = self.focus_in_details();
         let shift = modifiers.contains(gdk::ModifierType::SHIFT_MASK);
         let add_tags = ctrl && !alt && !shift && matches!(key, gdk::Key::t | gdk::Key::T);
+        let mark = ctrl && !alt && !shift && matches!(key, gdk::Key::m | gdk::Key::M);
         let step = plain && matches!(key, gdk::Key::Page_Up | gdk::Key::Page_Down);
         if !matches!(key, gdk::Key::Escape | gdk::Key::F9 | gdk::Key::F11)
             && !step
             && !add_tags
+            && !mark
             && in_details
         {
             return glib::Propagation::Proceed;
@@ -1209,10 +1461,22 @@ impl ViewerPage {
         match key {
             gdk::Key::Escape if plain => self.escape(in_details),
             gdk::Key::t | gdk::Key::T if add_tags => {
-                if !self.abilities.get().edit {
+                let edits =
+                    details::edits(self.state.borrow().as_ref(), self.abilities.get(), self.run);
+                if !edits {
                     return glib::Propagation::Proceed;
                 }
                 self.add_tags();
+            }
+            gdk::Key::m | gdk::Key::M if mark => {
+                if !(self.is_repeat)() {
+                    self.change_state(Change::Triage);
+                }
+            }
+            gdk::Key::Delete | gdk::Key::KP_Delete if plain => {
+                if !(self.is_repeat)() {
+                    self.change_state(shown::delete_key_change(self.state_actions(true)));
+                }
             }
             gdk::Key::F9 if plain => self.set_details(!self.details_open.get()),
             gdk::Key::F11 if plain => self.toggle_fullscreen(),
@@ -1259,16 +1523,22 @@ impl ViewerPage {
     /// Steps to the next or the previous item with the focus where it is, but for one on
     /// a chip, which goes to the tag entry, and the suggestions, which close.
     fn step(&self, next: bool) {
+        self.leave_focus();
+        if next {
+            self.viewer.next();
+        } else {
+            self.viewer.previous();
+        }
+    }
+
+    /// The focus stays where it is through a step, but for one on a chip, which goes to
+    /// the tag entry, and the suggestions, which close.
+    fn leave_focus(&self) {
         if let Some(entry) = self.pane.tag_entry() {
             entry.close_suggestions();
             if entry.chip_has_focus() {
                 entry.focus_text();
             }
-        }
-        if next {
-            self.viewer.next();
-        } else {
-            self.viewer.previous();
         }
     }
 
@@ -1347,6 +1617,7 @@ impl ViewerPage {
             edits.set_make_tags(abilities.make_tags);
         }
         self.pane.set_abilities(abilities);
+        self.draw();
     }
 
     /// The item's title, else its file's name, for a toast that comes after it was left.
@@ -1464,6 +1735,7 @@ impl ViewerPage {
             }
             Action::OpenWith => self.item_action(crate::item_actions::Verb::OpenWith),
             Action::Go(position) => self.viewer.go(position),
+            Action::Restore => self.change_state(Change::Restore),
             Action::Back => self.pop(),
         }
     }
@@ -1558,13 +1830,17 @@ impl ViewerPage {
         if let Some(edits) = &self.edits {
             edits.shows(id);
         }
-        if state.tile.is_some() {
-            self.tile.set(state.tile);
-        }
         if !matches!(state.status, ViewerStatus::Gone | ViewerStatus::Trashed)
             && state.count.is_some()
         {
             self.count_before.set(state.count);
+        }
+        // What played stops, and plays again from its start if the item comes back.
+        if matches!(state.status, ViewerStatus::Gone | ViewerStatus::Trashed)
+            && self.played.take().is_some()
+        {
+            self.stop_player();
+            self.file.set(FileState::Idle);
         }
         self.fetch_if_needed(&state);
         self.play_if_needed(&state);
@@ -1580,6 +1856,7 @@ impl ViewerPage {
         self.stop_player();
         *self.played.borrow_mut() = None;
         *self.item.borrow_mut() = state.item.as_ref().map(|item| item.id.clone());
+        self.acted.borrow_mut().clear();
         self.loads.set(self.loads.get() + 1);
         if let Some(loading) = self.loading.borrow_mut().take() {
             loading.abort();
@@ -1684,6 +1961,7 @@ impl ViewerPage {
         let item = state.item.as_ref();
 
         self.update_item_actions();
+        self.update_state_actions();
         self.pane.show(&state);
         let name = shown::title(item);
         self.title.set_title(&name);
@@ -1802,6 +2080,15 @@ impl ViewerPage {
                         Action::ReadAgain
                     },
                 )),
+            ),
+            Page::Trashed => self.show_status(
+                "user-trash-symbolic",
+                strings::viewer_in_trash(),
+                Some(strings::viewer_in_trash_body().to_owned()),
+                self.abilities
+                    .get()
+                    .triage
+                    .then_some((strings::restore(), Action::Restore)),
             ),
             Page::Gone { next } => self.show_status(
                 "user-trash-symbolic",
@@ -2263,6 +2550,7 @@ fn item_menu(fullscreen: bool) -> (gio::Menu, gio::Menu) {
     let section = gio::Menu::new();
     section.append_item(&fullscreen_item(fullscreen));
     menu.append_section(None, &section);
+    menu.append_section(None, &state_section("viewer", None));
     (menu, section)
 }
 
@@ -2298,4 +2586,23 @@ fn type_icon(media_type: Option<&str>) -> String {
         .iter()
         .find(|name| theme.has_icon(name))
         .map_or_else(|| FALLBACK.to_owned(), |name| name.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_item_menu_ends_with_restore_then_delete_permanently() {
+        let (menu, _) = item_menu(false);
+        let last = menu
+            .item_link(menu.n_items() - 1, "section")
+            .expect("a section");
+        let action = |from_end| {
+            last.item_attribute_value(last.n_items() - from_end, "action", None)
+                .and_then(|action| action.get::<String>())
+        };
+        assert_eq!(action(2).as_deref(), Some("viewer.restore"));
+        assert_eq!(action(1).as_deref(), Some("viewer.delete"));
+    }
 }

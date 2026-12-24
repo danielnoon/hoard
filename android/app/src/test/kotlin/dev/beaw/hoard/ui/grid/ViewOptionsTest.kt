@@ -49,7 +49,7 @@ class ViewOptionsTest {
             val sortable = runBlocking {
                 withTimeout(30.seconds) { logic.views().first { it.state.sortable.isNotEmpty() } }
             }.state.sortable
-            assertEquals(17, sortable.size)
+            assertEquals(18, sortable.size)
             for (field in sortable) {
                 assertTrue("${field.key} has no name", sortName(field) is SortLabel.Catalog)
             }

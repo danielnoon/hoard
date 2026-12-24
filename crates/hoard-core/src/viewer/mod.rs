@@ -858,7 +858,7 @@ impl ItemViewer {
     }
 
     /// Sets a field of the item `item` by its key: `title`, `description`, a built-in
-    /// field a person sets (`rating`, `artist`, `source`, `date`) or a custom field.
+    /// field a person sets (`rating`, `artist`, `album`, `source`, `date`) or a custom field.
     /// Text and a web address that are blank once trimmed clear it. Answers once the
     /// library has.
     pub async fn set_field(

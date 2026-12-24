@@ -69,6 +69,7 @@ fn item() -> Item {
         title: Some("A title".into()),
         description: Some("About it".into()),
         artist: Some("Ann".into()),
+        album: Some("Tides".into()),
         source: Some("https://example.org/a".into()),
         rating: Some(4),
         content_at: Some(1_000),
@@ -208,8 +209,8 @@ fn every_field_is_listed_typed_in_order_with_what_an_editor_needs() {
     assert_eq!(
         keys,
         [
-            "rating", "artist", "source", "date", "mood", "weight", "seen", "shot", "note", "home",
-            "unset", "added", "changed"
+            "rating", "artist", "album", "source", "date", "mood", "weight", "seen", "shot",
+            "note", "home", "unset", "added", "changed"
         ]
     );
     let by = |key: &str| listed.iter().find(|f| f.key == key).unwrap().clone();
@@ -238,6 +239,17 @@ fn every_field_is_listed_typed_in_order_with_what_an_editor_needs() {
             FieldKind::Text,
             Some(DetailsValue::Text {
                 value: "Ann".into()
+            }),
+            true
+        )
+    );
+    assert_eq!(
+        by("album"),
+        built(
+            "album",
+            FieldKind::Text,
+            Some(DetailsValue::Text {
+                value: "Tides".into()
             }),
             true
         )
@@ -352,6 +364,7 @@ fn values_of_fields_not_read_are_typed_from_their_json_and_cannot_be_edited() {
     let client = crate::api::ApiClient::local(Arc::new(MemoryHttpClient::new()));
     let mut bare = item();
     bare.artist = None;
+    bare.album = None;
     bare.source = None;
     bare.rating = None;
     bare.content_at = None;
@@ -360,12 +373,12 @@ fn values_of_fields_not_read_are_typed_from_their_json_and_cannot_be_edited() {
     assert_eq!(
         keys,
         [
-            "rating", "artist", "source", "date", "mood", "weight", "seen", "shot", "note", "home",
-            "added", "changed"
+            "rating", "artist", "album", "source", "date", "mood", "weight", "seen", "shot",
+            "note", "home", "added", "changed"
         ]
     );
-    assert!(listed[..4].iter().all(|f| f.value.is_none() && f.editable));
-    let custom = &listed[4..10];
+    assert!(listed[..5].iter().all(|f| f.value.is_none() && f.editable));
+    let custom = &listed[5..11];
     assert!(custom.iter().all(|f| f.name.is_none() && !f.editable));
     assert_eq!(
         custom[0].value,
@@ -650,6 +663,10 @@ mod check {
             Ok(sets("source", FieldValue::Text("Scanned artwork".into())))
         );
         assert_eq!(change_for("artist", None, &fields()), Ok(clears("artist")));
+        assert_eq!(
+            change_for("Album", Some(text(" Tides ")), &fields()),
+            Ok(sets("album", FieldValue::Text("Tides".into())))
+        );
         assert_eq!(
             change_for("date", Some(DetailsValue::Date { ms: 7 }), &fields()),
             Ok(sets("date", FieldValue::Integer(7)))

@@ -109,6 +109,11 @@ pub fn place_all() -> &'static str {
     "All"
 }
 
+/// GNOME the sidebar's row, the content header's title and the window title of the Trash
+pub fn place_trash() -> &'static str {
+    "Trash"
+}
+
 /// GNOME sidebar, the second row, and the content header's title while it is chosen: items waiting to be put away; Android's navigation bar and rail, the second of the four places
 pub fn place_inbox() -> &'static str {
     "Inbox"
@@ -1384,6 +1389,16 @@ pub fn grid_no_tags_body() -> &'static str {
     "Tags appear here once items have them"
 }
 
+/// GNOME grid of the Trash, a status page's title when nothing is in it
+pub fn grid_empty_trash() -> &'static str {
+    "Trash Is Empty"
+}
+
+/// GNOME grid of the Trash, under "Trash Is Empty"
+pub fn grid_empty_trash_body() -> &'static str {
+    "Items moved to the Trash wait here until they are restored or deleted"
+}
+
 /// GNOME and Android view options, the button in a place's header and the popover, sheet or card it opens
 pub fn view_options() -> &'static str {
     "View Options"
@@ -1402,6 +1417,11 @@ pub fn sort_description() -> &'static str {
 /// GNOME and Android view options, a sort in the list of sorts
 pub fn sort_artist() -> &'static str {
     "Artist"
+}
+
+/// GNOME and Android view options, a sort in the list of sorts
+pub fn sort_album() -> &'static str {
+    "Album"
 }
 
 /// GNOME and Android view options, a sort in the list of sorts
@@ -1472,6 +1492,11 @@ pub fn sort_duration() -> &'static str {
 /// GNOME and Android view options, a sort in the list of sorts
 pub fn sort_pages() -> &'static str {
     "Pages"
+}
+
+/// GNOME view options in the Trash, the sort by when items were moved there, first in the list of sorts
+pub fn sort_trashed() -> &'static str {
+    "Date Trashed"
 }
 
 /// GNOME and Android view options, a sort in the list of sorts
@@ -2137,6 +2162,11 @@ pub fn details_source() -> &'static str {
 /// Android viewer's details, the name of the built-in field
 pub fn details_artist() -> &'static str {
     "Artist"
+}
+
+/// Android viewer's details, the name of the built-in field
+pub fn details_album() -> &'static str {
+    "Album"
 }
 
 /// Android viewer's details, the name of the built-in field of the date the item was made; GNOME viewer's details, the name of the field for when the item's content was made
@@ -2924,6 +2954,186 @@ pub fn cannot_make_tags() -> &'static str {
 /// GNOME viewer, a toast: the library refused an edit because the role no longer allows editing items
 pub fn can_no_longer_edit() -> &'static str {
     "You can no longer edit items in this library"
+}
+
+/// GNOME tile menu, item menu, header button tooltip and Keyboard Shortcuts: take the item out of the Inbox
+pub fn mark_as_triaged() -> &'static str {
+    "Mark as Triaged"
+}
+
+/// GNOME tile menu, item menu, header button tooltip and Keyboard Shortcuts: move the item to the Trash
+pub fn move_to_trash() -> &'static str {
+    "Move to Trash"
+}
+
+/// GNOME toast, the button that takes back a move to the Trash or a mark as triaged
+pub fn undo() -> &'static str {
+    "Undo"
+}
+
+/// GNOME toast after an item was moved to the Trash. The name is its title or file name
+pub fn moved_to_trash(name: &str) -> String {
+    format!("“{name}” moved to Trash")
+}
+
+/// GNOME toast after an item with neither title nor file name was moved to the Trash
+pub fn item_moved_to_trash() -> &'static str {
+    "Item moved to Trash"
+}
+
+/// GNOME toast after an item was marked as triaged. The name is its title or file name
+pub fn marked_triaged(name: &str) -> String {
+    format!("“{name}” marked as triaged")
+}
+
+/// GNOME toast after an item with neither title nor file name was marked as triaged
+pub fn item_marked_triaged() -> &'static str {
+    "Item marked as triaged"
+}
+
+/// GNOME toast: moving an item to the Trash did not work. The name is its title or file name
+pub fn could_not_trash(name: &str) -> String {
+    format!("Couldn't move “{name}” to the Trash")
+}
+
+/// GNOME toast: moving an item to the Trash did not work, for an item with neither title nor file name
+pub fn could_not_trash_item() -> &'static str {
+    "Couldn't move the item to the Trash"
+}
+
+/// GNOME toast: marking an item as triaged did not work. The name is its title or file name
+pub fn could_not_triage(name: &str) -> String {
+    format!("Couldn't mark “{name}” as triaged")
+}
+
+/// GNOME toast: marking an item as triaged did not work, for an item with neither title nor file name
+pub fn could_not_triage_item() -> &'static str {
+    "Couldn't mark the item as triaged"
+}
+
+/// GNOME toast: restoring an item from the Trash did not work. The name is its title or file name
+pub fn could_not_restore(name: &str) -> String {
+    format!("Couldn't restore “{name}”")
+}
+
+/// GNOME toast: restoring an item from the Trash did not work, for an item with neither title nor file name
+pub fn could_not_restore_item() -> &'static str {
+    "Couldn't restore the item"
+}
+
+/// GNOME toast: putting an item back in the Inbox did not work. The name is its title or file name
+pub fn could_not_return_to_inbox(name: &str) -> String {
+    format!("Couldn't put “{name}” back in the Inbox")
+}
+
+/// GNOME toast: putting an item back in the Inbox did not work, for an item with neither title nor file name
+pub fn could_not_return_to_inbox_item() -> &'static str {
+    "Couldn't put the item back in the Inbox"
+}
+
+/// GNOME toast: the library refused because the role no longer allows triaging
+pub fn can_no_longer_triage() -> &'static str {
+    "You can no longer change the Inbox and the Trash of this library"
+}
+
+/// GNOME tile menu, viewer's item menu and Keyboard Shortcuts: delete an item that is in the Trash for good; it asks first
+pub fn delete_permanently() -> &'static str {
+    "Delete Permanently…"
+}
+
+/// GNOME Keyboard Shortcuts, for an admin, under "Move to Trash" (the Delete key): what the same key does in the Trash
+pub fn shortcut_delete_in_trash() -> &'static str {
+    "In the Trash, Delete Permanently"
+}
+
+/// GNOME dialog's heading before an item is deleted for good. The name is its title or file name
+pub fn permanently_delete(name: &str) -> String {
+    format!("Permanently Delete “{name}”?")
+}
+
+/// GNOME dialog's heading before an item with neither title nor file name is deleted for good
+pub fn permanently_delete_item() -> &'static str {
+    "Permanently Delete This Item?"
+}
+
+/// GNOME dialog, under the heading that asks whether to delete an item for good
+pub fn permanently_delete_body() -> &'static str {
+    "It will be removed from the library with its files. This can't be undone."
+}
+
+/// GNOME dialog's destructive button that deletes an item for good
+pub fn delete() -> &'static str {
+    "Delete"
+}
+
+/// GNOME toast: deleting an item for good did not work. The name is its title or file name
+pub fn could_not_delete(name: &str) -> String {
+    format!("Couldn't delete “{name}”")
+}
+
+/// GNOME toast: deleting an item for good did not work, for an item with neither title nor file name
+pub fn could_not_delete_item() -> &'static str {
+    "Couldn't delete the item"
+}
+
+/// GNOME dialog's destructive button that empties the Trash
+pub fn empty_trash() -> &'static str {
+    "Empty Trash"
+}
+
+/// GNOME the button above the Trash's grid that empties it, after asking
+pub fn empty_trash_button() -> &'static str {
+    "Empty Trash…"
+}
+
+/// GNOME dialog's heading before the Trash is emptied
+pub fn empty_the_trash_question() -> &'static str {
+    "Empty the Trash?"
+}
+
+/// GNOME dialog, under "Empty the Trash?"
+pub fn empty_the_trash_body() -> &'static str {
+    "Every item in the Trash will be permanently deleted with its files. This can't be undone."
+}
+
+/// GNOME above the Trash's grid, beside a spinner, while the Trash is emptied and nothing is counted yet
+pub fn emptying() -> &'static str {
+    "Emptying…"
+}
+
+/// GNOME above the Trash's grid, beside a spinner, while the Trash is emptied: how many items are deleted, of how many
+pub fn emptying_count(done: u64, total: u64) -> String {
+    format!("Emptying… {done} of {total}")
+}
+
+/// GNOME toast: the library did not take the request to empty the Trash
+pub fn could_not_empty_trash() -> &'static str {
+    "Couldn't empty the Trash"
+}
+
+/// GNOME toast: emptying the Trash began and then failed
+pub fn trash_not_emptied() -> &'static str {
+    "The Trash could not be emptied completely"
+}
+
+/// GNOME toast: the library refused to delete an item for good, or to empty the Trash, because the role no longer allows it
+pub fn can_no_longer_delete() -> &'static str {
+    "You can no longer delete items permanently"
+}
+
+/// GNOME viewer, the title of the page where the media would be, for an item that is in the Trash
+pub fn viewer_in_trash() -> &'static str {
+    "In the Trash"
+}
+
+/// GNOME viewer, under "In the Trash"
+pub fn viewer_in_trash_body() -> &'static str {
+    "This item was moved to the Trash"
+}
+
+/// GNOME the button that takes an item out of the Trash: in the viewer's header and under "In the Trash", and in the menus of a tile and of the viewer
+pub fn restore() -> &'static str {
+    "Restore"
 }
 
 /// GNOME viewer's editing details, the title of the row the item's title is typed in

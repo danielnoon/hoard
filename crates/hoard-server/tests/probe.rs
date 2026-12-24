@@ -1,6 +1,7 @@
 //! The `probe` job through the API: a file is committed, read by `ffprobe` (and a photo's
-//! EXIF), and the item shows what it found (docs/design/server.md#derivatives). The media
-//! is made at test time with `ffmpeg`, which these tests need.
+//! own metadata), and the item shows what it found (docs/design/server.md#derivatives).
+//! The media is made at test time with `ffmpeg`, which these tests need, but for the
+//! samples in `media/`.
 
 mod support;
 
@@ -813,4 +814,557 @@ async fn a_time_zone_the_server_does_not_know_is_refused_and_consumes_nothing() 
     assert_eq!(head.status, 200, "{head:?}");
     let accepted = commit_body(&server, json!({"uploads": [id], "time_zone": "UTC"})).await;
     assert_eq!(accepted.status, 201, "{accepted:?}");
+}
+
+/// The bytes of a file in `media/`.
+fn sample(name: &str) -> Vec<u8> {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/media/");
+    std::fs::read(format!("{folder}{name}")).unwrap()
+}
+
+/// Adds `bytes` as a processing item, runs its probe alone, in `zone`, and answers the
+/// item with its page's `convertible`. A `convert` job of the item's that is not due
+/// keeps the probe's end from enqueueing one, so that nothing changes it after.
+async fn probed_alone(server: &TestServer, bytes: &[u8], zone: Option<&str>) -> (Value, bool) {
+    let id = server
+        .add_item(support::ItemSpec::default().bytes(bytes, None).processing())
+        .await;
+    server
+        .sql(
+            "INSERT INTO jobs (kind, payload, run_at, enqueued_at) VALUES ('convert', ?1, ?2, 0)",
+            vec![
+                Sql::Text(json!({"item": id, "page": 0}).to_string()),
+                Sql::Integer(i64::MAX / 2),
+            ],
+        )
+        .await;
+    run_probe(server, &id.to_string(), zone).await;
+    let blob = BlobId::of(bytes);
+    let convertible = server
+        .sql_integer(&format!(
+            "SELECT convertible FROM versions WHERE blob_id = '{blob}'"
+        ))
+        .await;
+    (item(server, &id.to_string()).await, convertible == 1)
+}
+
+/// Queues a probe of `item` and waits until it has succeeded.
+async fn run_probe(server: &TestServer, item: &str, zone: Option<&str>) {
+    let mut events = server.events(None).await;
+    server
+        .sql(
+            "INSERT INTO jobs (kind, payload, run_at, enqueued_at) VALUES ('probe', ?1, 0, 0)",
+            vec![Sql::Text(
+                json!({"item": item, "time_zone": zone}).to_string(),
+            )],
+        )
+        .await;
+    notices_until(&mut events, &["probe"]).await;
+}
+
+fn size(version: &Value) -> (Option<u64>, Option<u64>) {
+    (version["width"].as_u64(), version["height"].as_u64())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_photoshop_jpeg_gives_its_title_description_artist_and_date() {
+    let server = TestServer::start().await;
+    let id = commit(&server, &sample("photoshop.jpg"), None).await;
+    let found = item(&server, &id).await;
+    assert_eq!(
+        found["title"],
+        "Test document title string for metadata-extractor"
+    );
+    assert_eq!(
+        found["description"],
+        "Test description string for metadata-extractor"
+    );
+    // The whole of the XMP's: IPTC cuts it at 32 bytes.
+    assert_eq!(found["artist"], "Test author string for metadata-extractor");
+    assert_eq!(found["rating"], Value::Null);
+    assert_eq!(found["content_at"], at("2015-06-29T18:15:36+01:00"));
+}
+
+/// Makes a tag named `name` with `aliases`; its ID.
+async fn make_tag(server: &TestServer, name: &str, aliases: &[&str]) -> i64 {
+    let made = server
+        .send(Method::POST, "/api/tags", json!({"name": name}))
+        .await;
+    assert_eq!(made.status, 201, "{made:?}");
+    let id = made.json()["id"].as_i64().unwrap();
+    let changed = server
+        .send(
+            Method::PATCH,
+            &format!("/api/tags/{id}"),
+            json!({"add_aliases": aliases}),
+        )
+        .await;
+    assert_eq!(changed.status, 200, "{changed:?}");
+    id
+}
+
+/// Commits `photoshop.jpg` with the tag `chosen`, waits for it to be ready, and answers
+/// the item's ID and the names of its tags.
+async fn commit_tagged(server: &TestServer, chosen: i64) -> (String, Vec<String>) {
+    let upload = upload(server, &sample("photoshop.jpg"), &[]).await;
+    let reply = commit_body(server, json!({"uploads": [upload], "tags": [chosen]})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["item"].as_str().unwrap().to_owned();
+    probed(server).await;
+    let found = item(server, &id).await;
+    assert_eq!(found["processing"], false);
+    (id, tag_names(&found))
+}
+
+fn tag_names(item: &Value) -> Vec<String> {
+    let tags = item["tags"].as_array().unwrap();
+    tags.iter()
+        .map(|tag| tag["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pictures_keywords_tag_it_with_the_tags_the_library_has() {
+    let server = TestServer::start().await;
+    let chosen = make_tag(&server, "Chosen", &[]).await;
+    let first = make_tag(&server, "Test Keyword 1", &[]).await;
+    make_tag(&server, "Second", &["TEST KEYWORD 2"]).await;
+    let (id, tags) = commit_tagged(&server, chosen).await;
+    assert_eq!(tags, ["Chosen", "Second", "Test Keyword 1"]);
+
+    // A ready item is not tagged again, with a tag removed since.
+    let removed = server
+        .send(
+            Method::PATCH,
+            &format!("/api/items/{id}/tags"),
+            json!({"remove": [first]}),
+        )
+        .await;
+    assert_eq!(removed.status, 200, "{removed:?}");
+    let before = item(&server, &id).await;
+    probe_again(&server, &id, None).await;
+    assert_eq!(item(&server, &id).await, before);
+    assert_eq!(tag_names(&before), ["Chosen", "Second"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_first_pages_keywords_tag_an_item() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    make_tag(&server, "Test Keyword 1", &[]).await;
+    let first = upload(&server, &picture(&dir, "a.png", 1), &[]).await;
+    let second = upload(&server, &sample("photoshop.jpg"), &[]).await;
+    let reply = commit_body(&server, json!({"uploads": [first, second]})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["item"].as_str().unwrap().to_owned();
+    probed(&server).await;
+    let found = item(&server, &id).await;
+    assert_eq!(found["processing"], false);
+    assert_eq!(found["pages"].as_array().unwrap().len(), 2);
+    assert_eq!(tag_names(&found), Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keywords_tag_is_the_adders_and_no_edit_of_the_item() {
+    let server = TestServer::start().await;
+    make_tag(&server, "Test Keyword 1", &[]).await;
+    let id = server
+        .add_item(
+            support::ItemSpec::default()
+                .bytes(&sample("photoshop.jpg"), None)
+                .processing(),
+        )
+        .await
+        .to_string();
+    // A changed date the probe's moment cannot be.
+    server
+        .sql("UPDATE items SET changed_at = 5", Vec::new())
+        .await;
+    let before = item(&server, &id).await;
+    probe_again(&server, &id, None).await;
+    let found = item(&server, &id).await;
+    assert_eq!(tag_names(&found), ["Test Keyword 1"]);
+    assert_eq!(found["changed_at"], before["changed_at"]);
+    assert_eq!(found["changed_by"], before["changed_by"]);
+    let adders = server
+        .sql_integer(
+            "SELECT count(*) FROM item_tags JOIN items ON items.id = item_tags.item_id \
+             WHERE item_tags.added_by = items.added_by",
+        )
+        .await;
+    assert_eq!(adders, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keyword_that_is_no_tag_makes_none() {
+    let server = TestServer::start().await;
+    let chosen = make_tag(&server, "Chosen", &[]).await;
+    let (_, tags) = commit_tagged(&server, chosen).await;
+    assert_eq!(tags, ["Chosen"]);
+    assert_eq!(server.sql_integer("SELECT count(*) FROM tags").await, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_iphones_heic_has_the_size_of_its_picture_and_not_of_a_tile() {
+    let server = TestServer::start().await;
+    let (found, convertible) =
+        probed_alone(&server, &sample("iphone.heic"), Some("Europe/Berlin")).await;
+    let v = version(&found);
+    assert_eq!(v["kind"], "image");
+    assert_eq!(v["media_type"], "image/heic");
+    assert_eq!(size(v), (Some(3024), Some(4032)));
+    assert!(convertible);
+    // Its EXIF gives an offset, so the zone is not used.
+    assert_eq!(found["content_at"], at("2020-05-04T18:39:11-04:00"));
+    for field in ["title", "description", "artist", "rating"] {
+        assert_eq!(found[field], Value::Null, "{field}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_avif_and_a_heif_sequence_are_animations() {
+    let server = TestServer::start().await;
+    let avif = sample("sequence.avif");
+    let mut heif = avif.clone();
+    assert_eq!(&heif[8..12], b"avis");
+    heif[8..12].copy_from_slice(b"msf1");
+    for (bytes, media_type) in [(avif, "image/avif"), (heif, "image/heif-sequence")] {
+        let (found, convertible) = probed_alone(&server, &bytes, None).await;
+        let v = version(&found);
+        assert_eq!(v["kind"], "animation", "{media_type}");
+        assert_eq!(v["media_type"], media_type);
+        assert_eq!(size(v), (Some(150), Some(150)), "{media_type}");
+        assert!(convertible, "{media_type}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_matroska_file_of_no_known_codec_is_a_video_to_convert() {
+    let server = TestServer::start().await;
+    let (found, convertible) = probed_alone(&server, &sample("libwebm.mkv"), None).await;
+    let v = version(&found);
+    assert_eq!(v["kind"], "video");
+    assert_eq!(v["media_type"], "video/x-matroska");
+    assert_eq!(size(v), (Some(320), Some(180)));
+    assert!(convertible);
+}
+
+/// `jpeg` with an XMP packet of these properties, as attributes, after its start.
+fn jpeg_with_xmp(jpeg: &[u8], properties: &str) -> Vec<u8> {
+    let xmp = format!(
+        "http://ns.adobe.com/xap/1.0/\0<x:xmpmeta xmlns:x='adobe:ns:meta/'>\
+         <rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\
+         <rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' \
+         xmlns:xmp='http://ns.adobe.com/xap/1.0/' {properties}/></rdf:RDF></x:xmpmeta>"
+    );
+    let length = u16::try_from(2 + xmp.len()).unwrap().to_be_bytes();
+    [
+        &jpeg[..2],
+        &[0xFF, 0xE1, length[0], length[1]],
+        xmp.as_bytes(),
+        &jpeg[2..],
+    ]
+    .concat()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_description_and_a_rating_set_before_the_probe_ends_are_kept() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let jpeg = jpeg_with_xmp(
+        &picture(&dir, "r.jpg", 1),
+        "dc:title='Harbour' dc:description='At dusk' xmp:Rating='4'",
+    );
+    // Not touched, they are the file's.
+    let id = commit(&server, &jpeg, None).await;
+    let found = item(&server, &id).await;
+    assert_eq!(found["title"], "Harbour");
+    assert_eq!(found["description"], "At dusk");
+    assert_eq!(found["rating"], 4);
+
+    let by_hand = server
+        .add_item(support::ItemSpec::default().bytes(&jpeg, None).processing())
+        .await
+        .to_string();
+    let patched = server
+        .send(
+            Method::PATCH,
+            &format!("/api/items/{by_hand}/fields"),
+            json!({"set": [{"key": "description", "value": "Mine"}, {"key": "rating", "value": 2}]}),
+        )
+        .await;
+    assert_eq!(patched.status, 204, "{patched:?}");
+    probe_again(&server, &by_hand, None).await;
+    let kept = item(&server, &by_hand).await;
+    assert_eq!(kept["title"], "Harbour");
+    assert_eq!(kept["description"], "Mine");
+    assert_eq!(kept["rating"], 2);
+    // Again, as a ready item: nothing changes.
+    probe_again(&server, &by_hand, None).await;
+    assert_eq!(item(&server, &by_hand).await, kept);
+}
+
+/// A second of sound `name` with `codec`, and `tags` as ffmpeg's options.
+fn sound(dir: &Scratch, name: &str, codec: &str, tags: &[&str]) -> Vec<u8> {
+    let mut args = vec!["-f", "lavfi", "-i", "sine=d=1", "-c:a", codec];
+    args.extend(tags);
+    make(dir, name, &args)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sounds_album_tag_fills_the_album_and_a_videos_fills_nothing() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let tag = ["-metadata", "album=Tides"];
+    // A title beside the album shows that the probe read the tags.
+    let title = ["-metadata", "title=Song"];
+    for (name, codec) in [
+        ("a.mp3", "libmp3lame"),
+        ("a.m4a", "aac"),
+        ("a.flac", "flac"),
+    ] {
+        let bytes = sound(&dir, name, codec, &tag);
+        let id = commit(&server, &bytes, None).await;
+        assert_eq!(item(&server, &id).await["album"], "Tides", "{name}");
+    }
+
+    let video = make(
+        &dir,
+        "a.mp4",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x48:rate=5:duration=1",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            tag[0],
+            tag[1],
+            title[0],
+            title[1],
+        ],
+    );
+    assert_eq!(format_tag(&dir, "a.mp4", "album"), "Tides");
+    let id = commit(&server, &video, None).await;
+    let found = item(&server, &id).await;
+    assert_eq!(found["title"], "Song");
+    assert_eq!(found["album"], Value::Null);
+
+    // Set by hand before the probe ends.
+    let mp3 = sound(&dir, "b.mp3", "libmp3lame", &[tag, title].concat());
+    let by_hand = server
+        .add_item(support::ItemSpec::default().bytes(&mp3, None).processing())
+        .await
+        .to_string();
+    let patched = server
+        .send(
+            Method::PATCH,
+            &format!("/api/items/{by_hand}/fields"),
+            json!({"set": [{"key": "album", "value": "Mine"}]}),
+        )
+        .await;
+    assert_eq!(patched.status, 204, "{patched:?}");
+    probe_again(&server, &by_hand, None).await;
+    let found = item(&server, &by_hand).await;
+    assert_eq!(found["title"], "Song");
+    assert_eq!(found["album"], "Mine");
+}
+
+/// What `ffprobe` reads as the tag `key` of the file `name` in `dir`.
+fn format_tag(dir: &Scratch, name: &str, key: &str) -> String {
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-show_entries"])
+        .arg(format!("format_tags={key}"))
+        .args(["-of", "default=noprint_wrappers=1:nokey=1"])
+        .arg(dir.path().join(name))
+        .output()
+        .expect("ffprobe is installed");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// The same, with the picture in the file `cover` of `dir` as its cover.
+fn sound_with_cover(dir: &Scratch, name: &str, codec: &str, cover: &str, title: &str) -> Vec<u8> {
+    let cover = dir.path().join(cover);
+    let title = format!("title={title}");
+    make(
+        dir,
+        name,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=1",
+            "-i",
+            cover.to_str().unwrap(),
+            "-map",
+            "0:a",
+            "-map",
+            "1:v",
+            "-c:a",
+            codec,
+            "-c:v",
+            "copy",
+            "-disposition:v",
+            "attached_pic",
+            "-metadata",
+            &title,
+        ],
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_videos_and_a_sounds_description_tag_fills_the_description() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let tag = ["-metadata", "description=By the sea"];
+    let video = make(
+        &dir,
+        "d.mp4",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x48:rate=5:duration=1",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            tag[0],
+            tag[1],
+        ],
+    );
+    let m4a = sound(&dir, "d.m4a", "aac", &tag);
+    let mp3 = sound(&dir, "d.mp3", "libmp3lame", &tag);
+    for bytes in [video, m4a, mp3] {
+        let id = commit(&server, &bytes, None).await;
+        assert_eq!(item(&server, &id).await["description"], "By the sea");
+    }
+}
+
+/// Asserts that the item is ready and its one attachment is a cover of these bytes.
+async fn has_cover(server: &TestServer, id: &str, bytes: &[u8], media_type: &str, name: &str) {
+    let found = item(server, id).await;
+    assert_eq!(found["processing"], false, "{found}");
+    let attachments = found["attachments"].as_array().unwrap();
+    assert_eq!(attachments.len(), 1, "{found}");
+    let cover = &attachments[0];
+    assert_eq!(cover["role"], "cover");
+    assert_eq!(cover["media_type"], media_type);
+    assert_eq!(cover["file_name"], name);
+    let blob = cover["blob"].as_str().unwrap();
+    let served = server.get(&format!("/api/items/{id}/files/{blob}")).await;
+    assert_eq!(served.status, 200, "{served:?}");
+    assert_eq!(served.header("content-type"), Some(media_type));
+    assert!(served.body == bytes, "the cover as embedded");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sounds_embedded_cover_is_its_cover_attachment() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let jpeg = picture(&dir, "cover.jpg", 1);
+    let png = picture(&dir, "cover.png", 1);
+    for (name, codec) in [
+        ("a.mp3", "libmp3lame"),
+        ("a.m4a", "aac"),
+        ("a.flac", "flac"),
+        // Converted, one into a sound that carries the cover and one into an Ogg.
+        ("lossless.m4a", "alac"),
+        ("lossy.m4a", "ac3"),
+    ] {
+        for (file, bytes, media_type) in [
+            ("cover.jpg", &jpeg, "image/jpeg"),
+            ("cover.png", &png, "image/png"),
+        ] {
+            let sound = sound_with_cover(&dir, name, codec, file, file);
+            let id = commit(&server, &sound, None).await;
+            has_cover(&server, &id, bytes, media_type, file).await;
+        }
+    }
+    // Every sound with one cover shares its blob.
+    for bytes in [&jpeg, &png] {
+        let blob = BlobId::of(bytes);
+        let query = |table: &str, column: &str| {
+            format!("SELECT count(*) FROM {table} WHERE {column} = '{blob}'")
+        };
+        assert_eq!(server.sql_integer(&query("blobs", "id")).await, 1);
+        assert_eq!(
+            server.sql_integer(&query("attachments", "blob_id")).await,
+            5
+        );
+    }
+    let without = sound(&dir, "none.mp3", "libmp3lame", &[]);
+    let id = commit(&server, &without, None).await;
+    assert_eq!(item(&server, &id).await["attachments"], json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_probe_adds_no_second_cover_and_brings_no_removed_one_back() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let jpeg = picture(&dir, "cover.jpg", 1);
+    let mp3 = sound_with_cover(&dir, "a.mp3", "libmp3lame", "cover.jpg", "Song");
+    let id = commit(&server, &mp3, None).await;
+    let before = item(&server, &id).await;
+    probe_again(&server, &id, None).await;
+    assert_eq!(item(&server, &id).await, before);
+    has_cover(&server, &id, &jpeg, "image/jpeg", "cover.jpg").await;
+    server.sql("DELETE FROM attachments", Vec::new()).await;
+    probe_again(&server, &id, None).await;
+    assert_eq!(item(&server, &id).await["attachments"], json!([]));
+
+    // Nor one to a processing item that has one already, as when its probe runs twice.
+    let again = server
+        .add_item(support::ItemSpec::default().bytes(&mp3, None).processing())
+        .await;
+    let png = picture(&dir, "own.png", 1);
+    server
+        .add_item(support::ItemSpec::default().bytes(&png, None))
+        .await;
+    server
+        .sql(
+            "INSERT INTO attachments (item_id, role, blob_id, media_type, file_name, added_at) \
+             VALUES (?1, 'cover', ?2, 'image/png', 'own.png', 0)",
+            vec![
+                Sql::Blob(again.as_bytes().to_vec()),
+                Sql::Text(BlobId::of(&png).to_string()),
+            ],
+        )
+        .await;
+    let again = again.to_string();
+    probe_again(&server, &again, None).await;
+    has_cover(&server, &again, &png, "image/png", "own.png").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sound_whose_cover_cannot_be_kept_is_ready_without_one() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let jpeg = picture(&dir, "cover.jpg", 1);
+    let mut mp3 = sound_with_cover(&dir, "a.mp3", "libmp3lame", "cover.jpg", "Song");
+    // Stored, but for its cover: the store fails once.
+    let id = server
+        .add_item(support::ItemSpec::default().bytes(&mp3, None).processing())
+        .await
+        .to_string();
+    server.state().blobs.fail_sync_after_rename_once();
+    probe_again(&server, &id, None).await;
+    let found = item(&server, &id).await;
+    assert_eq!(found["processing"], false, "{found}");
+    assert_eq!(found["title"], "Song");
+    assert_eq!(found["attachments"], json!([]));
+
+    // A cover said to be a JPEG that is none.
+    let at = mp3
+        .windows(jpeg.len())
+        .position(|window| window == jpeg)
+        .expect("the cover is in the sound as it is");
+    mp3[at..at + jpeg.len()].fill(0);
+    let id = commit(&server, &mp3, None).await;
+    let found = item(&server, &id).await;
+    assert_eq!(found["processing"], false, "{found}");
+    assert_eq!(found["title"], "Song");
+    assert_eq!(found["attachments"], json!([]));
 }

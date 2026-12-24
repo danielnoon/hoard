@@ -334,7 +334,7 @@ const TYPE_NAMES: &[(&str, &str)] = &[
 ];
 
 /// What the convertible formats whose extension in capitals is not their name are
-/// called, by extension: the probe gives some of them, such as JPEG XL, no media type.
+/// called, by extension, for a file whose media type is not known.
 const EXTENSION_NAMES: &[(&str, &str)] = &[("jxl", "JPEG XL"), ("tif", "TIFF"), ("hif", "HEIF")];
 
 /// What a file's type is called: from its media type if the table knows it, else from its
@@ -502,8 +502,8 @@ fn path_step_collection(step: &hoard_api::CollectionRef) -> crate::grid::PathSte
     }
 }
 
-/// Every field of `item` as the viewer lists it: `rating`, `artist`, `source`, `date`,
-/// the custom fields in the order of `fields` (as `GET /api/fields` gives them), the
+/// Every field of `item` as the viewer lists it: `rating`, `artist`, `album`, `source`,
+/// `date`, the custom fields in the order of `fields` (as `GET /api/fields` gives them), the
 /// values of keys `fields` lacks, then `added` and `changed`. `fields` is empty when the
 /// custom fields could not be read: each value is then typed from its JSON and cannot
 /// be edited.
@@ -531,6 +531,12 @@ pub fn details_fields(item: &Item, fields: &[Field]) -> Vec<DetailsField> {
             item.artist
                 .clone()
                 .map(|value| DetailsValue::Text { value }),
+            true,
+        ),
+        built_in(
+            "album",
+            FieldKind::Text,
+            item.album.clone().map(|value| DetailsValue::Text { value }),
             true,
         ),
         DetailsField {

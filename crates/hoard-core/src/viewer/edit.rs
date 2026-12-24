@@ -245,7 +245,7 @@ fn editable<'a>(key: &str, fields: &'a [Field]) -> Option<(String, Kind, Option<
     let built_in = match lower.as_str() {
         "title" => Some(Kind::Title),
         "description" => Some(Kind::Description),
-        "artist" | "source" => Some(Kind::Field(FieldKind::Text)),
+        "artist" | "album" | "source" => Some(Kind::Field(FieldKind::Text)),
         "rating" => Some(Kind::Field(FieldKind::Rating)),
         "date" => Some(Kind::Field(FieldKind::Date)),
         _ => None,

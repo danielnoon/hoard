@@ -272,7 +272,8 @@ Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)), 
 ([Formats](#formats)), `purge` and `reconcile` (below). To come, each with its slice: fetch a URL, apply an
 image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 
-- **`probe`** (`hoard_server::probe`, `probe-and-metadata`, `format-set`, `refused-files`, `convert-pictures`): one job per
+- **`probe`** (`hoard_server::probe`, `probe-and-metadata`, `format-set`, `refused-files`,
+  `convert-pictures`, `probe-metadata`): one job per
   new item, enqueued alone by the commit that makes it, payload `{item, time_zone,
   device}`, `device` the one that committed the item (a payload without it reads as
   null); concurrency 2, the other settings the defaults. For a processing item it first
@@ -288,7 +289,12 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   payload's device and the item's sensitivity as `hidden`. A file that cannot be
   removed is logged and left to reconcile, and the job succeeds. Otherwise it reads every version of every page, sets each version's
   kind, media type, width, height and duration where they differ, and fills the item's
-  content date, title and artist where they are empty. In the same write it sets
+  content date, title, description, artist, album and rating where they are empty. For a
+  processing item whose first page is a sound and that has no `cover` attachment, it
+  takes the sound's embedded cover out once every page is judged, stores it holding the
+  store's `Pin` until its row is written, and adds the attachment in the same write,
+  which looks again that the item is there without one; a cover that cannot be taken out
+  or stored is logged, and the item goes on without it. In the same write it sets
   `versions.convertible` (migration `0019-originals`) on each default version it
   judged: 1 for a convertible file, 0 otherwise. For a ready item, which it never
   judges, it then publishes `items_changed` with `device: null` when it changed
@@ -972,7 +978,7 @@ measured, and a 10-bit encode's speed is not known.
   `ffmpeg`, which have to be installed beside the server and are found on the `PATH`.
   The GNOME runtime has them. A missing `ffprobe` fails a `probe` job for good, saying
   so.
-- **Probing, as built** (`probe-and-metadata`, `format-set`). The `probe` job runs
+- **Probing, as built** (`probe-and-metadata`, `format-set`, `probe-metadata`). The `probe` job runs
   `ffprobe -v error -print_format json -show_format -show_streams` on each version's file
   (60 seconds at most, then a retry). Its error exit, 1, or a zero exit with no report it
   can parse, means the file is not media, which is not a failure: a page's default
@@ -998,25 +1004,74 @@ measured, and a 10-bit encode's speed is not known.
     `animation`; the format `ico` is `image`. An animated WebP is reported as 0 by 0
     with no frame count, so for a `webp_pipe` file the probe reads the first 30 bytes:
     a `VP8X` header with the animation flag makes it `animation`, its width and height
-    the canvas. Duration, in milliseconds, is the format's, for video,
+    the canvas. An AVIF, HEIC or HEIF that is an `image` may be made of tiles, each a
+    stream of its own (an iPhone's are 512 by 512), so for these a second run,
+    `ffprobe -show_stream_groups`, is read for its default "Tile Grid" group
+    (`disposition.default`, the main picture), else its first, whose size replaces the stream's; when that run fails (an `ffprobe` before 7.0 has no such
+    option) the stream's stays. Duration, in milliseconds, is the format's, for video,
     audio and animation. A media type comes from a table of format names (and, for
     Matroska, codecs: `video/webm` when all are VP8, VP9, AV1, Opus or Vorbis; for Ogg,
-    `video/ogg` when it has a picture stream); for a
+    `video/ogg` when it has a picture stream; for ASF, `audio/x-ms-wma` or
+    `video/x-ms-wmv` by the kind), which holds the convertible formats too; for a
     format not in the table the committed one stays.
+  - What a picture says of itself (`hoard_server::embedded`, for an `image` only) is read
+    in-process, each field from the first of these that has a value, trimmed, that is
+    not blank:
+
+    | Field | XMP | then IPTC | then EXIF |
+    |---|---|---|---|
+    | Title | `dc:title` | 2:05 | `XPTitle` |
+    | Description | `dc:description` | 2:120 | `ImageDescription` |
+    | Artist | `dc:creator`, all, joined with ", " | 2:80, all, joined with ", " | `Artist` |
+    | Rating | `xmp:Rating`, 1 to 5, a decimal rounded; 0 and -1 are none | | |
+
+    Keywords are every `dc:subject` of XMP, then every 2:25 of IPTC, each once, the
+    first 1,000 ([Tags](#tags) says what they do). They are read from the first page's
+    default version of a new item, so before any conversion.
+
+    An XMP text in several languages gives its `x-default`, else its first. A
+    description that cameras write by themselves ("SONY DSC", "OLYMPUS DIGITAL CAMERA",
+    DJI's `DCIM\` paths and the like, a constant list) is skipped in every source, since
+    photo software copies it into XMP and IPTC, and the next is looked at. The date is
+    the EXIF's (below), then XMP's `exif:DateTimeOriginal` and `photoshop:DateCreated`,
+    IPTC's 2:55 with 2:60, and `xmp:CreateDate`; a part an XMP date lacks is the
+    earliest, and a date without an offset is read in the commit's zone. One of XMP's or
+    IPTC's in year 1 or before is none: `0001-01-01` is written for no date.
+  - XMP is found in a JPEG (an APP1 segment; extended XMP is not read), a PNG (an `iTXt`
+    chunk that is not compressed), a WebP, a TIFF (tag 700) and a HEIF or AVIF (the
+    `meta` box's first item of type `application/rdf+xml`); IPTC in a JPEG (APP13,
+    joined over segments) and a TIFF (tag 33723). XMP in a GIF, an animation, a video or
+    a sound, and sidecar files, are not read. These files are anyone's: the reader seeks
+    to what it wants and checks every length against the file, a packet over 4 MiB is
+    none, a file is walked through 100,000 segments, chunks or boxes at most, and XMP
+    with a DTD, over 100,000 nodes, over 1000 namespace declarations or over 5000 `=`
+    between one `<` and the next is none (roxmltree copies the list of namespaces in scope
+    for each element that declares one, which could take gigabytes, and compares an
+    element's attributes pairwise). What does not parse says nothing, and is never an error.
   - A photo's EXIF is read in-process with kamadak-exif: `DateTimeOriginal`, else
     `DateTimeDigitized`, with its offset tag when present, else in the commit's zone
     (UTC without one) ([decision
     0045](../decisions/0045-a-zoneless-date-is-read-in-the-clients-zone.md)); an
     orientation of 5 to 8 swaps the width and height read. Anything else comes from
     ffprobe's tags, the format's then the first audio stream's, ignoring case: `title`,
-    `artist`, and a date, the first of these that parses: QuickTime's
+    `description` (then `com.apple.quicktime.description`), `artist`, `album` (which fills
+    a sound's item only, not a video's or a picture's), and a date, the first of these that parses: QuickTime's
     `com.apple.quicktime.creationdate` (when the video was shot), a `date` that holds a
     moment, `creation_time` (when it was muxed), a `date` that is a year or a day. A
     moment is RFC 3339, or ISO 8601 with a `+hhmm` offset as Apple writes it; a year or a
-    day is midnight in the zone. XMP is not read; nor are a photo's title or
-    description, an album or cover art.
+    day is midnight in the zone. `ffprobe` names the
+    `DESCRIPTION` of an Ogg or a FLAC `comment`, as it does a comment, so theirs is not
+    read either.
+  - A sound's cover ([decision
+    0092](../decisions/0092-what-a-files-own-metadata-fills.md)) is its first attached
+    picture that is a JPEG or a PNG, taken out as it is by `ffmpeg -map 0:<index> -c
+    copy` (at most 64 MiB, 60 seconds). It becomes the item's `cover` attachment,
+    `cover.jpg` or `cover.png`, its media type told by its first bytes; sounds with the
+    same cover share its blob. It is taken from the file as added, so a converted sound
+    has it whatever its new container holds. An item that is ready gets none.
   - Item-level fields come from the default version of the first page only, and only
-    where empty: a value set by hand, before or after, is never overwritten. The probe
+    where empty: a value set by hand, before or after, is never overwritten. Keywords'
+    tags are added beside those of the commit. The probe
     does not touch the item's changed date or changed by. Running it again changes
     nothing.
 
@@ -1509,7 +1564,7 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
 | `POST /api/fields` | `define_fields` | 201 with the `Field` made from `key`, `name`, `type` and, for `choice`, `choices` (names, at least one). `invalid_request` for a key the query language cannot write or that holds a control character, a built-in key, a query keyword or a sort word (`random`, `trashed`), one over 64 characters, an empty, over-long or control-character name, `choices` on another type or none on a choice, an unknown type; `name_taken` for a key or name another field has, or two choices the same ignoring case |
 | `PATCH /api/fields/{id}` | `define_fields` | Renames (`name`), changes the key (`key`) and the type (`type`), and adds (`add_choices`, names), renames (`rename_choices`, `id` and `name`) and removes (`remove_choices`, IDs) choices, all or none, applied in the order choices removed, renamed, added, then name, key, type; the `Field`. A changed key rewrites the smart collections' saved sorts that name the field ([Collections](#collections)). A type that differs while any item has a value for the field, and removing a choice an item uses, are `in_use`; a choice that is not the field's, choices added to a field that is not a choice after the change, and a change that would leave a choice field with no choice are `invalid_request`; a key or name another field has is `name_taken` |
 | `DELETE /api/fields/{id}` | `define_fields` | 204; the field, its choices and every item's value for it are deleted |
-| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request. Keys are matched by `names::fold`, ignoring case and surrounding whitespace (owner's choice, 2026-12-11). A value is checked against the field's type: a string for text (the empty string clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist` and `source` (strings; empty clears; `source` takes any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). An unknown key, a built-in key that cannot be edited, a key given twice and a value of the wrong type are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
+| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request. Keys are matched by `names::fold`, ignoring case and surrounding whitespace (owner's choice, 2026-12-11). A value is checked against the field's type: a string for text (the empty string clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist`, `album` and `source` (strings; empty clears; `source` takes any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). An unknown key, a built-in key that cannot be edited, a key given twice and a value of the wrong type are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
 
 - **Values.** Each custom value is a row of `item_fields` with one typed column
   ([data-model.md](data-model.md#fields)); `fields::change_item` resolves each key by fold
@@ -1593,6 +1648,15 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   tag is read, but ordering them takes a temporary B-tree (accepted with the slice's
   plan), so a very large tag's range costs more than All's. A unit test
   checks the plan.
+- **A file's keywords** (slice `file-tags`). `tags::add_named` puts on an item the tags
+  its picture's keywords name ([data-model.md](data-model.md#tags)): each keyword is
+  resolved, and one that names no tag and holds a `|` is resolved again by its part after
+  the last one. What is no valid name (empty, over 128 characters, with a control
+  character) is not looked up, which does not stop the part after the last `|` from
+  being. The pairs are recorded as added by who added the item; the item's row
+  is not touched, and no tag is made. The `probe` job calls it in its write, for a
+  processing item only, so nothing is announced for it: the item is announced when it is
+  ready.
 - **Tagging.** `change_item` resolves the choices, makes tags for names that match none
   (when allowed), adds the pairs that are new (recording the caller and the time) and
   removes those named, in one write. It answers whether the item's tags changed,
@@ -1752,11 +1816,12 @@ a `GridRange` of its matches:
   ([decision 0025](../decisions/0025-an-empty-quoted-tag-is-dropped.md)). The statements
   are prepared each time, not cached, as their text varies with the query; no index
   serves a search yet, and its time at the full library size is not measured.
-- **Full text.** `text:` searches the table `item_text` of migration `0011-search`, an FTS5
+- **Full text.** `text:` searches the table `item_text` (migration `0011-search`, made
+  again by `0014-item-text-key` and `0020-item-album`), an FTS5
   table (`unicode61`, `remove_diacritics 2`, so case and accents are ignored) of each
-  item's title, description, artist, and custom text values joined by spaces, whose rowid
+  item's title, description, artist, album, and custom text values joined by spaces, whose rowid
   is the item's `text_key`. Triggers keep it right: after an insert into, an update of the
-  title, description or artist of, and a delete from `items`, and after any insert,
+  title, description, artist or album of, and a delete from `items`, and after any insert,
   update or delete on `item_fields`, which rebuilds that item's custom text. Each word
   given is an FTS5 phrase with a prefix (`"pand"*`, a `"` inside doubled), side by side so
   that all must match; FTS5 splits a word at punctuation as it splits the text, and a
@@ -2468,6 +2533,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `enqueue_unless_pending`, `kinds()` (every kind the server works) and the runner, `Jobs` |
 | `hoard_server::purge` | Deleting items in the Trash for good: the `Purge` job that empties it and `batch`, one batch's write ([Jobs](#jobs)); `one`, the write that deletes [one item](#trash); `delete_for_good`, the order of gate, write, files and notices both keep. `api::trash` has `POST /api/trash/empty` and `DELETE /api/items/{id}` |
 | `hoard_server::reconcile` | The `Reconcile` job, which holds stored files and deletes thumbnails no row names, puts back held files a row names, folder by folder, and deletes files held for 30 days ([Jobs](#jobs)) |
+| `hoard_server::embedded` | What a picture's file says of itself ([Derivatives](#derivatives)): `of_picture`, called by the `probe` job, with its parts `container` (finding the packets), `xmp` and `iptc` |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |
@@ -2583,7 +2649,7 @@ port is never in their way. Unit tests that need a directory use the `Scratch` t
    documentation for `ALTER TABLE` describes; the runner keeps the rows that refer to
    it. A rebuild of `items` copies `text_key` too and remakes the seven triggers that
    read it (`item_text_on_insert`, `_update`, `_delete`, `_field_insert`, `_field_update`,
-   `_field_delete` and `items_text_key_on_update`, of migration 0014); a test checks that
+   `_field_delete` and `items_text_key_on_update`, of migrations 0014 and 0020); a test checks that
    they exist after `migrate`.
 2. Write the queries as functions in the module of their area, taking
    `&rusqlite::Connection` to read and `&rusqlite::Transaction` to write, as

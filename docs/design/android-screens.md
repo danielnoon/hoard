@@ -759,7 +759,7 @@ video or a sound:
 - With Repeat off a video or a sound stops at its end, on its last frame, and the play
   button reads "Play again".
 - The Subtitles list holds the tracks the video file carries and the item's subtitle
-  attachments. No item has an attachment until the desktop can attach one, in M3.
+  attachments. No item has a subtitle attachment until the desktop can attach one, in M3.
 
 ### Playing with Hoard out of sight
 

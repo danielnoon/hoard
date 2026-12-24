@@ -9,6 +9,7 @@ pub mod collections;
 pub mod connections;
 pub mod convert;
 pub mod db;
+pub mod embedded;
 pub mod events;
 pub mod fields;
 pub mod formats;

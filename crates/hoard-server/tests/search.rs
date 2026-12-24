@@ -304,6 +304,7 @@ async fn a_text_key_matches_a_value_containing_the_text_ignoring_case() {
     add(&server, "").await;
     set(&server, ecole, "description", json!("Sur la COLLINE")).await;
     set(&server, ecole, "artist", json!("Ὀδυσσεύς")).await;
+    set(&server, ecole, "album", json!("Ithaca")).await;
     set(&server, other, "source", json!("https://example.com/Path")).await;
     set_version(&server, ecole, "media_type", Sql::Text("image/png".into())).await;
     set_version(&server, other, "media_type", Sql::Text("video/mp4".into())).await;
@@ -314,6 +315,7 @@ async fn a_text_key_matches_a_value_containing_the_text_ignoring_case() {
     assert_eq!(found(&server, "Title:\"une é\"").await, ["Une école"]);
     assert_eq!(found(&server, "description:colline").await, ["Une école"]);
     assert_eq!(found(&server, "artist:ὀδυσσεύς").await, ["Une école"]);
+    assert_eq!(found(&server, "album:ITHA").await, ["Une école"]);
     assert_eq!(
         found(&server, "source:example.com/path").await,
         ["Ecole sans accent"]
@@ -336,6 +338,7 @@ async fn text_matches_word_prefixes_ignoring_case_and_accents() {
     define(&server, "site", "url", &[]).await;
     set(&server, ecole, "description", json!("Sur la colline")).await;
     set(&server, panda, "artist", json!("Ansel Adams")).await;
+    set(&server, panda, "album", json!("Été indien")).await;
     set(&server, notes, "memo", json!("bamboo forest")).await;
     set(&server, link, "site", json!("https://bamboo.example")).await;
 
@@ -343,6 +346,8 @@ async fn text_matches_word_prefixes_ignoring_case_and_accents() {
     assert_eq!(found(&server, "text:ECOLE").await, ["Une école"]);
     assert_eq!(found(&server, "text:coll").await, ["Une école"]);
     assert_eq!(found(&server, "text:ansel").await, ["Red Panda"]);
+    assert_eq!(found(&server, "text:ETE").await, ["Red Panda"]);
+    assert_eq!(found(&server, "text:indien").await, ["Red Panda"]);
     assert_eq!(found(&server, "text:\"red pan\"").await, ["Red Panda"]);
     assert_eq!(
         found(&server, "text:\"pan red\"").await,
@@ -962,6 +967,11 @@ async fn text_stays_right_through_edits() {
     set(&server, item, "description", json!("gamma ray")).await;
     set(&server, item, "artist", json!("Delta")).await;
     assert_eq!(found(&server, "text:\"gamma delta beta\"").await, ["beta"]);
+    set(&server, item, "album", json!("Theta")).await;
+    assert_eq!(found(&server, "text:theta").await, ["beta"]);
+    set(&server, item, "album", json!("Iota")).await;
+    assert!(found(&server, "text:theta").await.is_empty());
+    assert_eq!(found(&server, "text:iota").await, ["beta"]);
     set(&server, item, "description", json!("")).await;
     assert!(found(&server, "text:gamma").await.is_empty());
 

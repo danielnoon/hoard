@@ -12,7 +12,7 @@ use hoard_core::grid::{ChildKind, GridChild, GridModel, GridSearch, GridState, G
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::TextUnits;
 use hoard_core::query::{QueryEditor, QueryState};
-use hoard_core::shell::{self, Abilities, ShellState};
+use hoard_core::shell::{self, Abilities, ShellState, TrashEmptying};
 use hoard_core::upload_queue::UploadListState;
 use hoard_core::viewer::ItemViewer;
 
@@ -25,6 +25,7 @@ use crate::grid::thumbnails::Thumbnails;
 use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
 use crate::grid::view_options::ViewOptions;
 use crate::item_actions::{ItemActions, Target, Verb};
+use crate::item_states::{Change, Command, ItemStates, Repeats, Stage, Subject, Undone};
 use crate::navigation::{
     self, History, Location, Reopen, Restored, child_location, follows_unprompted, parent,
     path_parts, position_to_keep, restored_by, top_of, up_location,
@@ -120,6 +121,18 @@ fn came_back(was_ready: bool, before: &LibraryState, now: &LibraryState) -> bool
     was_ready && *before != LibraryState::Ready && *now == LibraryState::Ready
 }
 
+/// Whether the header has the search of `place`: the Trash cannot be searched, and has
+/// its title where the entry is elsewhere (docs/design/interaction.md, Search).
+fn searchable(place: shell::Place) -> bool {
+    place != shell::Place::Trash
+}
+
+/// Whether the grid of `place` takes the focus when it is shown: `asked` to, or because
+/// the entry has it and is to be hidden.
+fn grid_takes_focus(asked: bool, place: shell::Place, entry_focused: bool) -> bool {
+    asked || entry_focused && !searchable(place)
+}
+
 /// Whether the user's role can add, once the role is read.
 fn can_add(state: &ShellState) -> Option<bool> {
     state.role.map(|_| state.abilities.add)
@@ -150,10 +163,16 @@ struct Content {
     maker: RefCell<Option<(Arc<HoardCore>, Rc<Thumbnails>)>>,
     /// Copy and Open in Another App, once the core is made.
     actions: RefCell<Option<Rc<ItemActions>>>,
+    /// Move to Trash and Mark as Triaged, once the core is made.
+    states: RefCell<Option<Rc<ItemStates>>>,
+    /// Whether the key being pressed repeats.
+    repeats: Rc<Repeats>,
     /// What editing the viewer's details needs, once the core is made.
     editing: RefCell<Option<(Arc<QueryEditor>, adw::ToastOverlay)>>,
     /// What the user's role lets the app offer, as the shell last said.
     abilities: Cell<Abilities>,
+    /// Whether the Trash is being emptied, as the shell last said.
+    emptying: Cell<TrashEmptying>,
     grid: RefCell<Option<Rc<GridPage>>>,
     /// The window's pages: the library, and the viewer over it.
     navigation: adw::NavigationView,
@@ -201,6 +220,12 @@ struct Content {
     /// What the viewer's plain wheel does, shared with the application's setting.
     scroll_wheel: Rc<Cell<ScrollWheel>>,
     view_options: Rc<ViewOptions>,
+    /// The title of a place that cannot be searched, where the entry is in a header that
+    /// has no title of its own.
+    place_title: adw::WindowTitle,
+    /// What holds the narrow header's search button, whose own visibility is the
+    /// breakpoint's.
+    search_slot: gtk::Box,
     /// The search entry and its scope switch: one widget each, moved between the
     /// header, the row above the grid and the search bar as the width changes.
     entry: gtk::Entry,
@@ -260,6 +285,7 @@ impl Content {
             shell::Place::All => strings::place_all().to_owned(),
             shell::Place::Inbox => strings::place_inbox().to_owned(),
             shell::Place::Tags => strings::place_tags().to_owned(),
+            shell::Place::Trash => strings::place_trash().to_owned(),
             _ => location.name.clone().unwrap_or_default(),
         }
     }
@@ -324,17 +350,45 @@ impl Content {
                     }
                 }
             }),
-            item_action: Box::new(move |verb: Verb, id| {
-                if let Some(content) = weak.upgrade()
-                    && let Some(actions) = content.actions.borrow().clone()
-                {
-                    actions.do_verb(verb, Target::Id(id));
+            item_action: Box::new({
+                let weak = weak.clone();
+                move |verb: Verb, id| {
+                    if let Some(content) = weak.upgrade()
+                        && let Some(actions) = content.actions.borrow().clone()
+                    {
+                        actions.do_verb(verb, Target::Id(id));
+                    }
                 }
             }),
+            ask_delete: Box::new({
+                let weak = weak.clone();
+                move |subject| {
+                    if let Some(content) = weak.upgrade() {
+                        content.ask_delete(subject, Box::new(|| {}));
+                    }
+                }
+            }),
+            empty_trash: Box::new({
+                let weak = weak.clone();
+                move || {
+                    if let Some(content) = weak.upgrade() {
+                        content.ask_empty_trash();
+                    }
+                }
+            }),
+            state_action: Box::new(move |change, subject| {
+                if let Some(content) = weak.upgrade() {
+                    content.act_on_state(change, subject, None);
+                }
+            }),
+            is_repeat: {
+                let repeats = self.repeats.clone();
+                Box::new(move || repeats.is_repeat())
+            },
         };
         // `width` is the page replaced's, so that the new one is drawn laid out in its
         // first frame.
-        Some(GridPage::new(
+        let page = GridPage::new(
             model,
             loader,
             self.can_add.get(),
@@ -343,7 +397,60 @@ impl Content {
             self.width.get(),
             width,
             events,
-        ))
+        );
+        page.set_abilities(self.abilities.get());
+        page.set_emptying(self.emptying.get());
+        page.set_covered(self.viewer.borrow().is_some());
+        Some(page)
+    }
+
+    /// Asks whether to delete `subject` for good, and on "Delete" deletes it, then
+    /// calls `then`.
+    fn ask_delete(self: &Rc<Self>, subject: Subject, then: Box<dyn FnOnce()>) {
+        let states = self.states.borrow().clone();
+        let Some(states) = states else { return };
+        let content = Rc::downgrade(self);
+        states.ask_delete(subject, move |subject| {
+            if let Some(content) = content.upgrade() {
+                content.act_on_state(Change::DeleteForGood, subject, None);
+                then();
+            }
+        });
+    }
+
+    fn ask_empty_trash(self: &Rc<Self>) {
+        let states = self.states.borrow().clone();
+        if let Some(states) = states {
+            let content = Rc::downgrade(self);
+            states.ask_empty_trash(move || {
+                let grid = content
+                    .upgrade()
+                    .and_then(|content| content.grid.borrow().clone());
+                if let Some(grid) = grid {
+                    grid.empty_question_closed();
+                }
+            });
+        }
+    }
+
+    /// Changes an item's state; `undone` is called if that is undone.
+    fn act_on_state(&self, change: Change, subject: Subject, undone: Undone) {
+        let states = self.states.borrow().clone();
+        if let Some(states) = states {
+            states.act(change, subject, undone);
+        }
+    }
+
+    /// A command got to `stage`: the grid and the viewer are told.
+    fn state_stage(&self, command: &Command, stage: Stage) {
+        let grid = self.grid.borrow().clone();
+        if let Some(grid) = grid {
+            grid.stage(command, stage);
+        }
+        let viewer = self.viewer.borrow().clone();
+        if let Some(viewer) = viewer {
+            viewer.stage(command, stage);
+        }
     }
 
     /// Shows `location`: a grid over `model` (made if there is none) scrolled to `kept`;
@@ -362,6 +469,8 @@ impl Content {
         self.grid.borrow_mut().take();
         self.grid_bin.set_child(None::<&gtk::Widget>);
         let place = location.place;
+        // Before the entry is hidden, which loses it.
+        let focus = grid_takes_focus(focus, place, self.entry_focused());
         *self.location.borrow_mut() = location;
         let made = self.maker.borrow().as_ref().map(|(core, _)| {
             model.map_or_else(
@@ -385,8 +494,10 @@ impl Content {
         self.place_scope();
         self.sync_search();
         // Under 500 sp the bar closes with the search, unless the cursor is in the entry
-        // (the clear button keeps it open).
-        if self.width.get() == Width::Narrow && !self.search_shown() && !self.entry_focused() {
+        // (the clear button keeps it open), and in a place with no search.
+        if self.width.get() == Width::Narrow
+            && (!searchable(place) || !self.search_shown() && !self.entry_focused())
+        {
             self.syncing.set(true);
             self.search_bar.set_search_mode(false);
             self.syncing.set(false);
@@ -439,15 +550,23 @@ impl Content {
     /// tag or collection, leaving the place shown with the viewer's item to come back
     /// to.
     fn follow_from_viewer(self: &Rc<Self>, location: Location) {
-        let Some(viewer) = self.viewer.borrow_mut().take() else {
+        let Some(viewer) = self.close_viewer() else {
             return;
         };
-        self.opened_by_id.replace(None);
-        let viewing = viewer.tile().zip(viewer.item_id());
+        let viewing = viewer.tile_after().zip(viewer.item_id());
         drop(viewer);
+        self.go_to_viewing(location, viewing);
+    }
+
+    /// Closes the viewer, if open, for another place to be shown: the grid under it is
+    /// not scrolled to its item. The viewer comes back, to be asked where it was.
+    fn close_viewer(&self) -> Option<Rc<ViewerPage>> {
+        // Taken first, so that the pop finds none to reveal.
+        let viewer = self.viewer.borrow_mut().take()?;
+        self.opened_by_id.replace(None);
         self.navigation.pop();
         self.library_actions();
-        self.go_to_viewing(location, viewing);
+        Some(viewer)
     }
 
     /// Opens a folder tile: the child's place, under the one shown.
@@ -475,6 +594,26 @@ impl Content {
             self.set_viewer_details(true);
         }
         let events = ViewerEvents {
+            ask_delete: Box::new({
+                let weak = Rc::downgrade(self);
+                move |subject, then| {
+                    if let Some(content) = weak.upgrade() {
+                        content.ask_delete(subject, then);
+                    }
+                }
+            }),
+            state_action: Box::new({
+                let weak = Rc::downgrade(self);
+                move |change, subject, undone| {
+                    if let Some(content) = weak.upgrade() {
+                        content.act_on_state(change, subject, undone);
+                    }
+                }
+            }),
+            is_repeat: {
+                let repeats = self.repeats.clone();
+                Box::new(move || repeats.is_repeat())
+            },
             go_to: Box::new({
                 let weak = Rc::downgrade(self);
                 move |place, name, path| {
@@ -502,6 +641,12 @@ impl Content {
                 }
             }),
         };
+        // The grid the viewer follows is the one shown.
+        let from = model
+            .as_ref()
+            .and_then(|_| self.grid.borrow().clone())
+            .map(|grid| (grid.run(), grid.leaving()))
+            .unwrap_or_default();
         let page = ViewerPage::new(
             viewer,
             model,
@@ -516,9 +661,13 @@ impl Content {
                 .clone()
                 .map(|(editor, toasts)| EditSetup { editor, toasts }),
             self.abilities.get(),
+            from,
         );
         self.navigation.push(page.widget());
         *self.viewer.borrow_mut() = Some(page);
+        if let Some(grid) = &*self.grid.borrow() {
+            grid.set_covered(true);
+        }
         self.library_actions();
     }
 
@@ -536,9 +685,13 @@ impl Content {
             return;
         };
         self.opened_by_id.replace(None);
-        let tile = viewer.tile();
+        let tile = viewer.tile_after();
         drop(viewer);
         self.library_actions();
+        let grid = self.grid.borrow().clone();
+        if let Some(grid) = grid {
+            grid.set_covered(false);
+        }
         if let (Some(tile), Some(grid)) = (tile, &*self.grid.borrow()) {
             let grid = Rc::downgrade(grid);
             glib::idle_add_local_once(move || {
@@ -676,6 +829,9 @@ impl Content {
             return;
         }
         self.restored.set(false);
+        if let Some(viewer) = self.close_viewer() {
+            viewer.save_typed();
+        }
         self.show(Self::row_location(place), None, None, false);
     }
 
@@ -844,7 +1000,9 @@ impl Content {
         self.syncing.set(true);
         self.arrange();
         // Under 500 sp a search or the keyboard in the entry has the bar open.
-        let open = width == Width::Narrow && (focused || self.search_shown() || self.has_waiting());
+        let open = width == Width::Narrow
+            && searchable(self.location.borrow().place)
+            && (focused || self.search_shown() || self.has_waiting());
         self.search_bar.set_search_mode(open);
         self.syncing.set(false);
         self.entry.set_position(position);
@@ -1236,8 +1394,14 @@ impl Content {
     /// Brings what the search's widgets show up to date: whether the entry takes text, the
     /// switch and its place's name, and the underline.
     fn refresh_search_ui(&self) {
-        let searchable = self.shown_state().is_some_and(|state| state.searchable);
-        self.entry.set_sensitive(searchable);
+        let takes_text = self.shown_state().is_some_and(|state| state.searchable);
+        self.entry.set_sensitive(takes_text);
+        let has_search = searchable(self.location.borrow().place);
+        self.entry.set_visible(has_search);
+        self.search_slot.set_visible(has_search);
+        self.place_title.set_visible(!has_search);
+        self.place_title
+            .set_title(&Self::title_of(&self.location.borrow()));
         let front = self.front_state();
         // A search waiting dims the place's page, and a mistake of it shows in its row.
         if let Some(grid) = &*self.grid.borrow() {
@@ -1262,11 +1426,11 @@ impl Content {
             };
             grid.set_waiting(dim, line);
         }
-        let visible = front.as_ref().is_some_and(search::scope_shown);
+        let visible = has_search && front.as_ref().is_some_and(search::scope_shown);
         // Over 700 sp the switch fades in at the header's start, and the entry stays where
         // it is (owner, 2026-12-12).
         if self.width.get() == Width::Wide {
-            self.scope.set_visible(true);
+            self.scope.set_visible(has_search);
             self.scope_reveal.set_reveal_child(visible);
         } else {
             self.scope.set_visible(visible);
@@ -1332,7 +1496,7 @@ impl Content {
     /// opening the search bar under 500 sp. `everywhere` sets the scope when given;
     /// `select` selects the text a search shown has.
     fn open_search(&self, everywhere: Option<bool>, select: bool) {
-        if !self.entry.is_sensitive() {
+        if !self.entry.is_sensitive() || !searchable(self.location.borrow().place) {
             return;
         }
         if self.width.get() == Width::Narrow {
@@ -1357,7 +1521,7 @@ impl Content {
 
     /// A printable key typed in the grid: it is entered at the end of the entry.
     fn typed(&self, typed: char) {
-        if !self.entry.is_sensitive() {
+        if !self.entry.is_sensitive() || !searchable(self.location.borrow().place) {
             return;
         }
         self.open_search(None, false);
@@ -1608,7 +1772,13 @@ impl Window {
         content_header.pack_start(&scope_reveal);
         let view_options = Rc::new(ViewOptions::new());
         content_header.pack_end(view_options.button());
-        content_header.pack_end(&search_button);
+        let search_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        search_slot.append(&search_button);
+        content_header.pack_end(&search_slot);
+        let place_title = adw::WindowTitle::new("", "");
+        place_title.set_hexpand(true);
+        place_title.set_visible(false);
+        search_box.append(&place_title);
         let content_view = adw::ToolbarView::new();
         content_view.add_top_bar(&content_header);
         content_view.add_top_bar(&search_bar);
@@ -1637,7 +1807,10 @@ impl Window {
                 triage: false,
                 delete_for_good: false,
             }),
+            emptying: Cell::new(TrashEmptying::No),
             actions: RefCell::new(None),
+            states: RefCell::new(None),
+            repeats: Rc::default(),
             grid: RefCell::new(None),
             navigation: adw::NavigationView::new(),
             viewer: RefCell::new(None),
@@ -1663,6 +1836,8 @@ impl Window {
             on_viewer_repeat: Box::new(on_viewer_repeat),
             scroll_wheel,
             view_options: view_options.clone(),
+            place_title,
+            search_slot,
             entry: entry.clone(),
             suggestions: OnceCell::new(),
             scope: scope.clone(),
@@ -1887,6 +2062,30 @@ impl Window {
         });
         window.add_controller(typing);
 
+        // Which key is held, before the grid's and the viewer's handlers see it.
+        let held = gtk::EventControllerKey::new();
+        held.set_propagation_phase(gtk::PropagationPhase::Capture);
+        held.connect_key_pressed({
+            let repeats = content.repeats.clone();
+            move |_, key, _, _| {
+                repeats.press(key);
+                glib::Propagation::Proceed
+            }
+        });
+        held.connect_key_released({
+            let repeats = content.repeats.clone();
+            move |_, key, _, _| repeats.release(key)
+        });
+        window.add_controller(held);
+        window.connect_is_active_notify({
+            let repeats = content.repeats.clone();
+            move |window| {
+                if !window.is_active() {
+                    repeats.clear();
+                }
+            }
+        });
+
         // Ctrl+F and Shift+Ctrl+F: the cursor goes to the search entry.
         for (name, everywhere) in [("search", false), ("search-everywhere", true)] {
             let action = gio::SimpleAction::new(name, None);
@@ -2069,7 +2268,7 @@ impl Window {
                 if let Some(content) = content.upgrade()
                     && let Some(grid) = &*content.grid.borrow()
                 {
-                    grid.reload();
+                    grid.reload_asked();
                 }
             }
         });
@@ -2327,6 +2526,25 @@ impl Window {
             originals,
             self.toasts.clone(),
         ));
+        let on_stage = {
+            let content = Rc::downgrade(&self.content);
+            Box::new(move |command: &Command, stage| {
+                if let Some(content) = content.upgrade() {
+                    content.state_stage(command, stage);
+                }
+            })
+        };
+        // A key let go while a question was opening never reached the window.
+        let on_question_closed = {
+            let repeats = self.content.repeats.clone();
+            Box::new(move || repeats.clear())
+        };
+        *self.content.states.borrow_mut() = Some(ItemStates::new(
+            core.shell(),
+            self.toasts.clone(),
+            on_stage,
+            on_question_closed,
+        ));
         *self.content.editing.borrow_mut() =
             Some((core.query_editor(TextUnits::Chars), self.toasts.clone()));
         *self.content.maker.borrow_mut() = Some((core.clone(), loader));
@@ -2407,10 +2625,31 @@ impl Window {
     /// Shows what the shell's state gives in the sidebar, and in the empty library's
     /// page whether the user can add.
     pub fn shell_changed(&self, state: &ShellState) {
+        // Lost, not merely unread as at the start: the Trash is gone from Back and Forward.
+        let lost_trash = self.content.abilities.get().see_trash && !state.abilities.see_trash;
         self.sidebar.update(state);
+        if lost_trash {
+            self.content
+                .history
+                .borrow_mut()
+                .retain(|visit| visit.location.place != shell::Place::Trash);
+            self.content.update_actions();
+        }
         self.content.abilities.set(state.abilities);
-        if let Some(viewer) = &*self.content.viewer.borrow() {
+        self.content.emptying.set(state.emptying);
+        let states = self.content.states.borrow().clone();
+        if let Some(states) = states {
+            states.emptying_changed(state.emptying, state.abilities);
+        }
+        let viewer = self.content.viewer.borrow().clone();
+        if let Some(viewer) = viewer {
             viewer.set_abilities(state.abilities);
+        }
+        for page in [&self.content.grid, &self.content.waiting] {
+            if let Some(page) = &*page.borrow() {
+                page.set_abilities(state.abilities);
+                page.set_emptying(state.emptying);
+            }
         }
         let can_add = can_add(state);
         self.content.can_add.set(can_add);
@@ -2558,6 +2797,28 @@ mod tests {
     use super::*;
     use hoard_core::libraries::LibraryRole;
     use hoard_core::shell::{Abilities, ShellConnection};
+
+    #[test]
+    fn the_grid_takes_the_focus_from_an_entry_that_is_to_be_hidden() {
+        assert!(grid_takes_focus(false, shell::Place::Trash, true));
+        assert!(!grid_takes_focus(false, shell::Place::Trash, false));
+        assert!(!grid_takes_focus(false, shell::Place::All, true));
+        assert!(grid_takes_focus(true, shell::Place::All, false));
+    }
+
+    #[test]
+    fn every_place_but_the_trash_can_be_searched() {
+        for place in [
+            shell::Place::All,
+            shell::Place::Inbox,
+            shell::Place::Tags,
+            shell::Place::Tag { id: 1 },
+            shell::Place::Collection { id: 1 },
+        ] {
+            assert!(searchable(place), "{place:?}");
+        }
+        assert!(!searchable(shell::Place::Trash));
+    }
 
     #[test]
     fn a_grid_stays_under_a_banner_while_the_library_is_not_running() {

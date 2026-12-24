@@ -86,7 +86,7 @@ its own session; how many run at once is the owner's call.
 | `ci-off-docker-hub` | `ci-off-docker-hub` | nothing |
 | `backlog-server-organising` | `server-organising`, `names-and-values`, `search-cost` | nothing |
 | `backlog-server-storage` | `server-storage`, `purge-and-media`, `probe-and-thumbnails` | `items-ready` |
-| `backlog-probe` | `probe-metadata` | `formats-server` |
+| `backlog-probe` | `probe-metadata`, `album-field`, `file-tags` | `formats-server` |
 | `backlog-events` | `server-connections`, `change-notices`, `core-streams`, `stream-hardening` | `backlog-flaky`, `backlog-server-organising`, `items-ready` |
 | `backlog-core` | `uploads-hardening`, `core-libraries`, `dev-client-hardening`, `grid-and-query` | `items-ready`, `vm-formats` |
 | `backlog-gnome` | `gnome-supervisor`, `gnome-background-sharing` | `gnome-adding` |
@@ -477,7 +477,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   reloads at a command's answer when no notice did it
   ([core.md](design/core.md#an-items-state), "The grids, with no viewer open" and "A
   grid under an open viewer", which also says what is not followed: issue #315).
-- [ ] `gnome-item-states` (medium; after `vm-viewer-run`): Move to Trash and Mark as
+- [x] `gnome-item-states` (medium; after `vm-viewer-run`): Move to Trash and Mark as
   Triaged, on a tile and in the viewer, with their keys, toasts and Undo, what the grid
   and the viewer do after, the page In the Trash with its Restore, each failure, what each role sees,
   the two keys in Keyboard Shortcuts and the wait at quitting: all of
@@ -486,7 +486,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   [tile's menu](design/gnome-screens.md#the-tiles-menu), the viewer's
   [header](design/gnome-screens.md#header), [item menu](design/gnome-screens.md#the-two-menus)
   and [states](design/gnome-screens.md#states-1).
-- [ ] `gnome-trash-place` (medium; after `gnome-item-states`): the Trash is a place in
+- [x] `gnome-trash-place` (medium; after `gnome-item-states`): the Trash is a place in
   the sidebar for someone who may see it, with its header, its grid and order, the row
   above the grid with its count, its empty state, its tile's menu, Restore, and its
   viewer with details that only show: what the tile's menu, the viewer's header and
@@ -494,7 +494,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   ([The Trash](design/gnome-screens.md#the-trash): Its grid, Restore, The Trash's
   viewer, The narrow window (1, 2)). [gnome.md](design/gnome.md) no longer says that
   the app never shows the Trash.
-- [ ] `gnome-delete-for-good` (medium; after `gnome-trash-place`): for an admin, Delete
+- [x] `gnome-delete-for-good` (medium; after `gnome-trash-place`): for an admin, Delete
   Permanently on an item in the Trash and Empty Trash with its progress, each asking
   first at any width, with the Delete key in the Trash, and what each says when it
   fails ([Delete Permanently](design/gnome-screens.md#delete-permanently),
@@ -729,12 +729,19 @@ what replaces them, and `waits-lint` adds the lint that holds the rule
   rotation, and an AVIF's alpha. Takes issues #105 and #109 (#108 is delivered by
   `items-ready`). Probing again (#106) waited until `formats-server` had settled what a
   probe does to a ready item (owner, 2026-12-16).
-- [ ] `probe-metadata` (large; after `formats-server`): the probe reads the metadata it
-  does not read yet, XMP, a photo's title and description from EXIF or IPTC, an audio
-  file's album, and cover art as a field; its tests read real camera and phone files
-  (HEIC, `avis` and `msf1` sequences, Matroska) as well as written ffprobe reports.
-  Takes issue #106, whose probing again is dropped: a probe runs once, on a new item
-  (owner, 2026-12-17).
+- [x] `probe-metadata` (large; after `formats-server`): the probe reads the metadata it
+  does not read yet ([decision 0092](decisions/0092-what-a-files-own-metadata-fills.md)):
+  a photo's title, description, artist, rating and date from XMP, IPTC and EXIF, a
+  sound's or video's description, and a sound's cover art, saved as its cover
+  attachment; its tests read real camera and software files (HEIC, an `avis` sequence,
+  Matroska) as well as written ffprobe reports. Takes issues #106, whose probing again
+  is dropped: a probe runs once, on a new item (owner, 2026-12-17), #275 and #280.
+- [x] `album-field` (medium; after `probe-metadata`): `album`, a built-in text field, in
+  the database, the API, the query language, search and the core, filled by the probe
+  from a sound's tags, and named in both apps.
+- [x] `file-tags` (medium; after `album-field`): the probe tags a new item with the
+  library's existing tags that a picture's keywords name (XMP `dc:subject`, IPTC
+  Keywords), and ignores the others.
 - [x] `server-connections` (large; after `waits-server`, `search-cost`): the network
   listener and the local socket bound slow clients and end their connections at the
   drain deadline, and an event stream ends when its listener closes. Takes issues #52,

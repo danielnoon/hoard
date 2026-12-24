@@ -555,8 +555,8 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   of children as one `items-changed` of the whole list (the table cleared), and a risen
   `tiles_version` reads the live objects' tiles again, in runs of positions no more than
   64 apart, and an object whose tile differs says `changed` to the tile bound to it.
-- **Places, folder tiles and fillers.** Every place but the Trash and the collections'
-  top level is a grid over `HoardCore::grid(place, ..)`, which the window makes and
+- **Places, folder tiles and fillers.** Every place but the collections' top level is a
+  grid over `HoardCore::grid(place, ..)`, which the window makes and
   keeps (a visit holds its model). A child comes first as a folder tile: the same
   square, its icon, its name on one line and "86 items" in the well
   (`grid/tile.rs`, `layout::folder_icon`, `folder_count`). The items begin on a new
@@ -587,7 +587,8 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   opacity 0 until `lay_out` has the real one.
 - **The row above the grid** (`grid/place_row.rs`). In a collection, a tag and at
   Tags, once the place is read (its name known), a `PlaceRow` 44 px high holds the
-  path bar and the count; it stays over the place's status pages. The path bar is a
+  path bar and the count, and in the Trash, which has no path, the count at its start
+  (`navigation::count_leads`); it stays over the place's status pages. The path bar is a
   widget of the app's own that places its children by hand: a flat button per part
   with `go-next-symbolic` between, the place shown as a bold label, and when the
   path is wider than its room the leading parts folded into a "…" `GtkMenuButton`
@@ -665,14 +666,22 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   pixels (width × height × 4), 192 MiB: about 770 textures of 256 px, the least recently
   used evicted first. The spike reached 150 MB of pixels with 600 cached 256 px textures.
 - **Reload and changes.** `win.reload` (F5, Ctrl+R) calls `GridModel::reload`, as Try
-  Again does, and starts a generation of the thumbnails' failures. A state with
+  Again does (`GridPage::reload_asked`, which also forgets the answered items on their
+  way out, as the pill's click does), and starts a generation of the thumbnails' failures. A state with
   `may_have_changed` reloads at once when the grid is at its top, once: the states
   queued before the reload still carry the flag, and the next reload waits for a state
   without it (`view::Changes`). Scrolled down, or with a kept position still to be
   scrolled to, it shows the New Items pill instead: a suggested pill button in a
   `GtkOverlay` over the top of the grid. A click reloads, scrolls to the top and hides
   it; scrolling back to the top with it shown reloads quietly and hides it; a state
-  without the flag (the grid was read again) or leaving the place hides it.
+  without the flag (the grid was read again) or leaving the place hides it. Under an
+  open viewer a grid does not reload itself, even at its top: it shows the pill, and on
+  the viewer's closing, at its top, reloads quietly (`GridPage::set_covered`).
+- **Tiles on their way out.** A tile whose item is being moved to the Trash or marked
+  triaged out of the grid, or restored out of the Trash's, is dimmed and takes no click,
+  key or menu
+  ([gnome-screens.md](gnome-screens.md#an-items-state)). A state that shortens the list
+  past the tile with the focus moves the focus to the last tile.
 - **States.** The page is a `GtkStack` of the grid and its state pages
   ([gnome-screens.md](gnome-screens.md#states)); `view::page_for` maps the core's
   `GridStatus` and the kind of place (`PageKind`, from the state's place, name and
@@ -818,7 +827,8 @@ path, provisional until the grid's state gives them, and its `Top`), `top_of`, `
   tile (owner, 2026-12-11). Going somewhere new clears forward. A folder tile, a part
   of the path bar, Up and the sidebar are each a visit (`Content::go_to`); a place
   replaced without one is the kept place that is gone, and a top-level collection that
-  is gone. A search is a visit too, with the same `Location` as its place and a
+  is gone. When the role can no longer see the Trash, its visits leave Back and Forward
+  (`History::retain`). A search is a visit too, with the same `Location` as its place and a
   `GridModel` of its own on which the search is set; Escape, clearing or emptying the
   entry is Back (gnome-screens.md, History). `win.go-back`, `win.go-forward` and `win.go-up` are enabled only when they
   can act. The mouse's buttons 8 and 9 are a capture-phase `GtkGestureClick` on the
@@ -836,25 +846,34 @@ path, provisional until the grid's state gives them, and its `Top`), `top_of`, `
   forward history is left as it was. A plain visit has `viewing: None`. The pure part
   tested is that `History` gives back what a visit kept.
 - **Up** goes to a nested collection's or tag's parent, and from a top-level tag to
-  Tags. A top-level collection, All, the Inbox and Tags have none, and the action is
-  unavailable there (owner, 2026-12-11).
+  Tags. A top-level collection, All, the Inbox, Tags and the Trash have none, and the
+  action is unavailable there (owner, 2026-12-11).
 - **The path bar's parts** go through `win.go-to-path` with the part's index (a `u32`),
   for the buttons and the "…" menu alike; each part carries its ancestors, so that the
   visit has its path before the grid reads it.
 - **The sidebar's row** is the top of the place shown: All, the Inbox, Tags for any tag,
-  or the top-level collection (`path[0]`, or the collection itself with an empty path).
-  `Sidebar::follow` selects it without telling the content, and a collection waits as
-  pending until the collections are read. The grid's state gives the name and path of
+  the Trash, or the top-level collection (`path[0]`, or the collection itself with an
+  empty path). `Sidebar::follow` selects it without telling the content; a collection
+  waits as pending until the collections are read, and the Trash until its row is there,
+  which is once the role is read and lets the person see it (`sidebar::waited_for`). The grid's state gives the name and path of
   the place, which resolves the top of a collection restored at start. Choosing the
   row already selected goes to its place's top level as a visit when the content is
   deeper, and does nothing at it. A collection renamed by the shell's update changes
   nothing in the content; a top-level collection that is gone moves it to All, with no
-  visit (`follows_unprompted`).
+  visit (`follows_unprompted`). So does the Trash's row going with the role. A viewer
+  open over the place that goes is closed first, without revealing its tile, and a row
+  still waited for is forgotten (`sidebar::settle`).
 - **Last shown.** The place kept from the last run opens at its position whatever its
   depth, a tag with the Tags row selected and a collection's row following once its path
-  is read. The Trash and the collections' top level, which the app never shows, open
-  All. A kept place that answers gone or not allowed before the person has gone
+  is read, and the Trash with its row following once the role is read. The collections'
+  top level, which the app never shows, opens All. A kept place that answers gone or not allowed before the person has gone
   anywhere is replaced by All, with no visit (owner, 2026-12-11).
+
+- **A place with no search.** The Trash cannot be searched (`window::searchable`): the
+  entry, the scope switch and the narrow header's search button are hidden, an
+  `AdwWindowTitle` stands where the entry is, and Ctrl+F and typing do nothing. The
+  search button is in a box of its own, since its visibility is the narrow
+  breakpoint's.
 
 ## Adding media
 

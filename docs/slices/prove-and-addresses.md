@@ -61,8 +61,10 @@ None beyond the design's (decision 0080).
 
 ## State
 
-Planned, awaiting the owner's approval.
+Approved by the owner, 2026-12-23.
+
+Nothing built yet.
 
 ## Next step
 
-The owner approves the plan.
+Step 1 of the plan.

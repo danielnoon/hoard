@@ -133,7 +133,10 @@ The owner chose on 2026-12-23, by the question tool:
 
 ## State
 
-Planned on 2026-12-23. The four answers above are in; the plan awaits approval.
+Approved by the owner, 2026-12-23.
+
+Planned on 2026-12-23. The owner answered the four questions above, then approved the
+plan by the question tool.
 
 Read for the track: `AGENTS.md`; the roadmap's M3; `docs/design/README.md`,
 `windows.md`, `interaction.md`, `gnome-screens.md` (whole), `strings.md`, the mockups'
@@ -145,5 +148,6 @@ for Windows exists on GitHub; issues this slice files will need one.
 
 ## Next step
 
-Ask the owner to approve this plan; then push, open the draft pull request, and begin
-step 2 while the research reports come in.
+Step 2 of the plan: `mockups/shared/fluent.css` and the `windows` folder, then round 1.
+The research reports are written to the session's scratch directory and are not in the
+repository until their findings are in `windows-screens.md`.

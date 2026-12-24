@@ -39,6 +39,10 @@ has no page or icon left for a file that is not media.
 - [ ] The foot's dimmed line and the closing toast say how many files were skipped, in the
       words of gnome-screens.md's Progress and When a batch has finished; a folder with
       nothing to add gets its toast, with no Show.
+- [ ] The notification of a batch's end says how many files were skipped, in the words of
+      When a batch has finished (unit test on `notification`).
+- [ ] A client reads a grid item from a server that does not send `has_original`, as false
+      (unit test in `hoard-api`).
 - [ ] A launch that fails shows "Couldn't open the file"; closing the chooser shows nothing
       (#244). By reading the code: the launch cannot be driven in a test.
 - [ ] `Page::OtherKind`, `type_icon` and the string `viewer_file_kind_and_size` are gone,
@@ -52,7 +56,7 @@ has no page or icon left for a file that is not media.
 - Playing animations: `gnome-animations`.
 - `ItemKind::Other` in the core stays: it is what a kind from a newer library becomes.
 - Copying the original: Copy copies what Hoard shows, by design.
-- Files skipped in the desktop notification, and a list of which files were skipped.
+- A list of which files were skipped.
 
 ## Plan
 
@@ -109,6 +113,9 @@ has no page or icon left for a file that is not media.
 - Files skipped by a folder's walk are said in the foot while adding and in the closing
   toast (owner, 2026-12-24, over a line that stays until the list is opened):
   gnome-screens.md, Progress and When a batch has finished.
+- The desktop notification says skipped files too, the case of nothing but skipped files
+  included (owner, 2026-12-24, after the review, over a toast in the window whether or not
+  it is active): gnome-screens.md, When a batch has finished.
 - #244 is taken (owner, 2026-12-24): gnome-screens.md, The tile's menu.
 
 ## State
@@ -120,4 +127,25 @@ itself was not driven.
 
 ## Next step
 
-The orchestrator checks and reviews the slice.
+The review's round of fixes, for the implementer:
+
+1. `hoard_api::GridItem.has_original` gets `#[serde(default)]` and the sentence
+   `Version.original` has ("False from a server that answered before it was added"), with a
+   test that parses a grid item without it. Regenerate `openapi.json`.
+2. `progress::notification` says skipped files, as gnome-screens.md's When a batch has
+   finished now words it, for each case: added; added and failed; failed alone; already in
+   the library; skipped alone (no button: change its return type as that needs, and
+   `application.rs` with it); cancelled with nothing added, none.
+3. gnome-screens.md and `toast` disagree on two held, one failed and five skipped: the
+   library held something, so by the document there is no "5 files skipped: ..." toast.
+   Make it "5 files skipped: ..." there too, and word the document for it: that toast shows
+   whenever nothing was added, the batch was not cancelled and the "Already in the library"
+   toast does not apply.
+4. `originals::extension_of` gets the media types of the convertible formats
+   (server.md's Formats, and the names `probe.rs` gives them), with a test.
+5. Rename the test `an_item_of_another_kind_shows_the_generic_file_icon` to what it now
+   asserts; the note of `viewer_kind_file` in the catalog names its two uses (the header's
+   title, and the toast of a slow fetch) and no other.
+6. Tests: `item_actions::source` picks the original's request for `Which::Original` and
+   gives none without one; the enabling rule of `viewer.open-original` as a plain function
+   if that is a small change, else say so.

@@ -1979,9 +1979,9 @@ picture is named.
   are not counted; a batch of nothing but those says "Already in the library". A batch
   that was cancelled, or that added nothing because every file failed, has no toast. Files a
   folder's walk passed over are said at the end of the toast, "10 items added, 5 files
-  skipped"; when they are all there was, the toast is "5 files skipped: Hoard takes
-  pictures, video and sound", with no button (owner, 2026-12-24, over a line that stays in
-  the foot). The notification does not count them.
+  skipped"; when nothing was added and nothing was already in the library, failures or not, the
+  toast is "5 files skipped: Hoard takes pictures, video and sound", with no button
+  (owner, 2026-12-24, over a line that stays in the foot).
 - **Window closed, hidden or behind another:** a desktop notification in its place
   (`GNotification`), once per batch: "12 Items Added", "They are in the Inbox", with
   the button "Show", which brings the window up at the Inbox (3). A click on the
@@ -1990,6 +1990,11 @@ picture is named.
   added" (no body when none were), with "Show Details", which brings the window up
   with the list open (4). In the window, the foot of the sidebar, or the header's
   button, already says so, and the toast counts what was added.
+- **Files skipped** are said in the notification too (owner, 2026-12-24): its body ends
+  with "5 files were skipped", after a full stop where something stands before it ("They
+  are in the Inbox. 5 files were skipped"). When nothing was added, failed or already in
+  the library, it is "5 Files Skipped", "Hoard takes pictures, video and sound", with no
+  button; a click brings the window up. A cancelled batch that added nothing has none.
 - A notification is withdrawn when the window next comes to the front.
 
 ### Closing while files are being added

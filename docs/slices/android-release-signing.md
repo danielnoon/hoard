@@ -111,9 +111,14 @@ throwaway key exists only inside the test's temporary folder.
 ## State
 
 Approved by the owner, 2026-12-24, from a summary of this plan put to them in the question;
-this file was committed after the answer, because the first write of it failed. Nothing
-built yet.
+this file was committed after the answer, because the first write of it failed.
+
+Steps 1 to 6 are built, 2026-12-24. The signing test passes locally, and the signing
+workflow's shell steps were run by hand with a throwaway key. No CI run has been seen.
+`CERTIFICATE_SHA256` in `sign-android.yml` is 64 zeros.
 
 ## Next step
 
-Step 1 of the plan.
+Push and read CI's `android` job: the signing test and the artifact
+`hoard-android-unsigned`. Then the review, the owner's steps (tooling.md, "The owner's
+steps"), and the owner's fingerprint in `sign-android.yml`.

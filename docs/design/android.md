@@ -40,7 +40,9 @@ file is the platform under them.
 
 `release` is minified and resource-shrunk by R8 (`proguard-android-optimize.txt` and
 `android/app/proguard-rules.pro`) and unsigned: `./gradlew assembleRelease` writes
-`app/build/outputs/apk/release/app-release-unsigned.apk`. A third build type, `profile`, is
+`app/build/outputs/apk/release/app-release-unsigned.apk`. CI signs it with the release key
+when a tag `v*` is pushed ([tooling.md](tooling.md#signing-the-android-release)); Gradle
+never has that key, and no build on a computer is signed with it. A third build type, `profile`, is
 `release` signed with the debug key, with the same application id, so it installs over a
 debug build and keeps its data. It is the build to run on a phone and judge speed by: a
 debug build is never used for judging speed (it ran All at 7.9% janky frames where an
@@ -1187,7 +1189,6 @@ Not observed:
 
 ## Open
 
-- **Release signing** is decided and not built: CI signs the APK when a tag `v*` is
-  pushed, in a workflow of its own that holds the key
-  ([decision 0102](../decisions/0102-ci-signs-the-android-release-on-a-tag.md)). The
-  slice `android-release-signing` builds it.
+- **How the phone gets updates.** A signed release is a run artifact, which needs a GitHub
+  login and expires. An update channel is not decided
+  ([decision 0102](../decisions/0102-ci-signs-the-android-release-on-a-tag.md)).

@@ -1,5 +1,5 @@
-# Everything `cargo xtask check` runs, on every pull request and on every push to main.
-# Design: docs/design/tooling.md.
+# Everything `cargo xtask check` runs, on every pull request, on every push to main
+# and on every push of a `v*` tag. Design: docs/design/tooling.md.
 #
 # The job named `ci` is the one check branch protection requires. It runs last, always,
 # and fails if any other job failed. Jobs that a change cannot affect are skipped by the
@@ -14,14 +14,17 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+    # sign-android.yml signs the APK of a tag's run.
+    tags: ['v*']
 
 permissions:
   contents: read
 
-# A newer push to a pull request replaces its running check; every commit on main gets
-# its own run and is never cancelled.
+# A newer push to a pull request replaces its running check. Every commit on main and every
+# tag gets its own run, which nothing newer cancels: the group names the ref as well as
+# the commit, because a tag names a commit that has a run on main.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: true
 
 defaults:
@@ -42,11 +45,11 @@ jobs:
       for_main: ${{ steps.aim.outputs.for_main }}
     steps:
       # A draft pull request is a track with a slice still open, whose slice file is
-      # meant to exist: only a ready pull request and a push to main are held to
-      # --for-main. The pull request is asked for its state now, because the event can
-      # be stale: a push and "ready for review" made together each start a run, and the
-      # one left running may be the push's, whose event still says draft. Anything but
-      # a clear "draft" is held to --for-main.
+      # meant to exist: only a ready pull request and a push (to main, or of a tag) are
+      # held to --for-main. The pull request is asked for its state now, because the
+      # event can be stale: a push and "ready for review" made together each start a run,
+      # and the one left running may be the push's, whose event still says draft.
+      # Anything but a clear "draft" is held to --for-main.
       - name: Decide whether this run is held to main's rules
         id: aim
         env:
@@ -79,7 +82,7 @@ jobs:
               | .github/scripts/changed-areas.sh \
               | tee -a "$GITHUB_OUTPUT"
           else
-            # On main, run everything.
+            # On main and on a tag, run everything.
             .github/scripts/changed-areas.sh --all | tee -a "$GITHUB_OUTPUT"
           fi
 
@@ -221,6 +224,18 @@ jobs:
           done
           exit 1
       - run: cargo xtask android
+      # With a throwaway key: the script is the one sign-android.yml gives the real key.
+      - name: Test signing the release APK
+        run: .github/scripts/test-sign-apk.sh android/app/build/outputs/apk/release/app-release-unsigned.apk
+      # sign-android.yml signs a tag's. The artifact's root is the paths' common folder,
+      # android/app/build/outputs.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hoard-android-unsigned
+          path: |
+            android/app/build/outputs/apk/release/app-release-unsigned.apk
+            android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
 
   # The crates the Flatpak build needs, from Cargo.lock: the same command a local build
   # runs first. Generated here, outside the container, so that job needs no Rust.

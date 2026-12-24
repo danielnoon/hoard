@@ -3,9 +3,9 @@
 #
 # Reads changed file paths on standard input, one per line, and prints `key=value` lines
 # in the form GitHub Actions takes as job outputs. With `--all` it reads nothing and
-# answers true for every area, which is what a push to main uses. The `check` and
-# `deny` jobs always run; this only gates the jobs that are expensive and often
-# irrelevant.
+# answers true for every area, which is what a push to main or of a tag uses. The
+# `check` and `deny` jobs always run; this only gates the jobs that are expensive and
+# often irrelevant.
 #
 #   android=true   the change can affect the Android build: the Android project, the
 #                  strings catalog its string resources are generated from, the

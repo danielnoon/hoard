@@ -1,0 +1,89 @@
+# Signs the release APK that a passed CI run of a `v*` tag built, and leaves it as an
+# artifact of this run. Design: docs/design/tooling.md, "Signing the Android release".
+#
+# GitHub runs this file from main's copy, whatever commit the finished run was of, so the
+# steps beside the signing key are always ones that were merged. Nothing here runs code
+# from the finished run: its APK is data.
+name: sign-android
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sign:
+    # For a push of a tag, `head_branch` is the tag's name. CI runs on pushes of main and
+    # of `v*` tags alone. The name proves nothing about the commit: the step "Check that
+    # the commit is on main" does.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-latest
+    # Admits only the branch main, and holds the signing key.
+    environment: android-release
+    permissions:
+      actions: read # the finished run's artifact
+      contents: read
+    # The tag's name is chosen by whoever pushes it: a shell reads it from here, never
+    # from an expression in a script.
+    env:
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      TAG: ${{ github.event.workflow_run.head_branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # github.sha is a commit of main; the finished run's must be it or behind it.
+      - name: Check that the commit is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$HEAD_SHA...$GITHUB_SHA" --jq .status)
+          echo "from $HEAD_SHA to main: $status"
+          [ "$status" = ahead ] || [ "$status" = identical ]
+      # A tag's name may hold a slash or a quote; the APK is named after it.
+      - name: Check that the tag can name a file
+        run: '[[ $TAG =~ ^v[A-Za-z0-9._-]+$ ]]'
+      - name: Fetch the unsigned APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name hoard-android-unsigned --dir "$RUNNER_TEMP/build"
+          mkdir "$RUNNER_TEMP/release"
+          mv "$RUNNER_TEMP/build/mapping/release/mapping.txt" "$RUNNER_TEMP/release/"
+      # The only step given the key.
+      - name: Sign
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          # The certificate of the owner's key, which is public. Zeros match none, so
+          # nothing can be signed until the real one is here.
+          CERTIFICATE_SHA256: "0000000000000000000000000000000000000000000000000000000000000000"
+        run: |
+          export KEYSTORE="$RUNNER_TEMP/release-key.p12"
+          install -m 600 /dev/null "$KEYSTORE"
+          base64 --decode <<<"$ANDROID_KEYSTORE" >"$KEYSTORE"
+          .github/scripts/sign-apk.sh \
+            "$RUNNER_TEMP/build/apk/release/app-release-unsigned.apk" \
+            "$RUNNER_TEMP/release/hoard-$TAG-arm64-v8a.apk"
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release-key.p12"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hoard-android-signed
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error

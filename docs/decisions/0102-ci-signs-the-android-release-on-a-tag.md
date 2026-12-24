@@ -28,7 +28,8 @@ Every choice below is the owner's, 2026-12-24.
 - **Signing is a workflow of its own, always run from `main`'s copy**, as the Flatpak's
   publishing is. It takes the unsigned APK that CI's run of the tag built, signs it, and
   leaves the signed APK as a run artifact. It signs a tag's build only when the tagged
-  commit is on `main`. The job that holds the key runs no code from the build.
+  commit is, or once was, the tip of `main`: a commit inside a merged branch is not enough,
+  since pull requests merge by merge commit and such a commit can hold what no review saw. The job that holds the key runs no code from the build.
 - **The key is a secret of a GitHub environment that admits only `main`.** The owner
   makes it and keeps a copy offline; no session makes it or is given its private half.
 - **The release ships for `arm64-v8a` alone**, over adding `x86_64` and over adding

@@ -90,7 +90,7 @@ platform, and leaves rendering and navigation to each toolkit.
   panic.
 - Query editing: parsing, validation, autocomplete suggestions, text-to-chips and back.
 - View-models, with state owned outside the widgets. What each one holds is set by
-  the interaction model both apps share
+  the interaction model every app shares
   ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)):
   - the shell (the library's name, the user's capabilities, the Inbox's count, the
     top-level collections, the connection) and a grid (place, search and scope, order,

@@ -130,7 +130,8 @@ One breakpoint, the control's own, and nothing else moves
 
 ### Colours
 
-The library follows Windows' light or dark mode and its accent colour. The viewer is
+The library follows Windows' light or dark mode and its accent colour
+([library-dark](mockups/windows/library-dark.png)). The viewer is
 always dark, its title bar and the window's buttons included (`RequestedTheme` on the
 page, and `AppWindowTitleBar.PreferredTheme` for the buttons Windows draws).
 

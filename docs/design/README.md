@@ -35,7 +35,7 @@ confirmed; sections marked **Open** have no answer yet.
 **Screens and interaction are the exception.** Navigation, screens and flows are
 designed in design slices, whose output is a written interaction model with rendered
 mockups of the key screens, approved by the owner
-([decision 0016](../decisions/0016-app-design-before-app-code.md)). The model both apps
+([decision 0016](../decisions/0016-app-design-before-app-code.md)). The model the apps
 share is [interaction.md](interaction.md), approved on 2026-12-08; the GNOME app's
 screens are [gnome-screens.md](gnome-screens.md), approved on 2026-12-08, and the
 Android app's are [android-screens.md](android-screens.md), approved on 2026-12-09, and the

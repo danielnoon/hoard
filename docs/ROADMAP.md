@@ -631,7 +631,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   the details. The page and the tile icon for a file that is not media are removed,
   with their strings and tests. The owner adds a JPEG XL picture and a 4:4:4 WebM and
   sees both on the phone.
-- [ ] `android-release-build` (medium; after `android-addresses`, `android-background-playback`,
+- [x] `android-release-build` (medium; after `android-addresses`, `android-background-playback`,
   `android-banner`, `android-search`, `android-details`, `android-settings-and-about`,
   `android-pairing-hardening`, `android-screens`): a minified release build runs on the
   owner's phone, signed with the debug key: the keep rules for JNA, the bindings and the

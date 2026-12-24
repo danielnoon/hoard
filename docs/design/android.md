@@ -1168,12 +1168,19 @@ the code…", brought Android's local-network prompt over the scanner, and Allow
 to the confirmation. Back returned to the scanner and Close to the first screen. The
 status bar's icons were light over the scanner.
 
+2026-12-24, `android-release-build`, the same phone: the minified `profile` APK
+(`arm64-v8a`, debug key), installed with `adb install -r` over an unminified copy. The
+owner went through it and reported that all of it worked: the old pairing was kept; the
+scanner read a code and paired with a scratch library, whose grid filled; a picture opened
+and zoomed; an H.264 video played; a FLAC sound played on after Home with its controls in
+the notification shade; Settings, About and the open-source licences opened. The app's log
+held no missing class or method, no failed link and no saved-state error.
+
 Not observed:
 
 - a tailnet subnet router in front of a LAN address;
 - Android 16 or earlier;
-- a minified release build on the phone (it ran on the emulator, 2026-12-24,
-  [above](#building-the-core-in));
+- an APK signed with the release key;
 - a stream the server ends, a read that fails part-way, and a stream that goes quiet
   from a real server; the contract suite has them from its scripted server, on the
   phone too (2026-12-08, above).

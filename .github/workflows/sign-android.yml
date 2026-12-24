@@ -72,9 +72,9 @@ jobs:
         env:
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          # The certificate of the owner's key, which is public. Zeros match none, so
-          # nothing can be signed until the real one is here.
-          CERTIFICATE_SHA256: "0000000000000000000000000000000000000000000000000000000000000000"
+          # The certificate of the owner's key, which is public. A key with any
+          # other certificate signs nothing.
+          CERTIFICATE_SHA256: "8D:97:CD:04:F4:09:85:63:3C:23:67:E8:D3:56:DF:E8:40:7C:72:3A:13:BC:30:69:FC:D9:0B:B1:34:B3:99:12"
         run: |
           export KEYSTORE="$RUNNER_TEMP/release-key.p12"
           install -m 600 /dev/null "$KEYSTORE"

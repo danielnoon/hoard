@@ -10,6 +10,7 @@ How the repository is built, checked and merged.
 | `xtask/` | Repository tasks, run as `cargo xtask <command>` |
 | `android/` | The Android Gradle project ([android.md](android.md#building-the-core-in)) |
 | `flatpak/` | The GNOME app's Flatpak: manifest, desktop file, icon, the pinned Rust toolchain module ([below](#flatpak)) |
+| `windows/` | The Windows app's C# solution and its package manifest, once it is begun ([below](#windows)) |
 | `strings/` | `catalog.toml`, every user-facing string ([strings.md](strings.md)) |
 | `deny.toml` | The rules cargo-deny checks dependencies against: licences, bans, sources |
 | `.github/` | The CI workflow, its path-filter script, the pull request template, Dependabot's configuration |
@@ -192,6 +193,36 @@ How the app is compiled in each place (owner's choices, 2026-12-09,
   in seven. Docker fills the volume from the image when it creates the container, which
   adds 20 to 30 seconds to the job.
 
+### Windows
+
+Designed on 2026-12-23 and not built ([windows.md](windows.md#building-and-checking),
+which says what the job runs and from which slice). What the first Windows slice,
+`server-on-windows`, puts in place, and the slices after it add to:
+
+- **Nothing Windows is built on the owner's machine.** WinUI 3 builds only on Windows
+  and does not run under Wine or Proton, and the Rust parts are not cross-compiled from
+  Linux with cargo-xwin. The `windows` job builds, tests and packages
+  ([below](#ci)); a session reads its run, as it reads the check's. Whether a session
+  may type-check one crate for the Windows target in the dev container is open
+  ([windows.md](windows.md#building-and-checking)).
+- **A look at the app** is the job's package, installed on the owner's Windows 11
+  machine or in a virtual machine on Bazzite. A session cannot do that: it asks the
+  owner, and says what it could not see.
+- **The `windows` job**, on GitHub's `windows-2025` runner (seen 2026-12-23: Visual
+  Studio 2026, .NET 10, Rust 1.100.1), runs when a change touches `windows/`,
+  `hoard-windows` if that crate is made, `hoard-server`, `hoard-core`, `hoard-api`, `hoard-query`, `strings/`,
+  the root Cargo files, the toolchain pin, `.cargo/` or `.github/`
+  ([path filters](#path-filters)). The app is built with MSBuild, not `dotnet build`,
+  whose resource step fails on WinUI projects. The runner is Windows Server with a
+  software graphics card and no Store extensions: it proves the build and the tests,
+  not playback.
+- **cargo-deny** gains `x86_64-pc-windows-msvc` in `[graph]`, and from then on judges
+  the crates only Windows compiles.
+- **Dependabot** gains a `nuget` entry for `windows/`, with the first C#.
+- **Not every crate builds there.** `hoard-gnome` needs GTK, and it, `hoard-dev` and
+  `xtask` have Unix-only code; so have `hoard-core`'s tests (its upload walk's make
+  symlinks). The job names the crates it tests and never passes `--workspace`.
+
 ### Development sessions
 
 Properties of the owner's setup, not of the project, as the sessions of M0 met them
@@ -340,7 +371,8 @@ The `deny` step runs cargo-deny's licences, bans and sources checks against `den
 
 - Only the platforms Hoard builds for are judged: x86_64 and aarch64 Linux, and the two
   Android targets. Crates that only Windows or macOS would compile are not. A new
-  platform adds its targets to `[graph]`.
+  platform adds its targets to `[graph]`; Windows' is added with its first code
+  ([above](#windows)).
 - **Bans.** Two versions of one crate are a warning, not a failure: they are common and
   mostly up to upstream, and failing on them would fail Dependabot's pull requests. The
   hygiene pass reads the list. A wildcard version requirement fails; workspace crates,
@@ -585,7 +617,10 @@ Some updates are tied to a version Dependabot does not edit, or to code. Worked 
   invalidate the names and shapes
   [core.md](core.md#uniffi-0330-names-and-shapes-to-avoid) records for its version: take
   it as a slice, not a merge. `dependabot.yml` keeps it out of the crates' group so it
-  always arrives on its own.
+  always arrives on its own. It is taken only when `uniffi-bindgen-cs`, which generates
+  the Windows app's C#, has a release for the new version; until then the pull request
+  stays open, a security update included unless the owner says otherwise
+  ([decision 0088](../decisions/0088-uniffi-upgrades-wait-for-both-generators.md)).
 
 The "Version seen" columns of [dependencies.md](dependencies.md) record the version last
 checked. A Dependabot pull request does not update them; the hygiene pass does.

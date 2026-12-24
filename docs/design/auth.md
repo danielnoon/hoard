@@ -254,17 +254,20 @@ costs nothing, since all are asked at once and none gets the token unproved
 
 ## Local trust and bootstrap
 
-- The desktop app on the server's own machine connects over a local socket and is
+- A desktop app on the server's own machine connects over a local socket and is
   trusted as the library's [owner](#the-owner) (an admin) on the local device, without
   pairing.
   The trust rests on the operating system: the socket is created readable and writable
   by the server's own user only, before it accepts a connection
-  ([server.md](server.md#listening)), so only that user's processes can connect.
+  ([server.md](server.md#listening)), so only that user's processes can connect. On
+  Windows, where the server does not run yet, the endpoint is a named pipe and a file's
+  mode says nothing: what must hold there instead is in
+  [windows.md](windows.md#the-local-pipe).
 - A standalone server's first admin is created by an invite generated on its command
   line, which needs the network listener open, so a server started with `--local-only`
   has an admin open it first. There is no unauthenticated bootstrap endpoint.
 - Recovery when every device is lost is the same: an invite from the command line, or
-  from the desktop app on the server's own machine.
+  from a desktop app on the server's own machine.
 
 ## Sensitive items
 

@@ -2,7 +2,7 @@
 
 Which library fills which slot, and why. Versions were checked against crates.io,
 Maven and upstream repositories on **2026-12-06**, and those the Android build,
-`hoard-core`, the server skeleton, the database, the blob store and auth use on **2026-12-08**, and the encoders the conversions use on **2026-12-16**; re-check
+`hoard-core`, the server skeleton, the database, the blob store and auth use on **2026-12-08**, and the encoders the conversions use on **2026-12-16**, and what the Windows app is designed on, on **2026-12-23**; re-check
 before adding each one, since this is a record of a decision and not a lock file.
 
 The project is MIT/Apache-2.0. A dependency under GPL or AGPL is not acceptable. LGPL is
@@ -103,6 +103,28 @@ before it is added.
 | Tests on a device | AndroidX Test runner | 1.7.0 | Owner's choice, 2026-12-08: the standard way to run a JUnit 4 test on a device. Apache-2.0; in the test APK only. 1.8.0 was an alpha. ext-junit 1.3.0, approved with it, was dropped unused: the suite runs under JUnit's own `Parameterized` runner |
 | Tests on the JVM: binding runtime | JNA's plain jar | 5.19.1 | Owner's choice, 2026-12-08. The JVM test needs JNA's Linux dispatcher, which the AAR lacks. Same library and licence as the AAR |
 
+## Windows
+
+Chosen in design on 2026-12-23
+([windows.md](windows.md); decisions [0085](../decisions/0085-the-windows-client-is-winui-3-in-c-sharp.md)
+to [0090](../decisions/0090-the-windows-apps-library-is-removed-with-the-app.md)). **None
+is in the repository yet**, and nothing here was built or run: the slice that adds each
+checks its version again, and a spike confirms the ones marked so. NuGet packages and
+bundled programs are outside cargo-deny's sight; their licences are recorded here.
+
+| Slot | Choice | Version seen | Why |
+|---|---|---|---|
+| Toolkit | WinUI 3, in the Windows App SDK (`Microsoft.WindowsAppSDK`), with C# | 2.7.2 (2026-12-08) | Owner's choice, 2026-12-23, over porting the GNOME app with GTK (looks like GNOME; no screen reader support in the usual Windows builds of GTK), Compose Desktop 1.13.0 (not a Windows interface; a bundled Java runtime; screen readers need the Java Access Bridge switched on) and deciding by a spike: the system's own look, `ItemsView`, drag and drop, UI Automation. Source MIT; **the NuGet binaries are under Microsoft's own redistribution terms, not an open-source licence**: the owner was told on 2026-12-23 and did not object, and the terms' text is to be read before the first submission. The 2.x line is serviced until 2027-04-29. Builds only on Windows |
+| Runtime | Proposed: .NET, shipped inside the package | 10.0.16 (2026-12-08) | The long-term release, supported until 2028-11-14; 11 is the short-term one. MIT |
+| C# bindings | uniffi-bindgen-cs, a build tool | v0.12.1+v0.32.2 (2026-12-03) | Comes with the toolkit the owner chose on 2026-12-23: the only C# generator for UniFFI; async functions and foreign traits. NordSecurity, MPL-2.0, as UniFFI is. **It is for UniFFI 0.32.2; the workspace pins 0.33.0**, and its upgrade is pull request 198, open since 2026-11-29. Its releases for 0.31, 0.32.0 and 0.32.2 came on 2026-10-09, 2026-11-09 and 2026-12-03. The workspace's UniFFI moves only to a version this and the Kotlin generator both support (owner's choice, 2026-12-23, over carrying a fork; [decision 0088](../decisions/0088-uniffi-upgrades-wait-for-both-generators.md)) |
+| ffmpeg, for the bundled server | BtbN/FFmpeg-Builds, `win64-lgpl-shared`, a month-end build pinned by hash | n9.1 (assets seen 2026-12-23) | Owner's choice, 2026-12-23, over building ffmpeg in CI and over asking the user to install one. LGPLv3 (`--enable-version3`); has SVT-AV1, libopus, libwebp and dav1d, and no x264, x265 or fdk-aac. Run as a program, never linked. About 83 MB zipped, before `ffplay` and the development files are dropped. BtbN keeps a month-end build two years, so the binary and its source are mirrored beside each release. gyan.dev's builds are all GPLv3 |
+| Pictures | image with `avif-native` (dav1d), in the app's Rust | image 0.25.10 | Owner's choice, 2026-12-23, over Windows' own codecs (WebP and AVIF are removable Store extensions, absent from CI's runners; full-chroma AVIF unconfirmed; an open WinUI drawing bug, microsoft-ui-xaml 12373) and over a spike of both. dav1d is BSD-2-Clause, C, built with meson and nasm, and found by the feature through pkg-config; a build for MSVC is untried. `image`'s own decoders read WebP, animated WebP and GIF |
+| Playback | FFmpegInteropX, with its FFmpeg package; to be confirmed by `spike-windows-playback` | 2.1.0 (2026-07-08); FFmpeg package 8.1.2 | Owner's choice, 2026-12-23, over LibVLCSharp 3.10.2 (LGPL-2.1 or later; VideoLAN's own WinUI control; libVLC is about 140 MB; reports of blocking reads on an app's stream), which is the fallback, and over the stock player (does not promise HEVC, Ogg, Vorbis or WebM). Feeds `MediaPlayerElement` from a stream the app supplies. Wrapper Apache-2.0; its FFmpeg package LGPL-2.1 or later, linked dynamically. Few maintainers |
+| Token store | Windows Credential Manager, a generic credential with local persistence | none | Owner's choice, 2026-12-23, over a file encrypted with DPAPI. `PasswordVault` roams with the Microsoft account. Which crate or call writes it is asked when it is built: keyring-core 1.1.0 with windows-native-keyring-store 1.1.0 (MIT OR Apache-2.0) defaults to a persistence that roams in a domain profile |
+| Delivery | An MSIX through the Microsoft Store | none | Owner's choice, 2026-12-23, over an installer on GitHub Releases. Free for an individual; Microsoft signs and updates the package. Whether the app is kept able to run outside the Store's package is decided after the trial submission (owner's choice, 2026-12-23); Velopack (1.2.161, MIT) with a bought certificate was the route seen |
+| Tray icon | Open: H.NotifyIcon.WinUI, or `Shell_NotifyIcon` by hand | 2.4.1 (MIT) | WinUI 3 has none of its own (microsoft-ui-xaml 2020, open). Asked when it is built |
+| Smoke tests | Proposed: FlaUI | 5.0.0 (2025-02-25) | MIT. WinAppDriver's last release was in 2020, and appium-windows-driver was archived on 2026-11-07. Asked when there are screens to drive |
+
 ## Tooling
 
 Build and CI tools. None of these ships in Hoard. How they are used:
@@ -201,7 +223,11 @@ the hygiene pass checks against upstream:
 | actix-web 4.22.0; poem 3.1.12 with poem-openapi 5.1.16 | Instead of axum. actix-web has no OpenAPI pairing as current as utoipa-axum; poem would tie the shared API types to its macros, which the core would then compile (2026-12-08) |
 | aide 0.15.1 with schemars; a hand-written OpenAPI document | aide's axum 0.8 line was still alpha (0.16.0-alpha.4); a hand-written document can drift from the types (2026-12-08) |
 | utoipa behind a feature of `hoard-api` | Two build configurations and a `cfg_attr` on every type, to spare the core's build a crate it never calls (2026-12-08) |
-| interprocess 2.4.11 for the local socket | Unix sockets and Windows named pipes behind one API, but Windows is not a target and would be untested; the local socket sits behind a seam instead (2026-12-08, issue #33) |
+| interprocess 2.4.11 for the local socket | Unix sockets and Windows named pipes behind one API, but Windows was not a target then and would have been untested; the local socket sits behind a seam instead (2026-12-08, issue #33). `server-on-windows` chooses the named pipe's code afresh |
+| For the Windows app: `windows-reactor` (WinUI 3 from Rust, 0.101.0); uniffi-bindgen-cpp with C++/WinRT; Slint; iced; Avalonia 12.2.2 | A preview by mostly one author, with no grid or media control found; no async functions; GPL, or a royalty-free licence that is not open source; no accessibility; the same C# generator with a toolkit that is not Windows' own (2026-12-23, [decision 0085](../decisions/0085-the-windows-client-is-winui-3-in-c-sharp.md)) |
+| For the Windows app's pictures: ImageSharp; SkiaSharp | The Six Labors Split License is not open source; SkiaSharp does not decode AVIF (2026-12-23) |
+| cargo-xwin 0.25.0, to compile for Windows on Linux | It downloads Microsoft's CRT and SDK under terms nobody has checked for that use; the Windows job builds on Windows (2026-12-23) |
+| A Windows service for the bundled server | Needs an administrator to install and runs as another account, away from the user's folders (2026-12-23, [decision 0086](../decisions/0086-the-windows-app-comes-from-the-microsoft-store.md)) |
 | lexopt, hand-written arguments for the server | A second parser in the repository, help text by hand (2026-12-08) |
 | log with env_logger | No spans (2026-12-08) |
 | image's `avif-native` (dav1d), libheif-rs 3.0.0, jxl-oxide 0.12.6 | For decoding AVIF, HEIC and JPEG XL files. ffmpeg, needed anyway for poster frames, decodes them with no C library linked into the server and no LGPL feature (2026-12-09, decision 0046) |
@@ -244,6 +270,13 @@ the hygiene pass checks against upstream:
   x265) is a separate program the server runs with arguments and pipes, which the GPL
   FAQ's "mere aggregation" answer treats as two programs (read 2026-12-16). Hoard
   neither ships that extension nor asks ffmpeg for a GPL encoder.
+- Code-signing certificates last at most 460 days since 2026-03-01, an
+  extended-validation one no longer skips SmartScreen's warning, and Azure Artifact
+  Signing takes individuals in the United States and Canada only (read 2026-12-23).
+  These matter only if the Windows app leaves the Store.
+- An LGPL ffmpeg shipped with the Windows app owes its licence texts, a credit where
+  the app is downloaded and in About, and the exact source of the build
+  (ffmpeg.org/legal.html, read 2026-12-23).
 - ravif always encodes 4:4:4 chroma. `image` 0.25.10's AVIF encoder fixes 8-bit output
   and sets alpha quality equal to colour quality, with no setting for either; ravif's
   own default would be 10-bit.

@@ -10,7 +10,7 @@ It is the successor to wtag. Lessons carried over are in
 ## Shape
 
 - **Server** (`hoard-server`): one Rust binary with an embedded database and a
-  content-addressed file store on local disk. It runs bundled inside the desktop app, or
+  content-addressed file store on local disk. It runs bundled inside a desktop app, or
   on its own on an always-on machine.
 - **Core** (`hoard-core`): a Rust library shared by every native client. It holds the API
   client, query editing and the view-model state. The API types and the query language
@@ -18,6 +18,8 @@ It is the successor to wtag. Lessons carried over are in
 - **GNOME app** (`hoard-gnome`): Rust, GTK4 and libadwaita, shipped as one Flatpak that
   also contains the server.
 - **Android app**: Kotlin and Jetpack Compose over generated bindings to the core.
+- **Windows app**: C# and WinUI 3 over generated bindings to the core, shipped as one
+  package that also contains the server ([windows.md](windows.md)). Designed, not built.
 - **Web client**: later. Passkey sign-in arrives with it.
 
 Everything lives in one monorepo under MIT/Apache-2.0. Application ID: `dev.beaw.Hoard`.
@@ -25,8 +27,15 @@ Everything lives in one monorepo under MIT/Apache-2.0. Application ID: `dev.beaw
 ## Who it is for
 
 Built for the owner's setup first (Bazzite with GNOME, Android, Tailscale) and published
-as open source as-is. Other people's deployment environments are not a design constraint.
+as open source as-is. The Windows app is for friends the owner gives Hoard to, who host
+a library of their own or connect to the owner's
+([decision 0084](../decisions/0084-hoard-gets-a-windows-client.md)); a friend's Windows
+11 PC is a design constraint. Other people's deployment environments are not.
 A handful of trusted users share one library. Sized for 100k to 1M items on one node.
+
+Each client is a native interface over the one Rust core. Nothing in the design may
+rule out a client for another platform; macOS and iOS are the ones named, and neither
+is planned.
 
 ## In v1
 
@@ -53,6 +62,7 @@ A handful of trusted users share one library. Sized for 100k to 1M items on one 
 Each of these has a seam but no implementation in v1.
 
 - Web client with passkey sign-in.
+- macOS and iOS clients.
 - Public share links (needs the web client).
 - Casting to a TV.
 - Media analysis: near-duplicate detection, suggested tags, search by description. These
@@ -78,8 +88,9 @@ Each of these has a seam but no implementation in v1.
    they share, then each app's screens and flows
    ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
 2. Basic GNOME and Android apps, built to those designs: connect, browse and view.
-3. GNOME app complete and polished.
-4. Android app brought to full parity and polished.
+3. GNOME app complete and polished. Alongside it, the Windows app's design and a basic
+   Windows app, with the server running on Windows.
+4. Android and Windows apps brought to full parity and polished.
 
 Milestones and their slices are in [`../ROADMAP.md`](../ROADMAP.md).
 

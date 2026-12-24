@@ -231,7 +231,7 @@ HTTPS with a pinned certificate;
   other refusal that would end it. A library that removed the device cannot prove
   itself to it any more, which is the case above: no match, with the device's own
   `library_id` (owner's choice, 2026-12-23;
-  [decision 0093](../decisions/0093-a-401-is-believed-from-an-address-that-just-proved-itself.md)). A 401 at an `https://` address is believed at
+  [decision 0097](../decisions/0097-a-401-is-believed-from-an-address-that-just-proved-itself.md)). A 401 at an `https://` address is believed at
   once.
 - An `https://` address needs no proof: the certificate says who answers. It is asked
   `server-info`, and passes when that gives the library's ID (any answer, for a library kept from before

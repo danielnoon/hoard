@@ -281,7 +281,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   the place, which says itself that it
   could not load. Which libraries' page was dismissed is kept by `LibraryFrameLogic`, in
   memory, and forgotten for a library when it is `Connected`
-  ([decision 0094](../decisions/0094-the-local-networks-page-covers-every-place.md)). `LibraryFrameLogic` (over
+  ([decision 0098](../decisions/0098-the-local-networks-page-covers-every-place.md)). `LibraryFrameLogic` (over
   the core) combines `ShellModel.states()` and
   `HoardCore.libraries()` into `FrameState`, which reads the default network's transport
   while an address is held back,

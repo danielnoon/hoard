@@ -1,7 +1,7 @@
-# Slice: android-addresses, reopened for decision 0094
+# Slice: android-addresses, reopened for decision 0098
 
 - Track: pairing-addresses, milestone M2
-- Design areas: [android-screens.md](../design/android-screens.md#the-local-network) (The local network, A grid's states), [android.md](../design/android.md) ("The app's structure": the frame's rules, the places), [decision 0094](../decisions/0094-the-local-networks-page-covers-every-place.md)
+- Design areas: [android-screens.md](../design/android-screens.md#the-local-network) (The local network, A grid's states), [android.md](../design/android.md) ("The app's structure": the frame's rules, the places), [decision 0098](../decisions/0098-the-local-networks-page-covers-every-place.md)
 - Issues taken: none more (#298 is closed by the slice's first close-out)
 - Model: medium. The rules are pure functions, approved; the hardest part is the bar sliding under a banner that stays.
 
@@ -41,7 +41,7 @@ The design files are already changed; correct them only where the code must diff
 
 ## Decisions made here
 
-The owner's, 2026-12-24: decision 0094, and that documents and code land together in the track's pull request.
+The owner's, 2026-12-24: decision 0098, and that documents and code land together in the track's pull request.
 
 ## State
 

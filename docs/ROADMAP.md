@@ -662,7 +662,7 @@ Takes issue #298. The design is [auth.md](design/auth.md#proving-the-library),
   home with Tailscale off, opens the library away with it on, and back
   ([the local network](design/android-screens.md#the-local-network)). What issue #14
   leaves to observe is tried where the owner's devices allow. The local network's page
-  covers every place and can be dismissed to a banner with its button (decision 0094).
+  covers every place and can be dismissed to a banner with its button (decision 0098).
 
 ### Backlog
 

@@ -1,4 +1,4 @@
-# 0094: Without the local network permission, its page covers every place and can be dismissed to a banner
+# 0098: Without the local network permission, its page covers every place and can be dismissed to a banner
 
 - Date: 2026-12-24
 - Status: Accepted

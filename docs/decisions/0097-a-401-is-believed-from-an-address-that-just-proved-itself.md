@@ -1,4 +1,4 @@
-# 0093: A 401 is believed only from an address that has just proved itself
+# 0097: A 401 is believed only from an address that has just proved itself
 
 - Date: 2026-12-23
 - Status: Accepted

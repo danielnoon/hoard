@@ -304,7 +304,7 @@ permission, and a refusal looks like a timeout ([android.md](android.md#network)
   [the plain one](#a-grids-states) and does not slide away as the grid scrolls, since it
   waits for the person. A place opened over the viewer shows the banner and never the
   page (owner, 2026-12-24;
-  [decision 0094](../decisions/0094-the-local-networks-page-covers-every-place.md)).
+  [decision 0098](../decisions/0098-the-local-networks-page-covers-every-place.md)).
   Android's prompt comes from Allow, not by itself. This is where someone who paired
   over Tailscale is first asked, at home with Tailscale off. A permission taken away
   in Android's settings is found this way too. The page is shown only while the phone

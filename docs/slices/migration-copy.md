@@ -29,10 +29,11 @@ in `lib.rs`), unless it says otherwise.
 - [ ] When the copy cannot be written (`backups` exists as a file), the open fails with
   the new error, the database's version is unchanged and no migration ran.
 - [ ] A migration that fails leaves the copy made before it, and nothing is pruned.
-- [ ] After a successful migration only the three newest copies remain, by version; a
+- [ ] After a successful migration three copies remain: the one just made, whatever its
+  version, and the two others of the highest versions; a
   file in `backups/` that is not a copy's name is left alone, and so is a leftover
   temporary file's removal failing.
-- [ ] No temporary file is left in `backups/` after a successful copy; a copy for the
+- [ ] No temporary file is left in `backups/` after a successful copy or a failed one; a copy for the
   same version made by an earlier run is replaced.
 - [ ] `StartError::failure` gives the "cannot write the library" failure (exit status
   4) for the new error when its cause is one `not_writable` already recognises, and the
@@ -98,12 +99,38 @@ in `lib.rs`), unless it says otherwise.
   database was at; the three newest are kept; a copy is made with `VACUUM INTO` under a
   temporary name and renamed when complete (owner, 2026-12-24). Written into
   [server.md](../design/server.md#migrations).
+- The copy just made is never the one removed; it counts among the three (owner,
+  2026-12-24, after the review: a library put back to an old version and used again
+  would lose the only copy of that use).
 
 ## State
 
 Built: `db::copies`, the call in `Database::open_with`, `OpenError::Copy`, its exit
 status, the tests and server.md. `cargo test -p hoard-server` and clippy pass.
 
+Review run once, 2026-12-24 (Opus). Open findings are under Next step. Acceptance
+tests seen passing by the orchestrator; scope holds.
+
 ## Next step
 
-Review (the orchestrator).
+The implementer fixes, test-first, in the files the slice already changed:
+
+1. `copies::write`: on any failure after the temporary file may exist, remove
+   `hoard-<NNNN>.db.tmp` and its `-journal`, best effort, and return the first error. A
+   full disk left a partial copy that held all the free space. Also remove a leftover
+   `-journal` with the leftover `.tmp` before copying. Test that a failed copy leaves
+   neither.
+2. `copies::prune` takes the copy just made and never removes it; it counts among
+   `KEPT`. Test with three copies of higher versions there: the one just made and the
+   two highest stay.
+3. server.md, Migrations: the prune rule; that a file whose item was deleted for good
+   (the Trash emptied, or one item deleted) after the copy was made is gone at once and
+   is not held, so its row comes back without its file; that putting a copy back also
+   undoes changes to users and devices, so one removed since has access again. The same
+   exception where the Jobs section says "a database restored from an older backup loses
+   no file for 30 days".
+4. decision 0100: the same exception where it says a database put back "loses no file",
+   and the rule for the copy just made.
+
+Then the orchestrator: CI on the pushed head, close out. To file: a copy counts against
+the GNOME app's five-minute start limit (`ANSWER_DEADLINE`).

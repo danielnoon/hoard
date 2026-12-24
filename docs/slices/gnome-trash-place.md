@@ -112,26 +112,5 @@ run, once; its findings are below. The fixes are not reviewed again: that goes u
 
 ## Next step
 
-The implementer fixes these in one round, each rule with a test where it has no GTK, then
-runs the crate's tests and lints and commits.
-
-1. **The chosen row goes with a viewer open** (`window.rs`, `row_changed`, `viewer_closed`):
-   the role lost over the Trash, or a collection deleted elsewhere. The content goes to All
-   under the viewer, which stays; closing it then scrolls All to a position of the place
-   that is gone. Close the viewer first, without revealing its tile, as
-   `follow_from_viewer` does.
-2. **Back and Forward reach the Trash after the role is lost.** When `see_trash` goes from
-   true to false, the visits of the Trash leave the history (not at the start, when the
-   role is not read yet). A row waited for is forgotten when the chosen place moves by
-   itself, so that a role that returns moves nothing. Put "waited for, chosen and rows
-   give chosen and waited for" in one pure function and test the sequence: waited for while
-   the role is unread, chosen once, All when the role goes, nothing when it returns.
-3. **Text typed in the tag entry outlives a change of form** (`viewer/details_pane.rs`,
-   `choose_form`): the form that only shows empties the entry too.
-4. **Focus on Back into the Trash from the search entry**: the entry is hidden while it has
-   the focus. The grid takes the focus then.
-5. **Design files**: the row above the grid is in the Trash too, with the count at its start
-   (gnome-screens.md "The row above the grid", gnome.md on `grid/place_row.rs`); the
-   header has three state buttons, one with a label; the Trash has no Up.
-6. **Tests**: the viewer's item menu ends with Restore; `Acted` with Restore; the count
-   leading in the Trash's row, as far as it is a rule without GTK.
+The six findings of the review are fixed. The orchestrator: CI, and closing the slice.
+Not verified: the fixes are not reviewed again, and nothing of them was seen running.

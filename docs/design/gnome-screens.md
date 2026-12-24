@@ -258,8 +258,9 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
 
 ### The row above the grid
 
-A row 44 sp high between the header and the grid, in a collection or a tag and at the
-top level of Tags. All and the Inbox have none.
+A row 44 sp high between the header and the grid, in a collection or a tag, at the top
+level of Tags and in the Trash. All and the Inbox have none. The Trash has no path: its
+count is at the row's start ([The Trash](#its-grid)).
 
 - **Path bar**, at its start ([collection](mockups/gnome/collection.png) (2)): custom,
   a box of flat buttons with `go-next-symbolic` between them, one per place from the
@@ -1494,7 +1495,8 @@ tells the grid shown and the viewer open when it begins, is done or fails.
   Ctrl+R, Try Again, the pill) forgets the answered ones sooner.
 - **One toast.** Restore of an item also takes down the "moved to Trash" toast of that
   item, whose Undo has nothing left to do.
-- **The header's two buttons** are packed after Details, so they sit before it, and do
+- **The header's buttons** for an item's state, the check mark and the bin, or in the
+  Trash Restore, which has a label, are packed after Details, so they sit before it, and do
   not take the focus on a click. One that goes while it holds the keyboard's focus
   gives the focus to the media.
 - **In the viewer** an action marks the item acted on until the state shown says so

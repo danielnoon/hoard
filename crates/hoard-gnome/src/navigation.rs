@@ -230,6 +230,12 @@ pub fn fold(widths: &[i32], ellipsis: i32, separator: i32, room: i32) -> usize {
     most
 }
 
+/// Whether the count stands at the start of the row above the grid, in place of the path:
+/// in the Trash, which has none.
+pub fn count_leads(place: Place) -> bool {
+    place == Place::Trash
+}
+
 /// Whether the path and the count both fit `room`, `spacing` apart.
 pub fn fits(path: i32, count: i32, spacing: i32, room: i32) -> bool {
     path + spacing + count <= room
@@ -329,6 +335,12 @@ impl<E> History<E> {
     /// The place went back to next, none with no history.
     pub fn newest_back(&self) -> Option<&E> {
         self.back.last()
+    }
+
+    /// Drops the places `keep` does not want, behind and ahead.
+    pub fn retain(&mut self, keep: impl Fn(&E) -> bool) {
+        self.back.retain(&keep);
+        self.forward.retain(&keep);
     }
 
     pub fn can_back(&self) -> bool {
@@ -672,6 +684,30 @@ mod tests {
     fn the_count_shows_when_it_and_the_path_fit() {
         assert!(fits(100, 50, 12, 162));
         assert!(!fits(100, 50, 12, 161));
+    }
+
+    #[test]
+    fn the_count_leads_the_row_in_the_trash_alone() {
+        assert!(count_leads(Place::Trash));
+        for place in [Place::All, Place::Tags, tag(1), collection(1)] {
+            assert!(!count_leads(place), "{place:?}");
+        }
+    }
+
+    #[test]
+    fn visits_can_leave_the_history_from_both_ends() {
+        let mut history = History::default();
+        for place in [1, 9, 2, 9] {
+            history.visit(place);
+        }
+        // Back twice: 9 and 2 are ahead.
+        let current = history.back(3).unwrap();
+        let current = history.back(current).unwrap();
+        assert_eq!(current, 2);
+        history.retain(|place| *place != 9 && *place != 3);
+        assert!(!history.can_forward());
+        assert_eq!(history.back(current), Ok(1));
+        assert!(!history.can_back());
     }
 
     #[test]

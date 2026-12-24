@@ -200,6 +200,31 @@ pub fn waited_for(top: Top, rows: &Rows, read: bool) -> Option<Place> {
     }
 }
 
+/// The place to choose and the row still waited for, now that the sidebar is to show
+/// `rows`, from the place `chosen`, the row `waited` for and the collection `awaiting` its
+/// listing, which is the third to come back. A row waited for is forgotten when the place
+/// moves by itself, so that it does not take the content somewhere later.
+pub fn settle(
+    chosen: &Place,
+    waited: Option<Top>,
+    awaiting: Option<i64>,
+    rows: &Rows,
+    read: bool,
+) -> (Place, Option<Top>, Option<i64>) {
+    let found = waited.and_then(|top| waited_for(top, rows, read));
+    let waited = waited.filter(|_| found.is_none());
+    let wanted = found.unwrap_or_else(|| chosen.clone());
+    if let Place::Collection { id, .. } = wanted
+        && awaiting == Some(id)
+        && !rows.collections.iter().any(|row| row.id == id)
+    {
+        return (wanted, waited, awaiting);
+    }
+    let kept = keep(&wanted, rows);
+    let waited = waited.filter(|_| kept.top() == wanted.top());
+    (kept, waited, None)
+}
+
 /// The sidebar's places before the collections, in order.
 const FIXED: [Place; 3] = [Place::All, Place::Inbox, Place::Tags];
 
@@ -424,22 +449,15 @@ impl Sidebar {
             self.read.set(true);
         }
         let before = self.chosen.borrow().clone();
-        let waited = (*self.pending.borrow())
-            .and_then(|top| waited_for(top, &rows, state.collections.is_some()));
-        if waited.is_some() {
-            self.pending.borrow_mut().take();
-        }
-        let wanted = waited.unwrap_or_else(|| before.clone());
-        let listed = |id: i64| rows.collections.iter().any(|row| row.id == id);
-        let chosen = match (&wanted, self.awaiting.get()) {
-            (Place::Collection { id, .. }, Some(awaited)) if *id == awaited && !listed(awaited) => {
-                wanted.clone()
-            }
-            _ => {
-                self.awaiting.set(None);
-                keep(&wanted, &rows)
-            }
-        };
+        let (chosen, pending, awaiting) = settle(
+            &before,
+            *self.pending.borrow(),
+            self.awaiting.get(),
+            &rows,
+            state.collections.is_some(),
+        );
+        *self.pending.borrow_mut() = pending;
+        self.awaiting.set(awaiting);
         self.plus.set_visible(rows.can_make);
         if self.trash.replace(rows.trash) != rows.trash {
             if rows.trash {
@@ -761,6 +779,47 @@ mod tests {
         assert_eq!(
             follow_row(Top::Trash, &[], false, true),
             Follow::Select(Place::Trash)
+        );
+    }
+
+    #[test]
+    fn a_trash_waited_for_is_chosen_once_and_not_again_after_the_role_goes() {
+        let without = rows(&state(None, None));
+        let with = rows(&triager(state(None, None)));
+        let step = |chosen: &Place, waited, rows: &Rows| {
+            let (chosen, waited, _) = settle(chosen, waited, None, rows, false);
+            (chosen, waited)
+        };
+        // The role is not read yet.
+        let unread = step(&Place::All, Some(Top::Trash), &without);
+        assert_eq!(unread, (Place::All, Some(Top::Trash)));
+        let read = step(&unread.0, unread.1, &with);
+        assert_eq!(read, (Place::Trash, None));
+        let lost = step(&read.0, read.1, &without);
+        assert_eq!(lost, (Place::All, None));
+        assert_eq!(step(&lost.0, lost.1, &with), (Place::All, None));
+    }
+
+    #[test]
+    fn a_row_waited_for_is_forgotten_when_the_chosen_place_moves_by_itself() {
+        let gone = rows(&state(None, Some(vec![])));
+        assert_eq!(
+            settle(&named(7, "Trips"), Some(Top::Trash), None, &gone, true),
+            (Place::All, None, None)
+        );
+        // A rename moves nothing.
+        let renamed = rows(&state(
+            None,
+            Some(vec![collection(7, "Trips 2", ShellCollectionKind::Regular)]),
+        ));
+        assert_eq!(
+            settle(&named(7, "Trips"), Some(Top::Trash), None, &renamed, true),
+            (named(7, "Trips 2"), Some(Top::Trash), None)
+        );
+        // One just made, not listed yet, stays and is still awaited.
+        assert_eq!(
+            settle(&named(9, "New"), None, Some(9), &gone, true),
+            (named(9, "New"), None, Some(9))
         );
     }
 

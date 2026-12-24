@@ -27,7 +27,7 @@ use crate::item_actions::Verb;
 use crate::item_states::{
     self, Change as StateChange, Command, Dimming, Leaving, Run, Stage, Subject,
 };
-use crate::navigation::{count_text, path_parts};
+use crate::navigation::{count_leads, count_text, path_parts};
 use crate::search::{self, ResultLine, Width};
 use crate::strings;
 use hoard_core::api::ThumbnailSize;
@@ -1405,7 +1405,7 @@ impl GridPage {
             Place::Tags | Place::Tag { .. } | Place::Collection { .. } | Place::Trash
         );
         let read = matches!(state.place, Place::Tags | Place::Trash) || state.name.is_some();
-        self.row.set_count_leads(state.place == Place::Trash);
+        self.row.set_count_leads(count_leads(state.place));
         // A place with no row of its own still has one while it holds the scope switch.
         self.row
             .set_visible((has_row && read) || self.row.has_visible_start());

@@ -371,6 +371,11 @@ impl DetailsPane {
             Form::Viewing => {
                 // Text typed and not saved is dropped, as it is when its item is left.
                 self.drop_rows();
+                // The tag entry too: it would still hold it when the form is back.
+                if let Some(edit) = &*self.edit.borrow() {
+                    edit.entry.close_suggestions();
+                    edit.entry.empty_text();
+                }
                 self.scrolled.set_child(Some(&self.content));
             }
         }

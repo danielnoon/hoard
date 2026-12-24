@@ -127,6 +127,12 @@ fn searchable(place: shell::Place) -> bool {
     place != shell::Place::Trash
 }
 
+/// Whether the grid of `place` takes the focus when it is shown: `asked` to, or because
+/// the entry has it and is to be hidden.
+fn grid_takes_focus(asked: bool, place: shell::Place, entry_focused: bool) -> bool {
+    asked || entry_focused && !searchable(place)
+}
+
 /// Whether the user's role can add, once the role is read.
 fn can_add(state: &ShellState) -> Option<bool> {
     state.role.map(|_| state.abilities.add)
@@ -415,6 +421,8 @@ impl Content {
         self.grid.borrow_mut().take();
         self.grid_bin.set_child(None::<&gtk::Widget>);
         let place = location.place;
+        // Before the entry is hidden, which loses it.
+        let focus = grid_takes_focus(focus, place, self.entry_focused());
         *self.location.borrow_mut() = location;
         let made = self.maker.borrow().as_ref().map(|(core, _)| {
             model.map_or_else(
@@ -494,15 +502,23 @@ impl Content {
     /// tag or collection, leaving the place shown with the viewer's item to come back
     /// to.
     fn follow_from_viewer(self: &Rc<Self>, location: Location) {
-        let Some(viewer) = self.viewer.borrow_mut().take() else {
+        let Some(viewer) = self.close_viewer() else {
             return;
         };
-        self.opened_by_id.replace(None);
         let viewing = viewer.tile_after().zip(viewer.item_id());
         drop(viewer);
+        self.go_to_viewing(location, viewing);
+    }
+
+    /// Closes the viewer, if open, for another place to be shown: the grid under it is
+    /// not scrolled to its item. The viewer comes back, to be asked where it was.
+    fn close_viewer(&self) -> Option<Rc<ViewerPage>> {
+        // Taken first, so that the pop finds none to reveal.
+        let viewer = self.viewer.borrow_mut().take()?;
+        self.opened_by_id.replace(None);
         self.navigation.pop();
         self.library_actions();
-        self.go_to_viewing(location, viewing);
+        Some(viewer)
     }
 
     /// Opens a folder tile: the child's place, under the one shown.
@@ -757,6 +773,9 @@ impl Content {
             return;
         }
         self.restored.set(false);
+        if let Some(viewer) = self.close_viewer() {
+            viewer.save_typed();
+        }
         self.show(Self::row_location(place), None, None, false);
     }
 
@@ -2540,7 +2559,16 @@ impl Window {
     /// Shows what the shell's state gives in the sidebar, and in the empty library's
     /// page whether the user can add.
     pub fn shell_changed(&self, state: &ShellState) {
+        // Lost, not merely unread as at the start: the Trash is gone from Back and Forward.
+        let lost_trash = self.content.abilities.get().see_trash && !state.abilities.see_trash;
         self.sidebar.update(state);
+        if lost_trash {
+            self.content
+                .history
+                .borrow_mut()
+                .retain(|visit| visit.location.place != shell::Place::Trash);
+            self.content.update_actions();
+        }
         self.content.abilities.set(state.abilities);
         let viewer = self.content.viewer.borrow().clone();
         if let Some(viewer) = viewer {
@@ -2697,6 +2725,14 @@ mod tests {
     use super::*;
     use hoard_core::libraries::LibraryRole;
     use hoard_core::shell::{Abilities, ShellConnection};
+
+    #[test]
+    fn the_grid_takes_the_focus_from_an_entry_that_is_to_be_hidden() {
+        assert!(grid_takes_focus(false, shell::Place::Trash, true));
+        assert!(!grid_takes_focus(false, shell::Place::Trash, false));
+        assert!(!grid_takes_focus(false, shell::Place::All, true));
+        assert!(grid_takes_focus(true, shell::Place::All, false));
+    }
 
     #[test]
     fn every_place_but_the_trash_can_be_searched() {

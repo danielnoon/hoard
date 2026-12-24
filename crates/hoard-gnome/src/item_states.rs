@@ -883,6 +883,29 @@ mod tests {
     }
 
     #[test]
+    fn a_restore_masks_nothing_and_lifts_what_a_move_to_the_trash_did() {
+        let all = StateActions {
+            triage: true,
+            trash: true,
+            restore: true,
+        };
+        let shown = Some("a");
+        let mut acted = Acted::default();
+        acted.stage(shown, &command(1, Restore), Begun);
+        assert_eq!(acted.mask("a", all), all);
+        acted.stage(shown, &command(2, Trash), Begun);
+        assert_eq!(
+            acted.mask("a", all),
+            StateActions {
+                restore: true,
+                ..StateActions::default()
+            }
+        );
+        acted.stage(shown, &command(3, Restore), Begun);
+        assert_eq!(acted.mask("a", all), all);
+    }
+
+    #[test]
     fn an_item_acted_on_is_not_acted_on_again() {
         let both = StateActions {
             triage: true,

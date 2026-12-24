@@ -2527,3 +2527,20 @@ fn type_icon(media_type: Option<&str>) -> String {
         .find(|name| theme.has_icon(name))
         .map_or_else(|| FALLBACK.to_owned(), |name| name.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_item_menu_ends_with_restore() {
+        let (menu, _) = item_menu(false);
+        let last = menu
+            .item_link(menu.n_items() - 1, "section")
+            .expect("a section");
+        let action = last
+            .item_attribute_value(last.n_items() - 1, "action", None)
+            .and_then(|action| action.get::<String>());
+        assert_eq!(action.as_deref(), Some("viewer.restore"));
+    }
+}

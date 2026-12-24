@@ -587,7 +587,8 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   opacity 0 until `lay_out` has the real one.
 - **The row above the grid** (`grid/place_row.rs`). In a collection, a tag and at
   Tags, once the place is read (its name known), a `PlaceRow` 44 px high holds the
-  path bar and the count; it stays over the place's status pages. The path bar is a
+  path bar and the count, and in the Trash, which has no path, the count at its start
+  (`navigation::count_leads`); it stays over the place's status pages. The path bar is a
   widget of the app's own that places its children by hand: a flat button per part
   with `go-next-symbolic` between, the place shown as a bold label, and when the
   path is wider than its room the leading parts folded into a "…" `GtkMenuButton`
@@ -826,7 +827,8 @@ path, provisional until the grid's state gives them, and its `Top`), `top_of`, `
   tile (owner, 2026-12-11). Going somewhere new clears forward. A folder tile, a part
   of the path bar, Up and the sidebar are each a visit (`Content::go_to`); a place
   replaced without one is the kept place that is gone, and a top-level collection that
-  is gone. A search is a visit too, with the same `Location` as its place and a
+  is gone. When the role can no longer see the Trash, its visits leave Back and Forward
+  (`History::retain`). A search is a visit too, with the same `Location` as its place and a
   `GridModel` of its own on which the search is set; Escape, clearing or emptying the
   entry is Back (gnome-screens.md, History). `win.go-back`, `win.go-forward` and `win.go-up` are enabled only when they
   can act. The mouse's buttons 8 and 9 are a capture-phase `GtkGestureClick` on the
@@ -844,8 +846,8 @@ path, provisional until the grid's state gives them, and its `Top`), `top_of`, `
   forward history is left as it was. A plain visit has `viewing: None`. The pure part
   tested is that `History` gives back what a visit kept.
 - **Up** goes to a nested collection's or tag's parent, and from a top-level tag to
-  Tags. A top-level collection, All, the Inbox and Tags have none, and the action is
-  unavailable there (owner, 2026-12-11).
+  Tags. A top-level collection, All, the Inbox, Tags and the Trash have none, and the
+  action is unavailable there (owner, 2026-12-11).
 - **The path bar's parts** go through `win.go-to-path` with the part's index (a `u32`),
   for the buttons and the "…" menu alike; each part carries its ancestors, so that the
   visit has its path before the grid reads it.
@@ -858,7 +860,9 @@ path, provisional until the grid's state gives them, and its `Top`), `top_of`, `
   row already selected goes to its place's top level as a visit when the content is
   deeper, and does nothing at it. A collection renamed by the shell's update changes
   nothing in the content; a top-level collection that is gone moves it to All, with no
-  visit (`follows_unprompted`). So does the Trash's row going with the role.
+  visit (`follows_unprompted`). So does the Trash's row going with the role. A viewer
+  open over the place that goes is closed first, without revealing its tile, and a row
+  still waited for is forgotten (`sidebar::settle`).
 - **Last shown.** The place kept from the last run opens at its position whatever its
   depth, a tag with the Tags row selected and a collection's row following once its path
   is read, and the Trash with its row following once the role is read. The collections'

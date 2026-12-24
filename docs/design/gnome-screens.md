@@ -852,7 +852,7 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 
 | Do this | With |
 |---|---|
-| Play or pause | A click on a video. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was |
+| Play or pause | A click on a video or an animation. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was |
 | Fullscreen | A double-click on the media, whether a picture, a video or a sound ([decision 0068](../decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md)) |
 | Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next: down is next, up is previous |
 | Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |

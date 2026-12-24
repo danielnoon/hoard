@@ -420,10 +420,11 @@ async fn tile_grid(path: &Path) -> Option<(u32, u32)> {
     let output = run_ffprobe(FFPROBE, &["-show_stream_groups"], path)
         .await
         .ok()?;
-    first_tile_grid(&output.stdout)
+    main_tile_grid(&output.stdout)
 }
 
-fn first_tile_grid(json: &[u8]) -> Option<(u32, u32)> {
+/// The size of the default tile grid, the file's main picture, else of the first.
+fn main_tile_grid(json: &[u8]) -> Option<(u32, u32)> {
     #[derive(Deserialize)]
     struct Groups {
         #[serde(default)]
@@ -434,6 +435,13 @@ fn first_tile_grid(json: &[u8]) -> Option<(u32, u32)> {
         r#type: Option<String>,
         #[serde(default)]
         components: Vec<Component>,
+        #[serde(default)]
+        disposition: GroupDisposition,
+    }
+    #[derive(Default, Deserialize)]
+    struct GroupDisposition {
+        #[serde(default)]
+        default: i64,
     }
     #[derive(Deserialize)]
     struct Component {
@@ -441,10 +449,15 @@ fn first_tile_grid(json: &[u8]) -> Option<(u32, u32)> {
         height: Option<u32>,
     }
     let groups: Groups = serde_json::from_slice(json).ok()?;
-    let grid = groups
-        .stream_groups
-        .iter()
-        .find(|group| group.r#type.as_deref() == Some("Tile Grid"))?
+    let grids = || {
+        groups
+            .stream_groups
+            .iter()
+            .filter(|group| group.r#type.as_deref() == Some("Tile Grid"))
+    };
+    let grid = grids()
+        .find(|group| group.disposition.default == 1)
+        .or_else(|| grids().next())?
         .components
         .first()?;
     let positive = |size: Option<u32>| size.filter(|size| *size > 0);
@@ -1384,9 +1397,9 @@ mod tests {
     }
 
     #[test]
-    fn the_first_tile_grid_gives_its_size() {
+    fn the_default_tile_grid_gives_its_size_else_the_first() {
         let read = |groups: serde_json::Value| {
-            first_tile_grid(json!({"stream_groups": groups}).to_string().as_bytes())
+            main_tile_grid(json!({"stream_groups": groups}).to_string().as_bytes())
         };
         let grid = |width: i64, height: i64| {
             json!({"type": "Tile Grid", "components": [
@@ -1396,6 +1409,24 @@ mod tests {
         let other = json!({"type": "IAMF Audio Element", "components": [{}]});
         assert_eq!(
             read(json!([other, grid(3024, 4032), grid(320, 240)])),
+            Some((3024, 4032))
+        );
+        let marked = |mut group: serde_json::Value, default: i64| {
+            group["disposition"] = json!({"default": default});
+            group
+        };
+        assert_eq!(
+            read(json!([
+                marked(grid(320, 240), 0),
+                marked(grid(3024, 4032), 1)
+            ])),
+            Some((3024, 4032))
+        );
+        assert_eq!(
+            read(json!([
+                marked(grid(3024, 4032), 0),
+                marked(grid(320, 240), 0)
+            ])),
             Some((3024, 4032))
         );
         for none in [
@@ -1408,8 +1439,8 @@ mod tests {
             assert_eq!(read(none), None);
         }
         // What an ffprobe that does not know the option prints.
-        assert_eq!(first_tile_grid(b""), None);
-        assert_eq!(first_tile_grid(b"{}"), None);
+        assert_eq!(main_tile_grid(b""), None);
+        assert_eq!(main_tile_grid(b"{}"), None);
     }
 
     #[test]

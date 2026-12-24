@@ -6,7 +6,7 @@
 use std::io::{Read, Seek, SeekFrom};
 
 /// The most bytes one packet may have: a larger one is none.
-const MAX_PACKET: u64 = 4 << 20;
+pub(super) const MAX_PACKET: u64 = 4 << 20;
 
 /// How many segments, chunks or boxes one file is walked through: far more than any
 /// picture has before its metadata.
@@ -227,6 +227,9 @@ fn heif(file: &mut (impl Read + Seek)) -> Option<Vec<u8>> {
     let [version, ..] = array_at::<4>(file, items.start)?;
     let entries = items.start + if version == 0 { 6 } else { 8 };
     let item = find_box(file, entries, items.end, |file, entry| {
+        if &entry.kind != b"infe" {
+            return None;
+        }
         xmp_item(&bytes_at(file, entry.start, entry.end - entry.start)?)
     })?;
 
@@ -597,6 +600,14 @@ pub(super) mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn an_item_is_described_by_an_infe_box_and_no_other() {
+        let mut file = a_heif(XMP, false);
+        let last = file.windows(4).rposition(|kind| kind == b"infe").unwrap();
+        file[last..last + 4].copy_from_slice(b"free");
+        assert_eq!(found(&file), Packets::default());
     }
 
     #[test]

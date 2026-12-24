@@ -23,7 +23,8 @@ const XP_TITLE: Tag = Tag(Context::Tiff, 0x9C9B);
 const TIFF_XMP: Tag = Tag(Context::Tiff, 700);
 const TIFF_IPTC: Tag = Tag(Context::Tiff, 33723);
 
-/// The descriptions cameras write into every picture, in lower case.
+/// The descriptions cameras write into every picture, in lower case. Photo software copies
+/// them from the EXIF into XMP and IPTC.
 const WRITTEN_BY_CAMERAS: [&str; 8] = [
     "olympus digital camera",
     "sony dsc",
@@ -73,10 +74,14 @@ pub fn of_picture(path: &Path, exif: Option<&Exif>, zone: &TimeZone) -> Embedded
             .title
             .or(iptc.title.clone())
             .or_else(|| exif.and_then(xp_title)),
-        description: xmp
-            .description
-            .or(iptc.description.clone())
-            .or_else(|| ascii(Tag::ImageDescription).filter(|text| !is_written_by_cameras(text))),
+        description: [
+            xmp.description,
+            iptc.description.clone(),
+            ascii(Tag::ImageDescription),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|text| !is_written_by_cameras(text)),
         artist: xmp
             .artist
             .or(iptc.artist.clone())
@@ -131,11 +136,13 @@ fn xp_title(exif: &Exif) -> Option<String> {
 }
 
 /// The bytes of a tag that holds a block of them. Some software, Photoshop among it,
-/// says that a TIFF's IPTC is made of 32-bit numbers.
+/// says that a TIFF's IPTC is made of 32-bit numbers. One larger than a packet may be is
+/// none.
 fn tag_bytes(exif: &Exif, tag: Tag) -> Option<Vec<u8>> {
+    let fits = |length: usize| length as u64 <= container::MAX_PACKET;
     match &exif.get_field(tag, In::PRIMARY)?.value {
-        Value::Byte(bytes) | Value::Undefined(bytes, _) => Some(bytes.clone()),
-        Value::Long(numbers) => {
+        Value::Byte(bytes) | Value::Undefined(bytes, _) if fits(bytes.len()) => Some(bytes.clone()),
+        Value::Long(numbers) if fits(numbers.len().saturating_mul(4)) => {
             let to_bytes = if exif.little_endian() {
                 u32::to_le_bytes
             } else {
@@ -382,6 +389,46 @@ mod tests {
         }
         for kept in ["My SONY DSC", "Samsung building", "DCIM"] {
             assert_eq!(description(kept), some(kept));
+        }
+    }
+
+    #[test]
+    fn a_description_a_camera_writes_is_skipped_in_every_source_for_the_next() {
+        let xmp = |text: &str| {
+            packet("", &format!("<dc:description>{text}</dc:description>")).into_bytes()
+        };
+        let exif = |text: &str| vec![(Tag::ImageDescription, ascii(text))];
+        let camera = "OLYMPUS DIGITAL CAMERA";
+        let iptc = record(120, b"IPTC text");
+        let by_camera = record(120, b"SONY DSC ");
+        for (xmp, iptc, exif, description) in [
+            (xmp(camera), &iptc, exif("EXIF text"), some("IPTC text")),
+            (
+                xmp(camera),
+                &by_camera,
+                exif("EXIF text"),
+                some("EXIF text"),
+            ),
+            (xmp("XMP text"), &by_camera, exif(camera), some("XMP text")),
+            (xmp(camera), &by_camera, exif(camera), None),
+        ] {
+            assert_eq!(read(&a_jpeg(&xmp, iptc), exif).description, description);
+        }
+    }
+
+    #[test]
+    fn a_tag_over_the_size_of_a_packet_is_none() {
+        let limit = container::MAX_PACKET as usize;
+        for (value, kept) in [
+            (Value::Byte(vec![b' '; limit]), true),
+            (Value::Byte(vec![b' '; limit + 1]), false),
+            (Value::Undefined(vec![b' '; limit + 1], 0), false),
+            (Value::Long(vec![0; limit / 4]), true),
+            (Value::Long(vec![0; limit / 4 + 1]), false),
+        ] {
+            let block = tiff(vec![(TIFF_XMP, value)], true);
+            let exif = exif::Reader::new().read_raw(block).unwrap();
+            assert_eq!(tag_bytes(&exif, TIFF_XMP).is_some(), kept);
         }
     }
 

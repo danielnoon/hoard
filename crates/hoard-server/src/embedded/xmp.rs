@@ -22,6 +22,11 @@ const MAX_NODES: u32 = 100_000;
 /// many could take gigabytes.
 const MAX_NAMESPACES: usize = 1000;
 
+/// The most `=` between one `<` and the next, and so the most attributes an element may
+/// have: the parser compares an element's attributes pairwise. No attribute's value can
+/// hold a `<`, so what is between two holds one tag at most.
+const MAX_ATTRIBUTES: usize = 5000;
+
 /// What a packet says, each value trimmed and never blank.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Xmp {
@@ -41,7 +46,11 @@ pub(super) struct Xmp {
 pub(super) fn parse(packet: &[u8]) -> Option<Xmp> {
     // Some writers end or pad it with NULs, which XML does not allow.
     let packet = std::str::from_utf8(packet).ok()?.trim_matches('\0');
-    if packet.matches("xmlns").count() > MAX_NAMESPACES {
+    if packet.matches("xmlns").count() > MAX_NAMESPACES
+        || packet
+            .split('<')
+            .any(|tag| tag.matches('=').count() > MAX_ATTRIBUTES)
+    {
         return None;
     }
     let options = ParsingOptions {
@@ -143,6 +152,7 @@ fn rating(text: &str) -> Option<u8> {
 
 /// An XMP date, `YYYY[-MM[-DD[Thh:mm[:ss[.s]][Z|±hh:mm]]]]`, in milliseconds since the
 /// epoch: what is missing is the earliest, and one without an offset is read in `zone`.
+/// Year 1, which some software writes for no date, and year 0 are none.
 pub(super) fn date(text: &str, zone: &TimeZone) -> Option<i64> {
     let (day, time) = match text.split_once('T') {
         Some((day, time)) => (day, Some(time)),
@@ -171,7 +181,7 @@ pub(super) fn date(text: &str, zone: &TimeZone) -> Option<i64> {
     // Its first nine digits are the nanoseconds.
     let nanosecond = format!("{fraction:0<9.9}").parse().ok()?;
     let moment = DateTime::new(
-        number(year, 4)?,
+        number(year, 4).filter(|year| *year > 1)?,
         number(month, 2)?.try_into().ok()?,
         number(day, 2)?.try_into().ok()?,
         number(hour, 2)?.try_into().ok()?,
@@ -393,6 +403,38 @@ pub(super) mod tests {
         // Padded with NULs, it is one.
         let padded = format!("{whole}\0\0");
         assert_eq!(parse(padded.as_bytes()).unwrap().rating, Some(4));
+    }
+
+    #[test]
+    fn a_date_in_year_1_or_before_is_none_and_an_old_one_is_kept() {
+        let utc = TimeZone::UTC;
+        for none in ["0001", "0001-01-01", "0001-01-01T00:00:00Z", "0000-01-01"] {
+            assert_eq!(date(none, &utc), None, "{none}");
+        }
+        for old in ["0002-01-01", "1503-06-01"] {
+            assert!(date(old, &utc).is_some(), "{old}");
+        }
+    }
+
+    #[test]
+    fn an_element_of_very_many_attributes_is_none_and_many_elements_of_some_are_read() {
+        let attributes =
+            |count: usize| -> String { (0..count).map(|n| format!("a{n}='' ")).collect() };
+        let one = packet("xmp:Rating='4'", &format!("<b {}/>", attributes(5001)));
+        assert_eq!(parse(one.as_bytes()), None);
+        // An edit history has many in all.
+        let history = format!("<b {}/>", attributes(10)).repeat(2000);
+        let many = packet("xmp:Rating='4'", &history);
+        assert_eq!(parse(many.as_bytes()).unwrap().rating, Some(4));
+    }
+
+    #[test]
+    fn deep_nesting_under_the_node_limit_is_parsed_without_a_stack_overflow() {
+        let nested = packet(
+            "xmp:Rating='4'",
+            &format!("{}{}", "<a>".repeat(90_000), "</a>".repeat(90_000)),
+        );
+        assert_eq!(parse(nested.as_bytes()).unwrap().rating, Some(4));
     }
 
     #[test]

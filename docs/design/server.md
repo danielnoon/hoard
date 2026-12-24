@@ -1006,8 +1006,8 @@ measured, and a 10-bit encode's speed is not known.
     a `VP8X` header with the animation flag makes it `animation`, its width and height
     the canvas. An AVIF, HEIC or HEIF that is an `image` may be made of tiles, each a
     stream of its own (an iPhone's are 512 by 512), so for these a second run,
-    `ffprobe -show_stream_groups`, is read for its first "Tile Grid" group, whose size
-    replaces the stream's; when that run fails (an `ffprobe` before 7.0 has no such
+    `ffprobe -show_stream_groups`, is read for its default "Tile Grid" group
+    (`disposition.default`, the main picture), else its first, whose size replaces the stream's; when that run fails (an `ffprobe` before 7.0 has no such
     option) the stream's stays. Duration, in milliseconds, is the format's, for video,
     audio and animation. A media type comes from a table of format names (and, for
     Matroska, codecs: `video/webm` when all are VP8, VP9, AV1, Opus or Vorbis; for Ogg,
@@ -1025,12 +1025,14 @@ measured, and a 10-bit encode's speed is not known.
     | Artist | `dc:creator`, all, joined with ", " | 2:80, all, joined with ", " | `Artist` |
     | Rating | `xmp:Rating`, 1 to 5, a decimal rounded; 0 and -1 are none | | |
 
-    An XMP text in several languages gives its `x-default`, else its first. An
-    `ImageDescription` that cameras write by themselves ("SONY DSC", "OLYMPUS DIGITAL
-    CAMERA", DJI's `DCIM\` paths and the like, a constant list) is none. The date is
+    An XMP text in several languages gives its `x-default`, else its first. A
+    description that cameras write by themselves ("SONY DSC", "OLYMPUS DIGITAL CAMERA",
+    DJI's `DCIM\` paths and the like, a constant list) is skipped in every source, since
+    photo software copies it into XMP and IPTC, and the next is looked at. The date is
     the EXIF's (below), then XMP's `exif:DateTimeOriginal` and `photoshop:DateCreated`,
     IPTC's 2:55 with 2:60, and `xmp:CreateDate`; a part an XMP date lacks is the
-    earliest, and a date without an offset is read in the commit's zone.
+    earliest, and a date without an offset is read in the commit's zone. One of XMP's or
+    IPTC's in year 1 or before is none: `0001-01-01` is written for no date.
   - XMP is found in a JPEG (an APP1 segment; extended XMP is not read), a PNG (an `iTXt`
     chunk that is not compressed), a WebP, a TIFF (tag 700) and a HEIF or AVIF (the
     `meta` box's first item of type `application/rdf+xml`); IPTC in a JPEG (APP13,
@@ -1038,9 +1040,10 @@ measured, and a 10-bit encode's speed is not known.
     a sound, and sidecar files, are not read. These files are anyone's: the reader seeks
     to what it wants and checks every length against the file, a packet over 4 MiB is
     none, a file is walked through 100,000 segments, chunks or boxes at most, and XMP
-    with a DTD, over 100,000 nodes or over 1000 namespace declarations is none (roxmltree
-    copies the list of namespaces in scope for each element that declares one, which
-    could take gigabytes). What does not parse says nothing, and is never an error.
+    with a DTD, over 100,000 nodes, over 1000 namespace declarations or over 5000 `=`
+    between one `<` and the next is none (roxmltree copies the list of namespaces in scope
+    for each element that declares one, which could take gigabytes, and compares an
+    element's attributes pairwise). What does not parse says nothing, and is never an error.
   - A photo's EXIF is read in-process with kamadak-exif: `DateTimeOriginal`, else
     `DateTimeDigitized`, with its offset tag when present, else in the commit's zone
     (UTC without one) ([decision

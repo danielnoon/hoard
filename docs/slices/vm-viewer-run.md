@@ -201,9 +201,30 @@ with no viewer open) is a stray. That leaves one skip: a command still out when 
 closes or the grid reloads without one, answered after a viewer is opened again, closes
 the run up by its item.
 
+The part built after the replan has had its own review (one pass, extra-large model, by
+reading, on 2fe82a64): no blocking defect; its findings are the round below.
+
 ## Next step
 
-The orchestrator pushes, reads CI and closes the slice.
+The implementer builds this round, test first where there is behaviour; then the
+orchestrator pushes, reads CI and closes the slice.
+
+1. In the Trash's grid, an undo answered while a reload's first read is out asks for its
+   stale page as a refresh, which is compared with the old tiles and shows a pill for this
+   device's own change. A return asks for its page again only when that page was read in
+   this generation; a stale one is read anyway.
+2. The tests' model of the Trash puts an item trashed again at its new end, as the library
+   does, so that the test of item 1 fails without its fix.
+3. A named test each, failing without the rule: the late notice of a command answered well,
+   coming after the reload its answer began with a viewer opened meanwhile, shows no pill
+   (`accounted`); the notice of a command that takes nothing out, for an item of a page not
+   read again yet, coming before the answer, shows none either.
+4. `core.md`: the notice paragraph also names an item of a page not read again yet with any
+   command out; the stray paragraph's last sentence says "has not read in this
+   generation" where it says "holds no more".
+
+Dropped: pruning `accounted`. It grows by one id for each item acted on by hand, lives as
+long as the grid, and an entry removed too early shows the pill it is there to prevent.
 
 Left as they are: a departed item on an evicted page with `Restore` and `MoveToTrash` both
 out, and a returned item's late notice after its page was evicted; they are in issue #315.

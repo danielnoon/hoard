@@ -67,7 +67,7 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 | What an item shows while a page or version added to it later is converted, and what a refusal of that file does | The M3 slice that adds pages and versions ([data-model.md](data-model.md#state)) |
 | What merging two tags does, and whether it is built (issue #67) | The M3 tag manager's design slice ([data-model.md](data-model.md#tags)) |
 | Add-by-URL fetch limits (size, private addresses) | URL ingest, M3 ([server.md](server.md#ingest)) |
-| R8 keep rules for JNA and the generated bindings; a run on a 16 KB system; which ABIs ship; release signing | `android-release-build` ([android.md](android.md#open), issues #12 and #13) |
+| R8 keep rules for JNA and the generated bindings; a run on a 16 KB system | `android-release-build` ([android.md](android.md#open), issues #12 and #13) |
 | A tailnet subnet router in front of a LAN address, and Android 16, observed on a phone | Not scheduled ([not observed](android.md#observed-on-the-owners-phone), issue #14) |
 | Whether the Trash can be searched, and by which query key | M3's design slices ([interaction.md](interaction.md#search)) |
 | Who owns a grid's selection; how a large selection is named for a bulk operation; how a selection follows a result that changes | Selection and bulk operations, M3 ([gnome.md](gnome.md#grid)) |

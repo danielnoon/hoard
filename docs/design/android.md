@@ -32,8 +32,9 @@ file is the platform under them.
 - Native libraries must be 16 KB page-size compliant, [checked on the debug
   APK](#16-kb-page-size) by `cargo xtask check` and by CI whenever a change can affect
   the app. A plain `./gradlew assembleDebug` does not check.
-- ABIs: `arm64-v8a`. `-Pabis=arm64-v8a,x86_64` adds the emulator's. Which others ship
-  is [open](#open).
+- ABIs: `arm64-v8a` alone ships
+  ([decision 0101](../decisions/0101-ci-signs-the-android-release-on-a-tag.md)).
+  `-Pabis=arm64-v8a,x86_64` adds the emulator's.
 
 ## Building the core in
 
@@ -1146,4 +1147,7 @@ Not observed:
   code. The spike ran a debug build only; the first minified build has to find the keep
   rules they need.
 - **A run on a 16 KB system**, on an emulator image that boots or a device set to 16 KB.
-- **Which ABIs ship** besides `arm64-v8a`, and **release signing**.
+- **Release signing** is decided and not built: CI signs the APK when a tag `v*` is
+  pushed, in a workflow of its own that holds the key
+  ([decision 0101](../decisions/0101-ci-signs-the-android-release-on-a-tag.md)). The
+  slice `android-release-signing` builds it.

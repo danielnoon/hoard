@@ -89,13 +89,20 @@ class PairingTest {
         assertEquals(listOf(address, "http://10.0.0.6:4673"), core.state().libraries.single().addresses)
     }
 
+    /** As the catalog's `library_address`, `address_or` and `address_or_apart` say it. */
+    private fun inWords(addresses: AddressesInWords) =
+        placeInWords(addresses, { host, port -> "$host, port $port" }, { a, b -> "$a or $b" }, { a, b -> "$a, or $b" })
+
     @Test
     fun several_addresses_are_said_with_their_port_once_when_they_share_it() {
         val shared = addressesInWords(listOf("http://100.101.12.7:4673", "http://192.168.1.20:4673"))
         assertEquals(listOf("100.101.12.7", "192.168.1.20"), shared.each.map { it.host })
         assertEquals(4673, shared.sharedPort)
+        assertEquals("100.101.12.7 or 192.168.1.20, port 4673", inWords(shared))
         val apart = addressesInWords(listOf("http://100.101.12.7:4673", "https://hoard.example"))
         assertNull(apart.sharedPort)
+        assertEquals("100.101.12.7, port 4673, or hoard.example, port 443", inWords(apart))
+        assertEquals("10.0.0.5, port 4673", inWords(addressesInWords(listOf(address))))
     }
 
     @Test

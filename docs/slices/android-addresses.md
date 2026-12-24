@@ -61,8 +61,9 @@ Approved by the owner, 2026-12-23. Read against the code the same day; steps 6 a
 made exact where the code showed two ways to keep an old token (the player out of sight;
 what is remembered by URL alone). No goal or check changed.
 
-Steps 1 to 8 written (2026-12-23); the host tests of the changed classes not yet run.
+Steps 1 to 9 done (2026-12-23); the host tests of the changed classes pass. The device
+check is the owner's. android-screens.md needed no change.
 
 ## Next step
 
-Run those tests, then step 9 (android.md, android-screens.md).
+Push and read CI's `android` job, then review.

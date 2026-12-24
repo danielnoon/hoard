@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -48,6 +49,7 @@ fun PairingProblemScreen(
     onBack: () -> Unit,
 ) {
     BackHandler(enabled = blockBack) {}
+    val resources = LocalResources.current
     @DrawableRes val icon: Int
     val title: String
     val body: String
@@ -73,7 +75,13 @@ fun PairingProblemScreen(
         is Problem.NoAnswer -> {
             icon = R.drawable.cloud_off
             title = stringResource(R.string.no_answer_title)
-            body = stringResource(R.string.no_answer_body, placeOf(addressesInWords(problem.addresses)))
+            val place = placeInWords(
+                addressesInWords(problem.addresses),
+                { host, port -> resources.getString(R.string.library_address, host, port) },
+                { first, last -> resources.getString(R.string.address_or, first, last) },
+                { first, last -> resources.getString(R.string.address_or_apart, first, last) },
+            )
+            body = stringResource(R.string.no_answer_body, place)
         }
         is Problem.LocalNetwork -> {
             val where = addressInWords(problem.address)
@@ -146,19 +154,4 @@ fun PairingProblemScreen(
             }
         }
     }
-}
-
-/** The addresses as the no-answer page says them: the hosts joined by "or", the port once when they share it. */
-@Composable
-private fun placeOf(addresses: AddressesInWords): String {
-    val shared = addresses.sharedPort
-    val each = if (shared != null) {
-        addresses.each.map { it.host }
-    } else {
-        addresses.each.map { stringResource(R.string.library_address, it.host, it.port) }
-    }
-    val join = if (shared != null) R.string.address_or else R.string.address_or_apart
-    var place = each.firstOrNull().orEmpty()
-    for (next in each.drop(1)) place = stringResource(join, place, next)
-    return if (shared != null) stringResource(R.string.library_address, place, shared) else place
 }

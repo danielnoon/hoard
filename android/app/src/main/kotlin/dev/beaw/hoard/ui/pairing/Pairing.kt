@@ -101,6 +101,21 @@ fun addressesInWords(addresses: List<String>): AddressesInWords {
     return AddressesInWords(each, each.map { it.port }.distinct().singleOrNull())
 }
 
+/**
+ * The addresses as the no-answer page says them: the hosts joined by [or] and the port once
+ * when they share it, else each host with its port, joined by [orApart].
+ */
+fun placeInWords(
+    addresses: AddressesInWords,
+    hostAndPort: (String, Int) -> String,
+    or: (String, String) -> String,
+    orApart: (String, String) -> String,
+): String {
+    val shared = addresses.sharedPort
+    if (shared == null) return addresses.each.map { hostAndPort(it.host, it.port) }.reduceOrNull(orApart).orEmpty()
+    return hostAndPort(addresses.each.map { it.host }.reduce(or), shared)
+}
+
 /** The listed library with the [id] a look said pairing would replace (`CodeLook.replaces`), if any. */
 fun alreadyPaired(state: LibrariesState, id: String?): LibraryEntry? =
     state.libraries.firstOrNull { it.id == id }

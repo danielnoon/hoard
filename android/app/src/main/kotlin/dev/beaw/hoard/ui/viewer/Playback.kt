@@ -20,6 +20,8 @@ import dev.beaw.hoard.flows.states
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -103,22 +105,24 @@ data class PlayedFile(val url: String, val headers: Map<String, String>) {
  * loading threads, which wait up to [wait] for a file that has no token yet.
  */
 class PlaybackFiles(private val wait: Duration = 10.seconds) {
-    private val lock = Object()
+    private val lock = ReentrantLock()
+    private val changed = lock.newCondition()
     private var id: String? = null
     private var files: Map<String, PlayedFile> = emptyMap()
 
     /** What [request] may fetch, in place of what was set before; null: nothing. */
-    fun set(request: PlayRequest?) = synchronized(lock) {
+    fun set(request: PlayRequest?) = lock.withLock {
         id = request?.id
         files = request?.let(::filesOf).orEmpty()
-        lock.notifyAll()
+        changed.signalAll()
     }
 
     /** The core's newer addresses and headers for the item set; another item's [request] is ignored. */
-    fun update(request: PlayRequest) = synchronized(lock) {
-        if (request.id != id) return@synchronized
-        files = filesOf(request)
-        lock.notifyAll()
+    fun update(request: PlayRequest) = lock.withLock {
+        if (request.id == id) {
+            files = filesOf(request)
+            changed.signalAll()
+        }
     }
 
     /**
@@ -126,15 +130,13 @@ class PlaybackFiles(private val wait: Duration = 10.seconds) {
      * no token came for it in [wait]. While the core has no address in use it waits for one,
      * and ends at once, with [InterruptedException], when the thread is interrupted.
      */
-    fun fileFor(url: String): PlayedFile? = synchronized(lock) {
+    fun fileFor(url: String): PlayedFile? = lock.withLock {
         val path = filePath(url)
-        val deadline = System.nanoTime() + wait.inWholeNanoseconds
+        var left = wait.inWholeNanoseconds
         var file = files[path]
         while (file != null && !file.authorized) {
-            val left = deadline - System.nanoTime()
-            if (left <= 0) return@synchronized null
-            // Rounded up: a wait of 0 ms would be for ever.
-            lock.wait(left / 1_000_000 + 1)
+            if (left <= 0) return null
+            left = changed.awaitNanos(left)
             file = files[path]
         }
         file

@@ -103,9 +103,9 @@ None yet.
 
 ## State
 
-Steps 1 and 2 are built (sidebar, navigation, the Trash's strings). 3 to 8 are not, but
-for the strings already in the catalogue.
+Steps 1 to 4 are built (sidebar, navigation, header, the row above the grid). 5 to 8 are
+not, but for the strings already in the catalogue.
 
 ## Next step
 
-Step 3, the header.
+Step 5, the order.

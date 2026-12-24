@@ -1384,9 +1384,10 @@ impl GridPage {
         self.row.set_line(None);
         let has_row = matches!(
             state.place,
-            Place::Tags | Place::Tag { .. } | Place::Collection { .. }
+            Place::Tags | Place::Tag { .. } | Place::Collection { .. } | Place::Trash
         );
-        let read = state.place == Place::Tags || state.name.is_some();
+        let read = matches!(state.place, Place::Tags | Place::Trash) || state.name.is_some();
+        self.row.set_count_leads(state.place == Place::Trash);
         // A place with no row of its own still has one while it holds the scope switch.
         self.row
             .set_visible((has_row && read) || self.row.has_visible_start());

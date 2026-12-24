@@ -121,6 +121,12 @@ fn came_back(was_ready: bool, before: &LibraryState, now: &LibraryState) -> bool
     was_ready && *before != LibraryState::Ready && *now == LibraryState::Ready
 }
 
+/// Whether the header has the search of `place`: the Trash cannot be searched, and has
+/// its title where the entry is elsewhere (docs/design/interaction.md, Search).
+fn searchable(place: shell::Place) -> bool {
+    place != shell::Place::Trash
+}
+
 /// Whether the user's role can add, once the role is read.
 fn can_add(state: &ShellState) -> Option<bool> {
     state.role.map(|_| state.abilities.add)
@@ -206,6 +212,12 @@ struct Content {
     /// What the viewer's plain wheel does, shared with the application's setting.
     scroll_wheel: Rc<Cell<ScrollWheel>>,
     view_options: Rc<ViewOptions>,
+    /// The title of a place that cannot be searched, where the entry is in a header that
+    /// has no title of its own.
+    place_title: adw::WindowTitle,
+    /// What holds the narrow header's search button, whose own visibility is the
+    /// breakpoint's.
+    search_slot: gtk::Box,
     /// The search entry and its scope switch: one widget each, moved between the
     /// header, the row above the grid and the search bar as the width changes.
     entry: gtk::Entry,
@@ -426,8 +438,10 @@ impl Content {
         self.place_scope();
         self.sync_search();
         // Under 500 sp the bar closes with the search, unless the cursor is in the entry
-        // (the clear button keeps it open).
-        if self.width.get() == Width::Narrow && !self.search_shown() && !self.entry_focused() {
+        // (the clear button keeps it open), and in a place with no search.
+        if self.width.get() == Width::Narrow
+            && (!searchable(place) || !self.search_shown() && !self.entry_focused())
+        {
             self.syncing.set(true);
             self.search_bar.set_search_mode(false);
             self.syncing.set(false);
@@ -911,7 +925,9 @@ impl Content {
         self.syncing.set(true);
         self.arrange();
         // Under 500 sp a search or the keyboard in the entry has the bar open.
-        let open = width == Width::Narrow && (focused || self.search_shown() || self.has_waiting());
+        let open = width == Width::Narrow
+            && searchable(self.location.borrow().place)
+            && (focused || self.search_shown() || self.has_waiting());
         self.search_bar.set_search_mode(open);
         self.syncing.set(false);
         self.entry.set_position(position);
@@ -1303,8 +1319,14 @@ impl Content {
     /// Brings what the search's widgets show up to date: whether the entry takes text, the
     /// switch and its place's name, and the underline.
     fn refresh_search_ui(&self) {
-        let searchable = self.shown_state().is_some_and(|state| state.searchable);
-        self.entry.set_sensitive(searchable);
+        let takes_text = self.shown_state().is_some_and(|state| state.searchable);
+        self.entry.set_sensitive(takes_text);
+        let has_search = searchable(self.location.borrow().place);
+        self.entry.set_visible(has_search);
+        self.search_slot.set_visible(has_search);
+        self.place_title.set_visible(!has_search);
+        self.place_title
+            .set_title(&Self::title_of(&self.location.borrow()));
         let front = self.front_state();
         // A search waiting dims the place's page, and a mistake of it shows in its row.
         if let Some(grid) = &*self.grid.borrow() {
@@ -1329,11 +1351,11 @@ impl Content {
             };
             grid.set_waiting(dim, line);
         }
-        let visible = front.as_ref().is_some_and(search::scope_shown);
+        let visible = has_search && front.as_ref().is_some_and(search::scope_shown);
         // Over 700 sp the switch fades in at the header's start, and the entry stays where
         // it is (owner, 2026-12-12).
         if self.width.get() == Width::Wide {
-            self.scope.set_visible(true);
+            self.scope.set_visible(has_search);
             self.scope_reveal.set_reveal_child(visible);
         } else {
             self.scope.set_visible(visible);
@@ -1399,7 +1421,7 @@ impl Content {
     /// opening the search bar under 500 sp. `everywhere` sets the scope when given;
     /// `select` selects the text a search shown has.
     fn open_search(&self, everywhere: Option<bool>, select: bool) {
-        if !self.entry.is_sensitive() {
+        if !self.entry.is_sensitive() || !searchable(self.location.borrow().place) {
             return;
         }
         if self.width.get() == Width::Narrow {
@@ -1424,7 +1446,7 @@ impl Content {
 
     /// A printable key typed in the grid: it is entered at the end of the entry.
     fn typed(&self, typed: char) {
-        if !self.entry.is_sensitive() {
+        if !self.entry.is_sensitive() || !searchable(self.location.borrow().place) {
             return;
         }
         self.open_search(None, false);
@@ -1675,7 +1697,13 @@ impl Window {
         content_header.pack_start(&scope_reveal);
         let view_options = Rc::new(ViewOptions::new());
         content_header.pack_end(view_options.button());
-        content_header.pack_end(&search_button);
+        let search_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        search_slot.append(&search_button);
+        content_header.pack_end(&search_slot);
+        let place_title = adw::WindowTitle::new("", "");
+        place_title.set_hexpand(true);
+        place_title.set_visible(false);
+        search_box.append(&place_title);
         let content_view = adw::ToolbarView::new();
         content_view.add_top_bar(&content_header);
         content_view.add_top_bar(&search_bar);
@@ -1732,6 +1760,8 @@ impl Window {
             on_viewer_repeat: Box::new(on_viewer_repeat),
             scroll_wheel,
             view_options: view_options.clone(),
+            place_title,
+            search_slot,
             entry: entry.clone(),
             suggestions: OnceCell::new(),
             scope: scope.clone(),
@@ -2667,6 +2697,20 @@ mod tests {
     use super::*;
     use hoard_core::libraries::LibraryRole;
     use hoard_core::shell::{Abilities, ShellConnection};
+
+    #[test]
+    fn every_place_but_the_trash_can_be_searched() {
+        for place in [
+            shell::Place::All,
+            shell::Place::Inbox,
+            shell::Place::Tags,
+            shell::Place::Tag { id: 1 },
+            shell::Place::Collection { id: 1 },
+        ] {
+            assert!(searchable(place), "{place:?}");
+        }
+        assert!(!searchable(shell::Place::Trash));
+    }
 
     #[test]
     fn a_grid_stays_under_a_banner_while_the_library_is_not_running() {

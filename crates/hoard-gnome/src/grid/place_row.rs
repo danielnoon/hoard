@@ -1,5 +1,6 @@
-//! The row above a collection's, a tag's or the Tags grid: the path bar at its start and
-//! the count at its end (docs/design/gnome-screens.md, The row above the grid).
+//! The row above a collection's, a tag's, the Tags or the Trash's grid: the path bar at
+//! its start and the count at its end, or in the Trash, which has no path, the count at
+//! its start (docs/design/gnome-screens.md, The row above the grid).
 //!
 //! Both are widgets of the app's own that place their children by hand: the path folds
 //! its leading parts into a "…" menu when it is wider than its room, and the count
@@ -297,6 +298,8 @@ mod row_imp {
         pub main: gtk::Label,
         pub suffix: gtk::Label,
         pub last: gtk::Label,
+        /// Whether the count stands at the row's start, in place of the path.
+        pub count_leads: Cell<bool>,
         /// Whether the line is shown in place of the path.
         pub searching: Cell<bool>,
         /// The widget at the row's start, before the path or the line.
@@ -381,14 +384,15 @@ mod row_imp {
             let path = self.path.borrow();
             let Some(path) = &*path else { return };
             let searching = self.searching.get();
-            path.set_child_visible(!searching);
+            let leads = self.leads();
+            path.set_child_visible(!searching && !leads);
             self.line.set_child_visible(searching);
             let lead = self.lead();
             let (_, natural, _, _) = lead.measure(gtk::Orientation::Horizontal, -1);
             let start = self.start_width();
             let count = self.count_width();
             let show = count > 0 && fits(start + natural, count, SPACING, width);
-            self.count.set_child_visible(show);
+            self.count.set_child_visible(show || leads);
             let rtl = self.obj().direction() == gtk::TextDirection::Rtl;
             let at = |x: i32, wide: i32| {
                 Some(
@@ -416,9 +420,16 @@ mod row_imp {
     }
 
     impl PlaceRow {
-        /// What fills the row after the start: the path, or a search's line.
+        /// Whether the count is what fills the row after the start.
+        fn leads(&self) -> bool {
+            self.count_leads.get() && !self.searching.get()
+        }
+
+        /// What fills the row after the start: the path, the count, or a search's line.
         fn lead(&self) -> gtk::Widget {
-            if self.searching.get() {
+            if self.leads() {
+                self.count.clone().upcast()
+            } else if self.searching.get() {
                 self.line.clone().upcast()
             } else {
                 self.path
@@ -438,9 +449,9 @@ mod row_imp {
             }
         }
 
-        /// The count's natural width, none with no count.
+        /// The natural width of the count at the row's end, none with no count there.
         fn count_width(&self) -> i32 {
-            if self.count.label().is_empty() {
+            if self.leads() || self.count.label().is_empty() {
                 return 0;
             }
             self.count.measure(gtk::Orientation::Horizontal, -1).1
@@ -483,6 +494,18 @@ impl PlaceRow {
             path.set(parts);
         }
         imp.count.set_label(count.as_deref().unwrap_or_default());
+        self.queue_resize();
+    }
+
+    /// Puts the count at the row's start, dimmed as at its end, or back there.
+    pub fn set_count_leads(&self, leads: bool) {
+        let imp = self.imp();
+        if imp.count_leads.replace(leads) == leads {
+            return;
+        }
+        // Where the path's labels and a search's line start.
+        imp.count.set_margin_start(if leads { 6 } else { 0 });
+        imp.count.set_xalign(if leads { 0.0 } else { 1.0 });
         self.queue_resize();
     }
 

@@ -13,7 +13,7 @@ How the repository is built, checked and merged.
 | `windows/` | The Windows app's C# solution and its package manifest, once it is begun ([below](#windows)) |
 | `strings/` | `catalog.toml`, every user-facing string ([strings.md](strings.md)) |
 | `deny.toml` | The rules cargo-deny checks dependencies against: licences, bans, sources |
-| `.github/` | The CI workflow, its path-filter script, the pull request template, Dependabot's configuration |
+| `.github/` | The workflows (CI, [signing the Android release](#signing-the-android-release)), their scripts, the pull request template, Dependabot's configuration |
 
 Every crate inherits version, edition (2024), licence and repository from
 `[workspace.package]` in the root `Cargo.toml`. `Cargo.lock` is committed.
@@ -116,6 +116,9 @@ with `avdmanager create avd -n hoard-api37 -k "system-images;android-37.0;google
 - A screenshot is `adb exec-out screencap -p > shot.png`. Dark mode is
   `adb shell cmd uimode night yes`; a window 600 dp or wider is
   `adb shell wm size 2400x1080` (or `wm size reset`).
+- A 16 KB system is
+  `system-images;android-37.2;google_apis_ps16k;x86_64` ([android.md](android.md#16-kb-page-size)),
+  2.3 GB to download and 8.2 GB unpacked; it is installed when needed and removed after.
 - The debug APK for the emulator needs its ABI:
   `./gradlew assembleDebug -Pabis=arm64-v8a,x86_64`, with the Rust target
   `x86_64-linux-android` installed.
@@ -316,7 +319,7 @@ request, which is open as a draft from the track's first push.
 | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | `test` | `cargo test --workspace --locked` |
 | `deny` | `cargo deny --all-features check licenses bans sources` ([below](#dependency-checks)) |
-| `android` | `cargo xtask android`: `./gradlew assembleDebug` in `android/`, then a check that the APK holds the core's library and the [16 KB page-size check](android.md#16-kb-page-size) on it, then `./gradlew testHttpTestingUnitTest`, the [HTTP contract suite](android.md#the-contract-suite-from-kotlin) against the OkHttp client on the host's JVM |
+| `android` | `cargo xtask android`: `./gradlew assembleDebug` in `android/`, then a check that the APK holds the core's library and the [16 KB page-size check](android.md#16-kb-page-size) on it, the same for the minified APK of `./gradlew assembleRelease`, then `./gradlew testHttpTestingUnitTest`, the [HTTP contract suite](android.md#the-contract-suite-from-kotlin) against the OkHttp client on the host's JVM |
 | `slices` | `docs/slices/` holds no files |
 
 - `--skip <step>` leaves a step out and may be repeated.
@@ -364,8 +367,8 @@ request, which is open as a draft from the track's first push.
   `cargo check` once to update the lock file.
 - The `slices` step is enforced when the checked-out branch is `main` or when
   `--for-main` is given. On a track's branch without the flag it reports itself skipped,
-  because a slice file is meant to exist there. CI gives `--for-main` on `main` and on
-  a pull request that is ready for review, and leaves it out on a draft
+  because a slice file is meant to exist there. CI gives `--for-main` on `main`, on
+  a tag and on a pull request that is ready for review, and leaves it out on a draft
   ([CI](#ci) says how it tells).
 
 ### Dependency checks
@@ -451,19 +454,24 @@ new sleep carries its own. The lint cannot see an absence wait written as a shor
 
 ## CI
 
-Two workflows. `.github/workflows/publish-flatpak.yml` publishes what a passed run of the
-first built on `main` ([the Flatpak remote](#the-flatpak-remote)). The first,
-`.github/workflows/ci.yml`, is the check: it runs on every pull request, drafts included,
-and on every push to `main`. It runs when a pull request is opened or reopened, at each
+Three workflows. `.github/workflows/ci.yml` is the check: it runs on every pull request,
+drafts included, on every push to `main` and on every push of a tag `v*`. The other two
+start from a passed run of it: `.github/workflows/publish-flatpak.yml` publishes what a run
+on `main` built ([the Flatpak remote](#the-flatpak-remote)), and
+`.github/workflows/sign-android.yml` signs what a tag's run built
+([the Android release](#signing-the-android-release)). CI runs when a pull request is opened or reopened, at each
 push to it, and when a draft is marked ready. Third-party actions are pinned by commit hash. A new push to a pull request
-cancels the run still in progress for it; a run on `main` is never cancelled.
+cancels the run still in progress for it; a run on `main` or on a tag is never cancelled
+by a newer push. A tag's run restores and saves no cache, so it is slower
+([why](#signing-the-android-release)). A tag's run and the run of the commit it names do
+not cancel each other: the concurrency group of a push is its ref and its commit.
 
 | Job | Runs | Does |
 |---|---|---|
 | `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main` |
 | `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest and pulled through `mirror.gcr.io`, with the GTK and libadwaita development packages ([Flatpak](#flatpak)) and `dbus-daemon` ([Build environment](#build-environment)) |
 | `deny` | Always | The `deny` step's command, run by cargo-deny's release binary at the version `CARGO_DENY_VERSION` names, against the same `deny.toml` |
-| `android` | When `changes` says so | `cargo xtask android`: builds the debug APK, checks it for 16 KB page size, and runs the HTTP contract suite on the JVM. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
+| `android` | When `changes` says so | `cargo xtask android`: builds the debug and release APKs, checks each for 16 KB page size, and runs the HTTP contract suite on the JVM. Then tests [the signing script](#signing-the-android-release) on the release APK with a throwaway key, and uploads the unsigned APK and its `mapping.txt` as the run artifact `hoard-android-unsigned`. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
 | `flatpak-sources` | When `changes` says `gnome` | `cargo xtask flatpak-sources`, uploaded as a run artifact |
 | `flatpak` | When `changes` says `gnome` | Builds `flatpak/dev.beaw.Hoard.yml` offline in the pinned GNOME 51 image, fails unless `hoard-gnome` and `hoard-server` are in `/app/bin`, runs `hoard-server --help` inside the build, and uploads the bundle as a run artifact |
 | `flatpak-remote` | When `changes` says `gnome` | Runs `.github/scripts/test-flatpak-remote.sh` with that bundle, on the plain runner: publishes to a web server on the runner with a key made for the run, and installs and updates from it ([the Flatpak remote](#the-flatpak-remote)) |
@@ -533,11 +541,9 @@ Seen in pull requests' runs on 2026-12-24:
   `main` whose CI run passed, republished after every push to it. `stable` is to be the
   build of the newest tag `v*`, republished only when such a tag is pushed. A tag alone
   does it; there is no GitHub Release.
-- **What `stable` still needs.** The CI workflow gains a trigger, a push of a tag `v*`,
-  and runs every job on it as it does on `main`, so `stable` is a build that run
-  checked. A tag's run and the run of the commit it names must not cancel each other,
-  which the workflow's concurrency group, keyed on the commit, would do today. The
-  publishing workflow's condition, which admits `main` alone, learns of tags.
+- **What `stable` still needs.** CI already runs every job on a push of a tag `v*`, as it
+  does on `main`, so `stable` will be a build that run checked. The publishing workflow's
+  condition, which admits `main` alone, learns of tags.
 - **What a pull request gets** is unchanged: the bundle as a run artifact. Nothing of a
   pull request is published.
 - **Publishing is a workflow of its own**, `.github/workflows/publish-flatpak.yml`,
@@ -693,6 +699,125 @@ desktop, and the phone's app works with its server (a library is updated before 
 app that needs it). Nothing checks either. What happens when an app and a library
 differ in version is [open](README.md#open-questions).
 
+### Signing the Android release
+
+A pushed tag `v*` leaves the release APK, signed with the owner's key, as a run artifact
+([decision 0102](../decisions/0102-ci-signs-the-android-release-on-a-tag.md)). A release
+is two commands, on a commit that is or was `main`'s tip: `git tag v<version> <commit>` and
+`git push origin v<version>`.
+
+**Not yet seen (2026-12-24):** a run of the signing workflow. GitHub starts it only from
+`main`'s copy of its file, so what is below about its start, the environment and its
+secrets rests on GitHub's documentation as read that day. Seen: the shell steps run by hand
+on real commits and a throwaway key, but for the download; and, in another public
+repository's run list, that a tag push's run carries the tag's name as `head_branch`.
+
+- **What starts it.** `.github/workflows/sign-android.yml` starts when a run of the CI
+  workflow ends (`workflow_run`). GitHub runs it from the copy of its file on `main`, with
+  `main` as its ref, whatever commit the finished run was of. Its job goes on only when that
+  run was of `ci.yml` in this repository, passed, was of a push, and was of a ref whose
+  name starts with `v`. Then the run's commit must have been a tip of `main`: `main` as it is
+  or as an earlier pull request's merge left it (`git rev-list --first-parent`). Otherwise
+  the job fails before the key is read. A commit of a merged branch is refused, although
+  `main` holds it as an ancestor: the branch may have taken back what that commit did before
+  it merged. Rerunning a tag's CI run, once it passes, signs again.
+- **The tag's name** is in the APK's file name, so it may hold letters, digits, `.`, `_`
+  and `-` only. Any other fails the job, also before the key is read. More than three tags
+  pushed at once start nothing: GitHub makes no event for them.
+- **What is signed** is the APK the tag's own CI run uploaded. The job treats it as data and
+  runs no code of the build.
+- **The script**, `.github/scripts/sign-apk.sh`, signs with the newest released `apksigner`
+  of the runner image's Android SDK, reads the certificate back from the signed APK, and
+  compares its SHA-256 fingerprint with the one written in the workflow. Any failure leaves
+  no signed APK. With `minSdk` 31 the APK carries a v3 signature alone.
+  `.github/scripts/test-sign-apk.sh <unsigned>` tests it with a key it makes and removes; CI
+  runs that whenever the `android` job runs.
+- **What it leaves**: the artifact `hoard-android-signed` on the run of `sign-android`, with
+  `hoard-<tag>-arm64-v8a.apk` and the `mapping.txt` that reads that build's stack traces.
+  Downloading it needs a GitHub login, and it expires (after 90 days by default).
+- **Who can reach the key.** It is two secrets of the environment `android-release`, whose
+  rule admits only the branch `main`. A secret of an environment reaches only a job that
+  names the environment, in a run on a ref the rule admits. Only the signing job names it,
+  and in it only the step that signs is given the secrets; the key's file is removed before
+  the APK is uploaded, whether signing passed or not. The job checks out `main`'s copy
+  alone, and its token can read the repository and its runs and write nothing. CI's
+  `android` job, which runs the build, has no key, and a fork's run gets no secret.
+- **What the other steps of the signing job could do.** Giving the secrets to one step is no
+  wall between steps: GitHub's documentation says that secrets a workflow refers to can be
+  taken from the runner's memory by an attacker who runs code on it. So what keeps them
+  from the job's two actions, `checkout` and `upload-artifact`, is that both are GitHub's
+  own and pinned to a full commit hash, which GitHub's documentation advises.
+- **What this rests on.** `main`'s protection: whoever can merge a changed signing workflow
+  can read the key, and an administrator can lift the rules. And push access: whoever can
+  push a tag can have any past tip of `main` signed.
+- **No cache on a tag.** GitHub keeps a cache under the tag's name. A tag pushed on another
+  commit and then moved to `main` would restore what the first run saved, and code that was
+  never on `main` could be signed. So no job of CI restores or saves a cache on a tag:
+  rust-cache's step is skipped, setup-gradle has `cache-disabled` and flatpak-builder has
+  `cache: false`. That is every job, because the jobs of a run share its artifacts, the
+  unsigned APK among them. A step that brings a new cache needs the same condition.
+
+#### The owner's steps for the Android key
+
+Once, by the owner, in a terminal no session reads. They need `gh`, logged in as the
+repository's administrator, and `keytool`, from a JDK; the development container has both.
+Steps 1 to 4 were done on 2026-12-24, and seen through GitHub's API: the environment admits
+the branch `main` alone, and both secrets are the environment's and not the repository's.
+The certificate's fingerprint is in the workflow. That the fingerprint is of the key in the
+secret is shown only by the first signing.
+
+1. Make the environment, and the rule that admits the branch `main` alone:
+
+   ```sh
+   gh api --method PUT repos/danielnoon/hoard/environments/android-release \
+     -F 'deployment_branch_policy[protected_branches]=false' \
+     -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api --method POST repos/danielnoon/hoard/environments/android-release/deployment-branch-policies \
+     -f name=main -f type=branch
+   ```
+
+2. Make the key, outside any repository. It asks for a new password, twice; plain letters,
+   digits and signs are safest:
+
+   ```sh
+   mkdir -m 700 ~/hoard-release-key
+   keytool -genkeypair -keystore ~/hoard-release-key/hoard-release.p12 -storetype PKCS12 \
+     -alias hoard -keyalg RSA -keysize 4096 -validity 10950 -dname "CN=Hoard"
+   ```
+
+3. Read the certificate's fingerprint, and give the line that starts with `SHA256:` to the
+   session. It is public; the file and the password are not. Run it as it is: with its
+   output piped elsewhere, `keytool` can show the password as it is typed.
+
+   ```sh
+   keytool -list -v -keystore ~/hoard-release-key/hoard-release.p12
+   ```
+
+4. Add the two secrets. The second command asks for the password:
+
+   ```sh
+   base64 -w0 ~/hoard-release-key/hoard-release.p12 \
+     | gh secret set ANDROID_KEYSTORE --env android-release --repo danielnoon/hoard
+   gh secret set ANDROID_KEYSTORE_PASSWORD --env android-release --repo danielnoon/hoard
+   ```
+
+5. See that the rule is `main` alone and that both secrets are there, by name:
+
+   ```sh
+   gh api repos/danielnoon/hoard/environments/android-release/deployment-branch-policies \
+     --jq '.branch_policies[] | .type + " " + .name'
+   gh secret list --env android-release --repo danielnoon/hoard
+   ```
+
+6. Copy `hoard-release.p12` to a disk that is kept offline, and write the password down
+   apart from it. Read the copy back with the command of step 3 and its path; the
+   fingerprint must be the same. A lost key cannot be replaced: installed copies could never
+   be updated again. Then delete the file from this computer:
+
+   ```sh
+   rm -r ~/hoard-release-key
+   ```
+
 ### The Android job's toolchain
 
 The same pieces as [locally](#android-toolchain), from the runner's side (owner's
@@ -721,7 +846,7 @@ or `.github/`. The Gradle tasks' lists of Rust inputs name the same crates. A se
 A change triggers the `flatpak-sources`, `flatpak` and `flatpak-remote` jobs (`gnome`) when it touches
 `hoard-gnome`, `hoard-server`, `hoard-core`, `hoard-api`, `hoard-query`, `flatpak/`,
 `strings/`, `xtask/`, the root Cargo files, the toolchain pin, `.cargo/` or `.github/`.
-An Android-only change does not. On `main`
+An Android-only change does not. On `main` and on a tag
 every job runs: the script is called with `--all`, so a passed run always has a bundle to
 publish.
 

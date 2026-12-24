@@ -316,7 +316,7 @@ const TYPE_NAMES: &[(&str, &str)] = &[
 ];
 
 /// What the convertible formats whose extension in capitals is not their name are
-/// called, by extension: the probe gives some of them, such as JPEG XL, no media type.
+/// called, by extension, for a file whose media type is not known.
 const EXTENSION_NAMES: &[(&str, &str)] = &[("jxl", "JPEG XL"), ("tif", "TIFF"), ("hif", "HEIF")];
 
 /// What a file's type is called: from its media type if the table knows it, else from its

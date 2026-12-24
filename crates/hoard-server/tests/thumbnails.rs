@@ -226,21 +226,6 @@ fn thumbnail_files(server: &TestServer, blob: &str) -> [PathBuf; 2] {
     [256, 512].map(|size| dir.join(format!("{hex}-{size}.avif")))
 }
 
-/// Every blob in the store, as `b3:<hex>`.
-fn all_blobs(server: &TestServer) -> Vec<String> {
-    let root = server.library().join("blobs/b3");
-    let mut found = Vec::new();
-    for shard in std::fs::read_dir(root).unwrap() {
-        for file in std::fs::read_dir(shard.unwrap().path()).unwrap() {
-            found.push(format!(
-                "b3:{}",
-                file.unwrap().file_name().to_str().unwrap()
-            ));
-        }
-    }
-    found
-}
-
 /// What ffprobe says of the streams of `path`: a list of (codec, width, height, pix_fmt).
 fn streams(path: &Path) -> Vec<(String, u64, u64, String)> {
     let out = Command::new("ffprobe")
@@ -273,15 +258,12 @@ fn size_of(path: &Path) -> (u64, u64) {
     (*width, *height)
 }
 
-/// Commits `bytes` and returns (the item's ID, its first blob).
+/// Commits `bytes` and returns (the item's ID, its page's blob).
 async fn committed(server: &TestServer, bytes: &[u8]) -> (String, String) {
-    let before = all_blobs(server);
     let id = commit(server, bytes, None).await;
-    let blob = all_blobs(server)
-        .into_iter()
-        .find(|blob| !before.contains(blob))
-        .unwrap_or_else(|| all_blobs(server).pop().unwrap());
-    (id, blob)
+    let item = server.get(&format!("/api/items/{id}")).await.json();
+    let blob = &item["pages"][0]["versions"][0]["blob"];
+    (id, blob.as_str().unwrap().to_owned())
 }
 
 fn png(dir: &Scratch, name: &str, size: &str) -> Vec<u8> {

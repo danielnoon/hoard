@@ -161,9 +161,10 @@ downloaded and committed.
 
 ## State
 
-Approved by the owner, 2026-12-23. Nothing built yet. Found while planning: the probe stores 512 by
-512, one tile, as an iPhone HEIC's size.
+Built, 2026-12-23: every step of the plan. The crate's unit tests and `tests/probe.rs`,
+`convert.rs`, `thumbnails.rs`, `items.rs`, `ingest.rs` and `media.rs` pass locally, as do
+its lints and `cargo deny check licenses bans sources`. Not run: CI.
 
 ## Next step
 
-Step 1 of the plan: the samples.
+The orchestrator's check and review, then CI on the pushed head commit.

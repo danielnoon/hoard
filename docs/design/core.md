@@ -1124,8 +1124,8 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
   library holds. For one item it is `None` until read. `type_name` is from a table of the media
   types the probe knows, the convertible formats' included (PNG, JPEG, JPEG XL, HEIC,
   HEIF, TIFF, ICO, Matroska, ...), else the file name's extension: named for the
-  convertible formats whose capitals are not their name (`jxl` is JPEG XL, as the probe
-  gives a JPEG XL file no media type; `tif` TIFF; `hif` HEIF), in capitals otherwise;
+  convertible formats whose capitals are not their name (`jxl` is JPEG XL, `tif` TIFF,
+  `hif` HEIF), in capitals otherwise;
   else `None`. The file is always in the [set](server.md#formats), so every platform shows
   it. `kind` is one of the four kinds (`ItemKind`: `Image`, `Animation`, `Video`,
   `Audio`), with `Other` only what a kind this build does not know becomes.

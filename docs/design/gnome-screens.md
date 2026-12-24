@@ -793,8 +793,9 @@ language as GStreamer reports it, or "Track 2" when it has none.
   `none` cursor on the media's toolbar view.
 - A sound shows its cover, or `audio-x-generic-symbolic` on a tinted square, with its
   title and description under it ([viewer-audio](mockups/gnome/viewer-audio.png) (1)).
-  Its header and controls do not hide. In M2 a sound has no cover attachment, so it
-  always shows the square (240 px, `#8f7ab3`, the class `hoard-viewer-sound-art`).
+  Its header and controls do not hide. As built it always shows the square (240 px,
+  `#8f7ab3`, the class `hoard-viewer-sound-art`): it does not read the cover attachment
+  yet.
 - A wait for the file or the stream of more than a second shows an `AdwSpinner` over
   the media ([viewer-states](mockups/gnome/viewer-states.png) (1)). For a video or a
   sound that is until the player first plays, and while it buffers after a seek;

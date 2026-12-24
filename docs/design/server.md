@@ -272,7 +272,8 @@ Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)), 
 ([Formats](#formats)), `purge` and `reconcile` (below). To come, each with its slice: fetch a URL, apply an
 image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 
-- **`probe`** (`hoard_server::probe`, `probe-and-metadata`, `format-set`, `refused-files`, `convert-pictures`): one job per
+- **`probe`** (`hoard_server::probe`, `probe-and-metadata`, `format-set`, `refused-files`,
+  `convert-pictures`, `probe-metadata`): one job per
   new item, enqueued alone by the commit that makes it, payload `{item, time_zone,
   device}`, `device` the one that committed the item (a payload without it reads as
   null); concurrency 2, the other settings the defaults. For a processing item it first
@@ -288,7 +289,12 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   payload's device and the item's sensitivity as `hidden`. A file that cannot be
   removed is logged and left to reconcile, and the job succeeds. Otherwise it reads every version of every page, sets each version's
   kind, media type, width, height and duration where they differ, and fills the item's
-  content date, title and artist where they are empty. In the same write it sets
+  content date, title, description, artist and rating where they are empty. For a
+  processing item whose first page is a sound and that has no `cover` attachment, it
+  takes the sound's embedded cover out once every page is judged, stores it holding the
+  store's `Pin` until its row is written, and adds the attachment in the same write,
+  which looks again that the item is there without one; a cover that cannot be taken out
+  or stored is logged, and the item goes on without it. In the same write it sets
   `versions.convertible` (migration `0019-originals`) on each default version it
   judged: 1 for a convertible file, 0 otherwise. For a ready item, which it never
   judges, it then publishes `items_changed` with `device: null` when it changed
@@ -972,7 +978,7 @@ measured, and a 10-bit encode's speed is not known.
   `ffmpeg`, which have to be installed beside the server and are found on the `PATH`.
   The GNOME runtime has them. A missing `ffprobe` fails a `probe` job for good, saying
   so.
-- **Probing, as built** (`probe-and-metadata`, `format-set`). The `probe` job runs
+- **Probing, as built** (`probe-and-metadata`, `format-set`, `probe-metadata`). The `probe` job runs
   `ffprobe -v error -print_format json -show_format -show_streams` on each version's file
   (60 seconds at most, then a retry). Its error exit, 1, or a zero exit with no report it
   can parse, means the file is not media, which is not a failure: a page's default
@@ -998,23 +1004,63 @@ measured, and a 10-bit encode's speed is not known.
     `animation`; the format `ico` is `image`. An animated WebP is reported as 0 by 0
     with no frame count, so for a `webp_pipe` file the probe reads the first 30 bytes:
     a `VP8X` header with the animation flag makes it `animation`, its width and height
-    the canvas. Duration, in milliseconds, is the format's, for video,
+    the canvas. An AVIF, HEIC or HEIF that is an `image` may be made of tiles, each a
+    stream of its own (an iPhone's are 512 by 512), so for these a second run,
+    `ffprobe -show_stream_groups`, is read for its first "Tile Grid" group, whose size
+    replaces the stream's; when that run fails (an `ffprobe` before 7.0 has no such
+    option) the stream's stays. Duration, in milliseconds, is the format's, for video,
     audio and animation. A media type comes from a table of format names (and, for
     Matroska, codecs: `video/webm` when all are VP8, VP9, AV1, Opus or Vorbis; for Ogg,
-    `video/ogg` when it has a picture stream); for a
+    `video/ogg` when it has a picture stream; for ASF, `audio/x-ms-wma` or
+    `video/x-ms-wmv` by the kind), which holds the convertible formats too; for a
     format not in the table the committed one stays.
+  - What a picture says of itself (`hoard_server::embedded`, for an `image` only) is read
+    in-process, each field from the first of these that has a value, trimmed, that is
+    not blank:
+
+    | Field | XMP | then IPTC | then EXIF |
+    |---|---|---|---|
+    | Title | `dc:title` | 2:05 | `XPTitle` |
+    | Description | `dc:description` | 2:120 | `ImageDescription` |
+    | Artist | `dc:creator`, all, joined with ", " | 2:80, all, joined with ", " | `Artist` |
+    | Rating | `xmp:Rating`, 1 to 5, a decimal rounded; 0 and -1 are none | | |
+
+    An XMP text in several languages gives its `x-default`, else its first. An
+    `ImageDescription` that cameras write by themselves ("SONY DSC", "OLYMPUS DIGITAL
+    CAMERA", DJI's `DCIM\` paths and the like, a constant list) is none. The date is
+    the EXIF's (below), then XMP's `exif:DateTimeOriginal` and `photoshop:DateCreated`,
+    IPTC's 2:55 with 2:60, and `xmp:CreateDate`; a part an XMP date lacks is the
+    earliest, and a date without an offset is read in the commit's zone.
+  - XMP is found in a JPEG (an APP1 segment; extended XMP is not read), a PNG (an `iTXt`
+    chunk that is not compressed), a WebP, a TIFF (tag 700) and a HEIF or AVIF (the
+    `meta` box's first item of type `application/rdf+xml`); IPTC in a JPEG (APP13,
+    joined over segments) and a TIFF (tag 33723). XMP in a GIF, an animation, a video or
+    a sound, and sidecar files, are not read. These files are anyone's: the reader seeks
+    to what it wants and checks every length against the file, a packet over 4 MiB is
+    none, a file is walked through 100,000 segments, chunks or boxes at most, and XMP
+    with a DTD, over 100,000 nodes or over 1000 namespace declarations is none (roxmltree
+    copies the list of namespaces in scope for each element that declares one, which
+    could take gigabytes). What does not parse says nothing, and is never an error.
   - A photo's EXIF is read in-process with kamadak-exif: `DateTimeOriginal`, else
     `DateTimeDigitized`, with its offset tag when present, else in the commit's zone
     (UTC without one) ([decision
     0045](../decisions/0045-a-zoneless-date-is-read-in-the-clients-zone.md)); an
     orientation of 5 to 8 swaps the width and height read. Anything else comes from
     ffprobe's tags, the format's then the first audio stream's, ignoring case: `title`,
-    `artist`, and a date, the first of these that parses: QuickTime's
+    `description` (then `com.apple.quicktime.description`), `artist`, and a date, the first of these that parses: QuickTime's
     `com.apple.quicktime.creationdate` (when the video was shot), a `date` that holds a
     moment, `creation_time` (when it was muxed), a `date` that is a year or a day. A
     moment is RFC 3339, or ISO 8601 with a `+hhmm` offset as Apple writes it; a year or a
-    day is midnight in the zone. XMP is not read; nor are a photo's title or
-    description, an album or cover art.
+    day is midnight in the zone. An album is not read. `ffprobe` names the
+    `DESCRIPTION` of an Ogg or a FLAC `comment`, as it does a comment, so theirs is not
+    read either.
+  - A sound's cover ([decision
+    0092](../decisions/0092-what-a-files-own-metadata-fills.md)) is its first attached
+    picture that is a JPEG or a PNG, taken out as it is by `ffmpeg -map 0:<index> -c
+    copy` (at most 64 MiB, 60 seconds). It becomes the item's `cover` attachment,
+    `cover.jpg` or `cover.png`, its media type told by its first bytes; sounds with the
+    same cover share its blob. It is taken from the file as added, so a converted sound
+    has it whatever its new container holds. An item that is ready gets none.
   - Item-level fields come from the default version of the first page only, and only
     where empty: a value set by hand, before or after, is never overwritten. The probe
     does not touch the item's changed date or changed by. Running it again changes
@@ -2468,6 +2514,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `enqueue_unless_pending`, `kinds()` (every kind the server works) and the runner, `Jobs` |
 | `hoard_server::purge` | Deleting items in the Trash for good: the `Purge` job that empties it and `batch`, one batch's write ([Jobs](#jobs)); `one`, the write that deletes [one item](#trash); `delete_for_good`, the order of gate, write, files and notices both keep. `api::trash` has `POST /api/trash/empty` and `DELETE /api/items/{id}` |
 | `hoard_server::reconcile` | The `Reconcile` job, which holds stored files and deletes thumbnails no row names, puts back held files a row names, folder by folder, and deletes files held for 30 days ([Jobs](#jobs)) |
+| `hoard_server::embedded` | What a picture's file says of itself ([Derivatives](#derivatives)): `of_picture`, called by the `probe` job, with its parts `container` (finding the packets), `xmp` and `iptc` |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |

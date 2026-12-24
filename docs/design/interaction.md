@@ -478,8 +478,9 @@ with both ([gnome/item-actions](mockups/gnome/item-actions.png) (5 to 7);
   its end unless Repeat is on.
 - **Sound** ([gnome/viewer-audio](mockups/gnome/viewer-audio.png)): the same controls
   under the item's cover attachment, or a placeholder, with its title and description.
-- Attaching a file arrives in M3. Until then a sound shows the placeholder, and the
-  subtitles menu lists only tracks the video file itself carries.
+- A sound's embedded cover becomes its cover attachment when it is added. Attaching a file
+  by hand arrives in M3. Until then a sound without an embedded cover shows the
+  placeholder, and the subtitles menu lists only tracks the video file itself carries.
 - An item of several pages shows its first page in M2, and its details list the rest.
   The paged viewer is M3's.
 - Closing the window stops playback.

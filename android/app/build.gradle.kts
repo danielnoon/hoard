@@ -10,8 +10,8 @@ plugins {
     id("com.mikepenz.aboutlibraries.plugin.android")
 }
 
-// -Pabis=arm64-v8a,x86_64 adds the emulator's ABI. Which ABIs ship is open
-// (docs/design/android.md).
+// `arm64-v8a` alone ships. -Pabis=arm64-v8a,x86_64 adds the emulator's ABI
+// (docs/design/android.md, "Targets").
 val targetAbis = providers.gradleProperty("abis").map { it.split(",") }.getOrElse(listOf("arm64-v8a"))
 
 android {
@@ -32,6 +32,13 @@ android {
     }
 
     buildTypes {
+        // Minified and resource-shrunk, and unsigned: CI signs it (docs/design/android.md,
+        // "Building the core in"). The keep rules are in proguard-rules.pro.
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
         // Debug, with the core built with its `http-testing` feature, so the HTTP
         // contract suite can run against the OkHttp client: on the host's JVM as this
         // variant's unit test, and on a device as its instrumented test. Never shipped
@@ -41,14 +48,13 @@ android {
             // Installs beside the debug app rather than over it.
             applicationIdSuffix = ".httptesting"
         }
-        // The build to run on a phone and judge speed by: the release build, not
-        // debuggable and not minified, signed with the debug key so it installs over a
-        // debug build and keeps its data (docs/design/android.md, "Building the core in").
+        // The build to run on a phone and judge speed by: the release build, signed with
+        // the debug key so it installs over a debug build and keeps its data
+        // (docs/design/android.md, "Building the core in").
         create("profile") {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
             isDebuggable = false
-            isMinifyEnabled = false
         }
     }
     testBuildType = "httpTesting"

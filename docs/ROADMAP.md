@@ -79,7 +79,7 @@ its own session; how many run at once is the owner's call.
 | `android-search` | `android-search` | `android-library` |
 | `android-viewer` | `android-viewer`, `android-details`, `android-playback`, `android-background-playback` | `android-library` |
 | `android-viewer-fixes` | `android-viewer-fixes`, `android-banner` | `android-viewer` |
-| `android-release` | `android-release-build` | `android-viewer`, `android-viewer-fixes`, `backlog-android`, `pairing-addresses` |
+| `android-release` | `android-release-build`, `android-release-signing` | `android-viewer`, `android-viewer-fixes`, `backlog-android`, `pairing-addresses` |
 | `backlog-flaky` | `flaky-tests`, `waits-core-models`, `waits-core-runtime`, `waits-server` | nothing |
 | `backlog-waits-lint` | `waits-lint` | `backlog-flaky` |
 | `backlog-tooling` | `tooling-pins` | `android-pairing` |
@@ -631,12 +631,20 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   the details. The page and the tile icon for a file that is not media are removed,
   with their strings and tests. The owner adds a JPEG XL picture and a 4:4:4 WebM and
   sees both on the phone.
-- [ ] `android-release-build` (medium; after `android-addresses`, `android-background-playback`,
+- [x] `android-release-build` (medium; after `android-addresses`, `android-background-playback`,
   `android-banner`, `android-search`, `android-details`, `android-settings-and-about`,
-  `android-pairing-hardening`, `android-screens`): a minified, signed release build runs
-  on the owner's phone: the keep rules for JNA and the bindings, the ABIs that ship, and
-  a run on a 16 KB system if one can be had ([android.md](design/android.md#open)).
-  Takes issues #12, #13 and #14.
+  `android-pairing-hardening`, `android-screens`): a minified release build runs on the
+  owner's phone, signed with the debug key: the keep rules for JNA, the bindings and the
+  saved back stack, the ABI that ships, and a run on a 16 KB system if one can be had
+  ([android.md](design/android.md#open)). CI builds and checks the release APK. Takes
+  issues #12, #13 and #14.
+- [x] `android-release-signing` (large; after `android-release-build`): a pushed tag `v*`
+  on a commit of `main` has CI sign the release APK that its run built, in a workflow of
+  its own with the key in an environment that admits only `main`
+  ([decision 0102](decisions/0102-ci-signs-the-android-release-on-a-tag.md)). CI gains
+  the tag trigger that `flatpak-stable` also needs. The slice writes the owner's exact
+  steps for the key and the environment. The first signed APK, on the owner's phone, is
+  seen after the merge. Large for who can reach the signing key, a security check.
 
 ### Pairing over every address
 

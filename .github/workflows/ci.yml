@@ -1,6 +1,5 @@
-# Everything `cargo xtask check` runs, on every pull request, every push to main and every
-# push of a tag `v*`.
-# Design: docs/design/tooling.md.
+# Everything `cargo xtask check` runs, on every pull request, on every push to main
+# and on every push of a `v*` tag. Design: docs/design/tooling.md.
 #
 # The job named `ci` is the one check branch protection requires. It runs last, always,
 # and fails if any other job failed. Jobs that a change cannot affect are skipped by the
@@ -18,16 +17,23 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+    # sign-android.yml signs the APK of a tag's run.
     tags: ['v*']
 
 permissions:
   contents: read
 
-# A newer push to a pull request replaces its running check. Every commit on main gets
-# its own run, and so does a tag, even of a commit that main's run is checking.
+# A newer push to a pull request replaces its running check. Every commit on main and every
+# tag gets its own run, which nothing newer cancels: the group names the ref as well as
+# the commit, because a tag names a commit that has a run on main.
 concurrency:
   group: ci-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: true
+
+# No job restores or saves a cache on a tag. GitHub keeps a cache under the tag's name, so a
+# tag put on another commit first and then moved to main would restore what that commit's
+# run saved, into the build sign-android.yml signs. Every job, not `android` alone: jobs of
+# one run share its artifacts.
 
 defaults:
   run:
@@ -48,10 +54,10 @@ jobs:
     steps:
       # A draft pull request is a track with a slice still open, whose slice file is
       # meant to exist: only a ready pull request and a push (to main, or of a tag) are
-      # held to --for-main. The pull request is asked for its state now, because the event can
-      # be stale: a push and "ready for review" made together each start a run, and the
-      # one left running may be the push's, whose event still says draft. Anything but
-      # a clear "draft" is held to --for-main.
+      # held to --for-main. The pull request is asked for its state now, because the
+      # event can be stale: a push and "ready for review" made together each start a run,
+      # and the one left running may be the push's, whose event still says draft.
+      # Anything but a clear "draft" is held to --for-main.
       - name: Decide whether this run is held to main's rules
         id: aim
         env:
@@ -84,7 +90,7 @@ jobs:
               | .github/scripts/changed-areas.sh \
               | tee -a "$GITHUB_OUTPUT"
           else
-            # On a push, run everything.
+            # On main and on a tag, run everything.
             .github/scripts/changed-areas.sh --all | tee -a "$GITHUB_OUTPUT"
           fi
 
@@ -131,6 +137,7 @@ jobs:
       - name: Install the toolchain pinned in rust-toolchain.toml
         run: runuser -u builder -m -- bash -c 'rustup show active-toolchain || rustup toolchain install'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.ref_type != 'tag'
       - name: Hand what the cache restored to builder
         run: chown -R builder "$GITHUB_WORKSPACE" "$HOME"
       # The deny and android steps run in their own jobs below.
@@ -178,9 +185,9 @@ jobs:
     # Runs unless `changes` said no, so a missing answer errs towards running.
     if: needs.changes.outputs.android != 'false'
     runs-on: ubuntu-latest
-    # The same as the `android` step of `cargo xtask check`: build the debug APK, check
-    # its native libraries for 16 KB page size, and run the HTTP contract suite against
-    # the OkHttp client on the JVM. Toolchain versions are the ones in
+    # The same as the `android` step of `cargo xtask check`: build the debug and release
+    # APKs, check their native libraries for 16 KB page size, and run the HTTP contract
+    # suite against the OkHttp client on the JVM. Toolchain versions are the ones in
     # docs/design/dependencies.md; the Android SDK packages are pinned in
     # android/app/build.gradle.kts alone, and `cargo xtask android-sdk` reads them there.
     steps:
@@ -197,6 +204,7 @@ jobs:
           rustup target add aarch64-linux-android
       # Also keeps ~/.cargo/bin, so cargo-ndk is built once and then restored.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.ref_type != 'tag'
       # The runner image ships the Android command-line tools with ANDROID_HOME set; this
       # adds exactly the packages the build pins. The list is captured first, so that a
       # failure to read it fails the step.
@@ -212,6 +220,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: basic
+          cache-disabled: ${{ github.ref_type == 'tag' }}
       # With no cache to restore (a new set of build files, or an evicted entry) every
       # plugin is downloaded, and Gradle reports a download that fails as "Plugin ... was
       # not found" and gives up. Fetching them is tried again here, in a step that runs no
@@ -226,6 +235,18 @@ jobs:
           done
           exit 1
       - run: cargo xtask android
+      # With a throwaway key: the script is the one sign-android.yml gives the real key.
+      - name: Test signing the release APK
+        run: .github/scripts/test-sign-apk.sh android/app/build/outputs/apk/release/app-release-unsigned.apk
+      # sign-android.yml signs a tag's. The artifact's root is the paths' common folder,
+      # android/app/build/outputs.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hoard-android-unsigned
+          path: |
+            android/app/build/outputs/apk/release/app-release-unsigned.apk
+            android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
 
   # The crates the Flatpak build needs, from Cargo.lock: the same command a local build
   # runs first. Generated here, outside the container, so that job needs no Rust.
@@ -240,6 +261,7 @@ jobs:
       - name: Install the toolchain pinned in rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: github.ref_type != 'tag'
       - run: cargo xtask flatpak-sources
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -276,6 +298,7 @@ jobs:
         with:
           manifest-path: flatpak/dev.beaw.Hoard.yml
           bundle: hoard.flatpak
+          cache: ${{ github.ref_type != 'tag' }}
           build-dir: flatpak/build-dir
           # The action restores by the prefix `flatpak-builder-<arch>` when the exact key is
           # missing, and saves under this key plus `-<arch>`; starting with that prefix

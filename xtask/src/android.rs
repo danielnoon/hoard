@@ -1,5 +1,5 @@
-//! `cargo xtask android`: build the Android app's debug APK and check its native
-//! libraries for 16 KB page size, then run the core's HTTP contract suite against the
+//! `cargo xtask android`: build the Android app's debug and release APKs and check their
+//! native libraries for 16 KB page size, then run the core's HTTP contract suite against the
 //! app's OkHttp client on the host's JVM. Also the `android` step of `cargo xtask check`.
 //! Design: docs/design/android.md and docs/design/tooling.md.
 
@@ -18,9 +18,12 @@ const CORE_LIBRARY: &str = "lib/arm64-v8a/libhoard_core.so";
 /// Where `assembleDebug` writes the APK, under `android/`.
 const DEBUG_APK: &str = "app/build/outputs/apk/debug/app-debug.apk";
 
+/// Where `assembleRelease` writes the minified, unsigned APK, under `android/`.
+const RELEASE_APK: &str = "app/build/outputs/apk/release/app-release-unsigned.apk";
+
 #[derive(Args)]
 pub struct AndroidArgs {
-    /// Check this APK instead of building the debug one. Needs no Android toolchain.
+    /// Check this APK instead of building any. Needs no Android toolchain.
     #[arg(long, value_name = "PATH")]
     apk: Option<PathBuf>,
 }
@@ -29,8 +32,8 @@ pub struct AndroidArgs {
 /// `httpTesting` build type (docs/design/android.md).
 const CONTRACT_TEST: &str = "testHttpTestingUnitTest";
 
-/// With an APK given, checks it. Otherwise builds the debug APK, checks it and runs the
-/// contract suite.
+/// With an APK given, checks it. Otherwise builds the debug and release APKs, checks
+/// them and runs the contract suite.
 pub fn run(root: &Path, args: &AndroidArgs) -> Result<(), String> {
     match &args.apk {
         Some(apk) => check(apk),
@@ -38,13 +41,15 @@ pub fn run(root: &Path, args: &AndroidArgs) -> Result<(), String> {
     }
 }
 
-/// The `android` step of `cargo xtask check`: build the debug APK, check it, and run
-/// the contract suite.
+/// The `android` step of `cargo xtask check`: build the debug APK and the release APK,
+/// check each, and run the contract suite.
 pub fn build_and_check(root: &Path) -> Result<(), String> {
     require_toolchain(root)?;
     let project = root.join("android");
     gradle(&project, "assembleDebug")?;
     check(&project.join(DEBUG_APK))?;
+    gradle(&project, "assembleRelease")?;
+    check(&project.join(RELEASE_APK))?;
     gradle(&project, CONTRACT_TEST)
 }
 

@@ -103,8 +103,8 @@ None yet.
 
 ## State
 
-Waiting for the owner's approval.
+Approved by the owner, 2026-12-23. Nothing is built yet.
 
 ## Next step
 
-The owner approves the plan; then the implementer (medium) builds it from step 1.
+The implementer (medium) builds the plan from step 1.

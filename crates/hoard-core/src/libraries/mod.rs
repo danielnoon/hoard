@@ -831,7 +831,10 @@ impl HoardCore {
             uploads,
         }))
     }
+}
 
+#[uniffi::export]
+impl HoardCore {
     pub fn state(&self) -> LibrariesState {
         self.shared.state.lock().expect("libraries lock").view()
     }

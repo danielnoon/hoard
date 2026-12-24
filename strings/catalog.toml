@@ -2878,6 +2878,10 @@ text = "Couldn't empty the Trash"
 note = "GNOME toast: emptying the Trash began and then failed"
 text = "The Trash could not be emptied completely"
 
+[can_no_longer_delete]
+note = "GNOME toast: the library refused to delete an item for good, or to empty the Trash, because the role no longer allows it"
+text = "You can no longer delete items permanently"
+
 [viewer_in_trash]
 note = "GNOME viewer, the title of the page where the media would be, for an item that is in the Trash"
 text = "In the Trash"

@@ -1268,6 +1268,8 @@
     <string name="could_not_empty_trash">Couldn\'t empty the Trash</string>
     <!-- GNOME toast: emptying the Trash began and then failed -->
     <string name="trash_not_emptied">The Trash could not be emptied completely</string>
+    <!-- GNOME toast: the library refused to delete an item for good, or to empty the Trash, because the role no longer allows it -->
+    <string name="can_no_longer_delete">You can no longer delete items permanently</string>
     <!-- GNOME viewer, the title of the page where the media would be, for an item that is in the Trash -->
     <string name="viewer_in_trash">In the Trash</string>
     <!-- GNOME viewer, under "In the Trash" -->

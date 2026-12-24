@@ -593,6 +593,12 @@ impl PlaceRow {
         left
     }
 
+    /// Whether "Empty Trash…" is at the row's end.
+    pub fn has_empty_button(&self) -> bool {
+        let imp = self.imp();
+        imp.end.get_visible() && imp.empty.get_visible()
+    }
+
     /// Calls `empty` when "Empty Trash…" is pressed.
     pub fn connect_empty(&self, empty: impl Fn() + 'static) {
         self.imp().empty.connect_clicked(move |_| empty());

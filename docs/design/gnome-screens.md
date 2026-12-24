@@ -1532,8 +1532,10 @@ tells the grid shown and the viewer open when it begins, is done or fails.
 - **Before the item is read** the viewer goes by the place it was opened from, as a
   tile does: Ctrl+M acts in a run of the Inbox and does nothing elsewhere, and Delete
   moves the item to the Trash, or in the Trash asks to delete it. The library changes
-  nothing for an item already in the state asked for.
-- **A held key acts once.** Delete and Ctrl+M do not repeat.
+  nothing for an item already in the state asked for. An item the viewer has just
+  restored, and not read again, is not asked about: Delete does nothing to it.
+- **A held key acts once.** Delete and Ctrl+M do not repeat. When a question closes the
+  keys held are forgotten: a key let go while it opened did not reach the window.
 - **Delete** acts with the focus in the grid, or in the viewer on the media or the
   header. With the focus in the details it is the row's own key, as it is in the search
   entry. **Ctrl+M** acts from anywhere on the viewer's page, the details included: text
@@ -1622,7 +1624,7 @@ longer dimmed: the item is still where it was, to be stepped back to.
 | What happened | The toast | Button |
 |---|---|---|
 | The library did not answer, or failed | "Couldn't move “hands-ref-07.png” to the Trash", "Couldn't mark “hands-ref-07.png” as triaged"; for an Undo, "Couldn't restore “hands-ref-07.png”", "Couldn't put “hands-ref-07.png” back in the Inbox" | Try Again, which sends the same command again |
-| The role no longer allows it | "You can no longer change the Inbox and the Trash of this library" | |
+| The role no longer allows it | "You can no longer change the Inbox and the Trash of this library"; for Delete Permanently and Empty Trash, "You can no longer delete items permanently" (owner, 2026-12-23) | |
 | The item is gone | None: the grid is reloaded and no longer holds the tile, and the viewer shows [This Item Is Gone](#states-1) | |
 
 - An item with neither title nor file name is "the item" in these: "Couldn't move the
@@ -1743,6 +1745,10 @@ tile's menu, the viewer's item menu, and Delete on the focused tile or in the vi
   removed from the library with its files. This can't be undone.", and the responses
   "Cancel", which is the default and Escape's, and "Delete" in the `destructive`
   style. An item with neither title nor file name: "Permanently Delete This Item?".
+  Until the person has moved the focus in the question (Tab, Shift+Tab, an arrow), Enter
+  and Space answer Cancel whatever has the focus, and a focus that lands on another
+  button by itself goes back to Cancel: Enter pressed at once deletes nothing, at any
+  width.
   Only "Delete" deletes, and only the item the question named, taken when it was asked,
   whatever the grid or the viewer shows by then. One question is open at a time. A
   window closed or a role lost under it deletes nothing; "Delete" answered by someone
@@ -1753,16 +1759,19 @@ tile's menu, the viewer's item menu, and Delete on the focused tile or in the vi
   toast and no Undo, and the toast of the move that put the item in the Trash, still
   showing, goes with its Undo.
 - A failure says "Couldn't delete “hands-ref-07.png”" ("Couldn't delete the item" for
-  one with no name), with Try Again where that can help, which does not ask again.
+  one with no name), with Try Again where that can help, which does not ask again. A
+  newer command naming the item takes that toast down.
 
 ### Empty Trash
 
 For an admin, the button at the end of the row above the Trash's grid. When the button
-goes with the keyboard's focus on it, the focus goes to the grid.
+goes with the keyboard's focus on it, or has gone by the time its question closes, the
+focus goes to the grid.
 
 - **It asks first** (4): an `AdwAlertDialog`, heading "Empty the Trash?", body "Every
   item in the Trash will be permanently deleted with its files. This can't be undone.",
-  "Cancel" as the default, and "Empty Trash" in the `destructive` style. It gives no
+  "Cancel" as the default, and "Empty Trash" in the `destructive` style, its keys
+  guarded as [Delete Permanently](#delete-permanently)'s are. It gives no
   count: the library also deletes what this user does not see
   ([server.md](server.md#jobs)).
 - **The library then empties it in the background**, a batch at a time
@@ -1780,7 +1789,8 @@ goes with the keyboard's focus on it, the focus goes to the grid.
   trashed after the emptying began), and "Trash Is Empty" beneath the row otherwise.
   Nothing says that it worked.
 - **When it fails:** a request the library did not take says "Couldn't empty the
-  Trash" in a toast, with Try Again where that can help, which does not ask again. An
+  Trash" in a toast, with Try Again where that can help, which does not ask again, and
+  which goes when the Trash is being emptied after all. An
   emptying that began and then failed says "The Trash could not be emptied completely"
   in a toast to an admin, with no button; the row has Empty Trash… again.
 - Quitting Hoard while the Trash is emptied stops the library between two batches.
@@ -1799,7 +1809,9 @@ narrow window.
   cut, with an ellipsis.
 - **The two dialogs** stay centred over the window (3): an `AdwAlertDialog` floats at
   every width and is never a sheet from the bottom. Their two buttons sit one above
-  the other when they do not fit side by side, the destructive one on top.
+  the other when they do not fit side by side, the destructive one on top. There
+  libadwaita 1.10.0 gives the focus to the destructive one by itself, which the
+  [guard of the question's keys](#delete-permanently) answers.
 - A toast is as wide as the window allows, and its title is cut before its button is.
 
 ## Adding

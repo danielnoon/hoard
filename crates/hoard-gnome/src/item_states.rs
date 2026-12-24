@@ -76,7 +76,14 @@ pub fn failure_toast(error: &StateError, change: Change, name: Option<&str>) -> 
     let said = |text: String, retry| Some(ToastText { text, retry });
     match error {
         StateError::Gone => None,
-        StateError::NotAllowed => said(strings::can_no_longer_triage().to_owned(), false),
+        StateError::NotAllowed => {
+            let text = if change == Change::DeleteForGood {
+                strings::can_no_longer_delete()
+            } else {
+                strings::can_no_longer_triage()
+            };
+            said(text.to_owned(), false)
+        }
         _ => {
             let text = match (change, name) {
                 (Change::Trash, Some(name)) => strings::could_not_trash(name),
@@ -159,7 +166,7 @@ pub fn empty_refused(error: &StateError) -> ToastText {
     let not_allowed = *error == StateError::NotAllowed;
     ToastText {
         text: if not_allowed {
-            strings::can_no_longer_triage().to_owned()
+            strings::can_no_longer_delete().to_owned()
         } else {
             strings::could_not_empty_trash().to_owned()
         },
@@ -167,6 +174,99 @@ pub fn empty_refused(error: &StateError) -> ToastText {
             error,
             StateError::NoAnswer { .. } | StateError::Failed { .. }
         ),
+    }
+}
+
+/// The responses of a question, the same for both.
+#[derive(Debug)]
+pub struct Responses {
+    pub cancel: &'static str,
+    /// The destructive one.
+    pub confirm: &'static str,
+    /// What Enter activates.
+    pub default: &'static str,
+    /// What Escape and closing the dialog give.
+    pub close: &'static str,
+}
+
+pub const RESPONSES: Responses = Responses {
+    cancel: "cancel",
+    confirm: "confirm",
+    default: "cancel",
+    close: "cancel",
+};
+
+impl Responses {
+    /// Whether `response` does what was asked about.
+    pub fn acts(&self, response: &str) -> bool {
+        response == self.confirm
+    }
+}
+
+/// The keys of an open question. Until the person has moved the focus in it, Enter and
+/// Space answer Cancel whatever has the focus: in a narrow window `AdwAlertDialog` gives
+/// the focus to the destructive button by itself (libadwaita 1.10.0).
+#[derive(Debug, Default)]
+pub struct QuestionKeys {
+    moved: bool,
+}
+
+impl QuestionKeys {
+    /// Takes a press of `key`; whether it answers Cancel.
+    pub fn cancels(&mut self, key: gdk::Key) -> bool {
+        use gdk::Key;
+        match key {
+            Key::Tab
+            | Key::ISO_Left_Tab
+            | Key::KP_Tab
+            | Key::Left
+            | Key::Right
+            | Key::Up
+            | Key::Down
+            | Key::KP_Left
+            | Key::KP_Right
+            | Key::KP_Up
+            | Key::KP_Down => {
+                self.moved = true;
+                false
+            }
+            Key::Return | Key::KP_Enter | Key::ISO_Enter | Key::space | Key::KP_Space => {
+                !self.moved
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the person has moved the focus.
+    pub fn moved(&self) -> bool {
+        self.moved
+    }
+}
+
+/// What a failure's toast said could not be done.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// To delete the item with this id for good.
+    Delete(String),
+    /// To ask for the Trash to be emptied.
+    Empty,
+}
+
+/// What happens after a failure's toast is shown.
+#[derive(Clone, Copy, Debug)]
+pub enum Newer<'a> {
+    /// A command naming the item with this id.
+    Command(&'a str),
+    /// What the shell says of emptying the Trash.
+    Emptying(TrashEmptying),
+}
+
+/// Whether `failure`'s toast, and with it its Try Again, is out of date.
+pub fn superseded(failure: &Failure, newer: &Newer) -> bool {
+    match (failure, newer) {
+        (Failure::Delete(failed), Newer::Command(id)) => failed == id,
+        (Failure::Empty, Newer::Emptying(now)) => matches!(now, TrashEmptying::Running { .. }),
+        _ => false,
     }
 }
 
@@ -469,6 +569,10 @@ pub struct ItemStates {
     /// What the shell last said of emptying the Trash.
     emptying: Cell<TrashEmptying>,
     on_stage: OnStage,
+    /// What the toast says failed, while a newer happening can put it out of date.
+    failure: RefCell<Option<Failure>>,
+    /// Called as each question closes.
+    on_question_closed: Box<dyn Fn()>,
 }
 
 impl ItemStates {
@@ -476,6 +580,7 @@ impl ItemStates {
         shell: Arc<ShellModel>,
         toasts: adw::ToastOverlay,
         on_stage: OnStage,
+        on_question_closed: Box<dyn Fn()>,
     ) -> Rc<ItemStates> {
         Rc::new(ItemStates {
             shell,
@@ -486,6 +591,8 @@ impl ItemStates {
             asking: Cell::new(false),
             emptying: Cell::new(TrashEmptying::No),
             on_stage,
+            failure: RefCell::new(None),
+            on_question_closed,
         })
     }
 
@@ -529,7 +636,9 @@ impl ItemStates {
                     action_failure(&error, change, subject.name.as_deref(), undo_pressed.get())
             {
                 let again = Rc::downgrade(&this);
-                this.failed(text, move || {
+                let failure =
+                    (change == Change::DeleteForGood).then(|| Failure::Delete(subject.id.clone()));
+                this.failed(text, failure, move || {
                     if let Some(this) = again.upgrade() {
                         this.act(change, subject.clone(), undone.clone());
                     }
@@ -542,30 +651,39 @@ impl ItemStates {
     /// with that subject, whose id is taken now and not looked up again.
     pub fn ask_delete(self: &Rc<Self>, subject: Subject, then: impl FnOnce(Subject) + 'static) {
         let question = delete_question(subject.name.as_deref());
-        self.ask(question, move |_| then(subject));
+        self.ask(question, move |_| then(subject), || {});
     }
 
-    /// Asks whether to empty the Trash, and on "Empty Trash" alone does.
-    pub fn ask_empty_trash(self: &Rc<Self>) {
-        self.ask(empty_trash_question(), |this| this.empty_trash());
+    /// Asks whether to empty the Trash, and on "Empty Trash" alone does. `closed` is
+    /// called once the question has closed, however it was answered.
+    pub fn ask_empty_trash(self: &Rc<Self>, closed: impl Fn() + 'static) {
+        self.ask(empty_trash_question(), |this| this.empty_trash(), closed);
     }
 
     /// Presents `question` over the window, unless one is open already.
-    fn ask(self: &Rc<Self>, question: Question, confirmed: impl FnOnce(&Rc<Self>) + 'static) {
+    fn ask(
+        self: &Rc<Self>,
+        question: Question,
+        confirmed: impl FnOnce(&Rc<Self>) + 'static,
+        closed: impl Fn() + 'static,
+    ) {
         if self.asking.replace(true) {
             return;
         }
         let dialog = adw::AlertDialog::new(Some(&question.heading), Some(question.body));
-        dialog.add_responses(&[("cancel", strings::cancel()), ("confirm", question.confirm)]);
-        dialog.set_response_appearance("confirm", adw::ResponseAppearance::Destructive);
+        dialog.add_responses(&[
+            (RESPONSES.cancel, strings::cancel()),
+            (RESPONSES.confirm, question.confirm),
+        ]);
+        dialog.set_response_appearance(RESPONSES.confirm, adw::ResponseAppearance::Destructive);
         // Enter and Escape give nothing up.
-        dialog.set_default_response(Some("cancel"));
-        dialog.set_close_response("cancel");
+        dialog.set_default_response(Some(RESPONSES.default));
+        dialog.set_close_response(RESPONSES.close);
         let confirmed = Cell::new(Some(confirmed));
         dialog.connect_response(None, {
             let this = Rc::downgrade(self);
             move |_, response| {
-                if response == "confirm"
+                if RESPONSES.acts(response)
                     && let Some(this) = this.upgrade()
                     && let Some(confirmed) = confirmed.take()
                 {
@@ -573,16 +691,74 @@ impl ItemStates {
                 }
             }
         });
+        let keys = self.guard_focus(&dialog);
         // However it goes, the question is over.
         dialog.connect_closed({
             let this = Rc::downgrade(self);
+            let watched = Cell::new(keys);
             move |_| {
+                if let Some((window, handler)) = watched.take() {
+                    window.disconnect(handler);
+                }
                 if let Some(this) = this.upgrade() {
                     this.asking.set(false);
+                    (this.on_question_closed)();
                 }
+                closed();
             }
         });
         dialog.present(Some(&self.toasts));
+    }
+
+    /// Keeps a question's Enter and Space from the destructive button until the person
+    /// has moved the focus, and the focus ring on Cancel. What it watches of the window,
+    /// to be let go when the question closes.
+    fn guard_focus(
+        &self,
+        dialog: &adw::AlertDialog,
+    ) -> Option<(gtk::Window, glib::SignalHandlerId)> {
+        let keys = Rc::new(RefCell::new(QuestionKeys::default()));
+        let controller = gtk::EventControllerKey::new();
+        controller.set_propagation_phase(gtk::PropagationPhase::Capture);
+        controller.connect_key_pressed({
+            let (keys, dialog) = (keys.clone(), dialog.downgrade());
+            move |_, key, _, _| {
+                let cancels = keys.borrow_mut().cancels(key);
+                if !cancels {
+                    return glib::Propagation::Proceed;
+                }
+                if let Some(dialog) = dialog.upgrade() {
+                    // Closing gives the close response.
+                    dialog.close();
+                }
+                glib::Propagation::Stop
+            }
+        });
+        dialog.add_controller(controller);
+        let window = self.toasts.root().and_downcast::<gtk::Window>()?;
+        let dialog = dialog.downgrade();
+        let handler = window.connect_focus_widget_notify(move |window| {
+            let Some(dialog) = dialog.upgrade() else {
+                return;
+            };
+            let other_button = gtk::prelude::GtkWindowExt::focus(window).is_some_and(|focus| {
+                focus.is::<gtk::Button>()
+                    && focus.is_ancestor(&dialog)
+                    && dialog
+                        .default_widget()
+                        .is_some_and(|cancel| cancel != focus)
+            });
+            if other_button && !keys.borrow().moved() {
+                // Not from inside the change of focus.
+                let dialog = dialog.downgrade();
+                glib::idle_add_local_once(move || {
+                    if let Some(cancel) = dialog.upgrade().and_then(|d| d.default_widget()) {
+                        cancel.grab_focus();
+                    }
+                });
+            }
+        });
+        Some((window, handler))
     }
 
     /// Asks the library to empty the Trash, counted for quitting until it has taken the
@@ -595,7 +771,7 @@ impl ItemStates {
             drop(guard);
             if let Err(error) = result {
                 let again = Rc::downgrade(&this);
-                this.failed(empty_refused(&error), move || {
+                this.failed(empty_refused(&error), Some(Failure::Empty), move || {
                     if let Some(this) = again.upgrade() {
                         this.empty_trash();
                     }
@@ -606,12 +782,16 @@ impl ItemStates {
 
     /// The shell's state says `now` of emptying the Trash.
     pub fn emptying_changed(self: &Rc<Self>, now: TrashEmptying, abilities: Abilities) {
-        if gave_up(self.emptying.replace(now), now, abilities) {
+        let before = self.emptying.replace(now);
+        if before != now {
+            self.drop_superseded(&Newer::Emptying(now));
+        }
+        if gave_up(before, now, abilities) {
             let text = ToastText {
                 text: strings::trash_not_emptied().to_owned(),
                 retry: false,
             };
-            self.failed(text, || {});
+            self.failed(text, None, || {});
         }
     }
 
@@ -633,7 +813,7 @@ impl ItemStates {
             let name = subject.name.as_deref();
             if let Some(text) = undo_failure(&error, change, name, carried_out) {
                 let again = Rc::downgrade(&this);
-                this.failed(text, move || {
+                this.failed(text, None, move || {
                     if let Some(this) = again.upgrade() {
                         this.undo(change, subject.clone(), None);
                     }
@@ -650,6 +830,7 @@ impl ItemStates {
         answered: impl AsyncFnOnce(Result<(), StateError>) + 'static,
     ) {
         let guard = pending::app().begin();
+        self.drop_superseded(&Newer::Command(&subject.id));
         self.serial.set(self.serial.get() + 1);
         let command = Command {
             id: subject.id,
@@ -677,19 +858,41 @@ impl ItemStates {
         });
     }
 
-    fn failed(self: &Rc<Self>, text: ToastText, again: impl Fn() + 'static) {
+    /// Takes down a failure's toast that `newer` puts out of date.
+    fn drop_superseded(&self, newer: &Newer) {
+        let out = self
+            .failure
+            .borrow()
+            .as_ref()
+            .is_some_and(|failure| superseded(failure, newer));
+        if out {
+            self.failure.take();
+            if let Some(toast) = self.toast.borrow().clone() {
+                toast.dismiss();
+            }
+        }
+    }
+
+    fn failed(
+        self: &Rc<Self>,
+        text: ToastText,
+        failure: Option<Failure>,
+        again: impl Fn() + 'static,
+    ) {
         let toast = toast(&text.text);
         if text.retry {
             toast.set_button_label(Some(strings::try_again()));
             toast.connect_button_clicked(move |_| again());
         }
         self.show(toast, None);
+        *self.failure.borrow_mut() = failure;
     }
 
     /// Shows `toast` at once, in place of the one before; `said` is what it says was
     /// done.
     fn show(&self, toast: adw::Toast, said: Option<(String, Change)>) {
         *self.said.borrow_mut() = said;
+        self.failure.take();
         let before = self.toast.borrow_mut().replace(toast.clone());
         if let Some(before) = before {
             before.dismiss();
@@ -765,10 +968,7 @@ mod tests {
         assert_eq!(toast(StateError::NoLibrary), said(could_not, false));
         assert_eq!(
             toast(StateError::NotAllowed),
-            said(
-                "You can no longer change the Inbox and the Trash of this library",
-                false
-            )
+            said("You can no longer delete items permanently", false)
         );
         assert_eq!(toast(StateError::Gone), None);
         assert_eq!(
@@ -802,6 +1002,75 @@ mod tests {
     }
 
     #[test]
+    fn a_question_is_answered_with_cancel_until_the_person_moves_the_focus() {
+        use gdk::Key;
+        let presses = [
+            Key::Return,
+            Key::KP_Enter,
+            Key::ISO_Enter,
+            Key::space,
+            Key::KP_Space,
+        ];
+        let mut keys = QuestionKeys::default();
+        for key in presses {
+            assert!(keys.cancels(key));
+        }
+        // Escape and other keys are the dialog's, and move nothing.
+        for key in [Key::Escape, Key::a, Key::Delete, Key::Shift_L] {
+            assert!(!keys.cancels(key));
+        }
+        assert!(!keys.moved());
+        assert!(keys.cancels(Key::Return));
+        for moving in [
+            Key::Tab,
+            Key::ISO_Left_Tab,
+            Key::KP_Tab,
+            Key::Left,
+            Key::Right,
+            Key::Up,
+            Key::Down,
+            Key::KP_Left,
+            Key::KP_Right,
+            Key::KP_Up,
+            Key::KP_Down,
+        ] {
+            let mut keys = QuestionKeys::default();
+            assert!(!keys.cancels(moving));
+            assert!(keys.moved());
+            for key in presses {
+                assert!(!keys.cancels(key));
+            }
+        }
+    }
+
+    #[test]
+    fn cancel_is_the_default_and_escapes_and_the_other_response_alone_acts() {
+        assert_eq!(RESPONSES.default, RESPONSES.cancel);
+        assert_eq!(RESPONSES.close, RESPONSES.cancel);
+        assert_ne!(RESPONSES.confirm, RESPONSES.cancel);
+        assert!(RESPONSES.acts(RESPONSES.confirm));
+        assert!(!RESPONSES.acts(RESPONSES.cancel));
+        assert!(!RESPONSES.acts("close"));
+    }
+
+    #[test]
+    fn a_failure_is_taken_down_by_what_overtakes_it() {
+        let running = TrashEmptying::Running {
+            done: 0,
+            total: None,
+        };
+        let delete = Failure::Delete("a".into());
+        assert!(superseded(&delete, &Newer::Command("a")));
+        assert!(!superseded(&delete, &Newer::Command("b")));
+        assert!(!superseded(&delete, &Newer::Emptying(running)));
+        assert!(superseded(&Failure::Empty, &Newer::Emptying(running)));
+        for emptying in [TrashEmptying::No, TrashEmptying::Failed] {
+            assert!(!superseded(&Failure::Empty, &Newer::Emptying(emptying)));
+        }
+        assert!(!superseded(&Failure::Empty, &Newer::Command("a")));
+    }
+
+    #[test]
     fn a_request_to_empty_that_was_not_taken_says_so() {
         for (error, retry) in [
             (no_answer(), true),
@@ -819,7 +1088,7 @@ mod tests {
         assert_eq!(
             empty_refused(&StateError::NotAllowed),
             ToastText {
-                text: "You can no longer change the Inbox and the Trash of this library".into(),
+                text: "You can no longer delete items permanently".into(),
                 retry: false,
             }
         );
@@ -973,10 +1242,15 @@ mod tests {
             for other in [StateError::NoLibrary, StateError::NotInTrash] {
                 assert!(!failure_toast(&other, change, None).unwrap().retry);
             }
+            let refused = if change == Change::DeleteForGood {
+                "You can no longer delete items permanently"
+            } else {
+                "You can no longer change the Inbox and the Trash of this library"
+            };
             assert_eq!(
                 failure_toast(&StateError::NotAllowed, change, Some("a")),
                 Some(ToastText {
-                    text: "You can no longer change the Inbox and the Trash of this library".into(),
+                    text: refused.into(),
                     retry: false,
                 })
             );

@@ -1468,6 +1468,14 @@ impl GridPage {
         }
     }
 
+    /// The question "Empty Trash…" asked has closed: the button it was asked from may
+    /// have gone meanwhile, and with it where the focus goes back to.
+    pub fn empty_question_closed(&self) {
+        if !self.row.has_empty_button() {
+            self.view.grab_focus();
+        }
+    }
+
     fn set_row_end(&self, end: End) {
         // The keyboard is not left nowhere by the button's going.
         if self.row.set_end(end) {

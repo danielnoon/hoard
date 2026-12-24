@@ -3096,6 +3096,11 @@ pub fn trash_not_emptied() -> &'static str {
     "The Trash could not be emptied completely"
 }
 
+/// GNOME toast: the library refused to delete an item for good, or to empty the Trash, because the role no longer allows it
+pub fn can_no_longer_delete() -> &'static str {
+    "You can no longer delete items permanently"
+}
+
 /// GNOME viewer, the title of the page where the media would be, for an item that is in the Trash
 pub fn viewer_in_trash() -> &'static str {
     "In the Trash"

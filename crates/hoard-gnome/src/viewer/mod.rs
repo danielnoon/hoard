@@ -808,7 +808,11 @@ impl ViewerPage {
             return StateActions::default();
         };
         let offered = if keys {
-            shown::key_actions(state, self.abilities.get(), self.run)
+            let left = state
+                .item
+                .as_ref()
+                .is_some_and(|item| self.left.borrow().out(self.run, &item.id));
+            shown::key_actions(state, self.abilities.get(), self.run, left)
         } else {
             shown::state_actions(state, self.abilities.get(), self.run)
         };
@@ -1471,11 +1475,7 @@ impl ViewerPage {
             }
             gdk::Key::Delete | gdk::Key::KP_Delete if plain => {
                 if !(self.is_repeat)() {
-                    self.change_state(if self.state_actions(true).delete {
-                        Change::DeleteForGood
-                    } else {
-                        Change::Trash
-                    });
+                    self.change_state(shown::delete_key_change(self.state_actions(true)));
                 }
             }
             gdk::Key::F9 if plain => self.set_details(!self.details_open.get()),

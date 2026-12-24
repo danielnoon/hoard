@@ -418,10 +418,18 @@ impl Content {
         });
     }
 
-    fn ask_empty_trash(&self) {
+    fn ask_empty_trash(self: &Rc<Self>) {
         let states = self.states.borrow().clone();
         if let Some(states) = states {
-            states.ask_empty_trash();
+            let content = Rc::downgrade(self);
+            states.ask_empty_trash(move || {
+                let grid = content
+                    .upgrade()
+                    .and_then(|content| content.grid.borrow().clone());
+                if let Some(grid) = grid {
+                    grid.empty_question_closed();
+                }
+            });
         }
     }
 
@@ -2526,8 +2534,17 @@ impl Window {
                 }
             })
         };
-        *self.content.states.borrow_mut() =
-            Some(ItemStates::new(core.shell(), self.toasts.clone(), on_stage));
+        // A key let go while a question was opening never reached the window.
+        let on_question_closed = {
+            let repeats = self.content.repeats.clone();
+            Box::new(move || repeats.clear())
+        };
+        *self.content.states.borrow_mut() = Some(ItemStates::new(
+            core.shell(),
+            self.toasts.clone(),
+            on_stage,
+            on_question_closed,
+        ));
         *self.content.editing.borrow_mut() =
             Some((core.query_editor(TextUnits::Chars), self.toasts.clone()));
         *self.content.maker.borrow_mut() = Some((core.clone(), loader));

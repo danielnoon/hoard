@@ -9,8 +9,11 @@ import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.LibrariesState
 import dev.beaw.hoard.core.LibraryEntry
 import dev.beaw.hoard.core.LibraryRole
+import dev.beaw.hoard.core.LinkRead
 import dev.beaw.hoard.core.PairingException
+import dev.beaw.hoard.core.pairingLink
 import java.net.URI
+import java.net.URLDecoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 
@@ -161,6 +164,13 @@ sealed interface Paired {
     data class Failed(val problem: Problem) : Paired
 }
 
+/** The first address the pairing link [text] names; null for an older library's link and for other text. */
+fun linkAddress(text: String): String? = (pairingLink(text) as? LinkRead.Addresses)?.addresses?.first()
+
+/** The address in an older library's link, which only names the library on its page: nothing is asked there. */
+private fun olderLinkAddress(link: String): String? =
+    Regex("[?&]at=([^&]*)").find(link)?.let { runCatching { URLDecoder.decode(it.groupValues[1], "UTF-8") }.getOrNull() }
+
 /** The look and pair calls over the core. [log] gets the detail of a failure with no page of its own. */
 class Pairing(
     private val core: HoardCore,
@@ -173,9 +183,10 @@ class Pairing(
      * permission, [ask] runs first; false is a refusal.
      */
     suspend fun look(link: String, ask: suspend () -> Boolean = { true }): Looked {
-        val address = dev.beaw.hoard.core.pairingLinkAddress(link) ?: link
-        // A text that is not a link has no address to check.
-        val isLink = dev.beaw.hoard.core.pairingLinkAddress(link) != null
+        val named = linkAddress(link)
+        val address = named ?: olderLinkAddress(link) ?: link
+        // A text that names no address has none to check.
+        val isLink = named != null
         return try {
             if (isLink && gate.mustAsk(address) && !ask()) return Looked.Failed(Problem.LocalNetwork(null, address))
             val look = core.look(link)
@@ -198,9 +209,10 @@ class Pairing(
         deviceName: String,
         ask: suspend () -> Boolean = { true },
     ): Paired {
-        val address = look?.address ?: dev.beaw.hoard.core.pairingLinkAddress(link) ?: link
+        val named = linkAddress(link)
+        val address = look?.address ?: named ?: link
         return try {
-            if (dev.beaw.hoard.core.pairingLinkAddress(link) != null && gate.mustAsk(address) && !ask()) {
+            if (named != null && gate.mustAsk(address) && !ask()) {
                 return Paired.Failed(Problem.LocalNetwork(look?.libraryName, address))
             }
             core.pair(link, deviceName)

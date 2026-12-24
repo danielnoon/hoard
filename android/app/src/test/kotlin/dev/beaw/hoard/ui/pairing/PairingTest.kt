@@ -8,6 +8,7 @@ import dev.beaw.hoard.core.PairingException
 import dev.beaw.hoard.testing.CannedHttp
 import dev.beaw.hoard.testing.MemorySecrets
 import dev.beaw.hoard.testing.PAIRING_LINK
+import dev.beaw.hoard.testing.libraryId
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -31,7 +32,7 @@ class PairingTest {
             PairingException.Used() to Problem.Used,
             PairingException.Expired() to Problem.Expired,
             PairingException.NotAHoardCode() to Problem.NotHoards,
-            PairingException.NoAnswer("x") to Problem.NoAnswer(address),
+            PairingException.NoAnswer("x", listOf(address), emptyList()) to Problem.NoAnswer(address),
             PairingException.Failed("x") to Problem.Failed,
             PairingException.Unreadable("x") to Problem.Failed,
             PairingException.Storage("x") to Problem.Storage,
@@ -54,7 +55,7 @@ class PairingTest {
 
     @Test
     fun a_code_of_kind_other_is_a_library_newer_than_the_app() {
-        val look = CodeLook("lounge", address, "ann", LibraryRole.OTHER, CodeKind.OTHER, 1)
+        val look = CodeLook("lounge", libraryId("10.0.0.5"), address, null, "ann", LibraryRole.OTHER, CodeKind.OTHER, 1)
         assertNull(look.toLooked())
     }
 
@@ -62,6 +63,26 @@ class PairingTest {
     fun a_text_that_is_not_a_link_is_not_hoards() = runBlocking {
         val result = Pairing(core(CannedHttp())).look("https://example.com")
         assertEquals(Looked.Failed(Problem.NotHoards), result)
+    }
+
+    @Test
+    fun an_older_librarys_link_is_a_library_to_update_and_asks_nothing() = runBlocking {
+        val http = CannedHttp()
+        val gate = LocalNetworkGate({ error("looked up") }, { error("checked") })
+        val link = PAIRING_LINK.replace("?to=", "?at=")
+        assertNull(linkAddress(link))
+        val result = Pairing(core(http), gate = gate).look(link) { error("asked") }
+        assertEquals(Looked.Failed(Problem.UpdateServer("10.0.0.5")), result)
+        assertEquals(emptyList<String>(), http.paths)
+    }
+
+    @Test
+    fun a_link_with_several_addresses_pairs_and_the_first_is_the_one_checked() = runBlocking {
+        val link = PAIRING_LINK.replace("&code=", "&to=http%3A%2F%2F10.0.0.6%3A4673&code=")
+        assertEquals(address, linkAddress(link))
+        val core = core(CannedHttp())
+        assertEquals(Paired.Done, Pairing(core).pair(link, null, "Phone"))
+        assertEquals(listOf(address, "http://10.0.0.6:4673"), core.state().libraries.single().addresses)
     }
 
     @Test
@@ -111,8 +132,8 @@ class PairingTest {
         val code = (pairing.look(PAIRING_LINK) as Looked.Code).code
         assertEquals(LookedCode("lounge", address, "ann", LookedRole.Editor, LookedKind.Device), code)
         assertEquals(Paired.Done, pairing.pair(PAIRING_LINK, code, "Phone"))
-        assertEquals(listOf(address), core.state().libraries.map { it.id })
-        assertEquals(address, core.state().active)
+        assertEquals(listOf(listOf(address)), core.state().libraries.map { it.addresses })
+        assertEquals(libraryId("10.0.0.5"), core.state().active)
     }
 
     @Test

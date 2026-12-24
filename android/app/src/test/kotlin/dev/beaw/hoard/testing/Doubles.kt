@@ -14,7 +14,11 @@ import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** A pairing link the canned server answers to. */
-val PAIRING_LINK = "hoard://pair?at=http%3A%2F%2F10.0.0.5%3A4673&code=${"ab".repeat(16)}"
+val PAIRING_LINK = "hoard://pair?to=http%3A%2F%2F10.0.0.5%3A4673&code=${"ab".repeat(16)}"
+
+/** The ID of the library [CannedHttp] answers as at [host]: each host is a library of its own. */
+fun libraryId(host: String): String =
+    host.toByteArray().joinToString("") { "%02x".format(it) }.padEnd(32, '0').take(32)
 
 /**
  * The core's [HttpClient] with canned answers for pairing with [PAIRING_LINK]: by path,
@@ -46,9 +50,12 @@ class CannedHttp : HttpClient {
     /** More answers by path, for a test to set: a grid's items, say. */
     val extra = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    /** Stands in the answers for the ID of the library at the host asked. */
+    private val CANNED_ID = "the library's id"
+
     private val answers = mapOf(
         "/api/server-info" to
-            """{"api_version":1,"server_version":"9","library_name":"lounge","library_id":"abababababababababababababababab"}""",
+            """{"api_version":1,"server_version":"9","library_name":"lounge","library_id":"$CANNED_ID"}""",
         "/api/codes/read" to
             """{"kind":"device","library_name":"lounge","user_name":"ann","role":"editor","expires_at":1000}""",
         // Revoking this device, which forgetting a library does.
@@ -78,7 +85,10 @@ class CannedHttp : HttpClient {
                 """{"id":7,"user_id":1,"name":"$name","local":false,"shows_sensitive":false,"created_at":2,"last_seen_at":null}""",
             )
         }
-        val body = (extra[path] ?: answers[path])?.replace("\"api_version\":1", "\"api_version\":$apiVersion")
+        val host = request.url.substringAfter("://").substringBefore('/').substringBefore(':')
+        val body = (extra[path] ?: answers[path])
+            ?.replace("\"api_version\":1", "\"api_version\":$apiVersion")
+            ?.replace(CANNED_ID, libraryId(host))
         return if (body == null) {
             reply(404, """{"code":"not_found","message":"no"}""")
         } else {

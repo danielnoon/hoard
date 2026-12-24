@@ -10,6 +10,7 @@ import dev.beaw.hoard.ui.grid.GridPage
 import dev.beaw.hoard.ui.grid.GridView
 import dev.beaw.hoard.testing.CannedHttp
 import dev.beaw.hoard.testing.MemorySecrets
+import dev.beaw.hoard.testing.libraryId
 import dev.beaw.hoard.ui.pairing.LocalNetworkGate
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
@@ -50,8 +51,9 @@ class LibraryFrameLogicTest {
     private val gate = LocalNetworkGate({ askedIsLocal.incrementAndGet(); false }, { false })
     private val logic = LibraryFrameLogic(core, gate) { log.add(it) }
 
-    private fun link(host: String) = "hoard://pair?at=http%3A%2F%2F$host%3A4673&code=${"ab".repeat(16)}"
-    private fun id(host: String) = "http://$host:4673"
+    private fun link(host: String) = "hoard://pair?to=http%3A%2F%2F$host%3A4673&code=${"ab".repeat(16)}"
+    private fun id(host: String) = libraryId(host)
+    private fun address(host: String) = "http://$host:4673"
 
     private fun pair(vararg hosts: String) = runBlocking { for (host in hosts) core.pair(link(host), "Phone") }
 
@@ -85,12 +87,12 @@ class LibraryFrameLogicTest {
         val retrying = ShellConnection.Retrying(1000uL)
         runBlocking {
             // Something is shown: the banner, which needs no answer.
-            assertFalse(logic.localWithoutPermission(retrying, gridShown = true, address = id("10.0.0.5")))
+            assertFalse(logic.localWithoutPermission(retrying, gridShown = true, address = address("10.0.0.5")))
             // Not retrying: no page of the connection's.
-            assertFalse(logic.localWithoutPermission(ShellConnection.Connected, gridShown = false, address = id("10.0.0.5")))
+            assertFalse(logic.localWithoutPermission(ShellConnection.Connected, gridShown = false, address = address("10.0.0.5")))
             assertEquals(0, askedIsLocal.get())
             // Nothing shown and retrying: asked.
-            assertFalse(logic.localWithoutPermission(retrying, gridShown = false, address = id("10.0.0.5")))
+            assertFalse(logic.localWithoutPermission(retrying, gridShown = false, address = address("10.0.0.5")))
             assertEquals(1, askedIsLocal.get())
         }
     }
@@ -161,7 +163,7 @@ class LibraryFrameLogicTest {
             }
         }
         waitUntil { seen.drop(before).any { it.shell.connection == ShellConnection.Connecting } }
-        assertEquals(List(3) { id("10.0.0.5") }, asked.take(3))
+        assertEquals(List(3) { address("10.0.0.5") }, asked.take(3))
         val after = seen.drop(before).first { it.shell.connection == ShellConnection.Connecting }
         assertEquals(FramePage.None, after.pageFor(view(true), false))
     }

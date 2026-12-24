@@ -5,6 +5,7 @@ import dev.beaw.hoard.core.LibrariesListener
 import dev.beaw.hoard.core.LibrariesState
 import dev.beaw.hoard.testing.CannedHttp
 import dev.beaw.hoard.testing.MemorySecrets
+import dev.beaw.hoard.testing.libraryId
 import dev.beaw.hoard.ui.Notice
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
@@ -26,8 +27,8 @@ class ForgetLogicTest {
     private val log = CopyOnWriteArrayList<String>()
     private val forgetLogic = ForgetLogic(core) { log.add(it) }
 
-    private fun link(host: String) = "hoard://pair?at=http%3A%2F%2F$host%3A4673&code=${"ab".repeat(16)}"
-    private fun id(host: String) = "http://$host:4673"
+    private fun link(host: String) = "hoard://pair?to=http%3A%2F%2F$host%3A4673&code=${"ab".repeat(16)}"
+    private fun id(host: String) = libraryId(host)
 
     private fun waitUntil(condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + 20_000

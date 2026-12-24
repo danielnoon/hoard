@@ -45,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -85,9 +86,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import coil3.compose.AsyncImage
-import coil3.network.NetworkHeaders
-import coil3.network.httpHeaders
 import coil3.request.ImageRequest
+import dev.beaw.hoard.ui.HeldPicture
+import dev.beaw.hoard.ui.LocalPictureLibrary
+import dev.beaw.hoard.ui.asked
+import dev.beaw.hoard.ui.filePath
+import dev.beaw.hoard.ui.pictureRequest
 import dev.beaw.hoard.R
 import dev.beaw.hoard.core.ViewerAttachment
 import kotlinx.coroutines.delay
@@ -421,15 +425,23 @@ fun SoundPage(title: String, description: String?, cover: ViewerAttachment?, noP
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        var coverFailed by remember(cover?.request?.url) { mutableStateOf(false) }
+        val library = LocalPictureLibrary.current
+        val context = LocalContext.current
+        val held = remember(cover?.request?.let { filePath(it.url) }) { HeldPicture<ImageRequest>() }
+        val drawn = cover?.request?.let { held.of(it.asked()) { asked -> pictureRequest(context, library, asked).build() } }
+        var coverFailed by remember(drawn?.first) { mutableStateOf(false) }
         val square = Modifier.weight(1f, fill = false).widthIn(max = 280.dp).aspectRatio(1f).clip(RoundedCornerShape(16.dp))
-        if (cover != null && !coverFailed) {
-            val context = LocalContext.current
-            val model = remember(cover.request.url) {
-                val headers = NetworkHeaders.Builder().apply { cover.request.headers.forEach { add(it.name, it.value) } }.build()
-                ImageRequest.Builder(context).data(cover.request.url).httpHeaders(headers).build()
+        if (drawn != null && !coverFailed) {
+            key(drawn.first) {
+                AsyncImage(
+                    drawn.second,
+                    null,
+                    square,
+                    contentScale = ContentScale.Crop,
+                    onSuccess = { held.shown = true },
+                    onError = { coverFailed = true },
+                )
             }
-            AsyncImage(model, null, square, contentScale = ContentScale.Crop, onError = { coverFailed = true })
         } else {
             Box(square.background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                 @DrawableRes val icon = if (noPicture) R.drawable.videocam_off else R.drawable.music_note

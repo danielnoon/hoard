@@ -139,8 +139,12 @@
     <string name="code_not_hoards_body">This isn’t a Hoard pairing code</string>
     <!-- Android pairing page's title: nothing answered at the library's address -->
     <string name="no_answer_title">No answer from the library</string>
-    <!-- Android pairing page's body: nothing answered, with the address the person can check -->
-    <string name="no_answer_body">Nothing answered at %1$s, port %2$d. Check that the library is running and shared, and that this device is on its network.</string>
+    <!-- Android pairing page's body: nothing answered, with every address tried, which the person can check: library_address, address_or and address_or_apart put the place together -->
+    <string name="no_answer_body">Nothing answered at %1$s. Check that the library is running and shared, and that this device is on its network or has Tailscale on.</string>
+    <!-- Android no-answer page: two hosts that share a port, inside no_answer_body's place -->
+    <string name="address_or">%1$s or %2$s</string>
+    <!-- Android no-answer page: two addresses, each already said with its own port (library_address) -->
+    <string name="address_or_apart">%1$s, or %2$s</string>
     <!-- Android pairing page's and library frame's title: Android has not allowed the app to reach the local network -->
     <string name="local_network_title">Hoard can’t reach your network</string>
     <!-- Android pairing page's and library frame's body: the library's name, or its address as the person reads it when the name is not known yet -->
@@ -155,6 +159,8 @@
     <string name="update_app_body">%1$s is newer than this app</string>
     <!-- Android pairing page's title: the library is older than the app works with -->
     <string name="update_server_title">%1$s needs updating</string>
+    <!-- Android pairing page's title: the link is from a library older than the app works with, and names none -->
+    <string name="update_server_unnamed_title">The library needs updating</string>
     <!-- Android pairing page's body: the library is older than the app works with -->
     <string name="update_server_body">It runs an older version of Hoard than this app works with</string>
     <!-- Android pairing page's title: an invite's user name was taken since the invite was made -->

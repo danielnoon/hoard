@@ -1,6 +1,9 @@
 package dev.beaw.hoard
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -10,6 +13,10 @@ import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.http.AnswerReporter
 import dev.beaw.hoard.http.LibraryCheck
 import dev.beaw.hoard.http.OkHttpHttpClient
+import dev.beaw.hoard.net.LocalNetworkGate
+import dev.beaw.hoard.net.NetworkChanges
+import dev.beaw.hoard.net.holdsLocalNetwork
+import dev.beaw.hoard.net.isLocal
 import dev.beaw.hoard.secrets.KeystoreCipher
 import dev.beaw.hoard.secrets.KeystoreSecretStore
 import dev.beaw.hoard.ui.grid.MissingThumbnails
@@ -104,6 +111,9 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
     /** Asks for the local-network permission on behalf of whichever activity is showing. */
     val localNetworkAsker = dev.beaw.hoard.net.LocalNetworkAsker()
 
+    /** Holds back a local address while Android has not let the app reach the local network. */
+    val localNetworkGate by lazy { LocalNetworkGate({ isLocal(it) }, { holdsLocalNetwork(this) }) }
+
     /** The core's HTTP client over [okHttp]. */
     private val http: OkHttpHttpClient by lazy { OkHttpHttpClient(okHttp) }
 
@@ -119,6 +129,20 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
     lateinit var coreStartup: CoreStartup<HoardCore>
         private set
 
+    /** Tells [core] of each change of the default network, for the process's life. */
+    private fun followNetwork(core: HoardCore) {
+        val changes = NetworkChanges { core.networkChanged() }
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
+            object : ConnectivityManager.NetworkCallback() {
+                // Android follows each new default network with its capabilities.
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
+                    changes.report(network.networkHandle, capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+
+                override fun onLost(network: Network) = changes.report(null, false)
+            },
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
         coreStartup = CoreStartup(applicationScope, Dispatchers.IO) {
@@ -128,7 +152,8 @@ class HoardApplication : Application(), SingletonImageLoader.Factory {
                 KeystoreSecretStore(File(noBackupFilesDir, "device-tokens"), KeystoreCipher()),
                 File(filesDir, "core").apply { mkdirs() }.path,
                 null,
-            )
+                localNetworkGate,
+            ).also(::followNetwork)
         }
     }
 }

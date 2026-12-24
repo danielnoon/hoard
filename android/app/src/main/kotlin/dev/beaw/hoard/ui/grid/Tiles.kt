@@ -2,6 +2,7 @@
 // (docs/design/android-screens.md, "Tiles").
 package dev.beaw.hoard.ui.grid
 
+import dev.beaw.hoard.ui.Asked
 import dev.beaw.hoard.core.ChildKind
 import dev.beaw.hoard.core.GridChild
 import dev.beaw.hoard.core.GridItem
@@ -79,10 +80,10 @@ fun kindIcon(kind: ItemKind): KindIcon = when (kind) {
 class MissingThumbnails {
     private val missing = ConcurrentHashMap.newKeySet<String>()
 
-    fun isMissing(url: String): Boolean = url in missing
+    fun isMissing(key: String): Boolean = key in missing
 
-    fun markMissing(url: String) {
-        missing.add(url)
+    fun markMissing(key: String) {
+        missing.add(key)
     }
 }
 
@@ -115,13 +116,21 @@ fun speechOf(item: GridItem): TileSpeech = when {
  * has been scrolled to meanwhile.
  */
 class ThumbnailFailures {
-    private val failedAt = ConcurrentHashMap<String, Int>()
+    private val failedAt = ConcurrentHashMap<String, Pair<Asked, Int>>()
 
-    fun fail(url: String, reloads: Int) {
-        failedAt[url] = reloads
+    fun fail(key: String, asked: Asked, reloads: Int) {
+        failedAt[key] = asked to reloads
     }
 
-    fun failed(url: String, reloads: Int): Boolean = failedAt[url] == reloads
+    /** A request other than the one that failed forgets it: the core gave a new one. */
+    fun failed(key: String, asked: Asked, reloads: Int): Boolean {
+        val (failed, at) = failedAt[key] ?: return false
+        if (failed != asked) {
+            failedAt.remove(key)
+            return false
+        }
+        return at == reloads
+    }
 }
 
 /** A folder tile's text: the grid's body or label styles. */

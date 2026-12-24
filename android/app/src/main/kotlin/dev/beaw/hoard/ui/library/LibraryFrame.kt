@@ -227,12 +227,7 @@ fun LibraryFrame(
     val keepPlace = { if (libraryId != null) shownNow().let { model.keepLastShown(it.place, it.position.toInt()) } }
     LaunchedEffect(libraryId, stacks.shown) { keepPlace() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { keepPlace() }
-    // Whether the page for a connection that does not answer is the local network's matters
-    // only with nothing shown, so the network is asked about only then.
     val shownGrid = shownHolder?.view
-    val local by produceState(false, state.shell.connection, shownGrid?.shownSomething, state.address, state.recheck) {
-        value = model.localWithoutPermission(state.shell.connection, shownGrid?.shownSomething == true, state.address)
-    }
     // While the banner shows, a tab switch asks the core to try at once, so the banner does not
     // wait out the core's backoff (`retryOnActivity`). An answer ends it in the core itself.
     val nudge by rememberUpdatedState {
@@ -368,7 +363,7 @@ fun LibraryFrame(
                         val leave = { stacks = stacks.leaveSearch(shown.id) }
                         PlacePage(
                             holder = holder,
-                            pageFor = { grid -> state.pageFor(grid, local) },
+                            pageFor = state::pageFor,
                             missing = missing,
                             bottomPadding = gestureBar,
                             nested = false,
@@ -415,7 +410,7 @@ fun LibraryFrame(
                     }
                     PlacePage(
                         holder = holder,
-                        pageFor = { grid -> state.pageFor(grid, local) },
+                        pageFor = state::pageFor,
                         missing = missing,
                         bottomPadding = gestureBar,
                         nested = place is Place.Collection || place is Place.Tag,
@@ -562,10 +557,7 @@ private fun LocalNetworkPage(model: LibraryViewModel, asker: LocalNetworkAsker, 
     val settings = asker.openSettings
     // Returning from settings with the permission carries on.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (holdsLocalNetwork(context)) {
-            model.recheckLocalNetwork()
-            model.retryNow()
-        }
+        if (holdsLocalNetwork(context)) model.retryNow()
     }
     StatusPage(
         R.drawable.cloud_off,
@@ -578,9 +570,7 @@ private fun LocalNetworkPage(model: LibraryViewModel, asker: LocalNetworkAsker, 
                 )
             } else {
                 scope.launch {
-                    val granted = asker.ask()
-                    model.recheckLocalNetwork()
-                    if (granted) model.retryNow()
+                    if (asker.ask()) model.retryNow()
                 }
             }
         },

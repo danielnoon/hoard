@@ -28,6 +28,8 @@ class GridHolder(
     val logic: GridLogic,
     startPosition: Int,
     scope: kotlinx.coroutines.CoroutineScope,
+    /** The `id` of the library whose grid this is. */
+    val library: String,
     /** The search this grid shows, for a grid made by [GridsViewModel.searchHolder]; null for a place's own. */
     val searchId: Long? = null,
     /** The page over a viewer this grid is of, for a grid made by [GridsViewModel.overHolder]; null for the others. */
@@ -238,7 +240,7 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
         } catch (e: GridException) {
             return null
         }
-        return GridHolder(logic, resumeAt.remove(place) ?: startPosition, scope()).also { holders[place] = it }
+        return GridHolder(logic, resumeAt.remove(place) ?: startPosition, scope(), library).also { holders[place] = it }
     }
 
     /**
@@ -258,7 +260,7 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
         } catch (e: GridException) {
             return null
         }
-        return GridHolder(logic, overResumeAt.remove(id) ?: startPosition, scope(), overId = id).also { overs[id] = it }
+        return GridHolder(logic, overResumeAt.remove(id) ?: startPosition, scope(), library, overId = id).also { overs[id] = it }
     }
 
     /** The pages over a viewer on the back stack are [ids]: the grids of others are closed, now or as they are released. */
@@ -308,7 +310,7 @@ class GridsViewModel(private val core: HoardCore, private val scope: kotlinx.cor
             logic.close()
             return null
         }
-        return GridHolder(logic, searchResumeAt.remove(id) ?: 0, scope(), id).also { searches[id] = it }
+        return GridHolder(logic, searchResumeAt.remove(id) ?: 0, scope(), library, id).also { searches[id] = it }
     }
 
     /** The library's recent searches, read through any grid that is open; none when none is. */

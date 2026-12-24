@@ -241,7 +241,7 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                     }
                     ConfirmPairingScreen(
                         look = key.look,
-                        alreadyPaired = remember(key) { model.alreadyPaired(key.look.address) },
+                        alreadyPaired = remember(key) { model.alreadyPaired(key.look.replaces) },
                         working = model.working,
                         nameRefused = model.nameRefused || (key.refusedName != null && !model.refusedCleared),
                         initialName = key.refusedName ?: Build.MODEL,
@@ -340,17 +340,19 @@ fun HoardNavigation(core: HoardCore, link: LinkViewModel, notices: NoticeViewMod
                         val app = context.applicationContext as HoardApplication
                         ViewerViewModel(
                             grids, key, createSavedStateHandle(), opener, app.detailsOpen,
-                            players = app.playback, libraryNames = core.libraryNames(key.library),
+                            players = app.playback, libraryNames = core.libraryNames(key.library), files = app.playbackFiles,
                         )
                     }
-                    ViewerScreen(
-                        model,
-                        exits,
-                        exitKey = overlayContentKey(key),
-                        // A chip opens its place over the viewer, which stays under it.
-                        onOpenPlace = { place -> if (backStack.lastOrNull() == key) backStack.add(placeOver(backStack, key.library, token(place))) },
-                        onClose = { pop(key) },
-                    )
+                    CompositionLocalProvider(LocalPictureLibrary provides key.library) {
+                        ViewerScreen(
+                            model,
+                            exits,
+                            exitKey = overlayContentKey(key),
+                            // A chip opens its place over the viewer, which stays under it.
+                            onOpenPlace = { place -> if (backStack.lastOrNull() == key) backStack.add(placeOver(backStack, key.library, token(place))) },
+                            onClose = { pop(key) },
+                        )
+                    }
                 }
                 // A tag's or collection's place over the viewer it was followed from: a page like any other, which
                 // covers the viewer (its entry stays on the stack, and runs no exit).

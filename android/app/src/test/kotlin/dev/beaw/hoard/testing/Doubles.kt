@@ -41,6 +41,15 @@ class CannedHttp : HttpClient {
     /** Paths that fail to connect, whatever [down] says. */
     val unreachable: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    /** Hosts where nothing answers. */
+    val downHosts: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Every host answers as this host's library, in place of one of its own. */
+    @Volatile var oneLibrary: String? = null
+
+    /** The hosts asked, in the order of [paths]. */
+    val hosts = CopyOnWriteArrayList<String>()
+
     /**
      * A path whose request waits: it completes [reached] when it arrives and answers once
      * [release] is completed, so a test can act while the request is in flight.
@@ -72,13 +81,15 @@ class CannedHttp : HttpClient {
     override suspend fun send(request: HttpRequest, timeout: Duration): HttpResponse {
         val full = request.url.substringAfter("://").substringAfter('/').let { "/$it" }
         paths.add(full)
+        val host = request.url.substringAfter("://").substringBefore('/').substringBefore(':')
+        hosts.add(host)
         // A request is answered by its path, whatever its query.
         val path = full.substringBefore('?')
         if (path == holdPath) {
             reached.complete(Unit)
             release.await()
         }
-        if (down || path in unreachable) throw HttpException.Connect("refused")
+        if (down || path in unreachable || host in downHosts) throw HttpException.Connect("refused")
         refusals[path]?.let { (status, code) ->
             return reply(status, """{"code":"$code","message":"canned"}""")
         }
@@ -90,11 +101,11 @@ class CannedHttp : HttpClient {
                 """{"id":7,"user_id":1,"name":"$name","local":false,"shows_sensitive":false,"created_at":2,"last_seen_at":null}""",
             )
         }
-        val host = request.url.substringAfter("://").substringBefore('/').substringBefore(':')
-        if (path == "/api/prove") return reply(200, proofAnswer(DEVICE_TOKEN, libraryId(host), request.body))
+        val library = libraryId(oneLibrary ?: host)
+        if (path == "/api/prove") return reply(200, proofAnswer(DEVICE_TOKEN, library, request.body))
         val body = (extra[path] ?: answers[path])
             ?.replace("\"api_version\":1", "\"api_version\":$apiVersion")
-            ?.replace(CANNED_ID, libraryId(host))
+            ?.replace(CANNED_ID, library)
         return if (body == null) {
             reply(404, """{"code":"not_found","message":"no"}""")
         } else {

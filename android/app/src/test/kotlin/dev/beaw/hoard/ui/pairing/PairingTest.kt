@@ -5,6 +5,8 @@ import dev.beaw.hoard.core.CodeLook
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.LibraryRole
 import dev.beaw.hoard.core.PairingException
+import dev.beaw.hoard.core.pairingLink
+import dev.beaw.hoard.net.LocalNetworkGate
 import dev.beaw.hoard.testing.CannedHttp
 import dev.beaw.hoard.testing.MemorySecrets
 import dev.beaw.hoard.testing.PAIRING_LINK
@@ -12,6 +14,7 @@ import dev.beaw.hoard.testing.libraryId
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -23,8 +26,8 @@ class PairingTest {
     private val address = "http://10.0.0.5:4673"
     private val looked = LookedCode("lounge", address, "ann", LookedRole.Editor, LookedKind.Invite)
 
-    private fun core(http: CannedHttp) =
-        HoardCore(http, MemorySecrets(), Files.createTempDirectory("hoard-pairing-test").toString(), null)
+    private fun core(http: CannedHttp, gate: LocalNetworkGate? = null) =
+        HoardCore(http, MemorySecrets(), Files.createTempDirectory("hoard-pairing-test").toString(), null, gate)
 
     @Test
     fun each_error_leads_to_its_page_while_looking_and_while_pairing() {
@@ -32,7 +35,7 @@ class PairingTest {
             PairingException.Used() to Problem.Used,
             PairingException.Expired() to Problem.Expired,
             PairingException.NotAHoardCode() to Problem.NotHoards,
-            PairingException.NoAnswer("x", listOf(address), emptyList()) to Problem.NoAnswer(address),
+            PairingException.NoAnswer("x", listOf(address), emptyList()) to Problem.NoAnswer(listOf(address)),
             PairingException.Failed("x") to Problem.Failed,
             PairingException.Unreadable("x") to Problem.Failed,
             PairingException.Storage("x") to Problem.Storage,
@@ -40,16 +43,16 @@ class PairingTest {
             PairingException.InvalidDeviceName() to Problem.Failed,
         )
         for ((error, page) in cases) {
-            assertEquals(page, problemFor(error, address, null))
-            assertEquals(page, problemFor(error, address, looked))
+            assertEquals(page, problemFor(error, listOf(address), null))
+            assertEquals(page, problemFor(error, listOf(address), looked))
         }
         // The library's name when known, else its host.
-        assertEquals(Problem.UpdateApp("10.0.0.5"), problemFor(PairingException.UpdateApp(), address, null))
-        assertEquals(Problem.UpdateApp("lounge"), problemFor(PairingException.UpdateApp(), address, looked))
-        assertEquals(Problem.UpdateServer("lounge"), problemFor(PairingException.UpdateServer(), address, looked))
+        assertEquals(Problem.UpdateApp("10.0.0.5"), problemFor(PairingException.UpdateApp(), listOf(address), null))
+        assertEquals(Problem.UpdateApp("lounge"), problemFor(PairingException.UpdateApp(), listOf(address), looked))
+        assertEquals(Problem.UpdateServer("lounge"), problemFor(PairingException.UpdateServer(), listOf(address), looked))
         assertEquals(
             Problem.NameTaken("lounge", "ann"),
-            problemFor(PairingException.NameTaken(), address, looked),
+            problemFor(PairingException.NameTaken(), listOf(address), looked),
         )
     }
 
@@ -70,19 +73,29 @@ class PairingTest {
         val http = CannedHttp()
         val gate = LocalNetworkGate({ error("looked up") }, { error("checked") })
         val link = PAIRING_LINK.replace("?to=", "?at=")
-        assertNull(linkAddress(link))
+        // The text field and the scanner take it as a pairing code.
+        assertNotNull(pairingLink(link))
         val result = Pairing(core(http), gate = gate).look(link) { error("asked") }
-        assertEquals(Looked.Failed(Problem.UpdateServer("10.0.0.5")), result)
+        assertEquals(Looked.Failed(Problem.UpdateServer(null)), result)
         assertEquals(emptyList<String>(), http.paths)
     }
 
     @Test
-    fun a_link_with_several_addresses_pairs_and_the_first_is_the_one_checked() = runBlocking {
+    fun a_link_with_several_addresses_pairs_and_keeps_them_all() = runBlocking {
         val link = PAIRING_LINK.replace("&code=", "&to=http%3A%2F%2F10.0.0.6%3A4673&code=")
-        assertEquals(address, linkAddress(link))
+        assertEquals(listOf(address, "http://10.0.0.6:4673"), linkAddresses(link))
         val core = core(CannedHttp())
         assertEquals(Paired.Done, Pairing(core).pair(link, null, "Phone"))
         assertEquals(listOf(address, "http://10.0.0.6:4673"), core.state().libraries.single().addresses)
+    }
+
+    @Test
+    fun several_addresses_are_said_with_their_port_once_when_they_share_it() {
+        val shared = addressesInWords(listOf("http://100.101.12.7:4673", "http://192.168.1.20:4673"))
+        assertEquals(listOf("100.101.12.7", "192.168.1.20"), shared.each.map { it.host })
+        assertEquals(4673, shared.sharedPort)
+        val apart = addressesInWords(listOf("http://100.101.12.7:4673", "https://hoard.example"))
+        assertNull(apart.sharedPort)
     }
 
     @Test
@@ -115,14 +128,18 @@ class PairingTest {
     }
 
     @Test
-    fun already_paired_is_said_when_a_listed_library_has_the_address() = runBlocking {
-        val pairing = Pairing(core(CannedHttp()))
-        assertNull(pairing.alreadyPaired(address))
-        pairing.pair(PAIRING_LINK, looked, "Phone")
-        val entry = pairing.alreadyPaired(address)!!
-        assertEquals("lounge", entry.name)
-        assertEquals("ann", entry.userName)
-        assertNull(pairing.alreadyPaired("http://10.0.0.6:4673"))
+    fun already_paired_is_said_when_the_look_would_replace_an_entry_whichever_address_the_link_has() = runBlocking {
+        val http = CannedHttp()
+        val pairing = Pairing(core(http))
+        val first = (pairing.look(PAIRING_LINK) as Looked.Code).code
+        assertNull(first.replaces)
+        assertNull(pairing.alreadyPaired(first.replaces))
+        pairing.pair(PAIRING_LINK, first, "Phone")
+        // The same library at another address.
+        http.oneLibrary = "10.0.0.5"
+        val again = (pairing.look(link("100.64.0.1")) as Looked.Code).code
+        assertEquals("http://100.64.0.1:4673", again.address)
+        assertEquals("lounge", pairing.alreadyPaired(again.replaces)!!.name)
     }
 
     @Test
@@ -151,8 +168,8 @@ class PairingTest {
         assertEquals(Looked.Failed(Problem.UpdateServer("10.0.0.5")), pairing.look(PAIRING_LINK))
         http.apiVersion = 1
         http.down = true
-        assertEquals(Looked.Failed(Problem.NoAnswer(address)), pairing.look(PAIRING_LINK))
-        assertEquals(Paired.Failed(Problem.NoAnswer(address)), pairing.pair(PAIRING_LINK, looked, "Phone"))
+        assertEquals(Looked.Failed(Problem.NoAnswer(listOf(address))), pairing.look(PAIRING_LINK))
+        assertEquals(Paired.Failed(Problem.NoAnswer(listOf(address))), pairing.pair(PAIRING_LINK, looked, "Phone"))
         http.down = false
         http.refusals["/api/codes/use"] = 409 to "name_taken"
         assertEquals(
@@ -164,58 +181,108 @@ class PairingTest {
         assertEquals(Paired.NameRefused, pairing.pair(PAIRING_LINK, looked, "Phone"))
     }
 
-    @Test
-    fun the_decision_asks_only_for_a_local_address_without_the_permission() {
-        assertEquals(true, mustAskFirst(local = true, holds = false))
-        assertEquals(false, mustAskFirst(local = true, holds = true))
-        assertEquals(false, mustAskFirst(local = false, holds = false))
-        val noAnswer = Problem.NoAnswer(address)
-        assertEquals(
-            Problem.LocalNetwork("lounge", address),
-            problemAfterFailure(noAnswer, local = true, holds = false, library = "lounge"),
-        )
-        assertEquals(noAnswer, problemAfterFailure(noAnswer, local = true, holds = true, library = null))
-        assertEquals(noAnswer, problemAfterFailure(noAnswer, local = false, holds = false, library = null))
-        assertEquals(Problem.Used, problemAfterFailure(Problem.Used, local = true, holds = false, library = null))
-    }
+    private fun link(vararg hosts: String) =
+        "hoard://pair?" + hosts.joinToString("") { "to=http%3A%2F%2F$it%3A4673&" } + "code=${"ab".repeat(16)}"
 
-    @Test
-    fun the_flow_asks_before_any_request_and_a_refusal_is_the_page() = runBlocking {
-        val http = CannedHttp()
-        var holds = false
-        val pairing = Pairing(core(http), gate = LocalNetworkGate({ true }, { holds }))
+    /** A phone: 10.x is local, the rest not, and the permission as [holds] says. */
+    private inner class Phone {
+        val http = CannedHttp().apply { oneLibrary = "10.0.0.5" }
+        @Volatile var holds = false
+        private val gate = LocalNetworkGate({ "//10." in it }, { holds })
+        val core = core(http, gate)
+        val pairing = Pairing(core, gate = gate)
         var asked = 0
-        // Refused: no request is made.
-        val refused = pairing.look(PAIRING_LINK) { asked++; false }
-        assertEquals(Looked.Failed(Problem.LocalNetwork(null, address)), refused)
-        assertEquals(1, asked)
-        assertEquals(Paired.Failed(Problem.LocalNetwork("lounge", address)), pairing.pair(PAIRING_LINK, looked, "Phone") { false })
-        // Granted: the request goes on.
-        assertEquals(true, pairing.look(PAIRING_LINK) { asked++; true } is Looked.Code)
-        assertEquals(2, asked)
-        // Held: never asked.
-        holds = true
-        assertEquals(true, pairing.look(PAIRING_LINK) { error("asked") } is Looked.Code)
+
+        /** Answers Android's prompt, which then holds or not. */
+        fun answering(granted: Boolean): suspend () -> Boolean = {
+            asked++
+            holds = granted
+            granted
+        }
+    }
+
+    private val both = link("100.64.0.1", "10.0.0.5")
+    private val atAddress = "http://10.0.0.5:4673"
+
+    @Test
+    fun an_address_that_needs_no_permission_and_answers_is_never_asked_about() = runBlocking {
+        val phone = Phone()
+        val code = (phone.pairing.look(both) { error("asked") } as Looked.Code).code
+        assertEquals("http://100.64.0.1:4673", code.address)
+        assertEquals(Paired.Done, phone.pairing.pair(both, code, "Phone") { error("asked") })
+        assertEquals(emptyList<String>(), phone.http.hosts.filter { it == "10.0.0.5" })
     }
 
     @Test
-    fun a_non_local_address_goes_straight_on() = runBlocking {
-        val pairing = Pairing(core(CannedHttp()), gate = LocalNetworkGate({ false }, { false }))
-        assertEquals(true, pairing.look(PAIRING_LINK) { error("asked") } is Looked.Code)
+    fun no_answer_with_an_address_held_back_asks_once_and_calls_again() = runBlocking {
+        val phone = Phone()
+        phone.http.downHosts.add("100.64.0.1")
+        val code = (phone.pairing.look(both, phone.answering(true)) as Looked.Code).code
+        assertEquals(atAddress, code.address)
+        assertEquals(1, phone.asked)
+        phone.holds = false
+        assertEquals(Paired.Done, phone.pairing.pair(both, code, "Phone", phone.answering(true)))
+        assertEquals(2, phone.asked)
     }
 
     @Test
-    fun no_answer_without_the_permission_at_a_local_address_is_the_permission_page() = runBlocking {
-        val http = CannedHttp()
-        http.down = true
-        var holds = false
-        val pairing = Pairing(core(http), gate = LocalNetworkGate({ true }, { holds }))
+    fun a_refusal_is_the_local_networks_page() = runBlocking {
+        val phone = Phone()
+        phone.http.downHosts.add("100.64.0.1")
+        assertEquals(Looked.Failed(Problem.LocalNetwork(null, atAddress)), phone.pairing.look(both, phone.answering(false)))
+        assertEquals(1, phone.asked)
         assertEquals(
-            Looked.Failed(Problem.LocalNetwork(null, address)),
-            pairing.look(PAIRING_LINK) { true },
+            Paired.Failed(Problem.LocalNetwork("lounge", atAddress)),
+            phone.pairing.pair(both, looked, "Phone", phone.answering(false)),
         )
-        holds = true
-        assertEquals(Looked.Failed(Problem.NoAnswer(address)), pairing.look(PAIRING_LINK))
+        assertEquals(2, phone.asked)
+    }
+
+    @Test
+    fun still_no_answer_with_an_address_held_back_is_the_local_networks_page() = runBlocking {
+        val phone = Phone()
+        phone.http.downHosts.add("100.64.0.1")
+        // Said yes, and Android still holds it back.
+        var asked = 0
+        assertEquals(
+            Looked.Failed(Problem.LocalNetwork(null, atAddress)),
+            phone.pairing.look(both) { asked++; true },
+        )
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun a_code_with_only_local_addresses_asks_before_any_request() = runBlocking {
+        val phone = Phone()
+        val refused = phone.pairing.look(PAIRING_LINK) {
+            assertEquals(emptyList<String>(), phone.http.paths)
+            false
+        }
+        assertEquals(Looked.Failed(Problem.LocalNetwork(null, atAddress)), refused)
+        assertEquals(emptyList<String>(), phone.http.paths)
+        assertEquals(true, phone.pairing.look(PAIRING_LINK, phone.answering(true)) is Looked.Code)
+        assertEquals(1, phone.asked)
+    }
+
+    @Test
+    fun with_the_permission_held_it_is_never_asked_and_no_answer_names_every_address() = runBlocking {
+        val phone = Phone()
+        phone.holds = true
+        phone.http.down = true
+        val page = Problem.NoAnswer(listOf("http://100.64.0.1:4673", atAddress))
+        assertEquals(Looked.Failed(page), phone.pairing.look(both) { error("asked") })
+        assertEquals(Paired.Failed(page), phone.pairing.pair(both, looked, "Phone") { error("asked") })
+    }
+
+    @Test
+    fun a_pairing_that_failed_otherwise_is_not_repeated() = runBlocking {
+        val phone = Phone()
+        phone.http.refusals["/api/codes/use"] = 409 to "name_taken"
+        assertEquals(
+            Paired.Failed(Problem.NameTaken("lounge", "ann")),
+            phone.pairing.pair(both, looked, "Phone") { error("asked") },
+        )
+        assertEquals(1, phone.http.paths.count { it == "/api/codes/use" })
     }
 
     @Test

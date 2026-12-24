@@ -1,5 +1,6 @@
 package dev.beaw.hoard.ui.viewer
 
+import dev.beaw.hoard.ui.asked
 import dev.beaw.hoard.core.GridFailure
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.HttpRequest
@@ -297,15 +298,31 @@ class ViewerLogicTest {
         library(2)
         val viewer = viewer(grid(), 0)
         val ready = viewer.until { it.state.status == ViewerStatus.Ready }
-        viewer.imageFailed(ready.state.item!!.id, ImageFailure.Decode)
+        viewer.imageFailed(ready.state.item!!.id, ready.state.item!!.file!!.request.asked(), ImageFailure.Decode)
         assertEquals(ViewerPage.CannotDecode("PNG"), viewer.until { it.page is ViewerPage.CannotDecode }.page)
         // Another item's failure is not this one's.
         viewer.next()
-        assertTrue(viewer.until { it.state.position == 1uL && it.state.status == ViewerStatus.Ready }.page is ViewerPage.Picture)
-        viewer.imageFailed(id(2), ImageFailure.Fetch)
+        val second = viewer.until { it.state.position == 1uL && it.state.status == ViewerStatus.Ready }
+        assertTrue(second.page is ViewerPage.Picture)
+        viewer.imageFailed(id(2), second.state.item!!.file!!.request.asked(), ImageFailure.Fetch)
         assertEquals(ViewerPage.Failed(GridReason.NoAnswer, true), viewer.until { it.page is ViewerPage.Failed }.page)
         viewer.retry()
         assertTrue(viewer.until { it.attempt == 1 }.page is ViewerPage.Picture)
+    }
+
+    @Test
+    fun a_picture_that_did_not_come_is_asked_for_again_when_the_core_gives_another_request() {
+        library(2)
+        val viewer = viewer(grid(), 0)
+        val item = viewer.until { it.state.status == ViewerStatus.Ready }.state.item!!
+        viewer.imageFailed(item.id, item.file!!.request.asked(), ImageFailure.Fetch)
+        viewer.until { it.page is ViewerPage.Failed }
+        // The network changed: while an address is chosen the core gives the request without the token.
+        http.holdPath = "/api/prove"
+        core.networkChanged()
+        val again = viewer.until { it.page is ViewerPage.Picture }
+        assertFalse((again.page as ViewerPage.Picture).file.request.asked().authorized)
+        http.release.complete(Unit)
     }
 
     @Test

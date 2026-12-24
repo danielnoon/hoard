@@ -2,6 +2,7 @@ package dev.beaw.hoard.ui.library
 
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.LastShown
+import dev.beaw.hoard.core.LibraryEntry
 import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.ShellConnection
 import dev.beaw.hoard.core.GridState
@@ -11,8 +12,9 @@ import dev.beaw.hoard.ui.grid.GridView
 import dev.beaw.hoard.testing.CannedHttp
 import dev.beaw.hoard.testing.MemorySecrets
 import dev.beaw.hoard.testing.libraryId
-import dev.beaw.hoard.ui.pairing.LocalNetworkGate
+import dev.beaw.hoard.net.LocalNetworkGate
 import java.nio.file.Files
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
@@ -40,16 +42,17 @@ class LibraryFrameLogicTest {
     private val http = CannedHttp()
     private val scope = CoroutineScope(Dispatchers.Default)
     private val log = CopyOnWriteArrayList<String>()
-    private val askedIsLocal = AtomicInteger()
+    /** Whether the local-network permission is held; every address of a test is local. */
+    @Volatile private var holds = true
 
     @After
     fun stop() {
         scope.cancel()
     }
 
-    private val core = HoardCore(http, MemorySecrets(), Files.createTempDirectory("hoard-frame-test").toString(), null)
-    private val gate = LocalNetworkGate({ askedIsLocal.incrementAndGet(); false }, { false })
-    private val logic = LibraryFrameLogic(core, gate) { log.add(it) }
+    private val gate = LocalNetworkGate({ true }, { holds })
+    private val core = HoardCore(http, MemorySecrets(), Files.createTempDirectory("hoard-frame-test").toString(), null, gate)
+    private val logic = LibraryFrameLogic(core, { true }) { log.add(it) }
 
     private fun link(host: String) = "hoard://pair?to=http%3A%2F%2F$host%3A4673&code=${"ab".repeat(16)}"
     private fun id(host: String) = libraryId(host)
@@ -66,9 +69,9 @@ class LibraryFrameLogicTest {
     }
 
     /** Collects the frame's states from now on. */
-    private fun collect(): CopyOnWriteArrayList<FrameState> {
+    private fun collect(of: LibraryFrameLogic = logic): CopyOnWriteArrayList<FrameState> {
         val seen = CopyOnWriteArrayList<FrameState>()
-        scope.launch { logic.states().collect { seen.add(it) } }
+        scope.launch { of.states().collect { seen.add(it) } }
         return seen
     }
 
@@ -83,18 +86,46 @@ class LibraryFrameLogicTest {
     )
 
     @Test
-    fun the_network_is_asked_about_only_where_it_decides_the_page() {
-        val retrying = ShellConnection.Retrying(1000uL, emptyList())
-        runBlocking {
-            // Something is shown: the banner, which needs no answer.
-            assertFalse(logic.localWithoutPermission(retrying, gridShown = true, address = address("10.0.0.5")))
-            // Not retrying: no page of the connection's.
-            assertFalse(logic.localWithoutPermission(ShellConnection.Connected, gridShown = false, address = address("10.0.0.5")))
-            assertEquals(0, askedIsLocal.get())
-            // Nothing shown and retrying: asked.
-            assertFalse(logic.localWithoutPermission(retrying, gridShown = false, address = address("10.0.0.5")))
-            assertEquals(1, askedIsLocal.get())
+    fun an_address_held_back_is_the_local_networks_page_on_wifi_and_cant_reach_on_mobile_data() {
+        pair("10.0.0.5")
+        holds = false
+        val onWifi = collect()
+        val onMobile = collect(LibraryFrameLogic(core, { false }))
+        waitUntil { onWifi.any { it.pageFor(view(false)) == FramePage.LocalNetwork } }
+        waitUntil { onMobile.any { it.pageFor(view(false)) == FramePage.CantReach("10.0.0.5", 4673) } }
+        assertTrue(onMobile.none { it.pageFor(view(false)) == FramePage.LocalNetwork })
+        // Allowed, and tried at once: the library answers.
+        holds = true
+        http.streamUp = true
+        logic.retryNow()
+        waitUntil { onWifi.lastOrNull()?.shell?.connection == ShellConnection.Connected }
+    }
+
+    @Test
+    fun every_address_not_held_back_is_checked_at_once() {
+        pair("10.0.0.5")
+        val now = logic.initial()
+        val addresses = listOf(address("100.64.0.1"), address("10.0.0.5"), address("192.168.1.20"))
+        val entry = LibraryEntry(id("10.0.0.5"), "lounge", addresses[0], addresses, "ann", "Phone", false, null, false)
+        val state = now.copy(
+            shell = now.shell.copy(library = entry.id, connection = ShellConnection.Retrying(1000uL, listOf(addresses[2]))),
+            libraries = now.libraries.copy(libraries = listOf(entry)),
+        )
+        val states = Channel<FrameState>(Channel.UNLIMITED)
+        states.trySend(state)
+        val asked = ConcurrentHashMap.newKeySet<String>()
+        val both = CompletableDeferred<Unit>()
+        val done = scope.launch {
+            checkWhileRetrying(states.consumeAsFlow(), 1.milliseconds) { address ->
+                asked.add(address)
+                if (asked.size == 2) both.complete(Unit)
+                // No check returns before both are under way.
+                both.await()
+            }
         }
+        runBlocking { withTimeout(20_000) { both.await() } }
+        assertEquals(setOf(addresses[0], addresses[1]), asked.toSet())
+        done.cancel()
     }
 
     @Test
@@ -106,15 +137,13 @@ class LibraryFrameLogicTest {
         waitUntil { seen.any { it.shell.library == id("10.0.0.5") && it.shell.connection == ShellConnection.Connected } }
         http.streamUp = false
         http.cut.complete(Unit)
-        waitUntil { seen.any { it.pageFor(view(true), false) == FramePage.Banner } }
+        waitUntil { seen.any { it.pageFor(view(true)) == FramePage.Banner } }
 
         // The other library does not answer and nothing was shown of it: its page.
         logic.switch(id("10.0.0.6"))
-        waitUntil { seen.any { it.shell.library == id("10.0.0.6") && it.pageFor(view(false), false) is FramePage.CantReach } }
+        waitUntil { seen.any { it.shell.library == id("10.0.0.6") && it.pageFor(view(false)) is FramePage.CantReach } }
         val state = seen.last { it.shell.library == id("10.0.0.6") }
-        assertEquals(FramePage.CantReach("10.0.0.6", 4673), state.pageFor(view(false), false))
-        // The states themselves never ask the network; the page that needs it does, when it is drawn.
-        assertEquals(0, askedIsLocal.get())
+        assertEquals(FramePage.CantReach("10.0.0.6", 4673), state.pageFor(view(false)))
         logic.retryNow()
     }
 
@@ -127,9 +156,9 @@ class LibraryFrameLogicTest {
         waitUntil { seen.any { it.shell.connection == ShellConnection.Connected } }
         http.streamUp = false
         http.cut.complete(Unit)
-        waitUntil { seen.lastOrNull()?.pageFor(view(true), false) == FramePage.Banner }
+        waitUntil { seen.lastOrNull()?.pageFor(view(true)) == FramePage.Banner }
         // A place opened over a viewer shows it from the same state; another library's does not.
-        assertEquals(FramePage.Banner, seen.last { it.pageFor(view(true), false) == FramePage.Banner }.pageOver(library))
+        assertEquals(FramePage.Banner, seen.last { it.pageFor(view(true)) == FramePage.Banner }.pageOver(library))
         assertEquals(FramePage.None, seen.last().pageOver(id("10.0.0.6")))
 
         // The stream's next attempt hangs, and a thumbnail arrives, by the app's own client.
@@ -141,7 +170,7 @@ class LibraryFrameLogicTest {
             seen.drop(before).any { it.shell.connection == ShellConnection.Connecting }
         }
         val after = seen.drop(before).first { it.shell.connection == ShellConnection.Connecting }
-        assertEquals(FramePage.None, after.pageFor(view(true), false))
+        assertEquals(FramePage.None, after.pageFor(view(true)))
         assertEquals(FramePage.None, after.pageOver(library))
     }
 
@@ -153,7 +182,7 @@ class LibraryFrameLogicTest {
         waitUntil { seen.any { it.shell.connection == ShellConnection.Connected } }
         http.streamUp = false
         http.cut.complete(Unit)
-        waitUntil { seen.lastOrNull()?.pageFor(view(true), false) == FramePage.Banner }
+        waitUntil { seen.lastOrNull()?.pageFor(view(true)) == FramePage.Banner }
         // The stream's own attempt hangs, so only a check can say the library is back.
         http.holdStream = CompletableDeferred()
         val before = seen.size
@@ -168,7 +197,7 @@ class LibraryFrameLogicTest {
         waitUntil { seen.drop(before).any { it.shell.connection == ShellConnection.Connecting } }
         assertEquals(List(3) { address("10.0.0.5") }, asked.take(3))
         val after = seen.drop(before).first { it.shell.connection == ShellConnection.Connecting }
-        assertEquals(FramePage.None, after.pageFor(view(true), false))
+        assertEquals(FramePage.None, after.pageFor(view(true)))
     }
 
     @Test
@@ -222,12 +251,12 @@ class LibraryFrameLogicTest {
         http.streamRefusal = 403 to "forbidden"
         pair("10.0.0.5")
         val seen = collect()
-        waitUntil { seen.any { it.pageFor(view(false), false) == FramePage.CouldntOpen } }
-        val count = seen.size
-        logic.recheckLocalNetwork()
-        waitUntil { seen.size > count }
-        logic.recheckLocalNetwork()
-        waitUntil { seen.size > count + 1 }
+        waitUntil { seen.any { it.pageFor(view(false)) == FramePage.CouldntOpen } }
+        // Two changes of the libraries list, so the states are read twice more.
+        for (name in listOf("One", "Two")) {
+            runBlocking { core.renameThisDevice(id("10.0.0.5"), name) }
+            waitUntil { seen.lastOrNull()?.entry?.deviceName == name }
+        }
         assertEquals(1, log.count { it.contains("403") })
     }
 

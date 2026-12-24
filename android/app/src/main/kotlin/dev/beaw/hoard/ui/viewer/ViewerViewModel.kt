@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.beaw.hoard.core.Place
+import dev.beaw.hoard.ui.Asked
 import dev.beaw.hoard.ui.GridRef
 import dev.beaw.hoard.ui.Viewer
 import dev.beaw.hoard.ui.grid.GridHolder
@@ -62,6 +63,8 @@ class ViewerViewModel(
     scope: CoroutineScope? = null,
     private val players: PlayerUsers = PlayerUsers.None,
     libraryNames: Flow<String> = emptyFlow(),
+    /** The player's files, given each new request for the item they were set for. */
+    private val files: PlaybackFiles = PlaybackFiles(),
 ) : ViewModel() {
     private val work: CoroutineScope = scope ?: viewModelScope
 
@@ -120,6 +123,8 @@ class ViewerViewModel(
         view = opened?.state()?.let { ViewerView(it, viewerPage(it, null), viewerTitle(it.item), 0) }
         views = opened?.views()?.onEach { v ->
             view = v
+            // Here and not where the screen is drawn: a sound plays on while nothing is composed.
+            playRequest(v)?.let(files::update)
             v.state.position?.let { saved[POSITION] = it.toLong() }
         }?.launchIn(work)
     }
@@ -199,8 +204,8 @@ class ViewerViewModel(
         logic?.retry()
     }
 
-    fun imageFailed(itemId: String, failed: ImageFailure) {
-        logic?.imageFailed(itemId, failed)
+    fun imageFailed(itemId: String, asked: Asked, failed: ImageFailure) {
+        logic?.imageFailed(itemId, asked, failed)
     }
 
     fun playFailed(itemId: String, failed: PlayFailure) {

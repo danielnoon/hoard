@@ -9,6 +9,7 @@ import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.ViewerStatus
 import dev.beaw.hoard.testing.CannedHttp
+import dev.beaw.hoard.testing.DEVICE_TOKEN
 import dev.beaw.hoard.testing.MemorySecrets
 import dev.beaw.hoard.testing.PAIRING_LINK
 import dev.beaw.hoard.ui.GridRef
@@ -103,9 +104,10 @@ class ViewerViewModelTest {
         players: PlayerUsers = PlayerUsers.None,
         libraryNames: Flow<String> = emptyFlow(),
         work: CoroutineScope = scope,
+        files: PlaybackFiles = PlaybackFiles(),
     ): ViewerViewModel {
         val key = Viewer("lib", GridRef.OfPlace(token(Place.All)), position)
-        val factory = viewModelFactory { initializer { ViewerViewModel(grids, key, saved, opener, details, work, players, libraryNames) } }
+        val factory = viewModelFactory { initializer { ViewerViewModel(grids, key, saved, opener, details, work, players, libraryNames, files) } }
         return ViewModelProvider.create(into, factory)[ViewerViewModel::class]
     }
 
@@ -263,6 +265,29 @@ class ViewerViewModelTest {
     }
 
     /** Waits for [condition], which another thread brings about; the bound only stops a hang. */
+    @Test
+    fun the_players_files_follow_the_address_the_core_chooses_with_the_item_left_as_set() {
+        val addresses = listOf("http://10.0.0.5:4673", "http://10.0.0.6:4673")
+        http.oneLibrary = "10.0.0.5"
+        http.extra["/api/places/all/items"] = items(1).replace("\"kind\":\"image\"", "\"kind\":\"video\"")
+        http.extra["/api/items/${id(1)}"] = itemJson(1)
+            .replace("\"kind\":\"image\"", "\"kind\":\"video\"")
+            .replace("image/png", "video/mp4")
+        runBlocking { core.pair(PAIRING_LINK.replace("&code=", "&to=http%3A%2F%2F10.0.0.6%3A4673&code="), "Phone") }
+        val files = PlaybackFiles()
+        val model = model(0, files = files)
+        val request = playRequest(model.ready(0))!!
+        assertTrue(request.url.startsWith(addresses[0]))
+        // As the screen does when it sets the item.
+        files.set(request)
+        http.downHosts.add("10.0.0.5")
+        core.networkChanged()
+        waitFor { files.fileFor(request.url)?.url?.startsWith(addresses[1]) == true }
+        val played = files.fileFor(request.url)!!
+        assertEquals(request.url.removePrefix(addresses[0]), played.url.removePrefix(addresses[1]))
+        assertEquals("Bearer $DEVICE_TOKEN", played.headers["authorization"])
+    }
+
     private fun waitFor(condition: () -> Boolean) = runBlocking {
         withTimeout(30.seconds) { while (!condition()) yield() }
     }

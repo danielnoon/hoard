@@ -3,6 +3,8 @@
 // "The viewer" and "The viewer's states").
 package dev.beaw.hoard.ui.viewer
 
+import dev.beaw.hoard.ui.Asked
+import dev.beaw.hoard.ui.asked
 import dev.beaw.hoard.core.ItemKind
 import dev.beaw.hoard.core.ItemViewer
 import dev.beaw.hoard.core.ViewerAttachment
@@ -206,6 +208,9 @@ fun neighbourTile(state: ViewerState, page: Int): Long? {
     return tile.toLong() - position.toLong() + page
 }
 
+/** What Coil reported for an item's file, and the request that failed. */
+private data class FailedPicture(val itemId: String, val asked: Asked, val failed: ImageFailure)
+
 /** What the viewer draws. */
 data class ViewerView(
     val state: ViewerState,
@@ -242,7 +247,7 @@ class ViewerLogic private constructor(private val viewer: ItemViewer) {
     private val closedSignal = CompletableDeferred<Unit>()
 
     /** The current item's id, with what Coil reported for its file. */
-    private val failure = MutableStateFlow<Pair<String, ImageFailure>?>(null)
+    private val failure = MutableStateFlow<FailedPicture?>(null)
 
     /** The current item's id, with what the player reported for its file. */
     private val playFailure = MutableStateFlow<Pair<String, PlayFailure>?>(null)
@@ -254,7 +259,13 @@ class ViewerLogic private constructor(private val viewer: ItemViewer) {
     /** What to draw, from now on; it ends when the viewer is closed. */
     fun views(): Flow<ViewerView> = merge<Any>(
         combine(viewer.states().catch { if (!closed) throw it }, failure, playFailure, attempts) { state, failed, played, attempt ->
-            val mine = failed?.takeIf { it.first == state.item?.id }?.second
+            // A file that did not come is forgotten once the core gives another request for it,
+            // which a new address or a new header is: it is asked for again.
+            val again = failed?.takeIf {
+                it.failed == ImageFailure.Fetch && it.itemId == state.item?.id && it.asked != state.item?.file?.request?.asked()
+            }
+            if (again != null) failure.compareAndSet(again, null)
+            val mine = failed?.takeIf { it !== again && it.itemId == state.item?.id }?.failed
             val kept = keptPlayFailure(played, state.item?.id)
             if (kept !== played) playFailure.compareAndSet(played, kept)
             val playMine = kept?.takeIf { it.first == state.item?.id }?.second
@@ -290,9 +301,9 @@ class ViewerLogic private constructor(private val viewer: ItemViewer) {
         viewer.go(position.toULong())
     }
 
-    /** Coil could not show the file of the item [itemId]. */
-    fun imageFailed(itemId: String, failed: ImageFailure) {
-        failure.value = itemId to failed
+    /** Coil could not show the file of the item [itemId], [asked] for so. */
+    fun imageFailed(itemId: String, asked: Asked, failed: ImageFailure) {
+        failure.value = FailedPicture(itemId, asked, failed)
     }
 
     /** The player could not play the file of the item [itemId] as it is ([failureOf]). */

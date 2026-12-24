@@ -20,11 +20,12 @@ import org.junit.Test
 class FrameTest {
     private val address = "http://100.101.12.7:4673"
     private val retrying = ShellConnection.Retrying(1000uL, emptyList())
+    private val heldBack = ShellConnection.Retrying(1000uL, listOf("http://192.168.1.20:4673"))
     private val revoked = ShellConnection.Ended(ConnectionEnd.DeviceRevoked)
     private val refused = ShellConnection.Ended(ConnectionEnd.Refused(500u, "no"))
 
-    private fun page(connection: ShellConnection, since: Boolean = false, local: Boolean = false) =
-        framePage(connection, since, local, address)
+    private fun page(connection: ShellConnection, since: Boolean = false, onWifi: Boolean = false) =
+        framePage(connection, since, onWifi, address)
 
     @Test
     fun grids_start_over_only_when_the_connection_leaves_ended_for_a_working_one() {
@@ -45,35 +46,38 @@ class FrameTest {
     fun a_connection_that_is_not_failing_leaves_the_place_alone() {
         for (connection in listOf(ShellConnection.NoLibrary, ShellConnection.Connecting, ShellConnection.Connected)) {
             for (since in listOf(false, true)) {
-                for (local in listOf(false, true)) {
-                    assertEquals(FramePage.None, page(connection, since, local))
+                for (onWifi in listOf(false, true)) {
+                    assertEquals(FramePage.None, page(connection, since, onWifi))
                 }
             }
         }
     }
 
     @Test
-    fun retrying_after_the_library_answered_is_the_banner_whatever_the_address() {
+    fun retrying_after_the_library_answered_is_the_banner_whatever_was_held_back() {
         assertEquals(FramePage.Banner, page(retrying, since = true))
-        assertEquals(FramePage.Banner, page(retrying, since = true, local = true))
+        assertEquals(FramePage.Banner, page(heldBack, since = true, onWifi = true))
     }
 
     @Test
-    fun retrying_before_it_answered_is_the_local_network_page_when_local_without_permission() {
-        assertEquals(FramePage.LocalNetwork(address), page(retrying, local = true))
+    fun retrying_with_an_address_held_back_on_wifi_or_ethernet_is_the_local_networks_page() {
+        assertEquals(FramePage.LocalNetwork, page(heldBack, onWifi = true))
     }
 
     @Test
-    fun retrying_before_it_answered_otherwise_is_cant_reach_with_the_host_and_port() {
-        assertEquals(FramePage.CantReach("100.101.12.7", 4673), page(retrying))
+    fun retrying_otherwise_is_cant_reach_with_the_host_and_port() {
+        val cantReach = FramePage.CantReach("100.101.12.7", 4673)
+        // Nothing held back; or on mobile data, where no local address can be the library's.
+        assertEquals(cantReach, page(retrying, onWifi = true))
+        assertEquals(cantReach, page(heldBack, onWifi = false))
     }
 
     @Test
     fun an_end_is_its_own_page_whatever_came_before() {
         for (since in listOf(false, true)) {
-            for (local in listOf(false, true)) {
-                assertEquals(FramePage.NoLongerPaired, page(revoked, since, local))
-                assertEquals(FramePage.CouldntOpen, page(refused, since, local))
+            for (onWifi in listOf(false, true)) {
+                assertEquals(FramePage.NoLongerPaired, page(revoked, since, onWifi))
+                assertEquals(FramePage.CouldntOpen, page(refused, since, onWifi))
             }
         }
     }
@@ -94,8 +98,8 @@ class FrameTest {
         assertEquals(FramePage.CantReach("100.101.12.7", 4673), pageForGrid(retrying, view(false), false, address))
         assertEquals(FramePage.CantReach("100.101.12.7", 4673), pageForGrid(retrying, null, false, address))
         // Two places at once, as during a page move: each has its own page.
-        assertEquals(FramePage.LocalNetwork(address), pageForGrid(retrying, view(false), true, address))
-        assertEquals(FramePage.Banner, pageForGrid(retrying, view(true), true, address))
+        assertEquals(FramePage.LocalNetwork, pageForGrid(heldBack, view(false), true, address))
+        assertEquals(FramePage.Banner, pageForGrid(heldBack, view(true), true, address))
     }
 
     @Test

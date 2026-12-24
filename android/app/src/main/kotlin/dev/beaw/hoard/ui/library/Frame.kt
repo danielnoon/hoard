@@ -29,8 +29,8 @@ sealed interface FramePage {
     /** The library does not answer and nothing is on screen. */
     data class CantReach(val host: String, val port: Int) : FramePage
 
-    /** As [CantReach], at a local address Android has not let the app reach. */
-    data class LocalNetwork(val address: String) : FramePage
+    /** As [CantReach], with a local address Android has not let the app reach. */
+    data object LocalNetwork : FramePage
 
     /** The library refuses this device's token. */
     data object NoLongerPaired : FramePage
@@ -63,19 +63,19 @@ fun startPlace(shown: LastShown?): StartPlace {
 
 /**
  * Which page the connection leads to. [shownSomething] is whether the grid shown has shown
- * anything (`GridView.shownSomething`); [localWithoutPermission] whether [address] is local
- * and the permission is not held.
+ * anything (`GridView.shownSomething`); [onLocalNetwork] whether the phone is on Wi-Fi or
+ * Ethernet, where an address held back might be the library's.
  */
 fun framePage(
     connection: ShellConnection,
     shownSomething: Boolean,
-    localWithoutPermission: Boolean,
+    onLocalNetwork: Boolean,
     address: String,
 ): FramePage = when (connection) {
     ShellConnection.NoLibrary, ShellConnection.Connecting, ShellConnection.Connected -> FramePage.None
     is ShellConnection.Retrying -> when {
         shownSomething -> FramePage.Banner
-        localWithoutPermission -> FramePage.LocalNetwork(address)
+        connection.heldBack.isNotEmpty() && onLocalNetwork -> FramePage.LocalNetwork
         else -> addressInWords(address).let { FramePage.CantReach(it.host, it.port) }
     }
     is ShellConnection.Ended -> when (connection.reason) {
@@ -88,8 +88,8 @@ fun framePage(
  * The page for the place whose grid is [grid] (null before it is made): the banner or Can't
  * reach is decided by whether that grid has shown anything.
  */
-fun pageForGrid(connection: ShellConnection, grid: GridView?, local: Boolean, address: String): FramePage =
-    framePage(connection, grid?.shownSomething == true, local, address)
+fun pageForGrid(connection: ShellConnection, grid: GridView?, onLocalNetwork: Boolean, address: String): FramePage =
+    framePage(connection, grid?.shownSomething == true, onLocalNetwork, address)
 
 /**
  * The page for a place opened over a viewer: the banner whenever the library is being tried

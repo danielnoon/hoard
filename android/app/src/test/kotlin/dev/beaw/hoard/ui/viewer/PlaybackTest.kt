@@ -28,6 +28,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.concurrent.thread
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.CompletableFuture
+import org.junit.Assert.assertThrows
 
 /**
  * Playing a video or a sound in the viewer (docs/design/android-screens.md, "Video", "Sound",
@@ -79,25 +86,90 @@ class PlaybackTest {
     @Test
     fun the_player_may_fetch_only_the_files_set_last_each_with_its_own_headers() {
         val files = PlaybackFiles()
-        assertNull(files.headersFor("http://x/f"))
+        assertNull(files.fileFor("http://x/f"))
         val play = playRequest(view(item(subtitles = listOf(subtitle))))!!
         files.set(play)
-        assertEquals(mapOf("Authorization" to "Bearer t"), files.headersFor("http://x/f"))
-        assertEquals(mapOf("Authorization" to "Bearer s"), files.headersFor("http://x/s"))
-        assertNull(files.headersFor("http://elsewhere/f"))
+        assertEquals(PlayedFile("http://x/f", mapOf("Authorization" to "Bearer t")), files.fileFor("http://x/f"))
+        assertEquals(PlayedFile("http://x/s", mapOf("Authorization" to "Bearer s")), files.fileFor("http://x/s"))
+        assertNull(files.fileFor("http://elsewhere/f"))
         // Another item's files replace them; nothing set, nothing fetched.
         files.set(play.copy(url = "http://x/g", subtitles = emptyList()))
-        assertNull(files.headersFor("http://x/f"))
-        assertNull(files.headersFor("http://x/s"))
-        assertEquals(mapOf("Authorization" to "Bearer t"), files.headersFor("http://x/g"))
+        assertNull(files.fileFor("http://x/f"))
+        assertNull(files.fileFor("http://x/s"))
+        assertEquals("http://x/g", files.fileFor("http://x/g")?.url)
         files.set(null)
-        assertNull(files.headersFor("http://x/g"))
+        assertNull(files.fileFor("http://x/g"))
+    }
+
+    private val oldUrl = "http://10.0.0.5:4673/api/items/a/files/ab"
+    private val newUrl = "http://100.64.0.1:4673/api/items/a/files/ab"
+
+    private fun playing(url: String, token: String? = "t") = playRequest(view(item()))!!
+        .copy(url = url, headers = token?.let { listOf("authorization" to "Bearer $it") }.orEmpty())
+
+    @Test
+    fun a_new_address_for_the_item_set_is_where_the_players_next_request_goes() {
+        val files = PlaybackFiles()
+        files.set(playing(oldUrl))
+        files.update(playing(newUrl, "u"))
+        // The item still has the URL it was set with.
+        assertEquals(PlayedFile(newUrl, mapOf("authorization" to "Bearer u")), files.fileFor(oldUrl))
+        assertNull(files.fileFor("http://10.0.0.5:4673/api/items/b/files/cd"))
+        // Another request's files are not taken: they are set with its item.
+        files.update(playing(oldUrl).copy(id = "b#0"))
+        assertEquals(newUrl, files.fileFor(oldUrl)?.url)
+    }
+
+    /** A loader thread asking for [url], once it waits for the file to have a token. */
+    private fun waitingFor(files: PlaybackFiles, url: String, result: CompletableFuture<PlayedFile?>): Thread {
+        val loader = thread {
+            try {
+                result.complete(files.fileFor(url))
+            } catch (e: InterruptedException) {
+                result.completeExceptionally(e)
+            }
+        }
+        val deadline = System.nanoTime() + 20_000_000_000
+        while (loader.state != Thread.State.TIMED_WAITING) {
+            check(!result.isDone && System.nanoTime() < deadline) { "the loader did not wait" }
+            Thread.yield()
+        }
+        return loader
+    }
+
+    @Test
+    fun a_read_while_an_address_is_chosen_waits_for_one_with_the_token() {
+        val files = PlaybackFiles(wait = 20.seconds)
+        files.set(playing(oldUrl))
+        // The choice begins: the old token goes to the old address no more.
+        files.update(playing(oldUrl, token = null))
+        val result = CompletableFuture<PlayedFile?>()
+        waitingFor(files, oldUrl, result)
+        files.update(playing(newUrl))
+        assertEquals(newUrl, result.get(20, TimeUnit.SECONDS)?.url)
+    }
+
+    @Test
+    fun a_waiting_read_ends_at_once_when_its_thread_is_interrupted() {
+        val files = PlaybackFiles(wait = 60.seconds)
+        files.set(playing(oldUrl, token = null))
+        val result = CompletableFuture<PlayedFile?>()
+        waitingFor(files, oldUrl, result).interrupt()
+        val failed = assertThrows(ExecutionException::class.java) { result.get(20, TimeUnit.SECONDS) }
+        assertTrue(failed.cause is InterruptedException)
+    }
+
+    @Test
+    fun a_read_that_gets_no_token_in_time_fails() {
+        val files = PlaybackFiles(wait = 1.milliseconds)
+        files.set(playing(oldUrl, token = null))
+        assertNull(files.fileFor(oldUrl))
     }
 
     @Test
     fun a_header_named_twice_is_sent_once_with_both_values() {
         val play = playRequest(view(item()))!!.copy(headers = listOf("Accept" to "a", "Authorization" to "Bearer t", "Accept" to "b"))
-        assertEquals(mapOf("Accept" to "a, b", "Authorization" to "Bearer t"), filesOf(play)["http://x/f"])
+        assertEquals(mapOf("Accept" to "a, b", "Authorization" to "Bearer t"), filesOf(play)["http://x/f"]?.headers)
     }
 
     // --- Who reaches the session ---

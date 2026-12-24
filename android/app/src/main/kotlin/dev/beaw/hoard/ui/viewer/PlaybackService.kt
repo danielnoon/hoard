@@ -2,6 +2,7 @@ package dev.beaw.hoard.ui.viewer
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.Process
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
@@ -21,13 +22,14 @@ import dev.beaw.hoard.HoardApplication
 import dev.beaw.hoard.R
 import dev.beaw.hoard.ui.MainActivity
 import java.io.IOException
+import java.io.InterruptedIOException
 
 /**
  * The viewer's one player (docs/design/android.md, "The viewer"): an `ExoPlayer` over the app's
  * one `OkHttpClient`, and its `MediaSession`, which the viewer reaches through a
  * `MediaController` ([PlaybackConnection]). The player fetches only the files the viewer set
- * last, each with the core's headers for it ([PlaybackFiles]); those never enter a media item,
- * so no controller sees them.
+ * last, each at the address and with the core's headers set last for it ([PlaybackFiles]); the
+ * headers never enter a media item, so no controller sees them.
  *
  * It plays on out of sight (docs/design/android-screens.md, "Playing with Hoard out of sight"):
  * it takes audio focus (a call pauses and resumes it, another player pauses it), pauses when
@@ -58,9 +60,16 @@ class PlaybackService : MediaSessionService() {
         val app = application as HoardApplication
         val files = app.playbackFiles
         val http = OkHttpDataSource.Factory(app.reportingOkHttp)
+        // The item's URL is the one it was set with; what is sent goes to the address and with
+        // the headers set last for its file.
         val onlySet = ResolvingDataSource.Factory(http) { spec ->
-            val headers = files.headersFor(spec.uri.toString()) ?: throw IOException("Not a file the viewer set")
-            spec.withAdditionalHeaders(headers)
+            val file = try {
+                files.fileFor(spec.uri.toString())
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw InterruptedIOException()
+            } ?: throw IOException("Not a file the viewer set, or no address for it")
+            spec.withUri(Uri.parse(file.url)).withAdditionalHeaders(file.headers)
         }
         val exoPlayer = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(onlySet))

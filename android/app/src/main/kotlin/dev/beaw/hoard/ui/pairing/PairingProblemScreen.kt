@@ -71,10 +71,9 @@ fun PairingProblemScreen(
             body = stringResource(R.string.code_not_hoards_body)
         }
         is Problem.NoAnswer -> {
-            val where = addressInWords(problem.address)
             icon = R.drawable.cloud_off
             title = stringResource(R.string.no_answer_title)
-            body = stringResource(R.string.no_answer_body, where.host, where.port)
+            body = stringResource(R.string.no_answer_body, placeOf(addressesInWords(problem.addresses)))
         }
         is Problem.LocalNetwork -> {
             val where = addressInWords(problem.address)
@@ -93,7 +92,8 @@ fun PairingProblemScreen(
         }
         is Problem.UpdateServer -> {
             icon = R.drawable.update
-            title = stringResource(R.string.update_server_title, problem.library)
+            title = problem.library?.let { stringResource(R.string.update_server_title, it) }
+                ?: stringResource(R.string.update_server_unnamed_title)
             body = stringResource(R.string.update_server_body)
         }
         is Problem.NameTaken -> {
@@ -146,4 +146,19 @@ fun PairingProblemScreen(
             }
         }
     }
+}
+
+/** The addresses as the no-answer page says them: the hosts joined by "or", the port once when they share it. */
+@Composable
+private fun placeOf(addresses: AddressesInWords): String {
+    val shared = addresses.sharedPort
+    val each = if (shared != null) {
+        addresses.each.map { it.host }
+    } else {
+        addresses.each.map { stringResource(R.string.library_address, it.host, it.port) }
+    }
+    val join = if (shared != null) R.string.address_or else R.string.address_or_apart
+    var place = each.firstOrNull().orEmpty()
+    for (next in each.drop(1)) place = stringResource(join, place, next)
+    return if (shared != null) stringResource(R.string.library_address, place, shared) else place
 }

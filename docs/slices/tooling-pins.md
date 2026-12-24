@@ -97,10 +97,25 @@ Owner, 2026-12-23:
 
 ## State
 
-Built in 57b9117f and pushed. finish-slice steps 1, 3 and 4 are done, 2026-12-23: every
-check but CI's was shown again by the orchestrator, every changed file is in the plan, and
-the design files match. CI run 51488304540 (step 2) and the review (step 5) are running.
+Built in 57b9117f and pushed. finish-slice steps 1, 3 and 4 are done, 2026-12-23. The
+review (step 5) ran on 57b9117f; its findings are the list under Next step, to be fixed in
+one round and not reviewed again. Dropped: the implementation commit's one-line "Closes",
+since the close-out commit and the pull request carry a line per issue. CI run
+51488304540 was still going.
 
 ## Next step
 
-Read the CI run and the review, and sort the findings.
+Implementer, test first where it is code:
+
+1. `docs/design/strings.md` "Capitals" and the doc comment of `title_case`: say that each
+   part of a split word is judged on its own, by its own first letter and its own later
+   capitals: "wi-Fi" gives "Wi-Fi", "iPhone-ready" gives "iPhone-Ready", and in
+   "(mon–fri)" only "fri" is raised. Behaviour stays; add those three as tests in
+   `capitals.rs`.
+2. `xtask/src/android_sdk.rs`, `version`: accept only ASCII digits and dots, so
+   `ndkVersion = "$ndk"` fails naming the setting. Tests: that, and an unquoted
+   `buildToolsVersion`.
+3. `xtask/src/strings/catalog.rs`: refuse `dialog` on a text ending in "..." as on "…".
+   Extend the test, and the rule's sentence in strings.md.
+
+Then the orchestrator pushes, reads CI and closes the slice.

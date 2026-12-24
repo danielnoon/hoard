@@ -809,7 +809,7 @@ design is [tooling.md](design/tooling.md#the-flatpak-remote),
 [gnome.md](design/gnome.md#installing-and-updating) and
 [server.md](design/server.md#migrations).
 
-- [ ] `migration-copy` (medium): before the server applies pending migrations to a
+- [x] `migration-copy` (medium): before the server applies pending migrations to a
   database that already holds a library, it writes a copy of the database into the
   library and migrates only once the copy is complete; a copy it cannot write stops
   the server; it keeps the newest few

@@ -139,8 +139,8 @@ address for the same server, and a port with no reverse is "No answer".
 The GNOME app's Flatpak is built in CI, not on the owner's machine
 ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)): a job runs
 `flatpak/flatpak-github-actions` inside the GNOME build container and uploads the bundle
-as a run artifact. On `main`, a second workflow publishes that bundle to a remote that an
-install updates from ([the Flatpak remote](#the-flatpak-remote)).
+as a run artifact. On `main` and on a tag `v*`, a second workflow publishes that bundle to
+a remote that an install updates from ([the Flatpak remote](#the-flatpak-remote)).
 A local build on the host, with `org.flatpak.Builder`, is for
 debugging and uses the same manifest. It and the runtime runs below are the
 exceptions to building in the container: `org.flatpak.Builder`, the GNOME SDK and the
@@ -541,7 +541,8 @@ address.
 - **Two branches of `dev.beaw.Hoard`.** `main` is the build of the newest commit on
   `main` whose CI run passed, republished after every push to it. `stable` is the build
   of the newest tag `v*`, republished only when such a tag is pushed. A tag alone does it;
-  there is no GitHub Release. Neither branch moves when the other is published.
+  there is no GitHub Release. Neither branch moves when the other is published. More than
+  three tags pushed at once start nothing: GitHub makes no event for them.
 - **A tag's build is a checked one.** CI runs every job on a push of a tag `v*`, as on a
   push to `main`, and is held to the same rules (`--for-main`).
 - **What a pull request gets** is unchanged: the bundle as a run artifact. Nothing of a
@@ -552,12 +553,15 @@ address.
   the finished run was of. It goes on only when that run passed, was of a push in this
   repository, and was named `main` or `v...`. The name alone proves nothing, since a tag
   can be called `main` and a branch `v1`. So two checks come before the key is read:
-  GitHub's compare API must say the run's commit is on `main`; and a run not named `main`
-  must be named `v` followed by letters, digits and `._+-`, and GitHub must give the run's
+  the run's commit must have been a tip of `main`: `main` as it is or as an earlier pull
+  request's merge left it (`git rev-list --first-parent`); and a run not named `main` must
+  be named `v` followed by letters, digits and `._-`, the names the
+  [Android release](#signing-the-android-release) admits, and GitHub must give the run's
   commit for the tag of that name (`commits/refs/tags/<tag>`, which gives the commit for an
-  annotated tag too; tried on 2026-12-24). The first publishes `main`, the second
-  `stable`. So a branch named like a tag, and a tag since moved or deleted, publish
-  nothing, and the job fails. The steps that hold the key are always ones that reached
+  annotated tag too; tried on 2026-12-24). A run named `main` publishes `main`, one that
+  passes the tag's check publishes `stable`. So a commit of a merged branch, although
+  `main` holds it as an ancestor, a branch named like a tag, and a tag since moved or
+  deleted publish nothing, and the job fails. The steps that hold the key are always ones that reached
   `main` through a pull request. A tag-triggered job that held the key was ruled out for
   that reason: a tag can be put on any commit by anyone who can push, and its run uses
   that commit's workflow.

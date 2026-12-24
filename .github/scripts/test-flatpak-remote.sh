@@ -147,6 +147,8 @@ passed "a client installs from the .flatpakrepo"
 publish stable "$bundle" 100
 verify
 stable=$(tip stable)
+[ "$("$script" source "$tmp/site" stable)" = "$(commit_of 100)" ] || fail "wrong source of stable"
+passed "stable names its source"
 
 # The move onto `stable` that the README gives, for an install from a bundle, whose branch
 # is `master` as a local build's is. The app's data is in the client's home.
@@ -157,10 +159,20 @@ client install --user --noninteractive --no-deps --bundle "$bundle"
 data=$home/.var/app/dev.beaw.Hoard/data/library
 mkdir -p "${data%/*}"
 echo "a library to keep" >"$data"
-cp -a "$home/.var/app/dev.beaw.Hoard" "$home/hoard-backup"
-client remote-add --user --if-not-exists hoard "$url/hoard.flatpakrepo"
-client install --user --noninteractive --no-deps hoard dev.beaw.Hoard//stable
-client uninstall --user --noninteractive dev.beaw.Hoard//master
+# move <branch>: the documented commands, chained as documented.
+move() {
+  cp -a "$home/.var/app/dev.beaw.Hoard" "$home/hoard-backup-$(date +%F-%H%M%S)" &&
+    client remote-add --user --if-not-exists hoard "$url/hoard.flatpakrepo" &&
+    client install --user --noninteractive --no-deps hoard "dev.beaw.Hoard//$1" &&
+    client uninstall --user --noninteractive dev.beaw.Hoard//master
+}
+if output=$(move no-such-branch 2>&1); then fail "moved onto a branch the remote does not have"; fi
+grep -qF "Nothing matches dev.beaw.Hoard in remote hoard" <<<"$output" \
+  || fail "the move failed for another reason: $output"
+[ "$(client list --user --app --columns=branch)" = master ] \
+  || fail "a failed install did not leave master alone"
+passed "a move whose install fails leaves master installed"
+move stable
 [ "$(client list --user --app --columns=branch)" = stable ] || fail "not stable alone"
 [ "$(client info --user --show-origin dev.beaw.Hoard//stable)" = hoard ] \
   || fail "stable is not from the remote"

@@ -30,7 +30,8 @@ Start with [`docs/design/overview.md`](docs/design/overview.md).
 
 The GNOME app is a Flatpak from Hoard's own remote, and updates like any other. These are
 a developer's builds, with no promise that they work. `stable` is the build of the newest
-tagged version; the runtime comes from Flathub.
+tagged version, and exists once the first version is tagged; the runtime comes from
+Flathub.
 
 A new install:
 
@@ -43,9 +44,9 @@ Moving an install that came from a bundle or a local build, with its library kep
 Hoard, also from Background Apps, then
 
 ```bash
-cp -a ~/.var/app/dev.beaw.Hoard ~/hoard-backup
-flatpak remote-add --user --if-not-exists hoard https://danielnoon.github.io/hoard/hoard.flatpakrepo
-flatpak install --user hoard dev.beaw.Hoard//stable
+cp -a ~/.var/app/dev.beaw.Hoard ~/hoard-backup-$(date +%F-%H%M%S) &&
+flatpak remote-add --user --if-not-exists hoard https://danielnoon.github.io/hoard/hoard.flatpakrepo &&
+flatpak install --user hoard dev.beaw.Hoard//stable &&
 flatpak uninstall --user dev.beaw.Hoard//master
 ```
 

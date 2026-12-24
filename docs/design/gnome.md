@@ -79,13 +79,15 @@ has two branches of the app:
 **Moving an install that came from a bundle or a local build** onto the remote, with its
 library kept: quit Hoard, also from Background Apps, then
 
-    cp -a ~/.var/app/dev.beaw.Hoard ~/hoard-backup
-    flatpak remote-add --user --if-not-exists hoard https://danielnoon.github.io/hoard/hoard.flatpakrepo
-    flatpak install --user hoard dev.beaw.Hoard//stable
+    cp -a ~/.var/app/dev.beaw.Hoard ~/hoard-backup-$(date +%F-%H%M%S) &&
+    flatpak remote-add --user --if-not-exists hoard https://danielnoon.github.io/hoard/hoard.flatpakrepo &&
+    flatpak install --user hoard dev.beaw.Hoard//stable &&
     flatpak uninstall --user dev.beaw.Hoard//master
 
 - Such an install's branch is `master`, so it stands beside `stable` until it is removed.
-  `stable` is installed first: a download that fails leaves the old app.
+  `stable` is installed first, and `&&` stops the move at the first command that fails: a
+  copy or a download that fails leaves the old app.
+- The copy's name holds the time, so that a second try never lands inside an older copy.
 - Uninstalling keeps the app's folders unless Flatpak is told to delete the data, so the
   uninstall is **never given `--delete-data`**. The copy made first is there if something
   else goes wrong.

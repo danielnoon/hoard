@@ -125,33 +125,12 @@ BurntSushi/ripgrep 16.0.0). Review and CI are running.
 `origin/main` with `android-release` merged in as 24ce23e1. The independent review ran once,
 on 2026-12-24; its findings are below, and their fixes are not reviewed again.
 
+The review's six findings are fixed (2026-12-24). The documented move is now one `&&` chain
+whose copy is named with the time (`~/hoard-backup-<date>-<time>`), in place of the plan's
+`~/hoard-backup`. The test script passes in the container; with `;` for `&&` in it, it
+fails. "Check that the commit was a tip of main" was run as written: main's tip and an
+earlier first parent pass, a commit of a merged branch fails.
+
 ## Next step
 
-Fix the review's findings, all in this slice's own files:
-
-1. **Only a past tip of `main` is published** (defect). `publish-flatpak.yml` accepts any
-   ancestor of `main`, so a commit inside a merged branch, which may hold what the branch
-   took back, can be tagged and published as `stable`; and a tag named `main` on such a
-   commit, whose own `ci.yml` admits it, as `main`. Do what `sign-android.yml` does in "Check
-   that the commit was a tip of main": `git rev-list --first-parent "$GITHUB_SHA"`, with
-   `fetch-depth: 0` on the checkout. It covers both branches. The comparison in "Decide
-   whether this build is newer" stays. Correct the comments, and in tooling.md the
-   paragraph "Publishing is a workflow of its own" and every other place that says a commit
-   "on `main`" is enough. Try the step by hand: a first parent of `origin/main` passes, and
-   a commit of a merged branch fails.
-2. **The move stops at the first command that fails** (defect). Pasted as a block, the
-   uninstall runs after a failed install, and the move goes on after a failed copy. Join the
-   four commands with `&&` in the README and gnome.md. In the test, run the documented
-   chain's order in the same way, and show that when the install fails `master` is still
-   installed (a branch the remote does not have is a failure that needs no runtime).
-3. **The backup never lands inside an older one**: `cp -a` into an existing
-   `~/hoard-backup` nests the copy. Use `cp -aT` with `--update=none-fail`, or a dated name, whichever
-   stays one plain line; say why in gnome.md in a few words.
-4. **Tag names** as the Android workflow admits them: drop `+` from the pattern, here and in
-   tooling.md, so that one tag cannot publish `stable` and then fail to sign the APK.
-5. **Documentation**: tooling.md near line 142 ("On `main`, a second workflow publishes that
-   bundle") leaves out tags; the Flatpak section says that more than three tags pushed at
-   once start nothing; the README says that `stable` exists once the first version is tagged.
-6. **Test**: check `source <site> stable` after `stable` is published.
-
-Then the orchestrator pushes, reads CI on the new head, and closes the slice.
+The orchestrator's: push, read CI on the new head, close the slice.

@@ -66,4 +66,42 @@ check is the owner's. android-screens.md needed no change.
 
 ## Next step
 
-Push and read CI's `android` job, then review.
+Fix the findings of the review of 2026-12-23 (extra care: 1 and 2 are about the token), each
+with a host test where one can show it. Then android.md to match.
+
+1. **The item played is trashed or gone out of sight.** `ViewerViewModel`'s flow must empty
+   `PlaybackFiles` when its view no longer has the `PlayRequest` this viewer set (none, or
+   another `id`), whether anything is composed or not. Only the viewer whose request the files
+   were set with may do so: a covered viewer never empties what the one on top set.
+2. **Calls below Compose.** `reportingOkHttp` gets a `Dispatcher` of its own (cancelling must
+   never reach the core's calls: `newBuilder` shares the dispatcher) and
+   `retryOnConnectionFailure(false)`; on each change of the network its calls, queued and
+   running, are cancelled, and then the core is told. `LibraryCheck` keeps its own dispatcher.
+   A cancelled picture counts as one that did not come (6). The order, cancel first, is tested.
+3. **A request without the token never goes to the network** for a picture: `pictureRequest`
+   disables Coil's network policy when `!asked.authorized`, so only its caches answer and no
+   other machine's answer is kept under the library's key. Artwork goes the same way.
+4. **No failure of a request without the token counts** in the viewer, whatever its kind.
+5. **A code's use whose answer was lost is not sent again.** In the core, `pairing::pair`'s
+   failure of the use itself names nothing as held back (an address was reached, so the
+   permission is not the trouble); `look` stays as it is. A core test, and an app test that
+   `ask` and a second `pair` do not happen. Say it in core.md where `NoAnswer` is described.
+6. **A failure is forgotten when the same request is given again** after one without the token,
+   though nothing was composed in between. `GridHolder`'s and `ViewerLogic`'s own flows see
+   the request without the token: they count it, a picture is made for a request and that
+   count together, and a failure stands only for the count it was made at. So one that is
+   reported late is dropped too. Not by the network callback: a picture made again before the
+   core gave the new request would send the old token.
+7. **Offline at the start.** `followNetwork` reports "no network" to `NetworkChanges` before it
+   registers when there is no active network, so the first one to come is a change. With a
+   network at the start the first report is still none.
+8. **A second viewer on the playing item** must not set it again: the request the player's item
+   was made from is kept with `PlaybackFiles` (one for the app), not in `LastSet`, and the
+   metadata effect uses that one.
+
+Also move the choice of what the player's data source sends (URL in, address and headers or a
+refusal out, the interrupt included) out of `PlaybackService` into a function a host test calls,
+if it is more than `fileFor` already is.
+
+Not here (issues): a VPN that stays up while the network under it changes; Open in another app
+pressed while an address is being chosen.

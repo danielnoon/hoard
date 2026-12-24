@@ -105,11 +105,11 @@ reliably ([decision 0055](../decisions/0055-strings-are-written-in-sentence-case
 | GNOME | `crates/hoard-gnome/src/strings.rs` | `strings::<key>(args…)` |
 | Windows, designed and not built | `Strings.g.cs`, in the app's project under `windows/` | `Strings.<Key>`, `Strings.<Key>(args…)`; `{x:Bind local:Strings.<Key>}` in XAML |
 
-Both say at the top that they are generated, and neither is edited by hand. Arguments
+Each says at the top that it is generated, and none is edited by hand. Arguments
 are passed in the order `args` declares them. On Android a plural takes the count
 twice: first on its own, to choose the form, then among the arguments, even when `count`
 is the only one (`pluralStringResource(R.plurals.items_selected, n, n)`); without the
-arguments the text is not formatted and a `%` would show doubled. A key the catalog lacks fails to compile on both platforms,
+arguments the text is not formatted and a `%` would show doubled. A key the catalog lacks fails to compile on every platform,
 which is the check that code uses only known keys.
 
 **Android.** A plain string becomes `<string>`, a plural `<plurals>` with `one` and
@@ -143,7 +143,8 @@ on a missing key only when the string is asked for.
 - **A member per key**, named by the key in Pascal case (`upload_progress` is
   `UploadProgress`), documented with the note. A string without placeholders is a
   static property returning `string`. Any other is a static method taking `string` for
-  a text placeholder and `long` for a number, in the order `args` declares them, its
+  a text placeholder and `ulong` for a number, which is what the core's bindings give
+  C# for the `u64` the GNOME module takes, in the order `args` declares them, its
   parameters named by the placeholders in camel case. A plural chooses `one` when the
   count is 1.
 - **A number** is written in digits with nothing between them, whatever Windows'
@@ -157,9 +158,13 @@ on a missing key only when the string is asked for.
   XAML is compiled. A key the catalog lacks fails the build, as on the other platforms.
   WinUI 3 has no `x:Static`, and `x:Bind` is documented for a static function; whether
   it reads a static property the same way was not confirmed. The first slice with XAML
-  tries it, and if it does not, every key is generated as a method.
+  tries it, and if it does not, every key is generated as a method. `x:Bind` needs a
+  page or control with code behind it, so XAML that has none (a style, a bare resource
+  dictionary) takes its text from code.
+- **Text** is written as ordinary C# string literals, with `\"`, `\\` and `\n`
+  escaped and everything else as it is.
 - **Rules the check gains:** no two keys give the same C# name (`tag_1` and `tag1`
-  both give `Tag1`); no key gives the class's own name or a member every C# object has
+  both give `Tag1`), and no two placeholders of one key the same parameter name; no key gives the class's own name or a member every C# object has
   (`strings`, `equals`, `to_string`, `get_type`, `get_hash_code`, `finalize`,
   `memberwise_clone`, `reference_equals`). C#'s keywords need no rule: a member in
   Pascal case is never one, and a parameter whose name is one is written with `@`.

@@ -371,7 +371,11 @@ The stock player alone is not used: it does not promise the set.
 - What plays keeps playing while the window is minimised or behind another, and shows
   in Windows' media controls with play and pause; it stops when the viewer moves on or
   the window is closed (owner, 2026-12-23,
-  [windows-screens.md](windows-screens.md#playing-out-of-sight)). The control bar is
+  [windows-screens.md](windows-screens.md#playing-out-of-sight)). The media controls
+  come with Windows' own player; with LibVLCSharp the app would fill them, and they are
+  kept only if that is small
+  ([decision 0095](../decisions/0095-what-the-windows-app-shows-outside-its-window.md)).
+  The control bar is
   the app's own, since the stock one's full-window button is compiled out of WinUI 3.
 
 ## Grid

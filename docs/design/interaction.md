@@ -795,7 +795,9 @@ As on GNOME ([browsing](#browsing-a-grid), [search](#search-1), [viewing](#viewi
 - **What plays keeps playing while the window is minimised or behind another**, shows
   in Windows' media controls with play and pause, and stops when the viewer moves on
   or the window is closed
-  ([windows/viewer-video](mockups/windows/viewer-video.png) (6)).
+  ([windows/viewer-video](mockups/windows/viewer-video.png) (6)). The media controls
+  are kept only if the player `spike-windows-playback` chooses makes them small to
+  fill.
 - **A message at the window's foot**, the app's own, says what was done, with Undo or
   Show, where GNOME has a toast ([windows/trash](mockups/windows/trash.png) (8)).
 - **A question that destroys** (Delete permanently, Empty Trash, Stop adding files)

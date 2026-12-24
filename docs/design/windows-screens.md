@@ -33,8 +33,9 @@ drawings. What is marked **Open** waits on a spike and is not settled:
   Toolkit is a dependency, asked of the owner by the slice that first wants it
   ([dependencies.md](dependencies.md)); this file names it as a candidate and says what
   the app draws instead.
-- **Sizes** are in effective pixels, which Windows scales with the display's scale and
-  the user's text size.
+- **Sizes** are in effective pixels, which Windows scales with the display's scale,
+  the window's sizes included: the calls that size a window count the screen's own
+  pixels, so the app multiplies by the window's scale.
 - **Copy** is starting copy, in the strings catalog's sentence case, which is Windows'
   own ([strings.md](strings.md#capitals)): a capital on the first word and on a name
   (Hoard, the Inbox, the Trash, Windows). No full stop at the end of a label or of a
@@ -78,7 +79,7 @@ In order:
 | Back | The title bar's back button. Unavailable with nowhere to go back to | "Back", Alt+Left |
 | Pane button | The title bar's pane toggle | "Open navigation" or "Close navigation" |
 | The app's icon and "Hoard" | | |
-| Search | The custom box of [Search](#search), centred, 400 px wide at most; absent in the Trash and on [the welcome page](#a-new-install) | Ctrl+F, Ctrl+E |
+| Search | The custom box of [Search](#search), centred, 440 px wide at most; absent in the Trash and on [the welcome page](#a-new-install) | Ctrl+F, Ctrl+E |
 | Add files | A `SplitButton` in the accent colour at the bar's end, before the window's buttons: a plus and "Add files"; the arrow opens [the add menu](#adding). A plus alone when the bar is short of room ([search](mockups/windows/search.png) (8)). Absent for a role that cannot add | "Add files" (Ctrl+O); the arrow, "More ways to add" |
 | The window's buttons | Windows' own | |
 
@@ -111,7 +112,10 @@ A `NavigationView` with its own header and back button turned off
 
 ### What changes with width
 
-One breakpoint, the control's own, and nothing else moves
+One breakpoint and nothing else moves. It is the control's own for widening
+(`ExpandedModeThresholdWidth`, 1008); the width under which the control would hide its
+pane (`CompactModeThresholdWidth`, 641 by default) is set to nothing, since the
+smallest window is narrower than it
 ([search](mockups/windows/search.png) (7, 8)).
 
 | Window | Navigation pane | Details pane of the viewer |
@@ -126,7 +130,7 @@ One breakpoint, the control's own, and nothing else moves
   icon; the Collections heading and its plus are absent, and New collection is in the
   add menu at every width; upload progress is a ring ([Progress](#progress)).
 - A maximised window on a wide monitor is the same layout with more columns. The search
-  box stays 400 px and centred.
+  box stays 440 px and centred.
 
 ### Colours
 
@@ -154,6 +158,16 @@ The keys are GNOME's, with Windows' own added (owner, 2026-12-23). The whole lis
 F9 and F10 are not used: Windows gives F10 to menus and has no key for a side pane. The
 details are Alt+Enter and Ctrl+I ([The viewer](#the-viewer)).
 
+**One dialog at a time.** WinUI shows one `ContentDialog` and refuses a second, so:
+
+- While a dialog is open, a key or a control that would open another does nothing (F1,
+  Ctrl+O, Ctrl+comma, the navigation pane behind it).
+- A pairing link that arrives while a dialog is open brings the window up and waits:
+  its confirmation opens when that dialog is closed.
+- Quitting while files are being added, with a dialog open, closes that dialog as
+  Escape does and then [asks](#closing-while-files-are-being-added). What was typed in
+  it is lost, as it is when Hoard quits.
+
 When the window opens, focus is in the grid.
 
 ## Getting in
@@ -163,8 +177,8 @@ asks. The steps are [interaction.md's](interaction.md#getting-in-and-libraries).
 
 ### A new install
 
-Pictures: [first-run](mockups/windows/first-run.png). Hoard opened with no library, its
-own or paired, shows the **welcome page** in place of the library: the title bar with
+Pictures: [first-run](mockups/windows/first-run.png) (1 to 4). Hoard opened with no
+library, its own or paired, shows the **welcome page** (1) in place of the library: the title bar with
 no search and no Add files, no navigation pane, and in the middle "Welcome to Hoard",
 "Where would you like to keep your collection?", two choices (owner, 2026-12-23, over
 starting a library unasked), and under them "You can do the other later, from the list
@@ -173,12 +187,14 @@ of libraries.":
 | Choice | Under it | Does |
 |---|---|---|
 | **Start a library on this PC** | "Keep pictures, video and sound here. Your phone and other devices can reach it while this PC is on." and, apart, "The library is part of Hoard on this PC: uninstalling Hoard deletes it." (2) | Starts the bundled library and shows it, empty, with "Add your first files". From then on [the background](#background-and-quitting) applies |
-| **Connect to a library** | "Use a library someone else runs, or one on another of your devices, with a pairing link." | Goes to [pairing](#pairing) |
+| **Connect to a library** | "Use a library someone else runs, or one on another of your devices, with a pairing link." (3) | Goes to [pairing](#pairing) |
 
 - Nothing is started and nothing runs until one is chosen. Closing the window quits.
-- Neither choice closes the other: [the list of libraries](#libraries) has both.
+- Neither choice closes the other (4): [the list of libraries](#libraries) has both.
 - A pairing link opened on a new install goes straight to pairing's confirmation, and
   Cancel there returns to this page.
+- The page is shown whenever Hoard is opened with no library, so again after the last
+  paired library was forgotten on a PC with none of its own.
 
 ### Pairing
 
@@ -204,11 +220,14 @@ list of libraries they are a `ContentDialog` over the library.
    which uses the code and shows a `ProgressRing` while the library is asked.
 3. The window shows the new library at All.
 
+As a dialog, step 1 has "Cancel" where the page has "Back", and Cancel at either step
+closes the dialog and leaves the library that was shown.
+
 What can go wrong shows in an `InfoBar` under the field, at step 1 on Continue or at
 step 2 on Pair (6): a link that was used, has run out or is not Hoard's; no answer from
 any of its addresses, "The library did not answer", naming the addresses tried, with
 "Try again" in Continue's place, which does not use the code up; an app or a library too old for the other; a device name the library
-already has.
+does not take.
 
 ### Libraries
 
@@ -221,6 +240,10 @@ navigation pane:
 - "Pair with another library…", which opens [pairing](#pairing) as a dialog.
 - "Start a library on this PC", only while this PC has none.
 - "Manage libraries", which opens [Settings](#settings) at its libraries.
+
+Forgetting the library being shown ([Settings](#settings)) shows the library on this
+PC, or with none the paired library first in the list, or with none left
+[the welcome page](#a-new-install).
 
 One window shows one library at a time. Everything in it (the places, the search, the
 upload list, the title bar's Add files) belongs to the library named at the head.
@@ -264,8 +287,8 @@ What differs from GNOME:
   (3)).
 - **Pointer:** a tile under the pointer is drawn with the control's own hover. A click
   opens; a right-click, or a press and hold, opens the tile's menu, a `MenuFlyout`.
-- **Keys** are [GNOME's](gnome-screens.md#keyboard), and Ctrl+E searches as Ctrl+F
-  does. Space does nothing, kept for M4's selection.
+- **Keys** are [GNOME's](gnome-screens.md#keyboard); Ctrl+E searches as Ctrl+F
+  does, and Ctrl+I opens the focused item with its details as Alt+Enter does. Space does nothing, kept for M4's selection.
 - **The tile's menu** is [GNOME's](gnome-screens.md#the-tiles-menu) in sentence case:
   Open, Details (Alt+Enter), Copy (Ctrl+C), Open in another app…, Open original in
   another app…, and for someone who may triage Mark as triaged (Ctrl+M) and Move to
@@ -285,9 +308,11 @@ scope, the line above the results, a mistake and history are GNOME's.
 
 - **The box is the app's own** (owner, 2026-12-23), a custom control around a
   `TextBox` with a `Popup` for the suggestions, over WinUI's `AutoSuggestBox`, which
-  accepts a suggestion on Enter only and cannot mark part of its text. Ctrl+F, Ctrl+E
-  or a printable key typed in the grid puts the cursor in it (1). Escape clears it, and
-  pressed again returns to the grid.
+  has no key that completes one word of a longer query and cannot mark part of its
+  text. Ctrl+F, Ctrl+E or a printable key typed in the grid puts the cursor in it (1).
+  Escape is [GNOME's](gnome-screens.md#the-entry): it closes the suggestions if they
+  are open, and otherwise ends the search and returns to the place with the focus in
+  the grid.
 - **Suggestions** (2) hang from the box at its width. Up and Down choose, Tab
   completes, Enter completes and searches; a line at their foot says so: "Tab
   completes, Enter completes and searches".
@@ -318,7 +343,7 @@ The viewer has no bar of its own: its buttons are in the window's title bar (own
 | Part | Tooltip, key |
 |---|---|
 | Back | "Back"; Escape, Alt+Left |
-| The item's title, or its file name, and after it "12 of 1204" | |
+| The item's title, or its file name, and under it "12 of 1204" | |
 | Mark as triaged, for someone who may triage, while the item is in the Inbox | "Mark as triaged", Ctrl+M |
 | Move to Trash, for someone who may triage | "Move to Trash", Delete |
 | Restore, a button with its label, in [the Trash's viewer](#the-trash) | |
@@ -330,6 +355,14 @@ The item's menu (6), a `MenuFlyout`: Copy (Ctrl+C), Open in another app…, Open
 in another app… for an item the library converted, Full screen (F11), which reads Leave
 full screen while it is, and for someone who may triage Mark as triaged and Move to
 Trash again; in the Trash's viewer, Restore and for an admin Delete permanently….
+
+**The title bar does not fade.** It is a dark strip above the media, not over it, and
+it stays, with its buttons and Windows' own: the window's buttons are Windows' to
+draw and cannot fade, and a bar that kept only those would look broken. What fades
+after three seconds without the pointer moving is what lies over the media (the side
+buttons, the zoom box, the player's bar), and over a playing video the pointer. This
+differs from GNOME, whose header is over the media and fades with them. In full screen
+the title bar is hidden with the rest and comes back with them when the pointer moves.
 
 ### Controls over the media
 
@@ -349,7 +382,8 @@ Trash again; in the Trash's viewer, Restore and for an admin Delete permanently�
   a video or a sound, a double-click on the media. It hides the window's buttons and
   keeps everything else.
 
-**Open: `spike-windows-playback`.** Which player plays the set, what it shows while it
+**Open: `spike-windows-playback`** ([viewer-video](mockups/windows/viewer-video.png)
+(7)). Which player plays the set, what it shows while it
 waits and seeks, and which of the bar's menus it can fill are the spike's
 ([windows.md](windows.md#video-and-audio)).
 
@@ -365,6 +399,8 @@ Owner, 2026-12-23:
   its thumbnail, and play and pause. The keyboard's play and pause key does the same.
   They carry no previous and next: stepping through a grid is the viewer's, and a key
   that changed what the window shows from outside it would surprise.
+- The title and the thumbnail there are the app's to set; the buttons come with
+  Windows' own player.
 - When nothing plays, Hoard is not in the media controls.
 
 ### Details
@@ -406,8 +442,9 @@ the viewer, and each failure are GNOME's. What differs:
 
 Custom (owner, 2026-12-23, over an `InfoBar` across the top, which takes room from the
 content and which Windows' guidance keeps for a state that lasts): a rounded box at the
-foot of the window, centred, over the content, holding one line and at most one button,
-"Undo" or "Show".
+foot of the window, centred, over the content, holding one line, at most one button
+("Undo", "Show", or "Try again" on a failure that may pass) and a cross that puts it
+away.
 
 - Five seconds, one at a time; a newer one takes the place of the one before.
 - It belongs to the window and not to a page, so one made in the viewer is still there
@@ -423,15 +460,19 @@ Pictures: [trash](mockups/windows/trash.png). Stands on
 [gnome-screens.md, The Trash](gnome-screens.md#the-trash): who sees it, its grid, its
 viewer, Restore, and the progress of an emptying are GNOME's. What differs:
 
-- The title bar has no search box (2). The row above the grid holds "Trash", the count
-  and, for an admin, the button "Empty Trash…" (3, 4), with Sort and view after it.
-- **Delete permanently…** and **Empty Trash…** each ask in a `ContentDialog` (6, 7):
-  "Permanently delete “hands-ref-07.png”?", "This cannot be undone." with "Delete" and
-  "Cancel"; "Permanently delete all 2140 items in the Trash?" with "Empty Trash" and
-  "Cancel". The button that destroys is at the left, where Windows puts the action,
+- The Trash is the fourth place (1). The title bar has no search box (2). The row above
+  the grid holds "Trash", the count and, for an admin, the button "Empty Trash…"
+  (3, 4), with Sort and view after it. A tile's menu ends with Restore and, for an
+  admin, Delete permanently… (5).
+- **Delete permanently…** and **Empty Trash…** each ask in a `ContentDialog`, with
+  GNOME's words. The first is drawn (6, 7): "Permanently delete “hands-ref-07.png”?",
+  "It will be removed from the library with its files. This can't be undone.", with
+  "Delete" and "Cancel". The second, not drawn: "Empty the Trash?", "Every item in the
+  Trash will be permanently deleted with its files. This can't be undone.", with "Empty
+  Trash" and "Cancel"; it gives no count, as on GNOME. The button that destroys is at the left, where Windows puts the action,
   and is named for what it does. **Cancel is the default** and Escape's, so Enter
   pressed at once deletes nothing.
-- While the Trash is emptied the button's place holds a `ProgressBar` and "Emptying…
+- While the Trash is emptied the button's place holds a `ProgressRing` and "Emptying…
   500 of 2140" (9).
 
 ## Adding
@@ -496,17 +537,23 @@ this PC, to its admin. What differs:
   puts it to sleep." On, Hoard asks Windows not to sleep from idleness while sharing is
   on and the PC is on mains power, and stops asking when either ends. It does not keep
   the screen on. The same switch is in [Settings](#settings).
+- **The addresses** (2), each with a Copy button, Tailscale's first.
 - **Add a device** (4): the code for a phone to scan, and "Copy link", which is how
   another PC is paired ([Pairing](#pairing)): "Scan this with Hoard on the device, or
   send the link to it. It becomes one of your devices."
+- **Close** (5) leaves sharing as it was set; the dialog stays open while devices are
+  added one after another.
 - Windows may ask, the first time sharing is turned on, whether to let Hoard through
   its firewall. Whether it does is [`spike-windows-package`'s](windows.md#packaging).
 
 ## Settings
 
 Pictures: [settings](mockups/windows/settings.png). A page of the window, chosen from
-the navigation pane's last item or with Ctrl+comma, as Windows' guidance has it: not a
-dialog. Its rows are cards, each a title, a line under it and a control at its end (the
+the navigation pane's last item (9) or with Ctrl+comma, as Windows' guidance has it:
+not a dialog. It is a place in Back's history like any other, but Hoard never reopens
+at it: a new start shows the place last open. The title bar keeps its search box and
+Add files, which belong to the library shown: a search typed here searches everywhere
+in it and shows the results, and files added go where they go from All. Its rows are cards, each a title, a line under it and a control at its end (the
 Toolkit's `SettingsCard` and `SettingsExpander` are the candidates). It holds what
 GNOME's [Preferences](gnome-screens.md#preferences) holds, and the libraries.
 
@@ -517,7 +564,8 @@ GNOME's [Preferences](gnome-screens.md#preferences) holds, and the libraries.
   "Uninstalling Hoard deletes this library". A packaged app runs no code when it is
   uninstalled, so it cannot warn then
   ([decision 0090](../decisions/0090-the-windows-apps-library-is-removed-with-the-app.md));
-  it says so here and on [the welcome page](#a-new-install), before there is a library.
+  it says so here and on [the welcome page](#a-new-install), before there is a library
+  (approved by the owner with this file, 2026-12-24).
 - **Share with other devices**: opens that dialog; under it "Off", or "On" and the
   first address.
 
@@ -657,6 +705,11 @@ that finds the design cannot be built as written stops and says so.
 - A notification's button bringing up a window that is hidden, and a notification
   withdrawn when the window comes to the front.
 - Remembering the window's place across monitors that change.
+- The window's smallest size in effective pixels, on a monitor whose scale is not 100%
+  and when the window moves between monitors of different scales; and the navigation
+  pane staying a strip at 640 px.
+- `x:Bind` to the generated strings where there is no page behind the XAML (a style, a
+  bare resource dictionary): [strings.md](strings.md#the-windows-file).
 
 ## Findings this rests on
 
@@ -685,8 +738,9 @@ Toolkit's and H.NotifyIcon's repositories, the Store's policies, and Hoard's own
 - `ItemsView`: with selection off, a click, Enter and Space each invoke an item. It
   does not use `ISupportIncrementalLoading` or `IItemsRangeInfo`. Its issue 13379, a
   scroll to a far index landing wrongly, was fixed in source on 2026-12-23.
-- `AutoSuggestBox` has no key that completes without submitting, and no way to style
-  part of its text. `RichEditBox` can underline a span but not colour the line.
+- `AutoSuggestBox` puts a suggestion chosen with Up or Down into the box and submits
+  on Enter; it has no key that completes the word at the cursor and leaves the rest of
+  the text, and no way to style part of its text. `RichEditBox` can underline a span but not colour the line.
   `TextBox.GetRectFromCharacterIndex` gives where a character is drawn.
 - WinUI has no transient message of the app's own. `InfoBar` takes room in the layout,
   and the guidance keeps it for a state of the app, not the confirmation of an action.
@@ -696,8 +750,8 @@ Toolkit's and H.NotifyIcon's repositories, the Store's policies, and Hoard's own
   closing can be refused, which keeps it open for a reason. It has no destructive
   style.
 - `MediaTransportControls`' full-window button is compiled out of WinUI 3 (issue
-  10418). `MediaPlayerElement` over Windows' `MediaPlayer` fills the system's media
-  controls by itself. FFmpegInteropX 2.1.0 lists subtitle and audio tracks through
+  10418). `MediaPlayerElement` over Windows' `MediaPlayer` gives the system's media
+  controls their buttons by itself; the title and the thumbnail are the app's to set. FFmpegInteropX 2.1.0 lists subtitle and audio tracks through
   `CreateMediaPlaybackItem()`.
 - `CalendarDatePicker` takes no typed date. `RatingControl` clears on a click on the
   present value. `NumberBox` exists. No input validation ships in WinUI 3.

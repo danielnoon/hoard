@@ -85,7 +85,8 @@ impl From<ClientError> for EditError {
             ClientError::Refused { status, .. } if *status >= 500 => EditError::NoAnswer {
                 detail: error.to_string(),
             },
-            ClientError::Http(
+            ClientError::NoAnswer { .. }
+            | ClientError::Http(
                 HttpError::Connect { .. }
                 | HttpError::Timeout { .. }
                 | HttpError::ConnectionLost { .. },

@@ -77,8 +77,11 @@ By the owner, 2026-12-23, with this plan:
 
 ## State
 
-Approved by the owner, 2026-12-23.
+Approved by the owner, 2026-12-23. Steps 1 to 8 are built in the core, with
+`http::testing::proof_answer` and unit tests of the proof, the route and the stream
+(`src/route/tests.rs`).
 
 ## Next step
 
-Step 1.
+`tests/addresses.rs`: a whole core over a fake network in front of a real server, for the
+checks under "After a choice" and the shell. Then the Kotlin of step 9, and step 10.

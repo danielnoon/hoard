@@ -329,6 +329,7 @@ async fn the_stream_resumes_after_the_body_ends_and_after_it_is_lost() {
                 Update::Connection(Connection::Connected) => "connected",
                 Update::Connection(Connection::Retrying { .. }) => "retrying",
                 Update::Connection(Connection::Ended { .. }) => "ended",
+                Update::Connection(Connection::Unpaired { .. }) => "unpaired",
             });
         }
         assert_eq!(
@@ -878,7 +879,7 @@ async fn a_press_made_before_the_wait_does_not_end_it() {
     let mut notified = pin!(retry.notified());
     notified.as_mut().enable();
     let began = tokio::time::Instant::now();
-    wait_or_retry(notified, None, Duration::from_secs(60)).await;
+    wait_or_retry(notified, None, None, Duration::from_secs(60)).await;
     assert_eq!(began.elapsed(), Duration::from_secs(60));
 }
 
@@ -897,7 +898,7 @@ async fn a_press_during_the_wait_ends_it_at_once() {
     let mut notified = pin!(retry.notified());
     notified.as_mut().enable();
     let began = tokio::time::Instant::now();
-    wait_or_retry(notified, None, Duration::from_secs(60)).await;
+    wait_or_retry(notified, None, None, Duration::from_secs(60)).await;
     assert_eq!(began.elapsed(), Duration::from_secs(5));
     press.await.unwrap();
 }
@@ -1154,7 +1155,7 @@ async fn an_answer_to_another_request_ends_retrying_and_its_wait() {
     let mut updates = events.subscribe();
     platform.open_gate();
     states_until(&mut updates, retrying).await;
-    events.answered();
+    events.answered(true);
     // Not retrying from the moment of the answer, before the stream is open again.
     assert_eq!(
         states_until(&mut updates, |c| *c == Connection::Connected).await,
@@ -1168,7 +1169,9 @@ async fn answers_do_not_keep_a_stream_that_drops_at_once_from_being_backed_off_f
     let platform = Platform::new((0..5).map(|_| stream(vec![Read::End])).collect());
     let core = Core::paused();
     // Each drop is met by an answer at once, as when every reconnection reads things again.
-    let events = EventStream::start_hooked(&core, client(&platform), HOUR, Shared::answered);
+    let events = EventStream::start_hooked(&core, client(&platform), HOUR, |shared| {
+        shared.answered(true);
+    });
     let mut updates = events.subscribe();
     platform.open_gate();
     waits(&mut updates, 5).await;
@@ -1193,7 +1196,7 @@ async fn an_answer_soon_has_an_unopened_stream_tried_again_each_time() {
         longest_wait: Duration::from_secs(3600),
     };
     let events = EventStream::start_hooked(&core, client(&platform), settings, |shared| {
-        shared.answered();
+        shared.answered(true);
     });
     let mut updates = events.subscribe();
     platform.open_gate();
@@ -1224,7 +1227,7 @@ async fn an_attempt_that_fails_after_an_answer_came_during_it_is_made_again_at_o
     })
     .await
     .expect("the attempt began");
-    events.answered();
+    events.answered(true);
     platform.open_gate();
     assert_eq!(
         states_until(&mut updates, |c| *c == Connection::Connected).await,
@@ -1242,7 +1245,7 @@ async fn an_answer_while_connected_changes_nothing_and_a_later_drop_is_told() {
     let mut updates = events.subscribe();
     platform.open_gate();
     states_until(&mut updates, |c| *c == Connection::Connected).await;
-    events.answered();
+    events.answered(true);
     assert_eq!(events.connection(), Connection::Connected);
     gate.release();
     let after = states_until(&mut updates, retrying).await;

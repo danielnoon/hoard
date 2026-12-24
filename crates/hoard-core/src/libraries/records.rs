@@ -17,7 +17,8 @@ pub struct LibraryEntry {
     /// before libraries had IDs, or `"bundled"`.
     pub id: String,
     pub name: String,
-    /// The address in use, or the first of `addresses` while none is.
+    /// The address in use, or the last that was; before any was, the one it was paired
+    /// over, or after a start the first of `addresses`.
     pub address: String,
     /// Every address kept for it, in the order the library gave them; none for the
     /// bundled one.
@@ -222,6 +223,15 @@ impl From<ClientError> for PairingError {
                 asked: Vec::new(),
                 held_back: Vec::new(),
             },
+            ClientError::NoAnswer {
+                detail,
+                asked,
+                held_back,
+            } => PairingError::NoAnswer {
+                detail,
+                asked,
+                held_back,
+            },
             ClientError::ServerTooNew { .. } => PairingError::UpdateApp,
             ClientError::ServerTooOld { .. } | ClientError::OlderLink => PairingError::UpdateServer,
             error @ ClientError::Protocol { .. } => PairingError::Unreadable {
@@ -291,11 +301,12 @@ impl std::error::Error for LibraryError {}
 impl From<ClientError> for LibraryError {
     fn from(error: ClientError) -> Self {
         match error {
-            ClientError::Http(
-                error @ (HttpError::Connect { .. }
+            error @ (ClientError::NoAnswer { .. }
+            | ClientError::Http(
+                HttpError::Connect { .. }
                 | HttpError::Timeout { .. }
-                | HttpError::ConnectionLost { .. }),
-            ) => LibraryError::NoAnswer {
+                | HttpError::ConnectionLost { .. },
+            )) => LibraryError::NoAnswer {
                 detail: error.to_string(),
             },
             other => LibraryError::Failed {

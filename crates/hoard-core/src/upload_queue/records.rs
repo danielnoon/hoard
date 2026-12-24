@@ -204,9 +204,11 @@ impl std::error::Error for CollectionTreeError {}
 impl From<ClientError> for CollectionTreeError {
     fn from(error: ClientError) -> Self {
         match error {
-            ClientError::Http(error) => CollectionTreeError::NoAnswer {
-                detail: error.to_string(),
-            },
+            error @ (ClientError::NoAnswer { .. } | ClientError::Http(_)) => {
+                CollectionTreeError::NoAnswer {
+                    detail: error.to_string(),
+                }
+            }
             other => CollectionTreeError::Failed {
                 detail: other.to_string(),
             },
@@ -228,6 +230,7 @@ pub(super) fn failure_of_upload(error: &UploadError) -> (UploadFailure, bool) {
 /// is [`UploadFailure::NoAnswer`].
 pub(super) fn failure_of_client(error: &ClientError) -> (UploadFailure, bool) {
     match error {
+        ClientError::NoAnswer { .. } => (UploadFailure::NoAnswer, true),
         ClientError::Http(_) if matches!(classify(error), Failure::Passing) => {
             (UploadFailure::NoAnswer, true)
         }

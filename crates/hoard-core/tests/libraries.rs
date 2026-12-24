@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hoard_api::{API_VERSION, ServerInfo};
+use hoard_api::{API_VERSION, Proof, ServerInfo};
 use hoard_core::addresses::AddressGate;
 use hoard_core::api::{ApiClient, ClientError};
 use hoard_core::http::testing::{HANG, MemoryHttpClient, Route, ScriptedServer};
@@ -1125,7 +1125,8 @@ async fn an_entry_with_the_id_and_one_without_are_replaced_together() {
     harness.stop().await;
 }
 
-/// A machine that says it is the library `library_id` and takes any code.
+/// A machine that says it is the library `library_id` and takes any code. The proof it
+/// gives matches no challenge.
 async fn impostor(library_id: &str) -> ScriptedServer {
     let info = serde_json::to_string(&ServerInfo {
         api_version: API_VERSION,
@@ -1134,8 +1135,14 @@ async fn impostor(library_id: &str) -> ScriptedServer {
         library_id: library_id.into(),
     })
     .unwrap();
+    let proof = serde_json::to_string(&Proof {
+        library_id: library_id.into(),
+        proof: "0".repeat(64),
+    })
+    .unwrap();
     ScriptedServer::start(vec![
         json_route("/api/server-info", 200, &info),
+        json_route("/api/prove", 200, &proof),
         json_route(
             "/api/codes/use",
             200,
@@ -1147,7 +1154,7 @@ async fn impostor(library_id: &str) -> ScriptedServer {
 }
 
 #[tokio::test]
-async fn an_old_token_goes_only_to_the_address_its_entry_was_using() {
+async fn an_old_token_goes_only_to_an_address_that_proves_itself_with_it() {
     let harness = Harness::start().await;
     let library_id = harness.owner().server_info().await.unwrap().library_id;
     // Kept with its ID, and kept from before there were IDs.
@@ -1173,12 +1180,13 @@ async fn an_old_token_goes_only_to_the_address_its_entry_was_using() {
         assert_eq!(paired.address, address);
         assert_eq!(core.state().libraries, [paired]);
 
-        // Revoked where the old entry was used, which is the last thing done with it.
+        // Revoked at the address that proved itself, which is the last thing done with it.
+        // The impostor may have been asked for a proof too, and got no token.
         revoked(&old).await;
         for request in other.requests() {
             assert_eq!(request.header_values("authorization").count(), 0);
             assert!(
-                ["/api/server-info", "/api/codes/use"].contains(&request.path()),
+                ["/api/server-info", "/api/codes/use", "/api/prove"].contains(&request.path()),
                 "{request:?}"
             );
         }

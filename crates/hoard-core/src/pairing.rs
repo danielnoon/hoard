@@ -115,7 +115,7 @@ pub fn pairing_link(text: String) -> Option<LinkRead> {
 
 /// An `http://` or `https://` URL with a host and no query or fragment, its trailing
 /// `/` removed and its scheme and authority (the host) in lower case, its path as is.
-fn normalize(address: &str) -> Option<String> {
+pub(crate) fn normalize(address: &str) -> Option<String> {
     if address.contains(['?', '#']) {
         return None;
     }

@@ -267,7 +267,10 @@ fn paired_reads_the_token_the_pairing_stored() {
     store.set(pairing::token_key("abc"), "tok".into()).unwrap();
     let client = ApiClient::paired(http, "http://h:1/".into(), "abc", &store).unwrap();
     assert_eq!(client.base(), "http://h:1");
-    assert_eq!(client.token.unwrap().as_str(), "tok");
+    assert!(matches!(
+        client.server,
+        Server::Fixed { token: Some(token), .. } if token.as_str() == "tok"
+    ));
 }
 
 #[test]

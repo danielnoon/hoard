@@ -259,6 +259,7 @@ impl Inner {
         });
         self.shared
             .note_identity(key, None, Some(&me_name), Some(role));
+        self.shared.note_addresses(key, &me.addresses);
         true
     }
 

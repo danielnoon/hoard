@@ -15,6 +15,7 @@ use super::{ApiClient, ClientError, json_body};
 use crate::events::{EVENTS_HEAD_TIMEOUT, EVENTS_IDLE_TIMEOUT};
 use crate::http::HttpMethod::{Delete, Get, Head, Options, Patch, Post, Put};
 use crate::http::{Body, HttpHeader, HttpRequest, HttpResponse, StreamTimeouts};
+use crate::route::Passed;
 use crate::uploads::{TusOptions, UploadId, UploadMetadata, UploadState};
 
 /// The most of a failed `events` answer that is read for its `ApiError`.
@@ -275,7 +276,8 @@ impl ApiClient {
     /// before the device's token is sent there. It goes out as a client without a token
     /// would send it, whatever this one holds.
     pub async fn prove(&self, request: ProveRequest) -> Result<Proof, ClientError> {
-        ApiClient::anonymous(self.http.clone(), self.base.clone())
+        ApiClient::anonymous(self.http.clone(), self.base())
+            .within(self.limit)
             .call(Post, "/api/prove", json_body(&request)?)
             .await
     }
@@ -495,32 +497,31 @@ impl ApiClient {
     /// nothing. Media bytes do not pass through the core: the platform's loader sends
     /// this request, adding a `Range` header if it wants part of the file.
     pub fn file_request(&self, item: ItemId, blob: &str) -> HttpRequest {
-        self.request(
-            Get,
-            &format!("/api/items/{item}/files/{blob}"),
-            None,
-            Vec::new(),
-        )
+        self.media_request(&format!("/api/items/{item}/files/{blob}"))
     }
 
     /// `item_thumbnail`: the request for a thumbnail of the item's file `blob`, which
     /// sends nothing; the answer is `image/avif`.
     pub fn thumbnail_request(&self, item: ItemId, blob: &str, size: ThumbnailSize) -> HttpRequest {
-        self.request(
-            Get,
-            &format!(
-                "/api/items/{item}/files/{blob}/thumbnails/{}",
-                size.pixels()
-            ),
-            None,
-            Vec::new(),
-        )
+        self.media_request(&format!(
+            "/api/items/{item}/files/{blob}/thumbnails/{}",
+            size.pixels()
+        ))
     }
 
     /// `events`: opens the event stream, resuming after `last_event_id` when given, and
     /// returns its body for the caller to read. Any other answer than a stream is an
     /// error, and its body is released.
     pub async fn events(&self, last_event_id: Option<&str>) -> Result<Body, ClientError> {
+        Ok(self.open_events(last_event_id).await?.0)
+    }
+
+    /// [`ApiClient::events`], with the address the stream was opened at when the client
+    /// chooses among a library's.
+    pub(crate) async fn open_events(
+        &self,
+        last_event_id: Option<&str>,
+    ) -> Result<(Body, Option<Passed>), ClientError> {
         let mut headers = vec![HttpHeader::new("accept", "text/event-stream")];
         if let Some(id) = last_event_id {
             headers.push(HttpHeader::new("last-event-id", id));
@@ -530,25 +531,24 @@ impl ApiClient {
             head: EVENTS_HEAD_TIMEOUT,
             idle: EVENTS_IDLE_TIMEOUT,
         };
-        let opened = self.http.open(request, timeouts).await?;
-        let status = opened.head.status;
-        let mut body = Body::new(opened.body);
+        let open = |request| async move {
+            let opened = self.http.open(request, timeouts).await?;
+            Ok((opened.head, Body::new(opened.body)))
+        };
+        let ((head, mut body), passed) = self.send_where_chosen(request, open).await?;
+        let status = head.status;
         if (200..300).contains(&status) {
-            let is_stream = opened
-                .head
-                .header_values("content-type")
-                .next()
-                .is_some_and(|v| {
-                    v.split(';')
-                        .next()
-                        .is_some_and(|media| media.trim().eq_ignore_ascii_case("text/event-stream"))
-                });
+            let is_stream = head.header_values("content-type").next().is_some_and(|v| {
+                v.split(';')
+                    .next()
+                    .is_some_and(|media| media.trim().eq_ignore_ascii_case("text/event-stream"))
+            });
             if !is_stream {
                 return Err(ClientError::Protocol {
                     detail: "the answer is not a text/event-stream".to_owned(),
                 });
             }
-            return Ok(body);
+            return Ok((body, passed));
         }
         // What was read before a failure still says what the refusal was.
         let mut read = Vec::new();

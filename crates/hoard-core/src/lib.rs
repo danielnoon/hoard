@@ -14,6 +14,7 @@ pub mod libraries;
 pub mod listener;
 pub mod pairing;
 pub mod query;
+mod route;
 pub mod runtime;
 pub mod secrets;
 pub mod sharing;

@@ -2,23 +2,25 @@
 //! the first view-model, and the bindings' entry point, [`HoardCore`]
 //! (docs/design/interaction.md, "Libraries and pairing"; docs/design/core.md).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use tokio::sync::{Notify, watch};
 
 use hoard_api::{DeviceChange, ErrorCode};
 
-use crate::addresses::AddressGate;
+use crate::addresses::{self, AddressGate};
 use crate::api::ClientError;
 use crate::api::{ApiClient, DeviceToken};
-use crate::events::shared::Streams;
+use crate::events::shared::{Key, Streams};
 use crate::grid::{GridError, GridModel};
 use crate::http::{HttpClient, HttpError};
 use crate::kept::Kept;
 use crate::listener::{ListenerError, Listeners};
 use crate::pairing::{self, Paired};
 use crate::query::{QueryEditor, TextUnits};
+use crate::route::{self, Route};
 use crate::runtime::{Core, Task};
 use crate::secrets::SecretStore;
 use crate::sharing::{SharingError, SharingModel};
@@ -53,6 +55,12 @@ struct Entry {
     /// The library's ID; `None` for the bundled one, and one paired before there were IDs.
     library_id: Option<String>,
     device_id: i64,
+}
+
+impl Entry {
+    fn key(&self) -> Key {
+        (self.record.id.clone(), self.device_id)
+    }
 }
 
 #[derive(Clone)]
@@ -133,6 +141,9 @@ impl State {
 }
 
 pub(crate) struct Shared {
+    /// Itself, for the routes to tell.
+    me: Weak<Shared>,
+    core: Arc<Core>,
     http: Arc<dyn HttpClient>,
     secrets: Arc<dyn SecretStore>,
     bundled: Option<Arc<dyn HttpClient>>,
@@ -140,6 +151,8 @@ pub(crate) struct Shared {
     gate: Option<Arc<dyn AddressGate>>,
     store: Store,
     pub(crate) kept: Kept,
+    /// The way to each paired library used, by which address it is reached.
+    routes: Mutex<HashMap<Key, Arc<Route>>>,
     /// The event streams the view-models of a library share.
     pub(crate) streams: Streams,
     /// The commands on items' states not yet answered, which its view-models share.
@@ -184,15 +197,20 @@ impl Shared {
         Ok(result)
     }
 
+    /// Lets go of the routes of libraries no longer listed, or listed as another device.
+    fn drop_routes(&self) {
+        let listed: Vec<Key> = {
+            let state = self.state.lock().expect("libraries lock");
+            state.entries.iter().map(Entry::key).collect()
+        };
+        let mut routes = self.routes.lock().expect("routes lock");
+        routes.retain(|key, _| listed.contains(key));
+    }
+
     /// Lists the library just paired from a link naming `addresses`, in place of the
     /// entries it replaces, makes it active and keeps its token. The devices the replaced
     /// entries stood for are then revoked in the background, best effort.
-    fn keep(
-        self: &Arc<Self>,
-        paired: Paired,
-        addresses: &[String],
-        core: &Core,
-    ) -> Result<LibraryEntry, PairingError> {
+    fn keep(&self, paired: Paired, addresses: &[String]) -> Result<LibraryEntry, PairingError> {
         let id = paired.library_id;
         let entry = Entry {
             record: LibraryEntry {
@@ -258,6 +276,7 @@ impl Shared {
             }
             return Err(failed(detail));
         }
+        self.drop_routes();
 
         for old in replaced {
             let token = if old.record.id == id {
@@ -271,15 +290,30 @@ impl Shared {
                 let _ = self.secrets.remove(old_key);
                 token
             };
-            // The device the old token stood for is no use now. Its token goes only where
-            // it went before: an address known from the new link alone may be another's.
+            // The device the old token stood for is no use now. Its token goes to an
+            // address that proves itself with it, whether the entry's or the link's: any
+            // may be another machine's.
             if let Some(token) = token {
-                let client = ApiClient::with_token(
+                let mut among = old.record.addresses;
+                for address in addresses {
+                    if !among.contains(address) {
+                        among.push(address.clone());
+                    }
+                }
+                let route = Route::new(
+                    self.core.clone(),
                     self.http.clone(),
-                    old.record.address,
-                    DeviceToken::new(token),
+                    self.gate.clone(),
+                    route::Paired {
+                        library_id: old.library_id,
+                        device_id: old.device_id,
+                        token: DeviceToken::new(token),
+                    },
+                    (among, old.record.address),
+                    |_| {},
                 );
-                core.spawn_detached(async move {
+                let client = ApiClient::routed(self.http.clone(), route);
+                self.core.spawn_detached(async move {
                     let _ = client.revoke_my_device(old.device_id).await;
                 });
             }
@@ -345,6 +379,73 @@ impl Shared {
         });
     }
 
+    /// Merges the addresses the library the entry `key` names just gave into those kept:
+    /// first the library's, in its order, then those it did not name, the most recently
+    /// named first, and no more than [`addresses::MOST`]. One that is no base URL is passed
+    /// over, and with none given nothing changes. A library with no ID keeps its one
+    /// address. A failure to save is ignored: the next read tries again.
+    pub(crate) fn note_addresses(&self, key: &Key, given: &[String]) {
+        let mut merged: Vec<String> = Vec::new();
+        for address in given.iter().filter_map(|a| pairing::normalize(a)) {
+            if !merged.contains(&address) {
+                merged.push(address);
+            }
+        }
+        if merged.is_empty() {
+            return;
+        }
+        let _ = self.commit(|state| {
+            let entry = state.entries.iter_mut().find(|e| e.key() == *key);
+            let Some(entry) = entry.filter(|e| e.library_id.is_some()) else {
+                return (false, ());
+            };
+            // Those kept are in this order already.
+            for address in &entry.record.addresses {
+                if !merged.contains(address) {
+                    merged.push(address.clone());
+                }
+            }
+            merged.truncate(addresses::MOST);
+            let changed = entry.record.addresses != merged;
+            entry.record.addresses = merged;
+            (changed, ())
+        });
+        let route = self.routes.lock().expect("routes lock").get(key).cloned();
+        if let Some(route) = route {
+            // The state's lock is held, so that of two merges the later one stands.
+            let state = self.state.lock().expect("libraries lock");
+            if let Some(entry) = state.entries.iter().find(|e| e.key() == *key) {
+                route.set_addresses(entry.record.addresses.clone());
+            }
+        }
+    }
+
+    /// Shows the address `route` leads to now as that of the entry `key` names, and
+    /// announces a change. It is not saved: the next start chooses again.
+    fn note_chosen(&self, key: &Key, route: &Route) {
+        {
+            let mut state = self.state.lock().expect("libraries lock");
+            let address = route.last();
+            let entry = state.entries.iter_mut().find(|e| e.key() == *key);
+            let Some(entry) = entry.filter(|e| e.record.address != address) else {
+                return;
+            };
+            entry.record.address = address;
+            state.version += 1;
+        }
+        self.wake.notify_one();
+    }
+
+    fn network_changed(&self) {
+        let routes: Vec<_> = {
+            let routes = self.routes.lock().expect("routes lock");
+            routes.values().cloned().collect()
+        };
+        for route in routes {
+            route.network_changed();
+        }
+    }
+
     fn entry(&self, id: &str) -> Result<Entry, LibraryError> {
         self.state
             .lock()
@@ -406,40 +507,89 @@ impl Shared {
         client
     }
 
-    /// The answer to a request the app sent itself, for the library whose address `url`
-    /// is under.
+    /// The answer to a request the app sent itself, for the library one of whose addresses
+    /// `url` is under.
     fn answered(&self, url: &str, status: u16) {
-        let key = {
+        let found = {
             let state = self.state.lock().expect("libraries lock");
             state
                 .entries
                 .iter()
-                .filter(|e| is_under(url, &e.record.address))
+                .flat_map(|e| {
+                    let kept = e.record.addresses.iter();
+                    kept.chain([&e.record.address]).map(move |a| (e, a))
+                })
+                .filter(|(_, address)| is_under(url, address))
                 // One library may be served under a path of another's address; and two may
                 // be kept at one address, of which the app asks the active one's.
-                .max_by_key(|e| {
+                .max_by_key(|(e, address)| {
                     let active = state.active.as_ref() == Some(&e.record.id);
-                    (e.record.address.len(), active)
+                    (address.len(), active)
                 })
-                .map(|e| (e.record.id.clone(), e.device_id))
+                .map(|(e, address)| (e.key(), e.record.bundled, address.clone()))
         };
-        if let Some(key) = key {
-            self.streams.answers(key).note(status);
+        let Some((key, bundled, address)) = found else {
+            return;
+        };
+        let route = self.routes.lock().expect("routes lock").get(&key).cloned();
+        let in_use = route
+            .as_ref()
+            .and_then(|route| Some((route, route.peek()?)))
+            .filter(|(_, passed)| passed.address == address);
+        if let (Some((route, passed)), 401) = (&in_use, status) {
+            // Another machine may be there now, or the request carried no token.
+            route.doubt(passed.epoch);
+            return;
         }
+        self.streams
+            .answers(key)
+            .note(status, bundled || in_use.is_some());
     }
 
+    /// A client of the entry's library. Every one of a paired library shares its route.
     fn client(&self, entry: &Entry) -> Result<ApiClient, ClientError> {
+        let key = entry.key();
         let client = match (&self.bundled, entry.record.bundled) {
             (Some(local), true) => ApiClient::local(local.clone()),
-            _ => ApiClient::paired(
-                self.http.clone(),
-                entry.record.address.clone(),
-                &entry.record.id,
-                &*self.secrets,
-            )?,
+            _ => {
+                let token = self
+                    .secrets
+                    .get(pairing::token_key(&entry.record.id))?
+                    .map(DeviceToken::new)
+                    .ok_or(ClientError::NotPaired)?;
+                ApiClient::routed(self.http.clone(), self.route(entry, token))
+            }
         };
-        let key = (entry.record.id.clone(), entry.device_id);
         Ok(client.telling(self.streams.answers(key)))
+    }
+
+    fn route(&self, entry: &Entry, token: DeviceToken) -> Arc<Route> {
+        let key = entry.key();
+        let mut routes = self.routes.lock().expect("routes lock");
+        if let Some(route) = routes.get(&key)
+            && *route.token() == token
+        {
+            return route.clone();
+        }
+        let (shared, told) = (self.me.clone(), key.clone());
+        let route = Route::new(
+            self.core.clone(),
+            self.http.clone(),
+            self.gate.clone(),
+            route::Paired {
+                library_id: entry.library_id.clone(),
+                device_id: entry.device_id,
+                token,
+            },
+            (entry.record.addresses.clone(), entry.record.address.clone()),
+            move |route| {
+                if let Some(shared) = shared.upgrade() {
+                    shared.note_chosen(&told, route);
+                }
+            },
+        );
+        routes.insert(key, route.clone());
+        route
     }
 }
 
@@ -614,13 +764,16 @@ impl HoardCore {
             active,
             version: 1,
         };
-        let shared = Arc::new(Shared {
+        let shared = Arc::new_cyclic(|me| Shared {
+            me: me.clone(),
+            core: core.clone(),
             http,
             secrets,
             bundled,
             gate,
             store,
             kept,
+            routes: Mutex::default(),
             streams: Streams::default(),
             states: Arc::default(),
             active_key: watch::channel(state.active_key()).0,
@@ -675,9 +828,18 @@ impl HoardCore {
     /// the app's own HTTP client sent, such as a thumbnail's or a player's. `url` is the
     /// request's and `status` the answer's. It says that the library at that address
     /// answers, as an answer to one of the core's own requests does; an address of no
-    /// library here is ignored.
+    /// library here is ignored. One from an address of a library that is not the one in
+    /// use may be another machine's: it only has the library tried again soon. A 401 from
+    /// the one in use has an address chosen again.
     pub fn answered(&self, url: String, status: u16) {
         self.shared.answered(&url, status);
+    }
+
+    /// Told by the platform that the device is on another network, or on one again: which
+    /// address each library is reached at is chosen again, and one that was being tried
+    /// again, or that no longer knew this device, is tried at once.
+    pub fn network_changed(&self) {
+        self.shared.network_changed();
     }
 
     pub fn unwatch_libraries(&self, id: u64) {
@@ -714,14 +876,13 @@ impl HoardCore {
         device_name: String,
     ) -> Result<LibraryEntry, PairingError> {
         let shared = self.shared.clone();
-        let core = self.core.clone();
         self.core
             .run(async move {
                 let link = pairing::parse(&link)?;
                 let http = shared.http.clone();
                 let paired =
                     pairing::pair(http, shared.gate.as_deref(), &link, device_name).await?;
-                shared.keep(paired, link.addresses(), &core)
+                shared.keep(paired, link.addresses())
             })
             .await?
     }
@@ -862,14 +1023,17 @@ impl HoardCore {
                     Err(error) => return Err(error.into()),
                     Ok(client) => match client.revoke_my_device(entry.device_id).await {
                         Ok(()) => true,
-                        // Already revoked.
+                        // Already revoked, or the library no longer knows the device.
                         Err(ClientError::Refused { status: 401, .. }) => true,
-                        Err(ClientError::Http(
-                            HttpError::Connect { .. }
-                            | HttpError::Timeout { .. }
-                            | HttpError::ConnectionLost { .. }
-                            | HttpError::Unexpected { .. },
-                        )) => false,
+                        Err(
+                            ClientError::NoAnswer { .. }
+                            | ClientError::Http(
+                                HttpError::Connect { .. }
+                                | HttpError::Timeout { .. }
+                                | HttpError::ConnectionLost { .. }
+                                | HttpError::Unexpected { .. },
+                            ),
+                        ) => false,
                         Err(error) => return Err(error.into()),
                     },
                 };
@@ -892,6 +1056,7 @@ impl HoardCore {
                     })
                     .map_err(saving)?;
                 if removed {
+                    shared.drop_routes();
                     // A failure is no error here: the entry is harmless, and is
                     // overwritten if the library is paired again.
                     let _ = shared.kept.forget(&id);

@@ -1024,7 +1024,7 @@ fn update_line(update: &Update) -> Value {
             "error": error.to_string(),
             "next_attempt_in_ms": next_attempt_in.as_millis() as u64,
         }),
-        Update::Connection(Connection::Ended { error }) => {
+        Update::Connection(Connection::Ended { error } | Connection::Unpaired { error }) => {
             json!({"connection": "ended", "error": error.to_string()})
         }
     }

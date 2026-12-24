@@ -1,17 +1,20 @@
 //! Choosing among a library's addresses (docs/design/auth.md, "Choosing an address").
 //!
 //! [`choose`] asks every address the same question at once and takes the earliest-listed
-//! one that passed soon enough. What the question is, is its caller's.
+//! one that passed soon enough. What the question is, is its caller's: [`prove`] is a
+//! paired library's ("Proving the library" there).
 
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
+use hoard_api::{PROOF_LABEL, ProveRequest};
 use tokio::time::{Instant, Sleep, sleep, timeout_at};
 
-use crate::api::ClientError;
-use crate::http::HttpError;
+use crate::api::{ApiClient, ClientError, DeviceToken};
+use crate::http::{HttpClient, HttpError};
 use crate::listener::ListenerError;
 
 /// How long an address has to pass.
@@ -33,21 +36,94 @@ pub trait AddressGate: Send + Sync {
     async fn may_ask(&self, address: String) -> Result<bool, ListenerError>;
 }
 
+/// Whether the machine at `address` says who it is itself, by its certificate.
+pub(crate) fn is_https(address: &str) -> bool {
+    address.starts_with("https://")
+}
+
+/// The proof that whoever answers `challenge` holds the hash of `token`; `None` for a
+/// text that is not a token.
+pub(crate) fn proof(token: &DeviceToken, challenge: &[u8; 32]) -> Option<blake3::Hash> {
+    let token = blake3::Hash::from_hex(token.as_str()).ok()?;
+    let key = blake3::hash(token.as_bytes());
+    let mut hasher = blake3::Hasher::new_keyed(key.as_bytes());
+    Some(hasher.update(PROOF_LABEL).update(challenge).finalize())
+}
+
+/// Why an address of a paired library did not pass.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NotPassed {
+    /// It gave the library's own ID, with a proof that does not match: the library does
+    /// not know this device, if it is the library.
+    NotKnownHere,
+    /// Another library's answer, or that of one this device keeps no ID for.
+    NotThisLibrary,
+    Failed(ClientError),
+}
+
+impl From<ClientError> for NotPassed {
+    fn from(error: ClientError) -> Self {
+        NotPassed::Failed(error)
+    }
+}
+
+/// Asks `address` whether it is the library the device `device_id` is paired with: for
+/// the proof over plain HTTP, and for the library's ID over HTTPS. The token is not sent.
+/// `library_id` is `None` for a library kept from before there were IDs.
+pub(crate) async fn prove(
+    http: Arc<dyn HttpClient>,
+    address: String,
+    device_id: i64,
+    token: &DeviceToken,
+    library_id: Option<&str>,
+) -> Result<(), NotPassed> {
+    let https = is_https(&address);
+    let client = ApiClient::anonymous(http, address).within(ASK_LIMIT);
+    if https {
+        let server = client.server_info().await?;
+        return match library_id {
+            Some(id) if id != server.library_id => Err(NotPassed::NotThisLibrary),
+            _ => Ok(()),
+        };
+    }
+    let mut challenge = [0; 32];
+    getrandom::fill(&mut challenge).map_err(|error| ClientError::Internal {
+        detail: format!("the operating system gave no random bytes: {error}"),
+    })?;
+    let answer = client
+        .prove(ProveRequest {
+            device: device_id,
+            challenge: blake3::Hash::from_bytes(challenge).to_hex().to_string(),
+        })
+        .await?;
+    // `Hash` compares in constant time.
+    let matches = proof(token, &challenge)
+        .zip(blake3::Hash::from_hex(&answer.proof).ok())
+        .is_some_and(|(expected, given)| expected == given);
+    if matches {
+        Ok(())
+    } else if library_id == Some(answer.library_id.as_str()) {
+        Err(NotPassed::NotKnownHere)
+    } else {
+        Err(NotPassed::NotThisLibrary)
+    }
+}
+
 /// What asking the addresses came to. Both lists are in the listed order; an address not
 /// yet answered for when another was chosen is in neither.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Choice<T> {
+pub(crate) struct Choice<T, E = ClientError> {
     /// The address chosen, and its answer.
     pub chosen: Option<(String, T)>,
     /// The addresses that were asked and did not pass, and why.
-    pub failures: Vec<(String, ClientError)>,
+    pub failures: Vec<(String, E)>,
     /// The addresses the gate held back, which were asked nothing.
     pub held_back: Vec<String>,
 }
 
-enum Outcome<T> {
+enum Outcome<T, E> {
     Passed(T),
-    Failed(ClientError),
+    Failed(E),
     HeldBack,
 }
 
@@ -55,14 +131,15 @@ enum Outcome<T> {
 /// answer. The one chosen is the earliest-listed that passed by [`PREFER_WITHIN`] after
 /// the first to pass, taken as soon as none listed before it can still pass. What is
 /// unanswered then is dropped, which cancels its request.
-pub(crate) async fn choose<T, F, Fut>(
+pub(crate) async fn choose<T, E, F, Fut>(
     addresses: &[String],
     gate: Option<&dyn AddressGate>,
     ask: F,
-) -> Choice<T>
+) -> Choice<T, E>
 where
+    E: From<ClientError>,
     F: Fn(String) -> Fut,
-    Fut: Future<Output = Result<T, ClientError>>,
+    Fut: Future<Output = Result<T, E>>,
 {
     let deadline = Instant::now() + ASK_LIMIT;
     let ask = &ask;
@@ -79,14 +156,17 @@ where
                 match timeout_at(deadline, ask(address.clone())).await {
                     Ok(Ok(answer)) => Outcome::Passed(answer),
                     Ok(Err(error)) => Outcome::Failed(error),
-                    Err(_) => Outcome::Failed(ClientError::Http(HttpError::Timeout {
-                        detail: format!("no answer in {} seconds", ASK_LIMIT.as_secs()),
-                    })),
+                    Err(_) => {
+                        let error = ClientError::Http(HttpError::Timeout {
+                            detail: format!("no answer in {} seconds", ASK_LIMIT.as_secs()),
+                        });
+                        Outcome::Failed(error.into())
+                    }
                 }
             }))
         })
         .collect();
-    let mut outcomes: Vec<Option<Outcome<T>>> = addresses.iter().map(|_| None).collect();
+    let mut outcomes: Vec<Option<Outcome<T, E>>> = addresses.iter().map(|_| None).collect();
     let mut preferring: Option<Pin<Box<Sleep>>> = None;
 
     let chosen = poll_fn(|cx| {
@@ -158,6 +238,17 @@ mod tests {
         ClientError::Http(HttpError::Timeout {
             detail: "no answer in 3 seconds".into(),
         })
+    }
+
+    #[test]
+    fn the_proof_is_the_designs_fixed_vector() {
+        let token = DeviceToken::new("00".repeat(32));
+        let expected = "68bed45737dd0b447e9a3d7ace895eabd45e8e539839c72b6d58203645948f79";
+        assert_eq!(
+            proof(&token, &[0x11; 32]).unwrap().to_hex().as_str(),
+            expected
+        );
+        assert_eq!(proof(&DeviceToken::new("tok".into()), &[0x11; 32]), None);
     }
 
     fn names(count: usize) -> Vec<String> {
@@ -355,7 +446,7 @@ mod tests {
                 if address != "a" {
                     std::future::pending::<()>().await;
                 }
-                Ok(())
+                Ok::<_, ClientError>(())
             }
         })
         .await;

@@ -187,7 +187,8 @@ impl From<ClientError> for GridFailure {
                 status,
                 detail: error.to_string(),
             },
-            ClientError::Http(
+            ClientError::NoAnswer { .. }
+            | ClientError::Http(
                 HttpError::Connect { .. }
                 | HttpError::Timeout { .. }
                 | HttpError::ConnectionLost { .. },
@@ -260,6 +261,12 @@ pub struct Thumbnails {
 }
 
 impl Thumbnails {
+    /// Gives both the address now in use; whether that changed them.
+    pub(crate) fn readdress(&mut self, client: &ApiClient) -> bool {
+        let small = client.readdress(&mut self.small);
+        client.readdress(&mut self.large) || small
+    }
+
     /// Those of the item `id` whose file is `blob`.
     pub(crate) fn of(client: &ApiClient, id: ItemId, blob: &str) -> Thumbnails {
         Thumbnails {
@@ -332,6 +339,22 @@ pub enum Tile {
     Item {
         item: GridItem,
     },
+}
+
+impl Tile {
+    /// Gives an item's thumbnails the address now in use; whether that changed them.
+    pub(super) fn readdress(&mut self, client: &ApiClient) -> bool {
+        match self {
+            Tile::Item {
+                item:
+                    GridItem {
+                        thumbnail: Some(thumbnail),
+                        ..
+                    },
+            } => thumbnail.readdress(client),
+            _ => false,
+        }
+    }
 }
 
 /// What a grid shows of its place, apart from the tiles.

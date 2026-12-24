@@ -12,7 +12,7 @@ use hoard_core::grid::{ChildKind, GridChild, GridModel, GridSearch, GridState, G
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::TextUnits;
 use hoard_core::query::{QueryEditor, QueryState};
-use hoard_core::shell::{self, Abilities, ShellState};
+use hoard_core::shell::{self, Abilities, ShellState, TrashEmptying};
 use hoard_core::upload_queue::UploadListState;
 use hoard_core::viewer::ItemViewer;
 
@@ -171,6 +171,8 @@ struct Content {
     editing: RefCell<Option<(Arc<QueryEditor>, adw::ToastOverlay)>>,
     /// What the user's role lets the app offer, as the shell last said.
     abilities: Cell<Abilities>,
+    /// Whether the Trash is being emptied, as the shell last said.
+    emptying: Cell<TrashEmptying>,
     grid: RefCell<Option<Rc<GridPage>>>,
     /// The window's pages: the library, and the viewer over it.
     navigation: adw::NavigationView,
@@ -358,6 +360,22 @@ impl Content {
                     }
                 }
             }),
+            ask_delete: Box::new({
+                let weak = weak.clone();
+                move |subject| {
+                    if let Some(content) = weak.upgrade() {
+                        content.ask_delete(subject, Box::new(|| {}));
+                    }
+                }
+            }),
+            empty_trash: Box::new({
+                let weak = weak.clone();
+                move || {
+                    if let Some(content) = weak.upgrade() {
+                        content.ask_empty_trash();
+                    }
+                }
+            }),
             state_action: Box::new(move |change, subject| {
                 if let Some(content) = weak.upgrade() {
                     content.act_on_state(change, subject, None);
@@ -381,8 +399,30 @@ impl Content {
             events,
         );
         page.set_abilities(self.abilities.get());
+        page.set_emptying(self.emptying.get());
         page.set_covered(self.viewer.borrow().is_some());
         Some(page)
+    }
+
+    /// Asks whether to delete `subject` for good, and on "Delete" deletes it, then
+    /// calls `then`.
+    fn ask_delete(self: &Rc<Self>, subject: Subject, then: Box<dyn FnOnce()>) {
+        let states = self.states.borrow().clone();
+        let Some(states) = states else { return };
+        let content = Rc::downgrade(self);
+        states.ask_delete(subject, move |subject| {
+            if let Some(content) = content.upgrade() {
+                content.act_on_state(Change::DeleteForGood, subject, None);
+                then();
+            }
+        });
+    }
+
+    fn ask_empty_trash(&self) {
+        let states = self.states.borrow().clone();
+        if let Some(states) = states {
+            states.ask_empty_trash();
+        }
     }
 
     /// Changes an item's state; `undone` is called if that is undone.
@@ -546,6 +586,14 @@ impl Content {
             self.set_viewer_details(true);
         }
         let events = ViewerEvents {
+            ask_delete: Box::new({
+                let weak = Rc::downgrade(self);
+                move |subject, then| {
+                    if let Some(content) = weak.upgrade() {
+                        content.ask_delete(subject, then);
+                    }
+                }
+            }),
             state_action: Box::new({
                 let weak = Rc::downgrade(self);
                 move |change, subject, undone| {
@@ -1751,6 +1799,7 @@ impl Window {
                 triage: false,
                 delete_for_good: false,
             }),
+            emptying: Cell::new(TrashEmptying::No),
             actions: RefCell::new(None),
             states: RefCell::new(None),
             repeats: Rc::default(),
@@ -2570,6 +2619,11 @@ impl Window {
             self.content.update_actions();
         }
         self.content.abilities.set(state.abilities);
+        self.content.emptying.set(state.emptying);
+        let states = self.content.states.borrow().clone();
+        if let Some(states) = states {
+            states.emptying_changed(state.emptying, state.abilities);
+        }
         let viewer = self.content.viewer.borrow().clone();
         if let Some(viewer) = viewer {
             viewer.set_abilities(state.abilities);
@@ -2577,6 +2631,7 @@ impl Window {
         for page in [&self.content.grid, &self.content.waiting] {
             if let Some(page) = &*page.borrow() {
                 page.set_abilities(state.abilities);
+                page.set_emptying(state.emptying);
             }
         }
         let can_add = can_add(state);

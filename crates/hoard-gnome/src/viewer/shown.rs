@@ -57,36 +57,42 @@ pub enum Page {
 
 /// Which of the header's buttons and the menu's entries there are: what the item read
 /// says it is, and none on a state page.
-pub fn state_actions(state: &ViewerState, abilities: Abilities) -> StateActions {
-    let item = state.item.as_ref().filter(|_| {
-        abilities.triage && matches!(state.status, ViewerStatus::Ready | ViewerStatus::Loading)
-    });
+/// Delete Permanently is there in the Trash alone, the `run` of its viewer.
+pub fn state_actions(state: &ViewerState, abilities: Abilities, run: Run) -> StateActions {
+    let item = state
+        .item
+        .as_ref()
+        .filter(|_| matches!(state.status, ViewerStatus::Ready | ViewerStatus::Loading));
     let trashed = item.and_then(|item| item.trashed);
+    let triage = abilities.triage;
     StateActions {
         // An item in the Trash may still be in the Inbox, but is restored first.
-        triage: trashed != Some(true) && item.is_some_and(|item| item.in_inbox == Some(true)),
-        trash: trashed == Some(false),
-        restore: trashed == Some(true),
+        triage: triage
+            && trashed != Some(true)
+            && item.is_some_and(|item| item.in_inbox == Some(true)),
+        trash: triage && trashed == Some(false),
+        restore: triage && trashed == Some(true),
+        delete: abilities.delete_for_good && run == Run::Trash && trashed == Some(true),
     }
 }
 
 /// What the keys do: as [`state_actions`], but for an item not read yet, which they
 /// take for what its `run` says.
 pub fn key_actions(state: &ViewerState, abilities: Abilities, run: Run) -> StateActions {
-    let unread = abilities.triage
-        && state.status == ViewerStatus::Loading
+    let unread = state.status == ViewerStatus::Loading
         && state
             .item
             .as_ref()
             .is_some_and(|item| item.trashed.is_none());
     if unread {
         StateActions {
-            triage: run == Run::Inbox,
-            trash: run != Run::Trash,
+            triage: abilities.triage && run == Run::Inbox,
+            trash: abilities.triage && run != Run::Trash,
             restore: false,
+            delete: abilities.delete_for_good && run == Run::Trash,
         }
     } else {
-        state_actions(state, abilities)
+        state_actions(state, abilities, run)
     }
 }
 
@@ -452,6 +458,7 @@ mod tests {
             triage,
             trash,
             restore: false,
+            delete: false,
         }
     }
 
@@ -465,20 +472,41 @@ mod tests {
     #[test]
     fn the_viewer_offers_by_what_the_item_says_and_the_role() {
         let mut state = ready(ItemKind::Image);
-        assert_eq!(state_actions(&state, triager(true)), both(true, true));
-        assert_eq!(state_actions(&state, triager(false)), both(false, false));
+        assert_eq!(
+            state_actions(&state, triager(true), Run::Elsewhere),
+            both(true, true)
+        );
+        assert_eq!(
+            state_actions(&state, triager(false), Run::Elsewhere),
+            both(false, false)
+        );
         state.item.as_mut().unwrap().in_inbox = Some(false);
-        assert_eq!(state_actions(&state, triager(true)), both(false, true));
+        assert_eq!(
+            state_actions(&state, triager(true), Run::Elsewhere),
+            both(false, true)
+        );
         state.item.as_mut().unwrap().trashed = Some(true);
-        assert_eq!(state_actions(&state, triager(true)), restore_alone());
-        assert_eq!(state_actions(&state, triager(false)), both(false, false));
+        assert_eq!(
+            state_actions(&state, triager(true), Run::Elsewhere),
+            restore_alone()
+        );
+        assert_eq!(
+            state_actions(&state, triager(false), Run::Elsewhere),
+            both(false, false)
+        );
         // In the Trash and never triaged: still Restore alone.
         state.item.as_mut().unwrap().in_inbox = Some(true);
-        assert_eq!(state_actions(&state, triager(true)), restore_alone());
+        assert_eq!(
+            state_actions(&state, triager(true), Run::Elsewhere),
+            restore_alone()
+        );
         // Read again after an edit, it still says.
         let mut loading = ready(ItemKind::Image);
         loading.status = ViewerStatus::Loading;
-        assert_eq!(state_actions(&loading, triager(true)), both(true, true));
+        assert_eq!(
+            state_actions(&loading, triager(true), Run::Elsewhere),
+            both(true, true)
+        );
         for status in [
             ViewerStatus::Gone,
             ViewerStatus::Trashed,
@@ -489,7 +517,10 @@ mod tests {
         ] {
             let mut state = ready(ItemKind::Image);
             state.status = status;
-            assert_eq!(state_actions(&state, triager(true)), both(false, false));
+            assert_eq!(
+                state_actions(&state, triager(true), Run::Elsewhere),
+                both(false, false)
+            );
             assert_eq!(
                 key_actions(&state, triager(true), Run::Inbox),
                 both(false, false)
@@ -504,7 +535,10 @@ mod tests {
         let item = unread.item.as_mut().unwrap();
         item.in_inbox = None;
         item.trashed = None;
-        assert_eq!(state_actions(&unread, triager(true)), both(false, false));
+        assert_eq!(
+            state_actions(&unread, triager(true), Run::Elsewhere),
+            both(false, false)
+        );
         assert_eq!(
             key_actions(&unread, triager(true), Run::Inbox),
             both(true, true)
@@ -527,6 +561,42 @@ mod tests {
             key_actions(&read, triager(true), Run::Elsewhere),
             both(true, true)
         );
+    }
+
+    #[test]
+    fn delete_permanently_is_offered_to_an_admin_on_a_trashed_item_in_the_trash() {
+        let admin = Abilities {
+            delete_for_good: true,
+            ..triager(true)
+        };
+        let mut state = ready(ItemKind::Image);
+        state.item.as_mut().unwrap().trashed = Some(true);
+        let both_in_the_trash = StateActions {
+            delete: true,
+            ..restore_alone()
+        };
+        for actions in [state_actions, key_actions] {
+            assert_eq!(actions(&state, admin, Run::Trash), both_in_the_trash);
+            assert_eq!(actions(&state, triager(true), Run::Trash), restore_alone());
+            for run in [Run::Inbox, Run::Elsewhere] {
+                assert!(!actions(&state, admin, run).delete);
+            }
+        }
+        // A restored item, stepped back to, is moved to the Trash again.
+        state.item.as_mut().unwrap().trashed = Some(false);
+        let restored = key_actions(&state, admin, Run::Trash);
+        assert!(restored.trash && !restored.delete);
+        // Not read yet: the Trash's viewer takes it to be in the Trash.
+        state.status = ViewerStatus::Loading;
+        state.item.as_mut().unwrap().trashed = None;
+        assert!(key_actions(&state, admin, Run::Trash).delete);
+        assert!(!key_actions(&state, triager(true), Run::Trash).delete);
+        assert!(!key_actions(&state, admin, Run::Elsewhere).delete);
+        assert!(!state_actions(&state, admin, Run::Trash).delete);
+        // A state page has none of it.
+        state.status = ViewerStatus::Trashed;
+        state.item.as_mut().unwrap().trashed = Some(true);
+        assert!(!key_actions(&state, admin, Run::Trash).delete);
     }
 
     #[test]

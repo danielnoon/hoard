@@ -145,6 +145,8 @@ pub struct App {
     edit: Cell<bool>,
     /// Whether the shell says the user may triage.
     triage: Cell<bool>,
+    /// Whether the shell says the user may delete for good.
+    delete_for_good: Cell<bool>,
     /// Set once the app is quitting, while the edits on their way are waited for.
     quitting: Cell<bool>,
     /// Keeps the app running while the server stops, with its window hidden.
@@ -190,6 +192,7 @@ impl App {
             administer: Cell::new(false),
             edit: Cell::new(false),
             triage: Cell::new(false),
+            delete_for_good: Cell::new(false),
             quitting: Cell::new(false),
             hold: RefCell::new(None),
             queue: RefCell::new(VecDeque::new()),
@@ -1062,6 +1065,7 @@ impl App {
                 app.administer.set(state.abilities.administer);
                 app.edit.set(state.abilities.edit);
                 app.triage.set(state.abilities.triage);
+                app.delete_for_good.set(state.abilities.delete_for_good);
                 app.update_share_enabled();
             }
         });
@@ -1273,7 +1277,11 @@ impl App {
         if self.shortcuts_open.replace(true) {
             return;
         }
-        let dialog = dialogs::shortcuts(self.edit.get(), self.triage.get());
+        let dialog = dialogs::shortcuts(
+            self.edit.get(),
+            self.triage.get(),
+            self.delete_for_good.get(),
+        );
         dialog.connect_closed({
             let app = Rc::downgrade(self);
             move |_| {

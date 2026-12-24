@@ -3016,6 +3016,86 @@ pub fn can_no_longer_triage() -> &'static str {
     "You can no longer change the Inbox and the Trash of this library"
 }
 
+/// GNOME tile menu, viewer's item menu and Keyboard Shortcuts: delete an item that is in the Trash for good; it asks first
+pub fn delete_permanently() -> &'static str {
+    "Delete Permanently…"
+}
+
+/// GNOME Keyboard Shortcuts, for an admin, under "Move to Trash" (the Delete key): what the same key does in the Trash
+pub fn shortcut_delete_in_trash() -> &'static str {
+    "In the Trash, Delete Permanently"
+}
+
+/// GNOME dialog's heading before an item is deleted for good. The name is its title or file name
+pub fn permanently_delete(name: &str) -> String {
+    format!("Permanently Delete “{name}”?")
+}
+
+/// GNOME dialog's heading before an item with neither title nor file name is deleted for good
+pub fn permanently_delete_item() -> &'static str {
+    "Permanently Delete This Item?"
+}
+
+/// GNOME dialog, under the heading that asks whether to delete an item for good
+pub fn permanently_delete_body() -> &'static str {
+    "It will be removed from the library with its files. This can't be undone."
+}
+
+/// GNOME dialog's destructive button that deletes an item for good
+pub fn delete() -> &'static str {
+    "Delete"
+}
+
+/// GNOME toast: deleting an item for good did not work. The name is its title or file name
+pub fn could_not_delete(name: &str) -> String {
+    format!("Couldn't delete “{name}”")
+}
+
+/// GNOME toast: deleting an item for good did not work, for an item with neither title nor file name
+pub fn could_not_delete_item() -> &'static str {
+    "Couldn't delete the item"
+}
+
+/// GNOME dialog's destructive button that empties the Trash
+pub fn empty_trash() -> &'static str {
+    "Empty Trash"
+}
+
+/// GNOME the button above the Trash's grid that empties it, after asking
+pub fn empty_trash_button() -> &'static str {
+    "Empty Trash…"
+}
+
+/// GNOME dialog's heading before the Trash is emptied
+pub fn empty_the_trash_question() -> &'static str {
+    "Empty the Trash?"
+}
+
+/// GNOME dialog, under "Empty the Trash?"
+pub fn empty_the_trash_body() -> &'static str {
+    "Every item in the Trash will be permanently deleted with its files. This can't be undone."
+}
+
+/// GNOME above the Trash's grid, beside a spinner, while the Trash is emptied and nothing is counted yet
+pub fn emptying() -> &'static str {
+    "Emptying…"
+}
+
+/// GNOME above the Trash's grid, beside a spinner, while the Trash is emptied: how many items are deleted, of how many
+pub fn emptying_count(done: u64, total: u64) -> String {
+    format!("Emptying… {done} of {total}")
+}
+
+/// GNOME toast: the library did not take the request to empty the Trash
+pub fn could_not_empty_trash() -> &'static str {
+    "Couldn't empty the Trash"
+}
+
+/// GNOME toast: emptying the Trash began and then failed
+pub fn trash_not_emptied() -> &'static str {
+    "The Trash could not be emptied completely"
+}
+
 /// GNOME viewer, the title of the page where the media would be, for an item that is in the Trash
 pub fn viewer_in_trash() -> &'static str {
     "In the Trash"

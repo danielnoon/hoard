@@ -12,6 +12,8 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::{gio, glib, pango};
 
+use hoard_core::shell::{Abilities, TrashEmptying};
+
 use crate::navigation::{PathPart, fits, fold};
 use crate::search::ResultLine;
 use crate::strings;
@@ -21,6 +23,40 @@ const HEIGHT: i32 = 44;
 
 /// The space between the path and the count, at the least.
 const SPACING: i32 = 12;
+
+/// What is at the end of the row above the Trash's grid, in place of nothing: what
+/// empties it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum End {
+    None,
+    /// "Empty Trash…".
+    Button,
+    /// A spinner and how far the emptying is.
+    Progress(String),
+}
+
+/// The end of the row above the Trash's grid, which is `empty` while it holds nothing
+/// or is not yet counted.
+pub fn trash_end(emptying: &TrashEmptying, abilities: Abilities, empty: bool) -> End {
+    match *emptying {
+        TrashEmptying::Running { done, total } if abilities.see_trash => {
+            End::Progress(total.map_or_else(
+                || strings::emptying().to_owned(),
+                |total| strings::emptying_count(done, total),
+            ))
+        }
+        TrashEmptying::No | TrashEmptying::Failed if abilities.delete_for_good && !empty => {
+            End::Button
+        }
+        _ => End::None,
+    }
+}
+
+/// Whether the count at the row's start is shown beside an `end` wide at its end, 0
+/// with none: it gives way when both do not fit in `width`.
+fn count_beside(count: i32, end: i32, width: i32) -> bool {
+    end == 0 || fits(count, end, SPACING, width)
+}
 
 /// Where a child `wide` that starts `x` from the row's start is put in a row `width`
 /// wide: from the left, or from the right in a right-to-left language.
@@ -304,6 +340,11 @@ mod row_imp {
         pub searching: Cell<bool>,
         /// The widget at the row's start, before the path or the line.
         pub start: RefCell<Option<gtk::Widget>>,
+        /// What is at the row's end where the count leads: the button or the progress.
+        pub end: gtk::Box,
+        pub empty: gtk::Button,
+        pub progress: gtk::Box,
+        pub progress_text: gtk::Label,
     }
 
     #[glib::object_subclass]
@@ -349,6 +390,23 @@ mod row_imp {
             self.line.set_margin_end(6);
             self.line.set_parent(&*obj);
             self.line.set_child_visible(false);
+
+            self.empty.set_label(strings::empty_trash_button());
+            self.empty.set_valign(gtk::Align::Center);
+            self.progress.set_spacing(6);
+            self.progress.append(
+                &adw::Spinner::builder()
+                    .width_request(16)
+                    .height_request(16)
+                    .valign(gtk::Align::Center)
+                    .build(),
+            );
+            self.progress_text.set_ellipsize(pango::EllipsizeMode::End);
+            self.progress.append(&self.progress_text);
+            self.end.append(&self.empty);
+            self.end.append(&self.progress);
+            self.end.set_visible(false);
+            self.end.set_parent(&*obj);
         }
 
         fn dispose(&self) {
@@ -360,6 +418,7 @@ mod row_imp {
             }
             self.line.unparent();
             self.count.unparent();
+            self.end.unparent();
         }
     }
 
@@ -374,6 +433,13 @@ mod row_imp {
                     let start = self.start_width();
                     let count = self.count_width();
                     let spacing = if count > 0 { SPACING + count } else { 0 };
+                    let end = self.end_width();
+                    // Beside an end the count that leads can go.
+                    let (least, natural) = if end > 0 && self.leads() {
+                        (end, natural + SPACING + end)
+                    } else {
+                        (least, natural)
+                    };
                     (start + least, start + natural + spacing, -1, -1)
                 }
                 _ => (HEIGHT, HEIGHT, -1, -1),
@@ -392,7 +458,9 @@ mod row_imp {
             let start = self.start_width();
             let count = self.count_width();
             let show = count > 0 && fits(start + natural, count, SPACING, width);
-            self.count.set_child_visible(show || leads);
+            let end = self.end_width().min(width);
+            let count_leads_shown = leads && count_beside(start + natural, end, width);
+            self.count.set_child_visible(show || count_leads_shown);
             let rtl = self.obj().direction() == gtk::TextDirection::Rtl;
             let at = |x: i32, wide: i32| {
                 Some(
@@ -410,8 +478,13 @@ mod row_imp {
             } else if let Some(widget) = &*self.start.borrow() {
                 widget.set_child_visible(false);
             }
-            let lead_width = natural.min((width - start).max(0));
-            lead.allocate(lead_width, height, -1, at(start, lead_width));
+            if !leads || count_leads_shown {
+                let lead_width = natural.min((width - start).max(0));
+                lead.allocate(lead_width, height, -1, at(start, lead_width));
+            }
+            if end > 0 {
+                self.end.allocate(end, height, -1, at(width - end, end));
+            }
             if show {
                 self.count
                     .allocate(count, height, -1, at(width - count, count));
@@ -446,6 +519,15 @@ mod row_imp {
                     widget.measure(gtk::Orientation::Horizontal, -1).1 + SPACING
                 }
                 _ => 0,
+            }
+        }
+
+        /// The natural width of the end widget, none while it is not shown.
+        fn end_width(&self) -> i32 {
+            if self.end.get_visible() {
+                self.end.measure(gtk::Orientation::Horizontal, -1).1
+            } else {
+                0
             }
         }
 
@@ -495,6 +577,25 @@ impl PlaceRow {
         }
         imp.count.set_label(count.as_deref().unwrap_or_default());
         self.queue_resize();
+    }
+
+    /// Shows `end` at the row's end; whether the button left with the focus on it.
+    pub fn set_end(&self, end: End) -> bool {
+        let imp = self.imp();
+        let left = end != End::Button && imp.empty.is_focus();
+        imp.empty.set_visible(end == End::Button);
+        imp.progress.set_visible(matches!(end, End::Progress(_)));
+        if let End::Progress(text) = &end {
+            imp.progress_text.set_label(text);
+        }
+        imp.end.set_visible(end != End::None);
+        self.queue_resize();
+        left
+    }
+
+    /// Calls `empty` when "Empty Trash…" is pressed.
+    pub fn connect_empty(&self, empty: impl Fn() + 'static) {
+        self.imp().empty.connect_clicked(move |_| empty());
     }
 
     /// Puts the count at the row's start, dimmed as at its end, or back there.
@@ -579,6 +680,69 @@ impl PlaceRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn abilities(see_trash: bool, delete_for_good: bool) -> Abilities {
+        Abilities {
+            add: false,
+            make_collection: false,
+            see_trash,
+            administer: false,
+            edit: false,
+            make_tags: false,
+            triage: see_trash,
+            delete_for_good,
+        }
+    }
+
+    #[test]
+    fn the_button_is_an_admins_while_the_trash_holds_something_and_is_not_emptied() {
+        let admin = abilities(true, true);
+        for emptying in [TrashEmptying::No, TrashEmptying::Failed] {
+            assert_eq!(trash_end(&emptying, admin, false), End::Button);
+            assert_eq!(trash_end(&emptying, admin, true), End::None);
+            assert_eq!(
+                trash_end(&emptying, abilities(true, false), false),
+                End::None
+            );
+        }
+    }
+
+    #[test]
+    fn everyone_who_sees_the_trash_sees_how_far_it_is_emptied() {
+        let counting = TrashEmptying::Running {
+            done: 0,
+            total: None,
+        };
+        let counted = TrashEmptying::Running {
+            done: 500,
+            total: Some(2140),
+        };
+        for abilities in [abilities(true, true), abilities(true, false)] {
+            // Also once the grid holds nothing and the job is not over.
+            for empty in [false, true] {
+                assert_eq!(
+                    trash_end(&counting, abilities, empty),
+                    End::Progress("Emptying…".to_owned())
+                );
+                assert_eq!(
+                    trash_end(&counted, abilities, empty),
+                    End::Progress("Emptying… 500 of 2140".to_owned())
+                );
+            }
+        }
+        assert_eq!(
+            trash_end(&counted, abilities(false, false), false),
+            End::None
+        );
+    }
+
+    #[test]
+    fn the_count_gives_way_to_the_end_when_both_do_not_fit() {
+        assert!(count_beside(100, 80, 100 + SPACING + 80));
+        assert!(!count_beside(100, 80, 100 + SPACING + 79));
+        // With nothing at the end it stays however narrow.
+        assert!(count_beside(100, 0, 10));
+    }
 
     #[test]
     fn a_right_to_left_row_is_laid_out_from_the_right() {

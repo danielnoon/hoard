@@ -14,12 +14,12 @@ use hoard_core::grid::{
     GridStatus, Tile,
 };
 use hoard_core::query::QueryState;
-use hoard_core::shell::{Abilities, Place, ShellCollectionKind};
+use hoard_core::shell::{Abilities, Place, ShellCollectionKind, TrashEmptying};
 use hoard_core::viewer::ItemViewer;
 
 use super::layout::{self, GAP, TileSize};
 use super::model::{self, GridListModel, Slot};
-use super::place_row::PlaceRow;
+use super::place_row::{self, End, PlaceRow};
 use super::thumbnails::Thumbnails;
 use super::tile;
 use super::tile_menu;
@@ -337,8 +337,12 @@ pub struct PageEvents {
     pub search_everywhere: Box<dyn Fn()>,
     /// Copy or Open in Another App was chosen for the item with this id.
     pub item_action: Box<dyn Fn(Verb, String)>,
-    /// Move to Trash or Mark as Triaged was chosen for an item.
+    /// Move to Trash, Mark as Triaged or Restore was chosen for an item.
     pub state_action: Box<dyn Fn(StateChange, Subject)>,
+    /// Delete Permanently was chosen for an item, which is asked about first.
+    pub ask_delete: Box<dyn Fn(Subject)>,
+    /// "Empty Trash…" above the Trash's grid was pressed.
+    pub empty_trash: Box<dyn Fn()>,
     /// Whether the key being pressed repeats because it is held.
     pub is_repeat: Box<dyn Fn() -> bool>,
 }
@@ -362,14 +366,19 @@ const NO_ABILITIES: Abilities = Abilities {
     delete_for_good: false,
 };
 
-/// The change `key` asks of the item under the focus: Delete, and Ctrl+M.
-fn state_key(key: gdk::Key, modifiers: gdk::ModifierType) -> Option<StateChange> {
+/// The change `key` asks of the item under the focus in a grid of `run`: Delete, which
+/// in the Trash deletes for good, and Ctrl+M.
+fn state_key(key: gdk::Key, modifiers: gdk::ModifierType, run: Run) -> Option<StateChange> {
     let held = modifiers
         & (gdk::ModifierType::CONTROL_MASK
             | gdk::ModifierType::ALT_MASK
             | gdk::ModifierType::SHIFT_MASK);
     match key {
-        gdk::Key::Delete | gdk::Key::KP_Delete if held.is_empty() => Some(StateChange::Trash),
+        gdk::Key::Delete | gdk::Key::KP_Delete if held.is_empty() => Some(if run == Run::Trash {
+            StateChange::DeleteForGood
+        } else {
+            StateChange::Trash
+        }),
         gdk::Key::m | gdk::Key::M if held == gdk::ModifierType::CONTROL_MASK => {
             Some(StateChange::Triage)
         }
@@ -444,10 +453,13 @@ pub struct GridPage {
     /// factory dims.
     dimming: Rc<Dimming>,
     abilities: Cell<Abilities>,
-    /// The menu's Mark as Triaged, Move to Trash and Restore.
+    /// The menu's Mark as Triaged, Move to Trash, Restore and Delete Permanently.
     triage: gio::SimpleAction,
     trash: gio::SimpleAction,
     restore: gio::SimpleAction,
+    delete: gio::SimpleAction,
+    /// What the shell says of emptying the Trash.
+    emptying: Cell<TrashEmptying>,
 }
 
 impl GridPage {
@@ -671,12 +683,22 @@ impl GridPage {
                 triage: gio::SimpleAction::new("triage", None),
                 trash: gio::SimpleAction::new("trash", None),
                 restore: gio::SimpleAction::new("restore", None),
+                delete: gio::SimpleAction::new("delete", None),
+                emptying: Cell::new(TrashEmptying::No),
             }
         });
         page.menu.set_parent(&page.view);
         page.menu.set_has_arrow(false);
         page.menu.set_halign(gtk::Align::Start);
         page.install_tile_actions();
+        page.row.connect_empty({
+            let page = Rc::downgrade(&page);
+            move || {
+                if let Some(page) = page.upgrade() {
+                    (page.events.empty_trash)();
+                }
+            }
+        });
 
         let weak = Rc::downgrade(&page);
         page.try_again.connect_clicked({
@@ -763,7 +785,7 @@ impl GridPage {
                     return glib::Propagation::Stop;
                 }
                 // Delete and Ctrl+M act on the item under the focus.
-                if let Some(change) = state_key(key, state) {
+                if let Some(change) = state_key(key, state, page.run()) {
                     if let Some(position) = page.focused()
                         && !(page.events.is_repeat)()
                     {
@@ -952,6 +974,14 @@ impl GridPage {
     pub fn set_abilities(&self, abilities: Abilities) {
         self.abilities.set(abilities);
         self.offer();
+        self.show_row();
+    }
+
+    /// Whether the Trash is being emptied, which the row above its grid shows.
+    pub fn set_emptying(&self, emptying: TrashEmptying) {
+        if self.emptying.replace(emptying) != emptying {
+            self.show_row();
+        }
     }
 
     /// Has the menu's actions on an item's state as the place and the role offer
@@ -961,6 +991,7 @@ impl GridPage {
         self.triage.set_enabled(offered.triage);
         self.trash.set_enabled(offered.trash);
         self.restore.set_enabled(offered.restore);
+        self.delete.set_enabled(offered.delete);
     }
 
     /// The run of the tiles shown, for which items leave it.
@@ -1027,10 +1058,16 @@ impl GridPage {
             StateChange::Trash => offered.trash,
             StateChange::Triage => offered.triage,
             StateChange::Restore => offered.restore,
+            StateChange::DeleteForGood => offered.delete,
             StateChange::ReturnToInbox => false,
         };
         if allowed && let Some(item) = self.item_at(position) {
-            (self.events.state_action)(change, Subject::new(item.id, item.title));
+            let subject = Subject::new(item.id, item.title);
+            if change == StateChange::DeleteForGood {
+                (self.events.ask_delete)(subject);
+            } else {
+                (self.events.state_action)(change, subject);
+            }
         }
     }
 
@@ -1166,6 +1203,7 @@ impl GridPage {
             (&self.triage, StateChange::Triage),
             (&self.trash, StateChange::Trash),
             (&self.restore, StateChange::Restore),
+            (&self.delete, StateChange::DeleteForGood),
         ] {
             let weak = weak.clone();
             action.connect_activate(move |_, _| {
@@ -1389,11 +1427,13 @@ impl GridPage {
         let state = self.state.borrow();
         let Some(state) = &*state else { return };
         if let Some(line) = &*self.line_override.borrow() {
+            self.set_row_end(End::None);
             self.row.set_visible(true);
             self.row.set_line(Some(line.clone()));
             return;
         }
         if state.search.is_some() {
+            self.set_row_end(End::None);
             self.row.set_visible(true);
             self.row
                 .set_line(Some(search::result_line(state, self.window.get())));
@@ -1406,6 +1446,12 @@ impl GridPage {
         );
         let read = matches!(state.place, Place::Tags | Place::Trash) || state.name.is_some();
         self.row.set_count_leads(count_leads(state.place));
+        self.set_row_end(if state.place == Place::Trash {
+            let empty = state.item_count.is_none_or(|count| count == 0);
+            place_row::trash_end(&self.emptying.get(), self.abilities.get(), empty)
+        } else {
+            End::None
+        });
         // A place with no row of its own still has one while it holds the scope switch.
         self.row
             .set_visible((has_row && read) || self.row.has_visible_start());
@@ -1419,6 +1465,13 @@ impl GridPage {
                     self.window.get() != Width::Wide,
                 ),
             );
+        }
+    }
+
+    fn set_row_end(&self, end: End) {
+        // The keyboard is not left nowhere by the button's going.
+        if self.row.set_end(end) {
+            self.view.grab_focus();
         }
     }
 
@@ -1981,13 +2034,36 @@ mod tests {
         use gtk::gdk::{Key, ModifierType};
         let none = ModifierType::empty();
         let ctrl = ModifierType::CONTROL_MASK;
-        assert_eq!(state_key(Key::Delete, none), Some(StateChange::Trash));
-        assert_eq!(state_key(Key::KP_Delete, none), Some(StateChange::Trash));
-        assert_eq!(state_key(Key::m, ctrl), Some(StateChange::Triage));
-        assert_eq!(state_key(Key::M, ctrl), Some(StateChange::Triage));
-        assert_eq!(state_key(Key::Delete, ModifierType::SHIFT_MASK), None);
-        assert_eq!(state_key(Key::m, none), None);
-        assert_eq!(state_key(Key::m, ctrl | ModifierType::SHIFT_MASK), None);
+        for run in [Run::Inbox, Run::Elsewhere] {
+            assert_eq!(state_key(Key::Delete, none, run), Some(StateChange::Trash));
+        }
+        for key in [Key::Delete, Key::KP_Delete] {
+            assert_eq!(
+                state_key(key, none, Run::Trash),
+                Some(StateChange::DeleteForGood)
+            );
+        }
+        assert_eq!(
+            state_key(Key::KP_Delete, none, Run::Inbox),
+            Some(StateChange::Trash)
+        );
+        assert_eq!(
+            state_key(Key::m, ctrl, Run::Inbox),
+            Some(StateChange::Triage)
+        );
+        assert_eq!(
+            state_key(Key::M, ctrl, Run::Inbox),
+            Some(StateChange::Triage)
+        );
+        assert_eq!(
+            state_key(Key::Delete, ModifierType::SHIFT_MASK, Run::Trash),
+            None
+        );
+        assert_eq!(state_key(Key::m, none, Run::Inbox), None);
+        assert_eq!(
+            state_key(Key::m, ctrl | ModifierType::SHIFT_MASK, Run::Trash),
+            None
+        );
     }
 
     #[test]

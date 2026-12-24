@@ -107,6 +107,9 @@ const SHEET_SHARE: f64 = 0.45;
 const WIDE_LAYOUT: &str = "wide";
 const NARROW_LAYOUT: &str = "narrow";
 
+/// Asks about an item before it is deleted for good.
+type AskDelete = Box<dyn Fn(Subject, Box<dyn FnOnce()>)>;
+
 /// What the page tells the window.
 pub struct ViewerEvents {
     /// A tag or collection chip of the details was pressed: go to that place, whose
@@ -118,6 +121,9 @@ pub struct ViewerEvents {
     pub repeat_changed: Box<dyn Fn(bool)>,
     /// The item's state is to be changed; the last is called if that is undone.
     pub state_action: Box<dyn Fn(Change, Subject, Undone)>,
+    /// The item is to be asked about and, on "Delete", deleted for good; the last is
+    /// called once it has been.
+    pub ask_delete: AskDelete,
     /// Whether the key being pressed repeats because it is held.
     pub is_repeat: Box<dyn Fn() -> bool>,
 }
@@ -207,6 +213,7 @@ pub struct ViewerPage {
     trash_button: gtk::Button,
     restore_button: gtk::Button,
     state_action: Box<dyn Fn(Change, Subject, Undone)>,
+    ask_delete: AskDelete,
     is_repeat: Box<dyn Fn() -> bool>,
     /// What is being gone through, for which items leave it.
     run: Run,
@@ -690,6 +697,7 @@ impl ViewerPage {
             trash_button,
             restore_button,
             state_action: events.state_action,
+            ask_delete: events.ask_delete,
             is_repeat: events.is_repeat,
             run,
             left: RefCell::new(left),
@@ -802,7 +810,7 @@ impl ViewerPage {
         let offered = if keys {
             shown::key_actions(state, self.abilities.get(), self.run)
         } else {
-            shown::state_actions(state, self.abilities.get())
+            shown::state_actions(state, self.abilities.get(), self.run)
         };
         match &state.item {
             Some(item) => self.acted.borrow().mask(&item.id, offered),
@@ -832,6 +840,13 @@ impl ViewerPage {
                 action.set_enabled(on);
             }
         }
+        if let Some(action) = self
+            .item_group
+            .lookup_action("delete")
+            .and_downcast::<gio::SimpleAction>()
+        {
+            action.set_enabled(offered.delete);
+        }
     }
 
     /// Does `change` to the item shown, if it is offered; then, if the item leaves what
@@ -850,6 +865,7 @@ impl ViewerPage {
                 self.state_actions(true).restore
                     || self.abilities.get().triage && state.status == ViewerStatus::Trashed
             }
+            Change::DeleteForGood => self.state_actions(true).delete,
             Change::ReturnToInbox => false,
         };
         if !allowed {
@@ -857,6 +873,19 @@ impl ViewerPage {
         }
         self.save_typed();
         let subject = Subject::new(item.id.clone(), Some(self.item_name()));
+        // Asked about first; what follows is done once it is answered "Delete".
+        if change == Change::DeleteForGood {
+            let (page, id) = (Rc::downgrade(self), item.id.clone());
+            (self.ask_delete)(
+                subject,
+                Box::new(move || {
+                    if let Some(page) = page.upgrade() {
+                        page.deleted(&id);
+                    }
+                }),
+            );
+            return;
+        }
         let undone: Undone = state.position.map(|position| {
             let page = Rc::downgrade(self);
             Rc::new(move || {
@@ -867,14 +896,30 @@ impl ViewerPage {
             }) as Rc<dyn Fn()>
         });
         (self.state_action)(change, subject, undone);
-        if !leaves(self.run, change) {
-            return;
+        if leaves(self.run, change) {
+            self.advance(&state);
         }
+    }
+
+    /// The item `id` is being deleted for good: shows the next one if it is still the
+    /// one shown.
+    fn deleted(self: &Rc<Self>, id: &str) {
+        let state = self.state.borrow().clone();
+        if let Some(state) = state
+            && self.item.borrow().as_deref() == Some(id)
+        {
+            self.advance(&state);
+        }
+    }
+
+    /// Shows the nearest item to the one of `state` that has not left what is gone
+    /// through, or goes back to the grid.
+    fn advance(self: &Rc<Self>, state: &ViewerState) {
         let next = state
             .position
             .zip(state.count)
             .and_then(|(position, count)| {
-                next_position(position, count, |at| self.has_left(at, &state))
+                next_position(position, count, |at| self.has_left(at, state))
             });
         match next {
             Some(next) => {
@@ -1292,6 +1337,17 @@ impl ViewerPage {
             });
             group.add_action(&action);
         }
+        // The item menu's alone: the header has no button for it.
+        let delete = gio::SimpleAction::new("delete", None);
+        delete.connect_activate({
+            let weak = Rc::downgrade(self);
+            move |_, _| {
+                if let Some(page) = weak.upgrade() {
+                    page.change_state(Change::DeleteForGood);
+                }
+            }
+        });
+        group.add_action(&delete);
         self.page.insert_action_group("viewer", Some(group));
         self.update_item_actions();
     }
@@ -1415,7 +1471,11 @@ impl ViewerPage {
             }
             gdk::Key::Delete | gdk::Key::KP_Delete if plain => {
                 if !(self.is_repeat)() {
-                    self.change_state(Change::Trash);
+                    self.change_state(if self.state_actions(true).delete {
+                        Change::DeleteForGood
+                    } else {
+                        Change::Trash
+                    });
                 }
             }
             gdk::Key::F9 if plain => self.set_details(!self.details_open.get()),
@@ -2533,14 +2593,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_item_menu_ends_with_restore() {
+    fn the_item_menu_ends_with_restore_then_delete_permanently() {
         let (menu, _) = item_menu(false);
         let last = menu
             .item_link(menu.n_items() - 1, "section")
             .expect("a section");
-        let action = last
-            .item_attribute_value(last.n_items() - 1, "action", None)
-            .and_then(|action| action.get::<String>());
-        assert_eq!(action.as_deref(), Some("viewer.restore"));
+        let action = |from_end| {
+            last.item_attribute_value(last.n_items() - from_end, "action", None)
+                .and_then(|action| action.get::<String>())
+        };
+        assert_eq!(action(2).as_deref(), Some("viewer.restore"));
+        assert_eq!(action(1).as_deref(), Some("viewer.delete"));
     }
 }

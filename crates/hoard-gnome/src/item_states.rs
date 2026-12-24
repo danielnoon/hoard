@@ -1,5 +1,7 @@
-//! Moving an item to the Trash, marking one triaged and restoring one, from a tile and
-//! from the viewer: the commands, their toasts and Undo (docs/design/gnome-screens.md, An item's state).
+//! Moving an item to the Trash, marking one triaged, restoring one and deleting one for
+//! good, from a tile and from the viewer, and emptying the Trash: the questions, the
+//! commands, their toasts and Undo (docs/design/gnome-screens.md, An item's state and
+//! The Trash).
 //!
 //! What decides is in functions without GTK; [`ItemStates`] sends the commands.
 
@@ -8,10 +10,11 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use adw::prelude::*;
 use futures_channel::oneshot;
 use gtk::{gdk, glib};
 use hoard_core::grid::{GridState, SearchAnswer};
-use hoard_core::shell::{Abilities, Place, ShellModel, StateError};
+use hoard_core::shell::{Abilities, Place, ShellModel, StateError, TrashEmptying};
 
 use crate::pending;
 use crate::strings;
@@ -24,6 +27,8 @@ pub enum Change {
     Restore,
     Triage,
     ReturnToInbox,
+    /// Sent only after [`ItemStates::ask_delete`]'s question, or as its Try Again.
+    DeleteForGood,
 }
 
 impl Change {
@@ -32,7 +37,7 @@ impl Change {
         match self {
             Change::Trash => Some(Change::Restore),
             Change::Triage => Some(Change::ReturnToInbox),
-            Change::Restore | Change::ReturnToInbox => None,
+            Change::Restore | Change::ReturnToInbox | Change::DeleteForGood => None,
         }
     }
 }
@@ -54,14 +59,15 @@ impl Subject {
     }
 }
 
-/// The toast that says what was done; none for an undo and a Restore, which say nothing.
+/// The toast that says what was done; none for an undo, a Restore and a delete for
+/// good, which say nothing.
 pub fn done_toast(change: Change, name: Option<&str>) -> Option<String> {
     match (change, name) {
         (Change::Trash, Some(name)) => Some(strings::moved_to_trash(name)),
         (Change::Trash, None) => Some(strings::item_moved_to_trash().to_owned()),
         (Change::Triage, Some(name)) => Some(strings::marked_triaged(name)),
         (Change::Triage, None) => Some(strings::item_marked_triaged().to_owned()),
-        (Change::Restore | Change::ReturnToInbox, _) => None,
+        (Change::Restore | Change::ReturnToInbox | Change::DeleteForGood, _) => None,
     }
 }
 
@@ -83,6 +89,8 @@ pub fn failure_toast(error: &StateError, change: Change, name: Option<&str>) -> 
                 (Change::ReturnToInbox, None) => {
                     strings::could_not_return_to_inbox_item().to_owned()
                 }
+                (Change::DeleteForGood, Some(name)) => strings::could_not_delete(name),
+                (Change::DeleteForGood, None) => strings::could_not_delete_item().to_owned(),
             };
             let retry = matches!(
                 error,
@@ -116,6 +124,56 @@ pub fn undo_failure(
     carried_out
         .then(|| failure_toast(error, change, name))
         .flatten()
+}
+
+/// What is asked before something is deleted for good.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Question {
+    pub heading: String,
+    pub body: &'static str,
+    /// The destructive response's label.
+    pub confirm: &'static str,
+}
+
+pub fn delete_question(name: Option<&str>) -> Question {
+    Question {
+        heading: name.map_or_else(
+            || strings::permanently_delete_item().to_owned(),
+            strings::permanently_delete,
+        ),
+        body: strings::permanently_delete_body(),
+        confirm: strings::delete(),
+    }
+}
+
+pub fn empty_trash_question() -> Question {
+    Question {
+        heading: strings::empty_the_trash_question().to_owned(),
+        body: strings::empty_the_trash_body(),
+        confirm: strings::empty_trash(),
+    }
+}
+
+/// The toast for a request to empty the Trash that the library did not take.
+pub fn empty_refused(error: &StateError) -> ToastText {
+    let not_allowed = *error == StateError::NotAllowed;
+    ToastText {
+        text: if not_allowed {
+            strings::can_no_longer_triage().to_owned()
+        } else {
+            strings::could_not_empty_trash().to_owned()
+        },
+        retry: matches!(
+            error,
+            StateError::NoAnswer { .. } | StateError::Failed { .. }
+        ),
+    }
+}
+
+/// Whether the person is told that an emptying gave up: on the change to it, someone
+/// who may empty the Trash.
+pub fn gave_up(before: TrashEmptying, now: TrashEmptying, abilities: Abilities) -> bool {
+    now == TrashEmptying::Failed && before != TrashEmptying::Failed && abilities.delete_for_good
 }
 
 /// What is being gone through, for which items leave it.
@@ -154,6 +212,7 @@ pub fn leaves(run: Run, change: Change) -> bool {
         Change::Restore => run == Run::Trash,
         Change::Triage => run == Run::Inbox,
         Change::ReturnToInbox => false,
+        Change::DeleteForGood => true,
     }
 }
 
@@ -163,6 +222,8 @@ pub struct StateActions {
     pub triage: bool,
     pub trash: bool,
     pub restore: bool,
+    /// Delete Permanently.
+    pub delete: bool,
 }
 
 /// What a tile offers in a grid of `run`: it does not say whether its item is in the
@@ -172,6 +233,7 @@ pub fn offered(run: Run, abilities: Abilities) -> StateActions {
         triage: abilities.triage && run == Run::Inbox,
         trash: abilities.triage && run != Run::Trash,
         restore: abilities.triage && run == Run::Trash,
+        delete: abilities.delete_for_good && run == Run::Trash,
     }
 }
 
@@ -236,6 +298,12 @@ impl Leaving {
         let Some(commands) = self.0.get(id) else {
             return false;
         };
+        if commands
+            .iter()
+            .any(|taken| taken.change == Change::DeleteForGood)
+        {
+            return true;
+        }
         let (mut trashed, mut triaged) = (None, false);
         for taken in commands {
             match taken.change {
@@ -243,6 +311,7 @@ impl Leaving {
                 Change::Restore => trashed = Some(false),
                 Change::Triage => triaged = true,
                 Change::ReturnToInbox => triaged = false,
+                Change::DeleteForGood => {}
             }
         }
         match run {
@@ -263,9 +332,14 @@ impl Leaving {
             .retain(|id, taken| taken.iter().any(|taken| !taken.answered) || still_shown(id));
     }
 
-    /// Forgets the answered ids: the person reads the place again.
+    /// Forgets the answered ids: the person reads the place again. Not those deleted
+    /// for good, which the read does not bring back.
     pub fn forget_answered(&mut self) {
-        self.prune(|_| false);
+        self.0.retain(|_, taken| {
+            taken
+                .iter()
+                .any(|taken| !taken.answered || taken.change == Change::DeleteForGood)
+        });
     }
 }
 
@@ -291,7 +365,8 @@ pub struct Acted(Option<Command>);
 impl Acted {
     /// Takes `stage` of `command`, while the viewer shows the item `shown`.
     pub fn stage(&mut self, shown: Option<&str>, command: &Command, stage: Stage) {
-        let undo = command.change.undo().is_none();
+        // A delete for good has no Undo and is not one.
+        let undo = command.change.undo().is_none() && command.change != Change::DeleteForGood;
         match stage {
             Stage::Begun if !undo => {
                 if shown == Some(command.id.as_str()) {
@@ -314,20 +389,23 @@ impl Acted {
     }
 
     /// What is left of `offered` for the item `id`: after a move to the Trash neither
-    /// action, after a mark the other one.
+    /// action, after a mark the other one, after a delete for good none.
     pub fn mask(&self, id: &str, mut offered: StateActions) -> StateActions {
         if let Some(acted) = self.0.as_ref().filter(|acted| acted.id == id) {
             offered.triage = false;
             offered.trash &= acted.change != Change::Trash;
+            if acted.change == Change::DeleteForGood {
+                offered = StateActions::default();
+            }
         }
         offered
     }
 }
 
 /// Whether `change` to the item `id` leaves nothing to undo for the toast `shown`, of a
-/// change to an item: a Restore of what was moved to the Trash.
+/// change to an item: a Restore or a delete for good of what was moved to the Trash.
 pub fn overtakes(change: Change, id: &str, shown: Option<&(String, Change)>) -> bool {
-    change == Change::Restore
+    matches!(change, Change::Restore | Change::DeleteForGood)
         && shown.is_some_and(|(moved, done)| moved == id && *done == Change::Trash)
 }
 
@@ -386,6 +464,10 @@ pub struct ItemStates {
     said: RefCell<Option<(String, Change)>>,
     /// The serial of the last command sent.
     serial: Cell<u64>,
+    /// A question is open: no other is asked.
+    asking: Cell<bool>,
+    /// What the shell last said of emptying the Trash.
+    emptying: Cell<TrashEmptying>,
     on_stage: OnStage,
 }
 
@@ -401,6 +483,8 @@ impl ItemStates {
             toast: RefCell::new(None),
             said: RefCell::new(None),
             serial: Cell::new(0),
+            asking: Cell::new(false),
+            emptying: Cell::new(TrashEmptying::No),
             on_stage,
         })
     }
@@ -454,6 +538,83 @@ impl ItemStates {
         });
     }
 
+    /// Asks whether to delete `subject` for good, and on "Delete" alone calls `then`
+    /// with that subject, whose id is taken now and not looked up again.
+    pub fn ask_delete(self: &Rc<Self>, subject: Subject, then: impl FnOnce(Subject) + 'static) {
+        let question = delete_question(subject.name.as_deref());
+        self.ask(question, move |_| then(subject));
+    }
+
+    /// Asks whether to empty the Trash, and on "Empty Trash" alone does.
+    pub fn ask_empty_trash(self: &Rc<Self>) {
+        self.ask(empty_trash_question(), |this| this.empty_trash());
+    }
+
+    /// Presents `question` over the window, unless one is open already.
+    fn ask(self: &Rc<Self>, question: Question, confirmed: impl FnOnce(&Rc<Self>) + 'static) {
+        if self.asking.replace(true) {
+            return;
+        }
+        let dialog = adw::AlertDialog::new(Some(&question.heading), Some(question.body));
+        dialog.add_responses(&[("cancel", strings::cancel()), ("confirm", question.confirm)]);
+        dialog.set_response_appearance("confirm", adw::ResponseAppearance::Destructive);
+        // Enter and Escape give nothing up.
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        let confirmed = Cell::new(Some(confirmed));
+        dialog.connect_response(None, {
+            let this = Rc::downgrade(self);
+            move |_, response| {
+                if response == "confirm"
+                    && let Some(this) = this.upgrade()
+                    && let Some(confirmed) = confirmed.take()
+                {
+                    confirmed(&this);
+                }
+            }
+        });
+        // However it goes, the question is over.
+        dialog.connect_closed({
+            let this = Rc::downgrade(self);
+            move |_| {
+                if let Some(this) = this.upgrade() {
+                    this.asking.set(false);
+                }
+            }
+        });
+        dialog.present(Some(&self.toasts));
+    }
+
+    /// Asks the library to empty the Trash, counted for quitting until it has taken the
+    /// request: the emptying itself goes on by itself.
+    fn empty_trash(self: &Rc<Self>) {
+        let guard = pending::app().begin();
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let result = this.shell.empty_trash().await;
+            drop(guard);
+            if let Err(error) = result {
+                let again = Rc::downgrade(&this);
+                this.failed(empty_refused(&error), move || {
+                    if let Some(this) = again.upgrade() {
+                        this.empty_trash();
+                    }
+                });
+            }
+        });
+    }
+
+    /// The shell's state says `now` of emptying the Trash.
+    pub fn emptying_changed(self: &Rc<Self>, now: TrashEmptying, abilities: Abilities) {
+        if gave_up(self.emptying.replace(now), now, abilities) {
+            let text = ToastText {
+                text: strings::trash_not_emptied().to_owned(),
+                retry: false,
+            };
+            self.failed(text, || {});
+        }
+    }
+
     /// Sends the undo `change`. `was_carried` says whether the action it undoes was;
     /// none when it is known to have been.
     fn undo(
@@ -504,6 +665,7 @@ impl ItemStates {
                 Change::Restore => this.shell.restore(id.clone()).await,
                 Change::Triage => this.shell.mark_triaged(id.clone()).await,
                 Change::ReturnToInbox => this.shell.return_to_inbox(id.clone()).await,
+                Change::DeleteForGood => this.shell.delete_for_good(id.clone()).await,
             };
             drop(guard);
             let stage = match &result {
@@ -552,7 +714,8 @@ mod tests {
 
     use super::*;
 
-    const CHANGES: [Change; 4] = [
+    const CHANGES: [Change; 5] = [
+        Change::DeleteForGood,
         Change::Trash,
         Change::Restore,
         Change::Triage,
@@ -570,6 +733,159 @@ mod tests {
             triage,
             delete_for_good: false,
         }
+    }
+
+    fn admin() -> Abilities {
+        Abilities {
+            delete_for_good: true,
+            ..abilities(true)
+        }
+    }
+
+    #[test]
+    fn a_delete_for_good_has_no_undo_and_says_nothing_when_done() {
+        assert_eq!(Change::DeleteForGood.undo(), None);
+        assert_eq!(done_toast(Change::DeleteForGood, Some("a")), None);
+        assert_eq!(done_toast(Change::DeleteForGood, None), None);
+    }
+
+    #[test]
+    fn a_failed_delete_says_so_by_error() {
+        let toast = |error| failure_toast(&error, Change::DeleteForGood, Some("a & <b>"));
+        let said = |text: &str, retry| {
+            Some(ToastText {
+                text: text.into(),
+                retry,
+            })
+        };
+        let could_not = "Couldn't delete “a & <b>”";
+        assert_eq!(toast(no_answer()), said(could_not, true));
+        assert_eq!(toast(failed()), said(could_not, true));
+        assert_eq!(toast(StateError::NotInTrash), said(could_not, false));
+        assert_eq!(toast(StateError::NoLibrary), said(could_not, false));
+        assert_eq!(
+            toast(StateError::NotAllowed),
+            said(
+                "You can no longer change the Inbox and the Trash of this library",
+                false
+            )
+        );
+        assert_eq!(toast(StateError::Gone), None);
+        assert_eq!(
+            failure_toast(&failed(), Change::DeleteForGood, None)
+                .unwrap()
+                .text,
+            "Couldn't delete the item"
+        );
+    }
+
+    #[test]
+    fn the_questions_name_what_will_be_lost() {
+        let named = delete_question(Some("a & <b>.png"));
+        assert_eq!(named.heading, "Permanently Delete “a & <b>.png”?");
+        assert_eq!(
+            named.body,
+            "It will be removed from the library with its files. This can't be undone."
+        );
+        assert_eq!(named.confirm, "Delete");
+        assert_eq!(
+            delete_question(None).heading,
+            "Permanently Delete This Item?"
+        );
+        let empty = empty_trash_question();
+        assert_eq!(empty.heading, "Empty the Trash?");
+        assert_eq!(
+            empty.body,
+            "Every item in the Trash will be permanently deleted with its files. This can't be undone."
+        );
+        assert_eq!(empty.confirm, "Empty Trash");
+    }
+
+    #[test]
+    fn a_request_to_empty_that_was_not_taken_says_so() {
+        for (error, retry) in [
+            (no_answer(), true),
+            (failed(), true),
+            (StateError::NoLibrary, false),
+        ] {
+            assert_eq!(
+                empty_refused(&error),
+                ToastText {
+                    text: "Couldn't empty the Trash".into(),
+                    retry,
+                }
+            );
+        }
+        assert_eq!(
+            empty_refused(&StateError::NotAllowed),
+            ToastText {
+                text: "You can no longer change the Inbox and the Trash of this library".into(),
+                retry: false,
+            }
+        );
+    }
+
+    #[test]
+    fn an_emptying_that_gave_up_is_said_once_to_an_admin() {
+        use TrashEmptying::{Failed, No, Running};
+        let running = Running {
+            done: 1,
+            total: None,
+        };
+        assert!(gave_up(running, Failed, admin()));
+        assert!(gave_up(No, Failed, admin()));
+        // The same state told again.
+        assert!(!gave_up(Failed, Failed, admin()));
+        assert!(!gave_up(running, No, admin()));
+        assert!(!gave_up(running, Failed, abilities(true)));
+    }
+
+    #[test]
+    fn delete_permanently_is_offered_to_an_admin_in_the_trash_alone() {
+        let trash = offered(Run::Trash, admin());
+        assert!(trash.delete && trash.restore);
+        assert!(!offered(Run::Trash, abilities(true)).delete);
+        for run in [Run::Inbox, Run::Elsewhere] {
+            assert!(!offered(run, admin()).delete);
+        }
+    }
+
+    #[test]
+    fn a_deleted_item_has_left_every_run_and_never_comes_back() {
+        let runs = [Run::Inbox, Run::Trash, Run::Elsewhere];
+        assert!(runs.iter().all(|&run| leaves(run, Change::DeleteForGood)));
+        let mut leaving = after(&[(1, Change::DeleteForGood, Begun)]);
+        assert!(runs.iter().all(|&run| leaving.out(run, "a")));
+        leaving.stage(&command(2, Restore), Begun);
+        assert!(leaving.out(Run::Trash, "a"));
+        // Carried out, and read again before the tile is gone.
+        leaving.stage(&command(1, Change::DeleteForGood), Done);
+        leaving.stage(&command(2, Restore), Done);
+        leaving.forget_answered();
+        assert!(leaving.out(Run::Trash, "a"));
+        leaving.prune(|_| false);
+        assert!(leaving.is_empty());
+        // One that failed leaves the tile as it was.
+        let leaving = after(&[
+            (1, Change::DeleteForGood, Begun),
+            (1, Change::DeleteForGood, Failed),
+        ]);
+        assert!(!leaving.out(Run::Trash, "a"));
+    }
+
+    #[test]
+    fn an_item_being_deleted_is_not_acted_on_again() {
+        let all = StateActions {
+            triage: true,
+            trash: true,
+            restore: true,
+            delete: true,
+        };
+        let mut acted = Acted::default();
+        acted.stage(Some("a"), &command(1, Change::DeleteForGood), Begun);
+        assert_eq!(acted.mask("a", all), StateActions::default());
+        acted.stage(Some("a"), &command(1, Change::DeleteForGood), Failed);
+        assert_eq!(acted.mask("a", all), all);
     }
 
     fn no_answer() -> StateError {
@@ -749,11 +1065,13 @@ mod tests {
             triage: true,
             trash: true,
             restore: false,
+            delete: false,
         };
         let trash = StateActions {
             triage: false,
             trash: true,
             restore: false,
+            delete: false,
         };
         assert_eq!(offered(Run::Inbox, abilities(true)), both);
         assert_eq!(offered(Run::Elsewhere, abilities(true)), trash);
@@ -888,6 +1206,7 @@ mod tests {
             triage: true,
             trash: true,
             restore: true,
+            delete: false,
         };
         let shown = Some("a");
         let mut acted = Acted::default();
@@ -911,11 +1230,13 @@ mod tests {
             triage: true,
             trash: true,
             restore: false,
+            delete: false,
         };
         let only_trash = StateActions {
             triage: false,
             trash: true,
             restore: false,
+            delete: false,
         };
         let shown = Some("a");
         let mut acted = Acted::default();
@@ -950,6 +1271,8 @@ mod tests {
         assert!(!overtakes(Trash, "a", Some(&moved)));
         assert!(!overtakes(Restore, "a", Some(&("a".to_owned(), Triage))));
         assert!(!overtakes(Restore, "a", None));
+        // Nothing is left to undo of the move of an item deleted for good.
+        assert!(overtakes(Change::DeleteForGood, "a", Some(&moved)));
     }
 
     #[test]

@@ -2803,6 +2803,81 @@ text = "Couldn't put the item back in the Inbox"
 note = "GNOME toast: the library refused because the role no longer allows triaging"
 text = "You can no longer change the Inbox and the Trash of this library"
 
+[delete_permanently]
+note = "GNOME tile menu, viewer's item menu and Keyboard Shortcuts: delete an item that is in the Trash for good; it asks first"
+text = "Delete permanently"
+label = true
+dialog = true
+
+[shortcut_delete_in_trash]
+note = "GNOME Keyboard Shortcuts, for an admin, under \"Move to Trash\" (the Delete key): what the same key does in the Trash"
+text = "In the Trash, Delete Permanently"
+
+[permanently_delete]
+note = "GNOME dialog's heading before an item is deleted for good. The name is its title or file name"
+args = { name = "text" }
+text = "Permanently delete “{name}”?"
+label = true
+
+[permanently_delete_item]
+note = "GNOME dialog's heading before an item with neither title nor file name is deleted for good"
+text = "Permanently delete this item?"
+label = true
+
+[permanently_delete_body]
+note = "GNOME dialog, under the heading that asks whether to delete an item for good"
+text = "It will be removed from the library with its files. This can't be undone."
+
+[delete]
+note = "GNOME dialog's destructive button that deletes an item for good"
+text = "Delete"
+label = true
+
+[could_not_delete]
+note = "GNOME toast: deleting an item for good did not work. The name is its title or file name"
+args = { name = "text" }
+text = "Couldn't delete “{name}”"
+
+[could_not_delete_item]
+note = "GNOME toast: deleting an item for good did not work, for an item with neither title nor file name"
+text = "Couldn't delete the item"
+
+[empty_trash]
+note = "GNOME dialog's destructive button that empties the Trash"
+text = "Empty Trash"
+label = true
+
+[empty_trash_button]
+note = "GNOME the button above the Trash's grid that empties it, after asking"
+text = "Empty Trash"
+label = true
+dialog = true
+
+[empty_the_trash_question]
+note = "GNOME dialog's heading before the Trash is emptied"
+text = "Empty the Trash?"
+
+[empty_the_trash_body]
+note = "GNOME dialog, under \"Empty the Trash?\""
+text = "Every item in the Trash will be permanently deleted with its files. This can't be undone."
+
+[emptying]
+note = "GNOME above the Trash's grid, beside a spinner, while the Trash is emptied and nothing is counted yet"
+text = "Emptying…"
+
+[emptying_count]
+note = "GNOME above the Trash's grid, beside a spinner, while the Trash is emptied: how many items are deleted, of how many"
+args = { done = "number", total = "number" }
+text = "Emptying… {done} of {total}"
+
+[could_not_empty_trash]
+note = "GNOME toast: the library did not take the request to empty the Trash"
+text = "Couldn't empty the Trash"
+
+[trash_not_emptied]
+note = "GNOME toast: emptying the Trash began and then failed"
+text = "The Trash could not be emptied completely"
+
 [viewer_in_trash]
 note = "GNOME viewer, the title of the page where the media would be, for an item that is in the Trash"
 text = "In the Trash"

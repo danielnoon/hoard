@@ -20,7 +20,7 @@ pub fn menu_item(label: &str, action: &str, accel: Option<&str>) -> gio::MenuIte
     item
 }
 
-/// Mark as Triaged, Move to Trash and Restore of the group `group`. With `offered`, those
+/// Mark as Triaged, Move to Trash, Restore and Delete Permanently of the group `group`. With `offered`, those
 /// it offers; without, all, each there only while its action is enabled.
 pub fn state_section(group: &str, offered: Option<StateActions>) -> gio::Menu {
     let section = gio::Menu::new();
@@ -42,6 +42,12 @@ pub fn state_section(group: &str, offered: Option<StateActions>) -> gio::Menu {
             "restore",
             None,
             offered.is_none_or(|offered| offered.restore),
+        ),
+        (
+            strings::delete_permanently(),
+            "delete",
+            Some("Delete"),
+            offered.is_none_or(|offered| offered.delete),
         ),
     ] {
         if !there {
@@ -188,6 +194,7 @@ mod tests {
                 triage,
                 trash,
                 restore: false,
+                delete: false,
             }))
             .into_iter()
             .skip(2)
@@ -199,7 +206,7 @@ mod tests {
         );
         assert_eq!(section(false, true), [vec!["tile.trash".to_owned()]]);
         assert!(section(false, false).is_empty());
-        // In the Trash the last section is Restore.
+        // In the Trash the last section is Restore, and Delete Permanently for an admin.
         let restore = StateActions {
             restore: true,
             ..StateActions::default()
@@ -207,6 +214,14 @@ mod tests {
         assert_eq!(
             actions(&super::item(restore)).pop(),
             Some(vec!["tile.restore".to_owned()])
+        );
+        let admin = StateActions {
+            delete: true,
+            ..restore
+        };
+        assert_eq!(
+            actions(&super::item(admin)).pop(),
+            Some(vec!["tile.restore".to_owned(), "tile.delete".to_owned()])
         );
     }
 

@@ -8,8 +8,9 @@ const ISSUES: &str = "https://github.com/danielnoon/hoard/issues";
 
 /// The Keyboard Shortcuts dialog. Each slice that adds a key adds it here. `edit` is
 /// whether the user may edit items, which Add Tags is for; `triage` whether they may
-/// triage, which Move to Trash and Mark as Triaged are for.
-pub fn shortcuts(edit: bool, triage: bool) -> adw::ShortcutsDialog {
+/// triage, which Move to Trash and Mark as Triaged are for; `delete` whether they may
+/// delete for good, which Delete does in the Trash.
+pub fn shortcuts(edit: bool, triage: bool, delete: bool) -> adw::ShortcutsDialog {
     let general = adw::ShortcutsSection::new(Some(strings::shortcuts_general()));
     for (title, accelerator) in [
         (strings::shortcut_main_menu(), "F10"),
@@ -45,7 +46,7 @@ pub fn shortcuts(edit: bool, triage: bool) -> adw::ShortcutsDialog {
         library.add(adw::ShortcutsItem::new(title, accelerator));
     }
     if triage {
-        add_state_keys(&library);
+        add_state_keys(&library, delete);
     }
     let search = adw::ShortcutsSection::new(Some(strings::shortcuts_search()));
     let here = adw::ShortcutsItem::new(strings::shortcut_search_here(), "<Control>f");
@@ -79,7 +80,7 @@ pub fn shortcuts(edit: bool, triage: bool) -> adw::ShortcutsDialog {
         ));
     }
     if triage {
-        add_state_keys(&viewer);
+        add_state_keys(&viewer, delete);
     }
     let media = adw::ShortcutsSection::new(Some(strings::shortcuts_media()));
     for (title, accelerator) in [
@@ -102,14 +103,18 @@ pub fn shortcuts(edit: bool, triage: bool) -> adw::ShortcutsDialog {
     dialog
 }
 
-/// The two keys that act on an item's state, on a tile and in the viewer.
-fn add_state_keys(section: &adw::ShortcutsSection) {
-    for (title, accelerator) in [
-        (strings::move_to_trash(), "Delete"),
-        (strings::mark_as_triaged(), "<Control>m"),
-    ] {
-        section.add(adw::ShortcutsItem::new(title, accelerator));
+/// The two keys that act on an item's state, on a tile and in the viewer; with
+/// `delete`, what Delete does in the Trash under Move to Trash.
+fn add_state_keys(section: &adw::ShortcutsSection, delete: bool) {
+    let trash = adw::ShortcutsItem::new(strings::move_to_trash(), "Delete");
+    if delete {
+        trash.set_subtitle(strings::shortcut_delete_in_trash());
     }
+    section.add(trash);
+    section.add(adw::ShortcutsItem::new(
+        strings::mark_as_triaged(),
+        "<Control>m",
+    ));
 }
 
 /// The About dialog; `details` is what its Troubleshooting page shows.

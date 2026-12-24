@@ -1236,6 +1236,38 @@
     <string name="could_not_return_to_inbox_item">Couldn\'t put the item back in the Inbox</string>
     <!-- GNOME toast: the library refused because the role no longer allows triaging -->
     <string name="can_no_longer_triage">You can no longer change the Inbox and the Trash of this library</string>
+    <!-- GNOME tile menu, viewer's item menu and Keyboard Shortcuts: delete an item that is in the Trash for good; it asks first -->
+    <string name="delete_permanently">Delete permanently</string>
+    <!-- GNOME Keyboard Shortcuts, for an admin, under "Move to Trash" (the Delete key): what the same key does in the Trash -->
+    <string name="shortcut_delete_in_trash">In the Trash, Delete Permanently</string>
+    <!-- GNOME dialog's heading before an item is deleted for good. The name is its title or file name -->
+    <string name="permanently_delete">Permanently delete “%1$s”?</string>
+    <!-- GNOME dialog's heading before an item with neither title nor file name is deleted for good -->
+    <string name="permanently_delete_item">Permanently delete this item?</string>
+    <!-- GNOME dialog, under the heading that asks whether to delete an item for good -->
+    <string name="permanently_delete_body">It will be removed from the library with its files. This can\'t be undone.</string>
+    <!-- GNOME dialog's destructive button that deletes an item for good -->
+    <string name="delete">Delete</string>
+    <!-- GNOME toast: deleting an item for good did not work. The name is its title or file name -->
+    <string name="could_not_delete">Couldn\'t delete “%1$s”</string>
+    <!-- GNOME toast: deleting an item for good did not work, for an item with neither title nor file name -->
+    <string name="could_not_delete_item">Couldn\'t delete the item</string>
+    <!-- GNOME dialog's destructive button that empties the Trash -->
+    <string name="empty_trash">Empty Trash</string>
+    <!-- GNOME the button above the Trash's grid that empties it, after asking -->
+    <string name="empty_trash_button">Empty Trash</string>
+    <!-- GNOME dialog's heading before the Trash is emptied -->
+    <string name="empty_the_trash_question">Empty the Trash?</string>
+    <!-- GNOME dialog, under "Empty the Trash?" -->
+    <string name="empty_the_trash_body">Every item in the Trash will be permanently deleted with its files. This can\'t be undone.</string>
+    <!-- GNOME above the Trash's grid, beside a spinner, while the Trash is emptied and nothing is counted yet -->
+    <string name="emptying">Emptying…</string>
+    <!-- GNOME above the Trash's grid, beside a spinner, while the Trash is emptied: how many items are deleted, of how many -->
+    <string name="emptying_count">Emptying… %1$d of %2$d</string>
+    <!-- GNOME toast: the library did not take the request to empty the Trash -->
+    <string name="could_not_empty_trash">Couldn\'t empty the Trash</string>
+    <!-- GNOME toast: emptying the Trash began and then failed -->
+    <string name="trash_not_emptied">The Trash could not be emptied completely</string>
     <!-- GNOME viewer, the title of the page where the media would be, for an item that is in the Trash -->
     <string name="viewer_in_trash">In the Trash</string>
     <!-- GNOME viewer, under "In the Trash" -->

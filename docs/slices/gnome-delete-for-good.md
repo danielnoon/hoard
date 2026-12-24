@@ -112,9 +112,42 @@ that. Local runs, each with a `timeout`: `cargo test -j 6 -p hoard-gnome --bin h
 
 ## State
 
-Built 2026-12-23. `hoard-gnome` tests (595) and clippy pass locally. Nothing was run in
-the app: the "Seen" halves of the acceptance checks are the orchestrator's.
+Approved by the owner, 2026-12-23. Built (858f6477, 0217fc0d). The orchestrator tried it on
+a scratch library with real keys and clicks, 2026-12-23: the menu, the question from a tile
+and in the viewer, a held key, Cancel by Enter in a wide window, an item restored elsewhere
+under the question, This Item Is Gone, a library that does not answer, Empty Trash. Two
+faults came of it, 1 and 2 below. The progress in the row was too quick to be seen. The
+independent review has run, once: nothing deletes what no question named. The fixes are not
+reviewed again: that goes under "Not verified".
+
+The owner decided (2026-12-23): a refusal of Delete Permanently or Empty Trash for want of
+the role says "You can no longer delete items permanently".
 
 ## Next step
 
-The orchestrator's checks and review (`finish-slice`).
+The implementer fixes these in one round, each rule with a test where it has no GTK, then
+runs the crate's tests and lints and commits.
+
+1. **In a narrow window Enter deletes for good (seen: an item was lost).** Narrowed,
+   `AdwAlertDialog` builds its other button layout; Cancel loses the focus and two frames
+   later GTK gives it to Delete (libadwaita 1.10.0). Both questions, two guards:
+   - until the person has moved the focus in the question themselves (Tab, Shift+Tab, an
+     arrow), Enter, KP_Enter and Space answer Cancel, whatever has the focus: a key
+     controller of the dialog in the capture phase over a pure rule, tested;
+   - the focus goes back to `dialog.default_widget()` when it lands on another button and
+     the person did not move it, so that the ring is on Cancel. Follow the focus itself
+     (the root's `focus-widget`), not a number of frames.
+2. **After a question every other Delete is ignored (seen).** The key's release does not
+   reach the window while the question opens, so `Repeats` takes the next press for a
+   repeat. When a question closes, the keys held are forgotten.
+3. **The refusal** for want of the role: the owner's sentence, for both, in the catalogue
+   and in "When it fails".
+4. **Delete on an item this viewer has just restored, before it is read again**, offers no
+   Delete Permanently: `delete` is dropped for an unread item that has left the run.
+5. **Empty Trash… goes while its question is open** (emptied from another device, the role
+   lost): when the question closes and the button is not there, the grid takes the focus.
+6. **An old failure's Try Again**: "Couldn't delete “A”" is dismissed when a newer command
+   names A; "Couldn't empty the Trash" when `emptying` becomes `Running`.
+7. **Tests**: which change the viewer's Delete key asks for, as a pure function; the
+   responses (Cancel the default and Escape's, only the other one acts) as data the test
+   reads.

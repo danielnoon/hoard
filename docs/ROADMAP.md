@@ -835,12 +835,12 @@ design is [tooling.md](design/tooling.md#the-flatpak-remote),
   being refused the key. The slice writes the owner's exact steps for Pages, the
   environment and the key, and waits for them. Large for who can reach the signing
   key, which is a security check.
-- [ ] `flatpak-stable` (medium; after `flatpak-remote` has merged and its first
+- [x] `flatpak-stable` (medium; after `flatpak-remote` has merged and its first
   publication has been seen, in a pull request of its own: the owner's choice,
-  2026-12-24, because the publishing workflow exists only once it is on `main`): a pushed tag `v*` on a commit
-  of `main` republishes the app's `stable` branch and leaves `main` in place, a push
-  to `main` leaves `stable`, and a tag on a commit that is not on `main` publishes
-  nothing; the README and [gnome.md](design/gnome.md#installing-and-updating) give
+  2026-12-24, because the publishing workflow exists only once it is on `main`): a pushed
+  tag `v*` on a commit that is or was the tip of `main` republishes the app's `stable`
+  branch and leaves `main` in place, a push to `main` leaves `stable`, and a tag on any
+  other commit publishes nothing; the README and [gnome.md](design/gnome.md#installing-and-updating) give
   the commands that add the remote, install `stable`, and move an install that came
   from a bundle or a local build onto it with its library kept. Shown by a tag's run
   and both branches read from the published remote. The owner moves their own

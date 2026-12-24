@@ -161,9 +161,9 @@ downloaded and committed.
 
 ## State
 
-Planned, waiting for the owner's approval. Found while planning: the probe stores 512 by
+Approved by the owner, 2026-12-23. Nothing built yet. Found while planning: the probe stores 512 by
 512, one tile, as an iPhone HEIC's size.
 
 ## Next step
 
-The owner approves the plan.
+Step 1 of the plan: the samples.

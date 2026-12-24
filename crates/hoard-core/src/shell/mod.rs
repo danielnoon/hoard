@@ -542,7 +542,11 @@ impl ShellModel {
         ShellModel::with_events(core, shared, EventSettings::default())
     }
 
-    fn with_events(core: Arc<Core>, shared: Arc<Shared>, events: EventSettings) -> Arc<ShellModel> {
+    pub(crate) fn with_events(
+        core: Arc<Core>,
+        shared: Arc<Shared>,
+        events: EventSettings,
+    ) -> Arc<ShellModel> {
         let active = shared.active();
         let view = ShellState::unread(
             active

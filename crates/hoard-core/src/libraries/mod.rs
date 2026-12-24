@@ -305,7 +305,9 @@ impl Shared {
                     self.http.clone(),
                     self.gate.clone(),
                     route::Paired {
-                        library_id: old.library_id,
+                        // Of an entry kept without one too: an `https://` address must
+                        // give it.
+                        library_id: Some(id.clone()),
                         device_id: old.device_id,
                         token: DeviceToken::new(token),
                     },
@@ -381,7 +383,8 @@ impl Shared {
 
     /// Merges the addresses the library the entry `key` names just gave into those kept:
     /// first the library's, in its order, then those it did not name, the most recently
-    /// named first, and no more than [`addresses::MOST`]. One that is no base URL is passed
+    /// named first, and no more than [`addresses::MOST`], of which the one in use takes the
+    /// last place when it would be left out. One that is no base URL is passed
     /// over, and with none given nothing changes. A library with no ID keeps its one
     /// address. A failure to save is ignored: the next read tries again.
     pub(crate) fn note_addresses(&self, key: &Key, given: &[String]) {
@@ -404,6 +407,10 @@ impl Shared {
                 if !merged.contains(address) {
                     merged.push(address.clone());
                 }
+            }
+            let in_use = &entry.record.address;
+            if merged.iter().skip(addresses::MOST).any(|a| a == in_use) {
+                merged[addresses::MOST - 1].clone_from(in_use);
             }
             merged.truncate(addresses::MOST);
             let changed = entry.record.addresses != merged;
@@ -532,18 +539,17 @@ impl Shared {
             return;
         };
         let route = self.routes.lock().expect("routes lock").get(&key).cloned();
-        let in_use = route
-            .as_ref()
-            .and_then(|route| Some((route, route.peek()?)))
-            .filter(|(_, passed)| passed.address == address);
-        if let (Some((route, passed)), 401) = (&in_use, status) {
+        if status == 401 && !bundled {
             // Another machine may be there now, or the request carried no token.
-            route.doubt(passed.epoch);
+            if let Some(route) = route {
+                route.doubt_if_settled(&address);
+            }
             return;
         }
-        self.streams
-            .answers(key)
-            .note(status, bundled || in_use.is_some());
+        let in_use = route
+            .and_then(|route| route.peek())
+            .is_some_and(|passed| passed.address == address);
+        self.streams.answers(key).note(status, bundled || in_use);
     }
 
     /// A client of the entry's library. Every one of a paired library shares its route.
@@ -675,16 +681,29 @@ impl HoardCore {
         bundled: Option<Arc<dyn HttpClient>>,
         gate: Option<Arc<dyn AddressGate>>,
     ) -> Result<Arc<HoardCore>, LibraryError> {
+        let core = Core::new().map_err(|error| LibraryError::Failed {
+            detail: format!("the core's runtime did not start: {error}"),
+        })?;
+        HoardCore::with_core(core, http, secrets, store_dir, bundled, gate)
+    }
+}
+
+impl HoardCore {
+    /// [`HoardCore::new`] on a runtime already made.
+    pub(crate) fn with_core(
+        core: Core,
+        http: Arc<dyn HttpClient>,
+        secrets: Arc<dyn SecretStore>,
+        store_dir: String,
+        bundled: Option<Arc<dyn HttpClient>>,
+        gate: Option<Arc<dyn AddressGate>>,
+    ) -> Result<Arc<HoardCore>, LibraryError> {
         if store_dir.is_empty() {
             return Err(LibraryError::Failed {
                 detail: "no store directory was given".to_owned(),
             });
         }
-        let core = Core::new()
-            .map(Arc::new)
-            .map_err(|error| LibraryError::Failed {
-                detail: format!("the core's runtime did not start: {error}"),
-            })?;
+        let core = Arc::new(core);
         let kept = Kept::load(PathBuf::from(&store_dir)).map_err(|error| LibraryError::Failed {
             detail: format!("what the device keeps could not be read: {error}"),
         })?;
@@ -829,8 +848,9 @@ impl HoardCore {
     /// request's and `status` the answer's. It says that the library at that address
     /// answers, as an answer to one of the core's own requests does; an address of no
     /// library here is ignored. One from an address of a library that is not the one in
-    /// use may be another machine's: it only has the library tried again soon. A 401 from
-    /// the one in use has an address chosen again.
+    /// use may be another machine's: it only has the library tried again soon. A 401 is no
+    /// answer: from the one in use it has an address chosen again, unless one was chosen
+    /// moments ago.
     pub fn answered(&self, url: String, status: u16) {
         self.shared.answered(&url, status);
     }

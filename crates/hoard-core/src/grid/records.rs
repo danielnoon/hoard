@@ -153,7 +153,8 @@ pub enum GridFailure {
     Gone,
     /// A 403.
     NotAllowed,
-    /// A 401: the server no longer knows this device.
+    /// A 401: the server no longer knows this device, or a machine that has its address on
+    /// this network says so.
     DeviceRevoked,
     /// A smart collection's saved query is invalid.
     SavedQueryWrong,
@@ -169,7 +170,10 @@ pub enum GridFailure {
 impl GridFailure {
     /// Whether the same read may work if asked again.
     pub(crate) fn can_retry(&self) -> bool {
-        matches!(self, GridFailure::NoAnswer | GridFailure::Failed { .. })
+        matches!(
+            self,
+            GridFailure::NoAnswer | GridFailure::DeviceRevoked | GridFailure::Failed { .. }
+        )
     }
 }
 
@@ -552,6 +556,7 @@ mod tests {
             GridFailure::DeviceRevoked
         );
         assert!(GridFailure::NoAnswer.can_retry());
+        assert!(GridFailure::DeviceRevoked.can_retry());
         assert!(!GridFailure::Gone.can_retry());
     }
 }

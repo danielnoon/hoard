@@ -996,7 +996,8 @@ async fn follow_events(
     std::future::pending::<()>().await;
 }
 
-/// Gives the thumbnails held the address in use, with the token, at each choice of one.
+/// Gives the thumbnails held the address in use, with the token, as one is chosen, and
+/// takes the token off them as it falls out of use.
 async fn follow_address(inner: Arc<Inner>, mut chosen: watch::Receiver<Option<Passed>>) {
     while chosen.changed().await.is_ok() {
         inner.mutate(|data| data.readdress(&inner.client));

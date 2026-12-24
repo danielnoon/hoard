@@ -611,7 +611,8 @@ async fn follow_grid(inner: Arc<Inner>, mut changes: tokio::sync::watch::Receive
     std::future::pending::<()>().await;
 }
 
-/// Gives the files shown the address in use, with the token, at each choice of one.
+/// Gives the files shown the address in use, with the token, as one is chosen, and takes
+/// the token off them as it falls out of use.
 async fn follow_address(
     inner: Arc<Inner>,
     mut chosen: tokio::sync::watch::Receiver<Option<Passed>>,

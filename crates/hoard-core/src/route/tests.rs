@@ -8,13 +8,18 @@ use hoard_api::{API_VERSION, ServerInfo};
 use tokio::sync::Notify;
 
 use super::*;
+use crate::addresses::is_https;
 use crate::api::{ApiClient, ThumbnailSize};
 use crate::events::{Connection, EventSettings, EventStream, Subscription, Update};
 use crate::http::testing::{HANG, proof_answer};
 use crate::http::{
     HttpError, HttpResponse, HttpResponseHead, OpenResponse, ResponseBody, StreamTimeouts,
 };
+use crate::libraries::HoardCore;
 use crate::listener::ListenerError;
+use crate::pairing;
+use crate::secrets::{MemorySecretStore, SecretStore};
+use crate::shell::{ShellConnection, ShellListener, ShellModel, ShellState};
 
 const A: &str = "http://a.test";
 const B: &str = "http://b.test";
@@ -41,9 +46,14 @@ enum Machine {
     OursSlow,
     /// The library without this device, or a machine that claims to be it.
     Forgot,
+    /// The library, answering every request but a proof's with a 403.
+    OursForbidding,
+    /// A machine whose request makes the platform's client panic.
+    Breaks,
     /// Another library.
     Other,
-    /// Something that is no Hoard, and answers 401 to everything but a proof.
+    /// Something that is no Hoard: it answers 401 to everything but a proof, and 403 to a
+    /// stream.
     Stranger,
     /// Nothing: the connection is refused.
     Nobody,
@@ -85,11 +95,15 @@ impl Net {
             .insert(address.to_owned(), machine);
     }
 
-    /// The requests since the last call, each as `address path`; and that no token has
-    /// gone astray.
+    /// The requests since the last call, each as `address path`.
     fn take(&self) -> Vec<String> {
-        assert_eq!(*self.leaks.lock().unwrap(), Vec::<String>::new());
         std::mem::take(&mut self.log.lock().unwrap())
+    }
+
+    /// The device is on another network: no address has passed there.
+    fn moved(&self) {
+        self.passed.lock().unwrap().clear();
+        self.asked.lock().unwrap().clear();
     }
 
     /// The addresses given requests other than a choice's since the last [`Net::take`].
@@ -107,7 +121,7 @@ impl Net {
         let (address, path) = request.url.split_at(at);
         self.log.lock().unwrap().push(format!("{address} {path}"));
         let machine = self.machines.lock().unwrap()[address];
-        let asks = path == "/api/prove" || path == "/api/server-info";
+        let asks = path == "/api/prove" || path == "/api/server-info" && is_https(address);
         let mut passed = self.passed.lock().unwrap();
         if asks {
             let mut asked = self.asked.lock().unwrap();
@@ -175,6 +189,7 @@ impl HttpClient for Net {
         match machine {
             Nobody => return Err(refused()),
             Silent => return out_of_time(timeout).await,
+            Breaks => panic!("the platform's client broke"),
             _ => {}
         }
         if path == "/api/server-info" {
@@ -211,6 +226,7 @@ impl HttpClient for Net {
         match machine {
             Ours | OursSlow => answer(204, ""),
             OursDropping => Err(refused()),
+            OursForbidding => answer(403, r#"{"code":"forbidden","message":"no"}"#),
             OursSilent => {
                 self.put(&address, Silent);
                 out_of_time(timeout).await
@@ -226,7 +242,14 @@ impl HttpClient for Net {
     ) -> Result<OpenResponse, HttpError> {
         let (machine, ..) = self.receive(&request);
         match machine {
-            Nobody => Err(refused()),
+            Nobody | OursDropping => Err(refused()),
+            OursForbidding | Stranger => Ok(OpenResponse {
+                head: HttpResponseHead {
+                    status: 403,
+                    headers: Vec::new(),
+                },
+                body: Arc::new(Empty),
+            }),
             Ours => {
                 self.opened.fetch_add(1, Ordering::SeqCst);
                 Ok(OpenResponse {
@@ -257,12 +280,28 @@ impl ResponseBody for Quiet {
     fn release(&self) {}
 }
 
-/// Holds back the addresses it names.
+/// The body of a refusal that says nothing.
+struct Empty;
+
+#[async_trait::async_trait]
+impl ResponseBody for Empty {
+    async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+        Ok(None)
+    }
+
+    fn release(&self) {}
+}
+
+/// The name [`HoldsBack`] panics for, whatever it is asked.
+const BROKEN: &str = "broken";
+
+/// Holds back the address it names.
 struct HoldsBack(&'static str);
 
 #[async_trait::async_trait]
 impl AddressGate for HoldsBack {
     async fn may_ask(&self, address: String) -> Result<bool, ListenerError> {
+        assert_ne!(self.0, BROKEN, "the gate broke");
         Ok(address != self.0)
     }
 }
@@ -272,6 +311,24 @@ struct Setup {
     core: Arc<Core>,
     route: Arc<Route>,
     client: ApiClient,
+}
+
+/// A core paired with the library at the two addresses, by the files a device keeps.
+fn paired_core(core: Core, net: &Arc<Net>, name: &str) -> Arc<HoardCore> {
+    let dir = std::env::temp_dir().join(format!("hoard-route-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = serde_json::json!({"version": 2, "active": ID, "libraries": [{
+        "library_id": ID, "addresses": [A, B], "name": "lounge", "user_name": "ann",
+        "device_name": "Phone", "device_id": DEVICE, "role": "admin"
+    }]});
+    std::fs::write(dir.join("libraries.json"), file.to_string()).unwrap();
+    let secrets = MemorySecretStore::new();
+    secrets
+        .set(pairing::token_key(ID), token().as_str().to_owned())
+        .unwrap();
+    let dir = dir.to_string_lossy().into_owned();
+    HoardCore::with_core(core, net.clone(), Arc::new(secrets), dir, None, None).unwrap()
 }
 
 fn with(core: Core, machines: &[(&str, Machine)], id: Option<&str>, held: &'static str) -> Setup {
@@ -304,7 +361,30 @@ fn setup(machines: &[(&str, Machine)]) -> Setup {
     with(Core::paused(), machines, Some(ID), "")
 }
 
+/// Every test over a `Setup` ends with no token gone astray.
+impl Drop for Setup {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            assert_eq!(*self.net.leaks.lock().unwrap(), Vec::<String>::new());
+        }
+    }
+}
+
 impl Setup {
+    fn network_changed(&self) {
+        self.net.moved();
+        self.route.network_changed();
+    }
+
+    /// The address that passed at the choice `epoch`.
+    async fn chosen(&self, epoch: u64) -> String {
+        let mut chosen = self.route.watch();
+        let passed = |chosen: &Option<Passed>| chosen.as_ref().is_some_and(|c| c.epoch == epoch);
+        let chosen = tokio::time::timeout(HANG, chosen.wait_for(passed)).await;
+        let chosen = chosen.expect("a choice ends").unwrap();
+        chosen.as_ref().unwrap().address.clone()
+    }
+
     /// Makes one request, on the core's clock.
     async fn call(&self) -> Result<(), ClientError> {
         let client = self.client.clone();
@@ -315,13 +395,16 @@ impl Setup {
     }
 
     fn media(&self) -> HttpRequest {
-        let blob = format!("b3:{}", "0".repeat(64));
-        self.client.thumbnail_request(
-            hoard_api::ItemId::new_v7(1, [7; 10]),
-            &blob,
-            ThumbnailSize::Small,
-        )
+        media(&self.client)
     }
+}
+
+fn media(client: &ApiClient) -> HttpRequest {
+    client.thumbnail_request(
+        hoard_api::ItemId::new_v7(1, [7; 10]),
+        &format!("b3:{}", "0".repeat(64)),
+        ThumbnailSize::Small,
+    )
 }
 
 fn is_401(result: &Result<(), ClientError>) -> bool {
@@ -359,7 +442,7 @@ async fn many_requests_at_once_make_one_choice_and_no_challenge_is_used_twice() 
     let at_a = log.iter().filter(|l| l.starts_with(A)).count();
     assert_eq!(at_a, 21, "{log:?}");
 
-    s.route.network_changed();
+    s.network_changed();
     s.call().await.unwrap();
     let challenges = s.net.challenges.lock().unwrap().clone();
     assert_eq!(challenges.len(), 4);
@@ -377,6 +460,7 @@ async fn a_choice_under_way_when_the_network_changes_is_made_again() {
         // The address asked is another machine's on this network.
         net.put(A, Other);
         net.put(B, Ours);
+        net.moved();
         route.network_changed();
     });
     let (result, changed) = tokio::join!(s.call(), changed);
@@ -389,7 +473,7 @@ async fn a_choice_under_way_when_the_network_changes_is_made_again() {
 #[tokio::test]
 async fn a_change_of_network_asks_nothing_of_a_library_not_used_yet() {
     let s = setup(&[(A, Ours)]);
-    s.route.network_changed();
+    s.network_changed();
     assert_eq!(s.route.peek(), None);
     s.call().await.unwrap();
     assert_eq!(s.route.peek().unwrap().epoch, 1);
@@ -558,6 +642,98 @@ async fn a_media_request_carries_the_token_only_for_the_address_in_use() {
     assert!(!has_token(&request));
 }
 
+#[tokio::test]
+async fn a_held_media_request_loses_the_token_while_no_address_is_in_use() {
+    let s = setup(&[(A, Ours), (B, Nobody)]);
+    s.call().await.unwrap();
+    let mut held = s.media();
+    assert!(has_token(&held));
+
+    // Its holder is told as the choice begins, before anything has answered: nothing else
+    // runs on the core's one thread meanwhile.
+    let (net, route) = (s.net.clone(), s.route.clone());
+    let told = s.core.run(async move {
+        let mut chosen = route.watch();
+        chosen.borrow_and_update();
+        net.put(A, Nobody);
+        net.moved();
+        route.network_changed();
+        chosen.has_changed().unwrap() && chosen.borrow().is_none()
+    });
+    assert!(told.await.unwrap());
+    // Nor does it get the token back when the choice fails.
+    s.call().await.unwrap_err();
+    let url = held.url.clone();
+    assert!(s.client.readdress(&mut held));
+    assert!(!has_token(&held));
+    assert_eq!(held.url, url);
+    assert!(!s.client.readdress(&mut held));
+
+    s.net.put(B, Ours);
+    s.call().await.unwrap();
+    assert!(s.client.readdress(&mut held));
+    assert_eq!(held, s.media());
+    assert!(has_token(&held) && held.url.starts_with(B));
+}
+
+#[tokio::test]
+async fn a_401_the_app_got_is_heeded_only_when_the_address_passed_a_while_ago() {
+    let net = Net::new(&[(A, Ours), (B, Ours)]);
+    let core = paired_core(Core::paused(), &net, "late-401");
+    let seen = net.clone();
+    let runtime = core.parts().0;
+    let work = runtime.run(async move {
+        let client = core.active_client().unwrap();
+        client.revoke_my_device(DEVICE).await.unwrap();
+        seen.put(A, Stranger);
+        let refused = |address: &str| core.answered(format!("{address}/api/items/1"), 401);
+        // The token is on a request exactly while an address is in use.
+        let in_use = || has_token(&media(&client));
+
+        // The answer to a request made without a token, while the address was chosen.
+        refused(A);
+        assert!(in_use());
+        after(Duration::from_secs(9)).await;
+        refused(A);
+        assert!(in_use());
+        after(Duration::from_secs(2)).await;
+        // One from elsewhere says nothing of the address in use.
+        refused(B);
+        assert!(in_use());
+        refused(A);
+        assert!(!in_use());
+        client.revoke_my_device(DEVICE).await.unwrap();
+    });
+    work.await.unwrap();
+    assert_eq!(net.sent(), [A, B]);
+    assert_eq!(*net.leaks.lock().unwrap(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_choice_that_panics_fails_and_the_next_is_made() {
+    let s = setup(&[(A, Breaks)]);
+    for _ in 0..2 {
+        let result = tokio::time::timeout(HANG, s.call())
+            .await
+            .expect("the caller is told");
+        assert!(
+            matches!(result, Err(ClientError::Internal { .. })),
+            "{result:?}"
+        );
+    }
+    s.net.put(A, Ours);
+    s.call().await.unwrap();
+
+    let s = with(Core::paused(), &[(A, Ours)], Some(ID), BROKEN);
+    let result = tokio::time::timeout(HANG, s.call())
+        .await
+        .expect("the caller is told");
+    assert!(
+        matches!(result, Err(ClientError::Internal { .. })),
+        "{result:?}"
+    );
+}
+
 /// Waits a real hour between attempts: only what ends a wait lets a test go on.
 const HOUR: EventSettings = EventSettings {
     first_wait: Duration::from_secs(3600),
@@ -597,7 +773,7 @@ async fn a_change_of_network_has_a_waiting_stream_tried_at_once() {
     let (s, events, mut updates) = streaming(&[(A, Nobody)]);
     states(&mut updates, |c| matches!(c, Connection::Retrying { .. })).await;
     s.net.put(A, Ours);
-    s.route.network_changed();
+    s.network_changed();
     states(&mut updates, is_connected).await;
     assert_eq!(s.net.sent(), [A]);
     drop(events);
@@ -607,20 +783,14 @@ async fn a_change_of_network_has_a_waiting_stream_tried_at_once() {
 async fn a_stream_moves_to_another_address_and_stays_open_at_the_same() {
     let (s, events, mut updates) = streaming(&[(A, Ours), (B, Ours)]);
     states(&mut updates, is_connected).await;
-    let mut chosen = s.route.watch();
 
     // The same is chosen: the stream is left alone. That it was is known by the move after
     // it, which finds a single stream opened before.
-    chosen.borrow_and_update();
-    s.route.network_changed();
-    tokio::time::timeout(HANG, chosen.changed())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(s.route.peek().unwrap().address, A);
+    s.network_changed();
+    assert_eq!(s.chosen(2).await, A);
 
     s.net.put(A, Nobody);
-    s.route.network_changed();
+    s.network_changed();
     // Without being told that it is tried again.
     assert_eq!(
         states(&mut updates, is_connected).await,
@@ -636,16 +806,9 @@ async fn a_stream_that_falls_silent_has_an_address_chosen_again() {
     let (s, events, mut updates) = streaming(&[(A, Ours), (B, Ours)]);
     states(&mut updates, is_connected).await;
     s.net.put(A, Nobody);
-    let mut chosen = s.route.watch();
-    chosen.borrow_and_update();
     s.net.idle.notify_one();
     states(&mut updates, |c| matches!(c, Connection::Retrying { .. })).await;
-    tokio::time::timeout(HANG, chosen.changed())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(s.route.peek().unwrap().address, B);
-    s.net.take();
+    assert_eq!(s.chosen(2).await, B);
     drop(events);
 }
 
@@ -660,7 +823,7 @@ async fn an_unpaired_stream_waits_for_the_network_and_its_subscribers_stay() {
         "{seen:?}"
     );
     s.net.put(A, Ours);
-    s.route.network_changed();
+    s.network_changed();
     states(&mut updates, is_connected).await;
     assert_eq!(s.net.sent(), [A]);
     drop(events);
@@ -676,4 +839,93 @@ async fn an_answer_from_elsewhere_hurries_the_stream_and_is_not_shown() {
         states(&mut updates, is_connected).await,
         [Connection::Connected]
     );
+}
+
+#[tokio::test]
+async fn a_stream_refused_by_another_machine_is_tried_where_the_library_is() {
+    let s = with(Core::new().unwrap(), &[(A, Ours), (B, Ours)], Some(ID), "");
+    s.call().await.unwrap();
+    s.net.put(A, Stranger);
+    let events = EventStream::start_with(&s.core, s.client.clone(), HOUR);
+    let mut updates = events.subscribe();
+    let seen = states(&mut updates, |c| {
+        matches!(c, Connection::Connected | Connection::Ended { .. })
+    })
+    .await;
+    assert_eq!(seen.last(), Some(&Connection::Connected), "{seen:?}");
+    assert_eq!(s.net.sent(), [A, A, B]);
+}
+
+#[tokio::test]
+async fn a_stream_the_library_itself_refuses_ends() {
+    // Once more where the address is only as good as its last proof.
+    for (address, asked) in [(A, 2), (S, 1)] {
+        let (s, _events, mut updates) = streaming(&[(address, OursForbidding)]);
+        let seen = states(&mut updates, |c| {
+            matches!(c, Connection::Ended { .. } | Connection::Retrying { .. })
+        })
+        .await;
+        assert!(
+            matches!(
+                seen.last(),
+                Some(Connection::Ended {
+                    error: ClientError::Refused { status: 403, .. }
+                })
+            ),
+            "{seen:?}"
+        );
+        assert_eq!(s.net.sent().len(), asked);
+    }
+}
+
+/// Keeps every state of a shell.
+#[derive(Default)]
+struct Shells(Mutex<Vec<ShellConnection>>, Notify);
+
+impl ShellListener for Shells {
+    fn on_change(&self, state: ShellState) -> Result<(), ListenerError> {
+        self.0.lock().unwrap().push(state.connection);
+        self.1.notify_one();
+        Ok(())
+    }
+}
+
+impl Shells {
+    /// Every state up to the first that `last` accepts.
+    async fn until(&self, last: impl Fn(&ShellConnection) -> bool) -> Vec<ShellConnection> {
+        let reached = async {
+            loop {
+                let seen = self.0.lock().unwrap().clone();
+                if let Some(at) = seen.iter().position(&last) {
+                    return seen[..=at].to_vec();
+                }
+                self.1.notified().await;
+            }
+        };
+        tokio::time::timeout(HANG, reached)
+            .await
+            .unwrap_or_else(|_| panic!("not reached; seen {:?}", self.0.lock().unwrap()))
+    }
+}
+
+#[tokio::test]
+async fn an_answer_the_app_got_from_an_address_not_in_use_does_not_show_connecting() {
+    // The library is at the first address, and answers nothing but a proof there.
+    let net = Net::new(&[(A, OursDropping), (B, Nobody)]);
+    let core = paired_core(Core::new().unwrap(), &net, "elsewhere");
+    let shell = ShellModel::with_events(core.parts().0, core.parts().1, HOUR);
+    let shells = Arc::new(Shells::default());
+    shell.watch(shells.clone());
+    let before = shells
+        .until(|c| matches!(c, ShellConnection::Retrying { .. }))
+        .await
+        .len();
+    net.put(A, Ours);
+    core.answered(format!("{B}/api/items/1"), 200);
+    let seen = shells.until(|c| *c == ShellConnection::Connected).await;
+    assert!(
+        !seen[before..].contains(&ShellConnection::Connecting),
+        "{seen:?}"
+    );
+    assert_eq!(*net.leaks.lock().unwrap(), Vec::<String>::new());
 }

@@ -715,7 +715,9 @@ and the count of commands not yet answered, which quitting waits for with the ed
   reconnect (the same address chosen again leaves it alone), and what the apps were given to load files from
   ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)) is given
   again with the new address, through the listeners that gave it. A request for a file
-  made while no address is chosen names the last one and carries no token. A request that could
+  made while no address is chosen names the last one and carries no token, and one
+  already given is given again without it as a choice begins, and with it once an address
+  passes: what an app holds carries the token only for the address in use. A request that could
   not connect, or was answered 401 at a plain-HTTP address, is sent once more at the
   address then chosen, since the library did nothing with it; one that ran out of time
   is not. A 401 to the second is `DeviceRevoked`
@@ -727,7 +729,8 @@ and the count of commands not yet answered, which quitting waits for with the ed
   again. Anything else that does not pass, an address with no `prove` included, is no
   answer: the shell is `Retrying` and each retry chooses again. Each time the shell
   reads `GET /api/me` for a library that has an ID, the core merges the `addresses` it
-  gives into the ones it keeps, by [auth.md's rule](auth.md#choosing-an-address); a
+  gives into the ones it keeps, by [auth.md's rule](auth.md#choosing-an-address), the one
+  in use never dropped; a
   library with no ID kept stays at its one address. The platform may hold addresses back through an `AddressGate`
   (`async fn may_ask(address) -> Result<bool, ListenerError>`, given when the core is
   made; none means all may be asked). One that fails, for the reason in
@@ -958,8 +961,8 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   `Ready`, `Empty { kind }` (`Library` for All, `Place` for any other) or `Failed {
   reason, can_retry }`; the reason is `NoAnswer`, `Gone` (404), `NotAllowed` (403),
   `DeviceRevoked` (401), `SavedQueryWrong` (`invalid_query` from a smart collection),
-  `Refused { status, detail }` or `Failed { detail }`, and only `NoAnswer` and `Failed`
-  may be retried. `Failed` is the read that learns the counts; a later range that fails
+  `Refused { status, detail }` or `Failed { detail }`, and only `NoAnswer`,
+  `DeviceRevoked` ([not for good](#addresses)) and `Failed` may be retried. `Failed` is the read that learns the counts; a later range that fails
   leaves its tiles `Waiting`, asked for again at the next `show` that covers them.
   `sortable` is every built-in key in `BUILT_IN_KEYS`' order, each a `SortField { key,
   name, kind }` (`name` only for a custom field, which the app names otherwise), then the
@@ -1324,16 +1327,17 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   any event (a `job` included) or connection change, since the server tells a refusal
   once and no `items_changed` follows a refused item. An `existing` after a lost commit (shown as
   `Added`) waits the same way. A stream that ends (`Connection::Ended`, the server
-  refusing it with a 4xx such as a revoked device's 401) fails each row waiting on it
+  refusing it with a 4xx) fails each row waiting on it
   as `Failed { DeviceRevoked, can_retry: false }` (owner's choice, 2026-12-11, with
-  `upload-waits-ready`). `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
+  `upload-waits-ready`); through a paired library's `Connection::Unpaired`, which is
+  [not for good](#addresses), the rows wait on, and settle when the stream is back. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
   or a commit's answer was lost), `Interrupted` (the library no longer has the upload),
   `TooLarge` (413), `NotAllowed` (403), `DeviceRevoked` (401), `NotMedia` and
   `NotConvertible` (the library refused the file after its commit because it is not
   media Hoard takes, or because it could not read or convert it), `Refused { status,
   detail }` (another refusal) and `Failed { detail }`; `NoAnswer`, `Interrupted`,
-  `Failed` and an `Unreadable` file that failed while sending can be retried; a path
-  that could not be read at all, and the refusals, a 5xx included, cannot. A file that
+  `DeviceRevoked` of a row being sent, `Failed` and an `Unreadable` file that failed while sending can be retried; a path
+  that could not be read at all, and the other refusals, a 5xx included, cannot. A file that
   fails while it is sent (unreadable, or changed) has its upload deleted, best effort,
   so a retry uploads it afresh. A row remembers the length and modification time of the file its upload was made from; a retry that finds the file changed since drops the held upload and makes a new one. A commit answered 408 or 429 is `NoAnswer` and can be
   retried; it did not make the item. A commit
@@ -1774,7 +1778,8 @@ overflows). The
 wait goes back to 1 second only once a stream has stayed open for the longest wait, so a
 server that accepts and drops at once is still backed off from (owner's choice,
 2026-12-15, with `stream-hardening`). It stops only on a 4xx answer other than 408 and
-429; a 408 or 429 is retried with the usual backoff
+429, and a paired library's over plain HTTP only when the address then chosen again
+refuses it too, with no stream open between: another machine may have answered; a 408 or 429 is retried with the usual backoff
 (owner's choice, 2026-12-15). A stream that ends or is lost, a 5xx, a refused
 connection, an answer that is not `text/event-stream` and a body silent past the idle
 limit are all retried.
@@ -1805,8 +1810,10 @@ some requests of the core's making itself (thumbnails, a player's), and says so 
 `HoardCore::answered(url, status)`, which finds the library by any of its addresses (a
 scheme's own port written or not) and ignores any other. An answer from an address that
 is not the one in use may be another machine's: it hurries the next attempt by the same
-rule, and `Retrying` stays. A 401 from the one in use has an address chosen again and
-counts as no answer.
+rule, and `Retrying` stays. A 401 never counts as an answer. From the one in use it has an
+address chosen again, but only when that one passed more than 10 seconds ago: the app may
+have sent the request without the token, while an address was being chosen, and the
+library itself answers that with a 401.
 
 An event whose `data` is not a `ServerEvent` is skipped; its `id` still counts for
 resuming. An `id` whose value holds a byte outside printable ASCII (0x20 to 0x7E) is

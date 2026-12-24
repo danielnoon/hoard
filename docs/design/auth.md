@@ -227,7 +227,8 @@ HTTPS with a pinned certificate;
   library's here. It is no answer from that address, and never ends anything.
 - **A 401 at a plain-HTTP address** is not believed by itself: another machine may have
   answered. An address is chosen again, and if one passes the request is sent once more
-  there; a 401 to that is believed. A library that removed the device cannot prove
+  there; a 401 to that is believed. The event stream does the same with any
+  other refusal that would end it. A library that removed the device cannot prove
   itself to it any more, which is the case above: no match, with the device's own
   `library_id` (owner's choice, 2026-12-23;
   [decision 0093](../decisions/0093-a-401-is-believed-from-an-address-that-just-proved-itself.md)). A 401 at an `https://` address is believed at
@@ -259,7 +260,7 @@ again when it starts, when a request cannot connect or runs out of time, and whe
 platform says the network changed. It reads the library's current addresses
 (`addresses`, in `GET /api/me`) each time it connects, and keeps them, in the library's
 order, followed by those it had that the library did not name, eight at most, the
-longest unnamed dropped first: a library whose Tailscale is down for a moment does not
+longest unnamed dropped first, but never the one in use, which then takes the last place: a library whose Tailscale is down for a moment does not
 make its devices forget that address, and an address that is no longer the library's
 costs nothing, since all are asked at once and none gets the token unproved
 ([core.md](core.md#addresses)).

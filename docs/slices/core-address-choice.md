@@ -77,22 +77,16 @@ By the owner, 2026-12-23, with this plan:
 
 ## State
 
-Approved by the owner, 2026-12-23. All ten steps are built. The core's tests are in
-`src/route/tests.rs`, `tests/addresses.rs` and `tests/libraries.rs`. The Kotlin was read
-and not built: Android's and GNOME's builds are CI's.
+Approved by the owner, 2026-12-23. All ten steps are built, and the nine findings of the
+review of 2026-12-23 are fixed, each with its test (`src/route/tests.rs`,
+`tests/addresses.rs`, and the unit tests of `upload_queue/records.rs` and
+`grid/records.rs`). The Kotlin was read and not built: Android's and GNOME's builds are
+CI's.
+
+A refused connection counts as asked. Left as it is: `network_changed()` called faster
+than a choice can end holds the choice off; the Android app calls it only for a real
+change.
 
 ## Next step
 
-The orchestrator's checks: the core's tests rerun and pass; a refused connection counts as asked, as built. The review on the extra-large model is done (2026-12-23). To fix, each with its test, then report:
-
-1. **Held media requests keep the token once a choice begins or fails.** `Route::watch` tells its followers when a choice begins as well as when an address passed (its value is `None` while nothing is in use), and `readdress` takes the token off a held request while nothing is in use, leaving its address. When an address passes both are given again. A thumbnail or file handed to an app is so never one that carries the token to an address that is not in use. `moved` in `events` ignores `None`. core.md says it.
-2. **A late 401 to a request without a token must not start choice after choice.** With 1, an app may send such requests during a choice, and the library itself answers them 401. `answered(url, 401)` doubts the address only when it passed more than 10 seconds ago (a named constant, tested on the paused clock); it never counts as an answer.
-3. **"No longer paired" is not for good in the upload list and the grid either.** `wait.rs`: rows waiting for their item keep waiting through `Connection::Unpaired` and settle when the stream is back. `DeviceRevoked` of a sending row and of a grid's read can be retried. A client with one fixed address ends as before.
-4. **A refusal of the stream by another machine ends it for good.** Over a route and plain HTTP, a final 4xx other than 401 has the address chosen again and the stream tried again; it is `Ended` only when the address then chosen refuses it too, with no stream open between. As decision 0093 has it for a 401. core.md, "It stops only on".
-5. **The merge** never drops the address in use: when eight others would push it out, it takes the last place. auth.md and core.md say it.
-6. **A replaced entry with no ID** is revoked through a route that has the new library's ID, so that an `https://` address must give it.
-7. **A panic in the choosing task** (a gate's or a client's) ends the choice as failed, so that who waits is told.
-8. The module comment of `api/mod.rs` ("does no retrying").
-9. Tests that do not show their check: nothing is read again when a grid and a viewer are given another address (look at the network's log); a library with no ID keeps its one address through a `me`; `HoardCore::answered` from an address not in use does not show `Connecting`; every route test asserts its list of leaked tokens, and the fake network voids what passed when the network changes, not at the next `prove`.
-
-Left as it is: `network_changed()` called faster than a choice can end holds the choice off; the Android app calls it only for a real change.
+The orchestrator's check of the fixes, then `finish-slice`.

@@ -17,6 +17,7 @@ use hoard_api::ServerEvent;
 use tokio::sync::futures::Notified;
 use tokio::sync::{Notify, broadcast, watch};
 
+use crate::addresses::is_https;
 use crate::api::{ApiClient, ClientError};
 use crate::backoff::{Jitter, LONGEST_WAIT, SHORTEST_FIRST_WAIT};
 use crate::http::{Body, HttpError};
@@ -395,6 +396,9 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
     let mut jitter = Jitter::new();
     // Whether an answer to another request may cut the next wait short.
     let mut may_hurry = true;
+    // Whether the stream was refused, other than with a 401, since it was last open: the
+    // address has been chosen again since.
+    let mut refused = false;
     let mut network = client.route().map(|route| route.watch_network());
     loop {
         let answers = shared.shared.answers.load(Ordering::SeqCst);
@@ -404,8 +408,10 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
             network.borrow_and_update();
         }
         let mut did_open = false;
-        let error = match client.open_events(last_id.as_deref()).await {
-            Ok((mut body, passed)) => {
+        let (opened, passed) = client.open_events(last_id.as_deref()).await;
+        let error = match opened {
+            Ok(mut body) => {
+                refused = false;
                 shared.set_connection(Connection::Connected);
                 did_open = true;
                 let opened = tokio::time::Instant::now();
@@ -445,6 +451,16 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
             shared.set_connection(Connection::Unpaired { error });
             // The route, and what it is told by, lives as long as the client.
             let _ = network.changed().await;
+            continue;
+        }
+        if let (Some(route), Some(passed)) = (client.route(), &passed)
+            && is_final(&error)
+            && !is_https(&passed.address)
+            && !refused
+        {
+            // Another machine may have said so: it is believed from the address chosen now.
+            refused = true;
+            route.doubt(passed.epoch);
             continue;
         }
         if is_final(&error) {

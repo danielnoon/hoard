@@ -8,9 +8,11 @@
 
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use hoard_api::ErrorCode;
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 use crate::addresses::{self, AddressGate, Choice, NotPassed};
 use crate::api::{ClientError, DeviceToken};
@@ -42,7 +44,7 @@ pub(crate) struct Route {
     state: Mutex<State>,
     /// Sent whenever a choice ends, whether an address passed or none did.
     ended: watch::Sender<()>,
-    /// The address that passed at the last choice at which one did.
+    /// The address in use; `None` while there is none.
     chosen: watch::Sender<Option<Passed>>,
     /// Counts the changes of network.
     network: watch::Sender<u64>,
@@ -70,8 +72,16 @@ enum Phase {
     Choosing {
         _task: Task,
     },
-    Passed(Passed),
+    Passed {
+        passed: Passed,
+        at: Instant,
+    },
 }
+
+/// How long ago an address must have passed for a 401 the app got to put it in doubt. The
+/// app may have sent the request without the token, while an address was being chosen, and
+/// the library itself then answers so: heeding that would make choice after choice.
+const SETTLED: Duration = Duration::from_secs(10);
 
 impl Route {
     /// A route among `addresses`, at least one; `last` is the address to name until one
@@ -126,7 +136,7 @@ impl Route {
             let mut ended = {
                 let mut state = self.lock();
                 match &state.phase {
-                    Phase::Passed(passed) => return Ok(passed.clone()),
+                    Phase::Passed { passed, .. } => return Ok(passed.clone()),
                     Phase::Choosing { .. } => {}
                     Phase::None => match &state.failure {
                         // Of a choice this call waited for.
@@ -147,7 +157,7 @@ impl Route {
     /// The address in use, if one is.
     pub(crate) fn peek(&self) -> Option<Passed> {
         match &self.lock().phase {
-            Phase::Passed(passed) => Some(passed.clone()),
+            Phase::Passed { passed, .. } => Some(passed.clone()),
             _ => None,
         }
     }
@@ -162,7 +172,18 @@ impl Route {
     /// address, they make one choice.
     pub(crate) fn doubt(self: &Arc<Self>, epoch: u64) {
         let mut state = self.lock();
-        if matches!(&state.phase, Phase::Passed(passed) if passed.epoch == epoch) {
+        if matches!(&state.phase, Phase::Passed { passed, .. } if passed.epoch == epoch) {
+            self.begin(&mut state);
+        }
+    }
+
+    /// The app was answered 401 at `address`, by a request that may have had no token: it is
+    /// doubted when it is the address in use and passed longer than [`SETTLED`] ago.
+    pub(crate) fn doubt_if_settled(self: &Arc<Self>, address: &str) {
+        let mut state = self.lock();
+        if matches!(&state.phase, Phase::Passed { passed, at }
+            if passed.address == address && at.elapsed() > SETTLED)
+        {
             self.begin(&mut state);
         }
     }
@@ -180,7 +201,8 @@ impl Route {
         self.network.send_modify(|count| *count += 1);
     }
 
-    /// Told at each choice at which an address passed, the same as before or another.
+    /// Told of the address in use at each choice at which one passed, the same as before or
+    /// another; and, as a choice begins, that none is, which it stays when none passes.
     pub(crate) fn watch(&self) -> watch::Receiver<Option<Passed>> {
         self.chosen.subscribe()
     }
@@ -201,7 +223,9 @@ impl Route {
     pub(crate) fn address_media(&self, mut request: HttpRequest) -> HttpRequest {
         let state = self.lock();
         match &state.phase {
-            Phase::Passed(passed) => address(&mut request, &passed.address, Some(self.token())),
+            Phase::Passed { passed, .. } => {
+                address(&mut request, &passed.address, Some(self.token()));
+            }
             _ => address(&mut request, &state.last, None),
         }
         request
@@ -216,11 +240,20 @@ impl Route {
     fn begin(self: &Arc<Self>, state: &mut State) {
         state.epoch += 1;
         let (route, epoch, addresses) = (self.clone(), state.epoch, state.addresses.clone());
+        let chooser = self.clone();
+        // A task of its own, so that one that panics, in the platform's gate or its client,
+        // ends the choice as failed.
+        let choice = self
+            .core
+            .run(async move { chooser.choose(&addresses).await });
         let task = self.core.spawn(async move {
-            let choice = route.choose(&addresses).await;
-            route.end(epoch, choice);
+            let result = choice.await.unwrap_or_else(|failed| Err(failed.into()));
+            route.end(epoch, result);
         });
         state.phase = Phase::Choosing { _task: task };
+        // Under the lock, as is what `end` sends, so that they are told in their order.
+        self.chosen
+            .send_if_modified(|chosen| chosen.take().is_some());
     }
 
     async fn choose(&self, addresses: &[String]) -> Result<String, ClientError> {
@@ -263,27 +296,23 @@ impl Route {
                 Ok(address) => {
                     let passed = Passed { address, epoch };
                     state.last.clone_from(&passed.address);
-                    state.phase = Phase::Passed(passed.clone());
-                    Some(passed)
+                    state.phase = Phase::Passed {
+                        passed: passed.clone(),
+                        at: Instant::now(),
+                    };
+                    self.chosen.send_replace(Some(passed));
+                    true
                 }
                 Err(error) => {
                     state.phase = Phase::None;
                     state.failures += 1;
                     state.failure = Some(error);
-                    None
+                    false
                 }
             }
         };
-        if let Some(passed) = chosen {
+        if chosen {
             (self.on_chosen)(self);
-            self.chosen.send_if_modified(|latest| {
-                // A later choice may have ended since.
-                let newer = latest.as_ref().is_none_or(|l| l.epoch < passed.epoch);
-                if newer {
-                    *latest = Some(passed);
-                }
-                newer
-            });
         }
         self.ended.send_replace(());
     }

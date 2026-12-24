@@ -240,7 +240,7 @@ pub(super) fn failure_of_client(error: &ClientError) -> (UploadFailure, bool) {
         } => (UploadFailure::NoAnswer, true),
         ClientError::Refused { status: 413, .. } => (UploadFailure::TooLarge, false),
         ClientError::Refused { status: 403, .. } => (UploadFailure::NotAllowed, false),
-        ClientError::Refused { status: 401, .. } => (UploadFailure::DeviceRevoked, false),
+        ClientError::Refused { status: 401, .. } => (UploadFailure::DeviceRevoked, true),
         ClientError::Refused {
             status, message, ..
         } => (
@@ -370,7 +370,7 @@ mod tests {
             (
                 UploadError::Ended(refused(401)),
                 UploadFailure::DeviceRevoked,
-                false,
+                true,
             ),
             (
                 UploadError::Ended(refused(400)),
@@ -426,6 +426,11 @@ mod tests {
         assert_eq!(
             failure_of_commit(&refused(403)),
             (UploadFailure::NotAllowed, false)
+        );
+        // The library may be at another address, or this network another machine's.
+        assert_eq!(
+            failure_of_client(&refused(401)),
+            (UploadFailure::DeviceRevoked, true)
         );
         assert_eq!(
             failure_of_client(&refused(409)),

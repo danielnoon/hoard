@@ -251,10 +251,7 @@ async fn wait(
                 Update::Event(ServerEvent::Reset)
                 | Update::Connection(Connection::Connected | Connection::Retrying { .. }),
             )) => Pick::All,
-            Input::Update(
-                Some(Update::Connection(Connection::Ended { .. } | Connection::Unpaired { .. }))
-                | None,
-            ) => {
+            Input::Update(Some(Update::Connection(Connection::Ended { .. })) | None) => {
                 // The server refused the stream, as it does a revoked device.
                 let mut ended: Vec<Waiting> = std::mem::take(&mut rows);
                 while let Some(waiting) = inner.leave(&key, &mut added) {
@@ -276,7 +273,8 @@ async fn wait(
                 }
                 return;
             }
-            // Any other update still makes the reads owed.
+            // Any other update still makes the reads owed. Through `Unpaired` the rows wait
+            // on: the stream is tried again when the network changes.
             Input::Update(Some(_)) => Pick::Nothing,
         };
         read(&inner, &mut rows, &pick).await;

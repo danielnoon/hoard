@@ -3,7 +3,9 @@
 //!
 //! A call sends its request through the trait, decodes a success as the operation's
 //! `hoard-api` type, and reads any other status as [`ClientError::Refused`] with the
-//! server's [`ErrorCode`]. The client does no retrying and no logging.
+//! server's [`ErrorCode`]. The client does no logging, and no retrying but one: a request
+//! the library did nothing with is sent once more when a paired library's address was
+//! chosen again for it ([`ApiClient::send_where_chosen`]).
 
 use std::fmt;
 use std::future::Future;
@@ -304,7 +306,7 @@ impl ApiClient {
         }
     }
 
-    /// Told at each choice of an address, for who holds requests to
+    /// Told as an address is chosen and as it falls out of use, for who holds requests to
     /// [`ApiClient::readdress`]; `None` when there is nothing to choose.
     pub(crate) fn watch_address(&self) -> Option<watch::Receiver<Option<Passed>>> {
         self.route().map(|route| route.watch())
@@ -312,17 +314,16 @@ impl ApiClient {
 
     /// Gives `request`, one of [`ApiClient::file_request`] or
     /// [`ApiClient::thumbnail_request`], the address now in use and the token; whether
-    /// that changed it. While no address is in use it is left as it is.
+    /// that changed it. While no address is in use it keeps its own and loses the token.
     pub(crate) fn readdress(&self, request: &mut HttpRequest) -> bool {
-        let Some((route, passed)) = self.route().and_then(|route| Some((route, route.peek()?)))
-        else {
+        let Some(route) = self.route() else {
             return false;
         };
         // Its path, which no address has a part of.
         let Some(path) = request.url.rfind("/api/items/") else {
             return false;
         };
-        let bare = HttpRequest {
+        let mut now = HttpRequest {
             url: request.url[path..].to_owned(),
             headers: request
                 .headers
@@ -332,7 +333,10 @@ impl ApiClient {
                 .collect(),
             ..request.clone()
         };
-        let now = route.address(bare, &passed);
+        match route.peek() {
+            Some(passed) => now = route.address(now, &passed),
+            None => route::address(&mut now, &request.url[..path], None),
+        }
         let changed = *request != now;
         *request = now;
         changed

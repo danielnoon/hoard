@@ -3,20 +3,22 @@
 //! is tested apart (`src/route/tests.rs`).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hoard_api::Me;
+use hoard_api::{API_VERSION, Item, Me, ServerInfo};
 use hoard_core::addresses::AddressGate;
 use hoard_core::api::{ApiClient, ClientError};
 use hoard_core::grid::{GridListener, GridState, Thumbnails, Tile};
 use hoard_core::http::testing::{HANG, proof_answer};
 use hoard_core::http::{
     HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead, OpenResponse,
-    ReqwestHttpClient, StreamTimeouts,
+    ReqwestHttpClient, ResponseBody, StreamTimeouts,
 };
 use hoard_core::libraries::{HoardCore, LibrariesListener, LibrariesState};
 use hoard_core::listener::ListenerError;
+use hoard_core::pairing;
 use hoard_core::query::TextUnits;
 use hoard_core::secrets::{MemorySecretStore, SecretStore};
 use hoard_core::shell::{
@@ -25,6 +27,7 @@ use hoard_core::shell::{
 use hoard_core::upload_queue::{AddOptions, UploadRowState};
 use hoard_core::uploads::UploadSettings;
 use hoard_core::viewer::{ViewerFile, ViewerListener, ViewerState};
+use tokio::sync::watch;
 
 mod support;
 use support::Harness;
@@ -33,6 +36,7 @@ use support::scratch::Scratch;
 const A: &str = "http://a.test:4673";
 const B: &str = "http://b.test:4673";
 const C: &str = "http://c.test:4673";
+const S: &str = "https://s.test";
 
 /// What is at an address.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +72,31 @@ struct Net {
     named: Mutex<Vec<String>>,
     /// The next this many PATCHes go through, and then the machine asked is gone.
     patches: Mutex<Option<usize>>,
+    /// While set, a read of an item answers it as processing.
+    processing: AtomicBool,
+    /// Counts the times every stream open was cut.
+    cut: watch::Sender<u64>,
+}
+
+/// A stream's body, which is lost when the network cuts it.
+struct Cuttable {
+    inner: Arc<dyn ResponseBody>,
+    cut: tokio::sync::Mutex<watch::Receiver<u64>>,
+}
+
+#[async_trait::async_trait]
+impl ResponseBody for Cuttable {
+    async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+        let mut cut = self.cut.lock().await;
+        tokio::select! {
+            _ = cut.changed() => Err(HttpError::ConnectionLost { detail: "cut".into() }),
+            chunk = self.inner.next_chunk() => chunk,
+        }
+    }
+
+    fn release(&self) {
+        self.inner.release();
+    }
 }
 
 impl Net {
@@ -80,6 +109,8 @@ impl Net {
             leaks: Mutex::default(),
             named: Mutex::default(),
             patches: Mutex::default(),
+            processing: AtomicBool::new(false),
+            cut: watch::Sender::new(0),
         };
         for (address, machine) in machines {
             net.put(address, machine.clone());
@@ -151,6 +182,12 @@ impl Net {
     }
 }
 
+/// Whether `path` is of an item itself, and of nothing under it.
+fn is_item(path: &str) -> bool {
+    let id = path.strip_prefix("/api/items/");
+    id.is_some_and(|id| !id.contains('/'))
+}
+
 fn answer(status: u16, body: String) -> HttpResponse {
     HttpResponse {
         head: HttpResponseHead {
@@ -175,6 +212,15 @@ impl HttpClient for Net {
                 let body = proof_answer("cd".repeat(32), id, request.body);
                 return Ok(answer(200, body));
             }
+            Hoard(id) if seen.path == "/api/server-info" => {
+                let info = ServerInfo {
+                    api_version: API_VERSION,
+                    server_version: "9".into(),
+                    library_name: "other".into(),
+                    library_id: id,
+                };
+                return Ok(answer(200, serde_json::to_string(&info).unwrap()));
+            }
             _ => {
                 let body = r#"{"code":"unauthenticated","message":"who?"}"#;
                 return Ok(answer(401, body.into()));
@@ -188,6 +234,13 @@ impl HttpClient for Net {
             let mut me: Me = serde_json::from_slice(&response.body).unwrap();
             me.addresses = self.named.lock().unwrap().clone();
             response.body = serde_json::to_vec(&me).unwrap();
+        } else if is_item(&seen.path)
+            && response.head.status == 200
+            && self.processing.load(Ordering::SeqCst)
+        {
+            let mut item: Item = serde_json::from_slice(&response.body).unwrap();
+            item.processing = true;
+            response.body = serde_json::to_vec(&item).unwrap();
         }
         Ok(response)
     }
@@ -202,7 +255,14 @@ impl HttpClient for Net {
             panic!("the stream was asked of {machine:?}");
         };
         request.url = format!("{base}{}", seen.path);
-        self.inner.open(request, timeouts).await
+        let opened = self.inner.open(request, timeouts).await?;
+        Ok(OpenResponse {
+            head: opened.head,
+            body: Arc::new(Cuttable {
+                inner: opened.body,
+                cut: tokio::sync::Mutex::new(self.cut.subscribe()),
+            }),
+        })
     }
 }
 
@@ -529,24 +589,33 @@ async fn a_grid_and_a_viewer_give_their_requests_again_with_the_new_address() {
     grid.watch(grids.clone());
     viewer.watch(viewers.clone());
     let version = grid.state().tiles_version;
+    let before = net.log().len();
 
     net.put(A, Nobody);
     core.network_changed();
     eventually("the grid's listener is told", || {
-        (grids.all().last()?.tiles_version > version).then_some(())
+        let tiles: Vec<_> = grid.tiles(0, 2).iter().filter_map(thumbnails).collect();
+        let given = |t: &Thumbnails| is_for(&t.small, B) && is_for(&t.large, B);
+        let told = grids.all().last()?.tiles_version;
+        (tiles.len() == 2 && tiles.iter().all(given) && told > version).then_some(())
     })
     .await;
-    let tiles: Vec<_> = grid.tiles(0, 2).iter().filter_map(thumbnails).collect();
-    assert_eq!(tiles.len(), 2);
-    for tile in &tiles {
-        assert!(is_for(&tile.small, B) && is_for(&tile.large, B), "{tile:?}");
-    }
     eventually("the viewer's listener is told", || {
         let state = viewers.all().last()?.clone();
         let thumbnail = state.item.clone()?.thumbnail?;
         (is_for(&file(&state)?.request, B) && is_for(&thumbnail.large, B)).then_some(())
     })
     .await;
+    // Neither the place nor an item was read for it, by the time the shell has read what it
+    // does whenever the stream is opened.
+    let log = eventually("the shell's reads at the new address", || {
+        let log = net.log().split_off(before);
+        let read = |path: &str| log.iter().any(|s| s.address == B && s.path.contains(path));
+        (read("/api/places/inbox/") && read("/api/collections")).then_some(log)
+    })
+    .await;
+    let read = |path: &str| log.iter().any(|s| s.path.starts_with(path));
+    assert!(!read("/api/places/all/") && !read("/api/items/"), "{log:?}");
     net.check();
     harness.stop().await;
 }
@@ -589,6 +658,12 @@ async fn the_addresses_a_library_names_are_merged_into_those_kept() {
     let new: Vec<String> = (1..=6).map(|n| format!("http://n{n}.test")).collect();
     net.name(&new.iter().map(String::as_str).collect::<Vec<_>>());
     let expected: Vec<&str> = new.iter().map(String::as_str).chain([A, C]).collect();
+    assert_eq!(read().await, expected);
+
+    // But never the one in use, which takes the last place.
+    let new: Vec<String> = (1..=8).map(|n| format!("http://m{n}.test")).collect();
+    net.name(&new.iter().map(String::as_str).collect::<Vec<_>>());
+    let expected: Vec<&str> = new[..7].iter().map(String::as_str).chain([A]).collect();
     assert_eq!(read().await, expected);
     net.check();
     harness.stop().await;
@@ -645,31 +720,53 @@ async fn an_upload_goes_on_at_the_new_address_from_where_it_was() {
 }
 
 #[tokio::test]
-async fn a_401_the_app_got_has_an_address_chosen_again() {
+async fn a_row_waiting_for_its_item_waits_through_no_longer_paired() {
     let harness = Harness::start().await;
     let library = Library(harness.base());
-    let net = Net::new(&[(A, library.clone()), (B, library)]);
-    net.name(&[A, B]);
+    let net = Net::new(&[(A, library.clone())]);
+    net.name(&[A]);
     let device = Device::on(net.clone());
     let core = device.core();
-    core.pair(link(&harness, &[A, B]).await, "Phone".into())
+    let entry = core
+        .pair(link(&harness, &[A]).await, "Phone".into())
         .await
         .unwrap();
     let shell = watched(&core);
     connected(&shell).await;
+    net.processing.store(true, Ordering::SeqCst);
+    let path = device.dir.path().join("a.png");
+    std::fs::write(&path, support::png(b"a")).unwrap();
+    let queue = core.uploads();
+    queue
+        .add(
+            vec![path.to_string_lossy().into_owned()],
+            AddOptions::default(),
+        )
+        .unwrap();
+    eventually("the row waits for its item", || {
+        let rows = queue.state().rows;
+        let waits = matches!(rows.first()?.state, UploadRowState::Processing { .. });
+        let read = net.log().iter().any(|s| s.path.starts_with("/api/items/"));
+        (waits && read).then_some(())
+    })
+    .await;
 
-    // From an address that is not the one in use, it says nothing of that one.
-    core.answered(format!("{B}/api/items/1/files/2"), 401);
-    let blob = format!("b3:{}", "0".repeat(64));
-    let request = core
-        .active_client()
-        .unwrap()
-        .file_request(harness.add_item().await, &blob);
-    assert!(is_for(&request, A), "{request:?}");
-    net.put(A, Hoard("another".into()));
-    core.answered(format!("{A}/api/items/1/files/2"), 401);
-    eventually("the other address", || {
-        (core.state().libraries[0].address == B).then_some(())
+    net.put(A, Hoard(entry.id));
+    core.network_changed();
+    net.cut.send_modify(|cuts| *cuts += 1);
+    connection(&shell, "removed", |c| {
+        *c == ShellConnection::Ended {
+            reason: ConnectionEnd::DeviceRevoked,
+        }
+    })
+    .await;
+    net.processing.store(false, Ordering::SeqCst);
+    net.put(A, library);
+    core.network_changed();
+    eventually("the row settles", || {
+        let state = queue.state().rows.first()?.state.clone();
+        assert!(!matches!(state, UploadRowState::Failed { .. }), "{state:?}");
+        matches!(state, UploadRowState::Added { item: Some(_) }).then_some(())
     })
     .await;
     net.check();
@@ -725,5 +822,67 @@ async fn a_replaced_device_is_revoked_wherever_the_library_proves_itself() {
     };
     assert!(asked(A) && asked(B), "{log:?}");
     net.check();
+    harness.stop().await;
+}
+
+/// Lists a library kept from before there were IDs, at `address`, with a device paired
+/// with `harness`. Its client reaches the server itself.
+async fn kept_without_an_id(device: &Device, harness: &Harness, address: &str) -> ApiClient {
+    let http: Arc<dyn HttpClient> = Arc::new(ReqwestHttpClient::new());
+    let link = pairing::parse(&link(harness, &[&harness.base()]).await).unwrap();
+    let paired = pairing::pair(http.clone(), None, &link, "Old".into())
+        .await
+        .unwrap();
+    let file = serde_json::json!({"version": 1, "active": address, "libraries": [{
+        "base": address, "name": "lounge", "user_name": "ann", "device_name": "Old",
+        "device_id": paired.device.id, "role": "admin"
+    }]});
+    let dir = device.dir.path().join("device");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("libraries.json"), file.to_string()).unwrap();
+    device
+        .secrets
+        .set(
+            pairing::token_key(address),
+            paired.token.as_str().to_owned(),
+        )
+        .unwrap();
+    ApiClient::with_token(http, harness.base(), paired.token)
+}
+
+#[tokio::test]
+async fn a_library_with_no_id_keeps_its_one_address() {
+    let harness = Harness::start().await;
+    let net = Net::new(&[(A, Library(harness.base()))]);
+    net.name(&[B, C]);
+    let device = Device::on(net.clone());
+    kept_without_an_id(&device, &harness, A).await;
+    let core = device.core();
+    connected(&watched(&core)).await;
+    assert!(net.log().iter().any(|s| s.path == "/api/me"));
+    assert_eq!(core.state().libraries[0].addresses, [A]);
+    net.check();
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_replaced_device_with_no_id_kept_is_revoked_only_where_the_new_id_is_given() {
+    let harness = Harness::start().await;
+    // At the old entry's https address there is another library now.
+    let net = Net::new(&[(S, Hoard("0".repeat(32))), (B, Library(harness.base()))]);
+    let device = Device::on(net.clone());
+    let old = kept_without_an_id(&device, &harness, S).await;
+    let core = device.core();
+    core.pair(link(&harness, &[B, S]).await, "New".into())
+        .await
+        .unwrap();
+    assert_eq!(core.state().libraries.len(), 1);
+    eventually("a request with the old token", || {
+        let log = net.log();
+        log.iter().any(|s| s.has_token).then_some(())
+    })
+    .await;
+    net.check();
+    revoked(&old).await;
     harness.stop().await;
 }

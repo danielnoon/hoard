@@ -14,7 +14,7 @@ use serde::Serialize;
 use super::{ApiClient, ClientError, json_body};
 use crate::events::{EVENTS_HEAD_TIMEOUT, EVENTS_IDLE_TIMEOUT};
 use crate::http::HttpMethod::{Delete, Get, Head, Options, Patch, Post, Put};
-use crate::http::{Body, HttpHeader, HttpRequest, HttpResponse, StreamTimeouts};
+use crate::http::{Body, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead, StreamTimeouts};
 use crate::route::Passed;
 use crate::uploads::{TusOptions, UploadId, UploadMetadata, UploadState};
 
@@ -513,15 +513,15 @@ impl ApiClient {
     /// returns its body for the caller to read. Any other answer than a stream is an
     /// error, and its body is released.
     pub async fn events(&self, last_event_id: Option<&str>) -> Result<Body, ClientError> {
-        Ok(self.open_events(last_event_id).await?.0)
+        self.open_events(last_event_id).await.0
     }
 
-    /// [`ApiClient::events`], with the address the stream was opened at when the client
-    /// chooses among a library's.
+    /// [`ApiClient::events`], with the address that answered when the client chooses among
+    /// a library's and one did, whether with a stream or a refusal.
     pub(crate) async fn open_events(
         &self,
         last_event_id: Option<&str>,
-    ) -> Result<(Body, Option<Passed>), ClientError> {
+    ) -> (Result<Body, ClientError>, Option<Passed>) {
         let mut headers = vec![HttpHeader::new("accept", "text/event-stream")];
         if let Some(id) = last_event_id {
             headers.push(HttpHeader::new("last-event-id", id));
@@ -535,7 +535,14 @@ impl ApiClient {
             let opened = self.http.open(request, timeouts).await?;
             Ok((opened.head, Body::new(opened.body)))
         };
-        let ((head, mut body), passed) = self.send_where_chosen(request, open).await?;
+        match self.send_where_chosen(request, open).await {
+            Ok(((head, body), passed)) => (Self::stream_of(head, body).await, passed),
+            Err(error) => (Err(error), None),
+        }
+    }
+
+    /// The event stream `body` is, if `head` says so; else the failure, `body` released.
+    async fn stream_of(head: HttpResponseHead, mut body: Body) -> Result<Body, ClientError> {
         let status = head.status;
         if (200..300).contains(&status) {
             let is_stream = head.header_values("content-type").next().is_some_and(|v| {
@@ -548,7 +555,7 @@ impl ApiClient {
                     detail: "the answer is not a text/event-stream".to_owned(),
                 });
             }
-            return Ok((body, passed));
+            return Ok(body);
         }
         // What was read before a failure still says what the refusal was.
         let mut read = Vec::new();
@@ -651,7 +658,7 @@ impl ApiClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::http::{HttpHeader, HttpResponseHead};
+    use crate::http::HttpHeader;
 
     fn response(value: &str) -> HttpResponse {
         HttpResponse {

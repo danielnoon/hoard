@@ -128,19 +128,21 @@ pub enum Run {
     Elsewhere,
 }
 
-/// The run of the grid of `state`: a search is its place's only while it is not widened
-/// to everywhere.
+/// The run of the grid of `state`.
 pub fn run_of(state: &GridState) -> Run {
-    if state
+    let everywhere = state
         .search
         .as_ref()
-        .is_some_and(|search| search.everywhere)
-    {
-        return Run::Elsewhere;
-    }
-    match state.place {
-        Place::Inbox => Run::Inbox,
-        Place::Trash => Run::Trash,
+        .is_some_and(|search| search.everywhere);
+    run_at(state.place, everywhere)
+}
+
+/// The run of `place`: a search is its place's only while it is not widened to
+/// `everywhere`.
+fn run_at(place: Place, everywhere: bool) -> Run {
+    match place {
+        Place::Inbox if !everywhere => Run::Inbox,
+        Place::Trash if !everywhere => Run::Trash,
         _ => Run::Elsewhere,
     }
 }
@@ -554,6 +556,16 @@ mod tests {
         assert_eq!(action_failure(&failed(), Change::Trash, None, true), None);
         assert!(undo_failure(&failed(), Change::Restore, None, true).is_some());
         assert_eq!(undo_failure(&failed(), Change::Restore, None, false), None);
+    }
+
+    #[test]
+    fn a_search_is_its_places_run_only_in_its_own_scope() {
+        assert_eq!(run_at(Place::Inbox, false), Run::Inbox);
+        assert_eq!(run_at(Place::Inbox, true), Run::Elsewhere);
+        assert_eq!(run_at(Place::Trash, false), Run::Trash);
+        assert_eq!(run_at(Place::Trash, true), Run::Elsewhere);
+        assert_eq!(run_at(Place::All, false), Run::Elsewhere);
+        assert_eq!(run_at(Place::Collection { id: 1 }, false), Run::Elsewhere);
     }
 
     #[test]

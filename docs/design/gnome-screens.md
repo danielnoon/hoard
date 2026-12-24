@@ -2094,7 +2094,7 @@ M3 adds whether sensitive items are shown on this computer.
   (focus, Home and End, Open, Details, the tile's menu on Shift+F10 and Menu, Copy, Back,
   Forward, Up, Reload, tile size, Search here with "Or just start typing" under it,
   Search everywhere), the viewer's and the media keys. For someone who may triage the
-  Library and Viewer sections each list "Move to Trash" (Delete) and "Mark as triaged"
+  Library and Viewer sections each list "Move to Trash" (Delete) and "Mark as Triaged"
   (Ctrl+M); they are not listed for anyone else. `AdwShortcutLabel` draws a key by
   its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
   accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,

@@ -18,7 +18,7 @@ Host tests:
 - [ ] The dismissal is one library's. It is forgotten when that library is `Connected`, and kept through `Connecting`, a new `Retrying`, a change of network and a switch to another library and back.
 - [ ] A place over a viewer: the local network's banner by the same rule, dismissed or not; never the page; the plain banner otherwise.
 - [ ] A tab switch retries while either banner is the page, and not while the local network's page is.
-- [ ] With the banner that stays, the bar slides by its own height at most and the grid's first row starts under both; with the plain banner both slide, as before.
+- [ ] With the banner that stays, the bar slides by its own height at most (`BarScrollTest`). That `PlacePage` uses it so, and that the grid's first row starts under both, is checked on the emulator.
 
 On the emulator (the orchestrator's): the page over a loaded grid; Not now puts the grid back at its scroll position; the banner stays while scrolling and its Allow shows Android's prompt; another tab already seen shows the banner; one not seen shows the page with Try again; after Allow neither is left; Open settings on both once Android no longer asks; the banner over the viewer's place.
 

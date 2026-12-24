@@ -397,7 +397,7 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   frame lays the grid out under the status bar and, in the rail layout, the gesture bar:
   only the horizontal insets are padded around it, its `contentPadding` puts the first
   row under the banner and search bar (measured) and the last above the gesture bar, and
-  the banner and search bar, over it, slide up and down by `BarScroll`, a
+  the banner and search bar, over it, slide up and down (the local network's banner stays) by `BarScroll`, a
   `NestedScrollConnection` on the grid's area that follows what the grid consumed. The
   pull indicator and the pill ride with the bar; the pill never goes above the status
   bar's bottom, since the status bar takes the touches over it (seen on the emulator,

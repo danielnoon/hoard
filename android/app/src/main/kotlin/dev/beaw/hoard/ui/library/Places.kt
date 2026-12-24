@@ -30,6 +30,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -182,8 +183,9 @@ fun PlacePage(
     val bannerShown = page == FramePage.Banner
     val bannerStays = page == FramePage.LocalNetworkBanner
     val showsGrid = page == FramePage.None || bannerShown || bannerStays
-    val stays = if (bannerStays) staysPx.toFloat() else 0f
-    SideEffect { bar.resize(topPx.toFloat(), stays) }
+    val resizeBar = { bar.resize(topPx.toFloat(), if (bannerStays) staysPx.toFloat() else 0f) }
+    // For one banner in another's place that leaves the column as tall as it was.
+    SideEffect { resizeBar() }
     val listPage = showsGrid && gridView?.page == GridPage.Grid
     LaunchedEffect(listPage) { bar.reset() }
     // At the very top the bar is shown in full, however the grid got there.
@@ -217,7 +219,12 @@ fun PlacePage(
         Column(
             Modifier
                 .offset { IntOffset(0, -bar.hidden.roundToInt()) }
-                .onSizeChanged { topPx = it.height },
+                .onSizeChanged {
+                    topPx = it.height
+                    // Now, not after the next composition: a hidden bar would show for a frame.
+                    // The banner in the column is measured before it.
+                    resizeBar()
+                },
         ) {
             if (bannerShown) banner()
             if (bannerStays) {
@@ -226,7 +233,9 @@ fun PlacePage(
                     Modifier
                         .zIndex(1f)
                         .offset { IntOffset(0, bar.hidden.roundToInt()) }
-                        .onSizeChanged { staysPx = it.height },
+                        .onSizeChanged { staysPx = it.height }
+                        // A touch beside the button is the banner's, not the hidden bar's or a tile's under it.
+                        .pointerInput(Unit) {},
                 ) { localNetworkBanner() }
             }
             // Under a banner the status bar is already covered.

@@ -123,6 +123,34 @@ after `am kill`. The paired runs and the 16 KB run are the implementer's observa
 Scope and documents compared with the diff: they match. Open: CI on `c6f4f0b5`, the
 independent review, the owner's phone.
 
+**Review, one pass on the large model, 2026-12-24.** Three findings to fix, below; a fourth
+(two diagnostics that print a class's minified name) goes to an issue. The fixes are not
+reviewed again.
+
 ## Next step
 
-Orchestrator: take the review's findings, read CI, then ask the owner for the phone run.
+Implementer, in one round:
+
+1. **An update can crash on restore.** Saved state names more than the `NavKey`s by class:
+   `rememberSaveable { mutableStateOf(..) }` saves Compose's `ParcelableSnapshotMutableState`,
+   whose class name Android writes into the parcel, and `mapping.txt` renames it (`uz3`), so
+   a build with other names cannot read it.
+   - Reproduce it first on `hoard-api37`, unpaired, with the APKs already built: install the
+     debug `x86_64` APK, open Pair with a link and type a few letters, go Home, `adb install
+     -r` the minified one, and start Hoard again from its task. Record what happens.
+   - Add `-keepnames class * implements android.os.Parcelable`. Look in the savers of the
+     Compose and Material 3 states the app uses for an enum or another
+     `java.io.Serializable` saved as itself, whose class name is written too; if there is
+     one, keep those names as well, by the narrowest rule that covers them.
+   - Repeat the update with the new build, and once more from the minified build without the
+     rule to the one with it: the first must restore the typed text. State what the second
+     does; no released build has those names, so it need not work.
+2. **The `Library` rule matches nothing**: the bindings are plain objects that use
+   `Native.register`. Remove it, and correct the rules' comment and android.md's table.
+   Confirm in `mapping.txt` that nothing the bindings need changed.
+3. **ci.yml's comment on the `android` job** still says it builds the debug APK alone.
+
+Bring android.md to the result, build the `arm64-v8a` profile APK again for the phone, and
+report as before.
+
+Then the orchestrator: push, CI, the owner's phone run.

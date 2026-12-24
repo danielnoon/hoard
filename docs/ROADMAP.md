@@ -477,7 +477,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   reloads at a command's answer when no notice did it
   ([core.md](design/core.md#an-items-state), "The grids, with no viewer open" and "A
   grid under an open viewer", which also says what is not followed: issue #315).
-- [ ] `gnome-item-states` (medium; after `vm-viewer-run`): Move to Trash and Mark as
+- [x] `gnome-item-states` (medium; after `vm-viewer-run`): Move to Trash and Mark as
   Triaged, on a tile and in the viewer, with their keys, toasts and Undo, what the grid
   and the viewer do after, the page In the Trash with its Restore, each failure, what each role sees,
   the two keys in Keyboard Shortcuts and the wait at quitting: all of

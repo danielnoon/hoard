@@ -526,19 +526,24 @@ start one item late for each item that left before it. So:
   for it: the app, or the core for a change it could not place
   ([decision 0084](../decisions/0084-a-reload-under-a-viewer-keeps-the-departed.md)). They
   stay at their positions, the count is what the new reads say and the departed, and
-  `position` and what a step shows stay as they were. Should another device have
-  shortened the list so far that a departed item would lie past its end, it moves up to
-  the end. A departed item that the new reads find in the library is departed no more.
+  `position` and what a step shows stay as they were. An item loaded whose page is not
+  read again yet departs, at a command's answer, from the position it was held at, as any
+  other. The first read of the items is dropped, and asked for again after the next answer
+  to any command, while a command is out that would take out an item loaded or bring back
+  one departed: no total is known to hold it against, and the old tiles stay meanwhile.
+  Should another device have shortened the list so far that a departed item would lie past
+  its end, it moves up to the end. A departed item that an answer holds is departed no
+  more, and the pages from its position on are read again, having perhaps been asked for
+  one place off; one trashed again, in the Trash's grid, is so from the reload on.
 - **A new order and a new search forget the departed**, as does the end of a search and a
   refused order: the run is another one, and the viewer keeps its position in it.
-- **A stray** is an item with a command not yet answered that the grid held from before
-  its present reads: its page was not read again yet when the command was taken, or a
-  generation began with the command out for an item held or departed. Whether the new
-  reads count it is not known. While it is not loaded, its command counts as one that
-  may change the total, and the notice of it is left alone. Its answer, well, where the
-  change takes the item out or brings it in, makes it depart from the position it was
-  held at, or return, and reloads the grid once the first reads have landed; after a new
-  order or search there is no such position, and the grid only reloads. Loaded before the
+- **A stray** is an item with a command not yet answered that the grid held in another
+  run: one from before a new order or search, or before a reload with no viewer open.
+  Whether the new reads count it is not known, nor where it is. While it is not loaded,
+  its command counts as one that may change the total, and the notice of it is left alone.
+  Its answer, well, where the change takes the item out or brings it in, reloads the grid
+  once the first reads have landed, which under a viewer opened meanwhile closes the run
+  up by that item. Loaded before the
   answer, it departs as any other. An item the grid never held reloads nothing. The late
   notice of a command answered well, for an item the grid had accounted for and holds no
   more, is left alone too.

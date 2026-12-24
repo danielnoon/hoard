@@ -2601,3 +2601,68 @@ async fn the_tile_after_is_the_one_the_grid_then_holds_for_the_item() {
     until(&one, "in the Trash", |s| s.status == ViewerStatus::Trashed).await;
     assert_eq!(one.state().tile_after, None);
 }
+
+#[tokio::test]
+async fn an_item_taken_out_of_a_page_not_read_again_yet_keeps_its_place() {
+    let run = run_of(Place::All, GridPlace::All).await;
+    let (grid, viewer, ids) = (&run.grid, &run.viewer, &run.ids);
+    let states = GridStates::of(grid);
+    step_to(viewer, 210, &ids[210]).await;
+    loaded(grid, 200, 50).await;
+    // The reload's first read lands, and the read of the viewer's page is held.
+    let reads = run
+        .desktop
+        .gate
+        .hold(HttpMethod::Get, "/api/places/all/items", At::Send);
+    grid.reload();
+    reads.reached(1).await;
+    reads.release();
+    reads.reached(2).await;
+    run.shell.move_to_trash(ids[210].clone()).await.unwrap();
+    reads.open();
+    until(viewer, "in the Trash", |s| {
+        s.status == ViewerStatus::Trashed
+    })
+    .await;
+    until_grid(grid, "the reload's end", |g| !g.state().refreshing).await;
+    loaded(grid, 200, 50).await;
+    let state = viewer.state();
+    assert_eq!((state.position, state.count), (Some(210), Some(250)));
+    assert_eq!(current(&state), ids[210]);
+
+    viewer.next();
+    let state = until(viewer, "an item", |s| s.item.is_some()).await;
+    assert_eq!(state.position, Some(211));
+    assert_eq!(current(&state), ids[211]);
+    for position in 205..250 {
+        step_to(viewer, position, &ids[position as usize]).await;
+    }
+    notices_met(&run.harness.owner(), grid, 249).await;
+    states.assert_no_pill();
+}
+
+#[tokio::test]
+async fn a_reload_under_an_open_viewer_skips_nothing_after_items_were_taken_out() {
+    let run = run_of(Place::All, GridPlace::All).await;
+    let (grid, viewer, ids) = (&run.grid, &run.viewer, &run.ids);
+    let states = GridStates::of(grid);
+    for id in &ids[..3] {
+        run.shell.move_to_trash(id.clone()).await.unwrap();
+    }
+    step_to(viewer, 5, &ids[5]).await;
+    grid.reload();
+    until_grid(grid, "the reload's end", |g| !g.state().refreshing).await;
+    let state = viewer.state();
+    assert_eq!((state.position, state.count), (Some(5), Some(250)));
+    assert_eq!((state.tile, state.tile_after), (Some(5), Some(2)));
+
+    viewer.next();
+    let state = until(viewer, "an item", |s| s.item.is_some()).await;
+    assert_eq!((state.position, state.count), (Some(6), Some(250)));
+    assert_eq!(current(&state), ids[6]);
+    for (position, id) in ids.iter().enumerate() {
+        step_to(viewer, position as u64, id).await;
+    }
+    notices_met(&run.harness.owner(), grid, 249).await;
+    states.assert_no_pill();
+}

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use hoard_api::{ItemId, Place as ApiPlace, SearchScope};
 
+use super::Answer;
 use super::data::{Data, Loaded, PAGE, Reaction, react};
 use super::records::Tile;
 use crate::shell::Place;
@@ -65,14 +66,13 @@ impl ItemState {
         self
     }
 
-    /// Whether the item is back where it was in a grid of `holds`. Never in the Trash's:
-    /// an item trashed again is newer than the grid's snapshot.
+    /// Whether a grid of `holds` has the item, read now.
     fn belongs(self, holds: Holds) -> bool {
         !self.deleted
             && match holds {
                 Holds::NotTrashed => !self.trashed,
                 Holds::Inbox => !self.trashed && !self.triaged,
-                Holds::Trash => false,
+                Holds::Trash => self.trashed,
             }
     }
 }
@@ -94,9 +94,9 @@ pub(super) struct Out {
     changes: Vec<Change>,
     /// A notice of the item was left alone, for the answer to account for.
     left_alone: bool,
-    /// The grid held the item from before its present reads, when a command was taken or
-    /// a generation began: while it is not loaded, whether those reads count it is not
-    /// known.
+    /// The grid held the item in another run, when a command was taken or a generation
+    /// began: while it is not loaded, whether the present reads count it is not known,
+    /// nor its position.
     stray: bool,
 }
 
@@ -111,8 +111,13 @@ impl Data {
         }
     }
 
-    /// The position in the run of an item loaded in this generation.
+    /// The position in the run of an item loaded.
     pub(super) fn position_of(&self, item: ItemId) -> Option<u64> {
+        self.position_in(item, |loaded| loaded.placed)
+    }
+
+    /// The same, of an item loaded in this generation.
+    pub(super) fn fresh_position_of(&self, item: ItemId) -> Option<u64> {
         self.position_in(item, |loaded| loaded.fresh)
     }
 
@@ -179,7 +184,8 @@ impl Data {
     /// Whether an answer of `total` items may hold a change of this device's that is not
     /// answered yet, so that its items would be laid off their places: the total is not
     /// the one expected while a command is out that takes an item out or brings one back,
-    /// or both kinds are out, whose changes can hide each other in the total.
+    /// or both kinds are out, whose changes can hide each other in the total. No total is
+    /// expected of a generation's first read: one of either kind is enough.
     pub(super) fn in_doubt(&self, total: u64) -> bool {
         let holds = self.holds();
         let (mut leaving, mut returning) = (false, false);
@@ -188,18 +194,68 @@ impl Data {
                 let mut state = self.departed[&at].state;
                 returning |= out.changes.iter().any(|change| {
                     state = state.after(*change);
-                    state.belongs(holds)
+                    self.comes_back(state)
                 });
-            } else {
+            } else if self.items.learned || self.position_of(*item).is_some() {
                 leaving |= self.leaving(*item);
                 returning |= self.strays_by(*item, |change| holds.gains_by(change));
             }
         }
-        if self.library_total() == Some(total) {
+        if self.items.learned && self.library_total() == Some(total) {
             leaving && returning
         } else {
             leaving || returning
         }
+    }
+
+    /// Whether a departed item in `state` is back where it was. Never in the Trash's grid
+    /// once it has its snapshot: an item trashed again is newer.
+    fn comes_back(&self, state: ItemState) -> bool {
+        let holds = self.holds();
+        state.belongs(holds) && (holds != Holds::Trash || !self.items.learned)
+    }
+
+    /// Corrects the departed by an answer that another device's change made differ from
+    /// what is kept: an item the library has again is departed no more, and one past the
+    /// end moves up to it. Returns whether any changed, which the answer was not asked
+    /// for with.
+    pub(super) fn regroup(&mut self, answer: &Answer) -> bool {
+        let expected = self.library_total();
+        let has = |departed: &Departed| {
+            let id = departed.item.to_string();
+            let is = |tile: &Tile| matches!(tile, Tile::Item { item } if item.id == id);
+            answer.tiles.iter().any(is)
+        };
+        let back: Vec<u64> = (self.departed.iter())
+            .filter_map(|(at, departed)| has(departed).then_some(*at))
+            .collect();
+        for at in &back {
+            self.departed.remove(at);
+        }
+        if let Some(first) = back.first() {
+            // The pages from there on may have been read at the wrong offset.
+            for (_, loaded) in self.items.pages.range_mut((first / PAGE) as u32..) {
+                loaded.fresh = false;
+            }
+            // Where the first read counted them twice, the run is that much shorter.
+            if self.items.learned && expected == Some(answer.total) {
+                self.items.total = self.items.total.map(|total| total - back.len() as u64);
+            }
+        }
+        let mut moved = false;
+        if !self.items.learned {
+            let mut end = answer.total + self.departed.len() as u64;
+            for (at, departed) in std::mem::take(&mut self.departed).into_iter().rev() {
+                end = at.min(end - 1);
+                moved |= end != at;
+                self.departed.insert(end, departed);
+            }
+        }
+        let changed = moved || !back.is_empty();
+        if changed {
+            self.count_departure();
+        }
+        changed
     }
 
     /// Whether a command out would take the item out, which is loaded or may be counted.
@@ -262,6 +318,8 @@ impl Data {
         let well = result.is_ok();
         let watched = !self.viewers.is_empty();
         let position = self.position_of(item);
+        // The reads to come tell what became of it.
+        let unread = self.fresh_position_of(item).is_none();
         let departed = self.departed_at(item);
         if well && (stray || position.is_some() || departed.is_some()) {
             self.accounted.insert(item);
@@ -281,7 +339,8 @@ impl Data {
         if well && let Some(at) = departed {
             let departed = self.departed.get_mut(&at).expect("it departed");
             departed.state = departed.state.after(change);
-            if departed.state.belongs(holds) {
+            let state = departed.state;
+            if self.comes_back(state) {
                 self.departed.remove(&at);
                 self.count_departure();
                 // Read again, to find an item that did not come back where it was.
@@ -313,8 +372,7 @@ impl Data {
             // This generation's reads may be from before the change. The reload waits
             // for the first of them.
             self.reload_pending = true;
-        } else if left_alone && !(well && stray && position.is_none()) {
-            // A stray's change that takes nothing out is in the reads to come.
+        } else if left_alone && !(unread && self.accounted.contains(&item)) {
             let holding = self.pages_holding(&[item]);
             self.apply(Reaction::ReloadNow, holding);
         }
@@ -330,7 +388,8 @@ impl Data {
     /// Does what a notice of changed items asks, `mine` being this grid's device. Under
     /// an open viewer this device's own is left alone for the items that departed, unless
     /// what became of one is uncertain, for those that a command out would take out and
-    /// for strays, whose answer accounts for them, and for those not loaded whose command
+    /// for those of a page not read again yet with a command out, whose answer accounts
+    /// for them, and for those not loaded whose command
     /// was accounted for: its notice comes after a reload that read what it says.
     pub(super) fn items_changed(
         &mut self,
@@ -355,15 +414,18 @@ impl Data {
         let mut left = Vec::new();
         for item in items {
             let departed = self.departed_at(*item);
-            let awaited =
-                departed.is_some() || self.leaving(*item) || self.strays_by(*item, |_| true);
+            let unread = self.fresh_position_of(*item).is_none();
+            let awaited = departed.is_some()
+                || self.leaving(*item)
+                || self.strays_by(*item, |_| true)
+                || (unread && self.position_of(*item).is_some());
             if awaited && let Some(out) = self.commands.get_mut(item) {
                 out.left_alone = true;
             } else if let Some(departed) = departed.and_then(|at| self.departed.get_mut(&at)) {
                 if std::mem::take(&mut departed.uncertain) {
                     left.push(*item);
                 }
-            } else if self.position_of(*item).is_some() || !self.accounted.contains(item) {
+            } else if !unread || !self.accounted.contains(item) {
                 left.push(*item);
             }
         }
@@ -395,6 +457,7 @@ impl Data {
                     .or_insert_with(|| Loaded {
                         tiles: Vec::new(),
                         fresh: false,
+                        placed: false,
                     });
                 moved.tiles.resize((offset % PAGE) as usize, Tile::Waiting);
                 moved.tiles.push(tile);
@@ -423,12 +486,22 @@ impl Data {
         }
     }
 
-    /// Before a new generation, while the pages are still the last one's: nothing has
-    /// departed from it, and its reads come after every notice so far. The commands stay
-    /// out.
-    pub(super) fn forget_departed(&mut self) {
-        self.mark_strays();
-        self.departed.clear();
+    /// Before a new generation, while the pages are still the last one's. In the
+    /// `same_order` under an open viewer the run is kept, with the departed at their
+    /// positions, but for those that its reads will have again; else nothing has departed
+    /// from it. Its reads come after every notice so far. The commands stay out.
+    pub(super) fn keep_or_forget_departed(&mut self, same_order: bool) {
+        if same_order && !self.viewers.is_empty() {
+            let holds = self.holds();
+            self.departed
+                .retain(|_, departed| !departed.state.belongs(holds));
+        } else {
+            self.mark_strays();
+            self.departed.clear();
+            for loaded in self.items.pages.values_mut() {
+                loaded.placed = false;
+            }
+        }
         self.held.clear();
         for out in self.commands.values_mut() {
             out.left_alone = false;

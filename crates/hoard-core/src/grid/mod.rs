@@ -844,15 +844,16 @@ impl Data {
             }
         };
         let first_read = !self.list_mut(kind).learned;
-        if kind == ListKind::Items && !first_read {
-            // Asked for again: at once where it was asked for at another offset, and in
-            // doubt after the next answer to a command.
+        if kind == ListKind::Items {
+            // Asked for again: at once where it was asked for at another offset, or shows
+            // that the departed are elsewhere, and in doubt after the next answer to a
+            // command.
             let misplaced = asked.1 != self.departures;
-            if misplaced || self.in_doubt(answer.total) {
+            if misplaced || self.in_doubt(answer.total) || self.regroup(&answer) {
                 if refreshing {
                     self.refresh.insert(page);
                 }
-                if !misplaced {
+                if asked.1 == self.departures {
                     self.held.insert(page);
                 }
                 return None;
@@ -868,10 +869,14 @@ impl Data {
         };
         let mut changed = false;
         if first_read {
+            let departed = match kind {
+                ListKind::Children => 0,
+                ListKind::Items => self.departed.len() as u64,
+            };
             let list = self.list_mut(kind);
             list.learned = true;
             list.until = answer.until;
-            list.total = Some(answer.total);
+            list.total = Some(answer.total + departed);
             if let Some((sort, default)) = &answer.orders {
                 let parse = |text: &str| text.parse::<Sort>().ok().map(GridOrder::from);
                 if let Some(order) = parse(sort) {

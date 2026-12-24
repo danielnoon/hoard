@@ -40,6 +40,9 @@ pub(super) struct Loaded {
     pub tiles: Vec<Tile>,
     /// Read in this generation; a page that is not is shown until its new one answers.
     pub fresh: bool,
+    /// Its tiles are at their positions of the run: read in this generation, or before
+    /// one that kept the run under an open viewer.
+    pub placed: bool,
 }
 
 /// One of the two lists a place has: its children, then its items.
@@ -164,8 +167,8 @@ pub(super) struct Data {
     /// The items this device took out of the grid under an open viewer, by their
     /// position among the items, which they keep.
     pub departed: BTreeMap<u64, Departed>,
-    /// Counts the departures and returns: a read of items asked for before the latest
-    /// was asked for at the wrong offset.
+    /// Counts the departures, the returns and the moves of the departed: a read of items
+    /// asked for before the latest was asked for at the wrong offset.
     pub departures: u64,
     /// This device's commands on items' states not yet answered.
     pub commands: HashMap<ItemId, Out>,
@@ -280,7 +283,7 @@ impl Data {
     /// Starts reading the place over. Counts and the pages stay as they are, stale,
     /// unless `keep_tiles` is false, which clears the tiles.
     pub(super) fn begin_generation(&mut self, keep_tiles: bool) {
-        self.forget_departed();
+        self.keep_or_forget_departed(keep_tiles);
         self.generation += 1;
         self.reload_pending = false;
         self.orphans += self.children.in_flight.len() + self.items.in_flight.len();
@@ -608,7 +611,11 @@ impl Data {
     /// Keeps `tiles` as the page `page` of `kind`, fresh. Returns whether a tile changed.
     pub(super) fn store(&mut self, kind: ListKind, page: u32, tiles: Vec<Tile>) -> bool {
         let list = self.list_mut(kind);
-        let loaded = Loaded { tiles, fresh: true };
+        let loaded = Loaded {
+            tiles,
+            fresh: true,
+            placed: true,
+        };
         let changed = list
             .pages
             .get(&page)
@@ -618,7 +625,7 @@ impl Data {
     }
 
     /// Drops the pages of the earlier generation that are not where the shown tiles
-    /// are. Returns whether any was loaded.
+    /// are, nor hold an item a command is out for. Returns whether any was loaded.
     pub(super) fn drop_stale(&mut self, kind: ListKind) -> bool {
         let keep: BTreeSet<u32> = self
             .foci()
@@ -626,6 +633,7 @@ impl Data {
             .flat_map(|focus| {
                 pages_wanted(self.span_of(kind, focus), self.list(kind).total, false).0
             })
+            .chain((self.pages_with_commands()).filter(|_| kind == ListKind::Items))
             .collect();
         let list = self.list_mut(kind);
         let before = list.pages.len();
@@ -672,7 +680,7 @@ impl Data {
         }
         items
             .iter()
-            .map(|item| Some((self.position_of(*item)? / PAGE) as u32))
+            .map(|item| Some((self.fresh_position_of(*item)? / PAGE) as u32))
             .collect()
     }
 }

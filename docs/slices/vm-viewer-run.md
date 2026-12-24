@@ -79,7 +79,11 @@ is that position less the departed before it.
    - `held: BTreeSet<u32>`, pages not to ask for until a command is answered (step 4).
    - A generation (`begin_generation`) empties `held` and keeps `commands`; it keeps
      `departed` when a viewer is open and the order stays, and empties it otherwise
-     (replanned, decision 0084).
+     (replanned, decision 0084). A page kept over it is `placed`: its tiles are still at
+     their positions of the run, so an item on it departs as one read in this generation.
+     The first read is dropped while a command that may change its total is out, for an
+     item loaded or departed. An answer that holds a departed item, or a first one too
+     short for one, corrects the departed (`regroup`) and is asked for again.
 2. **What takes an item out, and back.** By what the grid shows: every item not in the
    Trash (All, a tag, a collection, and a search but one in the scope of the Inbox): out by
    `MoveToTrash`. The Inbox and a search in its scope: out by `MoveToTrash` and
@@ -187,32 +191,19 @@ the reload the answer began and would show the pill.
 
 The question of what a viewer steps to after a reload is answered (owner, 2026-12-23): a
 reload in the same order keeps the departed at their places. Decision 0084 and `core.md`
-("A grid under an open viewer") are written to it; the code is not. The owner had it land
-in this track, with no pull request of its own.
+("A grid under an open viewer") are written to it. The owner had it land in this track,
+with no pull request of its own.
+
+It is built, 2026-12-23, with its tests, `core.md` and the plan's step 1. What a stray is
+shrank with it: an item held through a same-order reload has its position, so it departs
+without a reload; only one held in another run (before a new order or search, or a reload
+with no viewer open) is a stray. That leaves one skip: a command still out when the viewer
+closes or the grid reloads without one, answered after a viewer is opened again, closes
+the run up by its item.
 
 ## Next step
 
-The implementer builds the kept departed, test first; then the orchestrator pushes, reads
-CI and closes the slice. Items 1 to 4 of the review's round are done but for this.
-
-1. **Data.** With a viewer open, a generation that keeps the place's (or the installed
-   search's) order keeps `departed`; every other generation forgets them, as now. The
-   first read of the items then asks at the library's offset, is laid around the departed,
-   and sets the count to its total plus the departed. A departed item past the end moves
-   up, in order, to the end. One the new reads find is departed no more, the pages read at
-   the wrong offset meanwhile being asked for again.
-2. **Strays** keep the position and tile they were held at. Their answer, well, departs
-   them there, or returns them, and reloads, since whether the present reads count the
-   change is not known. Making a same-order reload wait for the commands out, as it waits
-   for the first reads, is allowed if it makes this simpler: say so in `core.md`.
-3. With no viewer open nothing changes from what is built.
-4. **Tests.** Integration, through a viewer on a real server: the two sequences above that
-   skipped (item 210 of 250 with a stale page; items 0 to 2 departed, the viewer on 5, a
-   reload) now step to 211 and to 6, `position` and `count` unmoved, no pill. Unit: the
-   departed past a shortened end; a departed item found again; a new order and a new
-   search forget; the randomized test's reloads under a viewer keep every item once and in
-   order with the departed at their positions, before and after the reads land.
-5. `core.md` and the plan's step 1 follow whatever detail this settles.
+The orchestrator pushes, reads CI and closes the slice.
 
 Left as they are: a departed item on an evicted page with `Restore` and `MoveToTrash` both
 out, and a returned item's late notice after its page was evicted; they are in issue #315.

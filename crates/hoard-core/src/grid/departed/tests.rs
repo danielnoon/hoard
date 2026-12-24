@@ -9,7 +9,9 @@ use hoard_api::Sort;
 use super::*;
 use crate::grid::Answer;
 use crate::grid::data::{Job, ListKind, Step};
-use crate::grid::records::{GridFailure, GridItem, GridSearch, GridStatus, ItemKind, SearchAnswer};
+use crate::grid::records::{
+    GridFailure, GridItem, GridOrder, GridSearch, GridStatus, ItemKind, SearchAnswer,
+};
 use crate::grid::search::{SearchOutcome, SearchRead};
 use crate::query::TextUnits;
 use crate::shell::Place;
@@ -85,6 +87,13 @@ struct World {
     run: Vec<usize>,
     /// Counts the changes the library made.
     clock: i64,
+    /// A viewer has been open since before the first read of this generation: the run
+    /// may not change until it is dropped.
+    watched: bool,
+    /// The reload to come closes the run up, under a viewer too: it is for a change made
+    /// with none open, or to an item held in another run, whose place in this one is not
+    /// known. What is held is off its places until the grid is read with no viewer open.
+    loose: bool,
     reads: Vec<Read>,
     /// Each item's commands, in the order taken; only the first is with the library.
     commands: BTreeMap<usize, VecDeque<Command>>,
@@ -108,6 +117,8 @@ impl World {
             tiles: (0..count).map(tile).collect(),
             run: (0..count).collect(),
             clock: 0,
+            watched: false,
+            loose: false,
             reads: Vec::new(),
             commands: BTreeMap::new(),
             notices: VecDeque::new(),
@@ -146,6 +157,7 @@ impl World {
 
     /// What follows every change of the data, as `Inner::mutate` and `Inner::pump` do it.
     fn follow(&mut self) {
+        self.loose |= self.data.reload_pending && self.data.viewers.is_empty();
         self.data.follow_up();
         let generation = self.data.generation;
         loop {
@@ -181,17 +193,17 @@ impl World {
         self.check();
     }
 
-    /// Whatever has happened, a loaded tile is the run's at its position, the count is the
+    /// Whatever has happened, a loaded tile of the run is at its position, the count is the
     /// run's, and no pill shows.
     fn check(&self) {
-        assert!(!self.data.state.may_have_changed, "a pill");
-        // Until a generation's first read answers, what is held is the one's before.
-        if !self.data.items.learned {
+        if self.loose {
             return;
         }
-        assert_eq!(self.data.items.total, Some(self.run.len() as u64));
+        assert!(!self.data.state.may_have_changed, "a pill");
+        let total = self.data.items.total;
+        assert!(total.is_none_or(|total| total == self.run.len() as u64));
         for (page, loaded) in &self.data.items.pages {
-            if !loaded.fresh {
+            if !loaded.placed {
                 continue;
             }
             for (at, held) in loaded.tiles.iter().enumerate() {
@@ -267,7 +279,9 @@ impl World {
         if queue.is_empty() {
             self.commands.remove(&n);
         }
+        let unplaced = self.unplaced(id(n));
         self.data.command_answered(id(n), command.change, &result);
+        self.loose |= unplaced && self.data.reload_pending;
         self.follow();
     }
 
@@ -299,9 +313,7 @@ impl World {
     fn land(&mut self, read: usize) {
         let read = self.reads.remove(read);
         let computed = read.computed.unwrap();
-        if read.generation == self.data.generation && !self.data.items.learned {
-            self.run = computed.list.clone();
-        }
+        let first = read.generation == self.data.generation && !self.data.items.learned;
         let answer = Answer {
             total: computed.list.len() as u64,
             until: Some(computed.until),
@@ -313,6 +325,48 @@ impl World {
         let asked = (read.generation, read.departures);
         self.data
             .answered(asked, ListKind::Items, read.page, Ok(answer));
+        if first && self.data.items.learned {
+            // The departed keep their places.
+            let mut run = computed.list;
+            for (at, departed) in &self.data.departed {
+                run.insert(*at as usize, self.number(departed.item));
+            }
+            self.loose &= !self.data.viewers.is_empty() || self.data.reload_pending;
+            self.loose |= self.data.commands.keys().any(|item| self.unplaced(*item))
+                && !self.data.viewers.is_empty();
+            if self.watched && !self.loose {
+                assert_eq!(run, self.run, "nothing moved under the viewer");
+            }
+            self.run = run;
+            self.watched = !self.data.viewers.is_empty();
+        }
+        self.follow();
+    }
+
+    /// Whether a command is out for an item held in another run.
+    fn unplaced(&self, item: ItemId) -> bool {
+        self.data.commands[&item].stray && self.data.position_of(item).is_none()
+    }
+
+    fn number(&self, item: ItemId) -> usize {
+        let mut numbers = 0..self.rows.len();
+        numbers.find(|n| id(*n) == item).expect("a number")
+    }
+
+    /// The last viewer is dropped, and what it held is moved up.
+    fn drop_viewer(&mut self) {
+        let departed: Vec<u64> = self.data.departed.keys().copied().collect();
+        self.data.shown = Some((0, 20));
+        self.data.close_viewer(VIEWER);
+        let mut at = 0;
+        self.run.retain(|_| {
+            at += 1;
+            !departed.contains(&(at - 1))
+        });
+        self.watched = false;
+        if self.loose {
+            assert!(self.data.reload().is_none());
+        }
         self.follow();
     }
 
@@ -334,6 +388,11 @@ impl World {
         }
         while !self.notices.is_empty() {
             self.notice();
+        }
+        if self.loose {
+            self.drop_viewer();
+            self.read_all();
+            self.data.viewers.insert(VIEWER);
         }
         self.read_all();
         for page in 0..self.run.len().div_ceil(PAGE as usize) {
@@ -371,10 +430,8 @@ impl World {
         let list = self.list(self.clock);
         let moved = !self.data.departed.is_empty();
         let generation = self.data.generation;
-        self.data.shown = Some((0, 20));
-        self.data.close_viewer(VIEWER);
+        self.drop_viewer();
         assert_eq!(self.data.generation, generation + u64::from(moved));
-        self.follow();
         self.read_all();
         assert_eq!(self.run, list);
         assert_eq!(self.data.library_total(), Some(self.run.len() as u64));
@@ -610,6 +667,9 @@ fn whatever_this_device_does_the_run_keeps_every_item_once_and_in_order() {
         let mut random = Random(seed);
         let mut world = World::shown(grids[seed as usize % grids.len()](), 420);
         for _ in 0..250 {
+            if world.loose && !world.data.viewers.is_empty() && random.below(8) == 0 {
+                world.drop_viewer();
+            }
             match random.below(12) {
                 0 | 1 => {
                     // On an item the grid holds, as a viewer's or a tile's is, read
@@ -650,7 +710,7 @@ fn whatever_this_device_does_the_run_keeps_every_item_once_and_in_order() {
                 5 => {
                     // Another device's edit of an item, which moves nothing.
                     let n = random.below(world.rows.len());
-                    if world.data.position_of(id(n)).is_some() {
+                    if world.data.fresh_position_of(id(n)).is_some() {
                         world.named(n, 2);
                         world.follow();
                     }
@@ -669,8 +729,7 @@ fn whatever_this_device_does_the_run_keeps_every_item_once_and_in_order() {
                     if world.data.viewers.is_empty() {
                         world.data.viewers.insert(VIEWER);
                     } else {
-                        world.data.shown = Some((0, 20));
-                        world.data.close_viewer(VIEWER);
+                        world.drop_viewer();
                     }
                     world.follow();
                 }
@@ -955,7 +1014,7 @@ fn stale_page() -> World {
     // The first read lands, and the page of the viewer is not read yet.
     world.compute(0);
     world.land(0);
-    assert!(world.holds(210) && world.data.position_of(id(210)).is_none());
+    assert!(world.holds(210) && world.data.fresh_position_of(id(210)).is_none());
     world
 }
 
@@ -1056,4 +1115,285 @@ fn a_departed_item_whose_restore_got_no_answer_has_its_next_notice_met() {
     world.answer(3);
     world.named(3, MINE);
     assert!(world.data.refresh.is_empty());
+}
+
+/// All of 250 items under a viewer, with the items `numbers` moved to the Trash.
+fn trashed(numbers: &[usize]) -> World {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    for n in numbers {
+        world.look(*n as u64);
+        world.read_all();
+        world.take(*n, Change::MoveToTrash);
+        world.apply(*n);
+        world.answer(*n);
+        world.notice();
+    }
+    world.read_all();
+    world
+}
+
+fn departed(data: &Data) -> Vec<u64> {
+    data.departed.keys().copied().collect()
+}
+
+#[test]
+fn a_reload_under_a_viewer_keeps_the_departed_and_a_new_order_or_search_forgets_them() {
+    let mut world = trashed(&[0, 1, 2]);
+    assert!(world.data.reload().is_none());
+    world.follow();
+    assert_eq!(departed(&world.data), [0, 1, 2]);
+    assert_eq!(world.data.state.item_count, Some(250));
+    world.finish();
+    world.close();
+
+    let mut world = trashed(&[0, 1, 2]);
+    world.data.install_order(GridOrder::Random { seed: 1 });
+    assert!(departed(&world.data).is_empty());
+
+    let mut world = trashed(&[0, 1, 2]);
+    let search = GridSearch {
+        text: "red".into(),
+        everywhere: false,
+    };
+    let data = &mut world.data;
+    data.set_search(Some(search), TextUnits::Utf8).unwrap();
+    let job = data.begin_search_read().unwrap();
+    assert_eq!(departed(data), [0, 1, 2], "until its results are shown");
+    let read = SearchRead {
+        q: "red".into(),
+        scope: SearchScope::All,
+        scoped: false,
+        sort: Sort::Collection,
+    };
+    let answer = Answer {
+        total: 1,
+        until: Some(UNTIL),
+        tiles: vec![tile(9)],
+        orders: None,
+    };
+    data.search_answered(job.seq, SearchOutcome::Found(read, answer));
+    assert!(departed(data).is_empty());
+}
+
+#[test]
+fn a_departed_item_past_a_shortened_end_moves_up_to_it() {
+    let mut world = trashed(&[3, 247, 249]);
+    // Another device deleted the last hundred and ten.
+    for row in &mut world.rows[140..] {
+        row.deleted = true;
+    }
+    world.watched = false;
+    world.look(0);
+    assert!(world.data.reload().is_none());
+    world.data.follow_up();
+    let jobs = |data: &mut Data| {
+        data.fields = Step::Done;
+        data.plan()
+    };
+    let mut landed = 0;
+    while !world.data.items.learned {
+        let plan = jobs(&mut world.data);
+        let Some(Job::Page {
+            page: 0,
+            offset,
+            limit,
+            departures,
+            ..
+        }) = plan.first()
+        else {
+            panic!("the first read: {plan:?}");
+        };
+        let list: Vec<usize> = (0..140).filter(|n| *n != 3).collect();
+        let to = (*offset + *limit) as usize;
+        let answer = Answer {
+            total: 139,
+            until: Some(UNTIL),
+            tiles: (list[*offset as usize..to].iter())
+                .map(|n| tile(*n))
+                .collect(),
+            orders: None,
+        };
+        let asked = (world.data.generation, *departures);
+        world.data.answered(asked, ListKind::Items, 0, Ok(answer));
+        world.data.follow_up();
+        landed += 1;
+        assert!(landed < 4, "it settles");
+    }
+    assert_eq!(world.data.state.item_count, Some(142));
+    assert_eq!(departed(&world.data), [3, 140, 141]);
+    assert_eq!(world.data.departed[&140].item, id(247));
+    assert_eq!(world.data.departed[&141].item, id(249));
+}
+
+#[test]
+fn a_departed_item_the_library_has_again_is_departed_no_more() {
+    // Another device restored it: found by the first read of a reload, by a later one,
+    // and by the read again its notice asks for.
+    for (n, reload) in [(3, true), (230, true), (3, false), (230, false)] {
+        let mut world = trashed(&[n, 120]);
+        world.rows[n].trashed = false;
+        if reload {
+            world.look(0);
+            assert!(world.data.reload().is_none());
+            // Until its page is read, the pages after it are laid one off.
+            world.watched = false;
+        } else {
+            world.named(n, 2);
+        }
+        world.data.follow_up();
+        for _ in 0..40 {
+            world.data.viewing.insert(VIEWER, n as u64);
+            world.data.follow_up();
+            world.data.fields = Step::Done;
+            for job in world.data.plan() {
+                if let Job::Page {
+                    page,
+                    offset,
+                    limit,
+                    departures,
+                    ..
+                } = job
+                {
+                    let list = world.list(world.clock);
+                    let from = (offset as usize).min(list.len());
+                    let to = (from + limit as usize).min(list.len());
+                    let answer = Answer {
+                        total: list.len() as u64,
+                        until: Some(UNTIL),
+                        tiles: list[from..to].iter().map(|n| tile(*n)).collect(),
+                        orders: None,
+                    };
+                    let asked = (world.data.generation, departures);
+                    world
+                        .data
+                        .answered(asked, ListKind::Items, page, Ok(answer));
+                    world.data.follow_up();
+                }
+            }
+        }
+        assert_eq!(departed(&world.data), [120], "{n} {reload}");
+        world.finish();
+        world.close();
+    }
+}
+
+#[test]
+fn a_reload_under_a_viewer_reads_once_the_commands_out_are_answered() {
+    let mut world = trashed(&[]);
+    assert!(world.data.reload().is_none());
+    world.follow();
+    let asked = world.reads.len();
+    // One taken while the first read is out: that read is dropped.
+    world.take(3, Change::MoveToTrash);
+    world.compute(0);
+    world.land(0);
+    assert!(!world.data.items.learned);
+    assert_eq!((asked, world.reads.len()), (1, 0));
+    assert!(world.data.state.refreshing);
+    assert_eq!(world.data.tiles(0, 5), [0, 1, 2, 3, 4].map(tile));
+    world.apply(3);
+    world.answer(3);
+    assert_eq!(world.reads.len(), 1);
+    world.finish();
+    world.close();
+}
+
+#[test]
+fn the_pages_read_before_a_departed_item_was_found_again_are_read_again() {
+    let mut world = trashed(&[3]);
+    world.rows[3].trashed = false;
+    // The viewer's page is read first, one off.
+    world.data.shown = None;
+    world.look(230);
+    world.watched = false;
+    assert!(world.data.reload().is_none());
+    world.data.follow_up();
+    let read = |data: &mut Data, wanted: u32| {
+        data.fields = Step::Done;
+        for job in data.plan() {
+            let Job::Page {
+                page,
+                offset,
+                limit,
+                departures,
+                ..
+            } = job
+            else {
+                continue;
+            };
+            assert_eq!(page, wanted);
+            let to = (offset + limit).min(250);
+            let answer = Answer {
+                total: 250,
+                until: Some(UNTIL),
+                tiles: (offset..to).map(|n| tile(n as usize)).collect(),
+                orders: None,
+            };
+            let asked = (data.generation, departures);
+            data.answered(asked, ListKind::Items, page, Ok(answer));
+        }
+        data.follow_up();
+    };
+    read(&mut world.data, 2);
+    assert_eq!(world.data.tile_at(230), tile(229));
+    world.data.viewing.insert(VIEWER, 3);
+    world.data.items.pages.remove(&1);
+    // Found, and its page asked for again.
+    let mut plan = world.data.plan();
+    plan.retain(|job| matches!(job, Job::Page { page: 0, .. }));
+    let [Job::Page { departures, .. }] = plan[..] else {
+        panic!("{plan:?}");
+    };
+    let answer = Answer {
+        total: 250,
+        until: Some(UNTIL),
+        tiles: (0..99).map(tile).collect(),
+        orders: None,
+    };
+    let asked = (world.data.generation, departures);
+    world.data.answered(asked, ListKind::Items, 0, Ok(answer));
+    world.data.follow_up();
+    assert!(departed(&world.data).is_empty());
+    assert_eq!(world.data.state.item_count, Some(250));
+    world.data.viewing.insert(VIEWER, 230);
+    world.data.items.in_flight.clear();
+    let again = world.data.plan();
+    let two = |job: &Job| {
+        matches!(
+            job,
+            Job::Page {
+                page: 2,
+                offset: 200,
+                ..
+            }
+        )
+    };
+    assert!(again.iter().any(two), "{again:?}");
+}
+
+#[test]
+fn an_item_trashed_again_is_in_the_trash_a_reload_reads() {
+    let mut world = World::two_of_three(Data::new(Place::Trash, None));
+    for change in [Change::Restore, Change::MoveToTrash] {
+        world.take(3, change);
+        world.apply(3);
+        world.answer(3);
+    }
+    assert_eq!(departed(&world.data), [3], "newer than the snapshot");
+    assert!(world.data.reload().is_none());
+    assert!(departed(&world.data).is_empty());
+    world.follow();
+    world.finish();
+    world.close();
+}
+
+#[test]
+fn a_restore_out_when_the_viewer_closes_leaves_a_total_that_counts_it_in_doubt() {
+    let mut world = trashed(&[3]);
+    world.take(3, Change::Restore);
+    world.drop_viewer();
+    world.compute(0);
+    world.land(0);
+    assert!(world.data.items.learned);
+    assert!(world.data.in_doubt(250) && !world.data.in_doubt(249));
 }

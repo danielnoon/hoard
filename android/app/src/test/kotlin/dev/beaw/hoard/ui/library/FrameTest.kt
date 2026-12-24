@@ -19,7 +19,7 @@ import org.junit.Test
 /** The frame's rules (docs/design/android-screens.md, "A grid's states"). */
 class FrameTest {
     private val address = "http://100.101.12.7:4673"
-    private val retrying = ShellConnection.Retrying(1000uL)
+    private val retrying = ShellConnection.Retrying(1000uL, emptyList())
     private val revoked = ShellConnection.Ended(ConnectionEnd.DeviceRevoked)
     private val refused = ShellConnection.Ended(ConnectionEnd.Refused(500u, "no"))
 

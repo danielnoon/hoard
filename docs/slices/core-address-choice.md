@@ -77,11 +77,10 @@ By the owner, 2026-12-23, with this plan:
 
 ## State
 
-Approved by the owner, 2026-12-23. Steps 1 to 8 are built in the core, with
-`http::testing::proof_answer` and unit tests of the proof, the route and the stream
-(`src/route/tests.rs`).
+Approved by the owner, 2026-12-23. All ten steps are built. The core's tests are in
+`src/route/tests.rs`, `tests/addresses.rs` and `tests/libraries.rs`. The Kotlin was read
+and not built: Android's and GNOME's builds are CI's.
 
 ## Next step
 
-`tests/addresses.rs`: a whole core over a fake network in front of a real server, for the
-checks under "After a choice" and the shell. Then the Kotlin of step 9, and step 10.
+The orchestrator's check and review.

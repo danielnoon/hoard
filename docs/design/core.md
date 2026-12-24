@@ -38,7 +38,10 @@ platform, and leaves rendering and navigation to each toolkit.
   a later slice owns).
   Every request has a 30-second limit, or 3 seconds when it is part of
   [choosing an address](#addresses), and the `ApiClient` retries none (the `Uploader`
-  retries as the tus client's bullet says). A success is decoded as the
+  retries as the tus client's bullet says), but for the one more send to a library whose
+  address was [chosen again](#addresses). A client has one address, with a token or none,
+  or is a paired library's, whose address and token are put on each request only as it is
+  sent (`route::Route`). A success is decoded as the
   operation's type; any other status is `ClientError::Refused` with the body's
   `ErrorCode` and message, or `unknown` and no message, the status kept, when the body
   is not an `ApiError`; for `invalid_query` it also carries the body's `mistakes`.
@@ -701,20 +704,23 @@ and the count of commands not yet answered, which quitting waits for with the ed
   `HttpClient::send` with a 3-second limit, the earliest-listed that passed within
   1 second of the first. For a plain-HTTP address the request is
   [the proof](auth.md#proving-the-library), so the token is never part of choosing, and
-  no client holding the token is made for an address that has not passed; an
+  no request with the token is made for an address that has not passed (one `Route` for
+  each library and device hands both out together, and nothing else does); an
   `https://` address is asked `server-info` and must give the library's ID (any
   answer, for a library with no ID kept). Every
   client of that library, the event stream's and the uploader's included, then uses the
-  chosen address. When the choice changes while connected, requests in flight end as
+  chosen address. One choice is made at a time, and all who need an address wait for it; one under way
+  when the network changes is thrown away and made again. When the choice changes while connected, requests in flight end as
   they will, the event stream is opened again at the new address, as after any
-  reconnect, and what the apps were given to load files from
+  reconnect (the same address chosen again leaves it alone), and what the apps were given to load files from
   ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)) is given
-  again with the new address, through the listeners that gave it. A request that could
+  again with the new address, through the listeners that gave it. A request for a file
+  made while no address is chosen names the last one and carries no token. A request that could
   not connect, or was answered 401 at a plain-HTTP address, is sent once more at the
   address then chosen, since the library did nothing with it; one that ran out of time
   is not. A 401 to the second is `DeviceRevoked`
   ([auth.md's rule](auth.md#proving-the-library)), as is one at an `https://` address.
-  When every address has answered or run out of time, none was held back, none passed
+  When every address has answered, refused the connection or run out of time, none was held back, none passed
   and one failed its proof with the library's own ID, the connection ends
   as `DeviceRevoked`; a library with no ID kept cannot tell that from no answer. That
   end, unlike others, is not for good: `network_changed()` and the next start choose
@@ -773,7 +779,8 @@ lets through as a link and `look` answers with `UpdateServer`, asking nothing) a
 `HoardCore`:
 
 - `state()` is a `LibrariesState`: `libraries` (`LibraryEntry`: `id`, `name`, `address`
-  (the one in use, or the first kept while none is), `addresses` (all that are kept;
+  (the one in use, or the last that was: after a start, until one is chosen, the first
+  kept; a change is announced to the listeners and not saved), `addresses` (all that are kept;
   none for the bundled library, whose `address` is as it was),
   `user_name`, `device_name`, `bundled`, `role`: the user's role there, `None` for a
   library kept before roles were, and `needs_pairing`: a paired library whose token this
@@ -1767,10 +1774,18 @@ overflows). The
 wait goes back to 1 second only once a stream has stayed open for the longest wait, so a
 server that accepts and drops at once is still backed off from (owner's choice,
 2026-12-15, with `stream-hardening`). It stops only on a 4xx answer other than 408 and
-429, such as 401 for a revoked device; a 408 or 429 is retried with the usual backoff
+429; a 408 or 429 is retried with the usual backoff
 (owner's choice, 2026-12-15). A stream that ends or is lost, a 5xx, a refused
 connection, an answer that is not `text/event-stream` and a body silent past the idle
 limit are all retried.
+
+The stream of a paired library follows [its address](#addresses). It is opened again at
+once when another address is chosen, with no `Retrying` between, and a body silent past
+the idle limit has an address chosen again. A 401, or that the library no longer knows
+the device, is `Connection::Unpaired`, which the shell shows as `Ended { DeviceRevoked }`:
+the stream's task and its subscribers stay, and `HoardCore::network_changed()` has it
+tried again. While the stream waits to retry, `network_changed()` ends the wait
+(issue #77).
 
 **An answer to any other request says that the server is reachable** (owner's choice,
 2026-12-22). A client of a listed library tells its stream (`events::shared::Answers`)
@@ -1787,8 +1802,11 @@ dropped, the wait runs on, up to its 30 seconds: every reconnection reads everyt
 again, so a server that answers requests and drops the stream is still backed off from.
 The app sends
 some requests of the core's making itself (thumbnails, a player's), and says so with
-`HoardCore::answered(url, status)`, which finds the library by its address (a
-scheme's own port written or not) and ignores any other.
+`HoardCore::answered(url, status)`, which finds the library by any of its addresses (a
+scheme's own port written or not) and ignores any other. An answer from an address that
+is not the one in use may be another machine's: it hurries the next attempt by the same
+rule, and `Retrying` stays. A 401 from the one in use has an address chosen again and
+counts as no answer.
 
 An event whose `data` is not a `ServerEvent` is skipped; its `id` still counts for
 resuming. An `id` whose value holds a byte outside printable ASCII (0x20 to 0x7E) is

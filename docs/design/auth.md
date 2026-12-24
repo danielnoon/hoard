@@ -218,7 +218,7 @@ HTTPS with a pinned certificate;
   until the server restarts. Which device IDs exist is not worth more than that.
 - **No match, with the device's own `library_id`** says the library no longer knows
   this device: it was removed, and its token's hash with it. The client concludes so
-  ("No longer paired") only once every address has answered or run out of time, none was
+  ("No longer paired") only once every address has answered, refused the connection or run out of time, none was
   held back by the platform, none passed and one said this; no token is sent. The ID is not proved, so a machine that
   lies can make a client say this while it is on that machine's network: the next
   choice, when the network changes or the app starts, begins afresh.
@@ -233,7 +233,8 @@ HTTPS with a pinned certificate;
   [decision 0093](../decisions/0093-a-401-is-believed-from-an-address-that-just-proved-itself.md)). A 401 at an `https://` address is believed at
   once.
 - An `https://` address needs no proof: the certificate says who answers. It is asked
-  `server-info`, and passes when that gives the library's ID.
+  `server-info`, and passes when that gives the library's ID (any answer, for a library kept from before
+  there were IDs).
 - The operation takes no credential and costs one read and one hash; the
   [cap on connections](server.md#listening) bounds it, as it does the code operations.
 - What bounds the token's exposure: a request made after the device moved to another

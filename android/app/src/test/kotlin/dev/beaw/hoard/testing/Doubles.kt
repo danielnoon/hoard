@@ -10,11 +10,15 @@ import dev.beaw.hoard.core.OpenResponse
 import dev.beaw.hoard.core.ResponseBody
 import dev.beaw.hoard.core.SecretStore
 import dev.beaw.hoard.core.StreamTimeouts
+import dev.beaw.hoard.core.proofAnswer
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** A pairing link the canned server answers to. */
 val PAIRING_LINK = "hoard://pair?to=http%3A%2F%2F10.0.0.5%3A4673&code=${"ab".repeat(16)}"
+
+/** The token pairing with [CannedHttp] gives a device. */
+val DEVICE_TOKEN = "cd".repeat(32)
 
 /** The ID of the library [CannedHttp] answers as at [host]: each host is a library of its own. */
 fun libraryId(host: String): String =
@@ -22,7 +26,8 @@ fun libraryId(host: String): String =
 
 /**
  * The core's [HttpClient] with canned answers for pairing with [PAIRING_LINK]: by path,
- * 404 for any other; renaming this device answers with the name asked for. Records the paths asked. Streams are not answered.
+ * 404 for any other; renaming this device answers with the name asked for, and a request for
+ * a proof with the proof. Records the paths asked. Streams are not answered.
  */
 class CannedHttp : HttpClient {
     val paths = CopyOnWriteArrayList<String>()
@@ -61,7 +66,7 @@ class CannedHttp : HttpClient {
         // Revoking this device, which forgetting a library does.
         "/api/devices/7" to "",
         "/api/codes/use" to
-            """{"token":"tok","user":{"id":1,"name":"ann","role":"editor","sensitive_granted":false,"owner":false,"created_at":1},"device":{"id":7,"user_id":1,"name":"Phone","local":false,"shows_sensitive":false,"created_at":2,"last_seen_at":null},"library_name":"lounge"}""",
+            """{"token":"$DEVICE_TOKEN","user":{"id":1,"name":"ann","role":"editor","sensitive_granted":false,"owner":false,"created_at":1},"device":{"id":7,"user_id":1,"name":"Phone","local":false,"shows_sensitive":false,"created_at":2,"last_seen_at":null},"library_name":"lounge"}""",
     )
 
     override suspend fun send(request: HttpRequest, timeout: Duration): HttpResponse {
@@ -86,6 +91,7 @@ class CannedHttp : HttpClient {
             )
         }
         val host = request.url.substringAfter("://").substringBefore('/').substringBefore(':')
+        if (path == "/api/prove") return reply(200, proofAnswer(DEVICE_TOKEN, libraryId(host), request.body))
         val body = (extra[path] ?: answers[path])
             ?.replace("\"api_version\":1", "\"api_version\":$apiVersion")
             ?.replace(CANNED_ID, libraryId(host))

@@ -84,7 +84,7 @@ class LibraryFrameLogicTest {
 
     @Test
     fun the_network_is_asked_about_only_where_it_decides_the_page() {
-        val retrying = ShellConnection.Retrying(1000uL)
+        val retrying = ShellConnection.Retrying(1000uL, emptyList())
         runBlocking {
             // Something is shown: the banner, which needs no answer.
             assertFalse(logic.localWithoutPermission(retrying, gridShown = true, address = address("10.0.0.5")))
@@ -135,8 +135,11 @@ class LibraryFrameLogicTest {
         // The stream's next attempt hangs, and a thumbnail arrives, by the app's own client.
         http.holdStream = CompletableDeferred()
         val before = seen.size
-        core.answered("${address("10.0.0.5")}/api/items/1/files/ab/thumbnails/256", 200u)
-        waitUntil { seen.drop(before).any { it.shell.connection == ShellConnection.Connecting } }
+        waitUntil {
+            // Each time: the address may still be being chosen again when the first arrives.
+            core.answered("${address("10.0.0.5")}/api/items/1/files/ab/thumbnails/256", 200u)
+            seen.drop(before).any { it.shell.connection == ShellConnection.Connecting }
+        }
         val after = seen.drop(before).first { it.shell.connection == ShellConnection.Connecting }
         assertEquals(FramePage.None, after.pageFor(view(true), false))
         assertEquals(FramePage.None, after.pageOver(library))
@@ -159,7 +162,7 @@ class LibraryFrameLogicTest {
             checkWhileRetrying(logic.states(), 1.milliseconds) { address ->
                 asked.add(address)
                 // Away for the first two checks, then back.
-                if (asked.size == 3) core.answered("$address/api/server-info", 200u)
+                if (asked.size >= 3) core.answered("$address/api/server-info", 200u)
             }
         }
         waitUntil { seen.drop(before).any { it.shell.connection == ShellConnection.Connecting } }
@@ -178,7 +181,7 @@ class LibraryFrameLogicTest {
         val states = Channel<FrameState>(Channel.UNLIMITED)
         val asked = AtomicInteger()
         states.trySend(with(ShellConnection.Connected))
-        states.trySend(with(ShellConnection.Retrying(1000uL)))
+        states.trySend(with(ShellConnection.Retrying(1000uL, emptyList())))
         val done = scope.launch {
             checkWhileRetrying(states.consumeAsFlow(), 1.milliseconds) { asked.incrementAndGet() }
         }

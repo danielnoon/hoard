@@ -1,6 +1,7 @@
 package dev.beaw.hoard.core
 
 import dev.beaw.hoard.testing.CannedHttp
+import dev.beaw.hoard.testing.DEVICE_TOKEN
 import dev.beaw.hoard.testing.MemorySecrets
 import dev.beaw.hoard.testing.PAIRING_LINK
 import dev.beaw.hoard.testing.libraryId
@@ -65,7 +66,7 @@ class LibrariesTest {
         assertEquals(libraryId("10.0.0.5"), entry.id)
         assertEquals(listOf("http://10.0.0.5:4673"), entry.addresses)
         assertEquals("Phone", entry.deviceName)
-        assertEquals("tok", secrets.kept["device-token ${entry.id}"])
+        assertEquals(DEVICE_TOKEN, secrets.kept["device-token ${entry.id}"])
         assertEquals(listOf(entry), core.state().libraries)
         assertEquals(entry.id, core.state().active)
 

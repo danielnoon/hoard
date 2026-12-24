@@ -477,7 +477,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   reloads at a command's answer when no notice did it
   ([core.md](design/core.md#an-items-state), "The grids, with no viewer open" and "A
   grid under an open viewer", which also says what is not followed: issue #315).
-- [ ] `gnome-item-states` (medium; after `vm-viewer-run`): Move to Trash and Mark as
+- [x] `gnome-item-states` (medium; after `vm-viewer-run`): Move to Trash and Mark as
   Triaged, on a tile and in the viewer, with their keys, toasts and Undo, what the grid
   and the viewer do after, the page In the Trash with its Restore, each failure, what each role sees,
   the two keys in Keyboard Shortcuts and the wait at quitting: all of
@@ -486,7 +486,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   [tile's menu](design/gnome-screens.md#the-tiles-menu), the viewer's
   [header](design/gnome-screens.md#header), [item menu](design/gnome-screens.md#the-two-menus)
   and [states](design/gnome-screens.md#states-1).
-- [ ] `gnome-trash-place` (medium; after `gnome-item-states`): the Trash is a place in
+- [x] `gnome-trash-place` (medium; after `gnome-item-states`): the Trash is a place in
   the sidebar for someone who may see it, with its header, its grid and order, the row
   above the grid with its count, its empty state, its tile's menu, Restore, and its
   viewer with details that only show: what the tile's menu, the viewer's header and
@@ -494,7 +494,7 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   ([The Trash](design/gnome-screens.md#the-trash): Its grid, Restore, The Trash's
   viewer, The narrow window (1, 2)). [gnome.md](design/gnome.md) no longer says that
   the app never shows the Trash.
-- [ ] `gnome-delete-for-good` (medium; after `gnome-trash-place`): for an admin, Delete
+- [x] `gnome-delete-for-good` (medium; after `gnome-trash-place`): for an admin, Delete
   Permanently on an item in the Trash and Empty Trash with its progress, each asking
   first at any width, with the Delete key in the Trash, and what each says when it
   fails ([Delete Permanently](design/gnome-screens.md#delete-permanently),

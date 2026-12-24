@@ -30,6 +30,11 @@ gridview.hoard-grid > child:focus-visible {
   margin: 6px;
 }
 
+/* A tile whose item is on its way out of the grid. */
+.hoard-tile-leaving {
+  opacity: 0.5;
+}
+
 .hoard-tile-well {
   background-color: alpha(currentColor, 0.06);
   border-radius: 9px;

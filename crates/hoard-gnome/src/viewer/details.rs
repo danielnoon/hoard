@@ -3,8 +3,10 @@
 
 use gtk::glib;
 use hoard_core::grid::{ItemKind, PathStep};
+use hoard_core::shell::Abilities;
 use hoard_core::viewer::{DetailsField, DetailsFiles, DetailsValue, ViewerState, ViewerStatus};
 
+use crate::item_states::Run;
 use crate::strings;
 
 use super::shown::kind_word;
@@ -33,7 +35,7 @@ pub enum Form {
     Editing,
 }
 
-/// The form for a role: `edit` is `abilities.edit`, `can_edit_here` whether the pane has
+/// The form to draw: `edit` is whether the item takes edits ([`edits`]), `can_edit_here` whether the pane has
 /// what editing needs (the core's tag suggestions).
 pub fn form_for(edit: bool, can_edit_here: bool) -> Form {
     if edit && can_edit_here {
@@ -41,6 +43,15 @@ pub fn form_for(edit: bool, can_edit_here: bool) -> Form {
     } else {
         Form::Viewing
     }
+}
+
+/// Whether the item `state` shows takes edits, for the role and the `run` gone through: an
+/// item in the Trash does not, and one not read yet is in it in the Trash's run.
+pub fn edits(state: Option<&ViewerState>, abilities: Abilities, run: Run) -> bool {
+    let trashed = state
+        .and_then(|state| state.item.as_ref())
+        .and_then(|item| item.trashed);
+    abilities.edit && !trashed.unwrap_or(run == Run::Trash)
 }
 
 /// Whether the editing form shows its tag entry: it is there while the details are read
@@ -289,6 +300,46 @@ mod tests {
     }
 
     #[test]
+    fn an_item_in_the_trash_is_not_edited() {
+        let item = |trashed| {
+            let mut state = state(ViewerStatus::Ready, false);
+            state.item = Some(ViewerItem {
+                id: "1".to_owned(),
+                kind: ItemKind::Image,
+                title: None,
+                thumbnail: None,
+                file: None,
+                subtitles: Vec::new(),
+                cover: None,
+                original: None,
+                in_inbox: Some(false),
+                trashed,
+            });
+            state
+        };
+        let abilities = |edit| Abilities {
+            add: false,
+            make_collection: false,
+            see_trash: true,
+            administer: false,
+            edit,
+            make_tags: false,
+            triage: true,
+            delete_for_good: false,
+        };
+        for run in [Run::Inbox, Run::Elsewhere, Run::Trash] {
+            assert!(!edits(Some(&item(Some(true))), abilities(true), run));
+            assert!(edits(Some(&item(Some(false))), abilities(true), run));
+            assert!(!edits(Some(&item(Some(false))), abilities(false), run));
+        }
+        // Not read yet, it is what the run says.
+        for state in [Some(item(None)), None] {
+            assert!(!edits(state.as_ref(), abilities(true), Run::Trash));
+            assert!(edits(state.as_ref(), abilities(true), Run::Elsewhere));
+        }
+    }
+
+    #[test]
     fn the_tag_entry_shows_unless_the_read_failed_or_the_item_is_gone() {
         assert!(tags_shown(PaneState::Title));
         assert!(tags_shown(PaneState::Spinner));
@@ -299,7 +350,7 @@ mod tests {
 
     use super::*;
     use hoard_core::grid::GridFailure;
-    use hoard_core::viewer::Details;
+    use hoard_core::viewer::{Details, ViewerItem};
 
     fn utc() -> glib::TimeZone {
         glib::TimeZone::from_offset(0)

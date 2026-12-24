@@ -2,8 +2,10 @@
 //! (docs/design/gnome-screens.md, The viewer and States).
 
 use hoard_core::grid::{GridFailure, ItemKind};
+use hoard_core::shell::Abilities;
 use hoard_core::viewer::{ViewerFile, ViewerItem, ViewerState, ViewerStatus};
 
+use crate::item_states::{Change, Run, StateActions};
 use crate::strings;
 
 /// Where the fetch and decoding of the picture's file has got to, or the playing of a
@@ -46,9 +48,67 @@ pub enum Page {
         /// Whether Try Again fetches the file again, rather than reads the item again.
         fetch: bool,
     },
+    /// In the Trash, with Restore.
+    Trashed,
     /// Deleted while open; `next` is the position of the item that followed it, if one
     /// did.
     Gone { next: Option<u64> },
+}
+
+/// Which of the header's buttons and the menu's entries there are: what the item read
+/// says it is, and none on a state page.
+/// Delete Permanently is there in the Trash alone, the `run` of its viewer.
+pub fn state_actions(state: &ViewerState, abilities: Abilities, run: Run) -> StateActions {
+    let item = state
+        .item
+        .as_ref()
+        .filter(|_| matches!(state.status, ViewerStatus::Ready | ViewerStatus::Loading));
+    let trashed = item.and_then(|item| item.trashed);
+    let triage = abilities.triage;
+    StateActions {
+        // An item in the Trash may still be in the Inbox, but is restored first.
+        triage: triage
+            && trashed != Some(true)
+            && item.is_some_and(|item| item.in_inbox == Some(true)),
+        trash: triage && trashed == Some(false),
+        restore: triage && trashed == Some(true),
+        delete: abilities.delete_for_good && run == Run::Trash && trashed == Some(true),
+    }
+}
+
+/// The change the Delete key asks for where `offered` is what the keys do.
+pub fn delete_key_change(offered: StateActions) -> Change {
+    if offered.delete {
+        Change::DeleteForGood
+    } else {
+        Change::Trash
+    }
+}
+
+/// What the keys do: as [`state_actions`], but for an item not read yet, which they
+/// take for what its `run` says, unless it has `left` it: one just restored is not
+/// asked about.
+pub fn key_actions(
+    state: &ViewerState,
+    abilities: Abilities,
+    run: Run,
+    left: bool,
+) -> StateActions {
+    let unread = state.status == ViewerStatus::Loading
+        && state
+            .item
+            .as_ref()
+            .is_some_and(|item| item.trashed.is_none());
+    if unread {
+        StateActions {
+            triage: abilities.triage && run == Run::Inbox,
+            trash: abilities.triage && run != Run::Trash,
+            restore: false,
+            delete: abilities.delete_for_good && run == Run::Trash && !left,
+        }
+    } else {
+        state_actions(state, abilities, run)
+    }
 }
 
 /// Whether `kind` is shown as a picture.
@@ -73,7 +133,8 @@ pub fn gone_next(state: &ViewerState, count_before: Option<u64>) -> Option<u64> 
 /// is [`gone_next`]'s.
 pub fn page(state: &ViewerState, file: FileState, count_before: Option<u64>) -> Page {
     match &state.status {
-        ViewerStatus::Gone | ViewerStatus::Trashed => Page::Gone {
+        ViewerStatus::Trashed => Page::Trashed,
+        ViewerStatus::Gone => Page::Gone {
             next: gone_next(state, count_before),
         },
         ViewerStatus::Failed { reason, can_retry } => Page::Failed {
@@ -384,18 +445,189 @@ mod tests {
     }
 
     #[test]
-    fn an_item_in_the_trash_is_shown_as_a_gone_one() {
-        for has_next in [true, false] {
-            let mut gone = state(None, ViewerStatus::Gone);
-            gone.has_next = has_next;
-            let trashed = ViewerState {
-                status: ViewerStatus::Trashed,
-                ..gone.clone()
-            };
+    fn an_item_in_the_trash_has_its_own_page() {
+        let trashed = state(
+            Some(item(ItemKind::Video, None, None)),
+            ViewerStatus::Trashed,
+        );
+        assert_eq!(page(&trashed, FileState::Decoded, None), Page::Trashed);
+        assert!(!waiting(&trashed, FileState::Idle));
+        assert!(!hides_chrome(Page::Trashed, Some(ItemKind::Video), true));
+    }
+
+    fn triager(triage: bool) -> Abilities {
+        Abilities {
+            add: false,
+            make_collection: false,
+            see_trash: triage,
+            administer: false,
+            edit: false,
+            make_tags: false,
+            triage,
+            delete_for_good: false,
+        }
+    }
+
+    fn both(triage: bool, trash: bool) -> StateActions {
+        StateActions {
+            triage,
+            trash,
+            restore: false,
+            delete: false,
+        }
+    }
+
+    fn restore_alone() -> StateActions {
+        StateActions {
+            restore: true,
+            ..StateActions::default()
+        }
+    }
+
+    #[test]
+    fn the_viewer_offers_by_what_the_item_says_and_the_role() {
+        let mut state = ready(ItemKind::Image);
+        assert_eq!(
+            state_actions(&state, triager(true), Run::Elsewhere),
+            both(true, true)
+        );
+        assert_eq!(
+            state_actions(&state, triager(false), Run::Elsewhere),
+            both(false, false)
+        );
+        state.item.as_mut().unwrap().in_inbox = Some(false);
+        assert_eq!(
+            state_actions(&state, triager(true), Run::Elsewhere),
+            both(false, true)
+        );
+        state.item.as_mut().unwrap().trashed = Some(true);
+        assert_eq!(
+            state_actions(&state, triager(true), Run::Elsewhere),
+            restore_alone()
+        );
+        assert_eq!(
+            state_actions(&state, triager(false), Run::Elsewhere),
+            both(false, false)
+        );
+        // In the Trash and never triaged: still Restore alone.
+        state.item.as_mut().unwrap().in_inbox = Some(true);
+        assert_eq!(
+            state_actions(&state, triager(true), Run::Elsewhere),
+            restore_alone()
+        );
+        // Read again after an edit, it still says.
+        let mut loading = ready(ItemKind::Image);
+        loading.status = ViewerStatus::Loading;
+        assert_eq!(
+            state_actions(&loading, triager(true), Run::Elsewhere),
+            both(true, true)
+        );
+        for status in [
+            ViewerStatus::Gone,
+            ViewerStatus::Trashed,
+            ViewerStatus::Failed {
+                reason: GridFailure::NoAnswer,
+                can_retry: true,
+            },
+        ] {
+            let mut state = ready(ItemKind::Image);
+            state.status = status;
             assert_eq!(
-                page(&trashed, FileState::Idle, None),
-                page(&gone, FileState::Idle, None)
+                state_actions(&state, triager(true), Run::Elsewhere),
+                both(false, false)
             );
+            assert_eq!(
+                key_actions(&state, triager(true), Run::Inbox, false),
+                both(false, false)
+            );
+        }
+    }
+
+    #[test]
+    fn before_the_item_is_read_the_keys_go_by_the_place() {
+        let mut unread = ready(ItemKind::Image);
+        unread.status = ViewerStatus::Loading;
+        let item = unread.item.as_mut().unwrap();
+        item.in_inbox = None;
+        item.trashed = None;
+        assert_eq!(
+            state_actions(&unread, triager(true), Run::Elsewhere),
+            both(false, false)
+        );
+        assert_eq!(
+            key_actions(&unread, triager(true), Run::Inbox, false),
+            both(true, true)
+        );
+        assert_eq!(
+            key_actions(&unread, triager(true), Run::Elsewhere, false),
+            both(false, true)
+        );
+        assert_eq!(
+            key_actions(&unread, triager(false), Run::Inbox, false),
+            both(false, false)
+        );
+        assert_eq!(
+            key_actions(&unread, triager(true), Run::Trash, false),
+            both(false, false)
+        );
+        // Once it is read, the item says, whatever the place.
+        let read = ready(ItemKind::Image);
+        assert_eq!(
+            key_actions(&read, triager(true), Run::Elsewhere, false),
+            both(true, true)
+        );
+    }
+
+    #[test]
+    fn delete_permanently_is_offered_to_an_admin_on_a_trashed_item_in_the_trash() {
+        let admin = Abilities {
+            delete_for_good: true,
+            ..triager(true)
+        };
+        let mut state = ready(ItemKind::Image);
+        state.item.as_mut().unwrap().trashed = Some(true);
+        let both_in_the_trash = StateActions {
+            delete: true,
+            ..restore_alone()
+        };
+        for actions in [state_actions, |s: &ViewerState, a, r| {
+            key_actions(s, a, r, false)
+        }] {
+            assert_eq!(actions(&state, admin, Run::Trash), both_in_the_trash);
+            assert_eq!(actions(&state, triager(true), Run::Trash), restore_alone());
+            for run in [Run::Inbox, Run::Elsewhere] {
+                assert!(!actions(&state, admin, run).delete);
+            }
+        }
+        // A restored item, stepped back to, is moved to the Trash again.
+        state.item.as_mut().unwrap().trashed = Some(false);
+        let restored = key_actions(&state, admin, Run::Trash, false);
+        assert!(restored.trash && !restored.delete);
+        // Not read yet: the Trash's viewer takes it to be in the Trash.
+        state.status = ViewerStatus::Loading;
+        state.item.as_mut().unwrap().trashed = None;
+        assert!(key_actions(&state, admin, Run::Trash, false).delete);
+        assert!(!key_actions(&state, triager(true), Run::Trash, false).delete);
+        assert!(!key_actions(&state, admin, Run::Elsewhere, false).delete);
+        assert!(!state_actions(&state, admin, Run::Trash).delete);
+        // Restored from this viewer and not read again: nothing to delete for good.
+        assert!(!key_actions(&state, admin, Run::Trash, true).delete);
+        // A state page has none of it.
+        state.status = ViewerStatus::Trashed;
+        state.item.as_mut().unwrap().trashed = Some(true);
+        assert!(!key_actions(&state, admin, Run::Trash, false).delete);
+    }
+
+    #[test]
+    fn the_delete_key_asks_to_delete_for_good_where_that_is_offered() {
+        let delete = StateActions {
+            delete: true,
+            ..restore_alone()
+        };
+        assert_eq!(delete_key_change(delete), Change::DeleteForGood);
+        // Elsewhere it is Move to Trash, which does nothing where that is not offered.
+        for offered in [both(true, true), restore_alone(), StateActions::default()] {
+            assert_eq!(delete_key_change(offered), Change::Trash);
         }
     }
 

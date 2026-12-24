@@ -72,10 +72,12 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.network.HttpException
 import coil3.request.ImageRequest
+import dev.beaw.hoard.ui.Ask
 import dev.beaw.hoard.ui.HeldPicture
 import dev.beaw.hoard.ui.asked
 import dev.beaw.hoard.ui.pictureKey
 import dev.beaw.hoard.ui.pictureRequest
+import dev.beaw.hoard.ui.sent
 import dev.beaw.hoard.R
 import dev.beaw.hoard.core.GridChild
 import dev.beaw.hoard.core.GridItem
@@ -302,7 +304,7 @@ private fun TileGrid(
                     item(span = { GridItemSpan(maxLineSpan - children % maxLineSpan) }) { Spacer(Modifier.height(0.dp)) }
                 }
                 items(itemCount) { index ->
-                    TileView(window.at(children + index), tilePx, holder.library, missing, holder.thumbnailFailures, holder.reloads) {
+                    TileView(window.at(children + index), tilePx, holder.library, missing, holder.thumbnailFailures, holder.reloads, holder.tokenless) {
                         onOpenItem(index.toLong())
                     }
                 }
@@ -369,7 +371,7 @@ private fun FolderTile(child: GridChild?, tilePx: Int, onOpen: (Place) -> Unit) 
  * the viewer, which grows from where the tile tells [LocalTileSpots] it is.
  */
 @Composable
-private fun TileView(tile: Tile, tilePx: Int, library: String, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int, onOpen: () -> Unit) {
+private fun TileView(tile: Tile, tilePx: Int, library: String, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int, tokenless: Int, onOpen: () -> Unit) {
     val item = (tile as? Tile.Item)?.item
     val speech = if (item != null) tileDescription(item) else null
     val spots = LocalTileSpots.current
@@ -394,7 +396,7 @@ private fun TileView(tile: Tile, tilePx: Int, library: String, missing: MissingT
             .then(if (item != null) Modifier.clickable(onClick = onOpen) else Modifier),
     ) {
         if (item != null) {
-            Thumbnail(item, tilePx, library, missing, failures, reloads, owner)
+            Thumbnail(item, tilePx, library, missing, failures, reloads, tokenless, owner)
             badgeOf(item)?.let { Badge(it) }
         }
     }
@@ -423,13 +425,15 @@ private fun tileDescription(item: GridItem): String {
  * until the grid's next reload ([reloads]).
  */
 @Composable
-private fun BoxScope.Thumbnail(item: GridItem, tilePx: Int, library: String, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int, owner: Any) {
+private fun BoxScope.Thumbnail(item: GridItem, tilePx: Int, library: String, missing: MissingThumbnails, failures: ThumbnailFailures, reloads: Int, tokenless: Int, owner: Any) {
     val spots = LocalTileSpots.current
     val request = remember(item.thumbnail, tilePx) { item.thumbnail?.let { thumbnailRequest(it, tilePx) } }
     val file = request?.let { pictureKey(library, it.url) }
     val context = LocalContext.current
     val held = remember(file) { HeldPicture<ImageRequest>() }
-    val drawn = request?.let { held.of(it.asked()) { asked -> pictureRequest(context, library, asked).build() } }
+    val drawn = request?.let {
+        held.of(Ask(it.asked(), tokenless)) { ask -> pictureRequest(context, library, ask.asked, held::newest).build() }
+    }
     var notFound by remember(file) { mutableStateOf(false) }
     // The failure is kept with the grid, so a tile scrolled off and back does not ask again.
     var failedNow by remember(drawn?.first, reloads) { mutableStateOf(false) }
@@ -450,11 +454,12 @@ private fun BoxScope.Thumbnail(item: GridItem, tilePx: Int, library: String, mis
                 },
                 onError = { error ->
                     // Without the token it may be any machine that answers: nothing is concluded.
-                    if (drawn.first.authorized && (error.result.throwable as? HttpException)?.response?.code == 404) {
+                    val sent = error.result.request.sent ?: drawn.first
+                    if (sent.asked.authorized && (error.result.throwable as? HttpException)?.response?.code == 404) {
                         missing.markMissing(file)
                         notFound = true
                     } else {
-                        failures.fail(file, drawn.first, reloads)
+                        failures.fail(file, sent, reloads)
                         failedNow = true
                     }
                 },

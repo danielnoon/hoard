@@ -6,6 +6,8 @@
 // "Playing with Hoard out of sight").
 package dev.beaw.hoard.ui.viewer
 
+import java.io.IOException
+import java.io.InterruptedIOException
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -108,21 +110,40 @@ class PlaybackFiles(private val wait: Duration = 10.seconds) {
     private val lock = ReentrantLock()
     private val changed = lock.newCondition()
     private var id: String? = null
+    private var made: PlayRequest? = null
+    private var owner: Any? = null
     private var files: Map<String, PlayedFile> = emptyMap()
 
     /** What [request] may fetch, in place of what was set before; null: nothing. */
-    fun set(request: PlayRequest?) = lock.withLock {
+    fun set(request: PlayRequest?, by: Any? = null, now: PlayRequest? = request) = lock.withLock {
         id = request?.id
-        files = request?.let(::filesOf).orEmpty()
+        made = request
+        owner = by
+        files = now?.let(::filesOf).orEmpty()
         changed.signalAll()
     }
 
-    /** The core's newer addresses and headers for the item set; another item's [request] is ignored. */
-    fun update(request: PlayRequest) = lock.withLock {
-        if (request.id == id) {
-            files = filesOf(request)
-            changed.signalAll()
+    /** Whether the file [url] names is one of those set, with or without a token. */
+    fun holds(url: String): Boolean = lock.withLock { filePath(url) in files }
+
+    /** The request the player's item was made from when it is [request]'s, else [request]. */
+    fun itemRequest(request: PlayRequest): PlayRequest = lock.withLock { made?.takeIf { it.id == request.id } ?: request }
+
+    /**
+     * What the viewer [by] shows now to play, null when that is nothing. For the item set, its
+     * newer addresses and headers; anything else from the viewer that [set] the files empties
+     * them (its item is trashed or gone, or it shows another), until that viewer shows the item
+     * again. What another viewer shows never empties them: a covered one is behind the one
+     * that set them.
+     */
+    fun follow(by: Any, request: PlayRequest?) = lock.withLock {
+        val same = id != null && request?.id == id
+        files = when {
+            same && (files.isNotEmpty() || by === owner) -> filesOf(request!!)
+            !same && by === owner -> emptyMap()
+            else -> return@withLock
         }
+        changed.signalAll()
     }
 
     /**
@@ -141,6 +162,21 @@ class PlaybackFiles(private val wait: Duration = 10.seconds) {
         }
         file
     }
+}
+
+/**
+ * What the player's data source sends for [url]: the address and the core's headers set for
+ * that file, waiting for the token ([PlaybackFiles.fileFor]). A file not set, or one with no
+ * address within the wait, is refused.
+ */
+fun playedFile(files: PlaybackFiles, url: String): PlayedFile {
+    val file = try {
+        files.fileFor(url)
+    } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw InterruptedIOException()
+    }
+    return file ?: throw IOException("Not a file the viewer set, or no address for it")
 }
 
 /** Each file [request] fetches, by its path; a header named twice is joined, as HTTP allows for a list. */
@@ -280,9 +316,6 @@ data class Setting(val keepChoices: Boolean, val play: Boolean)
 class LastSet {
     private var last: PlayRequest? = null
     private var cleared = false
-
-    /** The request set last: what the player's item was made from. */
-    val request: PlayRequest? get() = last
 
     fun set(request: PlayRequest): Setting {
         val setting = Setting(keepsChoices(last?.itemId, request), play = cleared || last?.id != request.id)

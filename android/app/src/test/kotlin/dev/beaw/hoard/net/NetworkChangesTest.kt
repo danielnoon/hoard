@@ -37,4 +37,19 @@ class NetworkChangesTest {
         changes.report(1, false)
         assertEquals(2, changed)
     }
+
+    @Test
+    fun with_no_network_at_the_start_the_first_one_to_come_is_a_change() {
+        changes.start(hasNetwork = false)
+        assertEquals(0, changed)
+        changes.report(1, false)
+        assertEquals(1, changed)
+    }
+
+    @Test
+    fun with_a_network_at_the_start_the_first_report_is_still_no_change() {
+        changes.start(hasNetwork = true)
+        changes.report(1, false)
+        assertEquals(0, changed)
+    }
 }

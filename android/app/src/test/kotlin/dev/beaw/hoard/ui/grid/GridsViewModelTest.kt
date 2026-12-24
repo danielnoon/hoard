@@ -1,5 +1,7 @@
 package dev.beaw.hoard.ui.grid
 
+import dev.beaw.hoard.core.Tile
+import dev.beaw.hoard.ui.asked
 import dev.beaw.hoard.core.ConnectionEnd
 import dev.beaw.hoard.core.HoardCore
 import dev.beaw.hoard.core.Place
@@ -15,6 +17,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -223,5 +226,30 @@ class GridsViewModelTest {
         grids.startOver()
         assertTrue(closed(over))
         assertEquals(7, grids.overHolder("lib", "3:all", Place.All, 0)!!.firstPosition())
+    }
+
+    @Test
+    fun a_grid_counts_each_time_its_thumbnails_are_given_without_the_token() {
+        http.extra["/api/places/all/items"] =
+            """{"total":1,"offset":0,"sort":"added:desc","default_sort":"added:desc","until":9,"items":[""" +
+                """{"id":"00000000-0000-0000-0000-000000000001","kind":"image","title":"one","file_name":null,""" +
+                """"duration_ms":null,"file":"b3:${"0".repeat(64)}","page_count":1,"sort_value":null}]}"""
+        http.streamUp = true
+        paired()
+        val holder = grids.holder("lib", Place.All, 0)!!
+        holder.logic.show(0, 10)
+        fun thumbnail() = (holder.logic.tiles(0, 1).firstOrNull() as? Tile.Item)?.item?.thumbnail?.small?.asked()
+        waitFor { thumbnail()?.authorized == true }
+        val before = holder.tokenless
+        // The network changed: while an address is chosen the core gives the request without the token.
+        http.holdPath = "/api/prove"
+        core.networkChanged()
+        waitFor { holder.tokenless > before }
+        http.release.complete(Unit)
+        waitFor { thumbnail()?.authorized == true }
+    }
+
+    private fun waitFor(condition: () -> Boolean) = runBlocking {
+        withTimeout(30.seconds) { while (!condition()) yield() }
     }
 }

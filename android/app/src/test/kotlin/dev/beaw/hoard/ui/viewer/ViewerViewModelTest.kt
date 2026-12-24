@@ -288,6 +288,59 @@ class ViewerViewModelTest {
         assertEquals("Bearer $DEVICE_TOKEN", played.headers["authorization"])
     }
 
+    /** The request the model's own view has for the item at [position], once it carries the token. */
+    private fun ViewerViewModel.playable(position: Int): PlayRequest {
+        fun now() = view?.takeIf { it.state.position == position.toULong() }?.let(::playRequest)
+            ?.takeIf { request -> request.headers.any { it.first == "authorization" } }
+        var request: PlayRequest? = null
+        waitFor { now()?.also { request = it } != null }
+        return request!!
+    }
+
+    /** A library of two videos and a picture, in that order. */
+    private fun videos() {
+        http.extra["/api/places/all/items"] = items(3)
+        for (n in 1..3) {
+            http.extra["/api/items/${id(n)}"] =
+                if (n == 3) itemJson(n)
+                else itemJson(n).replace("\"kind\":\"image\"", "\"kind\":\"video\"").replace("image/png", "video/mp4")
+        }
+        http.streamUp = true
+        runBlocking { core.pair(PAIRING_LINK, "Phone") }
+    }
+
+    @Test
+    fun the_players_files_are_emptied_when_the_viewer_that_set_them_no_longer_has_the_item() {
+        videos()
+        val files = PlaybackFiles()
+        val model = model(0, files = files)
+        val first = model.playable(0)
+        files.set(first, by = model)
+        // Another item with a file, and then one with nothing to play, with nothing composed.
+        model.logic!!.next()
+        waitFor { !files.holds(first.url) }
+        model.logic!!.previous()
+        waitFor { files.holds(first.url) }
+        model.logic!!.go(2)
+        waitFor { !files.holds(first.url) }
+    }
+
+    @Test
+    fun a_covered_viewer_never_empties_what_the_one_on_top_set() {
+        videos()
+        val files = PlaybackFiles()
+        val covered = model(0, into = ViewModelStore(), files = files)
+        val top = model(1, files = files)
+        val second = top.playable(1)
+        files.set(second, by = top)
+        covered.ready(0)
+        covered.logic!!.next()
+        covered.ready(1)
+        covered.logic!!.next()
+        covered.ready(2)
+        assertTrue(files.holds(second.url))
+    }
+
     private fun waitFor(condition: () -> Boolean) = runBlocking {
         withTimeout(30.seconds) { while (!condition()) yield() }
     }

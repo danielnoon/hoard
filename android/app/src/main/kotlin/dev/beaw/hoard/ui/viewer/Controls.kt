@@ -87,6 +87,7 @@ import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import dev.beaw.hoard.ui.Ask
 import dev.beaw.hoard.ui.HeldPicture
 import dev.beaw.hoard.ui.LocalPictureLibrary
 import dev.beaw.hoard.ui.asked
@@ -415,7 +416,7 @@ fun VideoPage(
  * `videocam_off` on the square and says why under the title.
  */
 @Composable
-fun SoundPage(title: String, description: String?, cover: ViewerAttachment?, noPicture: Boolean, onTap: () -> Unit) {
+fun SoundPage(title: String, description: String?, cover: ViewerAttachment?, noPicture: Boolean, tokenless: Int, onTap: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
@@ -428,7 +429,9 @@ fun SoundPage(title: String, description: String?, cover: ViewerAttachment?, noP
         val library = LocalPictureLibrary.current
         val context = LocalContext.current
         val held = remember(cover?.request?.let { filePath(it.url) }) { HeldPicture<ImageRequest>() }
-        val drawn = cover?.request?.let { held.of(it.asked()) { asked -> pictureRequest(context, library, asked).build() } }
+        val drawn = cover?.request?.let {
+            held.of(Ask(it.asked(), tokenless)) { ask -> pictureRequest(context, library, ask.asked, held::newest).build() }
+        }
         var coverFailed by remember(drawn?.first) { mutableStateOf(false) }
         val square = Modifier.weight(1f, fill = false).widthIn(max = 280.dp).aspectRatio(1f).clip(RoundedCornerShape(16.dp))
         if (drawn != null && !coverFailed) {

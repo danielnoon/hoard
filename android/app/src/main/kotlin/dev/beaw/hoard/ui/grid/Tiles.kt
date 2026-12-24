@@ -2,7 +2,7 @@
 // (docs/design/android-screens.md, "Tiles").
 package dev.beaw.hoard.ui.grid
 
-import dev.beaw.hoard.ui.Asked
+import dev.beaw.hoard.ui.Ask
 import dev.beaw.hoard.core.ChildKind
 import dev.beaw.hoard.core.GridChild
 import dev.beaw.hoard.core.GridItem
@@ -116,16 +116,16 @@ fun speechOf(item: GridItem): TileSpeech = when {
  * has been scrolled to meanwhile.
  */
 class ThumbnailFailures {
-    private val failedAt = ConcurrentHashMap<String, Pair<Asked, Int>>()
+    private val failedAt = ConcurrentHashMap<String, Pair<Ask, Int>>()
 
-    fun fail(key: String, asked: Asked, reloads: Int) {
-        failedAt[key] = asked to reloads
+    fun fail(key: String, ask: Ask, reloads: Int) {
+        failedAt[key] = ask to reloads
     }
 
-    /** A request other than the one that failed forgets it: the core gave a new one. */
-    fun failed(key: String, asked: Asked, reloads: Int): Boolean {
+    /** A request or a count other than the failed one's forgets it: the core gave a new one, or again. */
+    fun failed(key: String, ask: Ask, reloads: Int): Boolean {
         val (failed, at) = failedAt[key] ?: return false
-        if (failed != asked) {
+        if (failed != ask) {
             failedAt.remove(key)
             return false
         }

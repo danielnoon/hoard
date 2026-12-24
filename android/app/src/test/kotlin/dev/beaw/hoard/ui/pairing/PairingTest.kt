@@ -233,6 +233,17 @@ class PairingTest {
     }
 
     @Test
+    fun a_codes_use_whose_answer_was_lost_is_not_sent_again() = runBlocking {
+        val phone = Phone()
+        // The local address is held back, and the other one answers.
+        val code = (phone.pairing.look(both) { error("asked") } as Looked.Code).code
+        phone.http.unreachable.add("/api/codes/use")
+        val paired = phone.pairing.pair(both, code, "Phone") { error("asked") }
+        assertEquals(Paired.Failed(Problem.NoAnswer(listOf("http://100.64.0.1:4673", atAddress))), paired)
+        assertEquals(1, phone.http.paths.count { it == "/api/codes/use" })
+    }
+
+    @Test
     fun a_refusal_is_the_local_networks_page() = runBlocking {
         val phone = Phone()
         phone.http.downHosts.add("100.64.0.1")

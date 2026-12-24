@@ -126,6 +126,11 @@ class GridHolder(
     var pulling by mutableStateOf(false)
         private set
 
+    /** How often the core has given the thumbnails without the token ([Ask.tokenless]). */
+    var tokenless by mutableIntStateOf(0)
+        private set
+    private var hadToken = false
+
     /** The thumbnails that failed other than by 404, until the next reload. */
     val thumbnailFailures = ThumbnailFailures()
 
@@ -134,8 +139,15 @@ class GridHolder(
     private val job: Job = logic.views().onEach {
         view = it
         pulling = it.pulling
+        countTokenless()
         checkNewItems()
     }.launchIn(scope)
+
+    private fun countTokenless() {
+        val has = logic.thumbnailsHaveToken() ?: return
+        if (hadToken && !has) tokenless++
+        hadToken = has
+    }
 
     /**
      * Another device's change reloads quietly when the grid is at the top, once per flag.

@@ -538,7 +538,13 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
   address with those headers and refuses any path not set there, so nothing else makes the
   player fetch. The item keeps the URL it was set with: `ViewerViewModel` gives
   `PlaybackFiles` each new `PlayRequest` of the item set, as the core's state comes, since a
-  sound plays on while nothing is composed. While the core has no address in use its request
+  sound plays on while nothing is composed. When the viewer that set the files no longer has
+  that request (its item is trashed or gone, or it shows another), they are emptied there and
+  then, until it has it again; a viewer covered by one that set other files never empties
+  them. The request the item was made from stays with `PlaybackFiles`, and the viewer keeps
+  the item's metadata up with that one, so a second viewer on the playing item does not load
+  it again. What the data source sends for a URL, or that it refuses it, is `playedFile`
+  (`PlaybackTest`). While the core has no address in use its request
   has no `authorization` header; a read then waits on its loader thread, 10 seconds at most
   and until the thread is interrupted, for the file to be set with one, so the token never
   goes to an address that has not passed again. The service is not exported: only the app
@@ -763,7 +769,11 @@ The owner chose on 2026-12-07 not to try another image; the Android 16 one
 - **HTTP:** one OkHttp client, shared three ways (what the app sends itself goes through
   `reportingOkHttp`, the same client with an `AnswerReporter`, which tells the core of each
   answer, `HoardCore.answered`, through `CoreStartup.made`: with no core made there is
-  nothing to tell): it implements the core's HTTP trait,
+  nothing to tell. A request only the cache may answer is not told of, since OkHttp answers
+  it itself. `reportingOkHttp` has a dispatcher of its own and never sends a request again
+  by itself (`reportingClient`, `http/ReportingClient.kt`), so a
+  [change of network](#network) can cancel its calls without reaching the core's): it
+  implements the core's HTTP trait,
   and it backs the image loader and the media player. The trait's shape, and what its
   implementation must do, is in [core.md](core.md#the-http-trait).
 - **Core updates:** each listener the core offers is wrapped once as a Flow
@@ -1016,11 +1026,16 @@ wording). After two refusals the next request is answered at once with no prompt
   default-network callback with `ConnectivityManager` for the life of the process (the
   app declares `ACCESS_NETWORK_STATE`, which prompts for nothing), and `NetworkChanges`
   (`net/NetworkChanges.kt`, no Android types) calls `HoardCore.networkChanged()` when the
-  default network changes, is lost, or its VPN comes or goes; the first report is no change, so the core
+  default network changes, is lost, or its VPN comes or goes; the first report is no change,
+  unless there was no network when the callback was registered, so the core
   [chooses an address again](auth.md#choosing-an-address): at home with Tailscale off
   the local one, away with it on the Tailscale one. A paired library that answers at no
   address, with a local one held back, shows the local network's page
   ([android-screens.md](android-screens.md#the-local-network)).
+  Before the core is told, `onNetworkChange` cancels every call of `reportingOkHttp`,
+  queued or running: each was made for the network before, and carries its address and the
+  token. A picture cancelled so is one that did not come, and the player asks again for what
+  it was reading, through `PlaybackFiles`.
 - Pictures and playback are given the address in use by the core, and given it again
   when it changes; a player is not left holding an address and the token across a
   change of network. What they cache is kept under a key that does not name the
@@ -1029,10 +1044,23 @@ wording). After two refusals the next request is answered at once with no prompt
   disk keys are the library's id and the URL's path from `/api/items/`, which also keys
   `MissingThumbnails`. What is remembered of a request, a failure included, follows its
   URL and headers together (`Asked`), since the address can stay and the header change;
-  a picture already shown is not loaded again for that (`HeldPicture`). A request with no
-  `authorization` header that fails, with a 404 too, counts for nothing and is made again
-  when the core gives it again. Playback is described
-  [with the viewer](#the-apps-structure).
+  a picture already shown is not loaded again for that (`HeldPicture`).
+- **Without the token** (no `authorization` header: the core has no address in use) a
+  picture's request never goes to the network: its Coil network policy is off, so only the
+  caches answer and nothing another machine says is kept under the library's key. Its
+  failure counts for nothing, a 404 included.
+- **The same request again.** `GridHolder` and `ViewerLogic` count each time they see the
+  core give a request without the token after one with it. A picture is made for a request
+  and that count together (`Ask`), and a failure stands only for the count it was made at:
+  a failed picture is asked for again though the same request comes back with nothing drawn
+  in between, and a failure reported late is dropped. The count comes from the states these
+  two read, so a choice over before either has read a state without the token is not counted.
+- **A request executed again.** Coil executes the request a picture was built with again
+  when its content is detached and attached with its composition kept. What is sent is
+  decided then: `HeldPicture` keeps the newest request it was given, and the image loader's
+  `SendsNewest` interceptor puts its URL, headers and network policy in the place of the
+  built ones (`ImageRequest.asSent`); the cache keys do not change.
+- Playback is described [with the viewer](#the-apps-structure).
 - When the prompt appears, and what the app shows after a refusal, are in
   [android-screens.md](android-screens.md#the-local-network).
 

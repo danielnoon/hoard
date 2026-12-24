@@ -19,6 +19,7 @@ import dev.beaw.hoard.core.ShellCollectionKind
 import dev.beaw.hoard.core.TextUnits
 import dev.beaw.hoard.core.Tile
 import dev.beaw.hoard.flows.states
+import dev.beaw.hoard.ui.asked
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
@@ -299,9 +300,20 @@ class GridLogic(
     @Volatile
     private var closed = false
 
+    /** The tiles last said to be on screen ([show]). */
+    private var onScreen = 0 to 0
+
     fun show(first: Int, count: Int) {
+        onScreen = first to count
         if (!closed) model.show(first.toULong(), count.toULong())
     }
+
+    /**
+     * Whether the thumbnails of the tiles on screen are given with the token; null when none of
+     * those tiles is an item with a thumbnail. The core changes all of them together.
+     */
+    fun thumbnailsHaveToken(): Boolean? = tiles(onScreen.first, onScreen.second)
+        .firstNotNullOfOrNull { (it as? Tile.Item)?.item?.thumbnail?.small?.asked()?.authorized }
 
     fun tiles(first: Int, count: Int): List<Tile> =
         if (closed) emptyList() else model.tiles(first.toULong(), count.toULong())

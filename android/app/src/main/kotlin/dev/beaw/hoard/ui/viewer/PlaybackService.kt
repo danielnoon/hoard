@@ -21,8 +21,6 @@ import com.google.common.util.concurrent.ListenableFuture
 import dev.beaw.hoard.HoardApplication
 import dev.beaw.hoard.R
 import dev.beaw.hoard.ui.MainActivity
-import java.io.IOException
-import java.io.InterruptedIOException
 
 /**
  * The viewer's one player (docs/design/android.md, "The viewer"): an `ExoPlayer` over the app's
@@ -63,12 +61,7 @@ class PlaybackService : MediaSessionService() {
         // The item's URL is the one it was set with; what is sent goes to the address and with
         // the headers set last for its file.
         val onlySet = ResolvingDataSource.Factory(http) { spec ->
-            val file = try {
-                files.fileFor(spec.uri.toString())
-            } catch (e: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw InterruptedIOException()
-            } ?: throw IOException("Not a file the viewer set, or no address for it")
+            val file = playedFile(files, spec.uri.toString())
             spec.withUri(Uri.parse(file.url)).withAdditionalHeaders(file.headers)
         }
         val exoPlayer = ExoPlayer.Builder(this)

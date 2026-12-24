@@ -111,12 +111,12 @@ class PlaybackTest {
     fun a_new_address_for_the_item_set_is_where_the_players_next_request_goes() {
         val files = PlaybackFiles()
         files.set(playing(oldUrl))
-        files.update(playing(newUrl, "u"))
+        files.follow(this, playing(newUrl, "u"))
         // The item still has the URL it was set with.
         assertEquals(PlayedFile(newUrl, mapOf("authorization" to "Bearer u")), files.fileFor(oldUrl))
         assertNull(files.fileFor("http://10.0.0.5:4673/api/items/b/files/cd"))
         // Another request's files are not taken: they are set with its item.
-        files.update(playing(oldUrl).copy(id = "b#0"))
+        files.follow(this, playing(oldUrl).copy(id = "b#0"))
         assertEquals(newUrl, files.fileFor(oldUrl)?.url)
     }
 
@@ -142,10 +142,10 @@ class PlaybackTest {
         val files = PlaybackFiles(wait = 20.seconds)
         files.set(playing(oldUrl))
         // The choice begins: the old token goes to the old address no more.
-        files.update(playing(oldUrl, token = null))
+        files.follow(this, playing(oldUrl, token = null))
         val result = CompletableFuture<PlayedFile?>()
         waitingFor(files, oldUrl, result)
-        files.update(playing(newUrl))
+        files.follow(this, playing(newUrl))
         assertEquals(newUrl, result.get(20, TimeUnit.SECONDS)?.url)
     }
 
@@ -677,5 +677,31 @@ class PlaybackTest {
         assertEquals(listOf(ChoiceLabel.Off, ChoiceLabel.Text("English")), playbackMenu(tracks, 1f, false, Locale.UK).subtitles!!.choices.map { it.label })
         // Only pictures: no Subtitles row.
         assertNull(playbackMenu(listOf(video, text(2, "fr", mime = "application/pgs")), 1f, false, Locale.UK).subtitles)
+    }
+
+    @Test
+    fun the_request_the_players_item_was_made_from_stays_while_its_files_follow_the_core() {
+        val files = PlaybackFiles()
+        val made = playing(oldUrl)
+        files.set(made, by = this)
+        files.follow(Any(), playing(newUrl, "u"))
+        // A second viewer on the same item, or this one again, sets the item's metadata with it.
+        assertEquals(made, files.itemRequest(playing(newUrl, "u")))
+        val other = made.copy(id = "another#0")
+        assertEquals(other, files.itemRequest(other))
+    }
+
+    @Test
+    fun the_data_source_sends_what_was_set_and_refuses_anything_else() {
+        val files = PlaybackFiles(wait = 1.milliseconds)
+        files.set(playing(oldUrl))
+        assertEquals(oldUrl, playedFile(files, oldUrl).url)
+        assertThrows(java.io.IOException::class.java) { playedFile(files, "http://x/api/items/9/files/b3:00") }
+        files.set(playing(oldUrl, token = null))
+        assertThrows(java.io.IOException::class.java) { playedFile(files, oldUrl) }
+        Thread.currentThread().interrupt()
+        assertThrows(java.io.InterruptedIOException::class.java) { playedFile(files, oldUrl) }
+        // The player sees the interrupt still.
+        assertTrue(Thread.interrupted())
     }
 }

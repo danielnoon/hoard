@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Windows: the library window</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/fluent.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="20">
+<div class="stage">
+<div class="mock win" style="width:1200px;height:760px">
+  <div class="titlebar">
+    <span class="tbtn" disabled><i data-i="back"></i></span>
+    <span class="tbtn"><i data-i="menu"></i></span>
+    <span class="appicon"></span><span class="name">Hoard</span>
+    <div class="center"><div class="entry" style="width:440px"><span class="placeholder grow">Search</span><i data-i="search"></i></div></div>
+    <span class="btn accent split"><span><i data-i="plus"></i>Add files</span><span><i class="chev" data-i="down"></i></span></span><div class="caption"><b><i data-i="min"></i></b><b><i data-i="max"></i></b><b><i data-i="close"></i></b></div>
+  </div>
+  <div class="frame">
+    <div class="navpane">
+      <div class="nitem" style="height:52px;margin-bottom:6px;background:var(--fill-subtle)"><i data-i="pc"></i><span class="label" style="line-height:1.25"><b style="font-weight:600">Studio</b><br><small class="dim" style="font-size:12px">On this PC</small></span><i data-i="down" style="width:10px;height:10px;opacity:.7"></i></div>
+      <div class="nav-list">
+        <div class="nitem selected"><i data-i="library"></i><span class="label">All</span></div>
+        <div class="nitem"><i data-i="inbox"></i><span class="label">Inbox</span><span class="badge-count">128</span></div>
+        <div class="nitem"><i data-i="tag"></i><span class="label">Tags</span></div>
+        <div class="nitem"><i data-i="trash"></i><span class="label">Trash</span></div>
+        <h6>Collections<span class="spacer"></span><span class="btn subtle icon" style="width:28px;height:28px"><i data-i="plus" style="width:12px;height:12px"></i></span></h6>
+        <div class="nitem"><i data-i="collection"></i><span class="label">Reference</span></div>
+        <div class="nitem"><i data-i="collection"></i><span class="label">Wallpapers</span></div>
+        <div class="nitem"><i data-i="collection"></i><span class="label">Memes</span></div>
+        <div class="nitem"><i data-i="collection"></i><span class="label">Clips</span></div>
+        <div class="nitem"><i data-i="smart"></i><span class="label">Untagged videos</span></div>
+        <div class="nitem"><i data-i="smart"></i><span class="label">Added this month</span></div>
+      </div>
+      <div class="nav-sep"></div>
+      <div class="nitem"><i data-i="share"></i><span class="label">Share with other devices</span></div>
+      <div class="nitem"><i data-i="settings"></i><span class="label">Settings</span></div>
+    </div>
+    <div class="content">
+      <div class="toolbar" style="padding:0 16px 0 20px;height:56px">
+        <span class="subtitle">All</span><span class="dim" style="margin-left:12px">1204 items</span>
+        <span class="spacer"></span>
+        <span class="btn"><i data-i="sort"></i>Sort and view<i class="chev" data-i="down"></i></span>
+      </div>
+      <div class="body" style="padding:0 20px 20px">
+        <div class="grid" style="--cols:5;--gap:12px" data-tiles="20" data-seed="2"></div>
+        <div class="open-mark" style="left:14px;top:-6px;right:14px;bottom:12px"><span>Open: spike-windows-grid</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="flyout" style="left:292px;top:112px;width:320px">
+    <div class="menu-title">Libraries</div>
+    <div class="menu-item two checked"><i data-i="pc"></i><div><span>Studio</span><small>On this PC</small></div></div>
+    <div class="menu-item two"><i data-i="server"></i><div><span>Atelier</span><small>Signed in as Robin, editor</small></div></div>
+    <div class="menu-sep"></div>
+    <div class="menu-item"><i data-i="link"></i>Pair with another library…</div>
+    <div class="menu-item"><i data-i="settings"></i>Manage libraries</div>
+  </div>
+  <b class="co" style="left:30px;top:13px">1</b>
+  <b class="co" style="left:575px;top:4px">2</b>
+  <b class="co" style="left:262px;top:56px">3</b>
+  <b class="co" style="left:600px;top:210px">4</b>
+  <b class="co" style="left:200px;top:226px">5</b>
+  <b class="co" style="left:262px;top:300px">6</b>
+  <b class="co" style="left:262px;top:680px">7</b>
+  <b class="co" style="left:900px;top:30px">8</b>
+  <b class="co" style="left:1040px;top:50px">9</b>
+  <b class="co" style="left:760px;top:470px">10</b>
+</div>
+</div>
+<ol class="notes">
+  <li>The title bar: Back, which walks the places and searches visited, and the button that narrows the navigation pane to icons or widens it.</li>
+  <li>Search is in the title bar, centred, as in Windows' own apps.</li>
+  <li>The library being shown, at the head of the pane: its name, and where it is. It opens the list of libraries.</li>
+  <li>The libraries: the one on this PC first, then each one paired with, with who this PC is signed in as there. Choosing one switches to it, where it was left. Pair with another library asks for a link. A PC with no library of its own has Start a library on this PC here too.</li>
+  <li>The places: All, the Inbox with its count, Tags, and the Trash for someone who may see it.</li>
+  <li>The top-level collections, regular and smart told apart by icon, under a heading with a plus that makes one.</li>
+  <li>The foot of the pane: Share with other devices, for the library on this PC, and Settings. The progress of files being added shows above them while there is any.</li>
+  <li>Add files, at the end of the title bar (owner, 2026-12-23), so it is there whatever the content shows, with a menu of the other ways to add and New collection.</li>
+  <li>Sort and view: the order, its direction and the tile size.</li>
+  <li>The grid. A tile is a square holding its picture whole. How the grid is built, scrolls and loads waits on spike-windows-grid; what a person is meant to see is the GNOME grid's.</li>
+</ol>
+</body>
+</html>

@@ -10,11 +10,12 @@ section says what the owner chose, what is **Proposed** (a starting point the ow
 not confirmed) and what a spike must find. The slices that build each part replace this
 with what they observed, as [gnome.md](gnome.md) and [android.md](android.md) did.
 
-This file is the engineering. What a person sees, screen by screen, will be
-`windows-screens.md`, written by the `design-windows` slice
-([roadmap](../ROADMAP.md#windows-basic)); until it is approved no screen of the app is
-built ([decision 0016](../decisions/0016-app-design-before-app-code.md)). A spike's
-throwaway window is not one, as M0's were not.
+This file is the engineering. What a person sees, screen by screen, is
+[windows-screens.md](windows-screens.md), written on Linux with drawn mockups; a screen
+of the app is built to it
+([decision 0016](../decisions/0016-app-design-before-app-code.md)). Its grid and its
+player are marked open there until their spikes report. A spike's throwaway window is
+not a screen, as M0's were not.
 
 The apps behave alike wherever the platform allows (owner, 2026-12-23). Where this file
 does not say otherwise, what [gnome.md](gnome.md) says of the GNOME app's behaviour is
@@ -151,7 +152,9 @@ so that the apps behave alike,
 package's own place, which Windows deletes when the app is uninstalled; the server, a
 child in the package, writes there too. The owner wants the app to warn of this where
 it can, and the rule looked at again (issue #322). A packaged app runs no code when it
-is uninstalled, so the warning's place is the design slice's to find.
+is uninstalled, so it warns before there is a library and beside where the library is
+kept: on [the welcome page](windows-screens.md#a-new-install) and in
+[Settings](windows-screens.md#settings).
 
 Uninstalling leaves the Credential Manager's entries behind, and the libraries the PC
 was paired with still list the device.
@@ -182,20 +185,29 @@ means (owner's choice, 2026-12-23, over a Windows service):
 - Closing the window leaves the app in the notification area, supervising the server
   as its child, when its Run in background setting is on. With it off, closing the
   window stops the server and quits.
-- The tray icon opens the window and has Quit, which stops the server cleanly.
+- The tray icon opens the window and has Quit Hoard, which stops the server cleanly
+  ([windows-screens.md](windows-screens.md#background-and-quitting)).
 - Starting the app again reaches the running one: one instance per Windows user.
 - The app can start at sign-in, without a window. The user can turn that off in
   Windows' own settings, and the app cannot turn it back on.
 
 An app that only pairs with other libraries runs no server and has nothing to keep
-alive; what closing its window does is the design slice's.
+alive: closing its window quits it, and it has no tray icon and does not start at
+sign-in (owner, 2026-12-23,
+[decision 0093](../decisions/0093-the-frame-of-the-windows-app.md)).
 
 The library is reachable only while its user is signed in and the PC is awake. The app
-says so where sharing is turned on. Whether it may hold the PC awake while it is
-plugged in is the design slice's to put to the owner.
+says so where sharing is turned on. A switch there and in Settings, off in a new
+install, lets it hold the PC awake: a power request that holds off sleep from idleness,
+made only while sharing is on and the PC is on mains power (owner, 2026-12-24,
+[decision 0095](../decisions/0095-what-the-windows-app-shows-outside-its-window.md)).
+It does not hold off the lid, the power button or Sleep.
 
 WinUI 3 has no tray icon of its own. Which of H.NotifyIcon.WinUI (2.4.1, MIT) and the
-Win32 call by hand draws it is asked when it is built.
+Win32 call by hand draws it is asked when it is built. Read on 2026-12-23: that library
+turns on Windows' efficiency mode for a hidden app by default, which lowers the
+process's priority, and the server is the process's child; with it, that is turned
+off.
 
 ### Starting and watching the server
 
@@ -283,9 +295,13 @@ x265, which Hoard never asks for.
 
 As on GNOME, the bundled library is listed first and needs no token; the core reaches
 it over the pipe. Unlike the GNOME app of M2, the basic Windows app pairs with other
-libraries too, by link or by typed code, through the core's pairing
+libraries too, by a pairing link that is pasted or opened, through the core's pairing
 ([auth.md](auth.md#pairing)), and can be used with no library of its own at all.
-Whether a new install starts a library or asks first is the design slice's.
+Nothing is typed and nothing is scanned: a code is 32 characters and every address. A
+new install asks first, and starts no server until a library on this PC is chosen
+(owner, 2026-12-23,
+[decision 0093](../decisions/0093-the-frame-of-the-windows-app.md);
+[windows-screens.md](windows-screens.md#getting-in)).
 
 The core's HTTP is `ReqwestHttpClient`, as on GNOME: plain HTTP, no proxy
 ([core.md](core.md#implementations)). When TLS is chosen (issue #31), reqwest's rustls
@@ -352,7 +368,15 @@ The stock player alone is not used: it does not promise the set.
   the Store signs is unexamined; VLC ships in the Store this way. The spike reads it.
 - A decoder that fails says so, as everywhere
   ([decision 0072](../decisions/0072-a-decoder-that-fails-on-a-file-says-so.md)).
-- Playing out of sight, and the system's media controls, are the design slice's.
+- What plays keeps playing while the window is minimised or behind another, and shows
+  in Windows' media controls with play and pause; it stops when the viewer moves on or
+  the window is closed (owner, 2026-12-23,
+  [windows-screens.md](windows-screens.md#playing-out-of-sight)). The media controls
+  come with Windows' own player; with LibVLCSharp the app would fill them, and they are
+  kept only if that is small
+  ([decision 0095](../decisions/0095-what-the-windows-app-shows-outside-its-window.md)).
+  The control bar is
+  the app's own, since the stock one's full-window button is compiled out of WinUI 3.
 
 ## Grid
 
@@ -370,10 +394,12 @@ filled by position, or the control wants every item up front.
 ## Strings
 
 The app's text comes from the strings catalog ([strings.md](strings.md)), by a third
-generated file. Windows writes in sentence case, as the catalog does, so nothing is
-derived. The file's format, a `windows` override beside `gnome` and `android`, and line
-endings in the generated-file check are settled by the `design-windows` slice and built
-with the first screen.
+generated file: one C# class with the text compiled in, a `windows` form beside
+`gnome` and `android`, and line feeds on every system
+([strings.md](strings.md#the-windows-file); owner, 2026-12-24,
+[decision 0096](../decisions/0096-the-windows-apps-strings-are-a-generated-c-sharp-class.md)).
+Windows writes in sentence case, as the catalog does, so no capitals are derived. It is
+built with the first screen.
 
 ## Building and checking
 
@@ -425,10 +451,10 @@ the GNOME app follows alongside Android's, in M4.
 | Whether the Store certifies the app; where a packaged app's files land; which firewall profiles; whether a running app is updated; how a CI build reaches a test machine | `spike-windows-package`; the firewall's profiles are then the owner's |
 | How the server is told to stop; the pipe, to [its requirements](#the-local-pipe) | `server-on-windows` |
 | What happens when the app and a library are of different versions: the Store updates a friend's app on its own schedule and cannot go back, and a library it hosts is migrated by whatever the Store installs | Not scheduled; before the first release to friends |
-| Whether a library should outlive its app, and where the app warns that it does not | Issue #322; the warning's place, `design-windows` |
+| Whether a library should outlive its app | Issue #322 |
 | How a session checks Windows code before pushing | The owner, with the first Windows slice |
 | Whether the app is kept able to run outside the Store's package | The owner, after the trial submission |
 | The lowest Windows 11 release; Native AOT | The first slice that builds the app |
 | The tray icon's library, the credential store's crate, the smoke test's library | Asked of the owner by the slice that adds each |
 | Private audience or public by link; the publisher's name | The owner, at the first Store submission |
-| Every screen | `design-windows` |
+| What the grid and the player look like once their spikes report | [windows-screens.md](windows-screens.md#what-the-spikes-may-change), after `spike-windows-grid` and `spike-windows-playback` |

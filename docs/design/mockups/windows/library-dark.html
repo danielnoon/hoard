@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Windows: the library window in the dark theme</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/fluent.css">
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="21">
+<div class="stage">
+<div class="mock win dark" style="width:1200px;height:760px">
+  <div class="titlebar">
+    <span class="tbtn" disabled><i data-i="back"></i></span>
+    <span class="tbtn"><i data-i="menu"></i></span>
+    <span class="appicon"></span><span class="name">Hoard</span>
+    <div class="center"><div class="entry" style="width:440px"><span class="placeholder grow">Search</span><i data-i="search"></i></div></div>
+    <span class="btn accent split"><span><i data-i="plus"></i>Add files</span><span><i class="chev" data-i="down"></i></span></span><div class="caption"><b><i data-i="min"></i></b><b><i data-i="max"></i></b><b><i data-i="close"></i></b></div>
+  </div>
+  <div class="frame">
+    <div class="navpane">
+      <div class="nitem" style="height:52px;margin-bottom:6px;background:var(--fill-subtle)"><i data-i="pc"></i><span class="label" style="line-height:1.25"><b style="font-weight:600">Studio</b><br><small class="dim" style="font-size:12px">On this PC</small></span><i data-i="down" style="width:10px;height:10px;opacity:.7"></i></div>
+      <div class="nav-list">
+        <div class="nitem selected"><i data-i="library"></i><span class="label">All</span></div>
+        <div class="nitem"><i data-i="inbox"></i><span class="label">Inbox</span><span class="badge-count">128</span></div>
+        <div class="nitem"><i data-i="tag"></i><span class="label">Tags</span></div>
+        <div class="nitem"><i data-i="trash"></i><span class="label">Trash</span></div>
+        <h6>Collections<span class="spacer"></span><span class="btn subtle icon" style="width:28px;height:28px"><i data-i="plus" style="width:12px;height:12px"></i></span></h6>
+        <div class="nitem"><i data-i="collection"></i><span class="label">Reference</span></div>
+        <div class="nitem"><i data-i="collection"></i><span class="label">Wallpapers</span></div>
+        <div class="nitem"><i data-i="collection"></i><span class="label">Memes</span></div>
+        <div class="nitem"><i data-i="collection"></i><span class="label">Clips</span></div>
+        <div class="nitem"><i data-i="smart"></i><span class="label">Untagged videos</span></div>
+        <div class="nitem"><i data-i="smart"></i><span class="label">Added this month</span></div>
+      </div>
+      <div class="nav-sep"></div>
+      <div class="nitem"><i data-i="share"></i><span class="label">Share with other devices</span></div>
+      <div class="nitem"><i data-i="settings"></i><span class="label">Settings</span></div>
+    </div>
+    <div class="content">
+      <div class="toolbar" style="padding:0 16px 0 20px;height:56px">
+        <span class="subtitle">All</span><span class="dim" style="margin-left:12px">1204 items</span>
+        <span class="spacer"></span>
+        <span class="btn"><i data-i="sort"></i>Sort and view<i class="chev" data-i="down"></i></span>
+      </div>
+      <div class="body" style="padding:0 20px 20px">
+        <div class="grid" style="--cols:5;--gap:12px" data-tiles="20" data-seed="2"></div>
+        <div class="open-mark" style="left:14px;top:-6px;right:14px;bottom:12px"><span>Open: spike-windows-grid</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="flyout" style="left:292px;top:112px;width:320px">
+    <div class="menu-title">Libraries</div>
+    <div class="menu-item two checked"><i data-i="pc"></i><div><span>Studio</span><small>On this PC</small></div></div>
+    <div class="menu-item two"><i data-i="server"></i><div><span>Atelier</span><small>Signed in as Robin, editor</small></div></div>
+    <div class="menu-sep"></div>
+    <div class="menu-item"><i data-i="link"></i>Pair with another library…</div>
+    <div class="menu-item"><i data-i="settings"></i>Manage libraries</div>
+  </div>
+</div>
+</div>
+<ol class="notes">
+  <li>The library follows Windows' light or dark mode and its accent colour; this is the same window as <a href="library.html">the library</a> in the dark. The viewer is dark in both. It has no callouts of its own.</li>
+</ol>
+</body>
+</html>

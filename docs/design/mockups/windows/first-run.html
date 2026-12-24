@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Windows: a new install</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/fluent.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panels { display: flex; gap: 24px; align-items: flex-start; }
+.panel { position: relative; }
+.center-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.choice { width: 520px; background: var(--fill); border-radius: 4px; box-shadow: inset 0 0 0 1px var(--border); padding: 16px 16px 16px 20px; display: flex; align-items: center; gap: 18px; margin-bottom: 8px; }
+.choice > i[data-i] { width: 28px; height: 28px; }
+.choice .t { flex: 1; } .choice .t b { font-weight: 600; font-size: 15px; } .choice .t small { display: block; color: var(--dim); font-size: 12.5px; margin-top: 2px; line-height: 1.4; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; } .kv span:nth-child(odd) { color: var(--dim); }
+
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="10">
+<div class="stage">
+<div class="mock win" style="width:900px;height:620px">
+<div class="titlebar"><span class="appicon" style="margin-left:14px"></span><span class="name">Hoard</span><span class="spacer"></span><div class="caption"><b><i data-i="min"></i></b><b><i data-i="max"></i></b><b><i data-i="close"></i></b></div></div>
+<div class="center-col" style="padding-bottom:40px">
+  <span class="appicon" style="width:56px;height:56px;border-radius:12px;background:linear-gradient(135deg,#8a6fd1,#4a8fe0);margin-bottom:14px"></span>
+  <h1 class="page-title" style="margin-bottom:4px">Welcome to Hoard</h1>
+  <p class="dim" style="margin:0 0 24px">Where would you like to keep your collection?</p>
+  <div class="choice"><i data-i="pc"></i><div class="t"><b>Start a library on this PC</b><small>Keep pictures, video and sound here. Your phone and other devices can reach it while this PC is on.</small><small>The library is part of Hoard on this PC: uninstalling Hoard deletes it.</small></div><i data-i="right" style="width:12px;height:12px;opacity:.7"></i></div>
+  <div class="choice"><i data-i="link"></i><div class="t"><b>Connect to a library</b><small>Use a library someone else runs, or one on another of your devices, with a pairing link.</small></div><i data-i="right" style="width:12px;height:12px;opacity:.7"></i></div>
+  <p class="caption-text" style="margin:14px 0 0">You can do the other later, from the list of libraries.</p>
+</div>
+<b class="co" style="left:170px;top:268px">1</b><b class="co" style="left:170px;top:330px">2</b><b class="co" style="left:170px;top:386px">3</b><b class="co" style="left:290px;top:494px">4</b>
+</div>
+</div>
+<ol class="notes">
+  <li>Shown whenever Hoard is opened with no library, which a new install is: nothing is started and nothing is running until one of the two is chosen. Start a library on this PC starts the bundled library and shows it, empty, with Add your first files.</li>
+  <li>Where the app warns that its library is removed with it: here, before there is one, and again beside the library's location in Settings.</li>
+  <li>Connect to a library asks for a pairing link (pairing). An app that only connects runs no server, has no icon in the notification area and does not start at sign-in.</li>
+  <li>Neither choice closes the other: the list of libraries has Pair with another library and, while this PC has none, Start a library on this PC.</li>
+</ol>
+</body>
+</html>

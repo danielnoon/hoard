@@ -6,7 +6,7 @@ that go with them are in [interaction.md](../interaction.md) and in each app's d
 file.
 
 A mockup shows what is on a screen and where. It looks like the toolkit (libadwaita,
-Material 3) closely enough to judge a layout, with flat coloured rectangles standing in
+Material 3, WinUI 3) closely enough to judge a layout, with flat coloured rectangles standing in
 for media. It does not fix spacing, wording or icons.
 
 ## What is here
@@ -14,11 +14,12 @@ for media. It does not fix spacing, wording or icons.
 | Path | Holds |
 |---|---|
 | `map/` | The areas of each app and the ways between them |
-| `gnome/`, `android/` | One mockup per screen or state: `name.html` is the source, `name.png` its render |
+| `gnome/`, `android/`, `windows/` | One mockup per screen or state: `name.html` is the source, `name.png` its render |
 | `options/` | Alternatives drawn for a question to the owner. Deleted once the question is answered |
 | `shared/mock.css`, `mock.js` | The stage, callouts, the grid of placeholder tiles, the icons |
 | `shared/adwaita.css` | The libadwaita look: window, header bar, sidebar, rows, dialogs, popovers |
 | `shared/material.css` | The Material 3 look: a 412 × 892 dp phone, bars, sheets, chips |
+| `shared/fluent.css` | The WinUI 3 look: window, title bar, navigation pane, flyouts, dialogs, settings cards, the taskbar |
 | `shared/map.css` | The map's cards |
 | `render.py` | Renders every source to its PNG and regenerates `index.html` |
 | `index.html` | The gallery: every picture with its legend. Generated; not edited by hand |
@@ -81,6 +82,12 @@ Either form rewrites `index.html`. The PNGs are committed beside their sources, 
 reader needs no renderer. A change to a source and its re-rendered PNG go in the same
 commit. Fonts are the container's Adwaita Sans and Noto Sans; a render elsewhere may
 differ by a pixel, which is not a reason to commit it again.
+
+The Windows mockups are drawings made on Linux of an app that is not built: nobody has
+seen these screens on Windows. Segoe UI Variable and Segoe Fluent Icons are Windows'
+own and are not here, so the text is in the container's fonts and the icons are
+`mock.js`'s. A part that waits on a spike is inside a dashed box with the spike's name
+(`open-mark` in `fluent.css`).
 
 `cargo xtask check` does not render or compare mockups.
 

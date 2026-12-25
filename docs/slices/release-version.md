@@ -117,8 +117,8 @@ By the owner, 2026-12-25, recorded in
 
 ## State
 
-Planned; not yet approved.
+Approved by the owner, 2026-12-25. Not built.
 
 ## Next step
 
-The owner approves the plan.
+Step 1 and 2 of the plan: `test-version.sh`, then `version.sh`.

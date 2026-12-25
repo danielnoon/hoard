@@ -139,8 +139,8 @@ address for the same server, and a port with no reverse is "No answer".
 The GNOME app's Flatpak is built in CI, not on the owner's machine
 ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)): a job runs
 `flatpak/flatpak-github-actions` inside the GNOME build container and uploads the bundle
-as a run artifact. On `main`, a second workflow publishes that bundle to a remote that an
-install updates from ([the Flatpak remote](#the-flatpak-remote)).
+as a run artifact. On `main` and on a tag `v*`, a second workflow publishes that bundle to
+a remote that an install updates from ([the Flatpak remote](#the-flatpak-remote)).
 A local build on the host, with `org.flatpak.Builder`, is for
 debugging and uses the same manifest. It and the runtime runs below are the
 exceptions to building in the container: `org.flatpak.Builder`, the GNOME SDK and the
@@ -457,7 +457,7 @@ new sleep carries its own. The lint cannot see an absence wait written as a shor
 Three workflows. `.github/workflows/ci.yml` is the check: it runs on every pull request,
 drafts included, on every push to `main` and on every push of a tag `v*`. The other two
 start from a passed run of it: `.github/workflows/publish-flatpak.yml` publishes what a run
-on `main` built ([the Flatpak remote](#the-flatpak-remote)), and
+on `main` or of a tag built ([the Flatpak remote](#the-flatpak-remote)), and
 `.github/workflows/sign-android.yml` signs what a tag's run built
 ([the Android release](#signing-the-android-release)). CI runs when a pull request is opened or reopened, at each
 push to it, and when a draft is marked ready. Third-party actions are pinned by commit hash. A new push to a pull request
@@ -514,23 +514,25 @@ cache can help.
 CI publishes the Flatpak to a Flatpak remote, so that an install updates itself
 ([decision 0099](../decisions/0099-ci-publishes-the-flatpak-to-a-signed-remote.md);
 [decision 0101](../decisions/0101-the-flatpak-remote-is-restored-against-a-record.md);
-the choices are the owner's, 2026-12-24). The app's `main` branch is built. The `stable`
-branch is not: slice `flatpak-stable` ([roadmap](../ROADMAP.md#flatpak-update-channel))
-adds it.
+the choices are the owner's, 2026-12-24).
 
-**Not yet seen (2026-12-24):** a run of the publishing workflow. GitHub starts it only
-from `main`'s copy of its file, so no publication, record or restore from Pages has been
-observed; what is said of them rests on GitHub's documentation and the actions' source.
-Seen in pull requests' runs on 2026-12-24:
+**Seen on 2026-12-24:**
 
+- The first publication, of `main` at 7eb1ca72 (run 51679988239), after the eleven
+  minutes' wait that a failed deployment before it asked for. Pulled from the public
+  address with OSTree 2025.7, the commit and the summary verified against the key named
+  [below](#the-owners-steps) and were refused with another; the commit names its source,
+  and the deployment's address holds the record.
 - The script passes its test with the real bundle ([below](#the-script-and-its-test)).
-- GitHub accepts a job with `queue: max`, and a token with `deployments: read` may run the
-  query that reads the record (run 51665601374).
 - A pull request's job that names the `github-pages` environment is rejected before its
   first step ("Branch "refs/pull/346/merge" is not allowed to deploy to github-pages due to
   environment protection rules"), and one that does not name it is given an empty secret
-  (run 51667893355). The rejected job left a deployment that ended in `failure`, so the
-  first publication begins with the eleven minutes' wait that the list below describes.
+  (run 51667893355).
+- The second publication, of `main` at 5abb06df (run 51685644973), restored the first one
+  from Pages against its record, with no wait. Pulled from the public address, both commits
+  verify and the first is the second's parent.
+
+**Not yet seen:** a tag's run, so nothing has published `stable` to the public address.
 
 - **Where.** An OSTree repository of static files, `repo/`, on GitHub Pages at the
   repository's default Pages address, with `hoard.flatpakrepo` beside it, which names the
@@ -538,23 +540,32 @@ Seen in pull requests' runs on 2026-12-24:
   can add it. The file's comment and description say the builds are a developer's own,
   with no promise.
 - **Two branches of `dev.beaw.Hoard`.** `main` is the build of the newest commit on
-  `main` whose CI run passed, republished after every push to it. `stable` is to be the
-  build of the newest tag `v*`, republished only when such a tag is pushed. A tag alone
-  does it; there is no GitHub Release.
-- **What `stable` still needs.** CI already runs every job on a push of a tag `v*`, as it
-  does on `main`, so `stable` will be a build that run checked. The publishing workflow's
-  condition, which admits `main` alone, learns of tags.
+  `main` whose CI run passed, republished after every push to it. `stable` is the build
+  of the newest tag `v*`, republished only when such a tag is pushed. A tag alone does it;
+  there is no GitHub Release. Neither branch moves when the other is published. More than
+  three tags pushed at once start nothing: GitHub makes no event for them.
+- **A tag's build is a checked one.** CI runs every job on a push of a tag `v*`, as on a
+  push to `main`, and is held to the same rules (`--for-main`).
 - **What a pull request gets** is unchanged: the bundle as a run artifact. Nothing of a
   pull request is published.
 - **Publishing is a workflow of its own**, `.github/workflows/publish-flatpak.yml`,
   started when a run of the CI workflow ends (`workflow_run`). GitHub runs such a
   workflow from the copy of its file on `main`, with `main` as its ref, whatever commit
-  the finished run was of. It goes on only when that run passed and was of a push to
-  `main` in this repository, and, since a tag can be called `main` too, when GitHub's
-  compare API says the run's commit is on `main`. That is checked before the key is
-  read. So the steps that hold the key are always ones that reached `main` through a pull
-  request. A tag-triggered job that held the key was ruled out for that reason: a tag can
-  be put on any commit by anyone who can push, and its run uses that commit's workflow.
+  the finished run was of. It goes on only when that run passed, was of a push in this
+  repository, and was named `main` or `v...`. The name alone proves nothing, since a tag
+  can be called `main` and a branch `v1`. So two checks come before the key is read:
+  the run's commit must have been a tip of `main`: `main` as it is or as an earlier pull
+  request's merge left it (`git rev-list --first-parent`); and a run not named `main` must
+  be named `v` followed by letters, digits and `._-`, the names the
+  [Android release](#signing-the-android-release) admits, and GitHub must give the run's
+  commit for the tag of that name (`commits/refs/tags/<tag>`, which gives the commit for an
+  annotated tag too; tried on 2026-12-24). A run named `main` publishes `main`, one that
+  passes the tag's check publishes `stable`. So a commit of a merged branch, although
+  `main` holds it as an ancestor, a branch named like a tag, and a tag since moved or
+  deleted publish nothing, and the job fails. The steps that hold the key are always ones that reached
+  `main` through a pull request. A tag-triggered job that held the key was ruled out for
+  that reason: a tag can be put on any commit by anyone who can push, and its run uses
+  that commit's workflow.
 - **What is published** is the bundle the finished run's `flatpak` job uploaded, the same
   file a pull request's run gets. The job downloads it and treats it as data. It imports
   it into a repository of its own, and refuses one that holds anything but
@@ -618,8 +629,10 @@ Seen in pull requests' runs on 2026-12-24:
   runs wait, GitHub cancels a further one, and it does not promise their order. The check
   that a build is newer than the published one covers both: an older build that comes after
   a newer one, or a rerun of an old run, publishes nothing, and what a cancelled run would
-  have published is in the next newer build. A job that publishes nothing ends green with a
-  notice and records the site it restored.
+  have published is in the next newer build. For `stable` this means a tag on a commit
+  that is not newer than the published one publishes nothing, and a cancelled run of the
+  newest tag is made up only by rerunning it or by a newer tag. A job that publishes
+  nothing ends green with a notice and records the site it restored.
 - **Size.** A Pages site holds 1 GB; a build is about 7 MB. No static deltas.
 
 #### The script and its test
@@ -630,8 +643,11 @@ the site, so there is nothing to deploy. Those two require a GnuPG home that hol
 one secret key; `import`, `source` and `record` use no key.
 
 `.github/scripts/test-flatpak-remote.sh <bundle>` runs it against a web server on the same
-machine, with a throwaway key it makes in a temporary folder, and a Flatpak client whose
-every folder is temporary. CI's `flatpak-remote` job gives it the bundle just built. It
+machine, with a throwaway key it makes in a temporary folder, and Flatpak clients whose
+every folder is temporary. One of them installs the bundle as a local build installs it
+(branch `master`), puts a file in the app's data folder, and makes
+[the move](gnome.md#installing-and-updating) onto `stable`. CI's `flatpak-remote` job
+gives it the bundle just built. It
 also runs in a plain `ubuntu:26.04` container with `flatpak`, `ostree`, `gpg`, `curl` and
 `python3`, which was done on 2026-12-24 with a small made-up bundle (flatpak 1.16.6,
 ostree 2025.7). Installing there needs a system D-Bus running. Do not run it on the owner's
@@ -643,7 +659,7 @@ They change the repository's settings or handle the key, so only the owner does 
 once, before the first publication. Done on 2026-12-24, and seen through GitHub's API: Pages
 deploys from Actions, the environment admits the branch `main` alone, and the secret is the
 environment's and not the repository's. The key's fingerprint is
-`A4B05BC86858A930979013EA3004DD0ADFE7F033`.
+`EE58D06B991045A238C184035FF12A3F27C89165`.
 
 1. Settings, Pages, "Build and deployment", Source: **GitHub Actions**.
 2. Settings, Environments, `github-pages` (New environment with that name when it is not

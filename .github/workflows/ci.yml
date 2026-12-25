@@ -5,8 +5,8 @@
 # and fails if any other job failed. Jobs that a change cannot affect are skipped by the
 # `changes` job, and a skipped job counts as passing.
 #
-# A run that passed on main starts publish-flatpak.yml, which publishes the bundle the
-# `flatpak` job uploaded.
+# A run that passed on main or on such a tag starts publish-flatpak.yml, which publishes
+# the bundle the `flatpak` job uploaded.
 name: ci
 
 on:

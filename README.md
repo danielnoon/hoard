@@ -26,6 +26,39 @@ built next.
 
 Start with [`docs/design/overview.md`](docs/design/overview.md).
 
+## Installing on a desktop
+
+The GNOME app is a Flatpak from Hoard's own remote, and updates like any other. These are
+a developer's builds, with no promise that they work. `stable` is the build of the newest
+tagged version, and exists once the first version is tagged; the runtime comes from
+Flathub.
+
+A new install:
+
+```bash
+flatpak remote-add --user --if-not-exists hoard https://danielnoon.github.io/hoard/hoard.flatpakrepo
+flatpak install --user hoard dev.beaw.Hoard//stable
+```
+
+Moving an install that came from a bundle or a local build, with its library kept: quit
+Hoard, also from Background Apps, then
+
+```bash
+cp -a ~/.var/app/dev.beaw.Hoard ~/hoard-backup-$(date +%F-%H%M%S) &&
+flatpak remote-add --user --if-not-exists hoard https://danielnoon.github.io/hoard/hoard.flatpakrepo &&
+flatpak install --user hoard dev.beaw.Hoard//stable &&
+flatpak uninstall --user dev.beaw.Hoard//master
+```
+
+Never add `--delete-data`: it deletes the library. A library that a newer build has
+migrated does not open in an older one.
+
+If an install says the runtime was not found, add Flathub for your user and run it again:
+
+```bash
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+```
+
 ## Checking a change
 
 ```bash

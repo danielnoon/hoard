@@ -1353,7 +1353,7 @@ impl App {
 /// failed if the app knows more than the server said, and the server's last lines.
 fn details(server_version: &str, detail: Option<&str>, lines: &Lines) -> String {
     let mut details = vec![
-        strings::details_app_version(env!("CARGO_PKG_VERSION")),
+        strings::details_app_version(hoard_api::VERSION),
         strings::details_server_version(server_version),
     ];
     details.extend(detail.map(str::to_owned));
@@ -1511,7 +1511,7 @@ mod tests {
         let mut lines = Lines::default();
         lines.push("listening".to_owned());
         lines.push("stopped".to_owned());
-        let version = env!("CARGO_PKG_VERSION");
+        let version = hoard_api::VERSION;
         assert_eq!(
             details("1.2.3", None, &lines),
             format!("Hoard {version}\nhoard-server 1.2.3\nlistening\nstopped")

@@ -24,7 +24,7 @@ async fn server_info_reports_the_api_version() {
         reply.json(),
         json!({
             "api_version": hoard_api::API_VERSION,
-            "server_version": env!("CARGO_PKG_VERSION"),
+            "server_version": hoard_api::VERSION,
             "library_name": hoard_server::library::name(),
             "library_id": library_id,
         })

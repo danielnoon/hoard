@@ -117,8 +117,8 @@ By the owner, 2026-12-25, recorded in
 
 ## State
 
-Approved by the owner, 2026-12-25. Plan steps 1 and 2 built (`version.sh`, `test-version.sh`).
+Approved by the owner, 2026-12-25. Plan steps 1 to 3 built (the script, its test, the `VERSION` file and Rust).
 
 ## Next step
 
-Step 3 of the plan: Rust.
+Steps 4 to 6 of the plan: Android, `changed-areas.sh`, `ci.yml`.

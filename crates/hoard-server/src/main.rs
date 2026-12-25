@@ -12,7 +12,7 @@ use hoard_server::{ServeOptions, Server};
 use tokio::signal::unix::{SignalKind, signal};
 
 #[derive(Parser)]
-#[command(name = "hoard-server", version, about = "The Hoard server")]
+#[command(name = "hoard-server", version = hoard_api::VERSION, about = "The Hoard server")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -196,7 +196,7 @@ fn serve(options: ServeOptions) -> ExitCode {
             library_id = %server.identity().id,
             socket = %server.socket().display(),
             network = %network,
-            version = env!("CARGO_PKG_VERSION"),
+            version = hoard_api::VERSION,
             "listening"
         );
         let shutdown = async move {

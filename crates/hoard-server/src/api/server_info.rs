@@ -23,7 +23,7 @@ use super::AppState;
 pub async fn server_info(State(state): State<AppState>) -> Json<ServerInfo> {
     Json(ServerInfo {
         api_version: API_VERSION,
-        server_version: env!("CARGO_PKG_VERSION").to_owned(),
+        server_version: hoard_api::VERSION.to_owned(),
         library_name: state.library_name.to_string(),
         library_id: state.library_id.to_string(),
     })

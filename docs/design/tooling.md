@@ -12,6 +12,7 @@ How the repository is built, checked and merged.
 | `flatpak/` | The GNOME app's Flatpak: manifest, desktop file, icon, the pinned Rust toolchain module ([below](#flatpak)) |
 | `windows/` | The Windows app's C# solution and its package manifest, once it is begun ([below](#windows)) |
 | `strings/` | `catalog.toml`, every user-facing string ([strings.md](strings.md)) |
+| `VERSION` | The version a build shows, `dev` as committed ([below](#the-version-a-build-shows)) |
 | `deny.toml` | The rules cargo-deny checks dependencies against: licences, bans, sources |
 | `.github/` | The workflows (CI, [signing the Android release](#signing-the-android-release)), their scripts, the pull request template, Dependabot's configuration |
 
@@ -471,12 +472,12 @@ not cancel each other: the concurrency group of a push is its ref and its commit
 
 | Job | Runs | Does |
 |---|---|---|
-| `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main` |
+| `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main`. Tests [the version script](#the-version-a-build-shows) and fails the run for a tag that is not a release |
 | `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest and pulled through `mirror.gcr.io`, with the GTK, libadwaita, GStreamer and glycin development packages ([Flatpak](#flatpak)) and `dbus-daemon` ([Build environment](#build-environment)) |
 | `deny` | Always | The `deny` step's command, run by cargo-deny's release binary at the version `CARGO_DENY_VERSION` names, against the same `deny.toml` |
-| `android` | When `changes` says so | `cargo xtask android`: builds the debug and release APKs, checks each for 16 KB page size, and runs the HTTP contract suite on the JVM. Then tests [the signing script](#signing-the-android-release) on the release APK with a throwaway key, and uploads the unsigned APK and its `mapping.txt` as the run artifact `hoard-android-unsigned`. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
+| `android` | When `changes` says so | `cargo xtask android`: builds the debug and release APKs, checks each for 16 KB page size, and runs the HTTP contract suite on the JVM. Fails unless the release APK's `versionName` and `versionCode`, read with `aapt2`, are [the run's](#the-version-a-build-shows). Then tests [the signing script](#signing-the-android-release) on the release APK with a throwaway key, and uploads the unsigned APK and its `mapping.txt` as the run artifact `hoard-android-unsigned`. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
 | `flatpak-sources` | When `changes` says `gnome` | `cargo xtask flatpak-sources`, uploaded as a run artifact |
-| `flatpak` | When `changes` says `gnome` | Builds `flatpak/dev.beaw.Hoard.yml` offline in the pinned GNOME 51 image, fails unless `hoard-gnome` and `hoard-server` are in `/app/bin`, runs `hoard-server --help` inside the build, and uploads the bundle as a run artifact |
+| `flatpak` | When `changes` says `gnome` | Builds `flatpak/dev.beaw.Hoard.yml` offline in the pinned GNOME 51 image, fails unless `hoard-gnome` and `hoard-server` are in `/app/bin`, fails unless `hoard-server --version` inside the build shows [the run's version](#the-version-a-build-shows), and uploads the bundle as a run artifact |
 | `flatpak-remote` | When `changes` says `gnome` | Runs `.github/scripts/test-flatpak-remote.sh` with that bundle, on the plain runner: publishes to a web server on the runner with a key made for the run, and installs and updates from it ([the Flatpak remote](#the-flatpak-remote)) |
 | `ci` | Always, last | Fails if any job above failed or was cancelled; a skipped job counts as passing |
 
@@ -511,6 +512,32 @@ cache can help.
   the job fails if it cannot read it.
 - A new action or image that would pull from Docker Hub is put to the owner with this in
   mind.
+
+### The version a build shows
+
+A release's tag gives both apps' About, the server's version and Android's `versionCode`
+their number ([decision 0103](../decisions/0103-the-version-shown-comes-from-the-release-tag.md)).
+
+The file `VERSION` at the repository's root holds the version a build shows. It is
+committed holding `dev`, so a local build needs nothing. In CI the `android` and `flatpak`
+jobs write over it in their checkouts before they build; the `check` job does not, because
+nothing it makes is shipped. All three builds read the file, the Flatpak's included, whose
+sandbox gets the source tree but no environment: the crates through `hoard_api::VERSION`,
+and the Android app's Gradle build ([android.md](android.md#building-the-core-in)). The
+crates' own version in `Cargo.toml` is not shown anywhere.
+
+`.github/scripts/version.sh` holds the rule, and `test-version.sh` tests it:
+
+| The run is of | Version | `versionCode` |
+|---|---|---|
+| A tag `vX.Y.Z`, each number 0 to 999 without leading zeros, from `v0.0.2` | `X.Y.Z` | X × 1,000,000 + Y × 1,000 + Z |
+| Any other tag | None: the `changes` job fails, before anything is built | None |
+| Anything else: a pull request or a branch | `dev-<commit>`, the first 8 characters of the pull request's head or of the pushed commit | 1 |
+| A build on a computer | `dev` | 1 |
+
+There are no pre-release tags. Nothing refuses a tag lower than the last release's: a
+phone refuses to install such an APK over a newer one by itself. The tag's name reaches
+the script through `GITHUB_REF_NAME` alone, never through an expression in a script.
 
 ### The Flatpak remote
 
@@ -722,8 +749,11 @@ differ in version is [open](README.md#open-questions).
 
 A pushed tag `v*` leaves the release APK, signed with the owner's key, as a run artifact
 ([decision 0102](../decisions/0102-ci-signs-the-android-release-on-a-tag.md)). A release
-is two commands, on a commit that is or was `main`'s tip: `git tag v<version> <commit>` and
-`git push origin v<version>`.
+is two commands, on a commit that is or was `main`'s tip: `git tag v<X.Y.Z> <commit>` and
+`git push origin v<X.Y.Z>`. CI fails a tag of any other shape, and the number becomes
+[the version the apps and the server show](#the-version-a-build-shows). The commit must hold
+`.github/scripts/version.sh`: a tag's run uses the workflow of the commit it names, so a tag
+on an older tip is not checked, and would be signed and published showing 0.0.0.
 
 **Not yet seen (2026-12-24):** a run of the signing workflow. GitHub starts it only from
 `main`'s copy of its file, so what is below about its start, the environment and its
@@ -859,13 +889,13 @@ read one. The versions of cargo-ndk and the JDK are written in the workflow.
 
 A change triggers the `android` job when it touches `android/`, `strings/`, a crate the
 app compiles (`hoard-core`, `hoard-api`, `hoard-query`), `hoard-uniffi-bindgen`, `xtask/`
-(the job runs `cargo xtask android`), the root Cargo files, the toolchain pin, `.cargo/`
-or `.github/`. The Gradle tasks' lists of Rust inputs name the same crates. A server-only or GNOME-only change does not.
+(the job runs `cargo xtask android`), the root Cargo files, `VERSION`, the toolchain pin,
+`.cargo/` or `.github/`. The Gradle tasks' lists of Rust inputs name the same crates. A server-only or GNOME-only change does not.
 
 A change triggers the `flatpak-sources`, `flatpak` and `flatpak-remote` jobs (`gnome`) when it touches
 `hoard-gnome`, `hoard-server`, `hoard-core`, `hoard-api`, `hoard-query`, `flatpak/`,
-`strings/`, `xtask/`, the root Cargo files, the toolchain pin, `.cargo/` or `.github/`.
-An Android-only change does not. On `main` and on a tag
+`strings/`, `xtask/`, the root Cargo files, `VERSION`, the toolchain pin, `.cargo/` or
+`.github/`. An Android-only change does not. On `main` and on a tag
 every job runs: the script is called with `--all`, so a passed run always has a bundle to
 publish.
 

@@ -122,7 +122,7 @@ pub fn about(details: &str) -> adw::AboutDialog {
     let dialog = adw::AboutDialog::new();
     dialog.set_application_icon(profile::ICON);
     dialog.set_application_name(strings::app_name());
-    dialog.set_version(env!("CARGO_PKG_VERSION"));
+    dialog.set_version(hoard_api::VERSION);
     dialog.set_developer_name(strings::about_developers());
     dialog.set_website(WEBSITE);
     dialog.set_issue_url(ISSUES);

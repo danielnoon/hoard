@@ -35,6 +35,11 @@ concurrency:
 # run saved, into the build sign-android.yml signs. Every job, not `android` alone: jobs of
 # one run share its artifacts.
 
+# The commit a build that is not a release names (version.sh): a pull request's own head,
+# not the merge commit it is checked out as.
+env:
+  COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+
 defaults:
   run:
     # Naming the shell makes GitHub run it with `-eo pipefail`, so a failure anywhere in
@@ -80,6 +85,11 @@ jobs:
           # the tip of main. Two commits are enough to diff against it.
           fetch-depth: 2
           persist-credentials: false
+      - name: Test the version script
+        run: .github/scripts/test-version.sh
+      # A tag that is not a release fails here, and every job that builds needs this one.
+      - name: Check this run's version
+        run: .github/scripts/version.sh name
       - name: Decide which areas changed
         id: areas
         run: |
@@ -195,6 +205,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The build reads VERSION. Two commands, so that a failure ends the step.
+      - name: Write the version this build shows
+        run: |
+          version=$(.github/scripts/version.sh name)
+          echo "$version" | tee VERSION
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -236,6 +251,20 @@ jobs:
           done
           exit 1
       - run: cargo xtask android
+      - name: Check the release APK's version
+        run: |
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -printf '%f\n' \
+            | grep -xE '[0-9.]+' | sort -V | tail -n 1)
+          badging=$("$ANDROID_HOME/build-tools/$build_tools/aapt2" dump badging \
+            android/app/build/outputs/apk/release/app-release-unsigned.apk)
+          found=$(sed -n "s/^package: .* versionCode='\([^']*\)' versionName='\([^']*\)'.*/\2 \1/p" <<<"$badging")
+          name=$(<VERSION)
+          code=$(.github/scripts/version.sh code "$name")
+          echo "the APK says: $found"
+          if [ "$found" != "$name $code" ]; then
+            echo "::error::the release APK's versionName and versionCode are not $name $code"
+            exit 1
+          fi
       # With a throwaway key: the script is the one sign-android.yml gives the real key.
       - name: Test signing the release APK
         run: .github/scripts/test-sign-apk.sh android/app/build/outputs/apk/release/app-release-unsigned.apk
@@ -290,6 +319,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The build reads VERSION. Two commands, so that a failure ends the step.
+      - name: Write the version this build shows
+        run: |
+          version=$(.github/scripts/version.sh name)
+          echo "$version" | tee VERSION
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: flatpak-cargo-sources
@@ -305,14 +339,19 @@ jobs:
           # missing, and saves under this key plus `-<arch>`; starting with that prefix
           # lets a changed Cargo.lock restore the newest earlier cache.
           cache-key: flatpak-builder-x86_64-${{ hashFiles('Cargo.lock', 'flatpak/rust-toolchain.json') }}
-      - name: Check the build holds both programs, and that the server runs in it
+      - name: Check the build holds both programs, and that the server in it shows the version
         run: |
           for program in hoard-gnome hoard-server; do
             test -x "flatpak/build-dir/files/bin/$program" \
               || { echo "$program is missing from /app/bin"; exit 1; }
           done
           # --runtime: the Platform the app ships with, not the SDK.
-          flatpak build --runtime flatpak/build-dir /app/bin/hoard-server --help
+          found=$(flatpak build --runtime flatpak/build-dir /app/bin/hoard-server --version)
+          echo "$found"
+          if [ "$found" != "hoard-server $(<VERSION)" ]; then
+            echo "::error::the server in the Flatpak does not show $(<VERSION)"
+            exit 1
+          fi
 
   # Tests the script that publish-flatpak.yml runs, on the runner that workflow uses, with
   # the bundle built above, a web server in place of GitHub Pages, and a key made for the

@@ -18,6 +18,11 @@ use utoipa::{IntoParams, ToSchema};
 /// to update the app, and one reporting less, to update the server.
 pub const API_VERSION: u32 = 1;
 
+/// The version this build shows, from the `VERSION` file at the repository's root: a
+/// release's `X.Y.Z`, `dev-<commit>` for CI's other builds, `dev` for a local one
+/// (docs/design/tooling.md, "The version a build shows").
+pub const VERSION: &str = include_str!("../../../VERSION").trim_ascii();
+
 /// The label at the start of what a library's proof hashes (`POST /api/prove`), which
 /// keeps the hash apart from any other made with the same key.
 ///

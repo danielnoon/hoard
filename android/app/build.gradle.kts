@@ -14,6 +14,17 @@ plugins {
 // (docs/design/android.md, "Targets").
 val targetAbis = providers.gradleProperty("abis").map { it.split(",") }.getOrElse(listOf("arm64-v8a"))
 
+// The Cargo workspace is the repository root, one level above this Gradle project.
+val rustWorkspace = rootProject.layout.projectDirectory.dir("..")
+
+// The version the build shows, and the number Android compares on an update
+// (docs/design/tooling.md, "The version a build shows"). The script holds the rule, and
+// fails the build for a name it refuses.
+val shownVersion = providers.fileContents(rustWorkspace.file("VERSION")).asText.get().trim()
+val shownVersionCode = providers.exec {
+    commandLine(rustWorkspace.file(".github/scripts/version.sh").asFile.absolutePath, "code", shownVersion)
+}.standardOutput.asText.get().trim().toInt()
+
 android {
     namespace = "dev.beaw.hoard"
     // Compose 1.13 (BOM 2026.12.00) needs the 37.1 APIs or later to compile against.
@@ -25,8 +36,8 @@ android {
         applicationId = "dev.beaw.Hoard"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.0.0"
+        versionCode = shownVersionCode
+        versionName = shownVersion
         ndk { abiFilters += targetAbis }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -307,11 +318,8 @@ abstract class CopyLicences : DefaultTask() {
     }
 }
 
-// The Cargo workspace is the repository root, one level above this Gradle project.
-val rustWorkspace = rootProject.layout.projectDirectory.dir("..")
-
 // What the core's build reads: the workspace manifests, the toolchain pin, cargo's
-// configuration, and the crates the app compiles: hoard-core and the workspace crates
+// configuration, the version, and the crates the app compiles: hoard-core and the workspace crates
 // it is meant to depend on (docs/design/core.md). The same crates make CI's `android`
 // job run (.github/scripts/changed-areas.sh).
 val coreSources = fileTree(rustWorkspace) {
@@ -319,6 +327,7 @@ val coreSources = fileTree(rustWorkspace) {
         "Cargo.toml",
         "Cargo.lock",
         "rust-toolchain.toml",
+        "VERSION",
         ".cargo/**",
         "crates/hoard-core/**",
         "crates/hoard-api/**",

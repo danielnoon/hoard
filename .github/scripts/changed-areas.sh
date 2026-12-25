@@ -10,15 +10,16 @@
 #   android=true   the change can affect the Android build: the Android project, the
 #                  strings catalog its string resources are generated from, the
 #                  crates the app compiles (the core and what it depends on), the
-#                  binding generator, the workspace manifests, the toolchain pin, xtask
+#                  binding generator, the workspace manifests, the VERSION file, the
+#                  toolchain pin, xtask
 #                  (the job runs `cargo xtask android`), or CI itself. The Gradle build's own list
 #                  of Rust inputs (android/app/build.gradle.kts) names the same crates.
 #
 #   gnome=true     the change can affect the GNOME app or its Flatpak: the app, the
 #                  crates it bundles or compiles (the server and what the core
 #                  depends on), the Flatpak's files, the strings catalog, xtask (the
-#                  jobs run its commands), the workspace manifests, the toolchain pin, or
-#                  CI itself.
+#                  jobs run its commands), the workspace manifests, the VERSION file, the
+#                  toolchain pin, or CI itself.
 #
 # Try it:  printf 'crates/hoard-server/src/main.rs\n' | .github/scripts/changed-areas.sh
 set -euo pipefail
@@ -35,7 +36,7 @@ else
       android/* | strings/* | \
       crates/hoard-core/* | crates/hoard-api/* | crates/hoard-query/* | \
       crates/hoard-uniffi-bindgen/* | xtask/* | \
-      Cargo.toml | Cargo.lock | rust-toolchain.toml | .cargo/* | \
+      Cargo.toml | Cargo.lock | VERSION | rust-toolchain.toml | .cargo/* | \
       .github/*)
         android=true
         ;;
@@ -43,7 +44,7 @@ else
     case "$path" in
       crates/hoard-gnome/* | crates/hoard-server/* | crates/hoard-core/* | \
       crates/hoard-api/* | crates/hoard-query/* | flatpak/* | strings/* | xtask/* | \
-      Cargo.toml | Cargo.lock | rust-toolchain.toml | .cargo/* | .github/*)
+      Cargo.toml | Cargo.lock | VERSION | rust-toolchain.toml | .cargo/* | .github/*)
         gnome=true
         ;;
     esac

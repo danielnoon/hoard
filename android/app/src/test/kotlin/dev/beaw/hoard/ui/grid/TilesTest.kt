@@ -50,7 +50,7 @@ class TilesTest {
     }
 
     private fun item(kind: ItemKind, durationMs: ULong? = null, pages: UInt = 1u) =
-        GridItem("id", kind, "t", durationMs, pages, null, null)
+        GridItem("id", kind, "t", durationMs, pages, false, null, null)
 
     @Test
     fun a_badge_is_for_a_video_or_sound_with_a_length_an_animation_or_several_pages() {
@@ -82,7 +82,7 @@ class TilesTest {
         assertEquals(KindIcon.Image, kindIcon(ItemKind.ANIMATION))
         assertEquals(KindIcon.Video, kindIcon(ItemKind.VIDEO))
         assertEquals(KindIcon.Sound, kindIcon(ItemKind.AUDIO))
-        assertEquals(KindIcon.File, kindIcon(ItemKind.OTHER))
+        assertEquals(KindIcon.Missing, kindIcon(ItemKind.OTHER))
     }
 
     @Test

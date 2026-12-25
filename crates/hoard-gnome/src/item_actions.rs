@@ -1,5 +1,6 @@
-//! What the tile's menu and the viewer's item menu do with an item's original: Copy and
-//! Open in Another App (docs/design/gnome-screens.md, The tile's menu).
+//! What the tile's menu and the viewer's item menu do with an item's files: Copy, Open in
+//! Another App and Open Original in Another App (docs/design/gnome-screens.md, The
+//! tile's menu).
 //!
 //! Both need the file, which [`Originals`] fetches into the app's cache first. A fetch
 //! that takes more than a second shows a toast that stays, with Cancel; a failed one
@@ -19,7 +20,7 @@ use gtk::{gdk, gio, glib};
 use hoard_core::libraries::HoardCore;
 use hoard_core::viewer::{ViewerItem, ViewerStatus};
 
-use crate::originals::{Originals, Outcome, toast_name};
+use crate::originals::{Originals, Outcome, Source, Which, toast_name};
 use crate::strings;
 use crate::viewer::States;
 use crate::viewer::shown;
@@ -32,6 +33,8 @@ const TOAST_AFTER: Duration = Duration::from_secs(1);
 pub enum Verb {
     Copy,
     OpenWith,
+    /// Hands the file as it was added, kept beside its conversion, to the app chooser.
+    OpenOriginalWith,
 }
 
 /// The item an action is for: one the viewer already has, or one named by its id (a
@@ -67,6 +70,8 @@ struct Attempt {
     name: RefCell<Option<String>>,
     /// The item's id, once known: what Cancel stops the fetch of.
     id: RefCell<Option<String>>,
+    /// Which of the item's files is fetched.
+    which: Which,
     cancelled: Cell<bool>,
     stop: RefCell<Option<oneshot::Sender<()>>>,
     toast: RefCell<Option<adw::Toast>>,
@@ -78,6 +83,7 @@ impl Attempt {
     /// pressed.
     fn start(
         actions: &ItemActions,
+        which: Which,
         id: Option<String>,
         name: Option<String>,
     ) -> (Rc<Attempt>, oneshot::Receiver<()>) {
@@ -87,6 +93,7 @@ impl Attempt {
             toasts: actions.toasts.clone(),
             name: RefCell::new(name),
             id: RefCell::new(id),
+            which,
             cancelled: Cell::new(false),
             stop: RefCell::new(Some(stop)),
             toast: RefCell::new(None),
@@ -129,7 +136,7 @@ impl Attempt {
         }
         let id = self.id.borrow().clone();
         if let Some(id) = id {
-            self.originals.cancel(&id);
+            self.originals.cancel(&id, self.which);
         }
     }
 }
@@ -142,6 +149,14 @@ impl Drop for Attempt {
         if let Some(toast) = self.toast.get_mut().take() {
             toast.dismiss();
         }
+    }
+}
+
+/// The file `which` of `item`, if it has one.
+fn source(item: &ViewerItem, which: Which) -> Option<Source<'_>> {
+    match which {
+        Which::Shown => item.file.as_ref().map(Source::from),
+        Which::Original => item.original.as_ref().map(Source::from),
     }
 }
 
@@ -175,7 +190,8 @@ impl ItemActions {
     pub fn do_verb(self: &Rc<Self>, verb: Verb, target: Target) {
         match verb {
             Verb::Copy => self.copy(target),
-            Verb::OpenWith => self.open_with(target),
+            Verb::OpenWith => self.open_with(target, Which::Shown),
+            Verb::OpenOriginalWith => self.open_with(target, Which::Original),
         }
     }
 
@@ -186,7 +202,7 @@ impl ItemActions {
         let this = self.clone();
         let number = self.copies.next();
         glib::spawn_future_local(async move {
-            let Some((item, path)) = this.original(target).await else {
+            let Some((item, path)) = this.fetched_file(target, Which::Shown).await else {
                 return;
             };
             if !this.copies.is_current(number) {
@@ -201,11 +217,11 @@ impl ItemActions {
         });
     }
 
-    /// Hands the original to the system's app chooser.
-    pub fn open_with(self: &Rc<Self>, target: Target) {
+    /// Hands the file `which` to the system's app chooser.
+    pub fn open_with(self: &Rc<Self>, target: Target, which: Which) {
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let Some((_, path)) = this.original(target).await else {
+            let Some((_, path)) = this.fetched_file(target, which).await else {
                 return;
             };
             let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&path)));
@@ -215,22 +231,31 @@ impl ItemActions {
                 Ok(()) => {}
                 // The person closed the chooser.
                 Err(error) if error.matches(gtk::DialogError::Dismissed) => {}
-                Err(error) => eprintln!("hoard-gnome: could not open the file: {error}"),
+                Err(error) => {
+                    eprintln!("hoard-gnome: could not open the file: {error}");
+                    this.toasts
+                        .add_toast(adw::Toast::new(strings::could_not_open_file()));
+                }
             }
         });
     }
 
-    /// The item and the path of its original, fetched if need be. The toast with Cancel
-    /// covers the whole wait, reading the item included; a failure says so, and Cancel
-    /// says nothing.
-    async fn original(self: &Rc<Self>, target: Target) -> Option<(ViewerItem, PathBuf)> {
+    /// The item and the path of its file `which`, fetched if need be. The toast with
+    /// Cancel covers the whole wait, reading the item included; a failure says so (an
+    /// item with no such file included), and Cancel says nothing.
+    async fn fetched_file(
+        self: &Rc<Self>,
+        target: Target,
+        which: Which,
+    ) -> Option<(ViewerItem, PathBuf)> {
         let (attempt, stopped) = match &target {
             Target::Item(item) => Attempt::start(
                 self,
+                which,
                 Some(item.id.clone()),
-                item.file.as_ref().and_then(|file| file.file_name.clone()),
+                source(item, which).and_then(|file| file.file_name.map(str::to_owned)),
             ),
-            Target::Id(_) => Attempt::start(self, None, None),
+            Target::Id(_) => Attempt::start(self, which, None, None),
         };
         let item = match target {
             Target::Item(item) => Some(*item),
@@ -250,13 +275,14 @@ impl ItemActions {
             self.failed();
             return None;
         };
-        let Some(file) = item.file.clone() else {
+        let Some(file) = source(&item, which) else {
             self.failed();
             return None;
         };
-        *attempt.name.borrow_mut() = file.file_name.clone();
+        *attempt.name.borrow_mut() = file.file_name.map(str::to_owned);
         *attempt.id.borrow_mut() = Some(item.id.clone());
-        match self.originals.get(&item.id, &file).await {
+        let fetch = self.originals.get(&item.id, which, file);
+        match fetch.await {
             Outcome::Ready(path) => Some((item, path)),
             Outcome::Failed => {
                 self.failed();
@@ -325,6 +351,58 @@ impl ItemActions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hoard_core::grid::ItemKind;
+    use hoard_core::http::{HttpMethod, HttpRequest};
+    use hoard_core::viewer::{ViewerFile, ViewerOriginal};
+
+    fn request(url: &str) -> HttpRequest {
+        HttpRequest::new(HttpMethod::Get, url.to_owned())
+    }
+
+    fn item(original: Option<ViewerOriginal>) -> ViewerItem {
+        ViewerItem {
+            id: "1".to_owned(),
+            kind: ItemKind::Image,
+            title: None,
+            thumbnail: None,
+            file: Some(ViewerFile {
+                request: request("http://x/shown"),
+                file_name: Some("a.png".to_owned()),
+                media_type: Some("image/png".to_owned()),
+                type_name: None,
+                size: 1,
+                width: None,
+                height: None,
+                duration_ms: None,
+            }),
+            subtitles: Vec::new(),
+            cover: None,
+            original,
+            in_inbox: None,
+            trashed: None,
+        }
+    }
+
+    #[test]
+    fn each_of_an_items_files_has_its_own_request() {
+        let converted = item(Some(ViewerOriginal {
+            request: request("http://x/original"),
+            file_name: Some("a.jxl".to_owned()),
+            media_type: Some("image/jxl".to_owned()),
+            type_name: None,
+            size: 2,
+        }));
+        let url = |item, which| source(item, which).map(|file| file.request.url.clone());
+        assert_eq!(
+            url(&converted, Which::Shown).as_deref(),
+            Some("http://x/shown")
+        );
+        assert_eq!(
+            url(&converted, Which::Original).as_deref(),
+            Some("http://x/original")
+        );
+        assert_eq!(url(&item(None), Which::Original), None);
+    }
 
     #[test]
     fn a_newer_request_replaces_the_older() {

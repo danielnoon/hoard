@@ -60,6 +60,12 @@ pub fn indicator(state: &UploadListState) -> Indicator {
         } else {
             batch.seconds_left.map(time_left)
         };
+        let skipped = u64::from(batch.passed_over);
+        let detail = match detail {
+            _ if skipped == 0 => detail,
+            Some(detail) => Some(strings::progress_detail_skipped(&detail, skipped)),
+            None => Some(strings::progress_skipped(skipped)),
+        };
         let fraction = if batch.bytes == 0 {
             0.0
         } else {
@@ -138,12 +144,11 @@ pub fn reason(failure: &UploadFailure) -> &'static str {
         UploadFailure::TooLarge => strings::add_reason_too_large(),
         UploadFailure::NotAllowed => strings::add_reason_not_allowed(),
         UploadFailure::DeviceRevoked => strings::add_reason_device_revoked(),
-        // The library refused the file after its commit; its own sentence comes with
-        // `gnome-formats`.
-        UploadFailure::NotMedia
-        | UploadFailure::NotConvertible
-        | UploadFailure::Refused { .. }
-        | UploadFailure::Failed { .. } => strings::add_reason_failed(),
+        UploadFailure::NotMedia => strings::add_reason_not_media(),
+        UploadFailure::NotConvertible => strings::add_reason_not_convertible(),
+        UploadFailure::Refused { .. } | UploadFailure::Failed { .. } => {
+            strings::add_reason_failed()
+        }
     }
 }
 
@@ -154,8 +159,16 @@ pub fn row(row: &UploadRow) -> (String, RowEnd) {
         UploadRowState::Uploading { sent } => {
             (sent_of_size(*sent, row.size), RowEnd::SpinnerAndCancel)
         }
-        UploadRowState::Processing { .. } => {
-            (strings::row_processing().to_owned(), RowEnd::Spinner)
+        UploadRowState::Processing { conversion } => {
+            let line = match conversion {
+                Some(conversion) if conversion.total_ms > 0 => {
+                    let percent =
+                        u128::from(conversion.done_ms) * 100 / u128::from(conversion.total_ms);
+                    strings::row_converting(percent.min(100) as u64)
+                }
+                _ => strings::row_processing().to_owned(),
+            };
+            (line, RowEnd::Spinner)
         }
         UploadRowState::Added { .. } => (strings::row_added().to_owned(), RowEnd::Added),
         UploadRowState::AlreadyHeld { item } => (
@@ -180,39 +193,77 @@ pub fn row(row: &UploadRow) -> (String, RowEnd) {
     }
 }
 
-/// The toast at a batch's end with the window in front, none for a batch that was
-/// cancelled or whose files all failed.
-pub fn toast(batch: &BatchSummary) -> Option<String> {
-    if batch.added > 0 {
-        Some(strings::batch_items_added(batch.added.into()))
+/// The toast at a batch's end with the window in front and whether it has the button
+/// Show: none for a batch that was cancelled or whose files all failed with none
+/// skipped.
+pub fn toast(batch: &BatchSummary) -> Option<(String, bool)> {
+    let skipped = u64::from(batch.passed_over);
+    let head = if batch.added > 0 {
+        strings::batch_items_added(batch.added.into())
     } else if batch.already_held > 0 && batch.failed == 0 && batch.cancelled == 0 {
-        Some(strings::already_in_the_library().to_owned())
+        strings::already_in_the_library().to_owned()
     } else {
-        None
-    }
+        return (skipped > 0 && batch.cancelled == 0)
+            .then(|| (strings::batch_all_skipped(skipped), false));
+    };
+    Some(if skipped > 0 {
+        (strings::batch_toast_skipped(&head, skipped), true)
+    } else {
+        (head, true)
+    })
 }
 
-/// The notification at a batch's end with no window in front: its title, its body, and
-/// whether its button is Show Details (otherwise Show).
-pub fn notification(batch: &BatchSummary) -> Option<(String, Option<String>, bool)> {
+/// What a notification's button does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotificationButton {
+    /// Show: the Inbox.
+    Show,
+    /// Show Details: the list of files.
+    Details,
+    /// There is none; a click brings the window up.
+    NoButton,
+}
+
+/// The notification at a batch's end with no window in front: its title, its body and its
+/// button.
+pub fn notification(batch: &BatchSummary) -> Option<(String, Option<String>, NotificationButton)> {
+    let skipped = u64::from(batch.passed_over);
+    // The body ends with how many files were skipped.
+    let with_skipped = |body: Option<String>| match body {
+        _ if skipped == 0 => body,
+        Some(body) => Some(strings::notification_body_skipped(&body, skipped)),
+        None => Some(strings::notification_were_skipped(skipped)),
+    };
     if batch.failed > 0 {
         let body =
             (batch.added > 0).then(|| strings::notification_items_were_added(batch.added.into()));
         Some((
             strings::notification_files_not_added(batch.failed.into()),
-            body,
-            true,
+            with_skipped(body),
+            NotificationButton::Details,
         ))
     } else if batch.added > 0 {
         Some((
             strings::notification_items_added(batch.added.into()),
-            Some(strings::notification_in_the_inbox().to_owned()),
-            false,
+            with_skipped(Some(strings::notification_in_the_inbox().to_owned())),
+            NotificationButton::Show,
         ))
-    } else if batch.already_held > 0 && batch.cancelled == 0 {
-        Some((strings::notification_already_held().to_owned(), None, false))
-    } else {
+    } else if batch.cancelled > 0 {
         None
+    } else if batch.already_held > 0 {
+        Some((
+            strings::notification_already_held().to_owned(),
+            with_skipped(None),
+            NotificationButton::Show,
+        ))
+    } else {
+        (skipped > 0).then(|| {
+            (
+                strings::notification_files_skipped(skipped),
+                Some(strings::add_reason_not_media().to_owned()),
+                NotificationButton::NoButton,
+            )
+        })
     }
 }
 
@@ -463,19 +514,18 @@ mod tests {
                 "Processing",
                 RowEnd::Spinner,
             ),
-            // A conversion's progress is shown with `gnome-formats`.
             (
                 file(
                     1,
                     large,
                     UploadRowState::Processing {
                         conversion: Some(Conversion {
-                            done_ms: 1000,
+                            done_ms: 1599,
                             total_ms: 4000,
                         }),
                     },
                 ),
-                "Processing",
+                "Converting, 39 %",
                 RowEnd::Spinner,
             ),
             (
@@ -511,18 +561,55 @@ mod tests {
             // A refusal cannot be tried again.
             (
                 file(1, large, failed(false, UploadFailure::NotMedia)),
-                "Couldn't be added: Something went wrong in the library",
+                "Couldn't be added: Hoard takes pictures, video and sound",
                 RowEnd::Nothing,
             ),
             (
                 file(1, large, failed(false, UploadFailure::NotConvertible)),
-                "Couldn't be added: Something went wrong in the library",
+                "Couldn't be added: the library couldn't read or convert it",
                 RowEnd::Nothing,
             ),
         ];
         for (row_in, line, end) in cases {
             assert_eq!(row(&row_in), (line.to_owned(), end), "{row_in:?}");
         }
+    }
+
+    #[test]
+    fn a_conversion_is_worded_as_a_whole_percent_held_to_a_hundred() {
+        let line = |done_ms, total_ms| {
+            let conversion = Some(Conversion { done_ms, total_ms });
+            row(&file(1, 1, UploadRowState::Processing { conversion })).0
+        };
+        assert_eq!(line(0, 10), "Converting, 0 %");
+        assert_eq!(line(999, 1000), "Converting, 99 %");
+        assert_eq!(line(20, 10), "Converting, 100 %");
+        assert_eq!(line(u64::MAX, u64::MAX), "Converting, 100 %");
+        assert_eq!(line(5, 0), "Processing");
+    }
+
+    #[test]
+    fn the_foot_says_how_many_files_were_skipped() {
+        let detail = |seconds_left, finishing, passed_over| {
+            let mut progress = batch(2, 0);
+            progress.seconds_left = seconds_left;
+            progress.finishing = finishing;
+            progress.passed_over = passed_over;
+            match indicator(&list(vec![file(1, 1, UploadRowState::Waiting)], progress)) {
+                Indicator::Progress { detail, .. } => detail,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(
+            detail(Some(40), false, 5).as_deref(),
+            Some("40 seconds left · 5 skipped")
+        );
+        assert_eq!(
+            detail(None, true, 5).as_deref(),
+            Some("Finishing up… · 5 skipped")
+        );
+        assert_eq!(detail(None, false, 5).as_deref(), Some("5 skipped"));
+        assert_eq!(detail(None, false, 0), None);
     }
 
     #[test]
@@ -564,11 +651,11 @@ mod tests {
             ),
             (
                 UploadFailure::NotMedia,
-                "Something went wrong in the library",
+                "Hoard takes pictures, video and sound",
             ),
             (
                 UploadFailure::NotConvertible,
-                "Something went wrong in the library",
+                "the library couldn't read or convert it",
             ),
         ];
         for (failure, sentence) in cases {
@@ -588,65 +675,127 @@ mod tests {
 
     #[test]
     fn the_toast_counts_what_was_added_or_says_the_library_held_it_all() {
-        assert_eq!(
-            toast(&summary(10, 0, 0, 0)).as_deref(),
-            Some("10 items added")
-        );
-        assert_eq!(toast(&summary(1, 3, 2, 1)).as_deref(), Some("1 item added"));
-        assert_eq!(
-            toast(&summary(0, 2, 0, 0)).as_deref(),
-            Some("Already in the library")
-        );
+        let skipping = |passed_over, mut summary: BatchSummary| {
+            summary.passed_over = passed_over;
+            toast(&summary)
+        };
+        let shown = |text: &str| Some((text.to_owned(), true));
+        let alone = |text: &str| Some((text.to_owned(), false));
+        assert_eq!(toast(&summary(10, 0, 0, 0)), shown("10 items added"));
+        assert_eq!(toast(&summary(1, 3, 2, 1)), shown("1 item added"));
+        assert_eq!(toast(&summary(0, 2, 0, 0)), shown("Already in the library"));
         assert_eq!(toast(&summary(0, 2, 1, 0)), None);
         assert_eq!(toast(&summary(0, 2, 0, 1)), None);
         assert_eq!(toast(&summary(0, 0, 3, 0)), None);
         assert_eq!(toast(&summary(0, 0, 0, 3)), None);
+
+        assert_eq!(
+            skipping(5, summary(10, 0, 0, 0)),
+            shown("10 items added, 5 files skipped")
+        );
+        assert_eq!(
+            skipping(1, summary(1, 0, 2, 1)),
+            shown("1 item added, 1 file skipped")
+        );
+        assert_eq!(
+            skipping(5, summary(0, 2, 0, 0)),
+            shown("Already in the library, 5 files skipped")
+        );
+        let all = "5 files skipped: Hoard takes pictures, video and sound";
+        assert_eq!(skipping(5, summary(0, 0, 0, 0)), alone(all));
+        assert_eq!(skipping(5, summary(0, 0, 3, 0)), alone(all));
+        assert_eq!(
+            skipping(1, summary(0, 0, 0, 0)),
+            alone("1 file skipped: Hoard takes pictures, video and sound")
+        );
+        assert_eq!(skipping(5, summary(0, 2, 1, 0)), alone(all));
+        assert_eq!(skipping(5, summary(0, 0, 0, 3)), None);
     }
 
     #[test]
     fn the_notification_has_a_title_a_body_and_a_button() {
+        use NotificationButton::{Details, NoButton, Show};
+        let skipping = |passed_over, mut summary: BatchSummary| {
+            summary.passed_over = passed_over;
+            notification(&summary)
+        };
+        let told = |title: &str, body: Option<&str>, button| {
+            Some((title.to_owned(), body.map(str::to_owned), button))
+        };
         assert_eq!(
             notification(&summary(12, 0, 0, 0)),
-            Some((
-                "12 Items Added".into(),
-                Some("They are in the Inbox".into()),
-                false
-            ))
+            told("12 Items Added", Some("They are in the Inbox"), Show)
         );
         assert_eq!(
             notification(&summary(1, 4, 0, 2)),
-            Some((
-                "1 Item Added".into(),
-                Some("They are in the Inbox".into()),
-                false
-            ))
+            told("1 Item Added", Some("They are in the Inbox"), Show)
         );
         assert_eq!(
             notification(&summary(10, 0, 2, 0)),
-            Some((
-                "2 Files Couldn't Be Added".into(),
-                Some("10 items were added".into()),
-                true
-            ))
+            told(
+                "2 Files Couldn't Be Added",
+                Some("10 items were added"),
+                Details
+            )
         );
         assert_eq!(
             notification(&summary(0, 0, 1, 0)),
-            Some(("1 File Couldn't Be Added".into(), None, true))
+            told("1 File Couldn't Be Added", None, Details)
         );
         assert_eq!(
             notification(&summary(0, 3, 0, 0)),
-            Some(("Already in the Library".into(), None, false))
+            told("Already in the Library", None, Show)
         );
         assert_eq!(
             notification(&summary(4, 1, 2, 3)),
-            Some((
-                "2 Files Couldn't Be Added".into(),
-                Some("4 items were added".into()),
-                true
-            ))
+            told(
+                "2 Files Couldn't Be Added",
+                Some("4 items were added"),
+                Details
+            )
         );
         assert_eq!(notification(&summary(0, 0, 0, 5)), None);
         assert_eq!(notification(&summary(0, 3, 0, 1)), None);
+
+        assert_eq!(
+            skipping(5, summary(12, 0, 0, 0)),
+            told(
+                "12 Items Added",
+                Some("They are in the Inbox. 5 files were skipped"),
+                Show
+            )
+        );
+        assert_eq!(
+            skipping(1, summary(10, 0, 2, 0)),
+            told(
+                "2 Files Couldn't Be Added",
+                Some("10 items were added. 1 file was skipped"),
+                Details
+            )
+        );
+        assert_eq!(
+            skipping(5, summary(0, 0, 1, 0)),
+            told(
+                "1 File Couldn't Be Added",
+                Some("5 files were skipped"),
+                Details
+            )
+        );
+        assert_eq!(
+            skipping(5, summary(0, 3, 0, 0)),
+            told("Already in the Library", Some("5 files were skipped"), Show)
+        );
+        let takes = Some("Hoard takes pictures, video and sound");
+        assert_eq!(
+            skipping(5, summary(0, 0, 0, 0)),
+            told("5 Files Skipped", takes, NoButton)
+        );
+        assert_eq!(
+            skipping(1, summary(0, 0, 0, 0)),
+            told("1 File Skipped", takes, NoButton)
+        );
+        assert_eq!(skipping(5, summary(0, 0, 0, 3)), None);
+        assert_eq!(skipping(5, summary(0, 3, 0, 1)), None);
     }
 
     #[test]

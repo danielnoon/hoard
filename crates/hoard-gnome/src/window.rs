@@ -2697,6 +2697,11 @@ impl Window {
         );
     }
 
+    /// A toast with no button.
+    pub fn toast(&self, text: &str) {
+        self.toasts.add_toast(adw::Toast::new(text));
+    }
+
     /// Hides the window, which stops what the viewer plays: the app may run on in the
     /// background without it.
     pub fn hide(&self) {

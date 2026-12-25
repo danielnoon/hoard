@@ -121,6 +121,7 @@ private class AndroidDetailsFormat(private val context: Context, private val loc
             DetailsLabel.Kind -> R.string.details_kind
             DetailsLabel.Size -> R.string.details_size
             DetailsLabel.Length -> R.string.details_length
+            DetailsLabel.Original -> R.string.details_original
             DetailsLabel.Pages -> R.string.details_pages
             DetailsLabel.Versions -> R.string.details_versions
             DetailsLabel.Attachments -> R.string.details_attachments
@@ -145,6 +146,7 @@ private class AndroidDetailsFormat(private val context: Context, private val loc
         context.getString(R.string.details_dimensions, width.toString(), height.toString())
 
     override fun size(bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
+    override fun typeAndSize(type: String, size: String): String = context.getString(R.string.details_type_and_size, type, size)
     override fun dimensionsAndSize(dimensions: String, size: String): String =
         context.getString(R.string.details_dimensions_and_size, dimensions, size)
 

@@ -257,6 +257,16 @@ pub fn file_rows(files: &DetailsFiles) -> Vec<(String, String)> {
     {
         rows.push((strings::sort_duration().to_owned(), duration_text(duration)));
     }
+    if let Some(original) = &files.original {
+        let size = glib::format_size(original.size);
+        rows.push((
+            strings::details_original().to_owned(),
+            match &original.type_name {
+                Some(type_name) => strings::details_pair(type_name, &size),
+                None => size.to_string(),
+            },
+        ));
+    }
     if files.pages > 1 {
         rows.push((strings::sort_pages().to_owned(), files.pages.to_string()));
     }
@@ -350,7 +360,7 @@ mod tests {
 
     use super::*;
     use hoard_core::grid::GridFailure;
-    use hoard_core::viewer::{Details, ViewerItem};
+    use hoard_core::viewer::{Details, DetailsOriginal, ViewerItem};
 
     fn utc() -> glib::TimeZone {
         glib::TimeZone::from_offset(0)
@@ -595,6 +605,36 @@ mod tests {
         let mut image = files(ItemKind::Image);
         image.duration_ms = Some(1000);
         assert_eq!(row(&file_rows(&image), "Length"), None);
+    }
+
+    #[test]
+    fn an_original_follows_the_size_and_length() {
+        let mut converted = files(ItemKind::Video);
+        converted.duration_ms = Some(1000);
+        converted.original = Some(DetailsOriginal {
+            type_name: Some("JPEG XL".to_owned()),
+            size: 3_100_000,
+        });
+        let rows = file_rows(&converted);
+        assert_eq!(
+            rows.iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>(),
+            ["Kind", "Size", "Length", "Original"]
+        );
+        assert_eq!(
+            row(&rows, "Original").as_deref(),
+            Some("JPEG XL, 3.1\u{a0}MB")
+        );
+        converted.original = Some(DetailsOriginal {
+            type_name: None,
+            size: 3_100_000,
+        });
+        assert_eq!(
+            row(&file_rows(&converted), "Original").as_deref(),
+            Some("3.1\u{a0}MB")
+        );
+        assert_eq!(row(&file_rows(&files(ItemKind::Image)), "Original"), None);
     }
 
     #[test]

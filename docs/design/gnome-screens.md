@@ -337,15 +337,15 @@ A `GtkPopoverMenu` at the pointer, or at the tile when opened from the keyboard
 | Details (Alt+Enter) | Opens the item in the viewer with the details shown |
 | Copy (Ctrl+C) | Puts the item on the clipboard: an image as a picture and as a file, anything else as a file |
 | Open in Another App… | Hands the file Hoard shows to the system's app chooser |
-| Open Original in Another App… | Only for an item whose file the library converted ([server.md](server.md#formats)): hands the original, as it was added, to the app chooser. Built by `gnome-formats` |
+| Open Original in Another App… | Only for an item whose file the library converted ([server.md](server.md#formats)): hands the original, as it was added, to the app chooser |
 | Mark as Triaged (Ctrl+M) | In a section of its own with the next, for someone who may triage, and only in the Inbox or a search of it: takes the item out of the Inbox ([An item's state](#an-items-state)) |
 | Move to Trash (Delete) | For someone who may triage: moves the item to the Trash |
 
 In the Trash that last section holds Restore and, for an admin, Delete Permanently…
 (Delete) instead ([The Trash](#the-trash)).
 
-- All three need a file, which is fetched first into the app's cache and removed
-  when Hoard quits. Copy copies what Hoard shows, never the original. A fetch that takes more than a second shows a toast that stays,
+- Copy and the two Open entries need a file, which is fetched first into the app's cache
+  and removed when Hoard quits. Copy copies what Hoard shows, never the original. A fetch that takes more than a second shows a toast that stays,
   "Getting “hands-ref-07.png”…" with "Cancel". Then Copy says "Copied to clipboard" in
   a toast; a fetch that failed says "Couldn't get the file".
 - A folder tile's menu has Open alone. M3 adds a folder's actions to it, and makes an
@@ -378,14 +378,21 @@ Seen 2026-12-23 with a right-click and with Shift+F10, under Weston and Xwayland
   (`HttpClient::open`, never whole in memory) under a temporary name of its own
   (`.part-<n>`), the writes on a thread of their own and not a worker of the runtime,
   and renamed when the body is complete and has the file's size. A cancelled or failed fetch removes its partial
-  file as its future is dropped or ends. An item is fetched once a session: a second
-  Copy finds the file, and a Copy asked while it is fetched shares that fetch. The
+  file as its future is dropped or ends. The original of a converted item is fetched to
+  `<item id>/original/<file name>`, apart from the shown file of the same name, and each
+  is fetched and cancelled on its own (`originals::Which`). Each file is fetched once a
+  session: a second Copy finds it, and a Copy asked while it is fetched shares that fetch. The
   `originals` directory is removed when Hoard quits and, in the first process only, when
   it starts (renamed aside at once and removed on a thread). Closing the window and
   quitting stop the fetches under way. An item of a tile is found through a viewer of
   that one item (`HoardCore::viewer`); the toast's second is counted from the moment the
   action was chosen, and Cancel works from then, while the item is read as well as while
   its file is fetched.
+- **Open Original in Another App…** is in a tile's menu when the grid's item has an
+  original (the grid's `has_original`, [server.md](server.md#grids)), and in the item
+  menu when the item read has one, where its action is disabled and so hidden otherwise
+  (`viewer.open-original`, `hidden-when`). It does what Open in Another App… does, with
+  the original's file.
 - **Copy** puts an image or an animation (its first frame) on the clipboard as a
   `GdkTexture`, decoded on `gio::spawn_blocking`, with a `GdkFileList` of the file; a
   file the decoder refuses, and every other kind, goes as the file list alone. Seen
@@ -399,8 +406,8 @@ Seen 2026-12-23 with a right-click and with Shift+F10, under Weston and Xwayland
   with the host's xdg-desktop-portal in the session: the launch reached the OpenURI
   portal, whose GTK backend then logged "Unhandled parent window type" and "Failed to
   associate portal window with parent window", and its chooser window did not appear
-  in a screenshot. What the chooser looks like was not seen; a refused or failed launch
-  is logged, not shown.
+  in a screenshot. What the chooser looks like was not seen. A refused or failed launch
+  is logged and shows the toast "Couldn't open the file"; closing the chooser says nothing.
 - **The toast** is an `AdwToast` with no timeout and "Cancel", added after one second
   of waiting (a GLib timeout) and dismissed when the wait ends; Cancel ends the read of
   the item and stops the fetch for everyone waiting on it and says nothing more. "Copied to clipboard" (only when the clipboard took the item) and "Couldn't
@@ -729,6 +736,10 @@ and `details.rs`; `details_pane.rs` is the pane's widget.
   one.
 - Opening shows the grid's thumbnail at once, enlarged, and the file replaces it
   ([viewer-states](mockups/gnome/viewer-states.png) (1)).
+- An animation plays by itself from when it is opened until it is left, over and over, at
+  whatever zoom it is given ([gnome.md](gnome.md#images)). Space or a click pauses it on the
+  frame it shows and resumes it; there is no button, no sign that it is paused and no bar.
+  Tiles in the grid stay still, and Copy takes the first frame.
 
 ### Header
 
@@ -806,7 +817,8 @@ language as GStreamer reports it, or "Track 2" when it has none.
   the media ([viewer-states](mockups/gnome/viewer-states.png) (1)). For a video or a
   sound that is until the player first plays, and while it buffers after a seek;
   the grid's thumbnail shows, fitted, until the first frame (seen under Weston with the
-  server stopped mid-seek, 2026-12-15).
+  server stopped mid-seek, 2026-12-15). A window that is hidden starts no spinner and drops
+  the one it was about to show.
 
 ### The two menus
 
@@ -845,10 +857,10 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 
 | Do this | With |
 |---|---|
-| Play or pause | A click on a video. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was |
+| Play or pause | A click on a video or an animation, or Space. On a video the click acts on the press; on an animation on the release, and a press does not count that became a drag (it moved past GTK's drag threshold, even if it came back) or a pinch, or that began before the animation showed. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was (an animation that was paused may show a later frame) |
 | Fullscreen | A double-click on the media, whether a picture, a video or a sound ([decision 0068](../decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md)) |
 | Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next: down is next, up is previous |
-| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer. Zoomed in, a drag, a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
+| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer. Zoomed in, a drag (once past GTK's drag threshold), a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
 | Move to Trash; in the Trash's viewer, for an admin, Delete Permanently… | Delete, with the focus on the media or the header; in the details it is the row's own key |
@@ -941,7 +953,7 @@ may not sees this one, which only shows
 | Tags | An `AdwWrapBox` of chips: `tag-symbolic` and the name. A tooltip gives the tag's whole path |
 | Collections | The same, with the collection's icon and its path as "Reference › Anatomy" |
 | Fields | An `AdwPreferencesGroup` of `AdwActionRow`s in the `property` style, one per field that has a value, the built-in ones included (Rating, Source, Created, Added as "2 Dec 2026, Daniel"); the value can be selected and copied. A web address is a link |
-| File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or sound. An item whose file the library converted adds Original, with the format and size of the file as it was added ("JPEG XL, 3.1 MB"; built by `gnome-formats`). An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many; an original is not counted among the versions |
+| File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or sound. An item whose file the library converted adds Original, after Size and Length, with the format and size of the file as it was added ("JPEG XL, 3.1 MB"; the size alone when its type has no name). An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many; an original is not counted among the versions |
 
 - A chip is a flat button with a pill-shaped background (the class `hoard-chip`): it goes
   to that tag or collection as a place. A tag's chip reads its name; a collection's reads
@@ -1404,6 +1416,9 @@ so the first row is a failure and not an expected state: a damaged file, or a ru
 whose codecs extension is missing ([gnome.md](gnome.md#packaging)). There is no page for
 a file that is not media: the library takes none
 ([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
+An item of a kind a newer library sends, which this app does not know, shows Can't Show
+This Image with Open in Another App…, and its tile without a thumbnail shows
+`image-missing-symbolic`.
 
 The media is a `GtkStack` that holds the keyboard's focus itself (so that every key
 works whichever child is shown): the picture widget, the kind's icon for a video or a
@@ -1916,6 +1931,9 @@ picture is named.
   "Adding 7 of 12" counts a file once its item is ready. When every byte is sent and
   files are still being processed (the upload list's `finishing`), the line reads
   "Finishing up…" in place of the time left, and the bar pulses instead of sitting full.
+  When a folder's walk passed files over, that dimmed line ends with how many: "40
+  seconds left · 5 skipped", "Finishing up… · 5 skipped", or "5 skipped" alone while there
+  is no estimate (owner, 2026-12-24).
   The foot is there only while files are waiting, uploading or being processed, or a
   failure has not been looked at; then
   it reads `dialog-warning-symbolic` "2 files couldn't be added"
@@ -1941,7 +1959,7 @@ picture is named.
 |---|---|---|
 | Waiting | Waiting | `window-close-symbolic`, tooltip "Cancel" (6) |
 | Uploading | 86 of 131 MB | An `AdwSpinner`; the same Cancel |
-| Being processed: from its commit until its item is ready, a file a processing item already holds included | Processing; while the library converts the file, Converting with its progress ("Converting, 40 %"), built by `gnome-formats` | An `AdwSpinner` |
+| Being processed: from its commit until its item is ready, a file a processing item already holds included | Processing; while the library converts the file, Converting with its progress ("Converting, 40 %", whole percent rounded down) | An `AdwSpinner` |
 | Added | Added | `object-select-symbolic`; a click on the row shows the item, unless the item was purged before it was ready, when the row does nothing |
 | Already in the library (3), once that item is ready | Already in the library | Show |
 | Failed (4) | Couldn't be added: the reason. For a file the library refused: "Couldn't be added: Hoard takes pictures, video and sound" or "Couldn't be added: the library couldn't read or convert it" | Try Again, when trying again can help; never for a refused file |
@@ -1951,6 +1969,8 @@ picture is named.
 - Show on a file already held opens that item by itself in the viewer.
 - Closing the list with nothing unfinished forgets the finished rows, and the line at
   the sidebar's foot leaves.
+- The foot's words, the rows' and the toast's are in `progress.rs`, which has no
+  widgets and is tested.
 - A new item appears in the Inbox, and in any place shown that it belongs to, once it
   is ready, when its row turns to Added (5); until then it is in no grid
   ([interaction.md](interaction.md#places)).
@@ -1962,7 +1982,12 @@ picture is named.
 - **Window in front:** an `AdwToast`, "10 items added", with the button "Show", which
   opens the Inbox (1). "1 item added" for one. Files that were already in the library
   are not counted; a batch of nothing but those says "Already in the library". A batch
-  that was cancelled, or that added nothing because every file failed, has no toast.
+  that was cancelled, or that added nothing because every file failed, has no toast. Files a
+  folder's walk passed over are said at the end of the toast, "10 items added, 5 files
+  skipped"; when nothing was added, the batch was not cancelled and the "Already in the
+  library" toast does not apply (failures or not), the toast is
+  "5 files skipped: Hoard takes pictures, video and sound", with no button
+  (owner, 2026-12-24, over a line that stays in the foot).
 - **Window closed, hidden or behind another:** a desktop notification in its place
   (`GNotification`), once per batch: "12 Items Added", "They are in the Inbox", with
   the button "Show", which brings the window up at the Inbox (3). A click on the
@@ -1971,6 +1996,11 @@ picture is named.
   added" (no body when none were), with "Show Details", which brings the window up
   with the list open (4). In the window, the foot of the sidebar, or the header's
   button, already says so, and the toast counts what was added.
+- **Files skipped** are said in the notification too (owner, 2026-12-24): its body ends
+  with "5 files were skipped", after a full stop where something stands before it ("They
+  are in the Inbox. 5 files were skipped"). When nothing was added, failed or already in
+  the library, it is "5 Files Skipped", "Hoard takes pictures, video and sound", with no
+  button; a click brings the window up. A cancelled batch that added nothing has none.
 - A notification is withdrawn when the window next comes to the front.
 
 ### Closing while files are being added

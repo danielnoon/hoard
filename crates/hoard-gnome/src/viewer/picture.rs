@@ -32,10 +32,12 @@ mod imp {
         pub pointer: Cell<Option<(f64, f64)>>,
         pub pinch: RefCell<Option<gtk::GestureZoom>>,
         pub scale_handler: RefCell<Option<(gdk::Surface, glib::SignalHandlerId)>>,
+        /// Whether there was a pinch since [`super::Picture::forget_pinch`].
+        pub pinched: Cell<bool>,
         /// The zoom a pinch began with.
         pub pinch_from: RefCell<Option<Zoom>>,
-        /// Where the drag was when last moved.
-        pub dragged: Cell<(f64, f64)>,
+        /// What the last press has come to.
+        pub(super) drag: Cell<Drag>,
         pub changed: RefCell<Option<Rc<dyn Fn()>>>,
         /// What the plain wheel does, shared with the application's setting.
         pub scroll_wheel: RefCell<Rc<Cell<ScrollWheel>>>,
@@ -130,6 +132,41 @@ mod imp {
     }
 }
 
+/// What the press on the picture has come to.
+#[derive(Clone, Copy, Default)]
+struct Drag {
+    /// Where the drag was when last panned, from where it began.
+    last: (f64, f64),
+    /// Whether it has passed GTK's drag threshold, which makes the press a drag.
+    past: bool,
+}
+
+impl Drag {
+    /// The pointer is at `offset` from the press, `passes` being whether that is past the
+    /// threshold. How far to pan, or none while the press is not a drag.
+    fn to(&mut self, offset: (f64, f64), passes: bool) -> Option<(f64, f64)> {
+        if !self.past {
+            if !passes {
+                return None;
+            }
+            // Panned from here on, so that the picture does not jump.
+            (self.past, self.last) = (true, offset);
+        }
+        let (x, y) = std::mem::replace(&mut self.last, offset);
+        Some((offset.0 - x, offset.1 - y))
+    }
+}
+
+/// Puts `frame` where the picture is, leaving its zoom alone. Without a picture there is
+/// nothing it could be a frame of.
+fn next_frame<T>(picture: &mut Option<T>, zoom: &Option<Zoom>, frame: T) -> bool {
+    if zoom.is_none() {
+        return false;
+    }
+    *picture = Some(frame);
+    true
+}
+
 glib::wrapper! {
     /// A picture in the viewer.
     pub struct Picture(ObjectSubclass<imp::Picture>) @extends gtk::Widget, @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
@@ -189,6 +226,30 @@ impl Picture {
         *imp.zoom.borrow_mut() = Some(Zoom::new(size, room, device));
         *imp.texture.borrow_mut() = Some(texture);
         self.changed();
+    }
+
+    /// Shows `texture` as the next frame of the picture, at the zoom and pan of the one
+    /// before; a frame of another size is drawn in that one's place.
+    pub fn set_frame(&self, texture: gdk::Texture) {
+        let imp = self.imp();
+        if next_frame(&mut imp.texture.borrow_mut(), &imp.zoom.borrow(), texture) {
+            self.queue_draw();
+        }
+    }
+
+    /// Forgets the pinches so far.
+    pub fn forget_pinch(&self) {
+        self.imp().pinched.set(false);
+    }
+
+    /// Whether there was a pinch since the last [`forget_pinch`](Self::forget_pinch).
+    pub fn pinched(&self) -> bool {
+        self.imp().pinched.get()
+    }
+
+    /// Whether the last press on the picture became a drag, wherever it has got to since.
+    pub fn dragged(&self) -> bool {
+        self.imp().drag.get().past
     }
 
     /// Shows nothing: the item is another one.
@@ -313,6 +374,7 @@ impl Picture {
             let picture = self.downgrade();
             move |_, _| {
                 if let Some(picture) = picture.upgrade() {
+                    picture.imp().pinched.set(true);
                     *picture.imp().pinch_from.borrow_mut() = picture.zoom();
                 }
             }
@@ -342,7 +404,7 @@ impl Picture {
             let picture = self.downgrade();
             move |_, _, _| {
                 if let Some(picture) = picture.upgrade() {
-                    picture.imp().dragged.set((0.0, 0.0));
+                    picture.imp().drag.set(Drag::default());
                 }
             }
         });
@@ -352,7 +414,13 @@ impl Picture {
                 let Some(picture) = picture.upgrade() else {
                     return;
                 };
-                let (last_x, last_y) = picture.imp().dragged.replace((x, y));
+                let passes = picture.drag_check_threshold(0, 0, x as i32, y as i32);
+                let mut state = picture.imp().drag.get();
+                let pan = state.to((x, y), passes);
+                picture.imp().drag.set(state);
+                let Some((dx, dy)) = pan else {
+                    return;
+                };
                 // Two fingers are a pinch, not a drag.
                 let pinching = picture
                     .imp()
@@ -362,7 +430,7 @@ impl Picture {
                     .is_some_and(|pinch| pinch.sequences().len() > 1);
                 if !pinching && picture.zoom().is_some_and(|zoom| !zoom.fits()) {
                     drag.set_state(gtk::EventSequenceState::Claimed);
-                    picture.with_zoom(|zoom, _| zoom.pan_by(x - last_x, y - last_y));
+                    picture.with_zoom(|zoom, _| zoom.pan_by(dx, dy));
                 }
             }
         });
@@ -373,5 +441,39 @@ impl Picture {
 impl Default for Picture {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_press_is_a_drag_once_past_the_threshold_and_stays_one() {
+        let mut drag = Drag::default();
+        // A click that moves a pixel: nothing to claim or pan.
+        assert_eq!(drag.to((1.0, 0.0), false), None);
+        assert!(!drag.past);
+        // Past the threshold the picture starts from where the pointer is.
+        assert_eq!(drag.to((12.0, 0.0), true), Some((0.0, 0.0)));
+        assert_eq!(drag.to((20.0, 5.0), true), Some((8.0, 5.0)));
+        // Back where it began, it is still a drag.
+        assert_eq!(drag.to((0.0, 0.0), false), Some((-20.0, -5.0)));
+        assert!(drag.past);
+    }
+
+    #[test]
+    fn a_frame_keeps_the_zoom_and_the_position() {
+        let mut zoom = Zoom::new((4000, 3000), (800.0, 600.0), 1.0);
+        zoom.zoom_by(3.0, (100.0, 100.0));
+        zoom.pan_by(-40.0, -20.0);
+        let (mut picture, zoom) = (Some(1), Some(zoom));
+        let before = zoom.clone();
+        assert!(next_frame(&mut picture, &zoom, 2));
+        assert_eq!((picture, zoom), (Some(2), before));
+        // A frame that arrives when nothing is shown is not shown.
+        let mut picture = None;
+        assert!(!next_frame(&mut picture, &None, 2));
+        assert_eq!(picture, None);
     }
 }

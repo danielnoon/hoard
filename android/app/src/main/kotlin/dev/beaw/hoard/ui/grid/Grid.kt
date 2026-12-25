@@ -474,7 +474,7 @@ private val KindIcon.drawable: Int
         KindIcon.Image -> R.drawable.image
         KindIcon.Video -> R.drawable.videocam
         KindIcon.Sound -> R.drawable.music_note
-        KindIcon.File -> R.drawable.draft
+        KindIcon.Missing -> R.drawable.broken_image
     }
 
 /** An icon in the middle of the well. */

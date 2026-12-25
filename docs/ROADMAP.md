@@ -390,18 +390,16 @@ Built to [gnome-screens.md](design/gnome-screens.md), on the engineering in
   sidebar's plus, the add menu and Shift+Ctrl+N, and shown
   ([decision 0031](decisions/0031-gnome-design-changes-three-points.md)). Takes issue
   #142.
-- [ ] `gnome-formats` (medium; after `vm-formats`, `gnome-add-progress`,
+- [x] `gnome-formats` (medium; after `vm-formats`, `gnome-add-progress`,
   `gnome-item-actions`): Open Original in Another App… in
   [the tile's menu](design/gnome-screens.md#the-tiles-menu) and the viewer's, for an
   item whose file the library converted; Original in the details' File group; the
   upload list's rows for a refused file and for one being converted; the sidebar's foot
   says how many files a folder's walk passed over (`passed_over`). The page and the
   tile icon for a file that is not media are removed, with their strings and tests.
-- [ ] `gnome-animations` (medium; after `gnome-viewer`): GIF and animated WebP play in
+- [x] `gnome-animations` (medium; after `gnome-viewer`): GIF and animated WebP play in
   the viewer, as the set promises of every client
-  ([gnome.md](design/gnome.md#images)). Its plan puts the library to the owner: the
-  glycin crate, deferred on 2026-12-13 for its 60 to 100 crates, or GStreamer, which
-  the app already has (whether it plays an animated WebP is not checked). Takes issue
+  ([gnome.md](design/gnome.md#images)), and Space or a click pauses them. Takes issue
   #227.
 - [x] `design-gnome-editing` (extra large; after `gnome-details`): a design slice. The
   details pane while it is edited is approved, with mockups, in
@@ -625,7 +623,7 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
 - [x] `android-banner` (medium; after `android-viewer-fixes`): the connection banner goes
   as soon as the library answers again, and sits above the search bar, its error
   container colour under Android's status bar (owner, 2026-12-16).
-- [ ] `android-formats` (medium; after `vm-formats`, `android-details`): Open original
+- [x] `android-formats` (medium; after `vm-formats`, `android-details`): Open original
   in another app in [the viewer's menu](design/android-screens.md#open-in-another-app),
   for an item whose file the library converted, and the original's format and size in
   the details. The page and the tile icon for a file that is not media are removed,

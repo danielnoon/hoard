@@ -32,6 +32,7 @@ use crate::item_states::{
 use crate::strings;
 use crate::tag_entry::DetailsEvents;
 
+use self::animation::{Frame, Glycin, MainLoop, Playing};
 use self::controls::{Control, Controls};
 use self::details_pane::{DetailsPane, PaneEvents};
 use self::editing::{Edits, EscapeState, EscapeStep, escape_step};
@@ -44,6 +45,9 @@ use self::wheel::{ScrollWheel, Stepper};
 
 /// When the header and the controls hide.
 pub mod chrome;
+
+/// The frames of an animated picture.
+pub mod animation;
 
 /// The control bar of a video or a sound and its menus.
 pub mod controls;
@@ -272,6 +276,10 @@ pub struct ViewerPage {
     /// Counts the files asked for: an answer to an earlier one is dropped.
     loads: Cell<u64>,
     loading: RefCell<Option<glib::JoinHandle<()>>>,
+    /// The frames of the animation shown.
+    animation: RefCell<Option<Playing>>,
+    /// Whether an animation was showing when the press on the media began.
+    pressed_on_animation: Cell<bool>,
     /// The player of the video or sound shown.
     player: RefCell<Option<Player>>,
     /// The URL the player was started on.
@@ -742,6 +750,8 @@ impl ViewerPage {
             fetched: RefCell::new(None),
             loads: Cell::new(0),
             loading: RefCell::new(None),
+            animation: RefCell::new(None),
+            pressed_on_animation: Cell::new(false),
             player: RefCell::new(None),
             played: RefCell::new(None),
             plays: Cell::new(0),
@@ -1027,14 +1037,26 @@ impl ViewerPage {
         });
         self.toolbar.add_controller(click);
 
-        // A click on a video plays or pauses it; a double-click on any item, whose two
-        // clicks leave playback as it was, is fullscreen.
+        // A click on a video or an animation plays or pauses it; a double-click on any
+        // item, whose two clicks leave playback as it was, is fullscreen. A video's
+        // click acts on the press, an animation's on the release, when it is known not to
+        // have been a drag.
         let play_click = gtk::GestureClick::new();
         play_click.connect_pressed({
             let weak = weak.clone();
             move |_, presses, _, _| {
                 if let Some(page) = weak.upgrade() {
+                    page.pressed_on_animation.set(page.animating());
+                    page.picture.forget_pinch();
                     page.media_pressed(presses);
+                }
+            }
+        });
+        play_click.connect_released({
+            let weak = weak.clone();
+            move |_, presses, _, _| {
+                if let Some(page) = weak.upgrade() {
+                    page.media_released(presses);
                 }
             }
         });
@@ -1221,6 +1243,17 @@ impl ViewerPage {
             }
         });
 
+        // A window that is hidden takes the spinner's timer with it; shown again, the map
+        // handler draws, which starts it anew.
+        self.page.connect_unmap({
+            let weak = weak.clone();
+            move |_| {
+                if let Some(page) = weak.upgrade() {
+                    page.wait_for(false);
+                }
+            }
+        });
+
         // The window's fullscreen state, once the page is in a window. A window shown
         // again after it was closed plays the item again.
         self.page.connect_map({
@@ -1228,7 +1261,9 @@ impl ViewerPage {
             move |_| {
                 if let Some(page) = weak.upgrade() {
                     page.watch_window();
-                    if let Some(state) = page.state.borrow().clone() {
+                    let state = page.state.borrow().clone();
+                    if let Some(state) = state {
+                        page.fetch_if_needed(&state);
                         page.play_if_needed(&state);
                         page.draw();
                     }
@@ -1312,6 +1347,9 @@ impl ViewerPage {
                 (|page: &ViewerPage| page.item_action(Verb::Copy)) as fn(&ViewerPage),
             ),
             ("open-with", |page| page.item_action(Verb::OpenWith)),
+            ("open-original", |page| {
+                page.item_action(Verb::OpenOriginalWith)
+            }),
             ("fullscreen", |page| page.toggle_fullscreen()),
         ] {
             let action = gio::SimpleAction::new(name, None);
@@ -1356,7 +1394,6 @@ impl ViewerPage {
         self.update_item_actions();
     }
 
-    /// Copy and Open in Another App are there while the item has its file to hand over.
     /// The state pages' Open in Another App button: none when there is nothing to act
     /// with, as the menu's actions are disabled then.
     fn open_with_button(&self) -> Option<(&'static str, Action)> {
@@ -1365,15 +1402,21 @@ impl ViewerPage {
             .then_some((strings::open_in_another_app(), Action::OpenWith))
     }
 
+    /// Copy and Open in Another App are there while the item has its file to hand over,
+    /// Open Original while it keeps one too.
     fn update_item_actions(&self) {
-        let ready = self.actions.is_some() && self.item_with_file().is_some();
-        for name in ["copy", "open-with"] {
+        let item = self
+            .actions
+            .is_some()
+            .then(|| self.item_with_file())
+            .flatten();
+        for (name, enabled) in item_actions_on(item.as_ref()) {
             if let Some(action) = self
                 .item_group
                 .lookup_action(name)
                 .and_downcast::<gio::SimpleAction>()
             {
-                action.set_enabled(ready);
+                action.set_enabled(enabled);
             }
         }
     }
@@ -1485,6 +1528,7 @@ impl ViewerPage {
             {
                 self.item_action(crate::item_actions::Verb::Copy);
             }
+            _ if animation::key_pauses(self.animating(), key, plain) => self.toggle_animation(),
             gdk::Key::Page_Up if plain => self.step(false),
             gdk::Key::Page_Down if plain => self.step(true),
             gdk::Key::Left if plain => self.viewer.previous(),
@@ -1842,6 +1886,13 @@ impl ViewerPage {
             self.stop_player();
             self.file.set(FileState::Idle);
         }
+        if matches!(state.status, ViewerStatus::Gone | ViewerStatus::Trashed)
+            && self.animation_under_way()
+        {
+            self.stop_loading();
+            *self.fetched.borrow_mut() = None;
+            self.file.set(FileState::Idle);
+        }
         self.fetch_if_needed(&state);
         self.play_if_needed(&state);
         *self.state.borrow_mut() = Some(state);
@@ -1857,10 +1908,7 @@ impl ViewerPage {
         *self.played.borrow_mut() = None;
         *self.item.borrow_mut() = state.item.as_ref().map(|item| item.id.clone());
         self.acted.borrow_mut().clear();
-        self.loads.set(self.loads.get() + 1);
-        if let Some(loading) = self.loading.borrow_mut().take() {
-            loading.abort();
-        }
+        self.stop_loading();
         *self.fetched.borrow_mut() = None;
         self.file.set(FileState::Idle);
         if let Some(token) = self.thumbnail_token.take() {
@@ -1912,26 +1960,43 @@ impl ViewerPage {
         self.picture.set_thumbnail(Some(texture));
     }
 
-    /// Fetches the picture's file when the item is ready and it has not been asked for.
+    /// Drops what is being fetched and stops the animation's frames.
+    fn stop_loading(&self) {
+        self.loads.set(self.loads.get() + 1);
+        if let Some(loading) = self.loading.borrow_mut().take() {
+            loading.abort();
+        }
+        self.animation.take();
+    }
+
+    /// Fetches the picture's file when the item is ready and it has not been asked for;
+    /// an animation's only while the window is shown.
     fn fetch_if_needed(self: &Rc<Self>, state: &ViewerState) {
-        let Some((_, file)) = shown::file_to_fetch(state) else {
+        let Some((item, file)) = shown::file_to_fetch(state) else {
             return;
         };
-        if self.fetched.borrow().as_deref() == Some(file.request.url.as_str()) {
+        let animated = item.kind == ItemKind::Animation;
+        if self.fetched.borrow().as_deref() == Some(file.request.url.as_str())
+            || (animated && self.window().is_none_or(|window| !window.is_visible()))
+        {
             return;
         }
         *self.fetched.borrow_mut() = Some(file.request.url.clone());
         self.file.set(FileState::Fetching);
-        let load = self.loads.get() + 1;
-        self.loads.set(load);
-        if let Some(loading) = self.loading.borrow_mut().take() {
-            loading.abort();
-        }
+        self.stop_loading();
+        let load = self.loads.get();
         // Dropping the fetch, with the task that waits for it, cancels the request.
         let fetched = self.thumbnails.fetch(file.request.clone());
         let weak = Rc::downgrade(self);
         let handle = glib::spawn_future_local(async move {
-            let answer = file::load(fetched).await;
+            let answer = file::load(fetched, async |bytes| {
+                if animated {
+                    Glycin::open(bytes).await
+                } else {
+                    None
+                }
+            })
+            .await;
             let Some(page) = weak.upgrade() else { return };
             if page.loads.get() == load {
                 page.arrived(answer);
@@ -1945,6 +2010,21 @@ impl ViewerPage {
             Answer::Decoded(texture) => {
                 self.file.set(FileState::Decoded);
                 self.picture.set_picture(texture);
+            }
+            Answer::Animated {
+                first: Frame { picture, shown_for },
+                frames,
+            } => {
+                self.file.set(FileState::Decoded);
+                self.picture.set_picture(picture);
+                let weak = Rc::downgrade(self);
+                let playing =
+                    Playing::start(MainLoop::default(), frames, shown_for, move |texture| {
+                        if let Some(page) = weak.upgrade() {
+                            page.picture.set_frame(texture);
+                        }
+                    });
+                *self.animation.borrow_mut() = Some(playing);
             }
             Answer::CouldNotDecode => self.file.set(FileState::CouldNotDecode),
             Answer::CouldNotFetch => self.file.set(FileState::CouldNotFetch),
@@ -2048,22 +2128,6 @@ impl ViewerPage {
                     self.open_with_button(),
                 );
             }
-            Page::OtherKind => {
-                let file = item.and_then(|item| item.file.as_ref());
-                let kind = file
-                    .and_then(|file| file.type_name.as_deref())
-                    .unwrap_or(strings::viewer_kind_file());
-                let size = file.map_or(0, |file| file.size);
-                self.show_status(
-                    &type_icon(file.and_then(|file| file.media_type.as_deref())),
-                    &name,
-                    Some(strings::viewer_file_kind_and_size(
-                        kind,
-                        &glib::format_size(size),
-                    )),
-                    self.open_with_button(),
-                );
-            }
             Page::Failed {
                 reason,
                 can_retry,
@@ -2112,6 +2176,31 @@ impl ViewerPage {
         }
         if presses == 2 {
             self.toggle_fullscreen();
+        }
+    }
+
+    /// The release of a press on the media: on an animation, pause or resume, unless
+    /// the press became a drag or a pinch.
+    fn media_released(&self, presses: i32) {
+        if animation::click_pauses(
+            self.pressed_on_animation.take(),
+            self.animating(),
+            presses,
+            self.picture.dragged(),
+            self.picture.pinched(),
+        ) {
+            self.toggle_animation();
+        }
+    }
+
+    /// Whether an animation is what is shown, playing or paused.
+    fn animating(&self) -> bool {
+        self.shown.get() == Some(Page::Picture) && self.animation.borrow().is_some()
+    }
+
+    fn toggle_animation(&self) {
+        if let Some(animation) = &*self.animation.borrow() {
+            animation.toggle_pause();
         }
     }
 
@@ -2218,13 +2307,33 @@ impl ViewerPage {
 
     /// The window closed: what plays stops, and starts again if the window is shown.
     pub fn stop_playback(self: &Rc<Self>) {
-        if self.player.borrow().is_none() {
+        let playing = self.player.borrow().is_some();
+        // An animation still on its way would start in the hidden window.
+        let animating = self.animation_under_way();
+        if !playing && !animating {
             return;
         }
-        self.stop_player();
-        *self.played.borrow_mut() = None;
+        if playing {
+            self.stop_player();
+            *self.played.borrow_mut() = None;
+        }
+        if animating {
+            self.stop_loading();
+            *self.fetched.borrow_mut() = None;
+        }
         self.file.set(FileState::Idle);
         self.draw();
+    }
+
+    /// Whether the item's animation is playing or being fetched.
+    fn animation_under_way(&self) -> bool {
+        let kind = self
+            .state
+            .borrow()
+            .as_ref()
+            .and_then(|state| state.item.as_ref())
+            .map(|item| item.kind);
+        shown::animation_under_way(self.animation.borrow().is_some(), self.file.get(), kind)
     }
 
     /// Plays or pauses; after the end, plays from the start.
@@ -2449,9 +2558,10 @@ impl ViewerPage {
         self.stack.set_visible_child_name(STATUS);
     }
 
-    /// A spinner over the media once it has been waited for for more than a second.
+    /// A spinner over the media once it has been waited for for more than a second. A
+    /// page that is not on screen, as in a hidden window, waits for none.
     fn wait_for(self: &Rc<Self>, waiting: bool) {
-        if !waiting {
+        if !waiting || !self.page.is_mapped() {
             if let Some(timer) = self.wait.borrow_mut().take() {
                 timer.remove();
             }
@@ -2482,9 +2592,7 @@ impl Drop for ViewerPage {
         for timer in [self.hide.take(), self.wait.take()].into_iter().flatten() {
             timer.remove();
         }
-        if let Some(loading) = self.loading.take() {
-            loading.abort();
-        }
+        self.stop_loading();
         if let Some(token) = self.thumbnail_token.take() {
             self.thumbnails.cancel(token);
         }
@@ -2531,7 +2639,20 @@ fn tag_events(
     }
 }
 
-/// The item menu: Copy and Open in Another App, then Fullscreen. The section of
+/// The item actions by name, and whether each is on for `item`: the one shown, once it
+/// has its file to hand over.
+fn item_actions_on(item: Option<&ViewerItem>) -> [(&'static str, bool); 3] {
+    let ready = item.is_some();
+    let original = item.is_some_and(|item| item.original.is_some());
+    [
+        ("copy", ready),
+        ("open-with", ready),
+        ("open-original", original),
+    ]
+}
+
+/// The item menu: Copy and Open in Another App, with Open Original in Another App for an
+/// item with one, then Fullscreen. The section of
 /// Fullscreen is given back, to change it while the window is fullscreen.
 fn item_menu(fullscreen: bool) -> (gio::Menu, gio::Menu) {
     let menu = gio::Menu::new();
@@ -2546,6 +2667,13 @@ fn item_menu(fullscreen: bool) -> (gio::Menu, gio::Menu) {
         "viewer.open-with",
         None,
     ));
+    let original = menu_item(
+        strings::open_original_in_another_app(),
+        "viewer.open-original",
+        None,
+    );
+    original.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+    acting.append_item(&original);
     menu.append_section(None, &acting);
     let section = gio::Menu::new();
     section.append_item(&fullscreen_item(fullscreen));
@@ -2567,30 +2695,60 @@ fn fullscreen_item(fullscreen: bool) -> gio::MenuItem {
     )
 }
 
-/// The symbolic icon for a media type: the first of the type's icons the theme has.
-fn type_icon(media_type: Option<&str>) -> String {
-    const FALLBACK: &str = "text-x-generic-symbolic";
-    let Some(content_type) = media_type.and_then(gio::content_type_from_mime_type) else {
-        return FALLBACK.to_owned();
-    };
-    let icon = gio::content_type_get_symbolic_icon(&content_type);
-    let (Some(themed), Some(display)) = (
-        icon.downcast_ref::<gio::ThemedIcon>(),
-        gdk::Display::default(),
-    ) else {
-        return FALLBACK.to_owned();
-    };
-    let theme = gtk::IconTheme::for_display(&display);
-    themed
-        .names()
-        .iter()
-        .find(|name| theme.has_icon(name))
-        .map_or_else(|| FALLBACK.to_owned(), |name| name.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_item_actions_are_on_for_the_files_the_item_has() {
+        let on = |item: Option<&ViewerItem>| item_actions_on(item).map(|(_, on)| on);
+        let mut item = ViewerItem {
+            id: "1".to_owned(),
+            kind: ItemKind::Image,
+            title: None,
+            thumbnail: None,
+            file: None,
+            subtitles: Vec::new(),
+            cover: None,
+            original: None,
+            in_inbox: None,
+            trashed: None,
+        };
+        assert_eq!(on(None), [false, false, false]);
+        assert_eq!(on(Some(&item)), [true, true, false]);
+        item.original = Some(hoard_core::viewer::ViewerOriginal {
+            request: hoard_core::http::HttpRequest::new(
+                hoard_core::http::HttpMethod::Get,
+                "http://x/original".to_owned(),
+            ),
+            file_name: None,
+            media_type: None,
+            type_name: None,
+            size: 1,
+        });
+        assert_eq!(on(Some(&item)), [true, true, true]);
+        assert_eq!(item_actions_on(None)[2].0, "open-original");
+    }
+
+    #[test]
+    fn open_original_follows_open_with_and_is_hidden_while_off() {
+        let (menu, _) = item_menu(false);
+        let acting = menu.item_link(0, "section").expect("a section");
+        let attribute = |at, name| {
+            acting
+                .item_attribute_value(at, name, None)
+                .and_then(|value| value.get::<String>())
+        };
+        assert_eq!(attribute(1, "action").as_deref(), Some("viewer.open-with"));
+        assert_eq!(
+            attribute(2, "action").as_deref(),
+            Some("viewer.open-original")
+        );
+        assert_eq!(
+            attribute(2, "hidden-when").as_deref(),
+            Some("action-disabled")
+        );
+    }
 
     #[test]
     fn the_item_menu_ends_with_restore_then_delete_permanently() {

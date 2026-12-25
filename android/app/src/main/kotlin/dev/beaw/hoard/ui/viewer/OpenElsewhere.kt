@@ -1,4 +1,4 @@
-// Open in another app: the item's original file fetched into the app's cache, with no Android
+// Open in another app: an item's file or its original fetched into the app's cache, with no Android
 // types but a cache directory, so host tests run it (docs/design/android-screens.md, "Open in
 // another app").
 package dev.beaw.hoard.ui.viewer
@@ -31,6 +31,15 @@ enum class FetchFailure {
 
     /** The library answered, but not with the file. */
     Refused,
+}
+
+/** Which of an item's files: the one Hoard shows, or a converted item's original. */
+enum class Which { Shown, Original }
+
+/** What a fetch is to be made with: the request, or why there is none. */
+sealed interface ToFetch {
+    data class With(val request: HttpRequest) : ToFetch
+    data class Not(val reason: FetchFailure) : ToFetch
 }
 
 /** How a fetch ended. */
@@ -90,8 +99,9 @@ fun isNoRoom(e: IOException): Boolean =
     e.message?.let { it.contains("ENOSPC") || it.contains("No space left", ignoreCase = true) } == true
 
 /**
- * Fetches items' files into `open/<item id>/<file name>` under [cacheDir] through the core's
- * [client] (the app's one OkHttp client in the app), streamed to a `.part` file that is renamed
+ * Fetches items' files into `open/<item id>/<file name>` under [cacheDir], an original into
+ * `open/<item id>/original/<file name>`, through the core's [client] (the app's one OkHttp
+ * client in the app), streamed to a `.part` file that is renamed
  * once it holds the file's whole size, so a file of that name is always whole. Android may
  * clear the cache. [sink] opens the `.part` file for writing; a test gives one that fails.
  */
@@ -101,21 +111,31 @@ class OpenElsewhere(
     private val sink: (File) -> OutputStream = { it.outputStream() },
 ) {
     /** Where the file [fileName] of the item [itemId] is kept. */
-    fun place(itemId: String, fileName: String?): File =
-        File(File(File(cacheDir, "open"), safeFileName(itemId)), safeFileName(fileName))
+    fun place(itemId: String, fileName: String?, which: Which = Which.Shown): File {
+        val item = File(File(cacheDir, "open"), safeFileName(itemId))
+        val directory = if (which == Which.Original) File(item, "original") else item
+        return File(directory, safeFileName(fileName))
+    }
 
     /** The file already fetched, complete at [size] bytes; null when it must be fetched. */
-    fun cached(itemId: String, fileName: String?, size: Long): File? =
-        place(itemId, fileName).takeIf { it.isFile && it.length() == size }
+    fun cached(itemId: String, fileName: String?, size: Long, which: Which = Which.Shown): File? =
+        place(itemId, fileName, which).takeIf { it.isFile && it.length() == size }
 
     /**
      * Fetches [request] for the item [itemId], whose file is [size] bytes, reporting the bytes
      * written to [progress]. A body that ends short of [size] is a lost connection. A cancelled
      * or failed fetch leaves no file behind, and a fetch first clears the `.part` files a
-     * killed process left in the item's directory.
+     * killed process left in the file's directory.
      */
-    suspend fun fetch(itemId: String, fileName: String?, request: HttpRequest, size: Long, progress: (Long) -> Unit): Fetched {
-        val target = place(itemId, fileName)
+    suspend fun fetch(
+        itemId: String,
+        fileName: String?,
+        request: HttpRequest,
+        size: Long,
+        which: Which = Which.Shown,
+        progress: (Long) -> Unit,
+    ): Fetched {
+        val target = place(itemId, fileName, which)
         val part = File(target.parentFile, target.name + ".part")
         var done = false
         try {
@@ -131,6 +151,8 @@ class OpenElsewhere(
             try {
                 if (opened.head.status.toInt() !in 200..299) return Fetched.Failed(FetchFailure.Refused)
                 withContext(Dispatchers.IO) {
+                    // A shown file named `original` stands where the original's directory goes.
+                    target.parentFile?.takeIf { it.isFile }?.delete()
                     target.parentFile?.mkdirs()
                     val written = sink(part).use { out ->
                         var written = 0L
@@ -193,10 +215,22 @@ class OpenInAnotherApp(private val opener: OpenElsewhere, private val scope: Cor
 
     private var job: Job? = null
 
-    /** Opens the file [fileName] of the item [itemId], shown as [name], of [size] bytes. */
-    fun open(itemId: String, fileName: String?, name: String, request: HttpRequest, size: Long, mediaType: String?) {
+    /**
+     * Opens the file [fileName] of the item [itemId], shown as [name], of [size] bytes. [request]
+     * is asked for only when the file must be fetched, under the dialog; it may wait, and may
+     * end in why there is none.
+     */
+    fun open(
+        itemId: String,
+        fileName: String?,
+        which: Which,
+        name: String,
+        size: Long,
+        mediaType: String?,
+        request: suspend () -> ToFetch,
+    ) {
         if (job?.isActive == true) return
-        opener.cached(itemId, fileName, size)?.let {
+        opener.cached(itemId, fileName, size, which)?.let {
             outcomes.trySend(OpenOutcome.Offer(it, mediaType))
             return
         }
@@ -204,15 +238,24 @@ class OpenInAnotherApp(private val opener: OpenElsewhere, private val scope: Cor
         dialog.value = Fetching(name, size)
         lateinit var mine: Job
         mine = scope.launch(start = CoroutineStart.LAZY) {
+            var outcome: OpenOutcome? = null
             try {
-                val outcome = when (val got = opener.fetch(itemId, fileName, request, size) { bytes.value = it }) {
+                val got = when (val wanted = request()) {
+                    is ToFetch.With -> opener.fetch(itemId, fileName, wanted.request, size, which) { bytes.value = it }
+                    is ToFetch.Not -> Fetched.Failed(wanted.reason)
+                }
+                outcome = when (got) {
                     is Fetched.Ready -> OpenOutcome.Offer(got.file, mediaType)
                     is Fetched.Failed -> OpenOutcome.Failed(got.reason)
                 }
-                outcomes.trySend(outcome)
             } finally {
-                // Only this fetch's own dialog: a cancelled one ends after a newer one began.
-                if (job === mine) dialog.value = null
+                // Only this fetch's own job and dialog: a cancelled one ends after a newer one began.
+                if (job === mine) {
+                    job = null
+                    dialog.value = null
+                }
+                // Sent once this fetch is over, so that a press made on seeing it is taken.
+                outcome?.let { outcomes.trySend(it) }
             }
         }
         job = mine

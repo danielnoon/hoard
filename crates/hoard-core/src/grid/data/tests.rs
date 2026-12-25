@@ -13,6 +13,7 @@ fn item(n: u128) -> Tile {
             title: None,
             duration_ms: None,
             page_count: 1,
+            has_original: false,
             thumbnail: None,
             sort_value: None,
         },

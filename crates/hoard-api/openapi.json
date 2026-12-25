@@ -3980,6 +3980,10 @@
             ],
             "description": "The file name of the default version of the first page."
           },
+          "has_original": {
+            "type": "boolean",
+            "description": "Whether the first page keeps the file as it was added beside its conversion.\nFalse from a server that answered before it was added."
+          },
           "id": {
             "$ref": "#/components/schemas/ItemId"
           },

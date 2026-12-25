@@ -5,6 +5,7 @@ package dev.beaw.hoard.ui.viewer
 
 import dev.beaw.hoard.ui.Ask
 import dev.beaw.hoard.ui.asked
+import dev.beaw.hoard.ui.filePath
 import dev.beaw.hoard.core.ItemKind
 import dev.beaw.hoard.core.ItemViewer
 import dev.beaw.hoard.core.ViewerAttachment
@@ -88,9 +89,6 @@ sealed interface ViewerPage {
     /** A picture Android cannot decode; [typeName] is its format's name when known. */
     data class CannotDecode(val typeName: String?) : ViewerPage
 
-    /** A file of no kind Hoard shows. */
-    data class OtherKind(val fileName: String?, val typeName: String?, val size: Long) : ViewerPage
-
     /** The item or its file could not be read. */
     data class Failed(val reason: GridReason, val canRetry: Boolean) : ViewerPage
 
@@ -114,7 +112,7 @@ fun videoAspect(width: Int, height: Int, pixelRatio: Float): Float? {
  * shape is not known.
  */
 fun shrinksIntoTile(page: ViewerPage?, zoomed: Boolean): Boolean = !zoomed && when (page) {
-    is ViewerPage.Failed, is ViewerPage.CannotPlay, is ViewerPage.CannotDecode, is ViewerPage.OtherKind, is ViewerPage.Gone -> false
+    is ViewerPage.Failed, is ViewerPage.CannotPlay, is ViewerPage.CannotDecode, is ViewerPage.Gone -> false
     else -> true
 }
 
@@ -126,6 +124,28 @@ fun shrinksIntoTile(page: ViewerPage?, zoomed: Boolean): Boolean = !zoomed && wh
 fun hasShape(width: Int, height: Int, aspect: Float): Boolean {
     if (width <= 0 || height <= 0 || aspect <= 0f) return false
     return abs(width - height * aspect) <= 1f + aspect || abs(height - width / aspect) <= 1f + 1f / aspect
+}
+
+/** Whether the viewer's menu has Open original in another app for [item]. */
+fun offersOriginal(item: ViewerItem?): Boolean = item?.original != null
+
+/**
+ * What [state] says of fetching the file [which] of the item [itemId] whose path was [path]:
+ * its request once it carries the token, or that the library no longer has that file. Null
+ * while there is nothing to say yet: no token, the item not read, or another item shown.
+ */
+fun toFetch(state: ViewerState, itemId: String, which: Which, path: String): ToFetch? {
+    val item = state.item?.takeIf { it.id == itemId } ?: return null
+    val gone = ToFetch.Not(FetchFailure.Refused)
+    if (state.status is ViewerStatus.Gone || state.status is ViewerStatus.Trashed) return gone
+    val request = if (which == Which.Shown) item.file?.request else item.original?.request
+    return when {
+        // Whether it is in the Trash is known once it is read.
+        request == null -> gone.takeIf { item.trashed != null }
+        filePath(request.url) != path -> gone
+        request.asked().authorized -> ToFetch.With(request)
+        else -> null
+    }
 }
 
 /** The title bar's title: the item's title, else its file's name, else nothing. */
@@ -174,8 +194,8 @@ fun viewerPage(state: ViewerState, imageFailed: ImageFailure?, playFailed: PlayF
                 null -> if (video) ViewerPage.Video(file) else ViewerPage.Sound(file, item.cover)
             }
         }
-        ItemKind.OTHER -> item.file?.let { ViewerPage.OtherKind(it.fileName, it.typeName, it.size.toLong()) }
-            ?: ViewerPage.Waiting
+        // Not media: the library takes none, so one that appears is shown as a file that cannot be.
+        ItemKind.OTHER -> item.file?.let { ViewerPage.CannotDecode(it.typeName) } ?: ViewerPage.Waiting
         ItemKind.IMAGE, ItemKind.ANIMATION -> {
             val file = item.file ?: return ViewerPage.Waiting
             when (imageFailed) {

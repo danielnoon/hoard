@@ -1,10 +1,12 @@
-//! An item's original file, fetched into the app's cache for Copy and Open in Another
-//! App (docs/design/gnome-screens.md, The tile's menu).
+//! An item's files, fetched into the app's cache for Copy and Open in Another App: the
+//! one Hoard shows and, for a converted item, the original it keeps beside it
+//! (docs/design/gnome-screens.md, The tile's menu).
 //!
-//! It is kept at `<user cache dir>/hoard/originals/<item id>/<file name>`, streamed to
-//! disk on the core's runtime and never whole in memory, under a temporary name that is
-//! renamed once the body is complete. An item is fetched once a session: a second ask
-//! finds the file there, and an ask made while it is fetched shares that fetch. The
+//! The shown file is kept at `<user cache dir>/hoard/originals/<item id>/<file name>`
+//! and the original at `<item id>/original/<file name>`, streamed to disk on the core's
+//! runtime and never whole in memory, under a temporary name that is renamed once the
+//! body is complete. Each file is fetched once a session: a second ask finds it there,
+//! and an ask made while it is fetched shares that fetch. The
 //! directory is removed when Hoard quits and when it starts, in case a crash left one.
 //!
 //! The rules of the path and of what is already fetched, and the stream to disk, have no
@@ -24,7 +26,7 @@ use futures_channel::oneshot;
 use gtk::glib;
 use hoard_core::api::REQUEST_TIMEOUT;
 use hoard_core::http::{Body, HttpClient, HttpError, HttpRequest, StreamTimeouts};
-use hoard_core::viewer::ViewerFile;
+use hoard_core::viewer::{ViewerFile, ViewerOriginal};
 
 use crate::grid::thumbnails::Thumbnails;
 use crate::profile::Profile;
@@ -99,18 +101,48 @@ pub fn extension_of(media_type: &str) -> Option<&'static str> {
         "image/webp" => "webp",
         "image/avif" => "avif",
         "image/heic" => "heic",
+        "image/heif" | "image/heif-sequence" => "heif",
+        "image/apng" => "png",
         "image/tiff" => "tiff",
         "image/bmp" => "bmp",
+        "image/jxl" => "jxl",
+        "image/jp2" => "jp2",
+        "image/vnd.adobe.photoshop" => "psd",
+        "image/qoi" => "qoi",
+        "image/x-exr" => "exr",
+        "image/x-portable-bitmap" => "pbm",
+        "image/x-portable-graymap" => "pgm",
+        "image/x-portable-pixmap" => "ppm",
+        "image/x-portable-arbitrarymap" => "pam",
+        "image/vnd.microsoft.icon" => "ico",
         "image/svg+xml" => "svg",
         "video/mp4" => "mp4",
         "video/webm" => "webm",
         "video/x-matroska" => "mkv",
         "video/quicktime" => "mov",
+        "video/ogg" => "ogv",
+        "video/x-msvideo" => "avi",
+        "video/x-flv" => "flv",
+        "video/mp2t" => "ts",
+        "video/mpeg" => "mpg",
+        "video/x-ms-wmv" => "wmv",
         "audio/mpeg" => "mp3",
         "audio/ogg" | "application/ogg" => "ogg",
         "audio/opus" => "opus",
         "audio/flac" => "flac",
         "audio/wav" | "audio/x-wav" => "wav",
+        "audio/mp4" => "m4a",
+        "audio/x-ms-wma" => "wma",
+        "audio/aiff" => "aiff",
+        "audio/aac" => "aac",
+        "audio/ac3" => "ac3",
+        "audio/eac3" => "eac3",
+        "audio/vnd.dts" => "dts",
+        "audio/x-wavpack" => "wv",
+        "audio/x-ape" => "ape",
+        "audio/x-tak" => "tak",
+        "audio/x-tta" => "tta",
+        "audio/x-caf" => "caf",
         "application/pdf" => "pdf",
         "application/zip" => "zip",
         "text/plain" => "txt",
@@ -163,10 +195,59 @@ pub fn safe_name(name: Option<&str>, id: &str, media_type: Option<&str>) -> Stri
     }
 }
 
-/// The path of the original of item `id` whose file is called `name`.
-pub fn cache_path(root: &Path, id: &str, name: Option<&str>, media_type: Option<&str>) -> PathBuf {
-    root.join(safe_name(None, id, None))
-        .join(safe_name(name, id, media_type))
+/// Which of an item's two files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Which {
+    /// The file Hoard shows.
+    Shown,
+    /// The file as it was added, kept beside its conversion.
+    Original,
+}
+
+/// What fetching needs of a file: a [`ViewerFile`] or a [`ViewerOriginal`].
+pub struct Source<'a> {
+    pub request: &'a HttpRequest,
+    pub file_name: Option<&'a str>,
+    pub media_type: Option<&'a str>,
+    /// In bytes.
+    pub size: u64,
+}
+
+impl<'a> From<&'a ViewerFile> for Source<'a> {
+    fn from(file: &'a ViewerFile) -> Self {
+        Source {
+            request: &file.request,
+            file_name: file.file_name.as_deref(),
+            media_type: file.media_type.as_deref(),
+            size: file.size,
+        }
+    }
+}
+
+impl<'a> From<&'a ViewerOriginal> for Source<'a> {
+    fn from(file: &'a ViewerOriginal) -> Self {
+        Source {
+            request: &file.request,
+            file_name: file.file_name.as_deref(),
+            media_type: file.media_type.as_deref(),
+            size: file.size,
+        }
+    }
+}
+
+/// The path of the file `which` of item `id` whose name is `name`.
+pub fn cache_path(
+    root: &Path,
+    id: &str,
+    which: Which,
+    name: Option<&str>,
+    media_type: Option<&str>,
+) -> PathBuf {
+    let mut dir = root.join(safe_name(None, id, None));
+    if which == Which::Original {
+        dir.push("original");
+    }
+    dir.join(safe_name(name, id, media_type))
 }
 
 /// Whether the original at `path` is already fetched: a complete file is there, since a
@@ -373,11 +454,11 @@ struct Running {
     task: glib::JoinHandle<()>,
 }
 
-/// The originals kept, and the fetches under way, by item id.
+/// The files kept, and the fetches under way, by item id and which file.
 pub struct Originals {
     root: PathBuf,
     thumbnails: Rc<Thumbnails>,
-    running: RefCell<HashMap<String, Running>>,
+    running: RefCell<HashMap<(String, Which), Running>>,
 }
 
 impl Originals {
@@ -389,50 +470,47 @@ impl Originals {
         })
     }
 
-    /// The original of item `id`: the file where it is kept if it is there, else
-    /// fetched, sharing a fetch already under way for the item. The fetch starts at
-    /// once; dropping the returned future does not stop it, [`Originals::cancel`] does.
+    /// The file `which` of item `id`: where it is kept if it is there, else fetched,
+    /// sharing a fetch of it already under way. The fetch starts at once; dropping the
+    /// returned future does not stop it, [`Originals::cancel`] does.
     pub fn get(
         self: &Rc<Self>,
         id: &str,
-        file: &ViewerFile,
+        which: Which,
+        file: Source<'_>,
     ) -> impl Future<Output = Outcome> + use<> {
-        let path = cache_path(
-            &self.root,
-            id,
-            file.file_name.as_deref(),
-            file.media_type.as_deref(),
-        );
+        let path = cache_path(&self.root, id, which, file.file_name, file.media_type);
+        let key = (id.to_owned(), which);
         let (send, receive) = oneshot::channel();
         if fetched(&path) {
             let _ = send.send(Outcome::Ready(path));
         } else {
             let mut running = self.running.borrow_mut();
-            if let Some(running) = running.get_mut(id) {
+            if let Some(running) = running.get_mut(&key) {
                 running.waiters.push(send);
             } else {
                 let download =
                     self.thumbnails
                         .download(file.request.clone(), path.clone(), Some(file.size));
-                let (weak, key) = (Rc::downgrade(self), id.to_owned());
+                let (weak, done) = (Rc::downgrade(self), key.clone());
                 let task = glib::spawn_future_local(async move {
                     let outcome = match download.await {
                         Ok(Ok(())) => Outcome::Ready(path),
                         Ok(Err(error)) => {
-                            eprintln!("hoard-gnome: could not fetch an original: {error}");
+                            eprintln!("hoard-gnome: could not fetch a file: {error}");
                             Outcome::Failed
                         }
                         Err(error) => {
-                            eprintln!("hoard-gnome: could not fetch an original: {error}");
+                            eprintln!("hoard-gnome: could not fetch a file: {error}");
                             Outcome::Failed
                         }
                     };
                     if let Some(originals) = weak.upgrade() {
-                        originals.finish(&key, outcome);
+                        originals.finish(&done, outcome);
                     }
                 });
                 running.insert(
-                    id.to_owned(),
+                    key,
                     Running {
                         waiters: vec![send],
                         task,
@@ -443,10 +521,10 @@ impl Originals {
         async move { receive.await.unwrap_or(Outcome::Cancelled) }
     }
 
-    /// Stops the fetch of `id`, if one runs: its stream ends, its partial file goes and
-    /// those waiting for it are told it was cancelled.
-    pub fn cancel(&self, id: &str) {
-        let running = self.running.borrow_mut().remove(id);
+    /// Stops the fetch of the file `which` of item `id`, if one runs: its stream ends,
+    /// its partial file goes and those waiting for it are told it was cancelled.
+    pub fn cancel(&self, id: &str, which: Which) {
+        let running = self.running.borrow_mut().remove(&(id.to_owned(), which));
         if let Some(running) = running {
             running.task.abort();
             // The waiters' senders drop with it: each hears `Cancelled`.
@@ -461,8 +539,8 @@ impl Originals {
         }
     }
 
-    fn finish(&self, id: &str, outcome: Outcome) {
-        let running = self.running.borrow_mut().remove(id);
+    fn finish(&self, key: &(String, Which), outcome: Outcome) {
+        let running = self.running.borrow_mut().remove(key);
         for waiter in running.into_iter().flat_map(|running| running.waiters) {
             let _ = waiter.send(outcome.clone());
         }
@@ -552,19 +630,27 @@ mod tests {
     }
 
     #[test]
-    fn an_original_is_kept_under_its_items_id() {
+    fn the_original_and_the_shown_file_of_one_name_are_kept_apart() {
+        let root = Path::new("/cache/hoard/originals");
+        let path = |which| cache_path(root, "7", which, Some("a.jpg"), None);
+        assert_eq!(path(Which::Shown), root.join("7/a.jpg"));
+        assert_eq!(path(Which::Original), root.join("7/original/a.jpg"));
+    }
+
+    #[test]
+    fn an_items_file_is_kept_under_its_items_id() {
         let root = Path::new("/cache/hoard/originals");
         assert_eq!(
-            cache_path(root, "7", Some("a.png"), None),
+            cache_path(root, "7", Which::Shown, Some("a.png"), None),
             Path::new("/cache/hoard/originals/7/a.png")
         );
         assert_eq!(
-            cache_path(root, "7", None, Some("video/mp4")),
+            cache_path(root, "7", Which::Shown, None, Some("video/mp4")),
             Path::new("/cache/hoard/originals/7/7.mp4")
         );
         // Nothing climbs out of the cache.
         assert_eq!(
-            cache_path(root, "../x", Some("../../y"), None),
+            cache_path(root, "../x", Which::Shown, Some("../../y"), None),
             Path::new("/cache/hoard/originals/x/y")
         );
     }
@@ -609,9 +695,48 @@ mod tests {
     }
 
     #[test]
+    fn every_convertible_types_extension_is_known() {
+        for (media_type, extension) in [
+            ("image/apng", "png"),
+            ("image/heif", "heif"),
+            ("image/heif-sequence", "heif"),
+            ("image/jxl", "jxl"),
+            ("image/jp2", "jp2"),
+            ("image/vnd.adobe.photoshop", "psd"),
+            ("image/qoi", "qoi"),
+            ("image/x-exr", "exr"),
+            ("image/x-portable-bitmap", "pbm"),
+            ("image/x-portable-graymap", "pgm"),
+            ("image/x-portable-pixmap", "ppm"),
+            ("image/x-portable-arbitrarymap", "pam"),
+            ("image/vnd.microsoft.icon", "ico"),
+            ("audio/mp4", "m4a"),
+            ("video/ogg", "ogv"),
+            ("video/x-msvideo", "avi"),
+            ("video/x-flv", "flv"),
+            ("video/mp2t", "ts"),
+            ("video/mpeg", "mpg"),
+            ("video/x-ms-wmv", "wmv"),
+            ("audio/x-ms-wma", "wma"),
+            ("audio/aiff", "aiff"),
+            ("audio/aac", "aac"),
+            ("audio/ac3", "ac3"),
+            ("audio/eac3", "eac3"),
+            ("audio/vnd.dts", "dts"),
+            ("audio/x-wavpack", "wv"),
+            ("audio/x-ape", "ape"),
+            ("audio/x-tak", "tak"),
+            ("audio/x-tta", "tta"),
+            ("audio/x-caf", "caf"),
+        ] {
+            assert_eq!(extension_of(media_type), Some(extension), "{media_type}");
+        }
+    }
+
+    #[test]
     fn an_original_is_there_once_its_file_is_complete() {
         let scratch = Scratch::new();
-        let path = cache_path(&scratch.0, "7", Some("a.png"), None);
+        let path = cache_path(&scratch.0, "7", Which::Shown, Some("a.png"), None);
         assert!(!fetched(&path));
         // A directory, or a partial file, is not it.
         std::fs::create_dir_all(&path).unwrap();
@@ -882,8 +1007,12 @@ mod tests {
         let context = glib::MainContext::new();
         context
             .with_thread_default(|| {
-                let first = fixture.originals.get("7", &fixture.file);
-                let second = fixture.originals.get("7", &fixture.file);
+                let first = fixture
+                    .originals
+                    .get("7", Which::Shown, (&fixture.file).into());
+                let second = fixture
+                    .originals
+                    .get("7", Which::Shown, (&fixture.file).into());
                 fixture.wait_for_gate();
                 fixture.server.open_gate(1);
                 let (first, second) = on_context(&context, async {
@@ -893,7 +1022,12 @@ mod tests {
                 assert_eq!(first, second);
                 assert_eq!(fixture.server.requests().len(), 1);
                 // The file is kept: a third ask finds it and sends no request.
-                let third = on_context(&context, fixture.originals.get("7", &fixture.file));
+                let third = on_context(
+                    &context,
+                    fixture
+                        .originals
+                        .get("7", Which::Shown, (&fixture.file).into()),
+                );
                 assert_eq!(third, first);
                 assert_eq!(fixture.server.requests().len(), 1);
             })
@@ -912,11 +1046,15 @@ mod tests {
         let context = glib::MainContext::new();
         context
             .with_thread_default(|| {
-                let first = fixture.originals.get("7", &fixture.file);
-                let second = fixture.originals.get("7", &fixture.file);
+                let first = fixture
+                    .originals
+                    .get("7", Which::Shown, (&fixture.file).into());
+                let second = fixture
+                    .originals
+                    .get("7", Which::Shown, (&fixture.file).into());
                 fixture.wait_for_gate();
                 let connection = fixture.server.requests()[0].connection;
-                fixture.originals.cancel("7");
+                fixture.originals.cancel("7", Which::Shown);
                 let (first, second) = on_context(&context, async {
                     futures_util::future::join(first, second).await
                 });
@@ -929,8 +1067,16 @@ mod tests {
                     .unwrap();
                 assert!(fixture.originals.running.borrow().is_empty());
                 // Asking again starts a fetch of its own.
-                let again = fixture.originals.get("7", &fixture.file);
-                assert!(fixture.originals.running.borrow().contains_key("7"));
+                let again = fixture
+                    .originals
+                    .get("7", Which::Shown, (&fixture.file).into());
+                assert!(
+                    fixture
+                        .originals
+                        .running
+                        .borrow()
+                        .contains_key(&("7".to_owned(), Which::Shown))
+                );
                 fixture.originals.cancel_all();
                 assert_eq!(on_context(&context, again), Outcome::Cancelled);
             })
@@ -948,12 +1094,76 @@ mod tests {
         let context = glib::MainContext::new();
         context
             .with_thread_default(|| {
-                let first = on_context(&context, fixture.originals.get("7", &fixture.file));
+                let first = on_context(
+                    &context,
+                    fixture
+                        .originals
+                        .get("7", Which::Shown, (&fixture.file).into()),
+                );
                 assert_eq!(first, Outcome::Failed);
                 assert!(fixture.originals.running.borrow().is_empty());
-                let second = on_context(&context, fixture.originals.get("7", &fixture.file));
+                let second = on_context(
+                    &context,
+                    fixture
+                        .originals
+                        .get("7", Which::Shown, (&fixture.file).into()),
+                );
                 assert_eq!(second, Outcome::Failed);
                 assert_eq!(fixture.server.requests().len(), 2);
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn cancelling_one_of_an_items_files_leaves_the_other() {
+        let core = Arc::new(Core::new().unwrap());
+        let route = |path: &str, gate| {
+            Route::new(path)
+                .sized(200, 11)
+                .chunk(b"hello ")
+                .gate(gate)
+                .chunk(b"world")
+                .finish()
+        };
+        let server = core
+            .block_on(ScriptedServer::start(vec![
+                route("/file", 1),
+                route("/original", 2),
+            ]))
+            .unwrap()
+            .unwrap();
+        let server = Arc::new(server);
+        let scratch = Scratch::new();
+        let originals = Originals::new(
+            scratch.0.join("originals"),
+            Thumbnails::over(client()).unwrap(),
+        );
+        let request = |path| HttpRequest::new(HttpMethod::Get, server.url(path));
+        let (shown, original) = (request("/file"), request("/original"));
+        let source = |request| Source {
+            request,
+            file_name: Some("a.jpg"),
+            media_type: None,
+            size: 11,
+        };
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                let first = originals.get("7", Which::Shown, source(&shown));
+                let second = originals.get("7", Which::Original, source(&original));
+                for gate in [1, 2] {
+                    let server = server.clone();
+                    core.block_on(async move { server.wait_for_gate(gate, LIMIT).await })
+                        .unwrap()
+                        .unwrap();
+                }
+                originals.cancel("7", Which::Original);
+                assert_eq!(on_context(&context, second), Outcome::Cancelled);
+                server.open_gate(1);
+                assert_eq!(
+                    on_context(&context, first),
+                    Outcome::Ready(scratch.0.join("originals/7/a.jpg"))
+                );
             })
             .unwrap();
     }
@@ -970,7 +1180,9 @@ mod tests {
         let context = glib::MainContext::new();
         context
             .with_thread_default(|| {
-                let waiting = fixture.originals.get("7", &fixture.file);
+                let waiting = fixture
+                    .originals
+                    .get("7", Which::Shown, (&fixture.file).into());
                 fixture.wait_for_gate();
                 let connection = fixture.server.requests()[0].connection;
                 let Fixture {

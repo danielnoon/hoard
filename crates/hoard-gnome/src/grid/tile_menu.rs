@@ -62,10 +62,11 @@ pub fn state_section(group: &str, offered: Option<StateActions>) -> gio::Menu {
     section
 }
 
-/// An item's menu: Open and Details, then Copy and Open in Another App, then what acts
-/// on its state as `offered` now: the popover keeps its former height when entries come
+/// An item's menu: Open and Details, then Copy and Open in Another App, with Open
+/// Original in Another App when `has_original`, then what acts on its state as `offered`
+/// now: the popover keeps its former height when entries come
 /// and go in a model it has, so each opening makes its own.
-pub fn item(offered: StateActions) -> gio::Menu {
+pub fn item(offered: StateActions, has_original: bool) -> gio::Menu {
     let menu = gio::Menu::new();
     let opening = gio::Menu::new();
     opening.append_item(&menu_item(strings::open(), "tile.open", None));
@@ -82,6 +83,13 @@ pub fn item(offered: StateActions) -> gio::Menu {
         "tile.open-with",
         None,
     ));
+    if has_original {
+        acting.append_item(&menu_item(
+            strings::open_original_in_another_app(),
+            "tile.open-original",
+            None,
+        ));
+    }
     menu.append_section(None, &acting);
     let acting = state_section(GROUP, Some(offered));
     if acting.n_items() > 0 {
@@ -154,6 +162,7 @@ mod tests {
                 title: None,
                 duration_ms: None,
                 page_count: 0,
+                has_original: false,
                 thumbnail: None,
                 sort_value: None,
             },
@@ -190,12 +199,15 @@ mod tests {
     #[test]
     fn an_items_menu_holds_what_is_offered_and_no_more() {
         let section = |triage, trash| {
-            actions(&super::item(StateActions {
-                triage,
-                trash,
-                restore: false,
-                delete: false,
-            }))
+            actions(&super::item(
+                StateActions {
+                    triage,
+                    trash,
+                    restore: false,
+                    delete: false,
+                },
+                false,
+            ))
             .into_iter()
             .skip(2)
             .collect::<Vec<_>>()
@@ -212,7 +224,7 @@ mod tests {
             ..StateActions::default()
         };
         assert_eq!(
-            actions(&super::item(restore)).pop(),
+            actions(&super::item(restore, false)).pop(),
             Some(vec!["tile.restore".to_owned()])
         );
         let admin = StateActions {
@@ -220,8 +232,19 @@ mod tests {
             ..restore
         };
         assert_eq!(
-            actions(&super::item(admin)).pop(),
+            actions(&super::item(admin, false)).pop(),
             Some(vec!["tile.restore".to_owned(), "tile.delete".to_owned()])
+        );
+    }
+
+    #[test]
+    fn open_original_is_there_only_for_an_item_with_one() {
+        let acting =
+            |has_original| actions(&super::item(StateActions::default(), has_original))[1].clone();
+        assert_eq!(acting(false), ["tile.copy", "tile.open-with"]);
+        assert_eq!(
+            acting(true),
+            ["tile.copy", "tile.open-with", "tile.open-original"]
         );
     }
 

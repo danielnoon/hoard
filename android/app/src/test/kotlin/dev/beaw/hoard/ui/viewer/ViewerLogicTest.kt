@@ -4,11 +4,13 @@ import dev.beaw.hoard.ui.Ask
 import dev.beaw.hoard.ui.asked
 import dev.beaw.hoard.core.GridFailure
 import dev.beaw.hoard.core.HoardCore
+import dev.beaw.hoard.core.HttpHeader
 import dev.beaw.hoard.core.HttpRequest
 import dev.beaw.hoard.core.ItemKind
 import dev.beaw.hoard.core.Place
 import dev.beaw.hoard.core.ViewerFile
 import dev.beaw.hoard.core.ViewerItem
+import dev.beaw.hoard.core.ViewerOriginal
 import dev.beaw.hoard.core.ViewerState
 import dev.beaw.hoard.core.ViewerStatus
 import dev.beaw.hoard.testing.CannedHttp
@@ -116,7 +118,6 @@ class ViewerLogicTest {
         assertFalse(shrinksIntoTile(ViewerPage.Failed(GridReason.NoAnswer, true), zoomed = false))
         assertFalse(shrinksIntoTile(ViewerPage.CannotPlay(video = true, format = "VP9", decodingFailed = true), zoomed = false))
         assertFalse(shrinksIntoTile(ViewerPage.CannotDecode("AVIF"), zoomed = false))
-        assertFalse(shrinksIntoTile(ViewerPage.OtherKind("a.pdf", "PDF", 10L), zoomed = false))
         assertFalse(shrinksIntoTile(ViewerPage.Gone(hasNext = false), zoomed = false))
     }
 
@@ -143,15 +144,67 @@ class ViewerLogicTest {
     }
 
     @Test
-    fun a_video_or_a_sound_plays_once_its_file_is_known_and_another_file_is_its_name_kind_and_size() {
+    fun a_video_or_a_sound_plays_once_its_file_is_known_and_another_file_cannot_be_shown() {
         assertEquals(ViewerPage.Video(file()), viewerPage(state(item = item(ItemKind.VIDEO)), null))
         assertEquals(ViewerPage.Sound(file(), null), viewerPage(state(item = item(ItemKind.AUDIO)), null))
         assertEquals(ViewerPage.Waiting, viewerPage(state(item = item(ItemKind.AUDIO, file = null), status = ViewerStatus.Loading), null))
         assertEquals(
-            ViewerPage.OtherKind("a.pdf", "PDF", 2048),
+            ViewerPage.CannotDecode("PDF"),
             viewerPage(state(item = item(ItemKind.OTHER, file = file("a.pdf", "PDF", 2048uL))), null),
         )
         assertEquals(ViewerPage.Waiting, viewerPage(state(item = item(ItemKind.OTHER, file = null), status = ViewerStatus.Loading), null))
+    }
+
+    @Test
+    fun only_an_item_with_an_original_offers_to_open_it() {
+        val original = ViewerOriginal(request, "a.jxl", "image/jxl", "JPEG XL", 10uL)
+        assertTrue(offersOriginal(item().copy(original = original)))
+        assertFalse(offersOriginal(item()))
+        assertFalse(offersOriginal(null))
+    }
+
+    private fun at(url: String, token: Boolean) = HttpRequest(
+        dev.beaw.hoard.core.HttpMethod.GET,
+        url,
+        if (token) listOf(HttpHeader("authorization", "Bearer t")) else emptyList(),
+        ByteArray(0),
+    )
+
+    private val path = "/api/items/id/files/one"
+    private val refused = ToFetch.Not(FetchFailure.Refused)
+
+    private fun fileAt(request: HttpRequest) = item(file = file().copy(request = request))
+
+    @Test
+    fun a_fetch_waits_for_its_own_files_request_with_the_token() {
+        val bare = fileAt(at("http://a$path", token = false))
+        assertNull(toFetch(state(item = bare), "id", Which.Shown, path))
+        // At another address it is the same file.
+        val request = at("http://b$path", token = true)
+        assertEquals(ToFetch.With(request), toFetch(state(item = fileAt(request)), "id", Which.Shown, path))
+        // Another item shown for a moment, none, or the item not yet read: it keeps waiting.
+        assertNull(toFetch(state(item = fileAt(request)), "other", Which.Shown, path))
+        assertNull(toFetch(state(item = null, status = ViewerStatus.Loading), "id", Which.Shown, path))
+        val unread = item(file = null).copy(trashed = null)
+        assertNull(toFetch(state(item = unread, status = ViewerStatus.Loading), "id", Which.Shown, path))
+    }
+
+    @Test
+    fun a_fetch_of_an_item_shown_trashed_or_gone_is_refused() {
+        val trashed = item(file = null).copy(trashed = true)
+        assertEquals(refused, toFetch(state(item = trashed, status = ViewerStatus.Trashed), "id", Which.Shown, path))
+        val kept = fileAt(at("http://a$path", token = true))
+        assertEquals(refused, toFetch(state(item = kept, status = ViewerStatus.Gone), "id", Which.Shown, path))
+    }
+
+    @Test
+    fun a_fetch_of_a_file_the_item_no_longer_has_is_refused() {
+        for (token in listOf(true, false)) {
+            val other = fileAt(at("http://a/api/items/id/files/two", token))
+            assertEquals(refused, toFetch(state(item = other), "id", Which.Shown, path))
+        }
+        // Read again, and its original is gone.
+        assertEquals(refused, toFetch(state(item = item()), "id", Which.Original, path))
     }
 
     @Test

@@ -4,6 +4,7 @@ import dev.beaw.hoard.core.Details
 import dev.beaw.hoard.core.DetailsCollection
 import dev.beaw.hoard.core.DetailsField
 import dev.beaw.hoard.core.DetailsFiles
+import dev.beaw.hoard.core.DetailsOriginal
 import dev.beaw.hoard.core.DetailsTag
 import dev.beaw.hoard.core.DetailsValue
 import dev.beaw.hoard.core.FieldKind
@@ -12,6 +13,7 @@ import dev.beaw.hoard.core.ItemKind
 import dev.beaw.hoard.core.PathStep
 import dev.beaw.hoard.core.ViewerState
 import dev.beaw.hoard.core.ViewerStatus
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,6 +27,7 @@ class DetailsTest {
         override fun date(ms: Long) = "2 Dec 2026"
         override fun moment(date: String, by: String) = "$date, $by"
         override fun kindAndType(kind: String, type: String) = "$kind, $type"
+        override fun typeAndSize(type: String, size: String) = "$type, $size"
         override fun kindName(kind: ItemKind) = when (kind) {
             ItemKind.IMAGE -> "Image"
             ItemKind.ANIMATION -> "Animation"
@@ -33,7 +36,7 @@ class DetailsTest {
             ItemKind.OTHER -> "File"
         }
         override fun dimensions(width: Long, height: Long) = "$width × $height"
-        override fun size(bytes: Long) = "2.4 MB"
+        override fun size(bytes: Long) = String.format(Locale.ROOT, "%.1f MB", bytes / 1e6)
         override fun dimensionsAndSize(dimensions: String, size: String) = "$dimensions, $size"
         override fun number(value: Double) = value.toLong().toString()
         override fun yes() = "Yes"
@@ -49,7 +52,8 @@ class DetailsTest {
         pages: UInt = 1u,
         versions: UInt = 1u,
         attachments: UInt = 0u,
-    ) = DetailsFiles(kind, type, 2_400_000uL, width, height, duration, pages, versions, attachments, null)
+        original: DetailsOriginal? = null,
+    ) = DetailsFiles(kind, type, 2_400_000uL, width, height, duration, pages, versions, attachments, original)
 
     private fun details(
         title: String? = null,
@@ -208,6 +212,20 @@ class DetailsTest {
             fileRows(details(files = files(pages = 3u))).last(),
         )
         assertEquals(2, fileRows(details(files = files(pages = 1u, versions = 1u, attachments = 1u))).size)
+    }
+
+    @Test
+    fun an_original_is_a_row_after_size_and_length_with_its_type_and_size() {
+        val original = DetailsOriginal("JPEG XL", 3_100_000uL)
+        val rows = fileRows(details(files = files(ItemKind.VIDEO, "WebM", duration = 65_000uL, pages = 2u, original = original)))
+        assertEquals(listOf("Kind", "Size", "Length", "Original", "Pages"), rows.map { it.name })
+        assertEquals(RowValue.Text("JPEG XL, 3.1 MB"), rows[3].value)
+    }
+
+    @Test
+    fun an_original_of_a_type_with_no_name_is_its_size_alone() {
+        val rows = fileRows(details(files = files(original = DetailsOriginal(null, 3_100_000uL))))
+        assertEquals(DetailsRow("Original", RowValue.Text("3.1 MB")), rows.last())
     }
 
     @Test

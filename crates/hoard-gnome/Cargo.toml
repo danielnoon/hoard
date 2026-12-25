@@ -20,6 +20,8 @@ futures-channel = "0.3.34"
 futures-util = { version = "0.3.34", default-features = false }
 # The same glib gtk4 re-exports, named for the feature that has `user_state_dir`.
 glib = { version = "0.22.11", features = ["v2_72"] }
+gly = { version = "0.2.0", package = "libglycin-rebind" }
+gly_gtk = { version = "0.2.0", package = "libglycin-gtk4-rebind" }
 # Playback: the pipeline, and the app's own `hoard://` source element (decision 0065).
 gstreamer = "0.25.4"
 # The source element's base class, `BaseSrc`, which serves random-access reads.

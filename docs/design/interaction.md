@@ -475,7 +475,7 @@ with both ([gnome/item-actions](mockups/gnome/item-actions.png) (5 to 7);
 | Mark as triaged | Ctrl+M, with the focus anywhere, the details included |
 | Fullscreen | F11; a double-click on the media; on a video also F |
 | Zoom a picture | Ctrl+scroll or pinch at the pointer, or the wheel alone when Preferences gives it to zoom; Ctrl+Plus, Ctrl+Minus; Ctrl+0 fits; Ctrl+1 shows it at full size; dragging pans |
-| Play, pause | Space, a click on the picture |
+| Play, pause a video, a sound or an animation | Space, a click on the picture |
 | Seek | Left, Right: ten seconds; dragging the bar |
 | Volume | Up, Down; M mutes |
 

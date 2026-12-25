@@ -323,6 +323,10 @@ pub struct GridItem {
     /// one the item's thumbnail is made from. Null for an item with no page.
     pub file: Option<String>,
     pub page_count: u32,
+    /// Whether the first page keeps the file as it was added beside its conversion.
+    /// False from a server that answered before it was added.
+    #[serde(default)]
+    pub has_original: bool,
     /// The item's value for the sort's key, as a field's value is written (a date in
     /// milliseconds, a choice's or a user's name, a kind's name), or in a collection's
     /// own order the item's position in it; null when it has none, and in random.
@@ -1840,6 +1844,22 @@ mod tests {
             .map(|branch| branch["type"].as_str().unwrap())
             .collect();
         assert_eq!(types, ["boolean", "integer", "number", "string"]);
+    }
+
+    #[test]
+    fn a_grid_item_from_an_older_server_has_no_original() {
+        let item: GridItem = serde_json::from_value(json!({
+            "id": "00000000000000000000000000000000",
+            "kind": "image",
+            "title": null,
+            "file_name": null,
+            "duration_ms": null,
+            "file": null,
+            "page_count": 1,
+            "sort_value": null,
+        }))
+        .unwrap();
+        assert!(!item.has_original);
     }
 
     #[test]

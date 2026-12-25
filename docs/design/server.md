@@ -1361,14 +1361,15 @@ spells it: a built-in key in lowercase, a custom field's as defined), `default_s
 (the place's), `until` and `items`, each with its ID, kind, title, the file name and
 duration of its first page's default version, `file` (that version's blob as `b3:` and
 64 hex digits, the one its thumbnail is made from; null for an item with no page), its
-page count and `sort_value`: the
+page count, `has_original` (whether that page keeps the file as it was added beside its
+conversion, [Converting](#converting); false for an item with no page) and `sort_value`: the
 item's value for the sort's key as a `FieldValue` (a string, a number, an integer or a
 boolean; a date in milliseconds, a choice's or a user's name, a kind's name), the
 item's position in `collection`, and null when it has no value and in random. A client
 learns the sortable fields from `GET /api/fields` and the built-in keys, so a grid
 answers no list of sorts. A thumbnail's address is made of the item's ID and `file`
 ([Media](#media)). Every grid and search answer builds its items in
-`items::grid::grid_items`, which reads `file` with the kind, file name and duration.
+`items::grid::grid_items`, which reads `file` with the kind, file name, duration and `has_original`.
 
 - **The places.** All holds every item not in the Trash, the Inbox's included; the Inbox
   every untrashed item in it; the Trash every trashed item; a tag's place

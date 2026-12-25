@@ -38,8 +38,6 @@ pub enum Page {
     CantPlay,
     /// The picture's bytes would not decode.
     CantShowImage,
-    /// A file of no first-class kind.
-    OtherKind,
     /// The item or its file could not be read.
     Failed {
         reason: &'static str,
@@ -147,7 +145,8 @@ pub fn page(state: &ViewerState, file: FileState, count_before: Option<u64>) -> 
             _ => Page::Picture,
         },
         ViewerStatus::Ready => match state.item.as_ref().map(|item| item.kind) {
-            Some(ItemKind::Other) => Page::OtherKind,
+            // A kind from a newer library.
+            Some(ItemKind::Other) => Page::CantShowImage,
             Some(ItemKind::Video | ItemKind::Audio) => match file {
                 FileState::CouldNotDecode => Page::CantPlay,
                 FileState::CouldNotFetch => Page::Failed {
@@ -188,6 +187,12 @@ pub fn file_to_fetch(state: &ViewerState) -> Option<(&ViewerItem, &ViewerFile)> 
         return None;
     }
     Some((item, item.file.as_ref()?))
+}
+
+/// Whether an animation is playing or on its way, which hiding the window and the item's
+/// going to the Trash stop.
+pub fn animation_under_way(playing: bool, file: FileState, kind: Option<ItemKind>) -> bool {
+    playing || (file == FileState::Fetching && kind == Some(ItemKind::Animation))
 }
 
 /// The video's or sound's file to play for `state`: only a ready one has one.
@@ -340,6 +345,17 @@ mod tests {
 
     fn ready(kind: ItemKind) -> ViewerState {
         state(Some(item(kind, None, None)), ViewerStatus::Ready)
+    }
+
+    #[test]
+    fn an_animation_is_under_way_while_it_plays_or_is_fetched() {
+        let still = Some(ItemKind::Image);
+        let animation = Some(ItemKind::Animation);
+        assert!(animation_under_way(true, FileState::Decoded, animation));
+        assert!(animation_under_way(false, FileState::Fetching, animation));
+        assert!(!animation_under_way(false, FileState::Decoded, animation));
+        assert!(!animation_under_way(false, FileState::Fetching, still));
+        assert!(!animation_under_way(false, FileState::Idle, None));
     }
 
     #[test]
@@ -635,7 +651,7 @@ mod tests {
     fn other_kinds_and_media_have_pages_of_their_own_and_nothing_to_fetch() {
         assert_eq!(
             page(&ready(ItemKind::Other), FileState::Idle, None),
-            Page::OtherKind
+            Page::CantShowImage
         );
         assert_eq!(
             page(&ready(ItemKind::Video), FileState::Idle, None),
@@ -791,7 +807,6 @@ mod tests {
         assert!(!hides_chrome(Page::Playback, Some(ItemKind::Video), false));
         assert!(!hides_chrome(Page::Playback, Some(ItemKind::Audio), true));
         assert!(!hides_chrome(Page::CantPlay, Some(ItemKind::Video), false));
-        assert!(!hides_chrome(Page::OtherKind, Some(ItemKind::Other), false));
         assert!(!hides_chrome(
             Page::CantShowImage,
             Some(ItemKind::Image),

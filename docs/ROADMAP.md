@@ -847,7 +847,7 @@ design is [tooling.md](design/tooling.md#the-flatpak-remote),
 
 ### Release version
 
-- [ ] `release-version` (medium): a tag `vX.Y.Z` gives its number to both apps' About, the
+- [x] `release-version` (medium): a tag `vX.Y.Z` gives its number to both apps' About, the
   server's reported version and Android's `versionCode`, and a tag of any other shape fails
   CI; any other build shows `dev`, with its commit when CI built it. Takes the version
   numbers of issue #353.

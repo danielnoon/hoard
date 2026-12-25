@@ -117,8 +117,8 @@ By the owner, 2026-12-25, recorded in
 
 ## State
 
-Approved by the owner, 2026-12-25. Plan steps 1 to 6 built; the merged release manifest read 0.2.0 and 2000 locally. CI not yet run.
+Approved by the owner, 2026-12-25. Plan steps 1 to 7 built; the merged release manifest read 0.2.0 and 2000 locally. CI not yet run.
 
 ## Next step
 
-Step 7 of the plan: the documents.
+Push and read CI: the `changes`, `android` and `flatpak` jobs show the remaining checks.

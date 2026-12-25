@@ -1329,15 +1329,17 @@ several times slower.
   parsing or time crate on either side).
 - Edits are operations (add this tag, remove that one), never whole-object replacement.
 - `GET /api/server-info` returns
-  `{"api_version": 1, "server_version": "0.0.0", "library_name": "lounge",
+  `{"api_version": 1, "server_version": "0.2.0", "library_name": "lounge",
   "library_id": "<32 hex>"}`. `library_id` is [the library's identity](#database-access),
   which a client keeps at pairing and knows the library by, whatever address it is
   reached at.
   `api_version` is `hoard_api::API_VERSION`, one integer raised only by a change that
   breaks existing clients; an addition does not raise it. A client built for version N
   that meets a server reporting more than N says to update the app, and one reporting
-  less, to update the server. `server_version` is the server crate's version, for display
-  and bug reports; clients do not compare it (owner's choice, 2026-12-08).
+  less, to update the server. `server_version` is the version the build shows
+  (`hoard_api::VERSION`, [tooling.md](tooling.md#the-version-a-build-shows)), which
+  `hoard-server --version` prints too; it is for display and bug reports, and clients do
+  not compare it (owner's choice, 2026-12-08).
   `library_name` is what a person recognises the library by: the host's name (Linux's
   `/proc/sys/kernel/hostname`, trimmed), or `Hoard` when that cannot be read or is
   blank, read when the server opens the library. Library Settings (M3) will let it be

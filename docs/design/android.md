@@ -38,6 +38,11 @@ file is the platform under them.
 
 ## Building the core in
 
+`versionName` is the text of the repository's `VERSION` file, which About shows, and
+`versionCode` is what `.github/scripts/version.sh code` makes of it
+([tooling.md](tooling.md#the-version-a-build-shows)). A name the script refuses fails the
+Gradle build.
+
 `release` is minified and resource-shrunk by R8 (`proguard-android-optimize.txt` and
 `android/app/proguard-rules.pro`) and unsigned: `./gradlew assembleRelease` writes
 `app/build/outputs/apk/release/app-release-unsigned.apk`. CI signs it with the release key

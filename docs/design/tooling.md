@@ -562,7 +562,9 @@ the choices are the owner's, 2026-12-24).
   from Pages against its record, with no wait. Pulled from the public address, both commits
   verify and the first is the second's parent.
 
-**Not yet seen:** a tag's run, so nothing has published `stable` to the public address.
+**Seen on 2026-12-25:** the first tag's run, `v0.1.0` at 4a3ddd1f (run 51753877601),
+published `stable` and left `main` at the commit it had. Pulled from the public address,
+both branches verify, and Flatpak finds `stable` through `hoard.flatpakrepo`.
 
 - **Where.** An OSTree repository of static files, `repo/`, on GitHub Pages at the
   repository's default Pages address, with `hoard.flatpakrepo` beside it, which names the
@@ -755,11 +757,10 @@ is two commands, on a commit that is or was `main`'s tip: `git tag v<X.Y.Z> <com
 `.github/scripts/version.sh`: a tag's run uses the workflow of the commit it names, so a tag
 on an older tip is not checked, and would be signed and published showing 0.0.0.
 
-**Not yet seen (2026-12-24):** a run of the signing workflow. GitHub starts it only from
-`main`'s copy of its file, so what is below about its start, the environment and its
-secrets rests on GitHub's documentation as read that day. Seen: the shell steps run by hand
-on real commits and a throwaway key, but for the download; and, in another public
-repository's run list, that a tag push's run carries the tag's name as `head_branch`.
+**Seen on 2026-12-25:** the first signing run, for `v0.1.0` at 4a3ddd1f (run 51753877503).
+It started from the tag's CI run, read the environment's secrets, signed with the
+certificate the workflow names and left `hoard-android-signed`. Installing that APK on
+a phone has not been seen.
 
 - **What starts it.** `.github/workflows/sign-android.yml` starts when a run of the CI
   workflow ends (`workflow_run`). GitHub runs it from the copy of its file on `main`, with

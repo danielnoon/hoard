@@ -103,9 +103,10 @@ library kept: quit Hoard, also from Background Apps, then
 - The builds are a developer's own, with no promise that they work.
 
 CI's `flatpak-remote` job makes the move in a client of its own
-([tooling.md](tooling.md#the-script-and-its-test)). No tag's run has published `stable`
-yet, so neither set of commands has been run against the public remote, and the owner's
-install is theirs to move: no session touches it, its remotes or its library.
+([tooling.md](tooling.md#the-script-and-its-test)). The owner moved their install to
+`stable` from the public remote on 2026-12-25 and their library was there afterwards. An
+update arriving through the remote has not been seen yet. The owner's install is theirs:
+no session touches it, its remotes or its library.
 
 ## The bundled server's lifetime
 

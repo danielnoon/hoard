@@ -117,8 +117,8 @@ By the owner, 2026-12-25, recorded in
 
 ## State
 
-Approved by the owner, 2026-12-25. Not built.
+Approved by the owner, 2026-12-25. Plan steps 1 and 2 built (`version.sh`, `test-version.sh`).
 
 ## Next step
 
-Step 1 and 2 of the plan: `test-version.sh`, then `version.sh`.
+Step 3 of the plan: Rust.

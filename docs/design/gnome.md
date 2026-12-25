@@ -51,7 +51,7 @@ The app is installed from Hoard's Flatpak remote, which CI publishes
 ([decision 0099](../decisions/0099-ci-publishes-the-flatpak-to-a-signed-remote.md),
 [tooling.md](tooling.md#the-flatpak-remote)). It is added from its `.flatpakrepo` file,
 and `flatpak update` or the system's unattended updates keep the app current. About and
-Copy Details show the release's number, or `dev-<commit>` for a build that is not one
+Copy Details show the release's number, or `dev-<commit>` (`dev` from a computer) for a build that is not one
 ([tooling.md](tooling.md#the-version-a-build-shows)). The remote has two branches of the
 app:
 

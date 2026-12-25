@@ -42,6 +42,9 @@ refuses() {
   echo "ok: refused $what"
 }
 
+# What a build on a computer shows. CI's builds write over it, so nothing else would tell.
+gives dev "the committed VERSION" git show HEAD:VERSION
+
 for tag in v0.1.1 v0.2.0 v1.0.0 v999.999.999; do
   gives "${tag#v}" "the tag $tag" name tag "$tag"
 done

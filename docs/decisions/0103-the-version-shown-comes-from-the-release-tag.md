@@ -34,6 +34,8 @@ Each choice below is the owner's, 2026-12-25.
 - `v0.1.0` keeps showing 0.0.0. The next tag is the first with a right number, and its
   `versionCode` is above the 1 of the installed copy.
 - `v0.0.0` and `v0.0.1` are refused, because their code would not be above 1.
+- A tag on a tip of `main` from before this change runs that commit's workflow, which checks
+  no version, so it would still ship 0.0.0. Releases are tagged on newer commits.
 - A release cannot go back: a phone refuses a tag lower than the one it has.
 - A mistyped tag is found by CI failing, after it was pushed. It is deleted and pushed again
   under a right name.

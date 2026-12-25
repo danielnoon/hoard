@@ -751,7 +751,9 @@ A pushed tag `v*` leaves the release APK, signed with the owner's key, as a run 
 ([decision 0102](../decisions/0102-ci-signs-the-android-release-on-a-tag.md)). A release
 is two commands, on a commit that is or was `main`'s tip: `git tag v<X.Y.Z> <commit>` and
 `git push origin v<X.Y.Z>`. CI fails a tag of any other shape, and the number becomes
-[the version the apps and the server show](#the-version-a-build-shows).
+[the version the apps and the server show](#the-version-a-build-shows). The commit must hold
+`.github/scripts/version.sh`: a tag's run uses the workflow of the commit it names, so a tag
+on an older tip is not checked, and would be signed and published showing 0.0.0.
 
 **Not yet seen (2026-12-24):** a run of the signing workflow. GitHub starts it only from
 `main`'s copy of its file, so what is below about its start, the environment and its

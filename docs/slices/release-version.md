@@ -117,8 +117,8 @@ By the owner, 2026-12-25, recorded in
 
 ## State
 
-Approved by the owner, 2026-12-25. Plan steps 1 to 3 built (the script, its test, the `VERSION` file and Rust).
+Approved by the owner, 2026-12-25. Plan steps 1 to 6 built; the merged release manifest read 0.2.0 and 2000 locally. CI not yet run.
 
 ## Next step
 
-Steps 4 to 6 of the plan: Android, `changed-areas.sh`, `ci.yml`.
+Step 7 of the plan: the documents.

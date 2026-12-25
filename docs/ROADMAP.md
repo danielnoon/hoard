@@ -93,6 +93,7 @@ its own session; how many run at once is the owner's call.
 | `backlog-android` | `android-pairing-hardening`, `android-screens` | `android-viewer` |
 | `pairing-addresses` | `prove-and-addresses`, `core-pairing-addresses`, `core-address-choice`, `android-addresses` | `backlog-android`, `backlog-core` |
 | `flatpak-channel` | `migration-copy`, `flatpak-remote`, `flatpak-stable` | nothing |
+| `release-version` | `release-version` | `android-release`, `flatpak-channel` |
 
 - A backlog track's "Starts after" keeps it from running beside a feature track that
   changes the same code: the GNOME and Android ones run after their app's feature
@@ -843,6 +844,13 @@ design is [tooling.md](design/tooling.md#the-flatpak-remote),
   from a bundle or a local build onto it with its library kept. Shown by a tag's run
   and both branches read from the published remote. The owner moves their own
   install and reports; until then that is listed as not verified.
+
+### Release version
+
+- [ ] `release-version` (medium): a tag `vX.Y.Z` gives its number to both apps' About, the
+  server's reported version and Android's `versionCode`, and a tag of any other shape fails
+  CI; any other build shows `dev`, with its commit when CI built it. Takes the version
+  numbers of issue #353.
 
 ### Not in M2
 

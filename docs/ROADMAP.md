@@ -79,7 +79,7 @@ its own session; how many run at once is the owner's call.
 | `android-search` | `android-search` | `android-library` |
 | `android-viewer` | `android-viewer`, `android-details`, `android-playback`, `android-background-playback` | `android-library` |
 | `android-viewer-fixes` | `android-viewer-fixes`, `android-banner` | `android-viewer` |
-| `android-release` | `android-release-build` | `android-viewer`, `android-viewer-fixes`, `backlog-android`, `pairing-addresses` |
+| `android-release` | `android-release-build`, `android-release-signing` | `android-viewer`, `android-viewer-fixes`, `backlog-android`, `pairing-addresses` |
 | `backlog-flaky` | `flaky-tests`, `waits-core-models`, `waits-core-runtime`, `waits-server` | nothing |
 | `backlog-waits-lint` | `waits-lint` | `backlog-flaky` |
 | `backlog-tooling` | `tooling-pins` | `android-pairing` |
@@ -629,12 +629,20 @@ Built to [android-screens.md](design/android-screens.md), on the platform in
   the details. The page and the tile icon for a file that is not media are removed,
   with their strings and tests. The owner adds a JPEG XL picture and a 4:4:4 WebM and
   sees both on the phone.
-- [ ] `android-release-build` (medium; after `android-addresses`, `android-background-playback`,
+- [x] `android-release-build` (medium; after `android-addresses`, `android-background-playback`,
   `android-banner`, `android-search`, `android-details`, `android-settings-and-about`,
-  `android-pairing-hardening`, `android-screens`): a minified, signed release build runs
-  on the owner's phone: the keep rules for JNA and the bindings, the ABIs that ship, and
-  a run on a 16 KB system if one can be had ([android.md](design/android.md#open)).
-  Takes issues #12, #13 and #14.
+  `android-pairing-hardening`, `android-screens`): a minified release build runs on the
+  owner's phone, signed with the debug key: the keep rules for JNA, the bindings and the
+  saved back stack, the ABI that ships, and a run on a 16 KB system if one can be had
+  ([android.md](design/android.md#open)). CI builds and checks the release APK. Takes
+  issues #12, #13 and #14.
+- [x] `android-release-signing` (large; after `android-release-build`): a pushed tag `v*`
+  on a commit of `main` has CI sign the release APK that its run built, in a workflow of
+  its own with the key in an environment that admits only `main`
+  ([decision 0102](decisions/0102-ci-signs-the-android-release-on-a-tag.md)). CI gains
+  the tag trigger that `flatpak-stable` also needs. The slice writes the owner's exact
+  steps for the key and the environment. The first signed APK, on the owner's phone, is
+  seen after the merge. Large for who can reach the signing key, a security check.
 
 ### Pairing over every address
 
@@ -807,14 +815,14 @@ design is [tooling.md](design/tooling.md#the-flatpak-remote),
 [gnome.md](design/gnome.md#installing-and-updating) and
 [server.md](design/server.md#migrations).
 
-- [ ] `migration-copy` (medium): before the server applies pending migrations to a
+- [x] `migration-copy` (medium): before the server applies pending migrations to a
   database that already holds a library, it writes a copy of the database into the
   library and migrates only once the copy is complete; a copy it cannot write stops
   the server; it keeps the newest few
   ([decision 0100](decisions/0100-the-server-copies-the-database-before-it-migrates.md)).
   [server.md](design/server.md#migrations) gains the copies' folder and names and the
   steps that put one back.
-- [ ] `flatpak-remote` (large; after `migration-copy`, and after the owner has turned
+- [x] `flatpak-remote` (large; after `migration-copy`, and after the owner has turned
   Pages on and added the key): after a push to `main`, a publishing workflow commits
   the `flatpak` job's build to the app's `main` branch in a signed OSTree repository,
   restores what the remote already holds, and deploys it to GitHub Pages with a
@@ -825,10 +833,12 @@ design is [tooling.md](design/tooling.md#the-flatpak-remote),
   being refused the key. The slice writes the owner's exact steps for Pages, the
   environment and the key, and waits for them. Large for who can reach the signing
   key, which is a security check.
-- [ ] `flatpak-stable` (medium; after `flatpak-remote`): a pushed tag `v*` on a commit
-  of `main` republishes the app's `stable` branch and leaves `main` in place, a push
-  to `main` leaves `stable`, and a tag on a commit that is not on `main` publishes
-  nothing; the README and [gnome.md](design/gnome.md#installing-and-updating) give
+- [x] `flatpak-stable` (medium; after `flatpak-remote` has merged and its first
+  publication has been seen, in a pull request of its own: the owner's choice,
+  2026-12-24, because the publishing workflow exists only once it is on `main`): a pushed
+  tag `v*` on a commit that is or was the tip of `main` republishes the app's `stable`
+  branch and leaves `main` in place, a push to `main` leaves `stable`, and a tag on any
+  other commit publishes nothing; the README and [gnome.md](design/gnome.md#installing-and-updating) give
   the commands that add the remote, install `stable`, and move an install that came
   from a bundle or a local build onto it with its library kept. Shown by a tag's run
   and both branches read from the published remote. The owner moves their own

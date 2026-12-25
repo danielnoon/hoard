@@ -29,20 +29,57 @@ file is the platform under them.
   and must be 37.1 or later: Compose 1.13 does not compile against 37.0.
 - No Google Play Services anywhere, so the app can ship on F-Droid, as a direct APK, and
   on Play.
-- Native libraries must be 16 KB page-size compliant, [checked on the debug
-  APK](#16-kb-page-size) by `cargo xtask check` and by CI whenever a change can affect
+- Native libraries must be 16 KB page-size compliant, [checked on the debug and release
+  APKs](#16-kb-page-size) by `cargo xtask check` and by CI whenever a change can affect
   the app. A plain `./gradlew assembleDebug` does not check.
-- ABIs: `arm64-v8a`. `-Pabis=arm64-v8a,x86_64` adds the emulator's. Which others ship
-  is [open](#open).
+- ABIs: `arm64-v8a` alone ships
+  ([decision 0102](../decisions/0102-ci-signs-the-android-release-on-a-tag.md)).
+  `-Pabis=arm64-v8a,x86_64` adds the emulator's.
 
 ## Building the core in
 
-A third build type next to `debug` and `release`, `profile`, is `release` that is not
-debuggable and not minified, signed with the debug key, with the same application id, so it
-installs over a debug build and keeps its data. It is the build to run on a phone and judge
-speed by: a debug build is never used for judging speed (it ran All at 7.9% janky frames
-where `profile` ran it at 0.49%, 2026-12-11). `./gradlew assembleProfile` builds it. A
-minified release build and its keep rules are `android-release-build`.
+`release` is minified and resource-shrunk by R8 (`proguard-android-optimize.txt` and
+`android/app/proguard-rules.pro`) and unsigned: `./gradlew assembleRelease` writes
+`app/build/outputs/apk/release/app-release-unsigned.apk`. CI signs it with the release key
+when a tag `v*` is pushed ([tooling.md](tooling.md#signing-the-android-release)); Gradle
+never has that key, and no build on a computer is signed with it. A third build type, `profile`, is
+`release` signed with the debug key, with the same application id, so it installs over a
+debug build and keeps its data. It is the build to run on a phone and judge speed by: a
+debug build is never used for judging speed (it ran All at 7.9% janky frames where an
+unminified `profile` ran it at 0.49%, 2026-12-11). `./gradlew assembleProfile` builds it.
+For `arm64-v8a` it is 12.2 MB minified and 47.6 MB without minifying (2026-12-24).
+
+**The keep rules** (`proguard-rules.pro`) cover what R8 cannot see the use of. The JNA AAR
+ships none (read in 5.19.1); kotlinx.serialization and zxing-cpp ship their own.
+
+| Rule | Why |
+|---|---|
+| All of `com.sun.jna`, and the public members of what extends a JNA type; `-dontwarn java.awt.*` | JNA's native library looks its classes and members up by name (JNA's FAQ) |
+| In `dev.beaw.hoard.core`: the classes that extend a JNA type and the names of `native` methods; every `Callback` | JNA reads `Structure` fields by the names their `FieldOrder` lists, binds the `external` functions `Native.register` is given to the core's symbols by name, and calls a callback's method from native code |
+| `-keepnames` for every implementation of `NavKey` | Navigation 3 saves a key's class name with the back stack and restores it with `Class.forName`, so a name R8 chose would differ after an update |
+| `-keepnames` for every `Parcelable`, and for Material 3's `SheetValue` and `NavigationSuiteScaffoldValue` | Saved state names each `Parcelable` by class (Compose's snapshot state is one) and each enum saved as itself; the bottom sheet's and the navigation bar's savers save those two |
+
+**Saved state and updates** (emulator, API 37, 2026-12-24). The last two rules are for a
+build restoring what another build saved, which has not been seen to happen: `adb install`
+over the app removed its activity, and the saved state with it, whether the app was
+stopped with its process alive or already dead. Text typed into Pair with a link came back
+after `am kill`, and did not after an install: debug to minified, minified without these
+rules' `Parcelable` to minified with it, and a build over itself. Nothing crashed. Android
+12 to 16 were not tried.
+
+A rule added later names the failure it answers. `mapping.txt`, under
+`app/build/outputs/mapping/release/`, shows what each class was renamed to, and reads an
+obfuscated stack trace.
+
+**The minified app on the emulator** (`android-release-build`, API 37, 2026-12-24, the
+`profile` build for `x86_64` with a scratch library): paired with a link; thumbnails; a
+picture; an AV1 video; a FLAC sound, which played on after Home; a tag
+searched for; an item's details; Settings, About, Licence and Open-source licences; an
+item added to the library appearing without a reload; `am kill` on Settings and on
+Open-source licences each returning there. The log held no `ClassNotFoundException`,
+`NoSuchMethodError`, `UnsatisfiedLinkError` or serialization error from the app. The
+emulator's H.264 and VP9 decoders failed on the test videos, as
+[before](android-screens.md), and so did the debug build's on the H.264 one.
 
 `cd android && ./gradlew assembleDebug` builds the APK, with the toolchain in
 [tooling.md](tooling.md#android-toolchain). Two Gradle tasks, written in
@@ -121,8 +158,8 @@ The spike that proved this path, with its stub core, is in commit `5287c43`, und
 
 ### 16 KB page size
 
-`cargo xtask android` builds the debug APK and checks every `lib/<abi>/*.so` in it; it
-is also the `android` step of `cargo xtask check`, and CI's `android` job runs it
+`cargo xtask android` builds the debug APK and the release APK and checks every
+`lib/<abi>/*.so` in each; it is also the `android` step of `cargo xtask check`, and CI's `android` job runs it
 ([tooling.md](tooling.md#the-check-command)). It reads the APK itself, in
 `xtask/src/page_size.rs`, with no tool from the SDK:
 
@@ -139,20 +176,19 @@ is also the `android` step of `cargo xtask check`, and CI's `android` job runs i
 `cargo xtask android --apk <path>` checks a given APK instead of building one. The
 check's tests build small zip archives and ELF files in memory to show each failure.
 
-All three libraries in the APK pass: the Rust library (NDK r30 links 16 KB-aligned with
-no flags added), JNA 5.19.1's `libjnidispatch.so`, and Compose's
+Every library in the APK passes, among them the Rust library (NDK r30 links 16 KB-aligned
+with no flags added), JNA 5.19.1's `libjnidispatch.so`, and Compose's
 `libandroidx.graphics.path.so`. The spike also saw them pass for `x86_64`. The Android
 plugin reports that it cannot strip `libjnidispatch.so` and packages it as it is.
 
-**Not observed: the app running on a 16 KB system.** The owner's phone runs 4 KB pages
-and stays stock. The 16 KB emulator image for Android 17
-(`system-images;android-37.0;google_apis_ps16k;x86_64`, revision 8, 5.3 GB unpacked)
-did not finish booting in the build container on 2026-12-06, with emulator 37.3.10 and
-KVM. With `-gpu swiftshader_indirect` the emulator crashed about 17 seconds in. With
-`-gpu swangle_indirect` it stayed up and reported a page size of 16384, but
-`system_server` crash-looped on an unknown feature flag, so nothing could be installed.
-The owner chose on 2026-12-07 not to try another image; the Android 16 one
-(`android-36.1`, `ps16k`) is the next candidate.
+**On a 16 KB system** (`android-release-build`, 2026-12-24): the Android 17.2 image
+(`system-images;android-37.2;google_apis_ps16k;x86_64`, revision 8, 8.2 GB unpacked) booted
+in 30 seconds with emulator 37.3.10 and `-gpu swangle_indirect`, `getconf PAGE_SIZE` read
+16384, and the minified app paired with a link and showed the grid's thumbnails. Playback,
+the scanner and the rest were not tried there, and the image was deleted afterwards. The
+owner's phone runs 4 KB pages and stays stock. The Android 17.0 image
+(`android-37.0;google_apis_ps16k`, revision 8) did not finish booting on 2026-12-06:
+`system_server` crash-looped on an unknown feature flag.
 
 ## The app's structure
 
@@ -1030,6 +1066,10 @@ Observed on the emulator (API 37, 2026-12-10): Android 17's prompt for
 relative position of nearby devices?", with Allow and Don’t allow (the Nearby devices
 wording). After two refusals the next request is answered at once with no prompt.
 
+**What a store asks for the permission** (read 2026-12-24): Google Play asks for a
+declaration for `ACCESS_LOCAL_NETWORK`, its form due June 2027 and mandatory from
+2027-08-25. No such request was found for F-Droid.
+
 - A server reached at its Tailscale address needs no permission.
 - A blocked connection is not refused. It fails when the client's own time limit
   runs out (5 seconds in the spike), which is why a local address is not asked at all
@@ -1136,20 +1176,25 @@ the code…", brought Android's local-network prompt over the scanner, and Allow
 to the confirmation. Back returned to the scanner and Close to the first screen. The
 status bar's icons were light over the scanner.
 
+2026-12-24, `android-release-build`, the same phone: the minified `profile` APK
+(`arm64-v8a`, debug key), installed with `adb install -r` over an unminified copy. The
+owner went through it and reported that all of it worked: the old pairing was kept; the
+scanner read a code and paired with a scratch library, whose grid filled; a picture opened
+and zoomed; an H.264 video played; a FLAC sound played on after Home with its controls in
+the notification shade; Settings, About and the open-source licences opened. The app's log
+held no missing class or method, no failed link and no saved-state error.
+
 Not observed:
 
-- the app on a 16 KB system;
 - a tailnet subnet router in front of a LAN address;
 - Android 16 or earlier;
-- a minified release build;
+- an APK signed with the release key;
 - a stream the server ends, a read that fails part-way, and a stream that goes quiet
   from a real server; the contract suite has them from its scripted server, on the
   phone too (2026-12-08, above).
 
 ## Open
 
-- **R8 rules.** JNA and the generated bindings are reached by reflection and from native
-  code. The spike ran a debug build only; the first minified build has to find the keep
-  rules they need.
-- **A run on a 16 KB system**, on an emulator image that boots or a device set to 16 KB.
-- **Which ABIs ship** besides `arm64-v8a`, and **release signing**.
+- **How the phone gets updates.** A signed release is a run artifact, which needs a GitHub
+  login and expires. An update channel is not decided
+  ([decision 0102](../decisions/0102-ci-signs-the-android-release-on-a-tag.md)).

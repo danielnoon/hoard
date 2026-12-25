@@ -141,3 +141,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0098](0098-the-local-networks-page-covers-every-place.md) | Without the local network permission, its page covers every place and can be dismissed to a banner | Accepted |
 | [0099](0099-ci-publishes-the-flatpak-to-a-signed-remote.md) | CI publishes the Flatpak to a signed remote, with a `main` branch for every merge and a `stable` branch for each `v*` tag | Accepted |
 | [0100](0100-the-server-copies-the-database-before-it-migrates.md) | The server copies the database before it migrates | Accepted |
+| [0101](0101-the-flatpak-remote-is-restored-against-a-record.md) | The Flatpak remote is restored from its address, against a record in the deployment | Accepted |
+| [0102](0102-ci-signs-the-android-release-on-a-tag.md) | CI signs the Android release when a `v*` tag is pushed, and it ships for `arm64-v8a` alone | Accepted |

@@ -14,8 +14,8 @@ This file is the engineering. What a person sees, screen by screen, is in
 One Flatpak contains the app and the `hoard-server` binary. Nothing is installed on the
 host, which matters on an immutable system like Bazzite. The Flatpak needs network
 access so the server can listen for other devices. It is built in CI
-([tooling.md](tooling.md#flatpak)). A remote that an install updates from is designed
-and not built ([below](#installing-and-updating)).
+([tooling.md](tooling.md#flatpak)), and CI publishes `main`'s build to a remote that an
+install updates from ([below](#installing-and-updating)).
 
 The manifest is `flatpak/dev.beaw.Hoard.yml`, app id `dev.beaw.Hoard`, on the GNOME 51
 platform and SDK, with the pinned Rust in a build-only module and the crates from a sources
@@ -47,15 +47,11 @@ frame of such a video, converts none, and plays none.
 
 ### Installing and updating
 
-Designed on 2026-12-24 and not built
-([decision 0099](../decisions/0099-ci-publishes-the-flatpak-to-a-signed-remote.md));
-track `flatpak-channel` builds it and writes the commands a person types here and in
-the repository's README.
-
-The app is to be installed from Hoard's Flatpak remote
-([tooling.md](tooling.md#the-flatpak-remote)), added from its `.flatpakrepo` file, and
-`flatpak update` or the system's unattended updates keep it current. The runtime comes
-from Flathub. The remote has two branches of the app:
+The app is installed from Hoard's Flatpak remote, which CI publishes
+([decision 0099](../decisions/0099-ci-publishes-the-flatpak-to-a-signed-remote.md),
+[tooling.md](tooling.md#the-flatpak-remote)). It is added from its `.flatpakrepo` file,
+and `flatpak update` or the system's unattended updates keep the app current. The remote
+has two branches of the app:
 
 | Branch | Is | For |
 |---|---|---|
@@ -74,11 +70,40 @@ from Flathub. The remote has two branches of the app:
   desktop).
 - An update's first start migrates the library, after the server has copied its
   database ([server.md](server.md#migrations)).
-- **Moving an install that came from a bundle or a local build** onto the remote:
-  uninstalling the app keeps its folders unless Flatpak is told to delete the data, and
-  the install from the remote finds the library there. The steps name copying
-  `~/.var/app/dev.beaw.Hoard` aside first. The owner's install is theirs to move; no
-  session touches it, its remotes or its library.
+
+**A new install:**
+
+    flatpak remote-add --user --if-not-exists hoard https://danielnoon.github.io/hoard/hoard.flatpakrepo
+    flatpak install --user hoard dev.beaw.Hoard//stable
+
+**Moving an install that came from a bundle or a local build** onto the remote, with its
+library kept: quit Hoard, also from Background Apps, then
+
+    cp -a ~/.var/app/dev.beaw.Hoard ~/hoard-backup-$(date +%F-%H%M%S) &&
+    flatpak remote-add --user --if-not-exists hoard https://danielnoon.github.io/hoard/hoard.flatpakrepo &&
+    flatpak install --user hoard dev.beaw.Hoard//stable &&
+    flatpak uninstall --user dev.beaw.Hoard//master
+
+- Such an install's branch is `master`, so it stands beside `stable` until it is removed.
+  `stable` is installed first, and `&&` stops the move at the first command that fails: a
+  copy or a download that fails leaves the old app.
+- The copy's name holds the time, so that a second try never lands inside an older copy.
+- Uninstalling keeps the app's folders unless Flatpak is told to delete the data, so the
+  uninstall is **never given `--delete-data`**. The copy made first is there if something
+  else goes wrong.
+- The runtime comes from Flathub. A `--user` install uses a runtime that is already
+  installed, system-wide too, but does not fetch one through a system-wide Flathub (seen
+  with flatpak 1.16.6, 2026-12-24). Where it says the runtime was not found, add Flathub
+  for the user and run the install again:
+
+      flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+- The builds are a developer's own, with no promise that they work.
+
+CI's `flatpak-remote` job makes the move in a client of its own
+([tooling.md](tooling.md#the-script-and-its-test)). No tag's run has published `stable`
+yet, so neither set of commands has been run against the public remote, and the owner's
+install is theirs to move: no session touches it, its remotes or its library.
 
 ## The bundled server's lifetime
 

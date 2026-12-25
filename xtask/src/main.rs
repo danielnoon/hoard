@@ -35,9 +35,9 @@ enum Task {
     /// strings, licences, openapi, flatpak, fmt, clippy, test, deny, android, slices, each described under
     /// `--skip` in `--help`. docs/design/tooling.md says how CI runs them
     Check(check::CheckArgs),
-    /// Build the Android app's debug APK, check its native libraries for 16 KB page
-    /// size, and run the core's HTTP contract suite against the app's OkHttp client on
-    /// the host's JVM. Needs the Android toolchain in docs/design/tooling.md
+    /// Build the Android app's debug and release APKs, check their native libraries for
+    /// 16 KB page size, and run the core's HTTP contract suite against the app's OkHttp
+    /// client on the host's JVM. Needs the Android toolchain in docs/design/tooling.md
     Android(android::AndroidArgs),
     /// Print the Android SDK packages the build pins, read from
     /// android/app/build.gradle.kts, one per line as `sdkmanager --install` takes them

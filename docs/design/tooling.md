@@ -13,7 +13,7 @@ How the repository is built, checked and merged.
 | `windows/` | The Windows app's C# solution and its package manifest, once it is begun ([below](#windows)) |
 | `strings/` | `catalog.toml`, every user-facing string ([strings.md](strings.md)) |
 | `deny.toml` | The rules cargo-deny checks dependencies against: licences, bans, sources |
-| `.github/` | The CI workflow, its path-filter script, the pull request template, Dependabot's configuration |
+| `.github/` | The workflows (CI, [signing the Android release](#signing-the-android-release)), their scripts, the pull request template, Dependabot's configuration |
 
 Every crate inherits version, edition (2024), licence and repository from
 `[workspace.package]` in the root `Cargo.toml`. `Cargo.lock` is committed.
@@ -119,6 +119,9 @@ with `avdmanager create avd -n hoard-api37 -k "system-images;android-37.0;google
 - A screenshot is `adb exec-out screencap -p > shot.png`. Dark mode is
   `adb shell cmd uimode night yes`; a window 600 dp or wider is
   `adb shell wm size 2400x1080` (or `wm size reset`).
+- A 16 KB system is
+  `system-images;android-37.2;google_apis_ps16k;x86_64` ([android.md](android.md#16-kb-page-size)),
+  2.3 GB to download and 8.2 GB unpacked; it is installed when needed and removed after.
 - The debug APK for the emulator needs its ABI:
   `./gradlew assembleDebug -Pabis=arm64-v8a,x86_64`, with the Rust target
   `x86_64-linux-android` installed.
@@ -139,8 +142,8 @@ address for the same server, and a port with no reverse is "No answer".
 The GNOME app's Flatpak is built in CI, not on the owner's machine
 ([decision 0009](../decisions/0009-flatpak-built-in-ci.md)): a job runs
 `flatpak/flatpak-github-actions` inside the GNOME build container and uploads the bundle
-as a run artifact. Publishing the build to a remote that an install updates from is
-designed and not built ([the Flatpak remote](#the-flatpak-remote)).
+as a run artifact. On `main` and on a tag `v*`, a second workflow publishes that bundle to
+a remote that an install updates from ([the Flatpak remote](#the-flatpak-remote)).
 A local build on the host, with `org.flatpak.Builder`, is for
 debugging and uses the same manifest. It and the runtime runs below are the
 exceptions to building in the container: `org.flatpak.Builder`, the GNOME SDK and the
@@ -319,7 +322,7 @@ request, which is open as a draft from the track's first push.
 | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | `test` | `cargo test --workspace --locked` |
 | `deny` | `cargo deny --all-features check licenses bans sources` ([below](#dependency-checks)) |
-| `android` | `cargo xtask android`: `./gradlew assembleDebug` in `android/`, then a check that the APK holds the core's library and the [16 KB page-size check](android.md#16-kb-page-size) on it, then `./gradlew testHttpTestingUnitTest`, the [HTTP contract suite](android.md#the-contract-suite-from-kotlin) against the OkHttp client on the host's JVM |
+| `android` | `cargo xtask android`: `./gradlew assembleDebug` in `android/`, then a check that the APK holds the core's library and the [16 KB page-size check](android.md#16-kb-page-size) on it, the same for the minified APK of `./gradlew assembleRelease`, then `./gradlew testHttpTestingUnitTest`, the [HTTP contract suite](android.md#the-contract-suite-from-kotlin) against the OkHttp client on the host's JVM |
 | `slices` | `docs/slices/` holds no files |
 
 - `--skip <step>` leaves a step out and may be repeated.
@@ -367,8 +370,8 @@ request, which is open as a draft from the track's first push.
   `cargo check` once to update the lock file.
 - The `slices` step is enforced when the checked-out branch is `main` or when
   `--for-main` is given. On a track's branch without the flag it reports itself skipped,
-  because a slice file is meant to exist there. CI gives `--for-main` on `main` and on
-  a pull request that is ready for review, and leaves it out on a draft
+  because a slice file is meant to exist there. CI gives `--for-main` on `main`, on
+  a tag and on a pull request that is ready for review, and leaves it out on a draft
   ([CI](#ci) says how it tells).
 
 ### Dependency checks
@@ -454,19 +457,27 @@ new sleep carries its own. The lint cannot see an absence wait written as a shor
 
 ## CI
 
-One workflow, `.github/workflows/ci.yml`, runs on every pull request, drafts included,
-and on every push to `main`. It runs when a pull request is opened or reopened, at each
+Three workflows. `.github/workflows/ci.yml` is the check: it runs on every pull request,
+drafts included, on every push to `main` and on every push of a tag `v*`. The other two
+start from a passed run of it: `.github/workflows/publish-flatpak.yml` publishes what a run
+on `main` or of a tag built ([the Flatpak remote](#the-flatpak-remote)), and
+`.github/workflows/sign-android.yml` signs what a tag's run built
+([the Android release](#signing-the-android-release)). CI runs when a pull request is opened or reopened, at each
 push to it, and when a draft is marked ready. Third-party actions are pinned by commit hash. A new push to a pull request
-cancels the run still in progress for it; a run on `main` is never cancelled.
+cancels the run still in progress for it; a run on `main` or on a tag is never cancelled
+by a newer push. A tag's run restores and saves no cache, so it is slower
+([why](#signing-the-android-release)). A tag's run and the run of the commit it names do
+not cancel each other: the concurrency group of a push is its ref and its commit.
 
 | Job | Runs | Does |
 |---|---|---|
 | `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main` |
 | `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest and pulled through `mirror.gcr.io`, with the GTK, libadwaita, GStreamer and glycin development packages ([Flatpak](#flatpak)) and `dbus-daemon` ([Build environment](#build-environment)) |
 | `deny` | Always | The `deny` step's command, run by cargo-deny's release binary at the version `CARGO_DENY_VERSION` names, against the same `deny.toml` |
-| `android` | When `changes` says so | `cargo xtask android`: builds the debug APK, checks it for 16 KB page size, and runs the HTTP contract suite on the JVM. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
+| `android` | When `changes` says so | `cargo xtask android`: builds the debug and release APKs, checks each for 16 KB page size, and runs the HTTP contract suite on the JVM. Then tests [the signing script](#signing-the-android-release) on the release APK with a throwaway key, and uploads the unsigned APK and its `mapping.txt` as the run artifact `hoard-android-unsigned`. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
 | `flatpak-sources` | When `changes` says `gnome` | `cargo xtask flatpak-sources`, uploaded as a run artifact |
 | `flatpak` | When `changes` says `gnome` | Builds `flatpak/dev.beaw.Hoard.yml` offline in the pinned GNOME 51 image, fails unless `hoard-gnome` and `hoard-server` are in `/app/bin`, runs `hoard-server --help` inside the build, and uploads the bundle as a run artifact |
+| `flatpak-remote` | When `changes` says `gnome` | Runs `.github/scripts/test-flatpak-remote.sh` with that bundle, on the plain runner: publishes to a web server on the runner with a key made for the run, and installs and updates from it ([the Flatpak remote](#the-flatpak-remote)) |
 | `ci` | Always, last | Fails if any job above failed or was cancelled; a skipped job counts as passing |
 
 `check`, `deny` and `android` together are exactly `cargo xtask check --for-main`, on
@@ -503,95 +514,200 @@ cache can help.
 
 ### The Flatpak remote
 
-**Designed on 2026-12-24 and not built.** CI is to publish the Flatpak to a Flatpak
-remote, so that an install updates itself
+CI publishes the Flatpak to a Flatpak remote, so that an install updates itself
 ([decision 0099](../decisions/0099-ci-publishes-the-flatpak-to-a-signed-remote.md);
-the choices are the owner's, 2026-12-24). Track `flatpak-channel` builds it
-([roadmap](../ROADMAP.md#flatpak-update-channel)); its slices bring the rest of this
-file to what they build and replace this section's "is to" with what was seen. It
-rests on Flatpak's and GitHub's documentation as read on 2026-12-24, not on a run.
+[decision 0101](../decisions/0101-the-flatpak-remote-is-restored-against-a-record.md);
+the choices are the owner's, 2026-12-24).
 
-- **Where.** An OSTree repository of static files on GitHub Pages, at the repository's
-  default Pages address, with a `.flatpakrepo` file beside it that names the address
-  and carries the public key. The remote is public, as the repository is: anyone can
-  add it. Its title and comment say the builds are a developer's own, with no promise.
+**Seen on 2026-12-24:**
+
+- The first publication, of `main` at 7eb1ca72 (run 51679988239), after the eleven
+  minutes' wait that a failed deployment before it asked for. Pulled from the public
+  address with OSTree 2025.7, the commit and the summary verified against the key named
+  [below](#the-owners-steps) and were refused with another; the commit names its source,
+  and the deployment's address holds the record.
+- The script passes its test with the real bundle ([below](#the-script-and-its-test)).
+- A pull request's job that names the `github-pages` environment is rejected before its
+  first step ("Branch "refs/pull/346/merge" is not allowed to deploy to github-pages due to
+  environment protection rules"), and one that does not name it is given an empty secret
+  (run 51667893355).
+- The second publication, of `main` at 5abb06df (run 51685644973), restored the first one
+  from Pages against its record, with no wait. Pulled from the public address, both commits
+  verify and the first is the second's parent.
+
+**Not yet seen:** a tag's run, so nothing has published `stable` to the public address.
+
+- **Where.** An OSTree repository of static files, `repo/`, on GitHub Pages at the
+  repository's default Pages address, with `hoard.flatpakrepo` beside it, which names the
+  address and carries the public key. The remote is public, as the repository is: anyone
+  can add it. The file's comment and description say the builds are a developer's own,
+  with no promise.
 - **Two branches of `dev.beaw.Hoard`.** `main` is the build of the newest commit on
-  `main`, republished after every push to it. `stable` is the build of the newest tag
-  `v*`, republished only when such a tag is pushed. A tag alone does it; there is no
-  GitHub Release.
-- **The CI workflow gains a trigger**, a push of a tag `v*`, and runs every job on it
-  as it does on `main`, so `stable` is a build that run checked. A tag's run and the
-  run of the commit it names must not cancel each other, which the workflow's
-  concurrency group, keyed on the commit, would do today.
+  `main` whose CI run passed, republished after every push to it. `stable` is the build
+  of the newest tag `v*`, republished only when such a tag is pushed. A tag alone does it;
+  there is no GitHub Release. Neither branch moves when the other is published. More than
+  three tags pushed at once start nothing: GitHub makes no event for them.
+- **A tag's build is a checked one.** CI runs every job on a push of a tag `v*`, as on a
+  push to `main`, and is held to the same rules (`--for-main`).
 - **What a pull request gets** is unchanged: the bundle as a run artifact. Nothing of a
   pull request is published.
-- **Publishing is a workflow of its own**, started when a run of the CI workflow ends
-  (`workflow_run`). GitHub runs such a workflow from the copy of its file on `main`,
-  with `main` as its ref, whatever commit the finished run was of. It goes on only
-  when that run was of a push in this repository, passed, and was of a commit that is
-  on `main`: for a tag, the tagged commit must be reachable from `main`. So the steps
-  that hold the key are always ones that reached `main` through a pull request, and a
-  tag put on a commit that never merged publishes nothing. A tag-triggered job that
-  held the key was ruled out for that reason: a tag can be put on any commit by anyone
-  who can push, and its run uses that commit's workflow.
+- **Publishing is a workflow of its own**, `.github/workflows/publish-flatpak.yml`,
+  started when a run of the CI workflow ends (`workflow_run`). GitHub runs such a
+  workflow from the copy of its file on `main`, with `main` as its ref, whatever commit
+  the finished run was of. It goes on only when that run passed, was of a push in this
+  repository, and was named `main` or `v...`. The name alone proves nothing, since a tag
+  can be called `main` and a branch `v1`. So two checks come before the key is read:
+  the run's commit must have been a tip of `main`: `main` as it is or as an earlier pull
+  request's merge left it (`git rev-list --first-parent`); and a run not named `main` must
+  be named `v` followed by letters, digits and `._-`, the names the
+  [Android release](#signing-the-android-release) admits, and GitHub must give the run's
+  commit for the tag of that name (`commits/refs/tags/<tag>`, which gives the commit for an
+  annotated tag too; tried on 2026-12-24). A run named `main` publishes `main`, one that
+  passes the tag's check publishes `stable`. So a commit of a merged branch, although
+  `main` holds it as an ancestor, a branch named like a tag, and a tag since moved or
+  deleted publish nothing, and the job fails. The steps that hold the key are always ones that reached
+  `main` through a pull request. A tag-triggered job that held the key was ruled out for
+  that reason: a tag can be put on any commit by anyone who can push, and its run uses
+  that commit's workflow.
+- **What is published** is the bundle the finished run's `flatpak` job uploaded, the same
+  file a pull request's run gets. The job downloads it and treats it as data. It imports
+  it into a repository of its own, and refuses one that holds anything but
+  `app/dev.beaw.Hoard/x86_64/master`, before the key is on the runner. Then, with the
+  key, it commits that build to the remote's branch and signs it (`flatpak
+  build-commit-from`). The commit's subject is the commit of `main` the build was made
+  from; a build whose content did not change gets a commit too, so the branch always names
+  the newest source.
 - **Signing.** Flatpak verifies a remote by GPG only (1.18.6). The commits and the
   summary are signed with a key used for nothing else, RSA 4096, with no passphrase
   and no expiry. The owner makes it and keeps a copy offline; no session creates it or
   is given its private half. The public key in the `.flatpakrepo` is exported from the
   imported key by the job, so the two cannot differ.
-- **Who can reach the key.** It is a secret of the `github-pages` environment, whose
-  rule admits only the branch `main`. A secret of an environment reaches only a job
-  that names the environment, in a run on a ref the rule admits. Only the publishing
-  workflow's job names it. CI's `flatpak` job, which runs the build and so every
-  crate's build script, has no key and passes none to the action: it uploads the
-  repository it built, as one tar file, as a run artifact; the publishing job
-  downloads that from the finished run, treats it as data, commits the build to the
-  remote's branch and signs there (`flatpak build-commit-from`). It checks out no code
-  of the finished run. A fork's run gets no secret at all. This holds as long as
-  `main`'s protection does: a person, or a session with the owner's credentials, who
-  could merge a changed publishing workflow could read the key, and an administrator
-  can lift the rules.
+- **Who can reach the key.** It is the secret `FLATPAK_GPG_KEY` of the `github-pages`
+  environment, whose rule admits only the branch `main`. A secret of an environment
+  reaches only a job that names the environment, in a run on a ref the rule admits. Only
+  the publishing workflow's job names it, and in it only the step that imports the key is
+  given the secret. CI's `flatpak` job, which runs the build and so every crate's build
+  script, has no key. The publishing job checks out `main`'s copy and no code of the
+  finished run. A fork's run gets no secret at all. This holds as long as `main`'s
+  protection does: a person, or a session with the owner's credentials, who could merge
+  a changed publishing workflow could read the key, and an administrator can lift the
+  rules.
 - **Where the job runs.** On GitHub's plain runner, with the distribution's `flatpak`,
   `ostree` and `gpg` packages, not in the Flatpak build's image: nothing third-party
   runs beside the key. The key is imported by `gpg --batch --import` into a GnuPG home
-  in the runner's temporary directory.
+  in the runner's temporary directory, which is removed before the site is uploaded.
 - **Permissions.** The job has `pages: write` and `id-token: write`, which deploying
-  to Pages needs, `actions: read` for the finished run's artifact, and reads the
-  repository. No job writes to the repository.
+  to Pages needs, `actions: read` for the finished run's artifact, `deployments: read`
+  for the record, and `contents: read`. No job writes to the repository.
 - **Deploying.** GitHub's own `actions/upload-pages-artifact` and
   `actions/deploy-pages`, pinned by commit ([dependencies.md](dependencies.md#tooling)).
-- **Each deployment replaces the whole site**, so the job first restores the remote
-  as last published, adds its build, rewrites the summary (`flatpak build-update-repo`,
-  signed, pruning all but the last few commits of each branch) and deploys the result.
-  It must know that each branch it restored is the commit the last publication wrote:
-  a remote is never published with a branch missing or moved back. A restore it cannot
-  prove fails the job.
-- **One publication at a time.** Publications are serialised, and a tag's is never
-  dropped in favour of a later one of `main`.
-- **Size.** A Pages site holds 1 GB; a build is about 5 MB. No static deltas.
+  The artifact's name carries the run's attempt, because `deploy-pages` refuses a run
+  with two artifacts of one name (read in its source, v5.0.1).
+- **Each deployment replaces the whole site**, so the job first restores the remote as
+  last published, adds its build, rewrites the summary (`flatpak build-update-repo`,
+  signed, keeping six commits of each branch) and deploys the result.
+- **The record.** What was last published is written in GitHub's deployment entry: the
+  address of the `github-pages` environment is the site's address followed by `#` and
+  `main=<commit>`, with `&stable=<commit>` once there is one. The job reads it from the
+  deployment whose `success` status is the newest, among the last 100, and fails when that
+  one holds no record. Pages is served from a cache of ten minutes, so the address alone
+  cannot say whether what it serves is the newest.
+- **When the record may be behind the site.** A job that failed or was cancelled after
+  its site went live leaves a site no record names. So when a deployment ended that way
+  later than the last success, the job waits eleven minutes, longer than the cache, before
+  it restores: what the address then serves is the newest, and a branch past the record is
+  accepted. Most such jobs changed nothing, and the wait is the price of not knowing. Seen
+  in other repositories' deployments on 2026-12-24: a failed job's deployment ends as
+  `failure`, a cancelled one's as `error`, and months later GitHub keeps only the last
+  status of an old deployment, so `inactive` alone says nothing.
+- **Restoring** pulls every ref from the live address, with six commits of each,
+  verifying commits and summary against the key, and then requires that each recorded
+  branch is at the recorded commit or past it. When it is not, or the pull fails, the job
+  starts over from nothing a minute later, sixteen times at most, and then fails: a remote
+  is never published with a branch missing or moved back.
+- **The first publication** is one with no record, and it requires that the address
+  answers 404. No record and something there, or a record and nothing there, fails. There
+  is no switch that skips this.
+- **One publication at a time.** The job's concurrency group has `queue: max`: up to 100
+  runs wait, GitHub cancels a further one, and it does not promise their order. The check
+  that a build is newer than the published one covers both: an older build that comes after
+  a newer one, or a rerun of an old run, publishes nothing, and what a cancelled run would
+  have published is in the next newer build. For `stable` this means a tag on a commit
+  that is not newer than the published one publishes nothing, and a cancelled run of the
+  newest tag is made up only by rerunning it or by a newer tag. A job that publishes
+  nothing ends green with a notice and records the site it restored.
+- **Size.** A Pages site holds 1 GB; a build is about 7 MB. No static deltas.
 
-**For `flatpak-remote` to settle**, each with a run, and write here:
+#### The script and its test
 
-- How the remote is restored. Pulling every ref from the live address (`ostree pull
-  --mirror`, with a depth) is the plain way, but Pages is served from a cache, so a
-  publication soon after another could restore a branch as it was before; no example
-  of the pull against Pages was found. A list of each ref's commit kept with the
-  site, or the last publication's own artifact, are the other ways seen.
-- How the first publication, with nothing to restore, is asked for, without leaving a
-  switch that publishes a remote with a branch missing.
-- How publications queue: a GitHub concurrency group keeps one pending run and drops
-  an older one that waits.
-- That a pull request's run, and a tag on a commit that is not on `main`, get no key
-  and publish nothing.
-- The workflow's comments, the sentence that opens [CI](#ci), the table of jobs and
-  [Path filters](#path-filters), which today speak of pull requests and `main` only.
+`.github/scripts/flatpak-remote.sh` does all that touches the repository and never calls
+GitHub; its head describes its subcommands. A `restore` or an `add` that fails removes
+the site, so there is nothing to deploy. Those two require a GnuPG home that holds exactly
+one secret key; `import`, `source` and `record` use no key.
 
-What the owner does once, since it changes the repository's settings or handles the
-key: turn Pages on with GitHub Actions as its source, which makes the `github-pages`
-environment; see that its rule admits `main` alone; make the key and add its private
-half as that environment's secret. A rule set that keeps `v*` tags from being moved
-or deleted is theirs to add. The slice writes the exact steps into this section
-before it asks.
+`.github/scripts/test-flatpak-remote.sh <bundle>` runs it against a web server on the same
+machine, with a throwaway key it makes in a temporary folder, and Flatpak clients whose
+every folder is temporary. One of them installs the bundle as a local build installs it
+(branch `master`), puts a file in the app's data folder, and makes
+[the move](gnome.md#installing-and-updating) onto `stable`. CI's `flatpak-remote` job
+gives it the bundle just built. It
+also runs in a plain `ubuntu:26.04` container with `flatpak`, `ostree`, `gpg`, `curl` and
+`python3`, which was done on 2026-12-24 with a small made-up bundle (flatpak 1.16.6,
+ostree 2025.7). Installing there needs a system D-Bus running. Do not run it on the owner's
+desktop.
+
+#### The owner's steps
+
+They change the repository's settings or handle the key, so only the owner does them,
+once, before the first publication. Done on 2026-12-24, and seen through GitHub's API: Pages
+deploys from Actions, the environment admits the branch `main` alone, and the secret is the
+environment's and not the repository's. The key's fingerprint is
+`EE58D06B991045A238C184035FF12A3F27C89165`.
+
+1. Settings, Pages, "Build and deployment", Source: **GitHub Actions**.
+2. Settings, Environments, `github-pages` (New environment with that name when it is not
+   listed). "Deployment branches and tags": **Selected branches and tags**, with one rule,
+   the branch `main`, and no tag rule.
+3. The key, in a terminal of the owner's, never through a session:
+
+       umask 077; export GNUPGHOME="$(mktemp -d)"
+       gpg --batch --passphrase '' --quick-generate-key 'Hoard Flatpak remote' rsa4096 sign never
+       gpg --armor --export-secret-keys > ~/hoard-flatpak-key.asc
+       gh secret set FLATPAK_GPG_KEY --env github-pages --repo danielnoon/hoard < ~/hoard-flatpak-key.asc
+       gpg --list-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}'
+
+   The last line prints the fingerprint, which is public. Move
+   `~/hoard-flatpak-key.asc` to offline storage and delete it and the temporary home.
+
+A rule set that keeps `v*` tags from being moved or deleted is theirs to add.
+
+#### Starting the remote again
+
+For a new key, or a remote that cannot be restored. The owner does it, since it takes the
+site down:
+
+1. Settings, Pages, unpublish the site.
+2. Delete the `github-pages` deployments, which hold the record. GitHub deletes only an
+   inactive deployment when there is more than one, and every run of the publishing job
+   makes one, so each is marked inactive first:
+
+       repo=danielnoon/hoard
+       gh api --paginate "repos/$repo/deployments?environment=github-pages&per_page=100" \
+         --jq '.[].id' > /tmp/deployments
+       while read -r id; do
+         gh api -X POST "repos/$repo/deployments/$id/statuses" -f state=inactive --silent
+         gh api -X DELETE "repos/$repo/deployments/$id"
+       done < /tmp/deployments
+
+3. For a new key, make it and set the secret again ([above](#the-owners-steps)).
+4. Eleven minutes after unpublishing, rerun the last publishing run. It finds no record and
+   nothing at the address, and is a first publication. Earlier, the cache can still
+   answer, and it fails. Every install adds the remote again.
+
+These steps have not been tried (2026-12-24); the commands follow GitHub's REST
+documentation. It is not known whether the Pages API, which the job asks for the site's
+address, still answers once the site is unpublished. If it does not, the job fails at that
+step and publishes nothing.
 
 Installing from the remote and moving an install onto it are in
 [gnome.md](gnome.md#installing-and-updating).
@@ -601,6 +717,125 @@ when they push a tag. Before they do: the build on `main` is one they want on th
 desktop, and the phone's app works with its server (a library is updated before the
 app that needs it). Nothing checks either. What happens when an app and a library
 differ in version is [open](README.md#open-questions).
+
+### Signing the Android release
+
+A pushed tag `v*` leaves the release APK, signed with the owner's key, as a run artifact
+([decision 0102](../decisions/0102-ci-signs-the-android-release-on-a-tag.md)). A release
+is two commands, on a commit that is or was `main`'s tip: `git tag v<version> <commit>` and
+`git push origin v<version>`.
+
+**Not yet seen (2026-12-24):** a run of the signing workflow. GitHub starts it only from
+`main`'s copy of its file, so what is below about its start, the environment and its
+secrets rests on GitHub's documentation as read that day. Seen: the shell steps run by hand
+on real commits and a throwaway key, but for the download; and, in another public
+repository's run list, that a tag push's run carries the tag's name as `head_branch`.
+
+- **What starts it.** `.github/workflows/sign-android.yml` starts when a run of the CI
+  workflow ends (`workflow_run`). GitHub runs it from the copy of its file on `main`, with
+  `main` as its ref, whatever commit the finished run was of. Its job goes on only when that
+  run was of `ci.yml` in this repository, passed, was of a push, and was of a ref whose
+  name starts with `v`. Then the run's commit must have been a tip of `main`: `main` as it is
+  or as an earlier pull request's merge left it (`git rev-list --first-parent`). Otherwise
+  the job fails before the key is read. A commit of a merged branch is refused, although
+  `main` holds it as an ancestor: the branch may have taken back what that commit did before
+  it merged. Rerunning a tag's CI run, once it passes, signs again.
+- **The tag's name** is in the APK's file name, so it may hold letters, digits, `.`, `_`
+  and `-` only. Any other fails the job, also before the key is read. More than three tags
+  pushed at once start nothing: GitHub makes no event for them.
+- **What is signed** is the APK the tag's own CI run uploaded. The job treats it as data and
+  runs no code of the build.
+- **The script**, `.github/scripts/sign-apk.sh`, signs with the newest released `apksigner`
+  of the runner image's Android SDK, reads the certificate back from the signed APK, and
+  compares its SHA-256 fingerprint with the one written in the workflow. Any failure leaves
+  no signed APK. With `minSdk` 31 the APK carries a v3 signature alone.
+  `.github/scripts/test-sign-apk.sh <unsigned>` tests it with a key it makes and removes; CI
+  runs that whenever the `android` job runs.
+- **What it leaves**: the artifact `hoard-android-signed` on the run of `sign-android`, with
+  `hoard-<tag>-arm64-v8a.apk` and the `mapping.txt` that reads that build's stack traces.
+  Downloading it needs a GitHub login, and it expires (after 90 days by default).
+- **Who can reach the key.** It is two secrets of the environment `android-release`, whose
+  rule admits only the branch `main`. A secret of an environment reaches only a job that
+  names the environment, in a run on a ref the rule admits. Only the signing job names it,
+  and in it only the step that signs is given the secrets; the key's file is removed before
+  the APK is uploaded, whether signing passed or not. The job checks out `main`'s copy
+  alone, and its token can read the repository and its runs and write nothing. CI's
+  `android` job, which runs the build, has no key, and a fork's run gets no secret.
+- **What the other steps of the signing job could do.** Giving the secrets to one step is no
+  wall between steps: GitHub's documentation says that secrets a workflow refers to can be
+  taken from the runner's memory by an attacker who runs code on it. So what keeps them
+  from the job's two actions, `checkout` and `upload-artifact`, is that both are GitHub's
+  own and pinned to a full commit hash, which GitHub's documentation advises.
+- **What this rests on.** `main`'s protection: whoever can merge a changed signing workflow
+  can read the key, and an administrator can lift the rules. And push access: whoever can
+  push a tag can have any past tip of `main` signed.
+- **No cache on a tag.** GitHub keeps a cache under the tag's name. A tag pushed on another
+  commit and then moved to `main` would restore what the first run saved, and code that was
+  never on `main` could be signed. So no job of CI restores or saves a cache on a tag:
+  rust-cache's step is skipped, setup-gradle has `cache-disabled` and flatpak-builder has
+  `cache: false`. That is every job, because the jobs of a run share its artifacts, the
+  unsigned APK among them. A step that brings a new cache needs the same condition.
+
+#### The owner's steps for the Android key
+
+Once, by the owner, in a terminal no session reads. They need `gh`, logged in as the
+repository's administrator, and `keytool`, from a JDK; the development container has both.
+Steps 1 to 4 were done on 2026-12-24, and seen through GitHub's API: the environment admits
+the branch `main` alone, and both secrets are the environment's and not the repository's.
+The certificate's fingerprint is in the workflow. That the fingerprint is of the key in the
+secret is shown only by the first signing.
+
+1. Make the environment, and the rule that admits the branch `main` alone:
+
+   ```sh
+   gh api --method PUT repos/danielnoon/hoard/environments/android-release \
+     -F 'deployment_branch_policy[protected_branches]=false' \
+     -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api --method POST repos/danielnoon/hoard/environments/android-release/deployment-branch-policies \
+     -f name=main -f type=branch
+   ```
+
+2. Make the key, outside any repository. It asks for a new password, twice; plain letters,
+   digits and signs are safest:
+
+   ```sh
+   mkdir -m 700 ~/hoard-release-key
+   keytool -genkeypair -keystore ~/hoard-release-key/hoard-release.p12 -storetype PKCS12 \
+     -alias hoard -keyalg RSA -keysize 4096 -validity 10950 -dname "CN=Hoard"
+   ```
+
+3. Read the certificate's fingerprint, and give the line that starts with `SHA256:` to the
+   session. It is public; the file and the password are not. Run it as it is: with its
+   output piped elsewhere, `keytool` can show the password as it is typed.
+
+   ```sh
+   keytool -list -v -keystore ~/hoard-release-key/hoard-release.p12
+   ```
+
+4. Add the two secrets. The second command asks for the password:
+
+   ```sh
+   base64 -w0 ~/hoard-release-key/hoard-release.p12 \
+     | gh secret set ANDROID_KEYSTORE --env android-release --repo danielnoon/hoard
+   gh secret set ANDROID_KEYSTORE_PASSWORD --env android-release --repo danielnoon/hoard
+   ```
+
+5. See that the rule is `main` alone and that both secrets are there, by name:
+
+   ```sh
+   gh api repos/danielnoon/hoard/environments/android-release/deployment-branch-policies \
+     --jq '.branch_policies[] | .type + " " + .name'
+   gh secret list --env android-release --repo danielnoon/hoard
+   ```
+
+6. Copy `hoard-release.p12` to a disk that is kept offline, and write the password down
+   apart from it. Read the copy back with the command of step 3 and its path; the
+   fingerprint must be the same. A lost key cannot be replaced: installed copies could never
+   be updated again. Then delete the file from this computer:
+
+   ```sh
+   rm -r ~/hoard-release-key
+   ```
 
 ### The Android job's toolchain
 
@@ -627,11 +862,12 @@ app compiles (`hoard-core`, `hoard-api`, `hoard-query`), `hoard-uniffi-bindgen`,
 (the job runs `cargo xtask android`), the root Cargo files, the toolchain pin, `.cargo/`
 or `.github/`. The Gradle tasks' lists of Rust inputs name the same crates. A server-only or GNOME-only change does not.
 
-A change triggers the `flatpak-sources` and `flatpak` jobs (`gnome`) when it touches
+A change triggers the `flatpak-sources`, `flatpak` and `flatpak-remote` jobs (`gnome`) when it touches
 `hoard-gnome`, `hoard-server`, `hoard-core`, `hoard-api`, `hoard-query`, `flatpak/`,
 `strings/`, `xtask/`, the root Cargo files, the toolchain pin, `.cargo/` or `.github/`.
-An Android-only change does not. On `main`
-every job runs: the script is called with `--all`.
+An Android-only change does not. On `main` and on a tag
+every job runs: the script is called with `--all`, so a passed run always has a bundle to
+publish.
 
 A new optional job gets a new output in `changed-areas.sh`, a matching output on the
 `changes` job, an `if:` on the new job that skips it only when the output is `false`,

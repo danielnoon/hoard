@@ -48,8 +48,8 @@ pub enum Step {
     /// Dependencies: licences, banned or duplicate crates, and sources, by
     /// `cargo deny --all-features check licenses bans sources`
     Deny,
-    /// The Android APK builds, its native libraries suit 16 KB pages, and its OkHttp
-    /// client passes the HTTP contract suite: `cargo xtask android`
+    /// The Android debug and release APKs build, their native libraries suit 16 KB
+    /// pages, and the app's OkHttp client passes the HTTP contract suite: `cargo xtask android`
     Android,
     /// `docs/slices/` holds no files on `main`
     Slices,

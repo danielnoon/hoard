@@ -759,8 +759,8 @@ on an older tip is not checked, and would be signed and published showing 0.0.0.
 
 **Seen on 2026-12-25:** the first signing run, for `v0.1.0` at 4a3ddd1f (run 51753877503).
 It started from the tag's CI run, read the environment's secrets, signed with the
-certificate the workflow names and left `hoard-android-signed`. The signed APK has not
-been installed on a phone.
+certificate the workflow names and left `hoard-android-signed`. Installing that APK on
+a phone has not been seen.
 
 - **What starts it.** `.github/workflows/sign-android.yml` starts when a run of the CI
   workflow ends (`workflow_run`). GitHub runs it from the copy of its file on `main`, with

@@ -1,6 +1,6 @@
 {
   "uniqueId": "rust:libc",
-  "artifactVersion": "0.2.191",
+  "artifactVersion": "0.2.192",
   "name": "libc",
   "website": "https://github.com/rust-lang/libc",
   "licenses": [

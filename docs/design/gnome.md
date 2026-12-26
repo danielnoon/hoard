@@ -365,8 +365,8 @@ renewed.
   listener through the API each time the library becomes ready, so that a port in use
   leaves the library running locally (owner's choice, 2026-12-10, with
   `gnome-share-dialog`; [server.md](server.md#listening)).
-- The app can also pair with other servers; the bundled library is the first entry in
-  its server list.
+- From M3 the app can also pair with other servers; the bundled library is the first
+  entry in its server list.
 
 ## Async
 
@@ -425,8 +425,7 @@ test libraries, and shows a session's change on the owner's desktop within about
 minute ([decision 0078](../decisions/0078-a-development-copy-of-the-gnome-app.md)). It
 is for quick iterations and the owner's feedback. **It is never evidence that something
 works: CI's Flatpak is the check.** How a session runs it is in
-[tooling.md](tooling.md#the-development-copy). Each part below is built by the slice
-named until it is ([roadmap](../ROADMAP.md#development-copy)).
+[tooling.md](tooling.md#the-development-copy).
 
 **The dev profile** (`profile.rs`). A cargo feature `devel` on `hoard-gnome`
 chooses it at build time (owner's choice, 2026-12-17). The code reads it with
@@ -558,7 +557,7 @@ GStreamer's GstPlay, through the gstreamer-play crate, with the runtime's
 `gtk4paintablesink` as the video sink. The media come from a source element of the
 app's own, registered in the process for `hoard://` addresses. It reads the file through
 the core's HTTP client (the thumbnails' client, over the library's socket for the
-bundled library and over TCP for a paired one), with Range requests that carry the
+bundled library and, from M3, over TCP for a paired one), with Range requests that carry the
 device token when there is one
 ([decision 0065](../decisions/0065-gnome-playback-reads-through-the-apps-own-source.md)).
 Player controls are built in the app. Codecs come from the GNOME runtime and its
@@ -812,7 +811,7 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   prints a line to standard error: the frame count, the cost at the median and p95, the frames over 16.7 ms, the
   longest interval between frames and the tile widgets alive. A gap of over a second
   between frames starts a new period and is not counted as an interval. Without the
-  variable nothing is measured. Issue #18's run uses it
+  variable nothing is measured. The built grid was measured with it
   ([below](#grid-measured-on-the-owners-desktop)).
 
 In the spike, tooltips on tiles added no frames over budget.
@@ -865,7 +864,7 @@ frame clock (6,000 px/s, or 40,000 px/s for the fast one). A sweep is a steady
 Frame intervals, which include GPU and compositor time, were 17–28 ms at p95 in the
 256 px runs, up to 64 ms at 512 px and up to 35 ms at `max-columns` 64. Most runs also
 had a few single intervals of 110–240 ms that matched no main-thread cost; their cause
-was not found (issue #18).
+was not found.
 
 Not observed: kinetic scrolling with a touchpad (the desktop has none; the scripted
 flings stand in for it); frame costs under real wheel, scrollbar and keyboard input
@@ -1037,7 +1036,8 @@ header's button, under it, hang one `GtkPopover` between them, from whichever th
 shows. Closing it with nothing unfinished calls `forget_finished`. A batch's end is a
 toast with the window shown and active, otherwise one `GNotification` with the id
 `batch-finished`, so a new batch's replaces the last; its default action and button are
-`app.show-inbox` or, with failures, `app.show-uploads`, and it is withdrawn when the
+`app.show-inbox` or, with failures, `app.show-uploads` (one that says only that files
+were skipped has neither), and it is withdrawn when the
 window becomes active. `quit` asks the question first when files are waiting or
 uploading, bringing the window up to ask, and `quit_now` does what quitting did; closing
 the window asks before it hides when closing quits.

@@ -109,8 +109,8 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Conversion** | The file the server makes, in a format of the set, from a file outside it. It becomes the page's default version. |
 | **Original** | A file as it was added, kept as a version of its own once the server has converted it. The viewer never shows it; the item's menu hands it to another app, and an export writes it. |
 | **Attachment** | A supporting file on an item: subtitles, cover art, lyrics, notes, or any other file. |
-| **Blob** | Stored bytes, identified by their hash. Pages, versions and attachments point at blobs. |
-| **Kind** | What an item fundamentally is: image, animation, video or audio. |
+| **Blob** | Stored bytes, identified by their hash. Versions and attachments point at blobs. |
+| **Kind** | What an item fundamentally is: image, animation, video or audio. The apps' text calls audio a sound; the API and the query language say `audio`. |
 | **Tag** | A named label in a tree. A tag implies all of its ancestors. |
 | **Alias** | An alternate name that resolves to a tag. |
 | **Collection** | A named, nestable group of items. A **regular** collection is hand-curated and ordered; a **smart** collection is a saved query. |
@@ -134,7 +134,7 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Pairing code** | A single-use code, shown as a QR code or a link, that pairs a device. An **invite** is one kind; the other pairs another device to the user who made the code. |
 | **Invite** | A pairing code that creates a user and pairs their first device. |
 | **Sharing** | The switch that opens the server's network listener, so paired devices can reach the library. Not the public share links, which come later. |
-| **Derivative** | Anything generated from a blob: thumbnails, previews, extracted metadata. Always disposable. A conversion is not one: it is a version, stored as a blob. |
+| **Derivative** | A file made from a blob that can be deleted and made again: a thumbnail. A conversion is not one: it is a version, stored as a blob. |
 | **Job** | A unit of background work on the server. |
 | **Slice** | A unit of development work: one plan, one implementation, one review. See [`../../AGENTS.md`](../../AGENTS.md). |
 | **Track** | Up to four slices worked in order by one session on one branch, landing as one pull request. |

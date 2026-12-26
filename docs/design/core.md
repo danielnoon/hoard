@@ -59,8 +59,7 @@ platform, and leaves rendering and navigation to each toolkit.
   [--time-zone <name>]` uploads each file and commits it as an item of its own, and
   `hoard-dev fill <n>` does the same with `n` generated pictures, each different (a
   512 × 384 BMP written by hand, its colours and the number drawn on it from its index),
-  printing `i/n` to stderr every 100, to fill a library for measuring a grid (issue
-  #18);
+  printing `i/n` to stderr every 100, to fill a library for measuring a grid;
   `upload <file> [--resume <id>]`, `upload-options`, `upload-state <id>` and
   `upload-cancel <id>` are the tus calls and the uploader. `hoard-dev seed [--reset]`
   fills a development copy's library with generated media, tags and collections through
@@ -111,8 +110,8 @@ platform, and leaves rendering and navigation to each toolkit.
   Edits to the item the viewer shows (its tags, title, description and field values) are
   built (`vm-item-editing`), as [Editing an item](#editing-an-item) designs them
   ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). Changing an
-  item's state (the Inbox, the Trash) is built (`vm-item-states`), but for what a grid
-  does at it: [An item's state](#an-items-state)
+  item's state (the Inbox, the Trash) is built (`vm-item-states`, `vm-viewer-run`): [An
+  item's state](#an-items-state)
   ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)). Selection and
   slideshow sequencing and timing are added in M3. Each comes after its design slice
   ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
@@ -281,8 +280,8 @@ pub enum ValueProblem {
   because the fields could not be read (which is listed only where the item has it).
   A field of a type this build does not know is left out, as its value is today. It
   does not say what the user's role allows: the abilities do.
-- The details of both apps as they are built show a field only when it has a value,
-  leaving out a field whose `value` is `None`, in the GNOME pane and in Android's.
+- GNOME's editing form has a row for every field, set or not. Its read-only form and
+  Android's details leave out a field whose `value` is `None`.
 - The title and the description stay `Details::title` and `description`, edited by the
   keys `title` and `description`. `ViewerItem::title` follows the title.
 - The custom fields are read once per viewer, again at a `fields_changed` and a
@@ -419,7 +418,7 @@ pub enum StateError {
 
 **What the state gives for it.**
 
-- `ShellState::abilities` gains `triage` (mark triaged, move to the Trash, restore:
+- `ShellState::abilities` has `triage` (mark triaged, move to the Trash, restore:
   `triage`) and `delete_for_good` (delete one trashed item, empty the Trash:
   `empty_trash`). `see_trash` stays, and is the capability `triage` too: they are named
   apart because a screen asks what it means to do. Both follow a `me_changed`.
@@ -437,11 +436,11 @@ pub enum StateError {
   }
   ```
 
-- `ViewerItem` gains `in_inbox` and `trashed`, each `None` from the grid's tile and
+- `ViewerItem` has `in_inbox` and `trashed`, each `None` from the grid's tile and
   until the item is read, then what the library holds. They follow every read of the
   item, so a change of state made anywhere shows in them.
-- `ViewerStatus` gains `Trashed`: the item is read, is in the Trash, and the viewer's
-  grid is not the Trash. It was `Gone`, which is now a 404 alone. Only someone who may
+- `ViewerStatus` has `Trashed`: the item is read, is in the Trash, and the viewer's
+  grid is not the Trash. `Gone` is a 404, or a grid with no item left. Only someone who may
   triage meets it, since for anyone else the library answers a 404 for a trashed item.
   In it `item` keeps its id and title and has no file, and `details` are `None`. A
   notice naming the item reads it again, as for `Gone`, and the viewer is `Ready` once
@@ -568,7 +567,7 @@ start one item late for each item that left before it. So:
   viewer is open, departed items included, as `position` and `count` are, so the
   difference of `tile` and `position` stays what an app may rely on today (Android
   finds a neighbour's tile by it).
-- **`ViewerState` gains `tile_after: Option<u64>`**: the tile the grid will hold for
+- **`ViewerState` has `tile_after: Option<u64>`**: the tile the grid will hold for
   the item once its last viewer is dropped, counting no departed item before it. For
   an item that is itself departed it is the tile that takes its position, or the last
   tile when it was the last. `None` when the grid will hold no item, for a viewer of
@@ -648,7 +647,8 @@ and the count of commands not yet answered, which quitting waits for with the ed
   `SecretStore` trait (`get`, `set`, `remove` by a string key), which Kotlin can
   implement. The core keeps a library's token under `pairing::token_key(id)`, the id
   being the library entry's (below).
-  `MemorySecretStore` serves tests; the developer client keeps its tokens in a JSON file
+  `MemorySecretStore` serves tests and, until issue #72, the GNOME app; the developer
+  client keeps its tokens in a JSON file
   readable by the user only (mode 0600), under each address of the link it paired from,
   since `--server` names an address and it keeps no list of libraries: `tokens.json` in
   its own configuration
@@ -698,7 +698,8 @@ and the count of commands not yet answered, which quitting waits for with the ed
   files use one private helper for the load and the write.
 - <a id="addresses"></a>**A library's addresses.** A paired library has one or more
   addresses, and the core chooses which to use: when the library is first needed, when
-  a request cannot connect or runs out of time, and when the platform calls
+  a request cannot connect or runs out of time, when one is answered 401 over plain HTTP
+  ([Listeners](#listeners)), and when the platform calls
   `HoardCore::network_changed()`. Choosing is
   [auth.md's rule](auth.md#choosing-an-address): every address asked at once through
   `HttpClient::send` with a 3-second limit, the earliest-listed that passed within
@@ -770,10 +771,12 @@ names the Kotlin package. The release profile does not strip
 with its `HttpClient`, its `SecretStore`, the store directory and, on the desktop, a
 client bound to the bundled server's local socket. It owns the runtime and the paired
 libraries, and the view-models that follow hang off it. Making it fails with
-`LibraryError::Failed` for an empty store directory, and, with a bundled client, when
-called inside an async runtime (it reads the bundled server before it answers). The
+`LibraryError::NoAnswer` when the bundled server does not answer, and with `Failed` for
+an empty store directory, one it cannot read, a runtime that does not start, or, with a
+bundled client, a call from inside an async runtime (it reads the bundled server before
+it answers). The
 secret store is never called with the libraries' state locked, so a store that calls
-back into `HoardCore` does not deadlock. The exported surface so far is
+back into `HoardCore` does not deadlock. The exported surface is
 `pairing_link(text)` (`None` for text that is not a pairing link; `Addresses`, the
 normalized addresses the link names, in its order, a repeated one once and the first
 eight at most, so an app can tell a link, and which addresses it may need a permission
@@ -974,7 +977,8 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   `sortable` is every built-in key in `BUILT_IN_KEYS`' order, each a `SortField { key,
   name, kind }` (`name` only for a custom field, which the app names otherwise), then the
   custom fields in the server's order; the fields are read when the grid is made and at
-  each reload, which a `fields_changed` brings. `GridOrder` is
+  each reload; this device's own `fields_changed` brings one, and another device's sets
+  `may_have_changed`. `GridOrder` is
   `Field { key, descending }`, `Random { seed }`, `Collection` and `Trashed { descending
   }`, `hoard_api::Sort` in the core's own type; `own_order` is true in a regular
   collection and `trashed_order` in the Trash, and `set_order` refuses the order a place
@@ -1007,7 +1011,10 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     `collection:<id>`, `tag:<id>`), or with `everywhere` in the whole library (`all`).
     In All and at the two top levels a search is of the whole library whatever
     `everywhere` says. `search` is `None` or a `SearchView { text, everywhere (as in
-    force), check }`: the `QueryCheck` of the text last set. The text is checked at once
+    force), check, answer, results_shown }`. `check` is the `QueryCheck` of the text last
+    set, and `answer` how far it was answered: `Unread` while the text is not good,
+    `Reading`, `Results`, `Refused` when the library found mistakes in it, `Failed` when
+    its first read failed. The text is checked at once
     with the editor's syntax check; while it is `Incomplete` or `Wrong` nothing else
     changes and the last good result stays on screen (the place's items, or an earlier
     search's), its tiles and counts untouched. A good text's first read, page 0 of `GET
@@ -1228,7 +1235,8 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     `tags_changed`, `collections_changed`, `fields_changed` or `me_changed` read it again
     and replace its file and details in place; a failure of that read leaves what is
     shown, and the read stays owed: it is made again at the stream's next event or change
-    of connection, and at `retry()` (owner's choice, 2026-12-18, with `vm-item-editing`, issue #193). A 404 is `Gone` and an item in the Trash `Trashed`, and `next()` and `previous()` still
+    of connection, and at `retry()` (owner's choice, 2026-12-18). A 404 is `Gone` and an
+    item in the Trash `Trashed`, and `next()` and `previous()` still
     move on; a notice naming such an item reads it again, and if it is there and not
     trashed (or the grid is the Trash) the viewer is `Ready` again. The answer to a
     command on the state of the item shown, well or not, reads it again too, with no
@@ -1440,9 +1448,8 @@ Every record and error a view-model exports is its own type, converted from `hoa
 in Rust, and a role or kind this build does not know is `Other`.
 
 The HTTP trait below is the one in `hoard-core`, in its module `http`. The other shapes
-are the ones the `spike-android-bindings` spike ran on the owner's phone (Pixel 11 Pro,
-Android 17, UniFFI 0.33.0, 2026-12-07), simplified: they fix the form, and the slice
-that builds each writes its exact fields and methods. How the library gets into the app is
+are simplified: they show the form, first run on the owner's phone (Pixel 11 Pro, Android
+17, UniFFI 0.33.0, 2026-12-07). How the library gets into the app is
 in [android.md](android.md#building-the-core-in).
 
 ### The HTTP trait
@@ -1548,7 +1555,9 @@ and cancellation on 2026-12-08
   Android's client adds one more: a `GET` or `HEAD` that went out on a kept connection
   and lost it before an answer's head came is sent once more, on a new connection
   ([android.md](android.md#the-http-trait-in-kotlin)). It is safe to repeat, and the
-  server closing an idle connection cannot otherwise be told from it. Every other retry, and every reconnect of a stream, is the core's. (The Android app's
+  server closing an idle connection cannot otherwise be told from it
+  ([decision 0104](../decisions/0104-android-repeats-a-read-on-a-dead-connection.md)).
+  Every other retry, and every reconnect of a stream, is the core's. (The Android app's
   check of a library that does not answer is a request of the app's own, not a retry:
   [android.md](android.md).)
 
@@ -1616,9 +1625,10 @@ and cancellation on 2026-12-08
   and holds the `send`s that match a rule (`hold(method, path_ends_with, At::Send |
   At::Answer)`, before the request goes or after its answer has come back) and, with
   `hold_opens`, the `open`s. Each rule returns a `RequestGate`: `reached(n)` waits for
-  the `n`th request to arrive, `release()` lets one go, `open()` lets every one go,
-  `passed(n)` waits for `n` to have gone; `release()` frees one of several held, not
-  necessarily the earliest. A wait that does not end in `HANG` (60 s) panics, on tokio's timer, so
+  the `n`th request to arrive, `release()` lets the earliest held go, or the next to
+  arrive, `open()` lets every one go,
+  `passed(n)` waits for `n` to have gone. A wait that does not end in `HANG` (60 s)
+  panics, on tokio's timer, so
   the gate is not for `start_paused` tests. They
   are not exported through the bindings.
 - **`OkHttpHttpClient`**, in the Android app, is Android's. How it meets the contract,
@@ -1680,7 +1690,8 @@ shipped app never enables.
   read the head yet, the case's check holds whichever state it is in. A read it means
   to interrupt is started and polled once before the release or drop, which leaves a
   Rust client's read waiting and only launches OkHttp's (see the limits above).
-- Two functions are exported through the bindings:
+- The suite is two functions, exported through the bindings (with `proof_answer`, what a
+  paired library answers `POST /api/prove`, for a test's stand-in library):
 
   ```rust
   pub fn http_contract_cases() -> Vec<String>;
@@ -1747,9 +1758,10 @@ impl Core {
 - `hoard_core::runtime::Core` has this shape: `run` spawns at once and returns the wait;
   a task's failure is `TaskFailed`, which `ClientError` carries as `Internal`;
   `block_on` is for Rust callers with no executor of their own, such as `hoard-dev`.
-  The bindings do not export `Core` yet.
-- A task that panics gives its caller a typed error, `Internal`, carrying the panic's
-  message, and the core goes on (owner's choice, 2026-12-09, over resuming the panic in
+  The bindings do not export `Core`; their entry point is `HoardCore`.
+- A task that panics gives its caller a typed error carrying the panic's message,
+  `Internal` from the API client and `Failed` from the exported view-models, and the core
+  goes on (owner's choice, 2026-12-09, over resuming the panic in
   the caller, which Kotlin would see as an unchecked `InternalException`). A task whose
   runtime stopped under it gives the same error.
 - Cancelling the calling coroutine drops the Rust future; the task was gone 2 ms later.
@@ -1797,8 +1809,7 @@ once when another address is chosen, with no `Retrying` between, and a body sile
 the idle limit has an address chosen again. A 401, or that the library no longer knows
 the device, is `Connection::Unpaired`, which the shell shows as `Ended { DeviceRevoked }`:
 the stream's task and its subscribers stay, and `HoardCore::network_changed()` has it
-tried again. While the stream waits to retry, `network_changed()` ends the wait
-(issue #77).
+tried again. While the stream waits to retry, `network_changed()` ends the wait.
 
 **An answer to any other request says that the server is reachable** (owner's choice,
 2026-12-22). A client of a listed library tells its stream (`events::shared::Answers`)
@@ -1838,7 +1849,8 @@ again, until the server's buffer has moved past it and it sends `reset`.
 `ServerEvent`, or a `Connection` state, which is the shell's one connection fact
 ([interaction.md](interaction.md#the-shell)): `Connecting` (the first attempt, or reachable
 with the stream not open yet), `Connected`, `Retrying`
-(with the error and the wait), `Ended` (with the error). The first update is the
+(with the error and the wait), `Unpaired` (with the error, [above](#listeners)), `Ended`
+(with the error). The first update is the
 state when subscribing, and `next()` gives `None` once `Ended` was read, or once the
 `EventStream` was dropped or its task stopped and every update was read. Updates travel
 on a broadcast channel of 256. A subscriber that falls behind receives

@@ -1,7 +1,7 @@
 # 0021: The HTTP trait's contract, and a suite any implementation can run
 
 - Date: 2026-12-08
-- Status: Accepted
+- Status: Accepted; one exception to sending once is added by 0104
 
 ## Context
 

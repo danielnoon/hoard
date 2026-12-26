@@ -185,7 +185,7 @@ How the app is compiled in each place (owner's choices, 2026-12-09,
   flatpak-toolchain` rewrites it. The module turns off flatpak-builder's stripping and
   debug-information extraction: in CI's first build (2026-12-09) they broke
   `libLLVM.so`, and rustc would not load. The module is removed from the finished app
-  (`cleanup`); the bundle is about 5 MB. The SDK has `nasm`,
+  (`cleanup`); the bundle is about 7 MB. The SDK has `nasm`,
   which rav1e's assembly needs.
 - **Crates** reach the Flatpak build, which has no network, through a sources file that
   `cargo xtask flatpak-sources` writes from `Cargo.lock` just before the build, in CI
@@ -303,7 +303,9 @@ unchanged. A pull request's screenshots and "Not verified" are written as before
 
 ## The check command
 
-`cargo xtask check` runs everything CI runs. Steps run in order and the command stops
+`cargo xtask check` runs the checks CI runs, but for building the Flatpak, testing its
+remote and checking the release APK's version and signature. Steps run in order and the
+command stops
 at the first failure.
 
 CI is where it runs. A development session never runs it, nor any workspace-wide build,
@@ -759,8 +761,9 @@ on an older tip is not checked, and would be signed and published showing 0.0.0.
 
 **Seen on 2026-12-25:** the first signing run, for `v0.1.0` at 4a3ddd1f (run 51753877503).
 It started from the tag's CI run, read the environment's secrets, signed with the
-certificate the workflow names and left `hoard-android-signed`. Installing that APK on
-a phone has not been seen.
+certificate the workflow names and left `hoard-android-signed`. The same day the owner
+removed the debug-signed copy from their phone and installed that APK: it started, and
+paired again.
 
 - **What starts it.** `.github/workflows/sign-android.yml` starts when a run of the CI
   workflow ends (`workflow_run`). GitHub runs it from the copy of its file on `main`, with
@@ -813,8 +816,8 @@ Once, by the owner, in a terminal no session reads. They need `gh`, logged in as
 repository's administrator, and `keytool`, from a JDK; the development container has both.
 Steps 1 to 4 were done on 2026-12-24, and seen through GitHub's API: the environment admits
 the branch `main` alone, and both secrets are the environment's and not the repository's.
-The certificate's fingerprint is in the workflow. That the fingerprint is of the key in the
-secret is shown only by the first signing.
+The certificate's fingerprint is in the workflow, and the first signing showed it to be
+of the key in the secret.
 
 1. Make the environment, and the rule that admits the branch `main` alone:
 
@@ -919,7 +922,7 @@ What it follows, each ecosystem weekly on Monday (owner's choices, 2026-12-08):
 | Ecosystem | Directory | Follows |
 |---|---|---|
 | `rust-toolchain` | `/` | The exact `channel` in `rust-toolchain.toml`; only the version is rewritten |
-| `cargo` | `/` | `Cargo.lock` and the requirements in the `Cargo.toml` files (`versioning-strategy: increase`, so the manifests show the versions in use and major updates are proposed) |
+| `cargo` | `/` | `Cargo.lock`, and a requirement in a `Cargo.toml` file when it does not allow the new version, as for a major update (the default strategy, read in dependabot-core's source on 2026-12-25) |
 | `github-actions` | `/` | The actions in `.github/workflows`, pinned by commit, with the `# vX.Y.Z` comment beside each pin |
 | `gradle` | `/android` | The plugins in `android/build.gradle.kts`, the libraries and the Compose BOM in `android/app/build.gradle.kts`, and the Gradle wrapper |
 
@@ -933,6 +936,13 @@ as an advisory has a fix, outside the schedule; the groups apply to version upda
 (`applies-to` is left at its default), so each security update is a pull request of its
 own. UniFFI is left out of the crates' group, so even its patch updates arrive alone
 (see [below](#pull-requests-that-need-more-than-a-merge)).
+
+**A refused file stops everything.** One value Dependabot does not accept in
+`dependabot.yml` stops every ecosystem. Dependabot checks the file on a pull request that
+changes it, as a check named `.github/dependabot.yml` that `main` does not require: read
+it before merging. On `main` the error is under Insights, Dependency graph, Dependabot.
+For `cargo`, `versioning-strategy` takes only `auto` and `lockfile-only`, whatever GitHub's
+general table of values says (Dependabot's own error, 2026-12-25).
 
 **The Gradle wrapper.** Dependabot finds the wrapper with no configuration. It runs
 Gradle's `wrapper` task, so `gradlew`, `gradlew.bat` and the jar are regenerated, and it

@@ -305,8 +305,8 @@ pub struct GridRange {
     /// offers every field sort and random.
     pub default_sort: String,
     /// The snapshot: when the grid was first read, the newest added date in the place,
-    /// or in a collection's own order the greatest position, or in the Trash's `trashed`
-    /// sort the newest trashed date; or the one the request sent. Send it back with
+    /// or in a collection's own order the greatest position, or in the Trash, in every
+    /// sort, the newest trashed date; or the one the request sent. Send it back with
     /// every later range of the same grid; a reload leaves it out. Null when the place
     /// was empty.
     pub until: Option<i64>,

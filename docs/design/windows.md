@@ -71,9 +71,11 @@ The reasons for keeping that much in Rust:
   to the [HTTP contract](core.md#the-contract), and `HttpClient` and `ResponseBody` are
   async foreign traits, called at every chunk: the part of a third-party generator
   least worth leaning on. The listeners are foreign traits too, but plain ones.
-- Supervising the server is logic with tests. The GNOME app has it in Rust, with its
-  readiness probe ([gnome.md](gnome.md#starting-and-watching-the-server)), written
-  against GLib and Unix; what the two apps can share is for the slice to find.
+- Supervising the server is logic with tests. The GNOME app has it in Rust: its rules as
+  a state machine that knows nothing of GTK or processes (`supervisor.rs`), its process
+  and readiness probe written against GLib and Unix
+  ([gnome.md](gnome.md#starting-and-watching-the-server)). What the two apps can share is
+  for the slice to find.
 
 With this split the C# side never calls the server itself and holds no token.
 
@@ -118,6 +120,11 @@ A full-trust packaged desktop app, with Windows App SDK as a framework dependenc
 
 - **Its identity** is assigned by the Store when the name is reserved. `dev.beaw.Hoard`
   stays the application ID everywhere else.
+- **Its version** is the release tag's, as the other apps' are, read from the `VERSION`
+  file ([tooling.md](tooling.md#the-version-a-build-shows),
+  [decision 0103](../decisions/0103-the-version-shown-comes-from-the-release-tag.md)). A
+  package's version is four numbers: how it is made from the tag, and what a build that
+  is not a release carries, is `spike-windows-package`'s to settle.
 - **`runFullTrust`** is a restricted capability, justified to the Store at submission.
 - **The package holds** the app, `hoard-server.exe`, `ffmpeg.exe`, `ffprobe.exe` and
   their libraries, as files.
@@ -183,8 +190,8 @@ means (owner's choice, 2026-12-23, over a Windows service):
 
 - Opening the app makes sure the server is running.
 - Closing the window leaves the app in the notification area, supervising the server
-  as its child, when its Run in background setting is on. With it off, closing the
-  window stops the server and quits.
+  as its child, when its Run in background setting is on. With it off, or while the
+  library is stopped, closing the window stops the server and quits.
 - The tray icon opens the window and has Quit Hoard, which stops the server cleanly
   ([windows-screens.md](windows-screens.md#background-and-quitting)).
 - Starting the app again reaches the running one: one instance per Windows user.

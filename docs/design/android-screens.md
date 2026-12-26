@@ -23,13 +23,12 @@ copy.
 - **Components** are Compose Material 3 1.5 with Compose 1.13 (the BOM of December
   2026), unless another library is named. A part with no stock component is called
   **custom**, with what it is made of. A component that is still experimental in that
-  release is marked so, and [Left to the slices that build it](#left-to-the-slices-that-build-it)
-  says what happens if it cannot be used.
+  release is marked so ([What building it found](#what-building-it-found)).
 - **Sizes** are in dp. **Width** always means the width of the app's window, which on a
   phone is the screen and on a tablet, a folded-out phone or a desktop may be any part
   of it.
-- **Copy** is starting copy. Each string enters the strings catalog with the slice that
-  builds its screen and may be polished there ([strings.md](strings.md)). It follows
+- **Copy** is starting copy. Each string is in the strings catalog
+  ([strings.md](strings.md)). It follows
   Material's writing guidance: sentence case everywhere, headings and buttons
   included; no full stop at the end of a label or of a body that is one sentence; no
   ellipsis on a button or a menu item. Where the GNOME app says the same thing it uses
@@ -256,8 +255,10 @@ Top bar: back, "Pair with this library?". Then:
 | Pair | `Button`, filled, full width, at the bottom | Pair |
 
 - Pair is unavailable while the name is empty. While it works the button shows a
-  progress ring in place of its label and the field is read-only.
-- On success the app shows the library at All. Pairing from the account list switches
+  progress ring in place of its label and the field is read-only, and back does nothing
+  until the library answers, so that a used code is not lost.
+- On success the app shows the library: a new one at All, one paired again where it was
+  left. Pairing from the account list switches
   to the new library.
 - A device name the library refuses is said under the field ("Home library can’t use
   that name. Try another.") and the code stays unused
@@ -586,7 +587,8 @@ Pictures: [search](mockups/android/search.png).
   eight `ListItem`s. A row has `sell` for a tag and no icon for a field, the
   completion with the typed part in bold, a dimmed second part (a tag's parent as "in
   anatomy"; "also called sketchbook" when another name matched), and at its end how
-  many items carry the tag. A tap completes the word and adds a space.
+  many items carry the tag. A tap completes the word and adds a space, but none after a
+  field's colon.
 - **Nothing typed** (4): the heading "Recent" with a text button "Clear", then the last
   ten searches made in this library on this phone, newest first, each with `history`.
   A tap runs one again in the place and scope it was made in, whatever place search was
@@ -649,7 +651,7 @@ parts:
   the end from 840 dp.
 
 Opening a tile grows its thumbnail into the page (moved by hand from the tile, which
-stays drawn under the viewer; [Left to the slices](#left-to-the-slices-that-build-it)),
+stays drawn under the viewer; [What building it found](#what-building-it-found)),
 and leaving shrinks the picture back into its tile, with the grid
 scrolled so that tile is in view; a [state page](#the-viewers-states) fades in place
 instead. The thumbnail is shown at once, enlarged, and the
@@ -708,8 +710,8 @@ the media on a gradient, under the status bar:
 - Moving to another item starts it fitted, stops what was playing and starts the new
   item if it is a video or a sound.
 - An animated image plays in a loop, with no controls, and is otherwise a picture.
-- An item of several pages shows its first page in M2, and its details list the rest
-  ([interaction.md](interaction.md#gnome-the-m2-flows)); the paged viewer is M4's.
+- An item of several pages shows its first page in M2, and its details say how many it
+  has ([interaction.md](interaction.md#gnome-the-m2-flows)); the paged viewer is M4's.
 
 ### Video
 
@@ -797,7 +799,8 @@ video or a sound:
   read notifications). It carries the title, the library's name, the cover as a picture,
   the play state and the position, and never a file's address, the library's address or
   the device's token; the cover is fetched by the app, never by a link handed to the
-  system. A controller coming through it may play, pause and seek, and nothing else; only
+  system. A controller coming through it may play, pause, seek and stop, and nothing
+  else; only
   the app itself gets more from the session (owner, 2026-12-15;
   [decision 0069](../decisions/0069-android-media-session-publishes-only-what-anyone-may-read.md)).
 - The player lives in a `MediaSessionService` declared for media playback, which is
@@ -842,8 +845,8 @@ The contents are one composable, scrolling as one:
 |---|---|
 | (no heading) | The title, in the title style; the description under it. A part the item lacks is left out |
 | Tags | A wrapping row of `AssistChip`s: `sell` and the name. A long press, or a pointer resting on it, shows the tag's whole path |
-| Collections | The same, with `folder` or `filter_alt` and the path as "Reference › Anatomy" |
-| Fields | A `ListItem` for each field that has a value, the built-in ones included (Rating as five `star`s, filled up to the rating; Source, Created, Added as "2 Dec 2026, Daniel"): the name at the start, the value at the end. A long press copies the value. A field the core gives a link opens it in the browser (a source or web address written without its scheme with `https://`); no other value opens |
+| Collections | The same, with `folder` and the path as "Reference › Anatomy"; a smart collection's `filter_alt` waits for the core to say which are smart (issue #241) |
+| Fields | A `ListItem` for each field that has a value, the built-in ones included (Rating as five `star`s, filled up to the rating; Source, Created, Added as "2 Dec 2026, Daniel"): the name at the start, the value at the end. A long press copies the value, but not a rating's stars. A field the core gives a link opens it in the browser (a source or web address written without its scheme with `https://`); no other value opens |
 | File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or a sound, Original for an item whose file the library converted ("JPEG XL, 3.1 MB", the size alone when the type has no name; the first page's). An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many |
 
 - A chip goes to that tag or collection as a place, over the viewer; back from there
@@ -1031,8 +1034,7 @@ A screen with a top bar (back, "About Hoard"):
 
 Material Symbols, outlined, as vector drawables in the app (the `material-icons-extended`
 library is no longer updated and is not used). The filled form is used for the chosen
-item of the navigation bar or rail and for a rating's stars. Each is added by the slice
-that first draws it:
+item of the navigation bar or rail and for a rating's stars. They are:
 
 `arrow_back`, `arrow_upward`, `broken_image`, `bug_report`, `check`, `chevron_left`,
 `chevron_right`, `close`, `cloud_off`, `content_copy`, `content_paste`, `delete`,
@@ -1060,32 +1062,14 @@ without a code and without blame.
 | Pairing | The library answered in a way Hoard did not understand; This device couldn’t save the pairing |
 | Fetching a file for another app | The device has no room left; The library did not answer |
 
-## What this adds to what the core and the server are asked for
+## What building it found
 
-Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
+Each was settled with the real component, unless it says that it is still to be seen.
 
-| Of | What |
-|---|---|
-| `vm-shell` | The connection tells apart a library that does not answer from one that answers and refuses this device's token, so the app can say "This device is no longer paired". The version of the library being shown, for About. The user's role in each paired library, kept with its entry and refreshed when the library is shown, so Settings can say it of a library that is not being shown; until one is known the line is "You are Daniel". Renaming this device says when the library refused the name, apart from not answering |
-| `vm-search` | The recent searches it already keeps are the last ten submitted in each library, each with its scope, the same text listed once, with a command that forgets them |
-| `vm-item` | A file's type's name ([the desktop asks the same](gnome-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)) |
-| `vm-formats` | For an item whose file the library converted, its original: where to fetch it, its name, its type's name and its size |
-| `vm-libraries` | Nothing new for pairing: looking at a code says which paired library pairing would replace, if any (`replaces`), which is "already paired". What Settings needs beyond it is `vm-shell`'s row, since this slice is built |
-| The strings catalog | A text in sentence case, GNOME's capitals derived from it, with an override where the rule is wrong ([strings.md](strings.md#capitals); settled in `android-foundation`) |
-| The Android app | Tile size, whether the details are open and Repeat belong to the app and are kept in Android's own preferences, which need no library. A slice that wants one for it asks, as for any dependency |
-| `android-release-build` | Google Play asks for a declaration for `ACCESS_LOCAL_NETWORK` from apps that target Android 17 |
-
-## Left to the slices that build it
-
-Each is a fact to find with the real component, not a decision about what a person
-sees. A slice that finds the design cannot be built as written stops and says so.
-
-- **Experimental in Material 3 1.5:** `ModalBottomSheet` and `BottomSheetScaffold`
-  (the sheets), `TooltipBox` (tooltips), and the search bar's own scroll behaviour,
-  which belongs to `AppBarWithSearch`. Each is used behind an opt-in if it is still
-  experimental when its slice is built. If the search bar cannot be made to slide away
-  without `AppBarWithSearch`, a nested scroll connection moves it by hand. Material's
-  adaptive pane scaffolds are experimental too and are not used: the details pane is a
+- **Experimental in Material 3 1.5:** `ModalBottomSheet` (the sheets) and `TooltipBox`
+  (tooltips) are used behind an opt-in. The search bar is moved by hand through a nested
+  scroll connection (`BarScroll.kt`), not by `AppBarWithSearch`. Material's adaptive pane
+  scaffolds are not used: the details pane is a
   `Row`.
 - **The details sheet that is not modal** (`android-details`, emulator, 2026-12-15). Custom,
   over `AnchoredDraggable` (`DetailsPanel.kt`): anchors `Closed`, `Half` (from 480 dp high)
@@ -1360,7 +1344,7 @@ source or the page says. What was observed on a phone is in
   this permission on the emulator (API 37), as for others.
 - That no phone maker's app answers a scanning intent.
 - What a media session shows without the notification permission.
-- A pager with 100,000 pages; Telephoto's behaviour at a zoomed edge inside a pager.
+- A pager with 100,000 pages.
 - material.io's pages were read through a browser on that date, where
   [interaction.md](interaction.md#findings-that-bear-on-this) could not read them on
   2026-12-08.

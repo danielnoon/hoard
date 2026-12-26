@@ -55,14 +55,14 @@ What this makes easy, what it makes hard, what must be watched.
 | [0011](0011-avif-kept-after-measurement.md) | AVIF stays after measurement, at 256 and 512 px, speed 8, quality 70 | Accepted |
 | [0012](0012-streamed-responses-are-pulled.md) | The core pulls a streamed HTTP response; the platform does not push it | Accepted |
 | [0013](0013-local-network-permission-when-needed.md) | The Android app asks for the local-network permission only for a local server | Accepted; when the prompt comes for a code of several addresses is set by 0080 |
-| [0014](0014-grid-fetched-by-position.md) | Grid contents are fetched by position, with a total count; other lists keep cursors | Accepted |
+| [0014](0014-grid-fetched-by-position.md) | Grid contents are fetched by position, with a total count; other lists keep cursors | Accepted; what it says of other lists is superseded by 0105 |
 | [0015](0015-grid-own-selection-model.md) | The GNOME grid has its own bitset selection model, not GtkMultiSelection | Accepted |
 | [0016](0016-app-design-before-app-code.md) | Each app's screens and interaction are designed and approved before they are built | Accepted |
 | [0017](0017-strings-in-a-toml-catalog.md) | Strings live in a TOML catalog edited by hand, with no export or apply | Accepted |
 | [0018](0018-dependabot-keeps-pins-current.md) | Dependabot keeps the pinned versions current | Accepted |
 | [0019](0019-adapters-without-a-screen-are-not-gated.md) | A platform adapter that draws no screen is not held by the design gate | Accepted |
 | [0020](0020-dependabot-security-updates-on.md) | Dependabot security updates are on as well as version updates | Accepted |
-| [0021](0021-the-http-contract.md) | The HTTP trait's contract, and a suite any implementation can run | Accepted |
+| [0021](0021-the-http-contract.md) | The HTTP trait's contract, and a suite any implementation can run | Accepted; one exception to sending once is added by 0104 |
 | [0022](0022-whitespace-may-follow-a-negation.md) | In a query, whitespace may follow a negation's `-` | Accepted |
 | [0023](0023-mockups-are-html-rendered-to-png.md) | Mockups are HTML and CSS, rendered to PNG beside their sources | Accepted |
 | [0024](0024-gnome-m2-gains-search-and-sharing.md) | The GNOME app of M2 has text search and a small sharing dialog | Accepted |
@@ -111,6 +111,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0067](0067-the-gnome-viewers-wheel-steps-through-items-by-default.md) | The GNOME viewer's scroll wheel steps through items by default, with Zoom a choice in Preferences | Accepted |
 | [0068](0068-a-double-click-in-the-viewer-is-fullscreen.md) | A double-click in the GNOME viewer is fullscreen on every item; Ctrl+1 shows 100 % | Accepted |
 | [0069](0069-android-media-session-publishes-only-what-anyone-may-read.md) | Android's media session publishes only what anyone may read | Accepted |
+| [0070](0070-ci-pulls-nothing-from-docker-hub.md) | CI pulls nothing from Docker Hub | Accepted |
 | [0071](0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md) | Hoard takes only media, in a fixed set of formats; the server converts into it and keeps the original | Accepted |
 | [0072](0072-a-decoder-that-fails-on-a-file-says-so.md) | A decoder that fails on a file says so: "Can't play", with no Try again | Accepted |
 | [0073](0073-the-android-connection-banner-sits-above-the-bar.md) | Android's connection banner sits above the bar, its colour under the status bar | Accepted |
@@ -144,3 +145,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0101](0101-the-flatpak-remote-is-restored-against-a-record.md) | The Flatpak remote is restored from its address, against a record in the deployment | Accepted |
 | [0102](0102-ci-signs-the-android-release-on-a-tag.md) | CI signs the Android release when a `v*` tag is pushed, and it ships for `arm64-v8a` alone | Accepted |
 | [0103](0103-the-version-shown-comes-from-the-release-tag.md) | The version Hoard shows comes from its release tag, and any other build says `dev` | Accepted |
+| [0104](0104-android-repeats-a-read-on-a-dead-connection.md) | Android's HTTP client repeats a read once when its kept connection was dead; an exception to 0021 | Accepted |
+| [0105](0105-no-list-uses-a-cursor.md) | No list uses a cursor; changes what 0014 says of lists that are not grids | Accepted |

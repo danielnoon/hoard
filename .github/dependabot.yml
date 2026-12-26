@@ -17,15 +17,15 @@ updates:
       interval: weekly
       day: monday
 
-  # Cargo.lock, and the requirements in the Cargo.toml files (raised, so the manifests
-  # show the versions in use and major updates are proposed at all). UniFFI stays out of
-  # the group: any update to it changes the generated Kotlin and is taken as a slice.
+  # Cargo.lock, and a requirement in a Cargo.toml when it does not allow the new version,
+  # as for a major update. That is the default; `versioning-strategy: increase` is refused
+  # for cargo, and one refused value stops every ecosystem in this file. UniFFI stays out
+  # of the group: any update to it changes the generated Kotlin and is taken as a slice.
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
       day: monday
-    versioning-strategy: increase
     groups:
       crates:
         update-types: [minor, patch]

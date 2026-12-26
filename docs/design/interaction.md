@@ -282,6 +282,8 @@ The same rules in every app; the pictures are
 - **The library cannot be reached:** with nothing on screen yet, a full page says so
   with a button to try again. With a grid already shown, the grid stays and a banner
   sits across its top until the connection is back; the app keeps trying by itself.
+- **The library no longer accepts this device:** the app says so in place of the grid. It
+  tries again only when the network changes or the library is paired again.
 - **A file that will not decode**, though its format is in the set (a damaged file, a
   video too heavy for the device, a desktop without its codecs), says so, names the
   format where it knows it, and offers the file to another app. It is a failure, not an
@@ -394,7 +396,7 @@ from the narrowest window to the widest, its states and its copy are in
   window wide enough for it (5), and view options (6), under the stock sort icon (`view-sort-descending-symbolic`), not
   one that reads as a filter.
 - **Foot of the sidebar:** the progress of uploads, only while there are any.
-- **A narrow window** hides the sidebar until it is asked for, and under 500 px turns
+- **A narrow window** hides the sidebar until it is asked for, and under 500 sp turns
   the search entry into a button ([gnome/narrow](mockups/gnome/narrow.png)).
 
 ### Browsing a grid
@@ -410,12 +412,15 @@ Purpose: look through a place and open something.
 - **A click opens the item.** Selecting is a mode that M3 adds (Ctrl+click, Shift+click,
   a rubber band); the gaps between tiles are wide enough to start a rubber band in. M2
   has nothing to do with a selection and draws none.
+- **A tile's menu** has Open, Details, Copy, Open in Another App, Open Original in Another
+  App where there is one, and what acts on the item's state; a folder's has Open.
 - View options ([gnome/view-options](mockups/gnome/view-options.png)): the sort field,
   its direction, tile size.
 
 | Do this | With |
 |---|---|
 | Open the focused item or folder | Enter, or a click |
+| Open it with the details shown; copy it; its menu | Alt+Enter; Ctrl+C; Menu or Shift+F10, or a right click |
 | Move focus | Arrow keys, Home, End, Page Up, Page Down |
 | Up to the parent place | Alt+Up, or the path bar |
 | Back, forward | Alt+Left, Alt+Right, the mouse's back and forward buttons |
@@ -425,6 +430,7 @@ Purpose: look through a place and open something.
 | Add files; with options; a new collection | Ctrl+O; Shift+Ctrl+O; Shift+Ctrl+N |
 | Paste files or a picture | Ctrl+V, with focus anywhere but a text field |
 | Move the focused item to the Trash; mark it as triaged, in the Inbox | Delete; Ctrl+M |
+| Delete the focused item for good, in the Trash (asks first) | Delete |
 | Main menu; shortcuts; preferences | F10; Ctrl+?; Ctrl+comma |
 
 States: [gnome/grid-states](mockups/gnome/grid-states.png). The one that is GNOME's
@@ -471,7 +477,8 @@ with both ([gnome/item-actions](mockups/gnome/item-actions.png) (5 to 7);
 | First, last | Home, End |
 | Details | F9 |
 | Add tags | Ctrl+T: the details open and the focus is in their tag entry |
-| Move to Trash | Delete, with the focus outside the details |
+| Move to Trash; for an item in the Trash, delete for good (asks first) | Delete, with the focus outside the details |
+| Copy the item | Ctrl+C |
 | Mark as triaged | Ctrl+M, with the focus anywhere, the details included |
 | Fullscreen | F11; a double-click on the media; on a video also F |
 | Zoom a picture | Ctrl+scroll or pinch at the pointer, or the wheel alone when Preferences gives it to zoom; Ctrl+Plus, Ctrl+Minus; Ctrl+0 fits; Ctrl+1 shows it at full size; dragging pans |
@@ -490,7 +497,7 @@ with both ([gnome/item-actions](mockups/gnome/item-actions.png) (5 to 7);
 - A sound's embedded cover becomes its cover attachment when it is added. Attaching a file
   by hand arrives in M3. Until then a sound without an embedded cover shows the
   placeholder, and the subtitles menu lists only tracks the video file itself carries.
-- An item of several pages shows its first page in M2, and its details list the rest.
+- An item of several pages shows its first page in M2, and its details say how many it has.
   The paged viewer is M3's.
 - Closing the window stops playback.
 - **Details** ([gnome/viewer-details](mockups/gnome/viewer-details.png)): a side pane
@@ -578,8 +585,8 @@ Inbox is for.
 
 ### Sharing, and adding a device
 
-Purpose: let the Android app of M2 pair with the desktop's library. Pulled forward from
-M3 ([decision 0024](../decisions/0024-gnome-m2-gains-search-and-sharing.md)).
+Purpose: let the Android app pair with the desktop's library ([decision
+0024](../decisions/0024-gnome-m2-gains-search-and-sharing.md)).
 
 Share With Other Devices, from the main menu
 ([gnome/share](mockups/gnome/share.png)):
@@ -718,7 +725,8 @@ The viewer is a screen of its own, edge to edge
 - The menu in the bar holds Open in another app and, for an item whose file the library
   converted, Open original in another app.
 - **Video** ([android/viewer-media](mockups/android/viewer-media.png)): the menu holds
-  subtitles, speed and audio track (6). Turning the phone turns the video, and a button
+  subtitles, speed, audio track (6) and Repeat. Turning the phone turns the video, and a
+  button
   turns it without turning the phone (4).
 - **Sound:** cover or placeholder, title, the same controls (10).
 - A sound, and a video's sound, keep playing with the screen off or the app in the
@@ -835,7 +843,9 @@ For the sidebar or navigation bar, and for anything that is true of the whole li
   item's tags and fields, make a tag, make a collection, see the Trash, triage, delete
   for good, administer), so that absent controls are absent.
 - The Inbox's count. The top-level collections: id, name, regular or smart.
-- The connection: reachable, or lost and retrying. One fact, shown by every screen in
+- The connection: connecting, connected, lost and retrying, or ended, because the library
+  no longer accepts this device (tried again when the network changes) or refused it for
+  another reason. One fact, shown by every screen in
   its own way. While retrying, which of the library's addresses the platform held back.
   That the bundled server has stopped is the desktop app's to know, since
   the app supervises it ([gnome.md](gnome.md#the-bundled-servers-lifetime),
@@ -927,7 +937,7 @@ place and scroll position last shown, per library (the app asks for them at star
 says when to keep them); the order per place; the ten most recent searches per library,
 kept when the app asks, newest first, offered with their place and scope (Android). The
 store is a platform seam beside secure
-storage ([core.md](core.md#platform-seams)); `vm-shell` is the first slice to need it.
+storage ([core.md](core.md#platform-seams)).
 
 Selection is not here in M2. It is added in M3, with the
 [open questions](README.md#open-questions) that belong to it.
@@ -982,8 +992,10 @@ Selection is not here in M2. It is added in M3, with the
 - Accepts files, and folders read through to their files, in any mix, with: the
   collection being shown if it is a regular one, and the options of Add With Options
   (tags, some of which may not exist yet; collections; as one item from M3). A pasted
-  picture has no name; the app gives it one. A folder's files are taken by name, with
-  names starting with a dot left out.
+  picture has no name; the app gives it one. A folder's files are taken by name: names
+  starting with a dot and symlinked folders are left out, and a file whose extension is
+  not a picture's, a video's or a sound's is passed over and counted. A file given on its
+  own is always sent.
 - For Add With Options: the regular collections as a tree to choose from.
 - Per file: name, size, and a state: waiting; uploading, with progress; being
   processed, from its commit until its item is ready (a new item, or one already in
@@ -1022,11 +1034,15 @@ that would interrupt one.
   device names there; which is active; switch; rename this device; forget, which also revokes this device's token
   when the library can be reached. On a desktop the bundled library is the first and
   needs no pairing. The list may hold no bundled library, as on a Windows app that only
-  connects, and gain one later; it says of each library whether it is reachable, and
-  tells one that no longer accepts this device from one that does not answer.
+  connects, and gain one later. It marks a library whose token this device no longer
+  holds. The connection's state is known only for the library shown; the Windows app asks
+  for the others' too
+  ([windows-screens.md](windows-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)),
+  which is not built.
 - Pairing (Android M2, and Windows by link alone): take a scanned code or a link; **look at it without using it**,
   which asks the library (library name, user, role, whether it adds a user or a device,
-  when it runs out; the addresses are in the code, and the look says which answered);
+  when it runs out; the addresses are in the code, the look says which answered, and
+  which paired library pairing would replace, if any);
   pair with a device name. Looking and
   pairing each end well or as one of: used, expired, not a Hoard code, no answer, the
   app or the library too old; pairing also: device name taken or not valid. Whether the
@@ -1040,47 +1056,10 @@ that would interrupt one.
   app draws the QR) with the time it runs out; a new one replaces it when it is used or
   runs out, or when asked for. The screen learns which device used a code.
 
-### The cut of the view-model slices
-
-The view-model slices of M1 ([roadmap](../ROADMAP.md#done)) were cut from this file:
-
-| Slice | Holds |
-|---|---|
-| `vm-shell` | The shell |
-| `vm-library` | A grid of a place |
-| `vm-search` | A grid's search and its scope |
-| `core-query-editing` | Validation of a query text, and suggestions |
-| `vm-item` | The viewer and details |
-| `vm-upload-queue` | The upload list |
-| `vm-libraries` | The paired libraries and pairing |
-| `vm-sharing` | Sharing with add-a-device |
-
-M2 adds `vm-item-editing`: the viewer's edits, cut from
-[Editing in the details](#editing-in-the-details) and [The viewer](#the-viewer); and
-`vm-item-states` and `vm-viewer-run`: the commands that change an item's state with
-what the shell and the viewer say of it, and the grid under an open viewer, cut from
-[Acting on an item's state](#acting-on-an-items-state).
-
-## What this asks of other slices
-
-| Of | What |
-|---|---|
-| `sharing` | The bundled server's listener can be opened and closed while it runs. A listener that cannot be opened reports why |
-| `pairing` | A request reads a code without consuming it: the library's name, the user and the role it carries. An unreachable server does not consume it. The device that made a code can learn when it runs out, that it was used, and the name of the device that used it, or that it has expired. The link form is one Android can hand to the app: a verified web link needs a domain the project controls, which a self-hosted server does not have, so the link uses a scheme of the app's own; any installed app can claim such a scheme, which the slice weighs against the code being single-use and short-lived. |
-| `sharing` | A library has a name a person recognises, reported with the server's information (owner, 2026-12-08: this slice's, not `server-skeleton`'s). Until Library Settings (M3) can change it, it is taken from the host's name |
-| `items-api` | A place's children with their item counts, by position, apart from its items; the item count; items by position in a given order, each with kind, thumbnail, badge data and the value it is sorted by; one item by its id; the orders a place offers. A grid that is reloaded keeps its place, and ranges fetched after the library changed do not shift what is already shown: built as the snapshot in [server.md](server.md#grids), for items; children come with `tags` and `collections` |
-| `item-model` | An item in the Trash records when it was trashed, which the Trash's order needs |
-| `search-execution` | A query that fails against the schema (an unknown key, a value of the wrong type) is reported with the span of text and a typed reason. A query runs within a scope: a collection or tag and everything beneath it, the Inbox, or everywhere. The scope can be written as query text, which saving a search needs; the Trash has no key yet ([search-and-viewing.md](search-and-viewing.md#query-language)). A random order repeats from a seed, or a grid fetched by position cannot use it. Built as `GET /api/search` in [server.md](server.md#search), its mistakes as `invalid_query`; a scope written as query text is a tag, an `in:` or `is:inbox`. The random order is `sorting`'s, built as `random:<seed>` ([server.md](server.md#grids)) |
-| `query-parser` | An error carries the span of text it is about and a typed reason, which each app puts into words from the strings catalog. An unfinished query (a quote not closed, a key with no value yet) is told apart from a wrong one |
-| `derivatives` | A grid thumbnail is the whole picture, cut to 2:1 from its middle when it is longer than that. The viewer enlarges it while the file loads |
-| `ingest-commit` | An add names a collection as well as tags; a tag it names that does not exist yet is made with the commit; a duplicate reports the existing item's id and applies the add's tags and collections to it |
-| `event-stream` | Change notices are enough to tell whether a given grid may have changed, to update an item on screen in place, and to tell a change this device made from another's: built as `items_changed` in [server.md](server.md#events), naming the items, the places they were in before or are in after, and the device that made the change |
-| `items-ready`, `upload-waits-ready` | A new item is in no grid, search or count until it is ready (its file read and its thumbnail made, or found impossible), and the device that added it hears when it is ready, so a grid needs no thumbnail state and the upload list shows the wait ([decision 0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)) |
-
 ## Findings that bear on this
 
-Read on 2026-12-08, for libadwaita 1.10 (GNOME 51) and Compose Material 3 1.5. Each is
-a fact the app design slices start from, not a decision. What the GNOME app's design
+Read on 2026-12-08, for libadwaita 1.10 (GNOME 51) and Compose Material 3 1.5. Each is a
+fact a design slice starts from, not a decision. What the GNOME app's design
 found beyond these is in [gnome-screens.md](gnome-screens.md#findings-this-rests-on).
 
 **GNOME**

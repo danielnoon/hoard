@@ -1,9 +1,10 @@
 # Strings
 
-Every piece of user-facing text lives in one catalog in the repository,
+Every piece of the apps' user-facing text lives in one catalog in the repository,
 `strings/catalog.toml`, and each platform's string files are generated from it
-([decision 0017](../decisions/0017-strings-in-a-toml-catalog.md)). English only for now,
-structured so other languages can be added.
+([decision 0017](../decisions/0017-strings-in-a-toml-catalog.md)). The server's command
+line writes its English in its own code, and the desktop file repeats the app's name.
+English only for now, structured so other languages can be added.
 
 ## Editing copy
 
@@ -12,8 +13,8 @@ structured so other languages can be added.
 3. Commit the catalog and the generated files together.
 
 `cargo xtask check` runs a `strings` step first. It fails when the catalog breaks a rule
-below, or when a generated file differs from what the catalog generates; the message
-names the key or the file and says to run `cargo xtask strings`.
+below, naming each key and what is wrong with it, or when a generated file differs from
+what the catalog generates, naming the file and saying to run `cargo xtask strings`.
 
 There is no export or apply: the catalog is meant to be edited by hand.
 
@@ -47,7 +48,7 @@ other = "Added {tag} to {count} items"
 | `one`, `other` | The string's two English plural forms, instead of `text` |
 | `label` | `true` for a heading, a button, a menu item or a tooltip: raised to title case where the platform uses it ([below](#capitals)); on a plural, both forms are raised |
 | `dialog` | `true` for a label that opens something asking for more before the action is done: GNOME adds an ellipsis, and Windows will |
-| `gnome`, `android`, `windows` | That platform's form, in place of the one derived from `text`, where the rule is wrong |
+| `gnome`, `android`, `windows` | That platform's form, in place of the one derived from `text`, where the rule is wrong. `windows` is not built yet ([below](#the-windows-file)): the check refuses it |
 
 Rules the check enforces:
 

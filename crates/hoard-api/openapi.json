@@ -4058,7 +4058,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The snapshot: when the grid was first read, the newest added date in the place,\nor in a collection's own order the greatest position, or in the Trash's `trashed`\nsort the newest trashed date; or the one the request sent. Send it back with\nevery later range of the same grid; a reload leaves it out. Null when the place\nwas empty."
+            "description": "The snapshot: when the grid was first read, the newest added date in the place,\nor in a collection's own order the greatest position, or in the Trash, in every\nsort, the newest trashed date; or the one the request sent. Send it back with\nevery later range of the same grid; a reload leaves it out. Null when the place\nwas empty."
           }
         }
       },

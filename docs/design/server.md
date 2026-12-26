@@ -14,7 +14,8 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 The log goes to standard error, one line per event, which the app that supervises the
 server keeps. The server logs starting (with the library, its ID, the socket, the
-network listener's addresses or `off`, and the version), opening and closing the network
+network listener's addresses, `on` when it has none to report or `off`, and the version),
+opening and closing the network
 listener, stopping and failures; per-request logging comes with the first slice that
 needs it.
 
@@ -37,8 +38,9 @@ its mode.
   `b3:<hash>` (BLAKE3, with the algorithm in the ID so another can be added), and
   `blobs/held/`, where [reconcile](#jobs) keeps for 30 days a file that no row names.
 - `derivatives/`, mode 0700, made when the library opens (`hoard_server::thumbnails`):
-  `thumbnails/<2 hex>/<64 hex>-256.avif` and `-512.avif`, named by the blob they were made
-  from, in 256 folders as the blob store's, and `tmp/`, where a write is staged and which
+  `thumbnails/<2 hex>/<64 hex>-256.avif` and `-512.avif`, named by the blob of the
+  version they stand for ([Derivatives](#derivatives)), in 256 folders as the blob
+  store's, and `tmp/`, where a write is staged and which
   opening empties. Disposable; can be deleted and regenerated.
 - `uploads/`, mode 0700, made when the library opens: one file per [upload](#uploads),
   named by its ID, holding the bytes that have arrived. A finished upload stays until it
@@ -258,8 +260,8 @@ only be a generic parameter on everything that uses the store (owner's choice,
 2026-12-08).
 
 The one operation that shows a path is `BlobStore::local_path(&BlobId) -> Option<PathBuf>`
-(`probe-and-metadata`, owner's choice, 2026-12-09): the stored file, for a program
-outside the process, `ffprobe` and later `ffmpeg`, to read; `None` when nothing is stored
+(owner's choice, 2026-12-09): the stored file, for a program outside the process,
+`ffprobe` or `ffmpeg`, to read; `None` when nothing is stored
 under the ID. The caller only reads it. A backend that is not the local disk would stage a
 temporary copy here and the callers would not change.
 
@@ -267,7 +269,7 @@ temporary copy here and the callers would not change.
 
 - **The file is stored before the row that names it commits.** An item's version row is
   written after `finish` or `adopt` returns, in the transaction that creates the item. A
-  blob with no row is harmless leftover, which the reconcile job of `trash-purge` finds;
+  blob with no row is harmless leftover, which the [reconcile](#jobs) job finds;
   a row with no blob is a bug.
 - **Whether a blob may be removed is decided against the database**, by the `purge` and
   `reconcile` jobs, by the request that deletes [one trashed item](#trash) and by the
@@ -286,8 +288,9 @@ temporary copy here and the callers would not change.
   database's writer, never after.
 - **The `blobs` table exists** (migration 0006): the store is files only (owner's choice,
   2026-12-08), so the table that names blobs is the database's, not the store's. A row is
-  an ID and the size the store returned; `items::create` writes it, once per blob, for
-  each version or attachment that refers to it. A row a version or attachment still
+  an ID and the size the store returned; `items::record_blob` writes it, once per blob,
+  for a new item, a conversion's version and a sound's cover. A row a version or
+  attachment still
   refers to cannot be deleted, so purging cannot leave one dangling.
 - The store lists a folder but verifies nothing: finding blobs no row refers to is the
   reconcile job's, and hashing stored files against their names is not built (an
@@ -304,8 +307,7 @@ Job kinds built: `probe` and `thumbnails` (below, [Derivatives](#derivatives)), 
 ([Formats](#formats)), `purge` and `reconcile` (below). To come, each with its slice: fetch a URL, apply an
 image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-job-kind).
 
-- **`probe`** (`hoard_server::probe`, `probe-and-metadata`, `format-set`, `refused-files`,
-  `convert-pictures`, `probe-metadata`): one job per
+- **`probe`** (`hoard_server::probe`): one job per
   new item, enqueued alone by the commit that makes it, payload `{item, time_zone,
   device}`, `device` the one that committed the item (a payload without it reads as
   null); concurrency 2, the other settings the defaults. For a processing item it first
@@ -342,8 +344,7 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   `thumbnails` if it has no `thumbnails` job queued or running
   (`items::ready::awaits_thumbnails`), so a refused item gets none. Details under
   [Derivatives](#derivatives).
-- **`convert`** (`hoard_server::convert::Convert`, `convert-pictures`,
-  `convert-video-and-sound`): one job per page
+- **`convert`** (`hoard_server::convert::Convert`): one job per page
   to convert, enqueued by the write that ends the item's `probe`, payload `{item, page,
   device}`, `page` the page's row ID and `device` as `probe`'s; concurrency 1, the other
   settings the defaults. It reads the page's default version, and does nothing when the
@@ -388,7 +389,7 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   `ffmpeg` is bounded at 1 GiB and 64 MiB more: past that it is stopped and fails for
   good. The job gives up before the decode, before the encode and before the write
   when the server is stopping, and a video's or a sound's between its progress lines.
-- **`thumbnails`** (`hoard_server::thumbnails::MakeThumbnails`, `derivatives`): one job
+- **`thumbnails`** (`hoard_server::thumbnails::MakeThumbnails`): one job
   per new item, enqueued by the write that ends its `probe`, or its last `convert`, payload `{item, device}` as
   `probe`'s; concurrency 2, the other settings the defaults. It makes the thumbnails of
   the first page's default version. Details under [Derivatives](#derivatives).
@@ -425,7 +426,7 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   answers both counts, which `Server::open` logs when either is above 0. It publishes
   nothing: no stream is open yet, a client reads every place again at its
   (re)connection, and an upload waiting for a refused item reads its 410 then.
-- **`purge`** (`hoard_server::purge::Purge`, `trash-purge`): emptying the Trash, payload
+- **`purge`** (`hoard_server::purge::Purge`): emptying the Trash, payload
   `{until, device}`; concurrency 1, the other settings the defaults. `POST
   /api/trash/empty` ([Trash](#trash)) enqueues it, with the time read inside its write as
   `until` and the asking device (owner's choice, 2026-12-09, over deleting every trashed
@@ -458,7 +459,7 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   wall clock stepped back, is purged. Running it again deletes what is left. A file that cannot be removed is logged and the job
   retried; a crash between a batch's write and its removals leaves files no row names,
   which reconcile moves to `held/` and deletes 30 days later. Each request enqueues its own job; a second finds less to do.
-- **`reconcile`** (`hoard_server::reconcile::Reconcile`, `trash-purge`): payload `null`;
+- **`reconcile`** (`hoard_server::reconcile::Reconcile`): payload `null`;
   concurrency 1, the other settings the defaults. For each of the store's 256 folders in
   turn, under the store's `Removal`: list the folder's blobs (`BlobStore::list`) and
   thumbnails (`Thumbnails::list`), read in one read the `blobs` rows and any adopted
@@ -581,8 +582,6 @@ The server is the judge. It reads each new file and finds its format **in the se
 **convertible**, or neither: a file in the set is stored and shown as it was added, a
 convertible one is converted into the set with the file kept as the page's
 [original](data-model.md#items-and-their-files), and any other is refused as an item.
-
-Built by the track `formats-server` ([roadmap](../ROADMAP.md#m2-basic-clients)).
 
 ### The set
 
@@ -888,7 +887,7 @@ measured, and a 10-bit encode's speed is not known.
 
 ### From a file to a ready item
 
-- The commit makes the item [processing](#items) and enqueues `probe`, as now. The probe
+- The commit makes the item [processing](#items) and enqueues `probe`. The probe
   reads every version and, in the write that ends it, enqueues what its findings call
   for: a `convert` job for each page whose default version is outside the set, or
   `thumbnails` at once when none is. The write that ends an item's last `convert`
@@ -1011,7 +1010,7 @@ measured, and a 10-bit encode's speed is not known.
   `ffmpeg`, which have to be installed beside the server and are found on the `PATH`.
   The GNOME runtime has them. A missing `ffprobe` fails a `probe` job for good, saying
   so.
-- **Probing, as built** (`probe-and-metadata`, `format-set`, `probe-metadata`). The `probe` job runs
+- **Probing.** The `probe` job runs
   `ffprobe -v error -print_format json -show_format -show_streams` on each version's file
   (60 seconds at most, then a retry). Its error exit, 1, or a zero exit with no report it
   can parse, means the file is not media, which is not a failure: a page's default
@@ -1108,8 +1107,7 @@ measured, and a 10-bit encode's speed is not known.
     does not touch the item's changed date or changed by. Running it again changes
     nothing.
 
-
-- **Thumbnails, as built** (`derivatives`). `hoard_server::thumbnails` has the store, the
+- **Thumbnails.** `hoard_server::thumbnails` has the store, the
   picture pipeline and the job.
   - *The store.* `Thumbnails::open(library)` makes `derivatives/` as above, after the
     blob store; `Server::open` holds it and `AppState` and the jobs' `Context` carry it.
@@ -1318,10 +1316,11 @@ several times slower.
 - What a grid shows (the All view, search results, a collection's or tag's contents) is
   fetched by position: offset and limit in, that range of the grid's contents and the
   total count out
-  ([decision 0014](../decisions/0014-grid-fetched-by-position.md)). Other lists
-  use cursor pagination, except those bounded by the number of people (users,
-  devices), which are returned whole (owner's choice, 2026-12-08). The first unbounded
-  list sets the cursor's shape.
+  ([decision 0014](../decisions/0014-grid-fetched-by-position.md)). The children of a tag
+  or a collection are ranges by position too ([Tags](#tags),
+  [Collections](#collections)); users, devices and custom fields are returned whole, and
+  tag suggestions are the best few up to a limit. No list uses a cursor ([decision
+  0105](../decisions/0105-no-list-uses-a-cursor.md)).
 - Grids of items, the snapshot and the item operations are under [Grids](#grids) and
   [Items](#items).
 - A time is an integer of milliseconds since the Unix epoch, UTC, as the database keeps
@@ -1348,7 +1347,7 @@ several times slower.
 
 ### Grids
 
-Built by `items-api`, its sorts by `sorting`. `GET /api/places/all/items`,
+`GET /api/places/all/items`,
 `/api/places/inbox/items` and `/api/places/trash/items` answer a range of the place:
 
 | Query | |
@@ -1600,7 +1599,7 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
 | `POST /api/fields` | `define_fields` | 201 with the `Field` made from `key`, `name`, `type` and, for `choice`, `choices` (names, at least one). `invalid_request` for a key the query language cannot write or that holds a control character, a built-in key, a query keyword or a sort word (`random`, `trashed`), one over 64 characters, an empty, over-long or control-character name, `choices` on another type or none on a choice, an unknown type; `name_taken` for a key or name another field has, or two choices the same ignoring case |
 | `PATCH /api/fields/{id}` | `define_fields` | Renames (`name`), changes the key (`key`) and the type (`type`), and adds (`add_choices`, names), renames (`rename_choices`, `id` and `name`) and removes (`remove_choices`, IDs) choices, all or none, applied in the order choices removed, renamed, added, then name, key, type; the `Field`. A changed key rewrites the smart collections' saved sorts that name the field ([Collections](#collections)). A type that differs while any item has a value for the field, and removing a choice an item uses, are `in_use`; a choice that is not the field's, choices added to a field that is not a choice after the change, and a change that would leave a choice field with no choice are `invalid_request`; a key or name another field has is `name_taken` |
 | `DELETE /api/fields/{id}` | `define_fields` | 204; the field, its choices and every item's value for it are deleted |
-| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request. Keys are matched by `names::fold`, ignoring case and surrounding whitespace (owner's choice, 2026-12-11). A value is checked against the field's type: a string for text (the empty string clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist`, `album` and `source` (strings; empty clears; `source` takes any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). An unknown key, a built-in key that cannot be edited, a key given twice and a value of the wrong type are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
+| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request. Keys are matched by `names::fold`, ignoring case and surrounding whitespace (owner's choice, 2026-12-11). A value is checked against the field's type: a string for text (one that is blank once trimmed clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist`, `album` and `source` (strings; a blank one clears; `source` takes any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). An unknown key, a built-in key that cannot be edited, a key given twice and a value of the wrong type are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
 
 - **Values.** Each custom value is a row of `item_fields` with one typed column
   ([data-model.md](data-model.md#fields)); `fields::change_item` resolves each key by fold
@@ -1640,7 +1639,7 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   distinct untrashed, [ready](#items) items the caller sees that carry the tag or any tag beneath it, so
   a count never betrays a sensitive item. The counts of a range of tags are read in one
   query (`tags::item_counts`): the subtrees of all the tags are walked together and the
-  distinct items counted per tag asked about. A range of 100 with counts takes 86 ms at
+  distinct items counted per tag asked about. A range of 100 with counts takes 87 ms at
   100k items ([Measured](#measured-at-10k-and-100k-items)).
 - **Suggestions** (`tags::suggestions`, owner's choice, 2026-12-09). The text is folded
   as names are (`names::fold`, trimmed). A name or alias matches when its folded form
@@ -1663,7 +1662,8 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   The matched run is found on the name or alias as shown: from the start of the word,
   the shortest run whose fold equals the folded text, or the rest of the word where
   folding changes length (`ß` and `ss`). The read is every `tag_names` row that contains
-  the folded text (`instr`), ranked in Rust; it is not measured at the full library size.
+  the folded text (`instr`), ranked in Rust; its time is under
+  [Measured](#measured-at-10k-and-100k-items).
 - **Children's snapshot.** `until` is the greatest tag ID among the children when the list
   was first read; a later range sends it back and tags with a greater ID are left out of
   the range and the total. IDs are never given again (`AUTOINCREMENT`), so a deleted
@@ -1850,8 +1850,9 @@ a `GridRange` of its matches:
   queries the 4096 bytes hold, of tags, `in:` and `(a or -a)` groups, through a search
   and through making a smart collection. An empty quoted tag is dropped
   ([decision 0025](../decisions/0025-an-empty-quoted-tag-is-dropped.md)). The statements
-  are prepared each time, not cached, as their text varies with the query; no index
-  serves a search yet, and its time at the full library size is not measured.
+  are prepared each time, not cached, as their text varies with the query; a key over
+  text, such as `title:`, reads every item's value, with no index. The times are under
+  [Measured](#measured-at-10k-and-100k-items).
 - **Full text.** `text:` searches the table `item_text` (migration `0011-search`, made
   again by `0014-item-text-key` and `0020-item-album`), an FTS5
   table (`unicode61`, `remove_diacritics 2`, so case and accents are ignored) of each
@@ -1935,7 +1936,7 @@ Every response whose status is not a success has a JSON body of one shape,
 
 | Code | Status | When |
 |---|---|---|
-| `not_found` | 404 | No route matches the path |
+| `not_found` | 404 | No route matches the path, or what it names is not there or is not the caller's to see |
 | `method_not_allowed` | 405 | The path exists but not with this method; the `Allow` header lists the methods it takes |
 | `internal` | 500 | The server failed in a way the request could not have caused. A database error becomes this through `From<db::Error> for ApiFailure`, which logs the cause and keeps it out of the message. An operation that declares no requirement answers this to everyone ([auth.md](auth.md#the-boundary)) |
 | `unauthenticated` | 401 | A request that did not come over the local socket carries no device token, one that does not read as a token, or one no device holds. The response has `WWW-Authenticate: Bearer` |
@@ -2272,9 +2273,9 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
 
 ## Ingest
 
-- Files arrive by upload from a client, or by URL.
-- **Add by URL**: the server fetches a direct file URL itself and records it as the
-  item's source. Page-scraping extractors are out of scope.
+- Files arrive by upload from a client.
+- **Add by URL**, built in M3: the server fetches a direct file URL itself and records it
+  as the item's source. Page-scraping extractors are out of scope.
 - On commit the server hashes the bytes, resolves [duplicates](data-model.md#duplicates),
   creates the item in the Inbox, processing, and enqueues probing and metadata
   extraction, which lead to a conversion when the file's format is outside the set and
@@ -2473,7 +2474,8 @@ makes it processing and calls it the same way, with no device.
   drain deadline.
 - HTTPS, when wanted, is provided by something in front (Tailscale's serve feature, a
   reverse proxy).
-- Run standalone, the binary also offers commands to create an invite, export and import.
+- Run standalone, the binary also offers a command to create an invite; those to export
+  and import are M3's ([Export](#export)).
 
 ## On Windows
 
@@ -2506,6 +2508,8 @@ was found Unix-only by reading the code on 2026-12-23, for that slice to answer:
   has not been traced.
 - **File names.** A name a Linux library accepts (`a:b?.jpg`, `CON`, a trailing dot)
   cannot be written on Windows, by an export or by a client saving a file.
+- **The copy made before migrating** gives SQLite its path as bytes, through Unix's
+  `OsStrExt`.
 - **Free space and the not-writable check** use rustix (`statvfs`, `access`).
 - **The library's default name** is read from `/proc/sys/kernel/hostname`.
 - **`ffmpeg` and `ffprobe`** are found on the `PATH` by bare names; the Windows app
@@ -2558,7 +2562,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 
 | Crate or module | Holds |
 |---|---|
-| `hoard-api` | Every request and response type, deriving `Serialize`, `Deserialize` and `ToSchema`; `API_VERSION`; `PROOF_LABEL`; `ApiError` and `ErrorCode`. Nothing server-only, since the core compiles it too |
+| `hoard-api` | Every request and response type, deriving `Serialize`, `Deserialize` and `ToSchema`; `API_VERSION`; `PROOF_LABEL`; `ApiError` and `ErrorCode`; `serve::ServeFailure`, the exit statuses of `serve`. Nothing server-only, since the core compiles it too |
 | `hoard-server`, `main.rs` | The command line only: parse, set up logging and signals, call the library |
 | `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs and enqueuing `reconcile`), its blob store, its thumbnails, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
 | `hoard_server::library` | The library directory and its lock; the `library` row; the library's name (`library::name`) |
@@ -2569,6 +2573,8 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `enqueue_unless_pending`, `kinds()` (every kind the server works) and the runner, `Jobs` |
 | `hoard_server::purge` | Deleting items in the Trash for good: the `Purge` job that empties it and `batch`, one batch's write ([Jobs](#jobs)); `one`, the write that deletes [one item](#trash); `delete_for_good`, the order of gate, write, files and notices both keep. `api::trash` has `POST /api/trash/empty` and `DELETE /api/items/{id}` |
 | `hoard_server::reconcile` | The `Reconcile` job, which holds stored files and deletes thumbnails no row names, puts back held files a row names, folder by folder, and deletes files held for 30 days ([Jobs](#jobs)) |
+| `hoard_server::formats` | Which files the library takes, and how each is judged ([Formats](#formats)) |
+| `hoard_server::probe`, `hoard_server::convert` | The `probe` and `convert` jobs ([Jobs](#jobs)) |
 | `hoard_server::embedded` | What a picture's file says of itself ([Derivatives](#derivatives)): `of_picture`, called by the `probe` job, with its parts `container` (finding the packets), `xmp` and `iptc` |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
@@ -2695,7 +2701,7 @@ port is never in their way. Unit tests that need a directory use the `Scratch` t
 
 ```rust
 let identity = state.database.read(library::identity).await?;
-state.database.write(move |tx| tags::add(tx, item, &tag)).await?;
+state.database.write(move |tx| tags::delete(tx, id)).await?;
 ```
 
 4. Test them test-first against a database migrated to the latest version, as
@@ -2722,7 +2728,7 @@ state.database.write(move |tx| tags::add(tx, item, &tag)).await?;
 
 ```rust
 state.database.write(move |tx| {
-    let item = items::create(tx, &upload)?;
+    let item = items::create(tx, &new_item, user)?;
     jobs::enqueue(tx, &Probe { item, time_zone: None, device: None })?;
     Ok(item)
 }).await?;

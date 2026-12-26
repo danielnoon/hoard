@@ -583,8 +583,6 @@ The server is the judge. It reads each new file and finds its format **in the se
 convertible one is converted into the set with the file kept as the page's
 [original](data-model.md#items-and-their-files), and any other is refused as an item.
 
-
-
 ### The set
 
 | Kind | In the set |
@@ -1109,7 +1107,6 @@ measured, and a 10-bit encode's speed is not known.
     does not touch the item's changed date or changed by. Running it again changes
     nothing.
 
-
 - **Thumbnails.** `hoard_server::thumbnails` has the store, the
   picture pipeline and the job.
   - *The store.* `Thumbnails::open(library)` makes `derivatives/` as above, after the
@@ -1321,8 +1318,8 @@ several times slower.
   total count out
   ([decision 0014](../decisions/0014-grid-fetched-by-position.md)). The children of a tag
   or a collection are ranges by position too ([Tags](#tags),
-  [Collections](#collections)); users, devices, custom fields and tag suggestions are
-  returned whole. No list uses a cursor ([decision
+  [Collections](#collections)); users, devices and custom fields are returned whole, and
+  tag suggestions are the best few up to a limit. No list uses a cursor ([decision
   0105](../decisions/0105-no-list-uses-a-cursor.md)).
 - Grids of items, the snapshot and the item operations are under [Grids](#grids) and
   [Items](#items).

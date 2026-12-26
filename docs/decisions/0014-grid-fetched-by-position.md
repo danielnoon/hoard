@@ -1,7 +1,7 @@
 # 0014: Grid contents are fetched by position
 
 - Date: 2026-12-08
-- Status: Accepted
+- Status: Accepted; what it says of other lists is superseded by 0105
 
 ## Context
 

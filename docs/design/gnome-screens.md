@@ -572,7 +572,6 @@ off centre, and the switch sliding in beside it, which moved the entry).
 
 How the search is made:
 
-
 - The error underline is a `PangoAttrList` with one error underline, set on the entry's
   `attributes` property over the wrong span (`GtkSearchEntry` was not tried).
 - The header's title widget is a box holding the entry. Over 700 sp the box is centred

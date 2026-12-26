@@ -53,6 +53,16 @@ slices in the order given and opens one pull request. A track starts when the tr
 under "Starts after" have merged. Tracks that are free to start may run in parallel, each
 in its own session; how many run at once is the owner's call.
 
+- Parallel tracks meet in `Cargo.lock`, `dependencies.md`, the OpenAPI document, the
+  decision index, the strings catalog with its generated files, and each app's manifest,
+  keys and icon lists. The track that merges second merges `main` in, generates those files
+  again, and renumbers its migrations and decision records.
+- Two tracks of one app meet in its window and navigation, and two design tracks in the same
+  design files, so they are best run one after the other even where the table lets both
+  start.
+- Every slice adds the strings its screen shows to the catalog, its keys to Keyboard
+  Shortcuts (GNOME) and the icons it first draws.
+
 | Track | Slices, in order | Starts after |
 |---|---|---|
 | `design-gnome-selection` | `design-gnome-selection` | nothing |
@@ -69,7 +79,8 @@ in its own session; how many run at once is the owner's call.
 | `backlog-core` | `core-streams`, `core-grid-and-viewer`, `core-tests`, `core-small-points` | `server-on-windows` |
 | `backlog-gnome` | `gnome-viewer-points`, `gnome-grid-points`, `gnome-uploads-points` | `backlog-core` |
 | `backlog-android` | `android-connection`, `android-viewer-points`, `android-frame-points`, `android-tests` | `backlog-core` |
-| `backlog-tooling` | `release-guards`, `catalog-wording` | nothing |
+| `backlog-tooling` | `release-guards` | nothing |
+| `backlog-catalog` | `catalog-wording` | `backlog-gnome`, `backlog-android` |
 
 ### GNOME complete
 
@@ -113,7 +124,8 @@ Approving it cuts the slices that build it.
 What needs no such design:
 
 - [ ] `gnome-icon` (extra large; a design slice): the app's icon, in the shapes the Flatpak,
-  Android and the Store need, approved by the owner. Takes issue #46.
+  Android and the Store need, approved by the owner. It changes Android's icon files,
+  which `backlog-android` leaves alone. Takes issue #46.
 - [ ] `gnome-metainfo` (medium; after `gnome-icon`): the Flatpak's AppStream metainfo, so
   that a software centre shows the app properly. Takes issue #126.
 - [ ] `export` (medium): the server writes a library out as
@@ -122,8 +134,8 @@ What needs no such design:
   enrolments included when they were exported. Large for the enrolments, which are a
   security check.
 - [ ] `wtag-import` (medium; after `import`): the tool that brings a wtag library in, as
-  [server.md](design/server.md#wtag-import) describes. Takes issue #42, if two heavy kinds
-  of job do compete.
+  [server.md](design/server.md#wtag-import) describes. Takes issue #42: it is built if
+  two heavy kinds of job do compete, and closed if not.
 
 ### Windows basic
 
@@ -182,7 +194,8 @@ plan. Its plan settles the design questions those issues raise with the owner fi
   conversion do not handle yet, and a bound on what a file may fill. Takes issues #274,
   #276, #277, #331, #332, #333, #334 and #335.
 - [ ] `names-and-queries` (medium): saved queries follow renames, and tag suggestions
-  ignore accents. Takes issues #212 and #215.
+  ignore accents. Its plan looks at #282 (`core-small-points`), which may share the name
+  rules it changes. Takes issues #212 and #215.
 - [ ] `core-streams` (large): the event stream after a 4xx, its state at a choice with no
   address, its settings, idle connections, and storage calls off the runtime's threads.
   Takes issues #199, #232, #245, #293 and #337.
@@ -216,7 +229,7 @@ plan. Its plan settles the design questions those issues raise with the owner fi
 - [ ] `release-guards` (large): signing and publishing refuse a tag whose build does not
   carry its version, and the owner sees Dependabot run. Large for who can reach the signing
   keys, which is a security check. Takes issues #361 and #366.
-- [ ] `catalog-wording` (medium; after `release-guards`): digits grouped in counts, one
+- [ ] `catalog-wording` (medium): digits grouped in counts, one
   apostrophe, and how an order by length is worded. Takes issues #208, #214 and #221.
 
 ## M4: Android and Windows parity

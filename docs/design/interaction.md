@@ -282,8 +282,8 @@ The same rules in every app; the pictures are
 - **The library cannot be reached:** with nothing on screen yet, a full page says so
   with a button to try again. With a grid already shown, the grid stays and a banner
   sits across its top until the connection is back; the app keeps trying by itself.
-- **The library no longer accepts this device:** the app says so in place of the grid and
-  does not try again.
+- **The library no longer accepts this device:** the app says so in place of the grid. It
+  tries again only when the network changes or the library is paired again.
 - **A file that will not decode**, though its format is in the set (a damaged file, a
   video too heavy for the device, a desktop without its codecs), says so, names the
   format where it knows it, and offers the file to another app. It is a failure, not an
@@ -843,8 +843,9 @@ For the sidebar or navigation bar, and for anything that is true of the whole li
   item's tags and fields, make a tag, make a collection, see the Trash, triage, delete
   for good, administer), so that absent controls are absent.
 - The Inbox's count. The top-level collections: id, name, regular or smart.
-- The connection: connecting, connected, lost and retrying, or ended for good because the
-  library no longer accepts this device or refuses it. One fact, shown by every screen in
+- The connection: connecting, connected, lost and retrying, or ended, because the library
+  no longer accepts this device (tried again when the network changes) or refused it for
+  another reason. One fact, shown by every screen in
   its own way. While retrying, which of the library's addresses the platform held back.
   That the bundled server has stopped is the desktop app's to know, since
   the app supervises it ([gnome.md](gnome.md#the-bundled-servers-lifetime),

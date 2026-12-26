@@ -59,7 +59,6 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 
 | Question | Where it blocks |
 |---|---|
-
 | What of the GNOME screens nobody has seen with the real widgets, and the grid measurements of issue #204 | Not scheduled ([gnome-screens.md](gnome-screens.md#not-confirmed)) |
 | What an item shows while a page or version added to it later is converted, and what a refusal of that file does | `design-gnome-pages`, M3 ([data-model.md](data-model.md#state)) |
 | What merging two tags does, and whether it is built (issue #67) | `design-gnome-tags`, M3 ([data-model.md](data-model.md#tags)) |

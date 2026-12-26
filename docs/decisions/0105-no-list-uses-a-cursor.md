@@ -9,7 +9,8 @@
 says that other lists, such as devices, users and jobs, keep cursor pagination. None was
 built that way. The children of a tag and of a collection, which can be many, are drawn as
 folder tiles in a grid and are read by offset and limit with a snapshot. Users, devices,
-custom fields and tag suggestions are few and are returned whole. No operation lists jobs.
+and custom fields are few and are returned whole, and tag suggestions are the best few up
+to a limit. No operation lists jobs.
 
 ## Decision
 

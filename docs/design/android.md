@@ -156,8 +156,6 @@ androidComponents {
   `jniLibs/<abi>/` copy, the loop over ABIs, and the `CC` and `AR` variables a crate
   with C code needs.
 
-
-
 ### 16 KB page size
 
 `cargo xtask android` builds the debug APK and the release APK and checks every

@@ -425,7 +425,7 @@ test libraries, and shows a session's change on the owner's desktop within about
 minute ([decision 0078](../decisions/0078-a-development-copy-of-the-gnome-app.md)). It
 is for quick iterations and the owner's feedback. **It is never evidence that something
 works: CI's Flatpak is the check.** How a session runs it is in
-[tooling.md](tooling.md#the-development-copy). 
+[tooling.md](tooling.md#the-development-copy).
 
 **The dev profile** (`profile.rs`). A cargo feature `devel` on `hoard-gnome`
 chooses it at build time (owner's choice, 2026-12-17). The code reads it with

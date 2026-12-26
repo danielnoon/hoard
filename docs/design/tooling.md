@@ -922,7 +922,7 @@ What it follows, each ecosystem weekly on Monday (owner's choices, 2026-12-08):
 | Ecosystem | Directory | Follows |
 |---|---|---|
 | `rust-toolchain` | `/` | The exact `channel` in `rust-toolchain.toml`; only the version is rewritten |
-| `cargo` | `/` | `Cargo.lock` and the requirements in the `Cargo.toml` files (`versioning-strategy: increase`, so the manifests show the versions in use and major updates are proposed) |
+| `cargo` | `/` | `Cargo.lock`, and a requirement in a `Cargo.toml` file when it does not allow the new version, as for a major update (the default strategy, read in dependabot-core's source on 2026-12-25) |
 | `github-actions` | `/` | The actions in `.github/workflows`, pinned by commit, with the `# vX.Y.Z` comment beside each pin |
 | `gradle` | `/android` | The plugins in `android/build.gradle.kts`, the libraries and the Compose BOM in `android/app/build.gradle.kts`, and the Gradle wrapper |
 
@@ -936,6 +936,13 @@ as an advisory has a fix, outside the schedule; the groups apply to version upda
 (`applies-to` is left at its default), so each security update is a pull request of its
 own. UniFFI is left out of the crates' group, so even its patch updates arrive alone
 (see [below](#pull-requests-that-need-more-than-a-merge)).
+
+**A refused file stops everything.** One value Dependabot does not accept in
+`dependabot.yml` stops every ecosystem, and this repository's CI does not check the file:
+the error is under Insights, Dependency graph, Dependabot. Look there after a change to
+the file merges.
+For `cargo`, `versioning-strategy` takes only `auto` and `lockfile-only`, whatever GitHub's
+general table of values says (Dependabot's own error, 2026-12-25).
 
 **The Gradle wrapper.** Dependabot finds the wrapper with no configuration. It runs
 Gradle's `wrapper` task, so `gradlew`, `gradlew.bat` and the jar are regenerated, and it

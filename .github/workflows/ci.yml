@@ -307,7 +307,7 @@ jobs:
     if: needs.changes.outputs.gnome != 'false'
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51@sha256:c9ef2bd7f2458a5c9066ad991017f3b7545f8ba6cffdac262f0785f952ff682f
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51@sha256:8c678fb0cb0ac114e1101874010cb44e1f4f137389dd1bd1956104b38c065100
       options: --privileged
       # Flatpak's installation is a volume, off the container's overlay filesystem. The
       # build updates the image's SDK, which moves directories that came with the image,

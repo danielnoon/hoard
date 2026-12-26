@@ -72,7 +72,7 @@ server converted is found again when it is added again), no new item is made: th
 collections chosen for the upload are added to the existing item, and the uploader is
 shown that item, even while it is still [processing](#state).
 
-Owner's choices, 2026-12-09, with `ingest-commit`
+Owner's choices, 2026-12-09
 ([decision 0044](../decisions/0044-a-file-held-by-a-hidden-item-is-reported-held.md)):
 
 - **Only a page's version counts.** Bytes that back only an attachment (a cover,
@@ -209,9 +209,8 @@ converted file is the conversion and not the original; size is
 the blob's; page count is counted. Every field a person or the file supplies may be
 empty, and none is needed to add an item: not every library looks the same.
 
-The `probe` job fills what a file supplies (`probe-and-metadata`, 2026-12-09;
-`probe-metadata`, 2026-12-23,
-[decision 0092](../decisions/0092-what-a-files-own-metadata-fills.md)): each version's
+The `probe` job fills what a file supplies
+([decision 0092](../decisions/0092-what-a-files-own-metadata-fills.md)): each version's
 kind, media type, width, height and duration, and, from the embedded metadata of the
 first page's default version, the item's content date, title, description and artist,
 for a photo its rating and for a sound its album
@@ -265,11 +264,12 @@ at most 128 characters. A value is:
   change at any time. Changing away from single choice drops its choices.
 - Deleting a field deletes every item's value for it, before the field, so that the
   restriction on a choice meets no cascade.
-- **Editing.** An item's fields are edited by one operation on one field of one item,
-  each named by its key: `set` and `clear`. The editable built-in fields (`title`,
+- **Editing.** An item's fields are edited by two operations, `set` and `clear`, each on
+  one field named by its key; one request may carry several, for different keys. The
+  editable built-in fields (`title`,
   `description`, `artist`, `album`, `source`, `rating`, `date`) are set and cleared the
-  same way, title, description, artist, album and source by a string (the empty string
-  clears; the source is any text, [decision
+  same way, title, description, artist, album and source by a string (one that is blank
+  once trimmed clears; the source is any text, [decision
   0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` by an integer from
   1 to 5, `date` by an integer of milliseconds. A key no field has, a built-in key that
   is not editable, a key given twice, and a value of the wrong type are refused, and the

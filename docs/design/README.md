@@ -42,10 +42,8 @@ Android app's are [android-screens.md](android-screens.md), approved on 2026-12-
 Windows app's are [windows-screens.md](windows-screens.md), approved on 2026-12-24; the mockups' format
 is [decision 0023](../decisions/0023-mockups-are-html-rendered-to-png.md). A platform adapter
 that draws no screen is not held by that gate
-([decision 0019](../decisions/0019-adapters-without-a-screen-are-not-gated.md)). The
-design slices
-were M1's ([roadmap](../ROADMAP.md#done)), and the slices that build each
-app to its design are [M2's](../ROADMAP.md#m2-basic-clients). A slice that would write a
+([decision 0019](../decisions/0019-adapters-without-a-screen-are-not-gated.md)). A slice
+that would write a
 view-model or app code with no approved design behind it stops and says so.
 
 The Windows app's screens are [windows-screens.md](windows-screens.md), written on
@@ -61,14 +59,14 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 
 | Question | Where it blocks |
 |---|---|
-| What the Android screens leave to be found with the real components | The M2 slice that builds each screen ([android-screens.md](android-screens.md#left-to-the-slices-that-build-it)) |
-| What the GNOME screens leave to be found with the real widgets, and the grid measurements of issue #18 | The M2 slice that builds each screen ([gnome-screens.md](gnome-screens.md#left-to-the-slices-that-build-it)) |
-| What an item shows while a page or version added to it later is converted, and what a refusal of that file does | The M3 slice that adds pages and versions ([data-model.md](data-model.md#state)) |
-| What merging two tags does, and whether it is built (issue #67) | The M3 tag manager's design slice ([data-model.md](data-model.md#tags)) |
-| Add-by-URL fetch limits (size, private addresses) | URL ingest, M3 ([server.md](server.md#ingest)) |
+
+| What of the GNOME screens nobody has seen with the real widgets, and the grid measurements of issue #204 | Not scheduled ([gnome-screens.md](gnome-screens.md#not-confirmed)) |
+| What an item shows while a page or version added to it later is converted, and what a refusal of that file does | `design-gnome-pages`, M3 ([data-model.md](data-model.md#state)) |
+| What merging two tags does, and whether it is built (issue #67) | `design-gnome-tags`, M3 ([data-model.md](data-model.md#tags)) |
+| Add-by-URL fetch limits (size, private addresses) | `design-gnome-moving-in`, M3 ([server.md](server.md#ingest)) |
 | A tailnet subnet router in front of a LAN address, and Android 16, observed on a phone | Not scheduled ([not observed](android.md#observed-on-the-owners-phone), issue #14) |
-| Whether the Trash can be searched, and by which query key | M3's design slices ([interaction.md](interaction.md#search)) |
-| Who owns a grid's selection; how a large selection is named for a bulk operation; how a selection follows a result that changes | Selection and bulk operations, M3 ([gnome.md](gnome.md#grid)) |
+| Whether the Trash can be searched, and by which query key | `design-gnome-search-building`, M3 ([interaction.md](interaction.md#search)) |
+| Who owns a grid's selection; how a large selection is named for a bulk operation; how a selection follows a result that changes | `design-gnome-selection`, M3 ([gnome.md](gnome.md#grid)) |
 | Whether the C# bindings, a grid of 100k items, playback of the whole set and the Store's certification hold on Windows | The four Windows spikes, M3 ([windows.md](windows.md#open)) |
 | How the server on Windows is told to stop, and its pipe; which networks the Windows firewall rules cover | `server-on-windows` and `spike-windows-package`, M3 ([windows.md](windows.md#open)) |
 | What happens when an app and a library are of different versions, now that the Store updates a friend's app by itself and the Flatpak remote updates a desktop's library ahead of the phone's app | Not scheduled; before the first release to friends ([windows.md](windows.md#open), [tooling.md](tooling.md#the-flatpak-remote)) |

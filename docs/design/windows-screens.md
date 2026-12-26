@@ -218,6 +218,9 @@ list of libraries they are a `ContentDialog` over the library.
    PC's name", filled in with the PC's name, and under it "How the library lists this
    PC among its devices.". "Cancel" and the accent "Pair",
    which uses the code and shows a `ProgressRing` while the library is asked.
+   When this PC is already paired with that library (`CodeLook::replaces`), a line says so
+   and that pairing again replaces that, as Android's confirmation does; its words are
+   the owner's to approve with the slice.
 3. The window shows the new library at All.
 
 As a dialog, step 1 has "Cancel" where the page has "Back", and Cancel at either step
@@ -261,6 +264,14 @@ A paired library is somebody else's server, so GNOME's
 | No answer | "Atelier cannot be reached", the reason in a sentence, "Try again". The app goes on trying by itself |
 | The connection is lost with a grid on screen | The grid stays, under an `InfoBar`: "Atelier cannot be reached. Trying again…" |
 | The library no longer accepts this PC | "This PC is no longer paired with Atelier", "Its device was removed in the library.", "Forget this library" |
+
+Two states have no row yet, and their words are the owner's to approve with the slice:
+
+- **A library whose token this PC no longer holds** (the core's `needs_pairing`: its entry
+  was deleted in Credential Manager, say). It arrives as the last row does, but its
+  device was not removed in the library, and what helps is to pair again.
+- **A library that refuses the connection for another reason** (`ConnectionEnd::Refused`).
+  The core does not try again; Android says "Couldn’t open" with the library's name.
 
 The library on this PC has GNOME's states as they are, with "Start again" and "Copy
 details", each an `InfoBar` where GNOME has a banner and a centred page where GNOME has
@@ -663,8 +674,7 @@ look, and what its spike may find instead.
 
 ## What this adds to what the core and the server are asked for
 
-Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core) and
-[gnome-screens.md's list](gnome-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for):
+Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
 
 | Of | What |
 |---|---|

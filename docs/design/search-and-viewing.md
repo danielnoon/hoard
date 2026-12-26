@@ -37,11 +37,11 @@ own order, or `trashed:asc` or `trashed:desc` in the Trash; items with no value 
 key sort last either way, and ties are broken by the item's ID in the same direction
 (owner's choice, 2026-12-09). The keywords `is`, `in` and `text` are not fields and
 cannot be sorted by. The sort a grid answers with spells its key as the library does. It
-is never parsed with the query, so it cannot be taken for a filter. That form,
-`hoard_api::Sort`, replaced the grids' order names everywhere; `sorting` built it
-([server.md](server.md#grids)). `random` and `trashed` before a colon are always the
-sort's own words, so a custom field keyed `random` or `trashed` cannot be sorted by
-(`collection:asc` is a field's sort).
+is never parsed with the query, so it cannot be taken for a filter. The form is
+`hoard_api::Sort` ([server.md](server.md#grids)). `random` and `trashed` before a colon
+are always the
+sort's own words, so no field may be keyed either
+([data-model.md](data-model.md#fields)); `collection:asc` is a field's sort.
 
 Sorting, the owner's choices of 2026-12-09 ([decision 0042](../decisions/0042-one-sort-form-beside-the-query.md)):
 
@@ -53,9 +53,10 @@ Sorting, the owner's choices of 2026-12-09 ([decision 0042](../decisions/0042-on
   "apple" beside "Apple".
 - **A single choice sorts in the order its choices were given**, not by name.
 
-The orchestrator's, approved by the owner with `sorting`'s plan: a kind sorts by its
+The orchestrator's, approved by the owner: a kind sorts by its
 name, yes/no puts no before yes, and a user sorts by name. A smart collection's saved
-sort is checked when it is given, and one whose field was deleted since falls back to
+sort is checked when it is given and follows its field's key when that is renamed; one
+whose field was deleted since falls back to
 `added:desc`.
 
 ### Grammar
@@ -162,8 +163,10 @@ A tag is suggested when its name or an alias, or any word in it, starts with wha
 typed, ignoring case as names are compared: `pand` finds `panda` and `red_panda`, not
 `spandex`. A word starts at the beginning or after a character that is not a letter or
 digit. An exact name comes first, a name's start before a later word's, a name before
-an alias, then the tags with more items (owner's choice, 2026-12-09, with
-`core-query-editing`). The server does the lookup (`GET /api/tags/suggestions`,
+an alias, then the tags that more items carry themselves (whatever is beneath a tag and
+whatever state the items are in, so the order need not follow the counts shown), then by
+name (owner's choice, 2026-12-09). The server does the lookup (`GET
+/api/tags/suggestions`,
 [server.md](server.md#tags)); a tag's replacement is its name, never the alias, quoted
 by the canonical rules below, and always quoted where the word being replaced was.
 A word that a colon follows in the text is a key, wherever the cursor is in it: only keys
@@ -201,7 +204,7 @@ cursor query. It is given no schema. Before a query runs, the server validates i
 against the schema (`search::validate`, [server.md](server.md#search)): which keys exist, which tags and aliases a name resolves to
 (without regard to case), how each value reads for its key's type, whether a comparison
 fits that type, and the vocabularies of keys such as `is` and `in`. The core's query
-editing uses the same validation for chips and suggestions.
+editing checks syntax only; the library's mistakes come back with a search's answer.
 
 **Keys** (owner's choice, 2026-12-09): the built-in fields' keys
 ([data-model.md](data-model.md#fields)): `title`, `description`, `artist`, `album`,
@@ -233,12 +236,13 @@ for, or one after an operator).
 
 ### Values
 
-The owner's choices of 2026-12-09, for `search-execution`:
+The owner's choices of 2026-12-09:
 
 - **Text** (`title`, `description`, `artist`, `album`, `source`, `type`, and custom text and URL
   fields): `key:value` matches a value that contains it, ignoring case and normal form,
   and keeping the spaces around the value: `title:" cat"` finds "the cat" and not
-  "bobcat" (owner's choice, 2026-12-11); a value of only spaces, `title:" "`, matches every title that holds that space). `text:` is the
+  "bobcat" (owner's choice, 2026-12-11); a value of only spaces, `title:" "`, matches
+  every title that holds that space. `text:` is the
   full-text key instead: it matches words that start with each word given, all of them,
   ignoring case and accents, over the title, description, artist, album and custom text fields
   (`text:pand` finds "Red Panda").
@@ -257,7 +261,8 @@ The owner's choices of 2026-12-09, for `search-execution`:
 - **Numbers** (`rating`, `width`, `height`, `pages`, custom numbers) name themselves.
   The built-in ones read whole numbers; a custom number may have decimals.
   **Yes/no** fields read `yes` and `no`; `added_by` and `changed_by` a user's name; a
-  single choice one of its choices' names; `kind` one of its kinds; all ignoring case.
+  single choice one of its choices' names; `kind` one of its kinds; all ignoring case (a
+  user's name, ASCII case only).
   A comparison fits only the keys with an order: dates, sizes, durations and numbers.
 - **Ranges and lists.** `a..b` is from `a` to `b`, both included, and either end may be
   left open (`size:..10MB`); `a,b` is any of them, and each may be a range of a key with
@@ -289,7 +294,10 @@ collection ([data-model.md](data-model.md#collections)).
 How a person moves through these views is in [interaction.md](interaction.md).
 
 - **All**, the **Inbox**, the **Trash** and every search result are flat grids. All
-  holds every item that is not in the Trash, the Inbox's items included.
+  holds every item that is not in the Trash, the Inbox's items included. No grid or
+  search holds an item that is still processing ([decision
+  0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)), or a
+  sensitive one for someone who does not see them ([auth.md](auth.md)).
 - A collection or a tag is hierarchical: opening one shows its children as folder
   tiles, followed by the items directly inside it.
 - A search has a scope beside its query: the place it was started in and everything
@@ -300,8 +308,8 @@ How a person moves through these views is in [interaction.md](interaction.md).
   text is unfinished or wrong, the grid keeps the last good result.
 - A grid starts newest added first in All, the Inbox, tags and searches; in its own
   order in a regular collection; in its saved sort in a smart collection; most
-  recently trashed first in the Trash. The order chosen is remembered per place on
-  each device.
+  recently trashed first in the Trash. The order chosen is remembered per place on each
+  device; one chosen while searching lasts for that search.
 - A tile is a square. A picture is shown whole inside it as far as 2:1 either way; a
   longer one is cut to 2:1 from its middle.
 - A grid's contents are fetched by position: the client asks for a range by offset and
@@ -316,18 +324,18 @@ from its items, so the items' positions and total never include folder tiles; th
 interaction model already shows them before the items and counts them apart. Whether a
 grid keeps its place when items arrive is settled by its snapshot
 ([server.md](server.md#grids)); a client that reloads sends none and starts from the
-library as it is. `items-api` built the grids of items. `tags` built a tag's children
-(`GET /api/tags?parent=`, with the snapshot of the greatest tag ID) and its items
-(`GET /api/tags/{id}/items`, the items carrying that tag itself); a tag's tile counts
+library as it is. A tag's children are `GET /api/tags?parent=` (snapshot: the greatest
+tag ID), and its items `GET /api/tags/{id}/items`, those carrying that tag itself; a
+tag's tile counts
 everything a search for the tag finds, the items carrying it or any tag beneath it, each
-once and as the caller sees them ([server.md](server.md#tags)). `collections` built a
-collection's children (`GET /api/collections?parent=`, in the collection's manual order,
-with the snapshot of the greatest collection ID) and its items (`GET
-/api/collections/{id}/items`, the items in that regular collection itself, in its own
-order by default); a regular collection's tile counts the items in it and in every
-collection beneath it, each once and as the caller sees them. `search-execution` built
-the search (`GET /api/search`, [server.md](server.md#search)) and a smart collection's
-items and tile count, its query's matches as the caller sees them
+once and as the caller sees them ([server.md](server.md#tags)). A collection's children
+are `GET /api/collections?parent=`, in its manual order (snapshot: the greatest
+collection ID), and its items `GET /api/collections/{id}/items`, those in that regular
+collection itself, in its own order by default; a regular collection's tile counts the
+items in it and in every
+collection beneath it, each once and as the caller sees them. A search is `GET
+/api/search` ([server.md](server.md#search)), and a smart collection's items and tile
+count are its query's matches as the caller sees them
 ([server.md](server.md#collections)).
 
 ## Selection and bulk operations
@@ -344,7 +352,8 @@ operation, and how it follows a result that changes ([gnome.md](gnome.md#grid)).
 
 Carried forward from wtag as requirements:
 
-- Fuzzy autocomplete against existing tags and aliases; an unknown name creates the tag.
+- Autocomplete against existing tags and aliases by the start of any word
+  ([At the cursor](#at-the-cursor)); an unknown name creates the tag.
 - Every edit saves itself.
 - Keyboard previous and next while the tag editor stays open.
 - The full-screen viewer is reachable from the editor and shares its position.

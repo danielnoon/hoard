@@ -69,8 +69,8 @@ revoke any device.
   `Authorization: Bearer <token>`.
   The server keeps only its BLAKE3 hash, in a unique column, and looks the device up by
   it; a token is as long as its hash and random, so a fast hash is enough. A token is
-  shown once, to the device it is issued to (`pairing` issues them through
-  `accounts::devices::create`). Its `Debug` form never shows it.
+  shown once, to the device it is issued to (`accounts::codes::use_code` issues them,
+  through `accounts::devices::create`). Its `Debug` form never shows it.
 - Revoking a device deletes its row (owner's choice, 2026-12-08), so its token matches
   nothing and is refused like any wrong one.
   An event stream the device holds open ends then too: an open stream reads who holds it
@@ -293,9 +293,8 @@ Two switches, both must be on:
    included.
 
 `Principal::sees_sensitive` is both together, and `GET /api/me` reports it. The filter
-is applied by the server to every response, including media bytes and thumbnails; the
-slices that serve items (`item-model`, `items-api`, `derivatives`, `media-serving`) apply
-it: a sensitive item's files and thumbnails are `not_found` for a request that does not
+is applied by the server to every response, including media bytes and thumbnails: a
+sensitive item's files and thumbnails are `not_found` for a request that does not
 see sensitive items, as is a trashed item's for one without `triage`.
 
 Sensitive is a viewing preference, not a security boundary: it keeps out of sight what
@@ -310,6 +309,12 @@ channels that only say some hidden item exists are accepted:
   hidden item sits after it.
 - `PATCH /api/fields/{id}` answers `in_use` for values held by hidden or trashed items:
   changing a field is an admin's operation.
+- Adding a file that only a hidden item holds answers `hidden`, naming no item and
+  applying nothing ([server.md](server.md#the-commit),
+  [decision 0044](../decisions/0044-a-file-held-by-a-hidden-item-is-reported-held.md)).
+- `GET /api/items/processing`, an admin's, counts the hidden items being processed.
+- Tag suggestions break ties by how many items carry each tag, unfiltered, so a hidden
+  item can move their order ([server.md](server.md#tags)).
 
 ## The API
 
@@ -373,7 +378,9 @@ which comes before the token, and `OPTIONS /api/uploads`. Every request under `/
   a local-network one ([server.md](server.md#listening)). A standalone server listens from the start.
 - When a server is reached at an address on the local network, nothing encrypts the
   plain HTTP: the token crosses that network in the clear, only when no address listed
-  before it answered, and only after the library [proved itself](#proving-the-library)
+  before it passed in time
+  ([choosing an address](#choosing-an-address)), and only after the library [proved
+  itself](#proving-the-library)
   there. Android asks for the local-network permission before the app can
   reach such an address; a refusal looks like a timeout
   ([decision 0013](../decisions/0013-local-network-permission-when-needed.md),

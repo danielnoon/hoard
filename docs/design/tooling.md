@@ -185,7 +185,7 @@ How the app is compiled in each place (owner's choices, 2026-12-09,
   flatpak-toolchain` rewrites it. The module turns off flatpak-builder's stripping and
   debug-information extraction: in CI's first build (2026-12-09) they broke
   `libLLVM.so`, and rustc would not load. The module is removed from the finished app
-  (`cleanup`); the bundle is about 5 MB. The SDK has `nasm`,
+  (`cleanup`); the bundle is about 7 MB. The SDK has `nasm`,
   which rav1e's assembly needs.
 - **Crates** reach the Flatpak build, which has no network, through a sources file that
   `cargo xtask flatpak-sources` writes from `Cargo.lock` just before the build, in CI
@@ -303,7 +303,9 @@ unchanged. A pull request's screenshots and "Not verified" are written as before
 
 ## The check command
 
-`cargo xtask check` runs everything CI runs. Steps run in order and the command stops
+`cargo xtask check` runs the checks CI runs, but for building the Flatpak, testing its
+remote and checking the release APK's version and signature. Steps run in order and the
+command stops
 at the first failure.
 
 CI is where it runs. A development session never runs it, nor any workspace-wide build,
@@ -759,8 +761,9 @@ on an older tip is not checked, and would be signed and published showing 0.0.0.
 
 **Seen on 2026-12-25:** the first signing run, for `v0.1.0` at 4a3ddd1f (run 51753877503).
 It started from the tag's CI run, read the environment's secrets, signed with the
-certificate the workflow names and left `hoard-android-signed`. Installing that APK on
-a phone has not been seen.
+certificate the workflow names and left `hoard-android-signed`. The same day the owner
+removed the debug-signed copy from their phone and installed that APK: it started, and
+paired again.
 
 - **What starts it.** `.github/workflows/sign-android.yml` starts when a run of the CI
   workflow ends (`workflow_run`). GitHub runs it from the copy of its file on `main`, with
@@ -813,8 +816,8 @@ Once, by the owner, in a terminal no session reads. They need `gh`, logged in as
 repository's administrator, and `keytool`, from a JDK; the development container has both.
 Steps 1 to 4 were done on 2026-12-24, and seen through GitHub's API: the environment admits
 the branch `main` alone, and both secrets are the environment's and not the repository's.
-The certificate's fingerprint is in the workflow. That the fingerprint is of the key in the
-secret is shown only by the first signing.
+The certificate's fingerprint is in the workflow, and the first signing showed it to be
+of the key in the secret.
 
 1. Make the environment, and the rule that admits the branch `main` alone:
 

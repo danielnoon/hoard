@@ -26,8 +26,8 @@ keyboard, focus, every state, the icons and the starting copy.
   growing with the desktop's Large Text setting. Everything else (the window's default
   and smallest size, tiles, gaps, margins, dialogs, popovers) is given to GTK as plain
   application pixels, the same number, and does not grow with the text size.
-- **Copy** is starting copy. Each string enters the strings catalog with the slice that
-  builds its screen and may be polished there ([strings.md](strings.md)). It follows the
+- **Copy** is starting copy. Each string is in the strings catalog
+  ([strings.md](strings.md)). It follows the
   HIG: header capitalisation for headings, buttons, menu items, tooltips and switch
   labels; sentence capitalisation for body text; no full stop at the end of a label or
   of a body that is one sentence; an ellipsis on a menu item or button only when it
@@ -291,7 +291,8 @@ count is at the row's start ([The Trash](#its-grid)).
 - Nothing is highlighted under the pointer, and M2 draws no selection. The grid view
   is given a selection model that selects nothing; M3 puts the model of
   [decision 0015](../decisions/0015-grid-own-selection-model.md) in its place.
-- A middle click opens a folder tile as a click does (owner, 2026-12-11); a
+- A middle click opens a tile, a folder's or an item's, as a click does (owner,
+  2026-12-25); a
   double-click does nothing more than a click. Every new page ignores presses for the
   desktop's double-click time (`gtk-double-click-time`), so a double-click goes one
   level deeper, not two (owner, 2026-12-11).
@@ -363,9 +364,10 @@ the items are the menu items' `accel` attribute: the actions do not own the keys
 Seen under Weston (2026-12-15) opened from the keyboard path, at the tile, for an item
 and for a folder, with the screenshots; a right-click and a long press were not driven
 (there is no input injection), and neither were Shift+F10, the Menu key and Ctrl+C on a
-tile. `gnome-item-states` added the last section (the actions `tile.triage` and
-`tile.trash`, and `gnome-trash-place` added Restore there, `tile.restore`; each opening
-makes the model with what is offered then), Delete and Ctrl+M
+tile. The last section holds the actions `tile.triage` and `tile.trash`, or
+`tile.restore` in
+the Trash; each opening makes the model with what is offered then. Delete and Ctrl+M do
+the same
 ([In a grid](#in-a-grid)). The menu pops up a turn of the main loop after its model is
 set: in the same turn the popover is given a height without its last row, and keeps it.
 Seen 2026-12-23 with a right-click and with Shift+F10, under Weston and Xwayland.
@@ -432,17 +434,15 @@ What a person can count on, with a wheel, a touchpad, the keyboard or the scroll
 - There is no label beside the scrollbar in M2 saying where a long scroll has got to
   (owner, 2026-12-08).
 
-What waits for the real grid, in M2, and is tracked by issue #18:
+Not measured on the built grid yet (issue #204); the wheel, the scrollbar and the
+keyboard were ([gnome.md](gnome.md#grid-measured-on-the-owners-desktop)):
 
-- Frame costs under a real wheel, a scrollbar drag and the keyboard: the spike's
-  scripted scrolling stood in for them.
 - Kinetic scrolling with a touchpad. GTK issues 5793 and 6344, about a grid view
   jumping during a kinetic scroll or a scrollbar drag, were still open on 2026-12-08,
-  and the spike could not try a touchpad. If the real grid jumps, the M2 slice brings
-  what it measured back to the owner before working around it.
-- A display scaled above 100%, where the 512 px textures are used; the single long
-  frame intervals the spike saw with no cause found; a screen reader over a very large
-  grid.
+  and no touchpad was at hand. If the grid jumps, what was measured goes to the owner
+  before it is worked around.
+- A display scaled above 100%, where the 512 px textures are used; a screen reader over a
+  very large grid.
 
 ### View options
 
@@ -472,7 +472,7 @@ A `GtkPopover` from the header's button
   `view-grid-symbolic` drawn at a growing size (10, 14, 18 and 22 px), with the
   tooltips "Small", "Medium", "Large", "Extra Large".
   Ctrl+Plus and Ctrl+Minus step through them from anywhere in the library.
-- Built in `gnome-view-options`: the direction's items are listed descending first, but
+- The direction's items are listed descending first, but
   for text, which lists "A to Z" (ascending) first, as the words read. A change of tile
   size keeps the row at the top of the view (the tile at its start); each step may move
   it to the start of the row it is in, so steps one way and back can drift by a row.
@@ -505,7 +505,7 @@ Pictures: [grid-states](mockups/gnome/grid-states.png). Each page is an
 |---|---|---|---|---|
 | Counting takes over a second (more: 1) | `AdwSpinner` | | | |
 | Loading (2, 3) | | Empty wells at the grid's full size | | |
-| Empty library (1) | `image-symbolic` | Add Your First Files | Drop files or folders here, paste them, or choose them | Add Files…, from `gnome-add` (owner, 2026-12-10) |
+| Empty library (1) | `image-symbolic` | Add Your First Files | Drop files or folders here, paste them, or choose them | Add Files… (owner, 2026-12-10) |
 | Empty library, for a role that cannot add (more: 8) | `image-symbolic` | Nothing Here Yet | Nothing has been added to this library | |
 | Empty Inbox (more: 4) | `inbox-symbolic` | Nothing in the Inbox | New items arrive here | |
 | Empty collection (5) | `collection-symbolic` | Empty Collection | Drop files here, or add them, to put them in Hands | |
@@ -570,8 +570,8 @@ off centre, and the switch sliding in beside it, which moved the entry).
 
 ### As built
 
-Built by `gnome-search` and not yet seen on a screen; the owner's run confirms how each
-looks (2026-12-11):
+How the search is made:
+
 
 - The error underline is a `PangoAttrList` with one error underline, set on the entry's
   `attributes` property over the wrong span (`GtkSearchEntry` was not tried).
@@ -611,8 +611,8 @@ parent is the entry ([search-typing](mockups/gnome/search-typing.png) (2)).
   focus. While it is open it covers the line above the results, a mistake's reason
   there ([below](#a-mistake)) included.
 
-Built by `gnome-search-suggestions`, seen under headless Weston at 1200, 760, 640 and
-400 px and not yet on a desktop (2026-12-22):
+How the suggestions are made (seen under headless Weston at 1200, 760, 640 and 400 px,
+2026-12-22):
 
 - The popover's child is the list, a separator and the hint. The headings are the list's
   row headers, so that a row's index is its suggestion's.
@@ -646,7 +646,7 @@ The row above the grid ([search](mockups/gnome/search.png) (4, 5)):
 - The line above the grid gives the reason in place of the count (2):
   `dialog-warning-symbolic` and the reason in the error colour, then dimmed
   "· showing the last results". The reason is put into words from the typed reason the
-  parser or the server gives ([interaction.md](interaction.md#what-this-asks-of-other-slices)):
+  parser or the server gives ([interaction.md](interaction.md#a-grid)):
   a short phrase naming what is wrong, such as "Invalid value" for a value its field
   does not take (owner, 2026-12-11) or "No field is called “raiting”".
 - The grid keeps the last good result, dimmed, and still opens items (3).
@@ -808,11 +808,10 @@ language as GStreamer reports it, or "Track 2" when it has none.
   keyboard focus is on one of them. A video's stay while it is paused; a picture has no
   such state, so its always hide after the three seconds. The hidden pointer is the
   `none` cursor on the media's toolbar view.
-- A sound shows its cover, or `audio-x-generic-symbolic` on a tinted square, with its
-  title and description under it ([viewer-audio](mockups/gnome/viewer-audio.png) (1)).
-  Its header and controls do not hide. As built it always shows the square (240 px,
-  `#8f7ab3`, the class `hoard-viewer-sound-art`): it does not read the cover attachment
-  yet.
+- A sound shows `audio-x-generic-symbolic` on a tinted square (240 px, `#8f7ab3`, the
+  class `hoard-viewer-sound-art`), with its title and description under it
+  ([viewer-audio](mockups/gnome/viewer-audio.png) (1)); its cover is to take the square's
+  place (issue #336). Its header and controls do not hide.
 - A wait for the file or the stream of more than a second shows an `AdwSpinner` over
   the media ([viewer-states](mockups/gnome/viewer-states.png) (1)). For a video or a
   sound that is until the player first plays, and while it buffers after a seek;
@@ -994,14 +993,14 @@ fields a person sets and the values of the custom fields the library has
 ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). The choices
 marked "owner" in this section are of 2026-12-16
 ([decision 0076](../decisions/0076-the-gnome-details-pane-while-it-is-edited.md)).
-`gnome-details-tags` built this form and its tags (the tag entry in details mode,
-`crates/hoard-gnome/src/tag_entry.rs`; the form, `viewer/details_pane.rs`; the commands
-and their toasts, `viewer/editing.rs`), `gnome-details-text` built the rows that are
-typed in (the title, the description and the fields of type text, web address and
-number: the widgets in `viewer/row_widgets.rs`, what decides in `viewer/text_rows.rs`),
-and `gnome-details-picks` the rows that are picked from (Rating, Created, a custom date,
-yes/no and choice: the widgets in `viewer/pick_widgets.rs`, what decides in
-`viewer/pick_rows.rs`), all on the core's edits ([core.md](core.md#editing-an-item)).
+The form is `viewer/details_pane.rs`; its tags, the tag entry in details mode
+(`crates/hoard-gnome/src/tag_entry.rs`); the commands and their toasts,
+`viewer/editing.rs`. The rows that are typed in are the title, the description and the
+fields of type text, web address and number (the widgets in `viewer/row_widgets.rs`, what
+decides in `viewer/text_rows.rs`), and the rows that are picked from are Rating, Created,
+a custom date, yes/no and choice (the widgets in `viewer/pick_widgets.rs`, what decides
+in
+`viewer/pick_rows.rs`). All are on the core's edits ([core.md](core.md#editing-an-item)).
 Added and Changed, which nobody edits, and the custom values of a library whose custom
 fields cannot be read, show as the other form shows them, a row in the `property` style
 that has no row on an item with no value for it. Collections and File are as the other form has them. The form is
@@ -1057,8 +1056,8 @@ the role change; a field renamed keeps its row, which moves to its place with it
 
 ([details-tags](mockups/gnome/details-tags.png))
 
-The field is the tag entry `gnome-add-with-options` builds for
-[Add With Options](#add-with-options): chips in an `AdwWrapBox` followed by a text
+The field is the tag entry of [Add With Options](#add-with-options): chips in an
+`AdwWrapBox` followed by a text
 entry, with its suggestions in a popover hung from the field, Up and Down, Tab, and
 Enter or a comma making a chip. What differs here is that the item exists and each
 change is saved as it is made:
@@ -1383,9 +1382,9 @@ Under 700 sp the form is the same rows in the same order, in
   sheet. A sheet has the natural height of the pane, which is the whole window, so the
   pane's scrolled window is capped at 45% of the page's height (the page's size is
   followed by the `resize` signal of an invisible `GtkDrawingArea` over the page, which
-  has the size; a widget has no signal of its own for it); the pane scrolls past
-  that. The sheet is not modal: previous and next keep working and keep it open. The
-  pane's own header is hidden in the sheet, and the window controls are in the media's
+  has the size; a widget has no signal of its own for it); the pane scrolls past that.
+  The pane's own header is hidden in the sheet, and the window controls are in the
+  media's
   header.
 - **Under 500 sp** the control bar spans the window and keeps play, the times, the
   seek bar, the playback menu and fullscreen (3). Volume and Subtitles become sections
@@ -1402,7 +1401,7 @@ media would be; the header, previous and next stay.
 
 | State | Icon | Title | Body | Button |
 |---|---|---|---|---|
-| A file this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | It uses HEVC, which this computer has no decoder for; "This computer has no decoder for its format" when the codec has no name | Open in Another App… |
+| A file this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | For a video or a sound: It uses HEVC, which this computer has no decoder for; "This computer has no decoder for its format" when the codec has no name. For an image: This computer cannot decode its format | Open in Another App… |
 | Failed to load (3) | `dialog-warning-symbolic` | Couldn't Load This Item | The reason in a sentence | Try Again |
 | Deleted for good, here or elsewhere, or no longer seen ([viewer-more](mockups/gnome/viewer-more.png) (2)) | `user-trash-symbolic` | This Item Is Gone | It was deleted from the library | Next Item, or Back to the Grid when there is none |
 | In the Trash, and not opened from it: moved there here and stepped back to, or moved there elsewhere while open ([viewer-trashed](mockups/gnome/viewer-trashed.png) (1)) | `user-trash-symbolic` | In the Trash | This item was moved to the Trash | Restore |
@@ -1453,9 +1452,11 @@ followed is now at the same position, otherwise at the next one (`shown::gone_ne
 none follows when that position is past the end, and Back to the Grid shows then.
 
 While the viewer is open the library's actions are off (Alt+Up, Alt+Right, Ctrl+F,
-Shift+Ctrl+F, F5 and Ctrl+R, F9, the view options and the tile size), so that the grid
+Shift+Ctrl+F, F5 and Ctrl+R, F9, Shift+Ctrl+N, the view options and the tile size), so
+that the grid
 under it never changes place, size, order or search; Alt+Left goes back to the grid;
-F10, Ctrl+?, Ctrl+comma, Ctrl+W and Ctrl+Q keep working; Ctrl+Plus, Ctrl+Minus, Ctrl+0
+F10, Ctrl+?, Ctrl+comma, Ctrl+W, Ctrl+Q, Ctrl+O and Shift+Ctrl+O keep working; Ctrl+Plus,
+Ctrl+Minus, Ctrl+0
 and Ctrl+1 are the picture's zoom. They come back when the viewer is popped.
 
 A picture's zoom is in the surface's own scale, fractional ones included, so that 100 %
@@ -1486,7 +1487,7 @@ can be undone for as long as its toast shows. The rules both apps share are in
 ([decision 0083](../decisions/0083-how-the-gnome-app-acts-on-one-items-state.md)). The
 Trash, with Restore and the two actions that destroy, is [below](#the-trash).
 
-Built by `gnome-item-states` and seen on a scratch library under Weston and Xwayland, with
+Seen on a scratch library under Weston and Xwayland, with
 real keys and clicks (2026-12-23); for a role that may not triage, tested and not seen.
 The commands, their toasts
 and Undo are `item_states::ItemStates`, one per window; what decides (which actions are
@@ -1958,7 +1959,7 @@ picture is named.
 | State | Second line | At the row's end |
 |---|---|---|
 | Waiting | Waiting | `window-close-symbolic`, tooltip "Cancel" (6) |
-| Uploading | 86 of 131 MB | An `AdwSpinner`; the same Cancel |
+| Uploading | 86.0 MB of 131.0 MB | An `AdwSpinner`; the same Cancel |
 | Being processed: from its commit until its item is ready, a file a processing item already holds included | Processing; while the library converts the file, Converting with its progress ("Converting, 40 %", whole percent rounded down) | An `AdwSpinner` |
 | Added | Added | `object-select-symbolic`; a click on the row shows the item, unless the item was purged before it was ready, when the row does nothing |
 | Already in the library (3), once that item is ready | Already in the library | Show |
@@ -1989,9 +1990,10 @@ picture is named.
   "5 files skipped: Hoard takes pictures, video and sound", with no button
   (owner, 2026-12-24, over a line that stays in the foot).
 - **Window closed, hidden or behind another:** a desktop notification in its place
-  (`GNotification`), once per batch: "12 Items Added", "They are in the Inbox", with
-  the button "Show", which brings the window up at the Inbox (3). A click on the
-  notification itself does the same.
+  (`GNotification`), once per batch: "12 Items Added", "They are in the Inbox", with the
+  button "Show", which brings the window up at the Inbox (3). A click on the notification
+  itself does the same. A batch of nothing but files already in the library says "Already
+  in the library", with the same button.
 - **With failures** the notification is "2 Files Couldn't Be Added", "10 items were
   added" (no body when none were), with "Show Details", which brings the window up
   with the list open (4). In the window, the foot of the sidebar, or the header's
@@ -2009,7 +2011,7 @@ picture is named.
 |---|---|
 | Hoard stays in the background: Run in Background is on and the system allows it | Hides the window. The files go on being added; Background Apps says "Adding 5 files" |
 | Closing quits Hoard: Run in Background is off, or the system refuses it | Asks first, if anything is waiting or uploading ([add-close](mockups/gnome/add-close.png)). With nothing unfinished it quits without a word |
-| Ctrl+Q, or the close button in Background Apps | The same question; asked from Background Apps, the window comes up to ask it ([Left to the slices](#left-to-the-slices-that-build-it)) |
+| Ctrl+Q, or the close button in Background Apps | The same question; asked from Background Apps, the window comes up to ask it ([Not confirmed](#not-confirmed)) |
 
 The question is an `AdwAlertDialog`: "Stop Adding Files?", "5 of 12 files have not been
 added yet. Closing Hoard now stops them, and they will have to be added again.", with
@@ -2202,7 +2204,7 @@ What a person sees of it:
 From the system's theme, adwaita-icon-theme 51: `open-menu`, `list-add`,
 `system-search`, `view-sort-descending`, `view-more`, `view-grid`, `sidebar-show`,
 `sidebar-show-right`, `go-previous`, `go-next`, `window-close`, `edit-clear`,
-`object-select`, `folder`, `user-trash`, `image-x-generic`,
+`object-select`, `folder`, `text-x-generic`, `user-trash`, `image-x-generic`,
 `video-x-generic`, `audio-x-generic`, `image-missing`, `media-playback-start`,
 `media-playback-pause`, `media-playlist-repeat`, `audio-volume-high`, `-medium`, `-low`
 and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-in`,
@@ -2211,13 +2213,13 @@ and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-i
 `adw-external-link-symbolic`.
 
 Bundled with the app, from GNOME's Icon Development Kit (CC0-1.0), because the theme
-has none: `tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`, and
-`pages-symbolic`, the glyph on a tile's badge for an item of several pages (the kit's
-`view-paged`, chosen with `gnome-grid`). They are in the app's GResource
-([gnome.md](gnome.md#resources)), each added by the slice that first draws it.
+has none: `tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`,
+`collection-symbolic` (a regular collection: the kit's `folder`, renamed so that the
+theme's does not win), `folder-loupe-symbolic` (a smart one), and `pages-symbolic`, the
+glyph on a tile's badge for an item of several pages (the kit's
+`view-paged`). They are in the app's GResource ([gnome.md](gnome.md#resources)).
 
-To be drawn by the slice that first needs it: the progress ring of the narrow header's
-upload button, which the app draws.
+The app draws the progress ring of the narrow header's upload button itself.
 
 The app's own icon is not designed here (issue #46).
 
@@ -2225,39 +2227,22 @@ The app's own icon is not designed here (issue #46).
 
 Wherever this file says "the reason", the core gives a typed reason and the app has
 one sentence for it in the strings catalog: what is wrong, in plain words, without a
-code and without blame. The slice that first shows a reason writes its sentence to the
-pattern of these:
+code and without blame. They are written to the pattern of these:
 
 | Where | For instance |
 |---|---|
 | A query | Invalid value; No field is called “raiting”; A bracket closes that was never opened |
-| Loading a place or an item | The library did not answer; The library is not running |
-| Adding a file | The file could not be read; The library has no room left; The upload was interrupted |
+| Loading a place or an item | The library did not answer |
+| Adding a file | The file could not be read; The file is too large for this library; The upload was interrupted |
 | Starting the library | The folder it is kept in cannot be written to; Another copy of Hoard is using this library; It was last opened by a newer version of Hoard |
 | Sharing | Port 4673 is being used by another app |
 | Saving an edit | The library did not answer; You can no longer edit items in this library; This is not a number |
 | Changing an item's state | You can no longer change the Inbox and the Trash of this library |
 
-## What this adds to what the core and the server are asked for
+## Not confirmed
 
-Beyond [interaction.md](interaction.md#what-each-screen-needs-from-the-core):
-
-| Of | What |
-|---|---|
-| `vm-shell` | A command that makes a regular collection, given a name and the collection it goes inside or none, and answers with the new collection or the reason it was refused. Whether the role can make one |
-| `vm-upload-queue` | Takes files and folders gathered in any mix. Keeps nothing on disk: no upload is resumed after the app was quit. Says how many files a batch has before they are read, where it can, for "Adding 7 of 12", and an estimate of the time left once it has one |
-| `vm-upload-queue`, `ingest-commit`, `tags` | An add can name a tag that does not exist yet, which is made when the add is committed |
-| `vm-sharing`, `sharing`, `pairing` | When the listener cannot be opened, the reason in a form the app can put into words. For an add-a-device code: when it runs out, and the name of the device that used it |
-| `vm-item` | Whether an item is an animated image, for its badge; a file's type's name |
-| `vm-item-editing` | For the item the viewer shows: every field the library has, with its type, its choices, whether it can be edited, its value or none and the address the value opens when it is a web address, in the order the pane shows them. Commands that add a tag by id or by name, remove a tag, set a field and clear a field, each answering when the library has, with a typed reason when it fails. Whether the role may edit items and may make tags. The commands name their item by id. A grid under an open viewer that meets this device's own edit as it meets another device's, in place ([core.md](core.md#editing-an-item)) |
-| `vm-item-states` | Commands that move an item to the Trash, restore it, mark it triaged, put it back in the Inbox, delete it for good and empty the Trash, each naming its item by id and answering with a typed reason when it fails. Whether the role may triage and may delete for good. For the item the viewer shows, whether it is in the Inbox and in the Trash, and a trashed item told from one that is gone. Whether the Trash is being emptied, and how far. A grid under an open viewer that keeps an item this device took out at its position until the viewer closes, reads on correctly past it, and then catches up without a pill ([core.md](core.md#an-items-state)) |
-| `vm-formats` | For an item whose file the library converted, its original: where to fetch it, its name, its type's name and its size. For a file the library refused, which of the two reasons |
-| The GNOME app | The server's last lines of output and both versions, for Copy Details |
-
-## Left to the slices that build it
-
-Each is a fact to find with the real widget, not a decision about what a person sees.
-A slice that finds the design cannot be built as written stops and says so.
+What is built as this file says and nobody has yet seen with the real widget, on a
+desktop.
 
 - Folders through the sandbox: whether a folder that was dropped or pasted, or chosen
   in the chooser, can be read through to its files from inside the Flatpak. Files and
@@ -2267,25 +2252,19 @@ A slice that finds the design cannot be built as written stops and says so.
 - What GNOME Shell does when Hoard is asked to quit from Background Apps and asks its
   question instead of exiting; the Shell's side was read only as far as its spinner.
   If the Shell does not wait, quitting from there stops the uploads without asking.
-- An `AdwNavigationView` inside an `AdwDialog`, for Add With Options's second page:
-  built (`add_dialog.rs`) as the plan reads, a page tagged "main" and one tagged "files",
-  each an `AdwToolbarView`; the owner's look confirms it, the sheet included.
+- Add With Options's second page, an `AdwNavigationView` inside an `AdwDialog`
+  (`add_dialog.rs`), as a sheet.
 - Not confirmed at a source, and written here as what the app does, whoever has to do
   it: arrow keys moving through the sidebar; a sidebar section's heading staying when
   the section is empty; Escape putting the overlaid sidebar away; the focus ring on a
-  tile; and pasting files or a picture from inside the sandbox. (The clipboard's
-  picture and file, and the app chooser behind Open in Another App, were built and
-  looked at by `gnome-item-actions`: [The tile's menu](#the-tiles-menu).)
-- Everything [Scrolling](#scrolling) lists as waiting for the real grid.
-- For [the details' editing form](#editing-the-details), seen under no display yet
-  (`gnome-details-text` and `gnome-details-picks` were built without the owner's eyes
-  on them; the rows are built as the text says): how a row tells the focus moving to
+  tile; and pasting files or a picture from inside the sandbox.
+- What [Scrolling](#scrolling) lists as not measured.
+- For [the details' editing form](#editing-the-details): how a row tells the focus moving to
   another widget from the window losing the keyboard, built as the window's `is-active`
-  at the moment the focus leaves; and the rest of this list. How an `AdwEntryRow`, an
+  at the moment the focus leaves; how an `AdwEntryRow`, an
   `AdwComboRow` and `AdwActionRow`s (the stars, a date, Added and Changed) sit together
   in one list, and how the Description row is drawn to match them; an `AdwEntryRow`
-  given a value that has a line break; whether `GtkCalendar`'s `day-selected` fires when
-  only the month is changed (it does not: see [A date](#a-date)); telling a
+  given a value that has a line break; telling a
   Backspace that is held from one that is pressed; a date's popover and a combo's list
   hung from a row inside `AdwBottomSheet`; the pane scrolling a focused row into view
   (built as a `GtkViewport` with `scroll-to-focus`); the on-screen keyboard with the
@@ -2295,10 +2274,7 @@ A slice that finds the design cannot be built as written stops and says so.
   button can be reached from the keyboard while the focus is on the viewer's media;
   that a toast shown while the viewer's header is faded is still seen (it is the
   window's, not the page's); and a button with a label in the viewer's header beside its
-  icon buttons, at 360 px. Settled by `gnome-item-states`, and seen: a
-  recycled tile is dimmed by a class set whenever it is filled, and Delete reaches the
-  grid's and the viewer's key handlers, which run in the capture phase, before any
-  focused widget (the header's buttons take no focus on a click).
+  icon buttons, at 360 px.
 
 ## Findings this rests on
 

@@ -111,6 +111,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0067](0067-the-gnome-viewers-wheel-steps-through-items-by-default.md) | The GNOME viewer's scroll wheel steps through items by default, with Zoom a choice in Preferences | Accepted |
 | [0068](0068-a-double-click-in-the-viewer-is-fullscreen.md) | A double-click in the GNOME viewer is fullscreen on every item; Ctrl+1 shows 100 % | Accepted |
 | [0069](0069-android-media-session-publishes-only-what-anyone-may-read.md) | Android's media session publishes only what anyone may read | Accepted |
+| [0070](0070-ci-pulls-nothing-from-docker-hub.md) | CI pulls nothing from Docker Hub | Accepted |
 | [0071](0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md) | Hoard takes only media, in a fixed set of formats; the server converts into it and keeps the original | Accepted |
 | [0072](0072-a-decoder-that-fails-on-a-file-says-so.md) | A decoder that fails on a file says so: "Can't play", with no Try again | Accepted |
 | [0073](0073-the-android-connection-banner-sits-above-the-bar.md) | Android's connection banner sits above the bar, its colour under the status bar | Accepted |
@@ -144,3 +145,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0101](0101-the-flatpak-remote-is-restored-against-a-record.md) | The Flatpak remote is restored from its address, against a record in the deployment | Accepted |
 | [0102](0102-ci-signs-the-android-release-on-a-tag.md) | CI signs the Android release when a `v*` tag is pushed, and it ships for `arm64-v8a` alone | Accepted |
 | [0103](0103-the-version-shown-comes-from-the-release-tag.md) | The version Hoard shows comes from its release tag, and any other build says `dev` | Accepted |
+| [0104](0104-android-repeats-a-read-on-a-dead-connection.md) | Android's HTTP client repeats a read once when its kept connection was dead; an exception to 0021 | Accepted |
+| [0105](0105-no-list-uses-a-cursor.md) | No list uses a cursor; changes what 0014 says of lists that are not grids | Accepted |

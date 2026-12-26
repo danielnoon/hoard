@@ -89,7 +89,7 @@ Size the model to the **hardest decision** in the work. Length and volume do not
 
 Map each size to the models your session's tooling offers:
 
-- **Claude** (as of 2026-12-10, smallest first: Haiku, Sonnet, Opus, Fable): Small is
+- **Claude** (as of 2026-12-25, smallest first: Haiku, Sonnet, Opus, Fable): Small is
   Haiku, Medium is Sonnet, Large is Opus, Extra large is Fable.
 - **Antigravity subagents** (as of 2026-12-14): Small is `flash_lite`, Medium is
   `flash`, Large and Extra large are `pro` (or `inherit` when the session runs on a

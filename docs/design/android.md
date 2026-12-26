@@ -126,7 +126,8 @@ androidComponents {
 ```
 
 - `cargoNdk` reads the root `Cargo.toml` and `Cargo.lock`, `rust-toolchain.toml`,
-  `.cargo/`, `hoard-core` with its `uniffi.toml`, and `hoard-api` and `hoard-query`,
+  `VERSION`, `.cargo/`, `hoard-core` with its `uniffi.toml`, and `hoard-api` and
+  `hoard-query`,
   which the core depends on. `uniffiBindgen` reads
   the same plus `hoard-uniffi-bindgen`. The same crates make CI's `android` job run
   ([tooling.md](tooling.md#path-filters)); a crate the core comes to depend on joins
@@ -144,13 +145,10 @@ androidComponents {
 - `crates/hoard-core/uniffi.toml` sets `[bindings.kotlin]` `package_name` and
   `android = true`.
 - The generated Kotlin calls the library through JNA, taken as the AAR
-  (`net.java.dev.jna:jna:<version>@aar`), which carries `libjnidispatch.so`. For a
-  surface of synchronous functions, as now, JNA is all it imports (2026-12-08). The
-  spike's surface, with async functions and foreign traits, also imported
-  `androidx.annotation` and `kotlinx.coroutines`, so the slice that exports the first
-  async function adds `kotlinx-coroutines-android`. The HTTP trait's async methods
-  brought that import, and the app declares the library since `android-http-client`.
-  Compose brings `androidx.annotation`; a module without Compose declares it.
+  (`net.java.dev.jna:jna:<version>@aar`), which carries `libjnidispatch.so`. Async
+  functions and foreign traits also import `androidx.annotation` and
+  `kotlinx.coroutines`; the app declares `kotlinx-coroutines-android`. Compose brings
+  `androidx.annotation`; a module without Compose declares it.
 - **Without cargo-ndk** the same library comes from plain cargo with one variable:
   `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=<ndk>/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang`
   and `cargo build --release --target aarch64-linux-android`. Same size, same `NEEDED`
@@ -158,8 +156,7 @@ androidComponents {
   `jniLibs/<abi>/` copy, the loop over ABIs, and the `CC` and `AR` variables a crate
   with C code needs.
 
-The spike that proved this path, with its stub core, is in commit `5287c43`, under
-`android/`.
+
 
 ### 16 KB page size
 
@@ -198,7 +195,7 @@ owner's phone runs 4 KB pages and stays stock. The Android 17.0 image
 ## The app's structure
 
 - **`HoardApplication`** (the manifest's `android:name`) holds the app's one
-  `OkHttpClient`, which the image loader and the player will share, and its one
+  `OkHttpClient`, which the image loader and the player share, and its one
   `HoardCore`, made by `CoreStartup` (`CoreStartup.kt`) on `Dispatchers.IO`, started in
   `onCreate`, so no code constructs it on the main thread: `OkHttpHttpClient` over that
   client, `KeystoreSecretStore` in the no-backup directory, and `files/core` as the
@@ -222,8 +219,9 @@ owner's phone runs 4 KB pages and stays stock. The Android 17.0 image
   it. The app's preferences (tile size, repeat, details open) are backed up (owner's
   choice, 2026-12-18, over no backup at all and over listing the libraries to pair
   again; issue #153).
-- **Flows** (`dev.beaw.hoard.flows`): `HoardCore.libraries()`, `ShellModel.states()`
-  and `UploadQueue.states()` wrap the core's listeners, each a `callbackFlow` that
+- **Flows** (`dev.beaw.hoard.flows`): `HoardCore.libraries()` and the `states()` of
+  `ShellModel`, `GridModel`, `ItemViewer` and `UploadQueue` wrap the core's listeners,
+  each a `callbackFlow` that
   watches, `trySend`s, unwatches when closed and conflates
   ([core.md](core.md#listeners)). `UploadQueue.states()` leaves out the end of a batch.
   `SharingModel` is the desktop's and is not wrapped.
@@ -236,14 +234,17 @@ owner's phone runs 4 KB pages and stays stock. The Android 17.0 image
 - **Destinations** (`ui/Destinations.kt`): each screen's key is a `@Serializable`
   `NavKey`: the data objects `FirstPairing`, `PairAnother`, `Scanner`, `PairWithLink`, `Library`, `Settings`, `About`, `Licence` and `OpenSourceLicences`, and
   `ConfirmPairing(link, look, origin)` and `PairingProblem(problem, link, origin,
-  deviceName)`; and `PlaceKey(library, place)`, a place on a tab's stack in the library frame
+  deviceName)`; and `PlaceKey(library, place)`, a place on a tab's stack in the library
+  frame, `SearchKey(library, id)`, a search's results on it
   (`place` is `token(Place)`, a string, since the core's place is not serializable). `look` is a `@Serializable` copy of the core's `CodeLook`
-  (`LookedCode`), so the confirmation needs no second look; `Viewer(library, grid, position)`,
-  the viewer over a grid (`grid` is a `GridRef`, `OfPlace(place)` or `OfSearch(id, place,
-  text, everywhere)`, enough to make the grid again after process death; `position` is the
-  item's among the grid's items when opened); `PlaceOver(library, place)`, a tag's or
-  collection's place as a page over the viewer it was followed from (`place` is `token(Place)`);
-  `problem` is one row of
+  (`LookedCode`), so the confirmation needs no second look; `Viewer(library, grid,
+  position, depth)`, the viewer over a grid (`grid` is a `GridRef`, `OfPlace(place)`,
+  `OfOver(id, place)` for a place over a viewer, or `OfSearch(id, place, text,
+  everywhere)`, enough to make the grid again after process death; `position` is the
+  item's among the grid's items when opened); `PlaceOver(library, place, depth)`, a tag's or
+  collection's place as a page over the viewer it was followed from (`place` is
+  `token(Place)`; `depth` is the stack's size at the push, so two pages of the same thing
+  are two keys); `problem` is one row of
   [the pages' table](android-screens.md#when-pairing-does-not-work) (`Problem`);
   `deviceName` is set when the failure came while pairing, so Try again repeats the
   pairing, not the look, and `look` is what the code said then, so a retried pairing
@@ -272,17 +273,20 @@ owner's phone runs 4 KB pages and stays stock. The Android 17.0 image
   a top bar and a close button; Close and back pop it (`closePairAnother`, only when it
   is on top), and what pairing pushes goes over it and leaves back to it, as over
   `FirstPairing`. `Library` is the frame ([below](#the-librarys-frame)); `Settings` and `About` are pushed over it by the account list's rows, which close the list first, and `Licence` and `OpenSourceLicences` over `About` (Settings and About, below).
-- **The library's frame** (`ui/library/`). `Library` draws `LibraryFrame`: a
+- <a id="the-librarys-frame"></a>**The library's frame** (`ui/library/`). `Library` draws `LibraryFrame`: a
   `NavigationSuiteScaffold` (`material3-adaptive-navigation-suite`) whose `layoutType` the
-  app sets, `NavigationBar` under 600 dp and `NavigationRail` from 600 dp, holding the four
+  app sets, `NavigationRail` from 600 dp, and under it `NavigationBar`, or none while a
+  search's results are shown, holding the four
   `PlaceTab`s (`All`, `Inbox`, `Collections`, `Tags`) with labels always shown and the
   filled icon on the chosen one; the Inbox's `Badge` is `inboxBadge(count)`. The tabs'
   back stacks are one `TabStacks` (`rememberSaveable` keyed by the library, saved as a list of
   strings) that starts at the place last kept for it (`startPlace`, nested places included),
-  so a switch opens the library where it was left; the place and position shown are kept before a switch or Pair with another library, on a serial IO queue in `LibraryViewModel` (the write syncs a file). Inside, a
-  Material `SearchBar` drawn inert (its field read-only, given a search-bar state that no
-  bar draws, so a tap expands nothing and TalkBack does not read it as disabled) with the avatar (`AvatarButton`: `avatarLetter` of the user's name) as its
-  trailing icon, over the place (the grid, below). The avatar opens `AccountList`, a
+  so a switch opens the library where it was left; the place and position shown are kept
+  before a switch or Pair with another library, on a serial IO queue in
+  `LibraryViewModel` (the write syncs a file). Inside, the search bar (`HoardSearchBar`,
+  Search below) with the view options and the avatar (`AvatarButton`: `avatarLetter` of
+  the user's name) at its end, over the place (the grid, below). The avatar opens
+  `AccountList`, a
   `ModalBottomSheet` under 600 dp, opened fully expanded, and a `Popup` card under the
   avatar from 600 dp, its end at the avatar's end and its height held to the room between
   the avatar and the navigation bar, scrolling when the list is longer (`cardPlace`); whether
@@ -341,11 +345,22 @@ owner's phone runs 4 KB pages and stays stock. The Android 17.0 image
   `keepLastShown(place, position)` (the core's position of the first tile in view,
   `GridHolder.firstPosition`) when the place shown changes and at `ON_STOP`. `StatusPage` (`ui/StatusPage.kt`) is the
   page of a grid's states.
+- **Search** (`ui/search/`, [android-screens.md](android-screens.md#search)).
+  `HoardSearchBar` expands into `ExpandedDockedSearchBar` in a window at least 600 dp wide
+  and 480 dp high, else `ExpandedFullScreenSearchBar`; inside a collection or a tag,
+  `PlaceBar`'s search button puts it in the bar's place. `SearchLogic` (no Compose types,
+  `SearchLogicTest`) holds the text, the core's check of it, the suggestions, the recent
+  searches and the submit. A submit makes a grid of its own (`GridsViewModel.searchHolder`)
+  and waits for the library's answer: with mistakes the typing view stays and the grid is
+  dropped, otherwise the results are shown as the tab's one `ShownSearch` in `TabStacks`,
+  drawn over the place as a `SearchKey` entry.
 - **The places** (`ui/library/TabStacks.kt`, `Places.kt`, `PlaceBar.kt`). `TabStacks` (no
   Android types, `TabStacksTest`) is the shown tab and each tab's stack of `Place`s, each
-  starting at the tab's top: `open(place)` pushes (a place already on the stack cuts it back to that place), `back()` pops, else
-  at a top other than All shows All, else is null and the app is left, `tap(tab)` shows
-  another tab as it was, goes to the top from deeper, and at the top says to scroll
+  starting at the tab's top: `open(place)` pushes (a place already on the stack cuts it
+  back to that place), `back()` drops the tab's search if it has one, else pops, else at
+  a top other than All shows All, else is null and the app is left, `tap(tab)` shows
+  another tab as it was, goes to the top from deeper or from a search, dropping it, and
+  at the top says to scroll
   (`Tapped.scrollToTop`). `open` and `back` take the page they come from (`from`) and do
   nothing when it is not the shown one, so a page that is leaving, still on screen and
   touchable, cannot open or close a second level. `restore(place)` is the stacks of an app
@@ -368,7 +383,9 @@ owner's phone runs 4 KB pages and stays stock. The Android 17.0 image
   banner stays, and only the bar slides, under it. The bar is: the search bar at a top level,
   `PlaceBar` (a `TopAppBar`: back, the name, the parent's name beneath) in a collection or
   tag; so the bar moves with its page. `GridsViewModel` holds a `GridHolder` for each
-  `Place` shown. A grid is closed only when its place is on no tab's stack (`retain`) and no
+  `Place` shown. A place's grid is closed only when the place is on no tab's stack
+  (`retain`), a search's when it is on no tab and waits for no answer, a page over a
+  viewer's when that page leaves the back stack (`retainOver`); and none while a
   page draws it (`attach`/`release`, from each page's `DisposableEffect`), so a page that is
   leaving always reads an open grid. The page for a connection is computed for each page
   from its own grid (`pageForGrid`); whether it is the local network's is read from the connection's `held_back` and the
@@ -567,8 +584,9 @@ owner's phone runs 4 KB pages and stays stock. The Android 17.0 image
   toggles. A chip pushes `PlaceOver` (only while its viewer is on top), a page of the
   navigation like `Settings`, not an overlay (Navigation 3 draws only one overlay at a time, so
   one pushed over the viewer's was never seen): `PlaceOverScreen` (`ui/library/PlaceOver.kt`)
-  is `PlacePage` (nested, no search, with the connection's banner) full-window over the grid from `GridsViewModel`
-  (`attach` while drawn), and a folder tile pushes another `PlaceOver`, an item tile a
+  is `PlacePage` (nested, no search, with the connection's banner) full-window over a
+  grid of its own (`GridsViewModel.overHolder`), and a folder tile pushes another
+  `PlaceOver`, an item tile a
   `Viewer` over it. The viewer under it leaves composition but stays on the stack:
   `ViewerExits.onStack` tells `leave` not to run its exit.
   **Playback** (Media3 1.11.1). One `ExoPlayer` lives in `PlaybackService`, a
@@ -887,8 +905,7 @@ How it meets [the contract](core.md#the-contract):
   a 10-second `connectTimeout`, no proxy (`Proxy.NO_PROXY`, for the reason the desktop's
   client has none: a proxy set for the network would not reach a server on the local
   network or the tailnet), and OkHttp's read, write and call timeouts off. It takes an
-  `OkHttpClient` to derive from, so the image loader and the media player can later share
-  its pool.
+  `OkHttpClient` to derive from, so the image loader and the media player share its pool.
 - **A read on a dead connection is sent again, once.** The server closes a connection
   idle for 30 seconds ([server.md](server.md#listening)) and every one when it stops, and
   OkHttp does not look whether a kept connection is still open before it sends a `GET` on

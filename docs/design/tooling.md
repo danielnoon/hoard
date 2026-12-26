@@ -938,9 +938,9 @@ own. UniFFI is left out of the crates' group, so even its patch updates arrive a
 (see [below](#pull-requests-that-need-more-than-a-merge)).
 
 **A refused file stops everything.** One value Dependabot does not accept in
-`dependabot.yml` stops every ecosystem, and this repository's CI does not check the file:
-the error is under Insights, Dependency graph, Dependabot. Look there after a change to
-the file merges.
+`dependabot.yml` stops every ecosystem. Dependabot checks the file on a pull request that
+changes it, as a check named `.github/dependabot.yml` that `main` does not require: read
+it before merging. On `main` the error is under Insights, Dependency graph, Dependabot.
 For `cargo`, `versioning-strategy` takes only `auto` and `lockfile-only`, whatever GitHub's
 general table of values says (Dependabot's own error, 2026-12-25).
 

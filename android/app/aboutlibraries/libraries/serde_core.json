@@ -1,6 +1,6 @@
 {
   "uniqueId": "rust:serde_core",
-  "artifactVersion": "1.0.228",
+  "artifactVersion": "1.0.230",
   "name": "serde_core",
   "website": "https://github.com/serde-rs/serde",
   "licenses": [

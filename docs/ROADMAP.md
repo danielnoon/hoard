@@ -98,7 +98,7 @@ Each design slice below (extra large) writes its part of
 the mockups, with what it asks of the server and the core, and the owner approves it.
 Approving it cuts the slices that build it.
 
-- [ ] `design-gnome-selection`: selecting many items and acting on them, who owns a
+- [x] `design-gnome-selection`: selecting many items and acting on them, who owns a
   selection, how a large one is named to the server, undo, and marking items sensitive.
   It answers issue #316, which `gnome-sensitive` builds and closes.
 - [ ] `design-gnome-selection-edits` (after `design-gnome-selection`): adding and removing

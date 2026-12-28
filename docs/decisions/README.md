@@ -59,7 +59,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0015](0015-grid-own-selection-model.md) | The GNOME grid has its own bitset selection model, not GtkMultiSelection | Accepted |
 | [0016](0016-app-design-before-app-code.md) | Each app's screens and interaction are designed and approved before they are built | Accepted |
 | [0017](0017-strings-in-a-toml-catalog.md) | Strings live in a TOML catalog edited by hand, with no export or apply | Accepted |
-| [0018](0018-dependabot-keeps-pins-current.md) | Dependabot keeps the pinned versions current | Accepted |
+| [0018](0018-dependabot-keeps-pins-current.md) | Dependabot keeps the pinned versions current | Accepted; who merges its routine groups is changed by 0106 |
 | [0019](0019-adapters-without-a-screen-are-not-gated.md) | A platform adapter that draws no screen is not held by the design gate | Accepted |
 | [0020](0020-dependabot-security-updates-on.md) | Dependabot security updates are on as well as version updates | Accepted |
 | [0021](0021-the-http-contract.md) | The HTTP trait's contract, and a suite any implementation can run | Accepted; one exception to sending once is added by 0104 |
@@ -147,3 +147,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0103](0103-the-version-shown-comes-from-the-release-tag.md) | The version Hoard shows comes from its release tag, and any other build says `dev` | Accepted |
 | [0104](0104-android-repeats-a-read-on-a-dead-connection.md) | Android's HTTP client repeats a read once when its kept connection was dead; an exception to 0021 | Accepted |
 | [0105](0105-no-list-uses-a-cursor.md) | No list uses a cursor; changes what 0014 says of lists that are not grids | Accepted |
+| [0106](0106-a-scheduled-agent-merges-routine-dependabot-updates.md) | A scheduled agent merges Dependabot's routine `crates` and `gradle` groups; every other merge stays the owner's | Accepted |

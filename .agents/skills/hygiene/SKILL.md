@@ -85,6 +85,10 @@ what Dependabot's alerts do not: unmaintained, unsound and yanked crates. Read t
 duplicate versions the `deny` step warns about, and remove those that one update would
 resolve.
 
+Ask the owner whether the scheduled merge (`docs/design/tooling.md`, "The scheduled
+merge") still runs and what it left unmerged, and check that its limits there are still
+the ones wanted.
+
 ## 8. Roadmap
 
 Collapse the finished milestone to a single line. With the owner, cut the next milestone

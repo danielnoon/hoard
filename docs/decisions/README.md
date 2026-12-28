@@ -170,3 +170,13 @@ What this makes easy, what it makes hard, what must be watched.
 | [0126](0126-the-repositorys-rules-bind-the-owner-too.md) | The repository's rules bind the owner too, and a release tag stays | Accepted |
 | [0127](0127-a-client-checks-whose-pipe-it-reached.md) | On Windows a client checks whose pipe it reached, through a connector of Hoard's own | Accepted |
 | [0128](0128-a-library-on-windows-has-its-folders-permissions.md) | A library on Windows has the permissions of the folder it is in | Accepted |
+| [0129](0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md) | A selection is filed into a collection from the action bar, through a chooser | Accepted |
+| [0130](0130-a-drop-on-a-collection-adds-and-with-shift-moves.md) | A drop on a collection adds, and with Shift moves | Accepted |
+| [0131](0131-filing-keeps-the-selection-and-taking-out-ends-it.md) | Adding a selection to a collection keeps it selected; taking it out of the collection shown ends selecting | Accepted |
+| [0132](0132-deleting-a-collection-asks-first-and-has-no-undo.md) | Deleting a collection asks first and has no Undo | Accepted |
+| [0133](0133-a-drag-from-a-tile-selects-it.md) | A drag from a tile selects it, and carries the selection | Accepted |
+| [0134](0134-the-top-level-collections-have-a-page.md) | The top-level collections have a page of their own, and their sidebar rows a menu | Accepted |
+| [0135](0135-keys-and-menu-entries-reorder-without-a-drag.md) | Keys and menu entries reorder items and collections without a drag | Accepted |
+| [0136](0136-an-item-is-filed-from-its-details-by-chips-and-a-popover.md) | An item is filed from its details by chips and the plus popover | Accepted |
+| [0137](0137-a-drag-resting-on-a-collection-opens-it.md) | A drag resting on a collection opens it | Accepted |
+| [0138](0138-folder-tiles-of-collections-can-be-selected.md) | Folder tiles of collections can be selected | Accepted |

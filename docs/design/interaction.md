@@ -550,21 +550,34 @@ show ([decision 0031](../decisions/0031-gnome-design-changes-three-points.md),
   collection, whose empty state invites a drop.
 - A smart collection is made by saving a search (M3).
 
-**Filling and arranging by drag and drop**
-([gnome/m3-collections](mockups/gnome/m3-collections.png)):
+**Filling and arranging** ([gnome/m3-collections](mockups/gnome/m3-collections.png)),
+as the owner decided on 2026-12-28 with `design-gnome-collections`, which details it
+(decisions [0129](../decisions/0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md)
+to [0138](../decisions/0138-folder-tiles-of-collections-can-be-selected.md)):
 
-- Items dragged from a grid, one or the whole selection, are filed into the collection
-  they are dropped on: a sidebar row, or a folder tile in the content (3, 4). They are
-  added there and stay wherever else they were.
+- Items dragged from a grid are filed into the collection they are dropped on: a
+  sidebar row, or a folder tile in the content (3, 4). They are added there and stay
+  wherever else they were; with Shift they are also taken out of the regular collection
+  they were dragged from. A drag from a tile selects it, and carries the selection.
+- A drag resting on a collection for half a second opens it, so that one inside it can
+  be dropped on.
 - Files dragged in from outside the app and dropped on a collection are added to the
   library and filed there. M2's whole-window drop target gives way to this in M3: a
   collection under the pointer takes the drop, and anywhere else adds to the place
   being shown.
-- A collection dragged onto another is nested in it; dragged between rows or tiles it
-  is reordered. Items dragged within a regular collection shown in its own order are
-  reordered.
-- Everything a drag can do has another way: the selection's actions, and a menu on a
-  collection (Rename, Move To, Delete).
+- The top-level collections have a page of their own, of folder tiles, reached from the
+  sidebar's Collections heading. A collection dragged onto another is nested in it;
+  dragged between tiles it is reordered. Items dragged within a regular collection
+  shown in its own order are reordered. Collections can be selected, among themselves,
+  to be moved or deleted together.
+- Everything a drag can do has another way: Add to Collection… among a selection's
+  actions, which opens a chooser, and Remove From Collection in a collection's own
+  grid; the plus and the chips of an item's details; a menu on a collection (Rename,
+  Move To, Delete) in the sidebar and on its tile; and keys and menu entries that move
+  an item or a collection along its order.
+- Adding a selection to a collection keeps it selected; taking it out of the collection
+  shown ends selecting. Each has an Undo. Deleting a collection asks first and has
+  none.
 
 **The tag manager** ([gnome/m3-tags](mockups/gnome/m3-tags.png)): Manage Tags, in the
 main menu, shows the tag tree and no items (1).

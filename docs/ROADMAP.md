@@ -65,7 +65,7 @@ in its own session; how many run at once is the owner's call.
 
 | Track | Slices, in order | Starts after |
 |---|---|---|
-| `design-gnome-selection` | `design-gnome-selection` | nothing |
+| `design-gnome-selection` | `design-gnome-selection`, `design-gnome-selection-edits` | nothing |
 | `design-gnome-organising` | `design-gnome-collections`, `design-gnome-tags`, `design-gnome-search-building` | `design-gnome-selection` |
 | `design-gnome-items` | `design-gnome-pages`, `design-gnome-image-edits`, `design-gnome-slideshows` | `design-gnome-selection` |
 | `design-gnome-library` | `design-gnome-library-settings`, `design-gnome-fields`, `design-gnome-libraries`, `design-gnome-moving-in` | nothing |
@@ -98,6 +98,10 @@ Approving it cuts the slices that build it.
 - [ ] `design-gnome-selection`: selecting many items and acting on them, who owns a
   selection, how a large one is named to the server, undo, and marking items sensitive.
   Takes issue #316.
+- [ ] `design-gnome-selection-edits` (after `design-gnome-selection`): adding and removing
+  tags and setting field values over a selection, in the details pane of a selection, and
+  whether such an edit has an undo
+  ([decision 0107](decisions/0107-edits-over-a-selection-are-designed-in-a-slice-of-their-own.md)).
 - [ ] `design-gnome-collections` (after `design-gnome-selection`): filling, arranging,
   renaming and deleting collections, by drag and without, and filing an item from its
   details.

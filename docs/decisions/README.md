@@ -56,7 +56,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0012](0012-streamed-responses-are-pulled.md) | The core pulls a streamed HTTP response; the platform does not push it | Accepted |
 | [0013](0013-local-network-permission-when-needed.md) | The Android app asks for the local-network permission only for a local server | Accepted; when the prompt comes for a code of several addresses is set by 0080 |
 | [0014](0014-grid-fetched-by-position.md) | Grid contents are fetched by position, with a total count; other lists keep cursors | Accepted; what it says of other lists is superseded by 0105 |
-| [0015](0015-grid-own-selection-model.md) | The GNOME grid has its own bitset selection model, not GtkMultiSelection | Accepted |
+| [0015](0015-grid-own-selection-model.md) | The GNOME grid has its own bitset selection model, not GtkMultiSelection | Accepted; where the selection is held is changed by 0109 |
 | [0016](0016-app-design-before-app-code.md) | Each app's screens and interaction are designed and approved before they are built | Accepted |
 | [0017](0017-strings-in-a-toml-catalog.md) | Strings live in a TOML catalog edited by hand, with no export or apply | Accepted |
 | [0018](0018-dependabot-keeps-pins-current.md) | Dependabot keeps the pinned versions current | Accepted; who merges its routine groups is changed by 0106 |
@@ -148,3 +148,14 @@ What this makes easy, what it makes hard, what must be watched.
 | [0104](0104-android-repeats-a-read-on-a-dead-connection.md) | Android's HTTP client repeats a read once when its kept connection was dead; an exception to 0021 | Accepted |
 | [0105](0105-no-list-uses-a-cursor.md) | No list uses a cursor; changes what 0014 says of lists that are not grids | Accepted |
 | [0106](0106-a-scheduled-agent-merges-routine-dependabot-updates.md) | A scheduled agent merges Dependabot's routine `crates` and `gradle` groups; every other merge stays the owner's | Accepted |
+| [0107](0107-edits-over-a-selection-are-designed-in-a-slice-of-their-own.md) | Tags and field values over a selection are designed in a slice of their own | Accepted |
+| [0108](0108-a-selection-is-made-of-items.md) | A selection is made of items, not of positions | Accepted |
+| [0109](0109-the-cores-grid-holds-the-selection.md) | The core's grid holds the selection; changes 0015 | Accepted |
+| [0110](0110-a-change-over-many-items-is-one-request-and-one-write.md) | A change over many items is one request and one write | Accepted |
+| [0111](0111-the-library-answers-what-it-changed-and-undo-reverses-exactly-that.md) | The library answers what a bulk change changed, and Undo reverses exactly that | Accepted |
+| [0112](0112-every-action-of-a-selection-that-destroys-nothing-has-an-undo.md) | Every action of a selection that destroys nothing has an Undo, for as long as its toast stays | Accepted |
+| [0113](0113-a-plain-click-toggles-a-tile-while-items-are-selected.md) | While items are selected, a plain click toggles the tile | Accepted |
+| [0114](0114-anyone-who-may-triage-marks-items-sensitive.md) | Anyone who may triage marks items sensitive, and is asked first when they will not see them again | Accepted |
+| [0115](0115-a-tile-shows-that-its-item-is-sensitive.md) | A tile shows that its item is sensitive, to someone who sees sensitive items | Accepted |
+| [0116](0116-the-switch-that-shows-sensitive-items-is-designed-with-marking-them.md) | GNOME's switch that shows sensitive items is designed with marking them | Accepted |
+| [0117](0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md) | The library tells an admin when the Trash holds items they do not see | Accepted |

@@ -685,10 +685,12 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   loader is given the same range.
 - **Selection.** M2 has none: the view is given a `gtk::NoSelection`, rubber-band
   selection is off, and the grid's CSS draws nothing under the pointer. M3 puts in its
-  own `GtkSelectionModel`: a `gtk::Bitset` of positions that never asks the model for
-  items. Not `GtkMultiSelection`, which fetches and keeps every item whose selection
-  changes ([decision 0015](../decisions/0015-grid-own-selection-model.md)), with
-  rubber-band selection on.
+  own `GtkSelectionModel`, which never asks the model for items and holds no selection
+  itself: it answers GTK from the selection the core's grid holds
+  ([decision 0109](../decisions/0109-the-cores-grid-holds-the-selection.md)), with
+  rubber-band selection on. Not `GtkMultiSelection`, which fetches and keeps every item
+  whose selection changes
+  ([decision 0015](../decisions/0015-grid-own-selection-model.md)).
 - **Columns.** `max-columns` is kept at what fits, recomputed on resize: the fewest
   columns that keep a tile at or under the chosen size
   ([gnome-screens.md](gnome-screens.md#tiles), `grid/layout.rs`), and `min-columns` is 1.
@@ -820,11 +822,12 @@ What a person sees when the result changes while a grid is shown is in
 [interaction.md](interaction.md#a-library-that-changes); how positions stay put is
 settled by the snapshot in [server.md](server.md#grids).
 
-**Open:** who owns the selection (Android needs the same state), how a selection is
-named to the server for a bulk operation (after "select all" over 1M items almost no
-selected positions are loaded), and how a selection held as positions follows a result
-that changes while it is shown (the event stream says only that it changed). To be
-settled before selection and bulk operations are built (M3).
+The selection is the core's grid's, and is made of items, not of positions, so that it
+names the same items to the library whatever the result has become
+([search-and-viewing.md](search-and-viewing.md#selection-and-bulk-operations),
+decisions [0108](../decisions/0108-a-selection-is-made-of-items.md) and
+[0109](../decisions/0109-the-cores-grid-holds-the-selection.md); owner, 2026-12-28).
+Designed and not built.
 
 ### Grid: measured on the owner's desktop
 

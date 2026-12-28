@@ -190,4 +190,46 @@ over SSH); `provision` over an existing snapshot.
 
 ## Next step
 
-Review, by `finish-slice` step 5.
+The review of 08a5738f..e331bede ran on 2026-12-28. Fix these, test-first where a unit
+test can show it; the orchestrator retries them on the real machine.
+
+1. `provision` ends what an earlier run left (`end_run`) after its `start`, as `run` does.
+2. `provision.ps1`: `Add-ToPath` first drops the machine `PATH`'s other entries under
+   `C:\tools\<program>\`, so a new pin wins. After installing Build Tools, throw unless
+   `Find-BuildTools` finds them.
+3. The pid file holds the process id and its start time (`(Get-Process -Id
+   $PID).StartTime.Ticks`); `END_RUN` ends the tree only when both match, and removes the
+   file; a script that comes to its end removes it too.
+4. The checkout script notes itself in the pid file like a run, so that its limit ends it:
+   one prologue shared by both.
+5. `stop`: SSH's `shutdown` that fails falls back to the power button, and the request is
+   made again every 30 s of the wait, by whichever way answers then.
+6. `quote`: double U+2018, U+2019, U+201A and U+201B as `'` is; refuse an empty argument,
+   and one that holds white space and ends in a backslash (PowerShell 5.1 passes both on
+   wrongly). tooling.md's rule names what is refused.
+7. Exit status: ssh carries 8 bits. In the guest, a status outside 0 to 254 is printed in
+   full on the error stream and becomes 1. ssh's own 255 is reported as the connection
+   having failed.
+8. `options`: `ServerAliveInterval=15`, `ServerAliveCountMax=4`, so that a push or a copy
+   to a hung guest ends.
+9. `start_qemu` kills and waits for its child on every error, `query-status` included.
+   `create` refuses while QEMU runs (`off`), before it removes anything.
+10. `Lock` unlocks in `Drop` (`File::unlock`): a child between fork and exec holds a copy
+    of the descriptor.
+11. `boot` ends a swtpm that `swtpm.pid` still names before it starts another.
+12. `git stash create` failing says that `git add -N` files are the usual cause: add them
+    or unstage them.
+13. The new snapshot is taken under a temporary tag before the old one is deleted, then
+    given its name; `provision` interrupted between them leaves a usable `provisioned`.
+14. Commas in the ISO's path and the folder's are doubled for QEMU's options.
+15. Tests: `limited` and `succeeded` (limit reached, `at_limit` before the kill, a status
+    named), `qmp` against a scratch Unix socket (an event first, an error, a closed
+    connection), `process` (stale file, a pid of another program), the cases of 6, and
+    `send` with a staged new file and with `git add -N`.
+16. tooling.md: `start --window` is refused on a running machine, not stopped for it;
+    "Absent means CI" loses "or the command does not exist yet"; a run's end reaches the
+    processes still in its tree; and the guest reaches what listens on the computer's
+    127.0.0.1, through 10.0.2.2, since it has the internet by the same network.
+
+Dropped: the instant between taking the lock and writing its holder (a message at worst);
+a PowerShell cmdlet given to `run` reporting 1 (the design says one program).

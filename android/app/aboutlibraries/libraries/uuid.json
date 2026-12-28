@@ -1,6 +1,6 @@
 {
   "uniqueId": "rust:uuid",
-  "artifactVersion": "1.29.3",
+  "artifactVersion": "1.30.0",
   "name": "uuid",
   "website": "https://github.com/uuid-rs/uuid",
   "licenses": [

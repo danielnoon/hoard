@@ -15,6 +15,7 @@ const ICONS = {
   up: '<path d="m3 10 5-5 5 5"/>',
   back: '<path d="M13 8H3M7 4 3 8l4 4"/>',
   folder: '<path d="M2 5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
+  'folder-new': '<path d="M2 5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/><path d="M8 7.5v4M6 9.5h4"/>',
   tag: '<path d="M2.5 2.5h5l6 6-5 5-6-6z"/><circle cx="5.3" cy="5.3" r=".7"/>',
   inbox: '<path d="m2 9 2-6h8l2 6v4H2z"/><path d="M2 9h3.5l1 2h3l1-2H14"/>',
   trash: '<path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5"/>',

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: the chooser of collections</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.toast .x { width: 30px; height: 30px; display: grid; place-items: center; opacity: .8; }
+.toast .x i[data-i] { width: 12px; height: 12px; }
+.mark { position: absolute; left: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 2px rgba(255,255,255,.92); display: grid; place-items: center; color: #fff; }
+.mark.on { background: var(--accent-bg); box-shadow: 0 0 0 2px #fff; }
+.mark i[data-i] { width: 14px; height: 14px; }
+.tile.folder .mark i[data-i] { width: 14px; height: 14px; opacity: 1; }
+.tile.sel { outline: 2px solid var(--accent-bg); outline-offset: -2px; }
+.tile.folder { padding: 8px 4px; }
+.tile.folder.off > *:not(.mark) { opacity: .5; }
+.tile.off { opacity: .5; }
+.actionbar { flex: none; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--headerbar-bg); box-shadow: 0 -1px var(--border); z-index: 2; }
+.actionbar .btn { background: var(--fill); }
+.actionbar .btn.destructive { background: var(--destructive); }
+.hbtn { display: inline-block; margin: -3px 0 -3px -10px; padding: 3px 10px; border-radius: 9px; color: var(--dim); }
+.hbtn.on { background: var(--fill-hover); color: var(--fg); }
+.ringed { box-shadow: 0 0 0 2px var(--accent-bg) inset; }
+.srow.ringed { background: color-mix(in srgb, var(--accent-bg) 14%, transparent); }
+.back { position: relative; width: 480px; height: 580px; }
+.tree { flex: 1; padding: 0 10px; display: flex; flex-direction: column; gap: 2px; }
+.tree .menu-item { flex: none; height: 34px; gap: 8px; }
+.tree .menu-item .e { width: 12px; height: 12px; flex: none; opacity: .6; }
+.tree .menu-item.pick { background: color-mix(in srgb, var(--accent-bg) 26%, transparent); }
+.tree .menu-item.no { opacity: .4; }
+.foot { padding: 8px 10px 10px; box-shadow: 0 -1px var(--border); display: flex; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="75">
+<div class="stage">
+<div class="mock" style="display:flex;gap:26px;padding:6px;overflow:visible;align-items:flex-start"><div class="panel"><p class="cap">Add to Collection</p><div class="win sm back"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><span class="title">Hoard</span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:14px"><div class="grid" style="--cols:3;--gap:12px" data-tiles="9" data-seed="4"></div></div></div><div class="scrim"><div class="dialog" style="width:420px;height:520px"><div class="headerbar"><span class="btn text" style="font-weight:400">Cancel</span><span class="title">Add to Collection</span><span class="btn suggested">Add</span></div><div style="padding:4px 12px 10px"><div class="entry focus"><i data-i="search"></i><span class="placeholder">Search collections</span></div></div><div class="tree"><div class="menu-item " style="padding-left:10px"><i class="e" data-i="down"></i><i data-i="collection"></i>Reference</div><div class="menu-item " style="padding-left:32px"><i class="e" data-i="right"></i><i data-i="collection"></i>Anatomy</div><div class="menu-item pick" style="padding-left:32px"><span class="e"></span><i data-i="collection"></i>Hands</div><div class="menu-item " style="padding-left:32px"><span class="e"></span><i data-i="collection"></i>Poses</div><div class="menu-item " style="padding-left:10px"><span class="e"></span><i data-i="collection"></i>Wallpapers</div><div class="menu-item " style="padding-left:10px"><span class="e"></span><i data-i="collection"></i>Memes</div><div class="menu-item " style="padding-left:10px"><i class="e" data-i="right"></i><i data-i="collection"></i>Clips</div></div><div class="foot"><span class="btn">New Collection…</span></div></div></div></div><b class="co" style="left:452px;top:104px">1</b><b class="co" style="left:190px;top:187px">2</b><b class="co" style="left:452px;top:241px">3</b><b class="co" style="left:200px;top:556px">4</b><b class="co" style="left:476px;top:48px">5</b></div><div class="panel"><p class="cap">Move To, for the collection Hands</p><div class="win sm back"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><span class="title">Hoard</span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:14px"><div class="grid" style="--cols:3;--gap:12px" data-tiles="9" data-seed="4"></div></div></div><div class="scrim"><div class="dialog" style="width:420px;height:520px"><div class="headerbar"><span class="btn text" style="font-weight:400">Cancel</span><span class="title">Move “Hands”</span><span class="btn suggested">Move</span></div><div style="padding:4px 12px 10px"><div class="entry focus"><i data-i="search"></i><span class="placeholder">Search collections</span></div></div><div class="tree"><div class="menu-item " style="padding-left:10px"><span class="e"></span>Top Level</div><div class="menu-item no" style="padding-left:10px"><i class="e" data-i="down"></i><i data-i="collection"></i>Reference</div><div class="menu-item " style="padding-left:32px"><i class="e" data-i="right"></i><i data-i="collection"></i>Anatomy</div><div class="menu-item " style="padding-left:32px"><span class="e"></span><i data-i="collection"></i>Poses</div><div class="menu-item pick" style="padding-left:10px"><span class="e"></span><i data-i="collection"></i>Wallpapers</div><div class="menu-item " style="padding-left:10px"><span class="e"></span><i data-i="collection"></i>Memes</div><div class="menu-item " style="padding-left:10px"><i class="e" data-i="right"></i><i data-i="collection"></i>Clips</div></div><div class="foot"><span class="btn">New Collection…</span></div></div></div></div><b class="co" style="left:190px;top:151px">6</b><b class="co" style="left:190px;top:187px">7</b></div></div>
+</div>
+<ol class="notes">
+  <li>The search entry, where the focus starts. Typing narrows the tree to the collections whose name holds what is typed.</li>
+  <li>The regular collections as a tree. A row with collections inside it has an expander.</li>
+  <li>One row is picked. The button in the header is unavailable until one is.</li>
+  <li>New Collection… makes a collection without leaving the dialog, then picks it.</li>
+  <li>Add files every selected item into the picked collection.</li>
+  <li>Move To… has a first row, Top Level.</li>
+  <li>The present parent is shown dimmed and cannot be picked. The collection being moved, and everything inside it, is left out.</li>
+</ol>
+</body>
+</html>

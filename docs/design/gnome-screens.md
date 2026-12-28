@@ -2680,7 +2680,7 @@ items (3, 4). It is the core's `Place::Collections`.
   slice comes back to the owner.
 - **The path bar** of every collection begins with "Collections", which goes to the
   page, and Alt+Up from a top-level collection goes there too. On the page the row
-  above the grid holds "Collections" alone at its start and "8 collections" at its end
+  above the grid holds "Collections" alone at its start and "6 collections" at its end
   (2).
 - **The header** is the content header of any place. A search started here looks
   everywhere and has no scope switch
@@ -2923,8 +2923,11 @@ tile's menu.
 | The tiles of a regular collection shown in another order, when the items came from another place | Adds them to it, at its end |
 | Anything else: All, the Inbox, Tags, a tag's tile, a smart collection, the grid the items came from in any order but a collection's own | Nothing: no target shows, and the drop is refused |
 
-- **A target shows it would take the drop**: a sidebar row, a folder tile and a part
-  of the path bar are drawn with the accent ring GTK gives a drop target.
+- **A target shows it would take the drop**: the sidebar row, folder tile or part of
+  the path bar under the pointer is drawn with the accent ring GTK gives a drop
+  target, one at a time (the picture rings three to show each kind). A collection's
+  folder tile is dimmed while items are selected and takes no click, and takes the
+  drop all the same.
 - **The pointer says which**: the cursor for a copy while a drop would add, and for a
   move while it would move or reorder. Shift held where there is nothing to take the
   items out of (they came from All, the Inbox, a tag, a search or a smart collection)

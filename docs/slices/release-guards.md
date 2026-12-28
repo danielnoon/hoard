@@ -154,9 +154,18 @@ and 1) and `v0.2.0` (passed). There is no `ostree` there, so the `flatpak` check
 against a stand-in for it, on the two real bundles (both refused, no version file) and on
 made-up builds: the `flatpak-remote` job is the first to run it with the real `ostree`.
 
+Closing (`finish-slice`), 2026-12-28:
+
+- Step 1: the orchestrator repeated the `apk` check on both real APKs, the `tip` test, and
+  `tip` on c10817b8 (refused) and 4a3ddd1f (accepted); read the order of the steps and the
+  workflows' diff (no new trigger, permission, secret, action or environment; no
+  `continue-on-error`). Open: the three CI steps.
+- Step 2: 9e83963f is pushed; its run is not read yet.
+- Steps 3 and 4: every changed file is in the plan; the design files match.
+- Step 5: the review is running on 9e83963f.
+- For "Not verified": the `flatpak` check on `v0.1.0`'s real bundle ran only with a stand-in
+  for `ostree`; both workflows run only from `main`.
+
 ## Next step
 
-The orchestrator pushes and reads the run of the head commit: the steps "Test the check
-that a commit was a tip of main" (`changes`), "Check the release APK's version, and test
-the check" (`android`) and "Check the bundle's version, and test the check"
-(`flatpak-remote`). Then the review.
+Read CI's run on 9e83963f and the review's findings; fix, file or drop each.

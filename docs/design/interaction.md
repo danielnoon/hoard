@@ -302,10 +302,11 @@ slices, which start from these. What it asks of the library and of the core is i
 | Mark as sensitive, and as not sensitive | Every grid but the Trash's | May triage ([Marking sensitive](#marking-sensitive)) |
 | Restore | The Trash | May triage |
 | Delete for good | The Trash | An admin |
+| Combine into one item ([Combining](#combining)) | Every grid but the Trash's, with two items or more selected | May reshape |
 
 Adding and removing tags and setting a field's value are
-[edits over a selection](#edits-over-a-selection), below. Filing into a collection,
-combining into one item and playing as a slideshow are designed by the slices of those
+[edits over a selection](#edits-over-a-selection), below. Filing into a collection
+and playing as a slideshow are designed by the slices of those
 areas ([the roadmap](../ROADMAP.md)). Each has its place among the actions.
 
 - **One action, one change.** The library takes a selection's change of state whole or
@@ -447,6 +448,144 @@ an admin's, in Library settings; the device's switch is in App settings.
   the library tells someone who may empty the Trash whether it holds anything hidden
   from them, never which or how many.
 
+### An item of several pages
+
+The rules every app shares for an item whose content is more than one
+[page](data-model.md#items-and-their-files) (owner, 2026-12-28, decisions
+[0129](../decisions/0129-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md) to
+[0136](../decisions/0136-a-page-leaves-its-item-by-the-trash.md)). Designed by
+`design-gnome-pages` and not built. GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#pages); Android's and Windows' are M4's design
+slices, which start from these. What it asks of the library and of the core is in
+[server.md](server.md#pages) and [core.md](core.md#an-items-pages). Attachments, and a
+page's versions, are `design-gnome-files`'.
+
+- **Who.** Everyone who views an item sees all its pages. Putting pages in order,
+  adding pages to an item, splitting pages out, moving a page to the Trash and
+  combining items are **reshaping**, for someone whose role may reshape
+  ([auth.md](auth.md)); for anyone else none of it shows
+  ([below](#what-a-role-cannot-do-is-not-shown)). An item in the Trash is not
+  reshaped: it is restored first.
+- **In a grid** an item of several pages is one tile, which shows its first page and
+  a badge with how many it has. A page is never a tile of a place or a search.
+- **In the viewer** one page fills the window at a time, and the viewer says which
+  page of how many it is. An item opened from a grid shows its first page.
+- **Turning.** What steps through a run of single items (the keys for previous and
+  next, the scroll wheel, the buttons at the sides) turns the pages of an item of
+  several, and from its last page goes on to the next item; back from an item's first
+  page it lands on the last page of the item before
+  ([decision 0129](../decisions/0129-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md)).
+  So going forward through a run shows every page of everything in it. A second pair
+  of keys goes from item to item at once, wherever in an item the viewer is, and
+  arrives at an item's first page: it is how a long item is passed over, and what
+  going through a run to tag it uses.
+- **A page is shown as an item of its kind is**: a picture zooms and pans, a video or
+  a sound plays with its controls, and starts when its page is shown and stops when
+  the page is turned. Each page starts fitted to the window. The page's thumbnail
+  shows at once, enlarged, until its file has loaded.
+- **What is the page's and what is the item's.** Copying, handing the file to another
+  app, the original where the library converted the file, and what the details say of
+  the file are the shown page's. The title, the tags, the collections, the fields and
+  the item's state are the item's, whichever page shows: a page carries none of its
+  own.
+- **The pages together** are a grid of their own, reached from the viewer's page
+  count: a tile for each page, in order, with its number
+  ([decision 0130](../decisions/0130-an-items-pages-are-a-grid-of-their-own.md)).
+  Opening a tile shows that page in the viewer. It is where an item is reshaped, and
+  it selects as any grid does ([A selection](#a-selection)): a mode, a plain click
+  that toggles, a range, everything.
+- **Order.** Someone who may reshape moves a page, or the pages selected, to another
+  position, by dragging and without. The order is saved when the move is made and
+  shows at once; a move that fails goes back and says so. It has no undo, like any
+  edit of one item: the page is moved back. The item's kind and its tile follow its
+  first page, so a move to the front can change both.
+- **Adding pages to an item** that is in the library sends files as any add does,
+  and each is in the upload list. A page joins the item, at its end and in the order
+  the files were given, only once its file is read, converted if its format is
+  outside the [set](server.md#formats) and its thumbnail made; until then the item is
+  as it was and only the upload list shows the file
+  ([decision 0134](../decisions/0134-a-page-joins-its-item-once-it-is-ready.md)).
+  A file the library does not take never joins: its row says why, and the files added
+  with it that are fine still join. No match is looked for: a file the library
+  already holds becomes a page all the same.
+- **Splitting.** Selected pages leave the item in one of two ways
+  ([decision 0132](../decisions/0132-pages-are-split-out-as-separate-items-or-as-one.md)):
+  each as an item of its own, or all of them together as one new item, in their
+  order. An item keeps at least one page: with every page selected, splitting into
+  separate items leaves the first where it is, and moving them to one new item is not
+  offered.
+- **A new item made by a split** takes from the item it left its tags, its
+  collections (it is filed straight after that item in each), the values of its
+  fields, whether it is sensitive and whether it is in the Inbox, and when and by
+  whom it was added. It takes neither the title nor the description. It is ready at
+  once: its files were read when they were added.
+- **A page is taken out for good by moving it to the Trash**
+  ([decision 0136](../decisions/0136-a-page-leaves-its-item-by-the-trash.md)): it
+  becomes an item of its own, as a split makes one, in the Trash, and from there it
+  is restored as an item or deleted for good as any item is. Nothing deletes a page
+  directly, so nothing here asks first.
+- **A split and a move to the Trash have an Undo**, by the rules of
+  [Undo](#a-selection): the message says what was done to how many pages and stays
+  until it is dismissed or replaced. Undo puts the pages back where they were and
+  removes the items the action made, with whatever was done to them since. It
+  returns only an item that still holds exactly the pages it was made with; one that
+  was reshaped or deleted for good since is left, and the message says how many
+  pages came back.
+- **The item shown changes in place.** A page that joins, leaves or moves, by this
+  device or another, shows where the item is shown: the count on its tile, the page
+  count in the viewer, the tiles of its pages. The viewer stays on the page it shows;
+  when that page has left the item, it shows the page now at that position, or the
+  last.
+- **How many pages an item holds** has a limit the library sets, not under 1,000.
+  Adding, combining and moving pages to a new item are refused beyond it, with
+  nothing changed, and the app says how many an item holds.
+
+#### Adding files as one item
+
+- Adding with options can make **one item of everything gathered**: every file, and
+  every file inside every folder, is a page of it
+  ([decision 0133](../decisions/0133-add-as-one-item-makes-one-item-of-everything-gathered.md)).
+  Tags and collections chosen there are the one item's.
+- **The pages are in the order of the files' names**, with numbers read as numbers
+  ("page 2" before "page 10") and without regard to case, a folder's files staying
+  together where the folder's own name falls. The list of what was gathered shows
+  that order and can change it before anything is sent.
+- **The item is made of the files that are fine**
+  ([decision 0135](../decisions/0135-a-new-item-is-made-of-the-files-that-are-fine.md)).
+  A file the library does not take is left out, its row in the upload list says why,
+  and the rest are the item's pages in their order. When no file is fine there is no
+  item. Until the library has judged every file the item is
+  [processing](data-model.md#state), as any new item is.
+- No match is looked for among several files
+  ([data-model.md](data-model.md#duplicates)): they always make a new item.
+
+#### Combining
+
+- **A selection of two items or more becomes one item**
+  ([decision 0131](../decisions/0131-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md)).
+  The first selected item, in the grid's order, is the one that stays. It gains the
+  pages of the others after its own, item after item in the grid's order, each
+  item's pages in their own; the tags the others carry; and a place at the end of
+  every regular collection the others are in.
+- **It keeps what is its own**: its title, its description, the values of its
+  fields, when it was added, whether it is in the Inbox. It becomes sensitive if any
+  of the others is, so that nothing hidden comes into view.
+- **The others move to the Trash as they were**, with their titles, fields, tags,
+  collections, attachments and pages. A file is held once however many items show
+  it, so this costs no room. Restoring one brings it back as the item it was, beside
+  the combined one.
+- **Nothing is destroyed, so nothing asks first.** Combining acts at once, as a
+  selection's other actions do: the mode ends, a message says how many items were
+  combined, and it offers Undo, which takes the gained pages, tags and places out of
+  the item that stayed, makes it not sensitive again if combining made it so, and
+  restores the others.
+- **More pages than one item holds** cannot be combined: nothing is changed and the
+  app says so, without asking the library where it already knows.
+- Everything [a selection's action](#a-selection) says of one change, of what is
+  passed over, of a smart collection whose query changed and of a failure holds. An
+  item of the selection that is gone or no longer seen is passed over; when fewer
+  than two are left, nothing is changed and the message says that.
+
 ### A library that changes
 
 A grid can be open while another device adds files or an upload finishes.
@@ -517,11 +656,11 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Places | Moving between All, Inbox, Tags, collections, Trash | Sidebar; deeper levels in the content under a path bar. M2 | Navigation bar; back goes up. M2 (Trash, from the account list: M4) | Navigation pane; deeper levels in the content under a path bar. M3 |
 | Grid | Looking through a place | M2 | M2 | M3 |
 | Search | Finding by query | Text, scope, suggestions: M2. Chips builder, saving: M3 | Text, scope, suggestions: M2. Chips, saving: M4 | Text, scope, suggestions: M3. Chips builder, saving: M4 |
-| Viewer | Looking at or playing one item | Image, video, sound: M2. Pages, versions, attachments, rotate and crop: M3 | Image, video, sound: M2. The rest: M4 | Image, video, sound: M3. The rest: M4 |
+| Viewer | Looking at or playing one item | Image, video, sound: M2. Pages ([An item of several pages](#an-item-of-several-pages)), versions, attachments, rotate and crop: M3 | Image, video, sound: M2. The rest: M4 | Image, video, sound: M3. The rest: M4 |
 | Details | Reading and editing what an item carries | Read, and editing tags, the title, the description and field values: M2. Filing into collections: M3 | Read: M2. Edit: M4 | Read, and editing tags, the title, the description and field values: M3. Filing into collections: M4 |
 | Adding | Getting files into the library | Choosers for files and folders, drop, paste, options, the upload list: M2. By address, several files as one item: M3 | Share to Hoard, pick files, by address, the upload list: M4 | Pickers for files and folders, drop, paste, options, the upload list: M3. By address, several files as one item: M4 |
 | Selection | Acting on many items ([A selection](#a-selection)) | A mode with an action bar: M3 ([gnome-screens.md](gnome-screens.md#selecting)) | Long press starts it: M4 | M4 |
-| Reshaping | Combining items into one, splitting one, attaching a file, adding a version | From a selection and from details: M3 | M4 | M4 |
+| Reshaping | Combining items into one, ordering and splitting an item's pages, adding pages, attaching a file, adding a version | Combining from a selection; pages from the grid of an item's pages ([An item of several pages](#an-item-of-several-pages)); attachments and versions from the details: M3 | M4 | M4 |
 | Triage | Emptying the Inbox | Marking one item triaged, from the viewer and the grid: M2. Over a selection: M3 | M4 | Marking one item triaged: M3. Over a selection: M4 |
 | Trash | Moving to it; restoring; deleting for good, one item or all of it (admin) | One item at a time, and Empty: M2. Over a selection: M3 | M4 | One item at a time, and Empty: M3. Over a selection: M4 |
 | Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Renaming, moving, ordering, deleting, drag and drop, smart collections: M3 ([below](#collections-and-the-tag-manager)) | M4 | New collection: M3. The rest: M4 |
@@ -706,7 +845,7 @@ with both ([gnome/item-actions](mockups/gnome/item-actions.png) (5 to 7);
   by hand arrives in M3. Until then a sound without an embedded cover shows the
   placeholder, and the subtitles menu lists only tracks the video file itself carries.
 - An item of several pages shows its first page in M2, and its details say how many it has.
-  The paged viewer is M3's.
+  M3 pages through it ([An item of several pages](#an-item-of-several-pages)).
 - Closing the window stops playback.
 - **Details** ([gnome/viewer-details](mockups/gnome/viewer-details.png)): a side pane
   with title and description (2), tags and collections (3), fields and files (4). It
@@ -767,7 +906,7 @@ Inbox is for.
   opens first and gathers the files and folders itself (1), with tags (4) and
   collections (6) for all of them. A tag named there that does not exist yet is made
   with the add (5). Adding several files as the pages of one item joins the dialog in
-  M3, with the viewer that can page through them.
+  M3 ([Adding files as one item](#adding-files-as-one-item)).
 - **New Collection** is in the add menu too
   ([gnome/add-menu](mockups/gnome/add-menu.png) (5)).
 - **Progress** ([gnome/add-progress](mockups/gnome/add-progress.png)): one line at the
@@ -1195,6 +1334,35 @@ takes is in [core.md](core.md#a-selection).
   - The text being typed, the text that was not saved and its mark, and the mark for a
     value changed elsewhere are the app's: they are a row's state, like focus.
 
+### An item's pages
+
+For [an item of several pages](#an-item-of-several-pages) (GNOME M3, Android and
+Windows M4; designed and not built, [core.md](core.md#an-items-pages)).
+
+- **In the viewer**, for the current item once it is read: its pages in order, each
+  with an id, its kind, where its thumbnail and its file load from, its type, size
+  and length, and its original where it has one; which page is shown; and how many
+  pages an item may hold. From the grid's tile, before the read, the page count.
+- Previous and next know of pages: a step forward shows the next page, or the first
+  page of the next item after the last; a step back the page before, or the last
+  page of the item before. A second pair steps from item to item. A command shows a
+  page by its position.
+- What the viewer gives for the current item's file (for showing, copying and
+  another app, and in the details) is the shown page's.
+- **The grid of an item's pages** is drawn from the same list: it is read whole with
+  the item, so it has no ranges, no snapshot and no count to wait for. Which pages
+  are selected there is the app's.
+- Commands, each naming its item, that belong to the library as
+  [an item's state](#the-shell) does, and answer once the library has, saying why
+  when they failed (the library did not answer, which may pass; the role does not
+  allow it; the item or a page is gone; too many pages for one item):
+  - put the pages in an order;
+  - split pages out, as separate items or as one, or to the Trash, answering what
+    was made, and its undo, answering how many pages came back;
+  - combine a selection, answering what was combined, and its undo.
+- An item whose pages change, by any device, is read again in place; the page shown
+  stays the page shown.
+
 ### The upload list (GNOME M2)
 
 - Accepts files, and folders read through to their files, in any mix, with: the
@@ -1224,6 +1392,17 @@ takes is in [core.md](core.md#a-selection).
 - Commands: cancel all, cancel one, try one again, forget the finished ones. Only a
   waiting or uploading file can be cancelled; one tried again goes to the end of the
   queue.
+- M3, designed and not built ([An item of several pages](#an-item-of-several-pages)):
+  - Files given **as one item** are sent one after another and committed together,
+    in the order given, which the app may set before they are sent. Each keeps its
+    row. All are being processed until the library has judged every one; then each
+    is added, with the item's id and its page, or failed with its own reason, and
+    when none is fine there is no item.
+  - Files given **as pages of an item** that exists: the same rows, each added once
+    its page has joined the item, or failed with its reason. A file is never
+    "already in the library" in either case.
+  - The batch's event counts pages apart from items, and names the item when every
+    page of the batch went to one.
 - An event per finished batch (how many were added) for the toast. A batch is
   everything added while anything was waiting, uploading or being processed: files
   added while a batch runs join it, and it ends when nothing is left unfinished

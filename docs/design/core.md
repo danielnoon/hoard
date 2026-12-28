@@ -993,6 +993,187 @@ IDs or a place with `--all` and `--except`, and `--ids` on its grid command.
 range; the dimmed tiles; the toast, its Undo and the `Changed` it keeps; the questions
 that ask first.
 
+### An item's pages
+
+Designed for every app by `design-gnome-pages` on 2026-12-28
+([interaction.md](interaction.md#an-item-of-several-pages), decisions
+[0129](../decisions/0129-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md) to
+[0136](../decisions/0136-a-page-leaves-its-item-by-the-trash.md)), and **not built**:
+the signatures below are the design, and the slices that build them may change their
+spelling, not what they hold. GNOME is the first user
+([gnome-screens.md](gnome-screens.md#pages)). What it asks of the library is in
+[server.md](server.md#pages).
+
+**The viewer knows the pages of the item it shows.**
+
+```rust
+/// The most pages an item holds: `hoard_api::ITEM_PAGES`.
+pub fn item_pages() -> u32;
+
+pub struct ViewerItem {
+    // …
+    /// From the grid's tile at once; `pages.len()` once the item is read.
+    pub page_count: u32,
+    /// The item's pages in order, once it is read; empty until then. Pending pages
+    /// are not among them.
+    pub pages: Vec<ViewerPage>,
+    /// The position in `pages` of the page shown. `file` and `original` above are
+    /// that page's, and so is what the details say of the file.
+    pub page: u32,
+}
+
+pub struct ViewerPage {
+    pub id: String,
+    pub kind: ItemKind,
+    /// `None` for a page that has no thumbnail: a sound with no cover.
+    pub thumbnail: Option<HttpRequest>,
+    pub file: ViewerFile,
+    pub original: Option<ViewerOriginal>,
+}
+
+pub struct ViewerState {
+    // …
+    /// Whether `turn` has somewhere to go: a page, or an item.
+    pub can_turn_back: bool,
+    pub can_turn_forward: bool,
+}
+
+#[uniffi::export]
+impl ItemViewer {
+    /// The next page, or from the last page the first page of the next item; back,
+    /// the page before, or the last page of the item before.
+    pub fn turn(&self, forward: bool);
+    /// The page at this position of the item shown.
+    pub fn show_page(&self, page: u32);
+}
+```
+
+- `next` and `previous` stay what they are: from item to item, arriving at the first
+  page. `turn` back onto an item arrives at its last page, which is known only when
+  the item is read: until then the viewer shows the item's tile and thumbnail, as on
+  any step, and then that page.
+- An item read again keeps `page` on the page it showed, by its `id`; when that page
+  is gone, on the page now at that position, or the last.
+- The grid of an item's pages is drawn from `pages`. It has no model of its own, no
+  ranges and no snapshot, and which pages are selected in it is the app's.
+- The viewer made from one item turns its pages and has no item to go on to.
+
+**Reshaping** is the library's, as [an item's state](#an-items-state) is: commands of
+`ShellModel` that name their item, are carried through whatever the app shows next,
+show nothing before the answer and are never tried again by themselves.
+
+```rust
+pub enum SplitInto { SeparateItems, OneItem, Trash }
+
+#[uniffi::export]
+impl ShellModel {
+    /// Every page of the item, in the order wanted.
+    pub async fn order_pages(&self, item: String, pages: Vec<String>)
+        -> Result<(), ReshapeError>;
+    pub async fn split_pages(&self, item: String, pages: Vec<String>, into: SplitInto)
+        -> Result<Arc<Split>, ReshapeError>;
+    /// Puts back what `split` took out. Answers how many pages came back.
+    pub async fn undo_split(&self, split: Arc<Split>) -> Result<u32, ReshapeError>;
+    /// One request for the whole selection, in the order of the grid it was made in.
+    pub async fn combine_selected(&self, of: Arc<Selected>)
+        -> Result<Arc<Combined>, ReshapeError>;
+    /// Answers how many items came back from the Trash.
+    pub async fn undo_combine(&self, combined: Arc<Combined>) -> Result<u64, ReshapeError>;
+}
+
+#[derive(uniffi::Object)]
+pub struct Split { /* the item, the pages, the items made, the order before */ }
+
+#[uniffi::export]
+impl Split {
+    pub fn pages(&self) -> u32;
+    pub fn items(&self) -> u32;
+    pub fn into(&self) -> SplitInto;
+}
+
+#[derive(uniffi::Object)]
+pub struct Combined { /* what the library answered */ }
+
+#[uniffi::export]
+impl Combined {
+    /// How many items were combined, the one that stayed included. 0: nothing changed.
+    pub fn count(&self) -> u64;
+    pub fn item(&self) -> Option<String>;
+}
+
+pub enum ReshapeError {
+    /// The library did not answer, which may pass.
+    NoAnswer,
+    NotAllowed,
+    /// The item is gone, or in the Trash.
+    Gone,
+    /// `pages_changed`: the item's pages are no longer what the command named. The
+    /// item is read again.
+    PagesChanged,
+    /// More pages than an item holds. Found before anything is sent where the core
+    /// can count them.
+    TooManyPages,
+    /// As `StateError`'s, for "everything" in a smart collection.
+    ResultChanged,
+    Failed,
+}
+```
+
+- `ShellState`'s abilities gain `reshape`.
+- `order_pages` shows at once in every viewer of the item, and goes back if it
+  fails; the others show when the library has answered and the item is read again.
+- `combine_selected` on a selection of more items than `item_pages()` answers
+  `TooManyPages` and sends nothing. A `Selected` keeps the place, the search and the
+  order of the grid it was taken from, which is what `by` is sent from.
+- After a split, a combine and their undos the grids reload in place, as after any
+  change of this device.
+
+**The upload list** takes two more kinds of add
+([interaction.md](interaction.md#the-upload-list-gnome-m2)):
+
+```rust
+pub struct AddOptions {
+    // …
+    /// Every file given becomes a page of one new item, in the order given.
+    pub as_one_item: bool,
+}
+
+#[uniffi::export]
+impl UploadList {
+    /// Files as pages of an item that exists, at its end, in the order given.
+    pub fn add_pages(&self, item: String, files: Vec<UploadFile>);
+    /// The order of names: without regard to case, numbers as numbers, a folder's
+    /// files together where the folder's name falls. For the app's list of what was
+    /// gathered, and what `add_pages` and a folder's walk use.
+    pub fn in_name_order(&self, files: Vec<UploadFile>) -> Vec<UploadFile>;
+}
+
+pub enum UploadState {
+    // …
+    /// `page`: the page the file became, for a file added as a page or as one item.
+    Added { item: String, page: Option<String> },
+}
+```
+
+- Files given as one item are committed together when the last is sent; one whose
+  sending failed holds the commit until it is tried again or cancelled, and a
+  cancelled one is left out. With `pages` from the commit's answer each row knows its
+  page: it is added when the item is ready, or failed by `page_refused` with its
+  reason, and all fail by `item_refused` when no page was fine.
+- Files given as pages are committed together by `POST /api/items/{id}/pages`, and
+  each row is added when its page has joined (an `items_changed` for the item, then
+  the item read) or failed by `page_refused`. A list that missed its notices asks
+  `GET /api/items/{id}/pages/{page}`.
+- The batch's event carries how many pages were added beside how many items, and the
+  item when every page went to one.
+
+**In the developer client:** `hoard-dev item-pages` (list, `--order`, `--split`,
+`--rejoin`), `items-combine` with `--undo`, and `add --as-one` and `add --into`.
+
+**What stays in the app:** the page count and what turns a page; the grid of pages,
+its drag, its selection and its mode; fetching the next page's picture ahead; the
+toasts and the `Split` or `Combined` each keeps for its Undo.
+
 ## What stays out
 
 - **Rendering and navigation.** Each UI owns its screens, routes and lifecycle.

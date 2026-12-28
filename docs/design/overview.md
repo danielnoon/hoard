@@ -103,6 +103,8 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Library** | Everything one server holds: database, stored files, users and devices. |
 | **Item** | The unit you browse, tag and search. One tile in a grid. Holds one or more files. |
 | **Page** | One step in an item's ordered content. Most items have exactly one. |
+| **Pending** | The state of a page added to an item that is ready, until its file is read, converted and thumbnailed: it is not among the item's pages yet. |
+| **Reshape** | To change which pages an item has, or their order: ordering, adding pages, combining items into one, splitting pages out. |
 | **Version** | One rendition of a page. A page has one default version and may have alternates, and an original. |
 | **Format** | What a file is encoded as: its container and what is inside it (codec, profile, bit depth). |
 | **Set** | The formats the server and every client show or play ([server.md](server.md#formats)). A format is **in the set**, **convertible** (the server reads it and converts it into the set), or neither (refused as an item). |

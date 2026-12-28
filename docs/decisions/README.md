@@ -170,3 +170,11 @@ What this makes easy, what it makes hard, what must be watched.
 | [0126](0126-the-repositorys-rules-bind-the-owner-too.md) | The repository's rules bind the owner too, and a release tag stays | Accepted |
 | [0127](0127-a-client-checks-whose-pipe-it-reached.md) | On Windows a client checks whose pipe it reached, through a connector of Hoard's own | Accepted |
 | [0128](0128-a-library-on-windows-has-its-folders-permissions.md) | A library on Windows has the permissions of the folder it is in | Accepted |
+| [0129](0129-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md) | Left and Right turn an item's pages and then go on to the next item | Accepted |
+| [0130](0130-an-items-pages-are-a-grid-of-their-own.md) | An item's pages are a grid of their own, and every page has a thumbnail | Accepted |
+| [0131](0131-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md) | Combining keeps the first item and moves the others to the Trash | Accepted |
+| [0132](0132-pages-are-split-out-as-separate-items-or-as-one.md) | Pages are split out as separate items or as one | Accepted |
+| [0133](0133-add-as-one-item-makes-one-item-of-everything-gathered.md) | Add as One Item makes one item of everything gathered | Accepted |
+| [0134](0134-a-page-joins-its-item-once-it-is-ready.md) | A page added to an item joins it once it is ready | Accepted |
+| [0135](0135-a-new-item-is-made-of-the-files-that-are-fine.md) | A new item of several files is made of the files that are fine | Accepted |
+| [0136](0136-a-page-leaves-its-item-by-the-trash.md) | A page leaves its item by the Trash | Accepted |

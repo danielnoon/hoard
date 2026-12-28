@@ -137,10 +137,35 @@ The owner's answers of 2026-12-28, before the plan:
    in the Trash, with Undo. Nothing deletes a page directly (recommended; over a
    delete that asks).
 
+After the plan, on 2026-12-28:
+
+9. When files are added as one new item and one of them is refused, the files that
+   are fine make the item and the refused one stays in the upload list (recommended;
+   over the whole item refused, as the server built it). This changes what
+   `server.md` and `data-model.md` said of a new item; both now state the built rule
+   and the designed one, and decision 0135 records it. No code was written, so the
+   `pivot` skill's code steps did not apply.
+
+The orchestrator's own choices while writing, put to the owner at the review of
+step 7: Ctrl+Left and Ctrl+Right turn a page on every kind of file; Ctrl+G opens All
+Pages; the pages grid is dark like the viewer; a reorder has no toast and no Undo;
+splitting and Move Page to Trash have Undo; a new item made by a split also takes
+the Inbox state, the added date and who added it, and is filed straight after its
+source in each collection; the item kept by a combine becomes sensitive when any of
+the combined is, and attachments are not copied; Combine lives in More Actions,
+with no button and no key; an item holds at most `ITEM_PAGES` pages; Add as One
+Item is a switch, off by default, with a list of the files that can be dragged and
+sorted by name.
+
 ## State
 
-Approved by the owner, 2026-12-28. Drafted from the owner's eight answers of that day.
+Plan approved by the owner, 2026-12-28. Steps 1 to 5 and the decision records of
+step 6 are written and pushed; the mockups are rendered and published to the owner's
+mockups page. The design itself is not yet approved, and the roadmap's build slices
+are not yet cut.
 
 ## Next step
 
-Step 1: the shared rules in `interaction.md`.
+Step 7: the owner's review of the documents, the mockups and the choices listed
+above. Then the approval's date into `docs/design/README.md`, the build slices into
+the roadmap (step 6), and `finish-slice`.

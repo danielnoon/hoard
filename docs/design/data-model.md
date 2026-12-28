@@ -60,9 +60,47 @@ The structure drawn above, pages holding versions, is the one the owner confirme
 - A file is judged by what it holds, not by its name: the server reads it and finds its
   format in the set, convertible, or neither ([server.md](server.md#formats)). A file
   that is neither is refused, and whoever added it is told why. Files added as the pages
-  of one item are refused together when one of them is.
-- Existing items can be combined into one paged item, files can be attached to an item,
-  and pages, versions or attachments can be split back out into their own items.
+  of one item are refused together when one of them is: that is what is built. As
+  designed on 2026-12-28 and not built, the item is made of the files that are fine,
+  in their order, and only the others are refused; when none is fine there is no item
+  ([decision 0135](../decisions/0135-a-new-item-is-made-of-the-files-that-are-fine.md)).
+- Files can be attached to an item, and versions added to a page
+  (`design-gnome-files`).
+
+Reshaping, designed by `design-gnome-pages` on 2026-12-28 and not built
+([interaction.md](interaction.md#an-item-of-several-pages),
+[server.md](server.md#pages)):
+
+- **An item's pages are put in any order.** The item's kind, and the fields it takes
+  from its first page (media type, size, width, height, duration), follow the page
+  that is first.
+- **Pages are added to an item that exists**, at its end. A page added to an item
+  that is ready is **pending** until its file is read, converted if its format is
+  outside the set, and its thumbnail made or found impossible; then it joins. A
+  pending page is not among the item's pages: it is in no count, the viewer does not
+  show it and the item's page count leaves it out. A file that is refused never
+  joins and leaves the item as it was
+  ([decision 0134](../decisions/0134-a-page-joins-its-item-once-it-is-ready.md)).
+- **Items are combined into one** ([decision
+  0131](../decisions/0131-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md)).
+  One item stays and gains a copy of every page of the others, with all its
+  versions, the tags the others carry and a place at the end of each regular
+  collection they are in; it becomes sensitive if one of them is. The others move to
+  the Trash unchanged. A page copied this way refers to the same blobs, so two items
+  then show the same files, one of them in the Trash.
+- **Pages are split out** into new items, each page its own or several together
+  ([decision 0132](../decisions/0132-pages-are-split-out-as-separate-items-or-as-one.md)).
+  A page that is split out moves: the item it leaves no longer has it. The new item
+  has a new ID and no title or description, and takes the tags, the collections
+  (filed straight after the item it left), the values of every field a person sets,
+  the sensitive and Inbox state, and the added date and added by of the item it
+  left. It is ready when it is made. An item always keeps at least one page.
+- **A page leaves for good through the Trash**: it is split out into an item that is
+  made in the Trash ([decision
+  0136](../decisions/0136-a-page-leaves-its-item-by-the-trash.md)).
+- **An item holds at most a set number of pages**, which the library sets, not under
+  1,000.
+- Every one of these sets the changed date and changed by of each item it changes.
 
 ### Duplicates
 
@@ -87,7 +125,8 @@ Owner's choices, 2026-12-09
   is chosen before a trashed one, and the oldest among equals. A hidden item is reported
   held only when no item the uploader sees holds them.
 - A match is looked for only when one file is added as one item. Several files added as
-  the pages of one item always make a new item.
+  the pages of one item always make a new item, and a file added as a page of an item
+  that exists is never a match.
 
 ## Tags
 
@@ -315,9 +354,11 @@ changes by hand ([decision
   media, or that the server cannot read or convert, never becomes ready: it is refused
   and removed ([server.md](server.md#from-a-file-to-a-ready-item)). Becoming ready is
   not an edit: the changed date and changed by stay.
-- A page or a version added to an item that is already ready (M3) is judged as a new
-  file is. What the item shows while that file is converted, and what a refusal does
-  to it, are that slice's to design.
+- A page added to an item that is already ready (M3, designed and not built) is
+  judged as a new file is, and is [pending](#adding-and-reshaping) meanwhile: the item
+  stays ready and shows as it did, and the page joins when it is ready or never, if
+  its file is refused. The same for a version added to a page is
+  `design-gnome-files`' to design.
 - A processing item is in no place, search or count, and is no tag suggestion's count.
   It can still be read by its ID, with its files and thumbnails, so whoever added it can
   be shown it. Its tags and collections are applied when it is added, and show once it

@@ -14,7 +14,10 @@ keyboard, focus, every state, the icons and the starting copy.
   shows the layout, the copy and what each icon stands for. Its pixels are not a
   specification: the widgets named here are.
 - M3's areas arrive here as their design slices are approved. The first is
-  [Selecting](#selecting), with marking items sensitive: designed, and not built. For
+  [Selecting](#selecting), with marking items sensitive; then items of several pages
+  ([Pages](#pages) in the viewer, [An item's pages](#an-items-pages),
+  [Add as One Item](#add-as-one-item) and [Combining](#combining)): designed, and not
+  built. For
   the others the screens leave room as
   [interaction.md](interaction.md#every-area-of-v1) lays them out, and the two M3
   pictures in `mockups/gnome/` belong to that file.
@@ -45,7 +48,8 @@ keyboard, focus, every state, the icons and the starting copy.
 One `AdwApplicationWindow` holding an `AdwToastOverlay`, and in it an
 `AdwNavigationView` with two pages: the **library** and the **viewer**. The viewer is
 pushed over the library, so it covers the sidebar as well as the grid, and popping it
-returns to the library as it was. Pictures: [library](mockups/gnome/library.png),
+returns to the library as it was. M3 adds a third, [an item's pages](#an-items-pages),
+pushed over the viewer (designed, not built). Pictures: [library](mockups/gnome/library.png),
 [narrow](mockups/gnome/narrow.png), [wide](mockups/gnome/wide.png).
 
 The library page is an `AdwOverlaySplitView`: the sidebar, and the content, each an
@@ -940,6 +944,82 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 - When the viewer opens, keyboard focus is on the media, so every key in the table
   works at once. Tab reaches the header and the controls.
 - Fullscreen hides the header's window controls and keeps everything else.
+
+### Pages
+
+([pages-viewer](mockups/gnome/pages-viewer.png),
+[pages-narrow](mockups/gnome/pages-narrow.png) (1, 2)) Designed by
+`design-gnome-pages` on 2026-12-28 and not built
+([interaction.md](interaction.md#an-item-of-several-pages), decisions
+[0129](../decisions/0129-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md)
+and [0130](../decisions/0130-an-items-pages-are-a-grid-of-their-own.md)). An item of
+several pages shows one page at a time, the first when it is opened from a grid.
+Everything above holds for the page shown, as for an item of that page's kind: its
+zoom, its player, its controls, its states. An item of one page is as it was.
+
+**The page count** (1) is an `osd` box at the bottom start of the media, 18 sp in from
+both edges, shown only for an item of several pages: one button holding
+`pages-symbolic` and "Page 3 of 12" in tabular figures, tooltip "All Pages". It opens
+[the item's pages](#an-items-pages). It fades with the other controls and holds them
+shown as they do. Where the window is too narrow for it beside a video's or a sound's
+control bar, it sits above the bar's start.
+
+**Turning** ([decision
+0129](../decisions/0129-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md)):
+
+| Do this | With |
+|---|---|
+| The next page; from the last page, the first page of the next item | Right on a picture or an animation; Ctrl+Right on any page; the Next button at the side (2); the scroll wheel down, while Preferences' Scroll Wheel is Previous and Next |
+| The page before; from the first page, the last page of the item before | Left; Ctrl+Left; the Previous button; the wheel up |
+| The next item, the item before, at its first page | Page Down, Page Up, with the focus anywhere on the page, the details included |
+| The first item, the last | Home, End |
+| All the item's pages | Ctrl+G; the page count; All Pages in the item menu |
+
+- On a page that is a video or a sound, Left and Right seek, as on any video. Ctrl
+  with them turns the page there, and on an item of one page steps to the next item,
+  so the chord does the same thing on every kind.
+- The side buttons keep their tooltips, "Previous" and "Next", and each is absent only
+  when there is neither a page nor an item that way.
+- The wheel turns as it stepped: a notch a page, a touchpad's scroll by distance, and
+  never while a picture is zoomed in ([Pointer and keys](#pointer-and-keys)). With
+  Scroll Wheel set to Zoom it zooms, and pages are turned by the keys and the buttons.
+- A sideways swipe is still the navigation view's way back, not a page turn.
+- **Each page starts fitted**: the zoom, a video's position and its speed are not
+  carried from page to page. A video or a sound starts when its page is shown and
+  stops when the page is turned; at its end it stays, as an item's does, and does not
+  turn the page.
+- **The thumbnail first.** A page turned to shows its thumbnail at once, enlarged,
+  and its file replaces it. The page after the one shown, in the direction last
+  turned, is fetched ahead when it is a picture, so that a turn usually shows the
+  file at once; a video or a sound is not fetched ahead.
+- The header's second line stays the item's position in its grid, "12 of 1204": the
+  page is said by the page count alone.
+- Stepping onto an item with Right or the wheel arrives at its first page, and with
+  Left at its last. Page Up and Page Down always arrive at the first.
+- An item opened by itself (Show on an upload) turns its pages and stops at its first
+  and last. Show on a file that was added as a page opens the item at that page.
+
+**What follows the page shown:** Copy (Ctrl+C), Open in Another App… and Open
+Original in Another App… in the item menu, the last present when the shown page has
+an original; and the File section of the [details](#details), which for an item of
+several pages begins with a row Page, "3 of 12", in place of Pages, and gives that
+page's Kind, Size, Length and Original. Everything else in the details, the header's
+buttons, its subtitle, which still counts items (4), and the rest of the item menu
+are the item's.
+
+**The item menu** gains a section after the two Open entries: All Pages (Ctrl+G) (3),
+for an item of several pages; and, for someone who may reshape and outside the Trash,
+Add Pages… (5), on every item, which opens the chooser of
+[Adding pages](#adding-pages) without leaving the viewer.
+
+**States.** A page whose file will not decode or load shows the item's own state page
+for that ([States](#states-1)), with the page count and the side buttons still there,
+so the next page is a step away. When the item is read again and its pages have
+changed, the viewer stays on the page it shows, by the page and not by its number;
+if that page has left the item it shows the page now at that number, or the last.
+
+**In the Trash's viewer** pages turn the same way and All Pages opens, with nothing in
+it that reshapes.
 
 ### Details
 
@@ -1852,7 +1932,9 @@ nothing is selected.
 - **More Actions** is a `GtkMenuButton`, `view-more-symbolic`, whose menu opens
   upwards ([selection-actions](mockups/gnome/selection-actions.png) (5)): Mark as
   Sensitive and Mark as Not Sensitive, each present as
-  [Marking sensitive](#marking-sensitive) says.
+  [Marking sensitive](#marking-sensitive) says; and, in a section of its own above
+  them, for someone who may reshape, Combine Into One Item
+  ([Combining](#combining)).
 - Mark as Triaged is offered where a tile offers it, for the reason a tile gives
   ([Where the actions are](#where-the-actions-are)): the grid does not say which items
   are in the Inbox.
@@ -1861,8 +1943,8 @@ nothing is selected.
   labelled "Details" at 500 sp and wider, tooltip "Details (F9)" ([selection-details](mockups/gnome/selection-details.png) (10)). It shows and hides
   [the details of the selection](#the-details-of-a-selection), and unlike the bar's
   other buttons it is available with nothing selected.
-- The bar is where the later designs put their actions: filing into a collection,
-  combining and playing. They are not drawn here.
+- The bar is where the later designs put their actions: filing into a collection
+  and playing. They are not drawn here.
 - The bar takes the grid's lowest 46 sp. The grid scrolls a focused tile clear of it,
   and a toast shows above it.
 
@@ -2167,6 +2249,48 @@ sensitive", or the selection's sentence, with Try Again, which does not ask agai
 
 **The switch** is in [Preferences](#preferences).
 
+### Combining
+
+([pages-combine](mockups/gnome/pages-combine.png)) Designed by `design-gnome-pages`
+on 2026-12-28 and not built ([interaction.md](interaction.md#combining), [decision
+0131](../decisions/0131-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md)).
+For someone who may reshape, in every grid but the Trash's.
+
+**Where:** Combine Into One Item, the first entry of More Actions (1) and of the menu
+of a selected tile, in a section of its own. It is unavailable with fewer than two
+items selected. It has no key and no button of its own in the bar.
+
+**What it does**, at once and without asking:
+
+- The mode ends. The first selected tile, in the grid's order as it is shown, stays
+  as it is; the other selected tiles on screen dim, as tiles on their way to the
+  Trash do (2).
+- When the library has answered the grid reloads in place without the others, and
+  the tile that stayed carries the badge of an item of several pages with its new
+  count (3). The focus is on it.
+- A toast says "12 items combined into one" (4), with Undo and no timeout, as
+  [a selection's toast](#what-follows-a-selections-action) is. The number is the
+  items the library combined, the one that stayed included. When fewer than two of
+  the selected items were still there to combine, nothing is changed and the toast is
+  "No items were changed".
+- **Undo** (Ctrl+Z) takes the pages, tags and places in collections that the item
+  gained out of it again and restores the others from the Trash; the grid reloads in
+  place. When the library put nothing back, because the items have changed since,
+  "No items were changed" shows for five seconds.
+- The others are in the Trash until it is emptied, each as the item it was (5):
+  Restore brings one back beside the combined item.
+
+**More pages than one item holds.** The core knows the most an item holds
+(`ITEM_PAGES`, [core.md](core.md#an-items-pages)). With more items selected than that,
+after Select All included, the entry stays available and pressing it changes
+nothing, keeps the mode and the selection and shows the toast "Too many items to
+combine. An item holds at most 2000 pages.", with the library's number. The library
+refuses the same way when the items are fewer and their pages too many, and the same
+toast shows, the mode being over by then.
+
+**When it fails:** "Couldn't combine the selected items", with Try Again, and the
+other rows of [When a selection's action fails](#when-a-selections-action-fails).
+
 ### A selection in the Trash
 
 ([selection-trash](mockups/gnome/selection-trash.png)) The Trash's grid selects as any
@@ -2224,6 +2348,215 @@ other does. Its action bar has Restore and, for an admin, Delete Permanently… 
 - The tile's menu, Delete and Ctrl+M act on a selection through the same entries and
   keys as on one tile.
 - The toast gives a count where one item's gives a name, with the same Undo.
+
+## An item's pages
+
+Pictures: [pages-grid](mockups/gnome/pages-grid.png),
+[pages-narrow](mockups/gnome/pages-narrow.png) (3 to 5). Designed by
+`design-gnome-pages` on 2026-12-28 and not built
+([interaction.md](interaction.md#an-item-of-several-pages), decisions
+[0130](../decisions/0130-an-items-pages-are-a-grid-of-their-own.md),
+[0132](../decisions/0132-pages-are-split-out-as-separate-items-or-as-one.md),
+[0134](../decisions/0134-a-page-joins-its-item-once-it-is-ready.md) and
+[0136](../decisions/0136-a-page-leaves-its-item-by-the-trash.md)); nothing here has
+been seen with the real widgets.
+
+Every page of one item, as tiles, in order: where a page is jumped to, and where
+someone who may reshape puts pages in order, adds them, splits them out and moves
+them to the Trash. It is the third page of the window's `AdwNavigationView`, pushed
+over the viewer by the [page count](#pages), All Pages or Ctrl+G, and popped back to
+it. It is dark as the viewer is (the class `hoard-viewer`), with an ordinary header
+bar above the grid, not over it.
+
+Everything said below of reshaping is for someone who may reshape, outside the
+Trash. For anyone else, and for an item in the Trash, the page shows the tiles, opens
+them and copies them, and nothing more: no Add Pages, no Select Pages, no drag, and a
+menu of Open, Copy and the two Open in Another App entries.
+
+### Its header
+
+| Part | Widget | Icon, tooltip, copy |
+|---|---|---|
+| Back | A button of the page's own, as the viewer's | `go-previous-symbolic`, "Back" (1) |
+| Add Pages | `GtkButton` | `list-add-symbolic`, "Add Pages" (2) |
+| Title | `AdwWindowTitle` | The item's title, or its file name; under it "12 pages" (3) |
+| Adding Files, only while files are being added | The header's upload button of a narrow window ([Progress](#progress)), here at every width, since this page has no sidebar | Its ring, "Adding Files" |
+| Select Pages, at 500 sp and wider | `GtkButton` | `selection-mode-symbolic`, "Select Pages" (4) |
+| Window controls | The header bar's own | |
+
+There is no search and no View Options: pages have one order, their own. Ctrl+Plus
+and Ctrl+Minus change the tile size, which is the window's.
+
+### Its tiles
+
+A `GtkGridView` over the item's pages, all of them loaded, with the library's tiles,
+sizes, gaps and margins ([Tiles](#tiles)).
+
+- A tile shows its page's thumbnail as a grid's tile shows its item's, or the page's
+  kind's icon when it has none.
+- **The page's number** is a badge at the bottom start, in tabular figures (5). A
+  video's or a sound's length and an animation's mark are a badge at the bottom end.
+- When the page opens, the focus is on the tile of the page the viewer showed, and
+  the grid is scrolled to it.
+- A tile's accessible name is "Page 3", with the page's kind.
+
+### Pointer and keys
+
+| Do this | With |
+|---|---|
+| Show a page in the viewer | A click; Enter |
+| Back to the viewer, at the page it showed | Escape; the back button; Alt+Left; the mouse's back button; a sideways swipe |
+| Move the focus | Arrow keys, Home, End, Page Up, Page Down |
+| The tile's menu | Right-click; a long press; Shift+F10 or the Menu key |
+| Copy the focused page | Ctrl+C |
+| Larger, smaller tiles | Ctrl+Plus, Ctrl+Minus |
+| Move the focused page, or the selected pages, one place earlier or later | Ctrl+Shift+Left, Ctrl+Shift+Right |
+| Move them to the start, to the end | Ctrl+Shift+Home, Ctrl+Shift+End |
+| Move a page, or the selected pages, anywhere | Drag a tile to where they should go |
+| Select pages | As in any grid ([Entering and leaving](#entering-and-leaving)): Ctrl+click, Shift+click, a rubber band, Space, Shift with a movement key, Ctrl+A, Select in the tile's menu, the Select Pages button |
+| Move the focused page, or the selected pages, to the Trash | Delete |
+| Add pages | The Add Pages button; files dropped on the page; Ctrl+V |
+| Undo a split or a move to the Trash | Ctrl+Z, while its toast shows |
+
+- F9 and Ctrl+T do nothing here: a page has no details and no tags of its own.
+- Opening a tile pops this page, so Back from the viewer is then the library's grid,
+  not this one.
+
+### Putting pages in order
+
+- **A drag** begins on a tile (a `GtkDragSource` on it, carrying the pages within the
+  app only) and shows the tile's picture under the pointer, with a count when
+  several pages are dragged. While it is over the grid, a 2 sp line in the accent
+  colour stands in the gap where the pages would land (6), and the grid scrolls when
+  the pointer nears its top or bottom edge. Dropping moves them there. Escape, or a
+  drop outside the grid, leaves the order as it was.
+- **Dragging a selected tile drags every selected page**; they land together, in the
+  order they had. Dragging a tile that is not selected drags that page alone and
+  leaves the selection.
+- **The keys** move the focused page, or in the mode the selected pages together,
+  and the focus goes with them, so a page is walked to its place by holding the
+  chord.
+- **The tile's menu** has Move to Start, Move Earlier, Move Later and Move to End,
+  each absent where it would change nothing. It is the way by touch, where a long
+  press opens the menu and a drag scrolls.
+- **It is saved as it is made.** The tiles take their new order and numbers at once.
+  Nothing says that it worked and it has no Undo: the page is moved back. A move
+  that the library refuses or does not answer goes back, with the toast "Couldn't
+  move the pages" and Try Again where that can help.
+- When the first page changes, the item's tile in the library, its kind and what the
+  File rows of its details say follow, as the library answers them.
+
+### The tile's menu
+
+| Section | Entries |
+|---|---|
+| The page | Open; Copy (Ctrl+C); Open in Another App…; Open Original in Another App…, for a page that has one |
+| Its place | Move to Start; Move Earlier (Ctrl+Shift+Left); Move Later (Ctrl+Shift+Right); Move to End |
+| Leaving the item | Split Into Its Own Item; Move to Trash (Delete) |
+| | Select |
+
+- The third section is absent on the only page of an item of one page: an item keeps
+  a page.
+- **Opened on a selected tile, in the mode, it acts on the selection** and holds the
+  four moves, Split Into Separate Items, Move to a New Item and Move to Trash, each
+  available as the [action bar's](#selecting-pages) is.
+
+### Selecting pages
+
+The mode of [Selecting](#selecting), on this grid: the same ways in, the same marks
+on the tiles (7), the same header of Select All, "3 Selected" (or "Select Pages" with
+none) and Cancel, the same click that toggles, range that adds and rubber band.
+Enter and a middle click still open the focused page. It ends with Escape, with
+Cancel, when an action is taken, and with leaving this page. The selection is the
+app's: every page is loaded, so nothing is read for it.
+
+The action bar (8):
+
+| At the start | At the end |
+|---|---|
+| Split Into Separate Items; Move to a New Item | Move to Trash (`user-trash-symbolic`) |
+
+- Under 500 sp the end holds Move to Trash as an icon and More Actions
+  (`view-more-symbolic`), whose menu holds the two at the start.
+- All three are unavailable with nothing selected. **Move to a New Item** is
+  unavailable with one page selected, where it is what Split Into Separate Items
+  does. Move to a New Item and **Move to Trash** are unavailable with every page
+  selected: the item keeps a page, and all of an item goes to the Trash as the item,
+  from the viewer or the library's grid. **Split Into Separate Items** with every
+  page selected leaves the first page as the item.
+
+### What follows
+
+- **The mode ends at once** and the pages on their way dim and take no click, key or
+  menu. When the library has answered they are gone and the others close up and take
+  their new numbers. When only one page is left, the page count goes from the viewer
+  with it.
+- **Then a toast says what was done**, with Undo and no timeout, as
+  [a selection's toast](#what-follows-a-selections-action) is (9):
+
+| Action | Toast |
+|---|---|
+| Split Into Separate Items; Split Into Its Own Item | "3 pages split into 3 items"; "1 page split into its own item" |
+| Move to a New Item | "3 pages moved to a new item" |
+| Move to Trash | "3 pages moved to Trash"; "1 page moved to Trash" |
+
+- **Undo** puts the pages back at the places they had and removes the items the
+  action made ([interaction.md](interaction.md#an-item-of-several-pages)). When every
+  page came back nothing follows; when some did, "2 of 3 pages put back" shows for
+  five seconds; when none did, "No pages were put back".
+- **The new items** are in the library as any item is: in the places the item is in,
+  filed straight after it in its collections, and beside it in a grid ordered by
+  when items were added. The toast does not lead to them.
+- **A failure** changes nothing and the pages are no longer dimmed: "Couldn't split
+  the pages", "Couldn't move the pages to a new item", "Couldn't move the pages to
+  the Trash" or, for an Undo, "Couldn't undo that", each with Try Again where that
+  can help; the Undo's stays as the toast it replaced did. A role that no longer
+  allows it gets "You can no longer reshape items in this library", and everything
+  that reshapes goes from the page.
+
+### Adding pages
+
+- **Add Pages** opens the system's file chooser (`GtkFileDialog`, several files,
+  titled "Add Pages", accept button "Add"), with the filters and the starting folder
+  of [Add Files](#the-add-button-and-its-menu). Files and folders **dropped** on this
+  page are added as pages too, under the overlay "Drop to Add 3 Pages" ("Drop to Add
+  Pages" when the count is not known), and so is what **Ctrl+V** pastes. In the
+  viewer, a drop and a paste add items, as everywhere: only Add Pages… in the item
+  menu adds pages from there.
+- The files are sent in the order of their names, numbers as numbers
+  ([Add as One Item](#add-as-one-item)), a dropped folder's files where the folder
+  falls, and join the item at its end in that order.
+- **They are files being added**, in the upload list like any other
+  ([Progress](#progress)): on this page under the header's Adding Files button, and
+  in the library at the foot of the sidebar. The viewer shows no progress, for these
+  as for files dropped on it; the batch's toast says when they are in.
+- **No tile stands for a page that has not joined**
+  ([decision 0134](../decisions/0134-a-page-joins-its-item-once-it-is-ready.md)).
+  Each appears at the end of the grid when its file is read, converted if need be,
+  and its thumbnail made; the title's count and the viewer's page count rise with it.
+  A file the library refuses adds nothing, and its row in the list says why.
+- **More pages than an item holds:** when the files chosen would take the item past
+  the most it holds, none is sent and a toast says "Too many pages. An item holds at
+  most 2000.", with the library's number.
+- When a batch that added pages has finished, its toast is "3 pages added", with
+  Show when every page went to one item, which opens that item at the first of them
+  ([When a batch has finished](#when-a-batch-has-finished)).
+
+### In a narrow window
+
+([pages-narrow](mockups/gnome/pages-narrow.png) (3 to 5)) At 360 sp the header is
+Back, Add Pages, the title, cut if it must be, and the window controls; Select Pages
+is the tile's menu's Select, on a long press, and Space and Ctrl+A with a keyboard.
+The grid has the columns the library's has at that width. The action bar holds Move
+to Trash and More Actions. The toast is above the action bar when there is one.
+
+### When the item changes elsewhere
+
+The tiles follow the item as the library holds it: a page another device added,
+moved or took out shows in place, with no pill. A page that left the item leaves the
+selection, and a drag in hand is given up when the order changes under it. When the
+item itself is gone, or in the Trash, the page says so as the viewer does
+([States](#states-1)) and Back returns to the viewer, which says the same.
 
 ## The Trash
 
@@ -2475,7 +2808,51 @@ the files itself. The numbers below are [add-dialog](mockups/gnome/add-dialog.pn
   run off the main thread as paths arrive): "…" and "Counting…" show until it answers.
   A path already gathered is not gathered twice.
 - Under them, dimmed: "New items arrive in the Inbox"
-- Focus starts on "Files…". Adding several files as one item joins this dialog in M3.
+- Focus starts on "Files…". M3 adds [Add as One Item](#add-as-one-item).
+
+#### Add as One Item
+
+([pages-add](mockups/gnome/pages-add.png)) Designed by `design-gnome-pages` on
+2026-12-28 and not built ([interaction.md](interaction.md#adding-files-as-one-item),
+decisions
+[0133](../decisions/0133-add-as-one-item-makes-one-item-of-everything-gathered.md) and
+[0135](../decisions/0135-a-new-item-is-made-of-the-files-that-are-fine.md)).
+
+- **The switch** (1): an `AdwSwitchRow` in a group of its own under Collections,
+  "Add as One Item", subtitle "The files become the pages of one item". It is off
+  each time the dialog opens, and unavailable until two files are gathered, a
+  folder counting by its files.
+- **While it is on**, the row of what to add counts pages, "12 pages" and their
+  size (2), the line under the groups reads "The new item arrives in the Inbox",
+  and the tags and collections are the one item's.
+- **The order** is that of the files' names, without regard to case and with
+  numbers as numbers, so "page 2.png" is before "page 10.png"; a folder's files stay
+  together, in the same order among themselves, where the folder's own name falls
+  among the names beside it. What a later choice, drop or paste gathers goes after
+  what is there, in its own order.
+- **"Pages to Add"** (3) is what the second page is titled while the switch is on. It
+  lists every file, a folder's files in place of the folder, each row with a drag
+  handle at its start (`list-drag-handle-symbolic`), its number, its name and size,
+  and Remove at its end. A row is dragged by its handle to another place (4), or
+  moved with Ctrl+Shift+Up and Ctrl+Shift+Down while it has the focus; the numbers
+  follow. A button in the page's header, "Sort by Name", puts the whole list back in
+  the order of the names (5).
+- **More files than an item holds pages:** the switch's row takes the `error` style
+  with the note "An item holds at most 2000 pages" under it, with the library's
+  number, and Add is unavailable until the switch is off or files are removed.
+- **Add** sends the files one after another, as always, each with its row in the
+  upload list. The item is made when the last of them is sent. A file whose sending
+  failed holds the item back, and its row says so, until it is tried again or
+  cancelled; cancelling a file takes it out of the item to be, and Cancel All makes
+  no item.
+- **Then every row says Processing** until the library has judged them all
+  ([Progress](#progress)). The rows of the files that are fine turn to Added
+  together, when the item is ready and appears, and a click on one shows the item at
+  that page. A file the library refused is a failed row with its reason, never with
+  Try Again, and is not a page of the item (6). When none is fine there is no item.
+- **No file is "Already in the library"**: several files always make a new item.
+- The batch's toast counts the item, "1 item added", with Show; its failures are in
+  the list, as always.
 
 ### Progress
 
@@ -2519,6 +2896,7 @@ picture is named.
 | Uploading | 86.0 MB of 131.0 MB | An `AdwSpinner`; the same Cancel |
 | Being processed: from its commit until its item is ready, a file a processing item already holds included | Processing; while the library converts the file, Converting with its progress ("Converting, 40 %", whole percent rounded down) | An `AdwSpinner` |
 | Added | Added | `object-select-symbolic`; a click on the row shows the item, unless the item was purged before it was ready, when the row does nothing |
+| Added as a page (M3: [Add as One Item](#add-as-one-item), [Adding pages](#adding-pages)) | Added; for a page added to an item that was there, "Added to “Sketchbook 4”" | The same; the click shows the item at that page |
 | Already in the library (3), once that item is ready | Already in the library | Show |
 | Failed (4) | Couldn't be added: the reason. For a file the library refused: "Couldn't be added: Hoard takes pictures, video and sound" or "Couldn't be added: the library couldn't read or convert it" | Try Again, when trying again can help; never for a refused file |
 
@@ -2743,7 +3121,7 @@ one page, without search.
   (Ctrl+M); they are not listed for anyone else. For an admin, "Move to Trash" has
   "In the Trash, Delete Permanently" under it. M3 adds, for someone who may act on a
   selection, a section Selection: "Select" (Space), "Select a Range" (Shift with an
-  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T). `AdwShortcutLabel` draws a key by
+  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). `AdwShortcutLabel` draws a key by
   its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
   accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,
   libadwaita 1.10), and an item with no accelerator shows "No Shortcut".
@@ -2785,8 +3163,8 @@ From the system's theme, adwaita-icon-theme 51: `open-menu`, `list-add`,
 `media-playback-pause`, `media-playlist-repeat`, `audio-volume-high`, `-medium`, `-low`
 and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-in`,
 `zoom-out`, `edit-copy`, `dialog-warning`, `emblem-system`, `phone`, `starred`,
-`non-starred`, and for M3's selection `selection-mode`, `edit-select-all` and
-`view-conceal`; each with `-symbolic`. From libadwaita's own icons:
+`non-starred`, for M3's selection `selection-mode`, `edit-select-all` and
+`view-conceal`, and for M3's pages `list-drag-handle`; each with `-symbolic`. From libadwaita's own icons:
 `adw-external-link-symbolic`.
 
 Bundled with the app, from GNOME's Icon Development Kit (CC0-1.0), because the theme
@@ -2877,6 +3255,24 @@ desktop.
   grid at 360 sp, and a toast above it; an `AdwToast` with no timeout, and whether
   its close button can be reached from the keyboard; and Ctrl+Z reaching the window
   while the focus is in the grid. The slice that builds the mode confirms these first.
+
+- For [pages](#pages), [an item's pages](#an-items-pages) and
+  [Add as One Item](#add-as-one-item), none of which is built or seen: a third page
+  pushed over the viewer in the window's `AdwNavigationView`, dark by the viewer's
+  class, and popped by opening a tile; an `osd` box at the bottom start of the media
+  beside a control bar clamped to 680 sp, and moved above it when they would meet; a
+  `GtkDragSource` on a tile of a `GtkGridView` together with the view's rubber band
+  and the tile's click, a `GtkDropTarget` on the view that finds the gap under the
+  pointer, a line drawn in that gap, and the view scrolling while a drag nears its
+  edge, none of which `GtkGridView` does by itself; a drag of several selected tiles
+  with one picture and a count; a long press that opens the menu where a drag would
+  begin on a touch screen; that the next page's picture can be fetched ahead without
+  the texture cache of [gnome.md](gnome.md#images) dropping the one shown; rows
+  dragged by a handle in a list inside an `AdwDialog`'s second page; an
+  `AdwSwitchRow` in the `error` style with a note under it; that
+  `list-drag-handle-symbolic` is in adwaita-icon-theme 51; and Ctrl+Left, Ctrl+Right
+  and Ctrl+G reaching the viewer's page while the focus is on the media. The slices
+  that build them confirm these first.
 
 ## Findings this rests on
 

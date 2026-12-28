@@ -401,6 +401,51 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>Add With Options opens a dialog that gathers the files and the tags and collections to give them.</li>
   <li>New Collection makes a collection inside the one being shown, or at the top level from anywhere else.</li></ol>
 </section>
+<section><h3>GNOME: Adding files as one item<small>gnome/pages-add.html</small></h3>
+<div class="pic"><img src="gnome/pages-add.png" alt="GNOME: Adding files as one item" loading="lazy"></div>
+<ol><li>Add as One Item: everything gathered, folders read through, becomes the pages of one item. Off each time the dialog opens; unavailable with fewer than two files.</li>
+  <li>While the switch is on, what was gathered is counted as pages, and the tags and collections are the one item's.</li>
+  <li>The second page lists every file in the order its pages will have, a folder's files in the folder's place: by name, with numbers as numbers, so "page 9" is before "page 10".</li>
+  <li>A row is dragged by its handle to another place, or moved with Ctrl+Shift+Up and Ctrl+Shift+Down. Here "page 10.png" is being moved up.</li>
+  <li>Sort by Name puts the list back in the order of the names.</li>
+  <li>The item is made of the files that are fine. A file the library refuses is a failed row with its reason and is not a page; the others turn to Added together when the item is ready, and a click on one shows the item at that page.</li></ol>
+</section>
+<section><h3>GNOME: Combining a selection into one item<small>gnome/pages-combine.html</small></h3>
+<div class="pic"><img src="gnome/pages-combine.png" alt="GNOME: Combining a selection into one item" loading="lazy"></div>
+<ol><li>Combine Into One Item, the first entry of More Actions and of a selected tile's menu, for someone who may reshape, with two items or more selected. It asks nothing.</li>
+  <li>The mode ends. The first selected item, in the grid's order, is the one that stays; the others dim as items on their way to the Trash do.</li>
+  <li>The item that stayed now holds the pages of all six, after its own and in the grid's order, with the tags the others carried and a place in their collections. It keeps its own title, description and field values.</li>
+  <li>What was done, with Undo (Ctrl+Z), which stays until it is dismissed or another toast takes its place. Undo takes the gained pages, tags and places out again and restores the others.</li>
+  <li>The others are in the Trash as they were, with their own titles, fields and tags, until it is emptied. Their files are held once, so this costs no room. Restoring one brings it back as an item beside the combined one.</li></ol>
+</section>
+<section><h3>GNOME: The pages of an item<small>gnome/pages-grid.html</small></h3>
+<div class="pic"><img src="gnome/pages-grid.png" alt="GNOME: The pages of an item" loading="lazy"></div>
+<ol><li>Back to the viewer, at the page it showed (Escape). This page is pushed over the viewer by the page count, All Pages or Ctrl+G, and is dark as the viewer is.</li>
+  <li>Add Pages, for someone who may reshape: a file chooser. Files dropped or pasted here become pages too. Each joins at the end of the grid once the library has read it, converted it if need be and made its thumbnail; until then only the upload list shows it.</li>
+  <li>The item's title and how many pages it has.</li>
+  <li>Select Pages begins selecting with nothing selected, as Select Items does in a grid. Ctrl+click, Shift+click, a rubber band, Space and Ctrl+A begin it too.</li>
+  <li>Every tile carries its page's number. A click or Enter shows that page in the viewer.</li>
+  <li>A page dragged to another place: a line stands in the gap where it will land, and it is saved when it is dropped. Ctrl+Shift+Left and Ctrl+Shift+Right move the focused page a place at a time, and the tile's menu has Move to Start, Move Earlier, Move Later and Move to End. A move has no Undo.</li>
+  <li>Selected pages are marked as selected items are, and a drag of one of them moves them all.</li>
+  <li>The action bar while pages are selected. Split Into Separate Items makes an item of each selected page; Move to a New Item makes one item of them together; Move to Trash makes each an item of its own in the Trash (Delete). A new item takes the tags, collections, field values and sensitive mark of the item it left.</li>
+  <li>What was done, with Undo (Ctrl+Z), which stays until it is dismissed or another toast takes its place. Undo puts the pages back where they were and removes the items the split made.</li></ol>
+</section>
+<section><h3>GNOME: Pages in a narrow window<small>gnome/pages-narrow.html</small></h3>
+<div class="pic"><img src="gnome/pages-narrow.png" alt="GNOME: Pages in a narrow window" loading="lazy"></div>
+<ol><li>The page count keeps its place at the bottom start. Over a video's or a sound's control bar, which fills this width, it sits above the bar.</li>
+  <li>Previous and Next turn the pages here too; the wheel and the keys are as in a wide window.</li>
+  <li>The pages' header at this width: Back, Add Pages and the title. Selecting begins from a tile's menu, on a long press, or with Space and Ctrl+A.</li>
+  <li>Three columns, as the library's grid has at this width, each tile with its page's number.</li>
+  <li>While pages are selected the action bar holds Move to Trash and More Actions, whose menu has Split Into Separate Items and Move to a New Item.</li></ol>
+</section>
+<section><h3>GNOME: An item of several pages in the viewer<small>gnome/pages-viewer.html</small></h3>
+<div class="pic"><img src="gnome/pages-viewer.png" alt="GNOME: An item of several pages in the viewer" loading="lazy"></div>
+<ol><li>The page count, shown only for an item of several pages: which page of how many. A click opens the grid of the item's pages, as Ctrl+G does. It fades with the other controls.</li>
+  <li>Next and Previous turn the pages, as Right and Left and the scroll wheel do; from the last page Next goes on to the next item, and Previous from the first page lands on the last page of the item before. Page Down and Page Up go from item to item at once. On a page that is a video, Left and Right seek and Ctrl with them turns the page.</li>
+  <li>All Pages, in the item menu of an item of several pages. Copy and the Open entries above it act on the page shown.</li>
+  <li>The header stays the item's: its title, and its position in the grid it was opened from. The page is said by the page count alone.</li>
+  <li>Add Pages…, for someone who may reshape, on every item outside the Trash: a file chooser, and the files join the item at its end as each is ready.</li></ol>
+</section>
 <section><h3>GNOME: dropping files on the window<small>gnome/add-drop.html</small></h3>
 <div class="pic"><img src="gnome/add-drop.png" alt="GNOME: dropping files on the window" loading="lazy"></div>
 <ol><li>Dragging files or folders over any part of the window shows this; dropping adds them at once: they upload and arrive in the Inbox, and dropped while a regular collection is shown they join it too. Pasting files or a copied picture (Ctrl+V) does the same. Nothing asks first; tags and other choices are made afterwards, or beforehand with Add With Options. Folders are read through to the files inside them. The viewer takes a drop the same way.</li></ol>

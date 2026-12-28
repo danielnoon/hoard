@@ -937,7 +937,9 @@ measured, and a 10-bit encode's speed is not known.
     it ([Ingest](#ingest)), another user's included, and fails with it. The core's
     upload list shows that file as failed with the reason ([core.md](core.md)).
   - Files added as the pages of one item are refused together. A commit that matched a
-    ready item made no item and is not affected.
+    ready item made no item and is not affected. As designed on 2026-12-28 and not
+    built, only the refused page goes and the item is made of the rest
+    ([Pages](#pages)).
   - **The notice** (owner's choice, 2026-12-17, over a field on `items_changed`): an
     `item_refused` event ([Events](#events)) with the item, the reason and the device
     that committed it, published once the refusing write commits, to the streams a
@@ -999,7 +1001,8 @@ measured, and a 10-bit encode's speed is not known.
   [decision 0046](../decisions/0046-ffmpeg-decodes-what-image-cannot-and-no-video-previews.md)).
 - A video's thumbnail is a poster frame; an audio file's is its embedded cover art, and
   one without has none. Only the first page's default version gets thumbnails (owner's
-  choice, 2026-12-09), which for a converted file is the conversion; when the conversion
+  choice, 2026-12-09; every page's, as designed on 2026-12-28 and not built:
+  [Pages](#pages)), which for a converted file is the conversion; when the conversion
   carries no picture (an Opus made from a sound with cover art) and the page has an
   original, the thumbnails are made from the original's (owner's choice, 2026-12-17).
   They are named by the default version's blob either way.
@@ -1745,6 +1748,146 @@ to 10,000, default 1,000. This is how a client learns which items a range made b
 covers when it has not loaded them ([core.md](core.md#a-selection)).
 
 **Deleting a selection for good** is [Trash](#trash)'s `POST /api/trash/delete`.
+
+### Pages
+
+Designed by `design-gnome-pages` on 2026-12-28 for
+[an item of several pages](interaction.md#an-item-of-several-pages)
+([data-model.md](data-model.md#adding-and-reshaping), decisions
+[0130](../decisions/0130-an-items-pages-are-a-grid-of-their-own.md) to
+[0136](../decisions/0136-a-page-leaves-its-item-by-the-trash.md)), and **not built**:
+nothing in this section exists yet, and where it changes something built that is
+said. The slices that build it write the exact schemas here and measure it.
+
+**A thumbnail for every page.** The `thumbnails` job makes both sizes from the
+default version of every page of an item, not of the first alone, and an item is
+ready when every page's are made or found impossible
+([Derivatives](#derivatives), which today says the first page only: owner's choice of
+2026-12-09, changed by [decision
+0130](../decisions/0130-an-items-pages-are-a-grid-of-their-own.md)). They are
+addressed as any thumbnail is, by the item and the version's blob ([Media](#media)),
+so the address needs nothing new. The building slice makes them for the pages of the
+items a library already holds, in the background, and measures what a page costs.
+
+**How many pages.** An item holds at most `hoard_api::ITEM_PAGES` pages, pending
+ones counted, a constant the building slice sets, not under 1,000. A request that
+would take an item past it changes nothing and answers `too_many_pages` (409), a new
+code. A client knows the constant.
+
+**A new item of several files** ([decision
+0135](../decisions/0135-a-new-item-is-made-of-the-files-that-are-fine.md), which
+changes what [From a file to a ready item](#from-a-file-to-a-ready-item) says is
+built, that such files are refused together):
+
+- `POST /api/items` with several uploads answers, beside `outcome` and `item`,
+  `pages`: the IDs of the pages made, in the order of the uploads, so that a client
+  knows which page each file became.
+- The item's `probe` judges every page as it does now. A page whose file is neither
+  in the set nor convertible, or whose `convert` fails for good, is **refused by
+  itself**: it is deleted from the processing item with its blobs, as a refused
+  item's are, and the others close up. The item is refused, as now, only when no
+  page is left.
+- A refused page is announced by `page_refused`, a new event: `item`, `page`,
+  `reason` (`not_media` or `not_convertible`) and `device`, to the streams
+  `item_refused` reaches. It is kept as a refused item is, for 30 days: `GET
+  /api/items/{id}/pages/{page}` (`view`; operation `page_state`) answers
+  `{"state": "pending"}` for a page that has not joined or whose item is processing,
+  `{"state": "joined"}` for one of the item's pages, and 410 with the reason as its
+  code for a refused one, by the rules of a refused item's read. That is how a client
+  that missed the notice learns what became of a file.
+
+**Adding pages to an item.** `POST /api/items/{id}/pages` (`edit_items` and
+`reshape`; operation `add_pages`) takes `{"uploads": […], "time_zone": …}`, as
+[the commit](#the-commit) takes them, and goes through its steps: look, claim, pin,
+adopt, one write.
+
+- It makes a **pending** page for each upload, in the order given, after the item's
+  last page and any already pending, and answers 201 with `{"pages": [id, …]}`. No
+  match is looked for.
+- A pending page is not the item's yet: `GET /api/items/{id}` leaves it out of
+  `pages` and of the page count, and no grid's badge counts it. Its file and
+  thumbnails are served as the item's are, to whoever may see the item.
+- Each pending page is judged as a new item's page is: a `probe`, a `convert` when
+  its format is outside the set, `thumbnails`. When the last of them has ended the
+  page **joins** in one write, which sets the item's changed date and changed by (the
+  user who added it) and publishes `items_changed` with the device that added it. A
+  later page's probe fills none of the item's fields.
+- A refused page is deleted and announced by `page_refused`, as above; the item is
+  not touched.
+- `converting` carries `page` beside `item`, for an item's own pages and pending
+  ones alike.
+- A processing item takes pages the same way: they are judged with its own. An item
+  in the Trash takes none (`invalid_request`). An item purged meanwhile takes its
+  pending pages with it.
+
+**The order of an item's pages.** `PUT /api/items/{id}/pages/order` (`reshape`;
+operation `order_pages`) takes `{"pages": [id, …]}`: every page of the item, once
+each, in the order wanted, and answers 204. A list that is not exactly the item's
+pages answers `pages_changed` (409), a new code, with nothing changed: the client
+reads the item again. Pending pages keep their places after the last. It sets the
+changed date and publishes `items_changed`; the item's kind and what a grid answers
+of its first page ([Grids](#grids)) follow the page now first.
+
+**Splitting pages out.** `POST /api/items/{id}/pages/split` (`reshape`; operation
+`split_pages`) takes `{"pages": [id, …], "into": "separate" | "one", "trashed":
+bool}`:
+
+- `separate` makes an item for each page named, in their order in the item; `one`
+  makes one item of them all, in that order. With `trashed` the items are made in the
+  Trash, which is how a page is [moved to the Trash](interaction.md#an-item-of-several-pages).
+- Each new item is as [data-model.md](data-model.md#adding-and-reshaping) says: a new
+  ID, ready, the pages moved into it with their versions, and the item's tags,
+  collections (straight after the item in each), field values, sensitive and Inbox
+  state, added date and added by.
+- A page that is not the item's answers `pages_changed`; a list that would leave the
+  item no page, an empty one, and an item in the Trash are `invalid_request`.
+- One write, all or none. It answers 200 with `hoard_api::PagesSplit`: `items`, the
+  new items' IDs in order, and `order`, the IDs of the item's pages as they stood
+  before.
+- `items_changed` names the item and the new ones, with the caller's device.
+
+**Its undo.** `POST /api/items/{id}/pages/rejoin` (`reshape`; operation
+`rejoin_pages`) takes `{"items": [id, …], "order": [id, …]}`, what a split answered.
+For each item named that a split of this item made and that still holds exactly the
+pages it was made with, in the Trash or out of it, it moves those pages back and
+deletes the item with everything that was its own. An item that is gone, reshaped
+since or no split's is passed over. Then, when `order` names exactly the item's
+pages, they take that order; otherwise the pages that came back stay at the end. It
+answers `{"pages": n}`, how many came back. What records that a split made an item,
+and with which pages, is the building slice's.
+
+**Combining.** `POST /api/items/combine` (`reshape`; operation `combine_items`) takes
+`of`, a [selection](#many-items-at-once), and for the `items` form `by`: `{"in": …,
+"sort": …}`, the grid the items were selected in, as `all` names one.
+
+- **The order** is the items' order in that grid by that sort; an item of `items`
+  that the grid does not hold comes after the others, by ID. The first is the item
+  that **stays**.
+- **Passed over:** what a change over a selection passes over, and an item in the
+  Trash. A processing item named by `items` is passed over too.
+- **In one write** the item that stays gains, for each of the others in order, a
+  copy of each of its pages with every version, referring to the same blobs; the
+  tags the others carry that it does not; and a place at the end of each regular
+  collection the others are in and it is not. It becomes sensitive when one of the
+  others is. Then the others are moved to the Trash, as `PATCH /api/items` moves
+  them. Attachments are not copied.
+- **With fewer than two items left** nothing is changed, and the answer says so
+  with `count` 0. With more pages than `ITEM_PAGES` nothing is changed: `too_many_pages`.
+- It answers 200 with `hoard_api::Combined`: `item`, the one that stayed; `count`,
+  how many items were combined, that one included; `pages`, `tags` and `collections`,
+  the IDs of what it gained; `sensitive`, whether combining made it so; and
+  `trashed`, the IDs of the items moved to the Trash.
+- The move to the Trash is part of combining and asks no `triage` of the caller.
+- `items_changed` names the item and the others, with the places they were in and
+  the Trash; more than 500 are announced with `many`.
+- **Its undo** is `POST /api/items/{id}/uncombine` (`reshape`; operation
+  `uncombine_item`) with `pages`, `tags`, `collections`, `sensitive` and `trashed` as
+  answered: in one write it deletes those of the pages the item still has, takes off
+  those of the tags and places it still has, makes it not sensitive when `sensitive`
+  is true, and restores those of the items that are still in the Trash. It answers
+  `{"count": n}`, the items restored.
+- **Budget.** The building slice measures combining `ITEM_PAGES` items in a library
+  of 1,000,000 and writes the figure here.
 
 ### Fields
 

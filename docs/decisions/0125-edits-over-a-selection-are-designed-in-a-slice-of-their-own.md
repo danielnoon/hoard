@@ -1,4 +1,4 @@
-# 0107: Tags and field values over a selection are designed in a slice of their own
+# 0125: Tags and field values over a selection are designed in a slice of their own
 
 - Date: 2026-12-28
 - Status: Accepted

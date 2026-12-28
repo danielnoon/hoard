@@ -772,7 +772,7 @@ impl Selected {
    with more IDs taken out than a request can name is `TooMany` too
    ([decision 0119](../decisions/0119-a-change-of-more-items-than-a-request-can-name-asks-first-and-has-no-undo.md)).
 9. **What this device takes out of the result leaves the selection.** When a command
-   of this device is answered well and takes an item out of the grid (as
+   of this device on one item is answered well and takes an item out of the grid (as
    [An item's state](#an-items-state) says an item leaves), that item's ID leaves the
    set.
 10. **Everything means the grid as it was last read.** `selected()` of "everything"
@@ -880,6 +880,8 @@ impl GridModel {
     /// Keeps `SelectionState::summary` current while `keep` is true: an app asks
     /// while it shows the details of the selection.
     pub fn summarise_selection(&self, keep: bool);
+    /// Reads a summary that failed again, and with it the ranges whose read failed.
+    pub fn retry_summary(&self);
 }
 
 pub struct SelectionState {
@@ -908,7 +910,10 @@ pub struct SelectionSummary {
 
 pub struct SummaryField {
     pub key: String,
-    pub name: String,
+    /// `None` for a built-in field, which the app names, as in `DetailsField`.
+    pub name: Option<String>,
+    /// For a value every item shares: where it opens, as `DetailsField::link`.
+    pub link: Option<String>,
     pub kind: FieldKind,
     pub choices: Vec<String>,
     pub held: Held,
@@ -952,8 +957,14 @@ impl Edited {
   (`items_changed` for the grid's place, `tags_changed`, a change of the library's
   fields). One read is out at a time: a reason that comes while it is out starts one
   more when it answers, and the answer of a read begun before the selection last
-  changed is dropped. It waits for the ranges still being read (rule 3). While the
-  selection is `TooMany` it is `None`.
+  changed, or before an edit of this device was answered, is dropped. It waits for
+  the ranges still being read (rule 3); a range whose read failed makes it `Failed`,
+  and `retry_summary` reads that range again, under rule 3's proof and without giving
+  it up. While the selection is `TooMany` it is `None`.
+- **Its fields** are the library's answer joined with the fields the core knows: the
+  built-in ones, and the library's custom fields, which the grid reads when a summary
+  is first asked for and again when the library's fields change. While those cannot
+  be read the summary is `Failed`.
 - **`Reading` after `Ready`** only when the selection changed: a read for any other
   reason keeps showing the summary it has until the new one answers, so the rows do
   not empty under a person who is editing.
@@ -962,10 +973,14 @@ impl Edited {
   They follow the rules of the commands above: in order with every other command,
   nothing shown before the answer, nothing tried again. `EditError` is one item's
   ([Editing an item](#editing-an-item)), with `TooMany` and `ResultChanged` added to
-  it as to `StateError`.
+  it as to `StateError`. An undo the library refuses because the tag, the field or
+  the choice is no more answers the error one item's edit answers for that, which
+  cannot be tried again.
 - **An edit does not end the selection** and takes nothing out of it. The grid
   reloads in place at the answer, as for any change of this device; an item picked by
-  hand that the edit took out of the result stays in the set, by rule 5.
+  hand that the edit took out of the result stays in the set and is counted. Rule 9
+  is for a command on one item: the core cannot tell which of the items an edit
+  changed have left a search's result.
 - **`Edited`** is the app's to keep while it offers Undo. Above the limit on IDs
   `can_undo` is false, as `Changed`'s is.
 

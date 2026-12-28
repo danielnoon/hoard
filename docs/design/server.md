@@ -1702,14 +1702,16 @@ changes of `PATCH /api/items`, one to a request like the others, each needing
 | `add_tag`, a tag's ID or a name | Gives the tag to every item of the selection that does not carry it. A name is matched as `PATCH /api/items/{id}/tags` matches one, and a name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403 and nothing applied otherwise) | `tag`, the `TagRef` of the tag given |
 | `remove_tag`, a tag's ID | Takes the tag off every item that carries it itself | |
 | `field`, `{"key": …, "value": …}` | Sets the field on every item whose value is another, or clears it where `value` is null. The key and the value are checked as `PATCH /api/items/{id}/fields` checks them, and `title` and `description` are not taken: `invalid_request` | `was`, the values replaced: `[{"value": …, "items": [id, …]}, …]`, one entry for each value that was held, null for none, naming between them exactly the items of `changed` |
-| `restore`, `{"key": …, "was": […]}`, with no `of` | Puts back what a `field` change answered: sets or clears the field on each item named, to the value of its entry, whatever it holds now. The entries together name at most `hoard_api::SELECTION_IDS` items | |
+| `restore`, `{"key": …, "was": […]}`, with no `of` | Puts back what a `field` change answered: sets or clears the field on each item named, to the value of its entry, whatever the item holds now. The key and every value are checked as `field` checks them, `title` and `description` refused among them, and one that fails (the field is no more, its type is another, the choice was removed) is `invalid_request` with nothing applied. The entries together name at most `hoard_api::SELECTION_IDS` items | |
 
 - **One tag or one field to a request**, so that what a request changed can be
   reversed exactly: an item that already carried one of two tags would lose it to
   the undo of both ([decision
   0122](../decisions/0122-an-edit-over-a-selection-has-an-undo.md)).
 - **Undo** of `add_tag` is `remove_tag` with `{"items": changed}`, and the reverse; of
-  `field`, `restore` with what it answered. A tag the first made stays.
+  `field`, `restore` with what it answered. A tag the first made stays. `add_tag`
+  and `remove_tag` with the ID of no tag are `not_found`, so the undo of a removal
+  whose tag was deleted since changes nothing.
 - **More than the limit on IDs** answers `changed: null` and, for `field`, `was:
   null`, as any change does.
 - Everything the operation says of one write, of what is passed over, of the changed
@@ -1726,8 +1728,9 @@ changes of `PATCH /api/items`, one to a request like the others, each needing
 - `count`, the items of the selection the caller sees;
 - `tags`, the `TagRef`s of the tags every one of them carries itself, by lowercase
   name, empty when the selection is;
-- `fields`, one entry for each field a person sets, built-in and custom, in the
-  order `GET /api/fields` gives: `key`, and `held` as `none` (no item has a value),
+- `fields`, one entry for each field a person sets: the built-in `rating`, `artist`,
+  `album`, `source` and `date`, in that order, then the custom fields in the order
+  `GET /api/fields` gives: `key`, and `held` as `none` (no item has a value),
   `same` with `value`, or `mixed`.
 
 It names no item and no tag that only some carry, so its size does not grow with the

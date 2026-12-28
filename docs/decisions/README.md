@@ -148,7 +148,6 @@ What this makes easy, what it makes hard, what must be watched.
 | [0104](0104-android-repeats-a-read-on-a-dead-connection.md) | Android's HTTP client repeats a read once when its kept connection was dead; an exception to 0021 | Accepted |
 | [0105](0105-no-list-uses-a-cursor.md) | No list uses a cursor; changes what 0014 says of lists that are not grids | Accepted |
 | [0106](0106-a-scheduled-agent-merges-routine-dependabot-updates.md) | A scheduled agent merges Dependabot's routine `crates` and `gradle` groups; every other merge stays the owner's | Accepted |
-| [0107](0107-edits-over-a-selection-are-designed-in-a-slice-of-their-own.md) | Tags and field values over a selection are designed in a slice of their own | Accepted |
 | [0108](0108-a-selection-is-made-of-items.md) | A selection is made of items, not of positions | Accepted |
 | [0109](0109-the-cores-grid-holds-the-selection.md) | The core's grid holds the selection; changes 0015 | Accepted |
 | [0110](0110-a-change-over-many-items-is-one-request-and-one-write.md) | A change over many items is one request and one write | Accepted |
@@ -165,3 +164,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0121](0121-the-details-of-a-selection-show-only-what-every-item-has-in-common.md) | The details of a selection show only what every selected item has in common | Accepted |
 | [0122](0122-an-edit-over-a-selection-has-an-undo.md) | An edit over a selection has an Undo, for tags and for fields | Accepted |
 | [0123](0123-title-and-description-are-not-edited-over-a-selection.md) | Title and Description are not edited over a selection | Accepted |
+| [0124](0124-typed-text-over-a-selection-is-saved-by-a-button-on-its-row.md) | Typed text over a selection is saved by a button on its row | Accepted |
+| [0125](0125-edits-over-a-selection-are-designed-in-a-slice-of-their-own.md) | Tags and field values over a selection are designed in a slice of their own | Accepted |

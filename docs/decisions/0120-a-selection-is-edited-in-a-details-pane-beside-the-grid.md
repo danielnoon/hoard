@@ -6,7 +6,7 @@
 ## Context
 
 The roadmap gave tags and field values over a selection to "the details pane of a
-selection" ([decision 0107](0107-edits-over-a-selection-are-designed-in-a-slice-of-their-own.md)).
+selection" ([decision 0125](0125-edits-over-a-selection-are-designed-in-a-slice-of-their-own.md)).
 In the GNOME app the details pane existed only in the viewer, beside one item's media
 ([gnome-screens.md](../design/gnome-screens.md#details)). The grid's page had none.
 

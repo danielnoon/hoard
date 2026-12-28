@@ -104,7 +104,7 @@ Approving it cuts the slices that build it.
 - [ ] `design-gnome-selection-edits` (after `design-gnome-selection`): adding and removing
   tags and setting field values over a selection, in the details pane of a selection, and
   whether such an edit has an undo
-  ([decision 0107](decisions/0107-edits-over-a-selection-are-designed-in-a-slice-of-their-own.md)).
+  ([decision 0125](decisions/0125-edits-over-a-selection-are-designed-in-a-slice-of-their-own.md)).
 - [ ] `design-gnome-collections` (after `design-gnome-selection`): filling, arranging,
   renaming and deleting collections, by drag and without, and filing an item from its
   details.

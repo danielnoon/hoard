@@ -255,8 +255,8 @@ slices, which start from these. What it asks of the library and of the core is i
 [server.md](server.md#many-items-at-once) and [core.md](core.md#a-selection).
 
 - **Who.** Selecting is offered to someone whose role allows at least one of a
-  selection's actions. As designed here those all need the right to triage, or an
-  admin; the slices that add filing, combining and playing widen it. For anyone else
+  selection's actions. As designed here those need the right to triage, the right to
+  edit items, or an admin, and a role has the first two together; the slices that add filing, combining and playing widen it. For anyone else
   nothing of it shows ([below](#what-a-role-cannot-do-is-not-shown)).
 - **What can be selected.** The items of one grid: a place, or a search's result. A
   folder tile is not selected, and a selection never spans two grids.
@@ -285,9 +285,10 @@ slices, which start from these. What it asks of the library and of the core is i
   a new search (its text or its scope), and with leaving the place. An
   [edit](#edits-over-a-selection) does not end it. Nothing asks first: a selection is
   cheap to make again, and nothing was done.
-- **An item this device takes out of the result** (moved to the Trash from the viewer,
-  say) leaves the selection. What another device takes out stays picked until the
-  library is asked, which skips it.
+- **An item this device takes out of the result by acting on that one item** (moved
+  to the Trash from the viewer, say) leaves the selection. What another device takes
+  out stays picked until the library is asked, which skips it. What an edit over the
+  selection takes out stays picked too ([below](#edits-over-a-selection)).
 - **Everything in the result means the result as it was read.** Items added to the
   library since the grid was last loaded are not acted on, since nobody saw them
   selected ([server.md](server.md#many-items-at-once)).
@@ -376,8 +377,8 @@ GNOME's screen is in [gnome-screens.md](gnome-screens.md#the-details-of-a-select
 
 - **Who.** Someone who may edit items. Not in the Trash: an item there is not edited,
   one or many.
-- **Where.** The details of the selection: the place an app shows one item's details,
-  holding the selection's instead while items are selected. Opening it does not end
+- **Where.** The details of the selection: a form like one item's details, shown
+  with the grid while items are selected. Opening it does not end
   the mode, and neither does an edit: the selection stays, to be edited again or
   acted on.
 - **What can be edited.** Tags, and the fields a person sets: the built-in ones
@@ -397,7 +398,8 @@ GNOME's screen is in [gnome-screens.md](gnome-screens.md#the-details-of-a-select
   taken by the library whole or not at all, as a selection's every change is. Text
   that is typed is the exception: it is saved by a Save button that its row shows
   once it is typed in, or by the key that enters it, and never by leaving the row,
-  which puts back what was there (owner, 2026-12-28). A click on a tile leaves the
+  which puts back what was there (owner, 2026-12-28, [decision
+  0124](../decisions/0124-typed-text-over-a-selection-is-saved-by-a-button-on-its-row.md)). A click on a tile leaves the
   row, and a half-typed value must not reach four hundred items by that.
 - **Each edit has an Undo** ([decision
   0122](../decisions/0122-an-edit-over-a-selection-has-an-undo.md)), by the rules of
@@ -409,8 +411,11 @@ GNOME's screen is in [gnome-screens.md](gnome-screens.md#the-details-of-a-select
   edit asks first and has no Undo.
 - **An item that an edit takes out of the result** (a tag removed in that tag's own
   place; a search that no longer matches) leaves the grid when it reloads. Picked by
-  hand, it stays in the selection until the mode ends, so the next edit and an Undo
-  still reach it; everything in the result is always the result as it stands.
+  hand, it stays in the selection until the mode ends and is still counted, so the
+  next edit and an Undo still reach it; an app cannot tell which items an edit took
+  out of a search. Everything in the result is always the result as it stands.
+- **An Undo that can no longer be done** (the tag was deleted since, the field or its
+  choice is no more) changes nothing and says so, with no way to try again.
 
 #### Marking sensitive
 

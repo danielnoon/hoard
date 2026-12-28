@@ -62,7 +62,7 @@ The library page is an `AdwOverlaySplitView`: the sidebar, and the content, each
 
 ### What changes with width
 
-Two breakpoints (`AdwBreakpoint` on the window), and nothing else moves.
+Two breakpoints (`AdwBreakpoint` on the window), and nothing else moves. M3 adds a third, at 1000 sp, for [the details of a selection](#the-details-of-a-selection) alone (designed, not built).
 
 | Window | Sidebar | Search | Scope switch | Upload progress |
 |---|---|---|---|---|
@@ -159,7 +159,7 @@ The library follows the desktop's light or dark style. The viewer is always dark
 | Do this | With |
 |---|---|
 | Main menu | F10 |
-| Show or hide the sidebar (narrow window), or the details (viewer) | F9 |
+| Show or hide the sidebar (narrow window), or the details (viewer; from M3 the details of a selection while items are selected) | F9 |
 | Keyboard Shortcuts | Ctrl+? |
 | Preferences | Ctrl+comma |
 | Close the open dialog, or the window when there is none | Ctrl+W |
@@ -1706,8 +1706,9 @@ on without a source.
 The selection is the core's ([core.md](core.md#a-selection)): the grid view's
 `GtkSelectionModel` is the app's own, holds nothing, and answers GTK from the core's
 grid ([gnome.md](gnome.md#grid)). Everything below is offered to someone who may act
-on a selection, which as designed here means someone who may triage; for a viewer none
-of it shows and none of its keys does anything.
+on a selection, which as designed here means someone who may triage or may edit items
+(an editor or an admin, who may do both); for a viewer none of it shows and none of
+its keys does anything.
 
 ### Entering and leaving
 
@@ -1727,7 +1728,9 @@ Out of the mode a click opens an item, as in M2. Any of these begins selecting:
 - A folder tile takes none of these: Ctrl+click and Shift+click on one do nothing, a
   rubber band and a range pass over it, and its menu has no Select. At the top level of
   Tags and of collections, where there are only folder tiles, nothing begins selecting.
-- **It ends** with Escape, with Cancel in the header, when an action is taken, with a
+- **It ends** with Escape, with Cancel in the header, when an action of the action
+  bar or of a selected tile's menu is taken (an
+  [edit in the details](#the-details-of-a-selection) does not end it), with a
   new search (the mode offers no way to start one), and with leaving the place: a
   sidebar row, the path bar, Alt+Up, Back and Forward all work, and take the selection
   with them without asking. An action that asks first ends it when the question is
@@ -1818,8 +1821,16 @@ The content header shows these and nothing else
 - **Typing does not start a search**, and Ctrl+F and Shift+Ctrl+F do nothing: a new
   search would end the selection. Escape first.
 - F9 shows and hides [the details of the selection](#the-details-of-a-selection)
-  while the mode lasts, at every width, and Ctrl+T puts the focus in their tag entry.
-  In a narrow window the sidebar is then opened by its header button alone.
+  while the mode lasts, at every width, and Ctrl+T puts the focus in their tag entry,
+  showing them first when they are hidden. In a narrow window the sidebar is then
+  opened by its header button alone. In the Trash, and for someone who may not edit
+  items, there are no such details: F9 does what it does out of the mode and Ctrl+T
+  nothing.
+- **These keys are the grid's.** Delete, Ctrl+M, Space, Ctrl+A, Enter and Shift with
+  a movement key act on the selection, as this table says, while the focus is in the
+  grid. With the focus in the details they are the details' own: a chip's, a row's or
+  an entry's. Escape there puts back a row that was typed in, and with nothing typed
+  leaves the mode; F9, Ctrl+T and Ctrl+Z work from both.
 - Delete and Ctrl+M do not repeat while held, as for one item, and do nothing with
   nothing selected.
 - Ctrl+C copies the focused tile's item, as out of the mode, whatever is selected: a
@@ -1970,7 +1981,10 @@ wide, beside the grid and the action bar (1): an `AdwOverlaySplitView` whose sid
 is at the end. The Details button of the action bar and F9 show and hide it. Whether
 it is shown is kept from one selecting to the next and from one session to the next
 (the settings file's `selection` / `details`, off in a new install), and it goes with
-the mode. Its header reads "Details" and holds the window controls while the pane is
+the mode. When the setting is on, the pane comes when the gesture that began the mode
+is over: at once for a key, a button or a menu's Select, and for a click or a rubber
+band when the pointer is released, so that the tiles do not lay out again under a
+drag. Its header reads "Details" and holds the window controls while the pane is
 shown, as the viewer's does. It is the grid that narrows: the tiles lay out again in
 the width that is left.
 
@@ -1995,12 +2009,15 @@ the width that is left.
   is read the chips are away and the rows are empty and take no change, without
   losing the focus; after a second an `AdwSpinner` shows beside the count's line. A
   read after an edit, or after another device's change, keeps what is shown until it
-  answers.
+  answers, and a row that is being typed in keeps its text through it. When the
+  selection itself changes, a row that was typed in goes back first: its text was
+  typed for other items.
 - **With nothing selected** the sections are away and an `AdwStatusPage` in the
   `compact` style says "No Items Selected", "Select items to edit their tags and
   fields" (8).
-- **When the summary cannot be read:** "Couldn't load the details" with "Try Again",
-  as in the viewer.
+- **When the summary cannot be read,** or a range made by hand could not be
+  ([core.md](core.md#a-selection), rule 3): "Couldn't load the details" with "Try
+  Again" (`GridModel::retry_summary`), as in the viewer.
 - **More hand-picked items than a request can name**
   ([above](#more-items-than-have-an-undo)): the sections are away and the page says
   "Too Many Items Selected", "Use Select All, or select fewer than 100000".
@@ -2048,14 +2065,20 @@ widgets):
   and was not typed in does nothing. Typed in and emptied, Enter clears the field for
   every selected item.
 - Source's link button shows only while every selected item holds the same address.
-- **What is not valid** (not a number, not a web address) stays in its row, marked,
-  with the reason under it, and nothing is sent
-  ([An edit that is not saved](#an-edit-that-is-not-saved)).
+- **What is not valid** (not a number, not a web address) is found when Save or
+  Enter is pressed: the row takes the `error` style with the reason in a note under
+  it, as [one item's](#an-edit-that-is-not-saved) does, and nothing is sent. The mark
+  lasts while the focus is in the row; leaving it puts the row back, as always here.
+  Nothing else of that section holds: no text is kept unsaved in a row, and none is
+  sent again by leaving it.
 
 **What follows an edit.** The mode and the selection stay, and so does the focus.
 The grid reloads in place when the library has answered, and an item the edit took
 out of this grid (a tag removed in that tag's own place, a search that no longer
-matches) leaves it then. A toast says what was done, with the number the library
+matches) leaves it then. Picked by hand, such an item is still selected and still
+counted in the header and the pane, though no tile shows it: Undo brings it back,
+and the next edit or action reaches it. After Select All it is simply no longer in
+the grid. A toast says what was done, with the number the library
 changed, and has Undo; it stays as [a selection's toast](#what-follows-a-selections-action)
 does, and the next edit's toast takes its place (9).
 
@@ -2080,8 +2103,11 @@ does, and the next edit's toast takes its place (9).
 - **A failure** changes nothing. A pick goes back and a toast says "Couldn't add
   “sketch” to the selected items", "Couldn't remove “sketch” from the selected
   items" or "Couldn't change “Artist” for the selected items", with Try Again where
-  that can help. Typed text stays in its row, marked, with "Not saved: the library did
-  not answer" and "Try Again" under it. A role that no longer allows it gets "You can
+  that can help. Typed text is treated as a pick is: the row goes back and the same
+  toast shows, whose Try Again sends the value that was typed to the items it was
+  typed for, whatever is selected by then. An Undo the library refuses because the
+  tag, the field or the choice is no more says "Couldn't undo that" with no button. A
+  role that no longer allows it gets "You can
   no longer edit items in this library", and the pane goes.
 
 **In a narrow window**
@@ -2717,7 +2743,7 @@ one page, without search.
   (Ctrl+M); they are not listed for anyone else. For an admin, "Move to Trash" has
   "In the Trash, Delete Permanently" under it. M3 adds, for someone who may act on a
   selection, a section Selection: "Select" (Space), "Select a Range" (Shift with an
-  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9). `AdwShortcutLabel` draws a key by
+  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T). `AdwShortcutLabel` draws a key by
   its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
   accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,
   libadwaita 1.10), and an item with no accelerator shows "No Shortcut".
@@ -2846,7 +2872,7 @@ desktop.
   positions that are not loaded; that arrow keys can move the focus without selecting
   while Shift with them selects, given that `GtkGridView` selects as it moves
   ([Findings](#findings-this-rests-on)); that a tile's `GtkGestureClick` sees Ctrl and
-  Shift; that `selection-mode-symbolic`, `edit-select-all-symbolic` and
+  Shift; that `selection-mode-symbolic`, `edit-select-all-symbolic`, `list-remove-symbolic`, `sidebar-show-right-symbolic` and
   `view-conceal-symbolic` are in adwaita-icon-theme 51; a `GtkActionBar` under the
   grid at 360 sp, and a toast above it; an `AdwToast` with no timeout, and whether
   its close button can be reached from the keyboard; and Ctrl+Z reaching the window

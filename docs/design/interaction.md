@@ -256,7 +256,9 @@ slices, which start from these. What it asks of the library and of the core is i
 
 - **Who.** Selecting is offered to someone whose role allows at least one of a
   selection's actions. As designed here those need the right to triage, the right to
-  edit items, or an admin, and a role has the first two together; the slices that add filing, combining and playing widen it. For anyone else
+  edit items, the right to reshape (for [combining](#combining)), or an admin, and a
+  role has the first two together; the slices that add filing and playing widen it.
+  For anyone else
   nothing of it shows ([below](#what-a-role-cannot-do-is-not-shown)).
 - **What can be selected.** The items of one grid: a place, or a search's result. A
   folder tile is not selected, and a selection never spans two grids.

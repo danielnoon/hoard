@@ -232,7 +232,7 @@ plan. Its plan settles the design questions those issues raise with the owner fi
   #216, #261, #291, #352 and #365.
 - [ ] `android-tests` (medium; after `android-frame-points`): host tests of the view models,
   and the viewer test that fails now and then. Takes issues #287 and #355.
-- [ ] `release-guards` (large): signing and publishing refuse a tag whose build does not
+- [x] `release-guards` (large): signing and publishing refuse a tag whose build does not
   carry its version, and the owner sees Dependabot run. Large for who can reach the signing
   keys, which is a security check. Takes issues #361 and #366.
 - [ ] `catalog-wording` (medium): digits grouped in counts, one

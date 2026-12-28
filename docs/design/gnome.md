@@ -20,8 +20,9 @@ install updates from ([below](#installing-and-updating)).
 The manifest is `flatpak/dev.beaw.Hoard.yml`, app id `dev.beaw.Hoard`, on the GNOME 51
 platform and SDK, with the pinned Rust in a build-only module and the crates from a sources
 file generated before the build. It installs `hoard-gnome` and `hoard-server` to
-`/app/bin`, a desktop file and a placeholder icon (issue #46). It grants network access
-(the server's listener), IPC, Wayland with an X11 fallback, DRI, and the PulseAudio
+`/app/bin`, a desktop file, a placeholder icon (issue #46), and the file that says which
+version the build is ([tooling.md](tooling.md#the-version-a-build-shows)). It grants
+network access (the server's listener), IPC, Wayland with an X11 fallback, DRI, and the PulseAudio
 socket for playback's sound (PipeWire serves it on GNOME); nothing else yet. The
 bundled library is in the app's own data directory, which needs no filesystem
 permission ([below](#the-bundled-servers-lifetime)). Not yet in it: AppStream metainfo

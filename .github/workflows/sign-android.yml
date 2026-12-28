@@ -45,21 +45,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0 # the next step reads main's history
+          fetch-depth: 0 # "Check that the commit was a tip of main" reads main's history
           persist-credentials: false
-      # github.sha is main's tip. Pull requests merge by merge commit, so main's own past
-      # tips are its first parents. A commit of a merged branch is behind main too, but
-      # main never was it, and it may hold what the branch took back before it merged.
-      - name: Check that the commit was a tip of main
+      # The two variables are set on the command, because `env:` cannot override GitHub's
+      # own. A tag that is a release's can also name a file: the APK is named after it.
+      - name: Read the tag's version
+        id: version
         run: |
-          tips=$(git rev-list --first-parent "$GITHUB_SHA")
-          if ! grep -qxF "$HEAD_SHA" <<<"$tips"; then
-            echo "::error::$HEAD_SHA was never a tip of main"
-            exit 1
-          fi
-      # A tag's name may hold a slash or a quote; the APK is named after it.
-      - name: Check that the tag can name a file
-        run: '[[ $TAG =~ ^v[A-Za-z0-9._-]+$ ]]'
+          version=$(GITHUB_REF_TYPE=tag GITHUB_REF_NAME="$TAG" .github/scripts/version.sh name)
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+      # github.sha is main's tip.
+      - name: Check that the commit was a tip of main
+        run: .github/scripts/release-guard.sh tip "$HEAD_SHA" "$GITHUB_SHA"
       - name: Fetch the unsigned APK
         env:
           GH_TOKEN: ${{ github.token }}
@@ -69,6 +66,14 @@ jobs:
             --name hoard-android-unsigned --dir "$RUNNER_TEMP/build"
           mkdir "$RUNNER_TEMP/release"
           mv "$RUNNER_TEMP/build/mapping/release/mapping.txt" "$RUNNER_TEMP/release/"
+      # Before the key is there. A tag's run uses the workflow of the commit it names, so
+      # an old commit's run may not have given its build the tag's version.
+      - name: Check that the APK carries the tag's version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          .github/scripts/release-guard.sh apk "$VERSION" \
+            "$RUNNER_TEMP/build/apk/release/app-release-unsigned.apk"
       # The only step given the key.
       - name: Sign
         env:
@@ -109,7 +114,8 @@ jobs:
       HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
       TAG: ${{ github.event.workflow_run.head_branch }}
     steps:
-      # The signing job checked the name already; this job writes it into file names too.
+      # The signing job refused any tag that is not a release's already; this job writes
+      # the name into file names too, and has no script to ask.
       - name: Check that the tag can name a file
         run: '[[ $TAG =~ ^v[A-Za-z0-9._-]+$ ]]'
       # A tag moved since its run started names another build than these files are of.

@@ -309,10 +309,12 @@ first check; one that is not allowed comes back as a question.
 
 ## State
 
+Approved by the owner, 2026-12-28.
+
 Planned, 2026-12-28. Nothing is built. No Windows behaviour above has been observed: it is
 from Hoard's code, the sources of tokio 1.55.0, mio 1.2.5 and Rust 1.101.0's standard
 library, and knowledge of Windows.
 
 ## Next step
 
-The owner approves this plan. Then the implementer begins at step 1.
+The implementer begins at step 1.

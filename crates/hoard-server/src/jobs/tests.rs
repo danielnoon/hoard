@@ -485,6 +485,28 @@ async fn events_until(
     }
 }
 
+/// [`events_until`] for jobs that read the time from the manual `clock`: at each retry of
+/// `id`, moves the clock to when it is due.
+async fn events_until_retried(
+    events: &mut broadcast::Receiver<Event>,
+    clock: &Clock,
+    id: JobId,
+    last: fn(&Happened) -> bool,
+) -> Vec<Happened> {
+    let mut seen = Vec::new();
+    loop {
+        let happened = events_until(events, id, |_| true).await.remove(0);
+        if let Happened::Retrying { at, .. } = happened {
+            clock.advance(Duration::from_millis((at - clock.now()) as u64));
+        }
+        let done = last(&happened);
+        seen.push(happened);
+        if done {
+            return seen;
+        }
+    }
+}
+
 fn succeeded(happened: &Happened) -> bool {
     matches!(happened, Happened::Succeeded)
 }
@@ -599,11 +621,12 @@ async fn a_retryable_failure_is_retried_after_doubling_delays() {
 async fn a_job_whose_attempts_are_used_is_failed_with_its_last_error() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&scratch, &database).await;
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([Step::Retry("one"), Step::Retry("two"), Step::Retry("three")]);
     let id = enqueue(&database, script.job::<Plain>("hopeless")).await;
-    let seen = events_until(&mut events, id, failed).await;
+    let seen = events_until_retried(&mut events, &clock, id, failed).await;
     assert_eq!(
         seen.last(),
         Some(&Happened::Failed {
@@ -649,11 +672,12 @@ async fn a_permanent_failure_is_not_retried() {
 async fn a_panic_is_a_retryable_failure_and_the_runner_carries_on() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&scratch, &database).await;
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([Step::Panic("a bug in a job"), Step::Succeed]);
     let id = enqueue(&database, script.job::<Plain>("buggy")).await;
-    let seen = events_until(&mut events, id, succeeded).await;
+    let seen = events_until_retried(&mut events, &clock, id, succeeded).await;
     assert!(
         seen.iter().any(|happened| matches!(
             happened,
@@ -899,11 +923,12 @@ async fn a_job_of_a_kind_no_one_registered_is_failed_while_every_kind_is_busy() 
 async fn a_job_that_says_it_stopped_when_nothing_is_stopping_is_retried() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&scratch, &database).await;
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([Step::StoppedAnyway, Step::Succeed]);
     let id = enqueue(&database, script.job::<Plain>("confused")).await;
-    let seen = events_until(&mut events, id, succeeded).await;
+    let seen = events_until_retried(&mut events, &clock, id, succeeded).await;
     assert!(
         seen.iter()
             .any(|happened| matches!(happened, Happened::Retrying { .. })),
@@ -1065,11 +1090,12 @@ async fn a_job_that_fails_for_good_ends_in_the_write_that_fails_it() {
 async fn a_retry_is_no_ending() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&scratch, &database).await;
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
     let mut events = jobs.subscribe();
     let script = Scripted::new([Step::Retry("busy"), Step::Succeed]);
     let id = enqueue(&database, script.job::<Ending>("flaky")).await;
-    let seen = events_until(&mut events, id, succeeded).await;
+    let seen = events_until_retried(&mut events, &clock, id, succeeded).await;
     assert!(
         seen.iter()
             .any(|happened| matches!(happened, Happened::Retrying { .. })),
@@ -1385,11 +1411,12 @@ async fn the_grace_is_counted_from_the_deadline() {
 async fn a_panic_in_a_step_is_its_jobs() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&scratch, &database).await;
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
     let mut events = jobs.subscribe();
     let script = Scripted::new([Step::PanicApart("a bug in a step"), Step::Succeed]);
     let id = enqueue(&database, script.job::<Plain>("buggy")).await;
-    let seen = events_until(&mut events, id, succeeded).await;
+    let seen = events_until_retried(&mut events, &clock, id, succeeded).await;
     assert!(
         seen.iter().any(|happened| matches!(
             happened,

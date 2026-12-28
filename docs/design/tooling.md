@@ -210,7 +210,8 @@ Designed on 2026-12-23 and not built ([windows.md](windows.md#building-and-check
 which says what the job runs and from which slice). What the first Windows slice,
 `server-on-windows`, puts in place, and the slices after it add to:
 
-- **Nothing Windows is built on the owner's machine.** WinUI 3 builds only on Windows
+- **Windows code is built on Windows**: in CI's `windows` job, which is the check, and
+  for iteration in [the virtual machine](#the-windows-virtual-machine). WinUI 3 builds only on Windows
   and does not run under Wine or Proton, and the Rust parts are not cross-compiled from
   Linux with cargo-xwin. The `windows` job builds, tests and packages
   ([below](#ci)); a session reads its run, as it reads the check's. Whether a session
@@ -300,6 +301,86 @@ unchanged. A pull request's screenshots and "Not verified" are written as before
 - Seen on 2026-12-17 (`dev-seed`), with the debug server: `hoard-dev seed` commits its
   42 items in about 16 s, and the server makes them ready (thumbnails) over about 100 s
   more; `seed --reset` waits for that before it empties the library.
+
+#### The Windows virtual machine
+
+A Windows 11 virtual machine on the owner's computer lets a session build and test
+Windows code in minutes, without a CI run for each try
+([decision 0107](../decisions/0107-a-windows-virtual-machine-for-iterating.md)). Like the
+development copy it is for iteration, **never evidence**: what a slice claims works on
+Windows is shown by CI's `windows` job, and "Done means evidence" in `AGENTS.md` is
+unchanged.
+
+**Designed on 2026-12-28 and not built.** The `windows-vm` slice builds it; until then a
+session works through CI. Only what is marked seen below has run.
+
+- **It runs in the session container**, under the container's QEMU with KVM, as the
+  development copy runs there; nothing is installed on the host and it needs no
+  `distrobox-host-exec`. Seen on 2026-12-28: the container has QEMU 11.0.3, OVMF 2026.05
+  and `/dev/kvm`, and a machine with UEFI firmware started there with KVM on, listened
+  on a port forwarded from 127.0.0.1 and answered QMP. The container has no `swtpm`,
+  which Windows 11's TPM 2.0 needs; installing it there is asked of the owner in the
+  slice's plan. GNOME Boxes, a Flatpak on the host, is not used.
+- **Its size**: 4 of the computer's 12 cores, 8 of its 31 GB of memory, and a 64 GB
+  disk, Windows 11's minimum, in an image that grows as it fills and gives freed blocks
+  back. The snapshot is kept in the same file, which can therefore pass 64 GB; `status`
+  prints its size. Its files are in `~/.local/share/hoard-windows-vm/`, outside every worktree: the disk, the
+  firmware's variables, the TPM's state, the key pair, the lock and QEMU's sockets.
+- **What is the owner's**: the Windows image and its licence (Microsoft's Windows 11
+  ISO, owner's choice, 2026-12-28), installing Windows, the account and its password,
+  and putting the machine's public key among the account's authorized keys. A session
+  does none of them. The key pair is made by the command, during the owner's steps. No password and no private key is written into the repository, a
+  log or a message. The slice writes the owner's steps.
+- **A session reaches it over SSH**: Windows' own OpenSSH server, its port 22 forwarded
+  from `127.0.0.1:2222` and from no other address, by QEMU's user networking. The
+  container shares the computer's network (seen 2026-12-28), so any program on the
+  computer can reach that port, and needs the key. Password sign-in is turned off; the key pair is
+  for this machine alone and the commands pass it themselves, so the owner's `~/.ssh` is
+  not changed. The guest reaches the internet, which rustup and cargo need.
+- **Code reaches it by `git push`** over that connection (owner's choice, 2026-12-28),
+  into a repository on the machine's own disk, followed by the uncommitted changes to
+  tracked files. Untracked and ignored files are never sent. Unpushed work can be tried, the machine holds no GitHub credentials, and
+  Windows' build output never lands in a worktree.
+- **Its toolchain follows the `windows` job's**: Visual Studio Build Tools 2022 with the
+  C++ workload and the Windows 11 SDK (the runner has Visual Studio Enterprise 2022
+  17.14, read 2026-12-28), rustup with the toolchain `rust-toolchain.toml` pins, Git, and
+  the nasm and ffmpeg the job pins once `server-on-windows` has brought the job. A PowerShell script in the repository installs
+  them unattended; each download is named to the owner in the slice's plan. Microsoft's
+  download page (read 2026-12-28) asks for a Visual Studio licence for Build Tools
+  except to build open-source dependencies: accepting its terms is the owner's. It
+  differs from the runner all the same: Windows 11 where the runner is Windows Server
+  2025, and Build Tools where the runner has Enterprise.
+
+`cargo xtask windows-vm` is how a session uses it:
+
+| Command | Does |
+|---|---|
+| `status` | Says which holds: absent (no disk image), off, starting, ready, or in use and by which worktree |
+| `start` | Starts the machine without a window and returns once its SSH server answers. With `--window`, and the owner's leave, its screen shows on the owner's desktop |
+| `run -- <command>` | Takes the lock, starts the machine if it is off, sends the worktree, and runs the command in it, with a time limit |
+| `stop` | Asks Windows to shut down, and waits for QEMU to exit. Refused while a `run` holds the lock |
+| `reset` | With the machine off and the lock free, returns its disk to the snapshot taken after provisioning |
+
+The rules:
+
+- **One session at a time.** `run` holds a lock for as long as its command runs; a second
+  `run` is refused and told which worktree holds it.
+- **It is one build.** A run in the machine counts as the session's one build at a time,
+  never beside a build of the same session in the container, and the machine counts
+  among the sessions building at once.
+- **Runs are aimed**: named crates, never `--workspace`, which does not build on
+  Windows ([above](#windows)).
+- **Off when unused.** The session that started it stops it when it is done, which gives
+  its memory back.
+- **Absent means CI.** When `status` says absent, or the command does not exist yet, the
+  session pushes and reads the `windows` job as before. It does not create the machine:
+  that begins with the owner's steps.
+- **`reset` when it misbehaves.** The snapshot holds the provisioned toolchain and no
+  build output, so the next build is a full one.
+- **A look at the app** in it is the owner's eyes. This is the virtual machine
+  [windows.md](windows.md#who-it-is-for) says the owner tests in: its window shows on
+  the owner's desktop with the owner's leave, as the development copy's does, it draws in software,
+  and playback is judged on the real machine ([windows.md](windows.md#who-it-is-for)).
 
 ## The check command
 
@@ -1142,7 +1223,7 @@ Once the owner has done step 3 [below](#the-owners-steps-for-the-repositorys-rul
 stays, and the release takes the next number. Once step 2 is done, the environments that
 hold the signing keys, `android-release` and `github-pages`, give administrators no way past
 their rules. They ask for no approval: a pushed tag is what asks for a signature
-([decision 0107](../decisions/0107-the-repositorys-rules-bind-the-owner-too.md)).
+([decision 0126](../decisions/0126-the-repositorys-rules-bind-the-owner-too.md)).
 
 #### The owner's steps for the repository's rules
 

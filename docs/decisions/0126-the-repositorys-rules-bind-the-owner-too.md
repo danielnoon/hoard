@@ -1,4 +1,4 @@
-# 0107: The repository's rules bind the owner too, and a release tag stays
+# 0126: The repository's rules bind the owner too, and a release tag stays
 
 - Date: 2026-12-28
 - Status: Accepted

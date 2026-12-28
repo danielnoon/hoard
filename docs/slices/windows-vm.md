@@ -178,9 +178,9 @@ The owner's, 2026-12-28, all written into
 
 Approved by the owner, 2026-12-28.
 
-Planned. `swtpm` is installed, and the command line in step 2 started and quit cleanly
-on 2026-12-28 (2 GB of memory, no window, no Windows).
+Steps 1-5 and 7-9 are written; the unit tests and clippy pass. No script has run in
+Windows.
 
 ## Next step
 
-The implementer begins at step 1.
+Step 6 (the commands against a machine with an empty disk), then step 10 (docs).

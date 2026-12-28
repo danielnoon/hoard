@@ -249,12 +249,27 @@ The owner's answers of 2026-12-28, each to be a decision record from 0107 on:
 
 Approved by the owner, 2026-12-28.
 
-The owner answered the eleven questions on 2026-12-28. Decision records 0107 to 0117
-hold the answers; `search-and-viewing.md`, `gnome.md` and the design README say them
-in short, and the roadmap has `design-gnome-selection-edits`. Plan steps 1 and 2 are
-done; the design's own text (steps 4 to 6) is not written.
+Plan steps 1 to 6 are done (2026-12-28): the decisions (0107 to 0117), the shared rules
+(`interaction.md`, "A selection"), the screens (`gnome-screens.md`, "Selecting", the
+Trash, Preferences), five mockups (`mockups/gnome/selection*.png`), what is asked of
+the server (`server.md`, "Many items at once") and of the core (`core.md`, "A
+selection"), and the build slices in the roadmap (tracks `server-selection`,
+`core-selection`, `gnome-selection`). Issue #316 is answered here and handed to the
+build slice `gnome-sensitive` to close, since nothing is built by this slice.
+
+Choices made while writing that the owner has not been asked about, to put at step 7:
+the viewer still opens (Enter, a middle click) while selecting; a rubber band begins
+only off the tiles; the header's Select Items button shows at 500 sp and wider and the
+tile's menu has Select at every width; sensitive marks are in More Actions; one toast
+at a time, so any newer toast takes the Undo with it; "Deleting…" replaces "Emptying…"
+in the Trash's row; selecting is offered only to someone who may triage, until other
+slices add actions for others; nothing in the app grants sensitive items until
+`design-gnome-library-settings` is built.
+
+Not done: the owner's review of the documents and mockups (step 7), then
+`finish-slice` (step 8).
 
 ## Next step
 
-Plan step 3 (push, draft pull request), then step 4: the shared rules in
-`interaction.md`, the screens in `gnome-screens.md`, the mockups.
+Step 7: show the owner the mockups and the choices above, make their changes, and
+write the approval's date into `docs/design/README.md`. Then `finish-slice`.

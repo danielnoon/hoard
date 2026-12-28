@@ -30,8 +30,8 @@ Seen on the real machine, by the orchestrator:
 
 By the implementer:
 
-- [ ] The unit tests below pass, with `cargo clippy -p xtask --all-targets -- -D warnings`.
-- [ ] `create`, `start`, `status`, `stop` and `reset` were run against a machine with an
+- [x] The unit tests below pass, with `cargo clippy -p xtask --all-targets -- -D warnings`.
+- [x] `create`, `start`, `status`, `stop` and `reset` were run against a machine with an
   empty disk as far as that goes (see step 6).
 
 ## Out of scope
@@ -178,9 +178,10 @@ The owner's, 2026-12-28, all written into
 
 Approved by the owner, 2026-12-28.
 
-Steps 1-5 and 7-9 are written; the unit tests and clippy pass. No script has run in
-Windows.
+Implemented, 2026-12-28: every step of the plan. The unit tests and clippy pass, and the
+commands were run against a machine with an empty disk. Nothing that needs Windows has
+run: neither script has been parsed by a PowerShell.
 
 ## Next step
 
-Step 6 (the commands against a machine with an empty disk), then step 10 (docs).
+The orchestrator: review, then the owner's steps and the checks on the real machine.

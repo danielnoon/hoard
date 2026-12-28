@@ -433,7 +433,7 @@ on a real machine. The server builds `image` with its `nasm` feature, so the run
 needs the `nasm` program; whether it has one is unchecked.
 
 **Before a push**, a session builds and tests the crates it changed in the owner's
-Windows virtual machine, once the `windows-vm` slice has built it
+Windows virtual machine, with `cargo xtask windows-vm`
 ([decision 0107](../decisions/0107-a-windows-virtual-machine-for-iterating.md)). Two
 things were not asked: `cargo check --target x86_64-pc-windows-msvc` for one crate in
 the dev container, which downloads no Microsoft SDK but fails for a crate whose build

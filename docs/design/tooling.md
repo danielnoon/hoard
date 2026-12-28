@@ -311,8 +311,13 @@ development copy it is for iteration, **never evidence**: what a slice claims wo
 Windows is shown by CI's `windows` job, and "Done means evidence" in `AGENTS.md` is
 unchanged.
 
-**Designed on 2026-12-28 and not built.** The `windows-vm` slice builds it; until then a
-session works through CI. Only what is marked seen below has run.
+`cargo xtask windows-vm` (`xtask/src/windows_vm/`, its PowerShell in `xtask/windows-vm/`)
+runs it. As of 2026-12-28 no Windows has been installed in it: what needs Windows
+(`setup.ps1`, `provision.ps1`, the SSH connection, the push, ending a run) has not run.
+Seen on 2026-12-28 against a machine with an empty disk: `create`, `status` (absent, off,
+starting, in use), the refusal of a second command, `stop` giving up after 10 minutes on a
+machine that takes no notice of its power button, `reset` to a snapshot taken by hand, and
+the port listening on 127.0.0.1 alone.
 
 - **It runs in the session container**, under the container's QEMU with KVM, as the
   development copy runs there; nothing is installed on the host and it needs no
@@ -338,7 +343,7 @@ session works through CI. Only what is marked seen below has run.
   ISO, owner's choice, 2026-12-28), installing Windows, the account and its password,
   and putting the machine's public key among the account's authorized keys. A session
   does none of them. The key pair is made by the command, during the owner's steps. No password and no private key is written into the repository, a
-  log or a message. The slice writes the owner's steps.
+  log or a message. The owner's steps end with `setup.ps1`, which turns the SSH server on.
 - **A session reaches it over SSH**: Windows' own OpenSSH server, its port 22 forwarded
   from `127.0.0.1:2222` and from no other address, by QEMU's user networking. The
   container shares the computer's network (seen 2026-12-28), so any program on the
@@ -363,18 +368,23 @@ session works through CI. Only what is marked seen below has run.
 
 | Command | Does |
 |---|---|
-| `create --iso <path>` | Makes the disk, the TPM's state and the key pair, and opens Windows' installer in a window. Run for the owner's steps only |
-| `provision` | Installs the toolchain over SSH, shuts Windows down and takes the snapshot `reset` returns to |
+| `create --iso <path>` | Makes the disk, the TPM's state and the key pair, opens Windows' installer in a window and prints the owner's steps (`xtask/windows-vm/owner-steps.txt`). Refused when a disk is there. Run for the owner's steps only |
+| `provision` | Installs the toolchain over SSH, in at most 90 minutes, shuts Windows down and takes the snapshot `reset` returns to. Where there is one already, the machine must be off and it starts from that; the old one is replaced only when the script succeeded |
 | `status` | Says which holds: absent (no disk image), off, starting, ready, or in use and by which worktree |
-| `start` | Starts the machine without a window and returns once its SSH server answers. With `--window`, and the owner's leave, its screen shows on the owner's desktop |
-| `run -- <command>` | Takes the lock, starts the machine if it is off, sends the worktree, and runs the command in it, with a time limit |
-| `stop` | Asks Windows to shut down, and waits for QEMU to exit. Refused while a `run` holds the lock |
+| `start` | Starts the machine without a window and returns once its SSH server answers, within 5 minutes. With `--window`, and the owner's leave, its screen shows on the owner's desktop; a running machine is stopped first |
+| `run [--limit <minutes>] -- <command>` | Takes the lock, starts the machine if it is off, ends what an earlier run left, sends the worktree, and runs the command in it, for at most 30 minutes unless `--limit` says otherwise. It fails when the command does, naming its status, and leaves the machine on |
+| `stop` | Asks Windows to shut down (over SSH, or by the power button where SSH does not answer) and waits 10 minutes for QEMU to exit. It never kills it: it says its process id and gives up. Refused while a `run` holds the lock |
 | `reset` | With the machine off and the lock free, returns its disk to the snapshot taken after provisioning |
 
 The rules:
 
-- **One session at a time.** `run` holds a lock for as long as its command runs; a second
-  `run` is refused and told which worktree holds it.
+- **One session at a time.** Every command but `status` holds a lock while it works, so
+  `run` holds it for as long as its command runs; a second one is refused and told which
+  command and worktree hold it.
+- **The command** is one program and its arguments, run by Windows PowerShell in the
+  machine's repository, each argument taken literally. An argument holding a double quote
+  is refused: Windows PowerShell 5.1 passes it on wrongly. The commit sent and the number
+  of untracked files left behind are printed first.
 - **It is one build.** A run in the machine counts as the session's one build at a time,
   never beside a build of the same session in the container, and the machine counts
   among the sessions building at once.

@@ -195,14 +195,11 @@ async fn purge(
         .await?;
     let mut done = 0;
     loop {
-        // A task of its own, so that a job dropped at the stop deadline still finishes the
-        // batch it began: removes its files and announces it.
-        let task = tokio::spawn(one_batch(context.clone(), until, device, limit));
-        let (purged, visible) = match task.await {
-            Ok(purged) => purged?,
-            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
-            Err(_) => return Err(Failure::stopped()),
-        };
+        // A step, so that a job dropped at the stop deadline still finishes the batch it
+        // began: removes its files and announces it.
+        let (purged, visible) = context
+            .step(one_batch(context.clone(), until, device, limit))
+            .await?;
         if purged == 0 {
             return Ok(());
         }

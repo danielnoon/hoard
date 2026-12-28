@@ -10,8 +10,8 @@ use tokio::sync::{Notify, broadcast, watch};
 use tokio::task::{JoinError, JoinHandle, JoinSet};
 
 use super::{
-    Clock, Context, Event, Failure, Happened, JobId, Kind, Kinds, Outcome, Reason, now_ms,
-    retry_delay,
+    Clock, Context, Event, Failure, Happened, JobId, Kind, Kinds, Outcome, Reason, STEP_GRACE,
+    Steps, now_ms, retry_delay,
 };
 use crate::blobs::BlobStore;
 use crate::db::{self, Database};
@@ -44,6 +44,8 @@ pub struct Runner {
     /// Made here, so that a subscriber made before the start misses nothing.
     events: broadcast::Sender<Event>,
     clock: Clock,
+    /// How long a stop waits past its deadline for the steps jobs began.
+    grace: Duration,
 }
 
 /// The running jobs. [`Jobs::stop`] stops them; dropping this without stopping aborts
@@ -84,6 +86,7 @@ impl Jobs {
             checked,
             events: broadcast::channel(EVENTS).0,
             clock: Clock::System,
+            grace: STEP_GRACE,
         })
     }
 
@@ -95,7 +98,9 @@ impl Jobs {
     /// Stops taking jobs and lets those running finish until `deadline` has passed;
     /// [`Context::stopping`] tells them. Those still running then are dropped, and they,
     /// and those that gave up with [`Failure::stopped`], go back to the queue with the
-    /// attempt refunded.
+    /// attempt refunded. A step one of them began ([`Context::step`]) has [`STEP_GRACE`]
+    /// more to finish and is then cut off, so nothing of a job is running when this
+    /// returns, except one database write or file operation already begun.
     pub async fn stop(mut self, deadline: Duration) -> Result<(), db::Error> {
         self.stop.send_replace(Some(Instant::now() + deadline));
         let scheduler = self.scheduler.take().expect("taken only here or on drop");
@@ -130,6 +135,12 @@ impl Runner {
         Runner { clock, ..self }
     }
 
+    /// The same runner, whose stop waits `grace` for the steps jobs began.
+    #[cfg(test)]
+    pub(crate) fn with_grace(self, grace: Duration) -> Runner {
+        Runner { grace, ..self }
+    }
+
     /// What happens to jobs from the start on, the first job included.
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
         self.events.subscribe()
@@ -148,6 +159,8 @@ impl Runner {
             kinds: self.kinds,
             checked: self.checked,
             clock: self.clock,
+            grace: self.grace,
+            steps: Steps::new(),
             events: events.clone(),
             stop: stopping,
             running: HashMap::new(),
@@ -170,6 +183,9 @@ struct Scheduler {
     kinds: Arc<Kinds>,
     checked: JobId,
     clock: Clock,
+    grace: Duration,
+    /// The steps the jobs run in tasks of their own.
+    steps: Steps,
     events: broadcast::Sender<Event>,
     stop: watch::Receiver<Option<Instant>>,
     inserts: Arc<Notify>,
@@ -269,6 +285,7 @@ impl Scheduler {
             hub: self.hub.clone(),
             events: self.events.clone(),
             stop: self.stop.clone(),
+            steps: self.steps.clone(),
         };
         let _ = self.events.send(Event {
             id: claimed.id,
@@ -296,10 +313,10 @@ impl Scheduler {
                     }
                 } => {
                     // Waits until the job has been dropped, so nothing it does lands
-                    // after its end is written down, except in a task it spawned:
-                    // `purge` and `reconcile` finish the batch or folder they began in
-                    // one, which is safe since each kind's work is the same when run
-                    // again and reconcile clears what a cut-off batch leaves.
+                    // after its end is written down, except a step it began
+                    // (`Context::step`), which the drain waits for. That is safe since
+                    // each kind's work is the same when run again and reconcile clears
+                    // what a cut-off batch leaves.
                     job.0.abort();
                     (&mut job.0).await
                 }
@@ -342,7 +359,7 @@ impl Scheduler {
 
     /// Waits for the running jobs until `deadline`, then drops those still running,
     /// which go back to the queue with the attempt refunded, as do jobs claimed as the
-    /// stop came.
+    /// stop came. The steps they began have the grace to finish and are then cut off.
     async fn drain(mut self, deadline: Instant) -> Result<(), db::Error> {
         #[allow(clippy::disallowed_methods, reason = "the drain deadline")]
         let timeout = tokio::time::sleep_until(deadline.into());
@@ -362,6 +379,18 @@ impl Scheduler {
                     break;
                 }
             }
+        }
+        // Every job has ended or been dropped, so no step begins any more.
+        if tokio::time::timeout(self.grace, self.steps.none_running())
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                "a job's step was still running {:?} past the stop deadline and is cut off",
+                self.grace
+            );
+            self.steps.cut();
+            self.steps.none_running().await;
         }
         // Only a job whose end could not be written down is still marked running.
         let now = self.clock.now();

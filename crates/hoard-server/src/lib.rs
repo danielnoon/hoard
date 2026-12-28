@@ -250,7 +250,8 @@ impl Server {
 
     /// Answers requests, on the socket and on the network listener while it is open, and
     /// works jobs until `shutdown` completes. Then it gives the requests and jobs in
-    /// progress up to [`DRAIN_DEADLINE`] to finish, removes the socket, closes the
+    /// progress up to [`DRAIN_DEADLINE`] to finish, and a step a job began up to
+    /// [`jobs::STEP_GRACE`] more, removes the socket, closes the
     /// network listener and releases the library.
     pub async fn run(self, shutdown: impl Future<Output = ()> + Send + 'static) -> io::Result<()> {
         self.run_draining_for(shutdown, DRAIN_DEADLINE).await

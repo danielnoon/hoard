@@ -9,6 +9,7 @@
 
 mod clock;
 mod runner;
+mod steps;
 #[cfg(test)]
 mod tests;
 
@@ -31,12 +32,17 @@ use crate::thumbnails::Thumbnails;
 pub use runner::{Jobs, Runner};
 
 pub(crate) use clock::Clock;
+use steps::Steps;
 
 /// A job's ID: its row's, never reused.
 pub type JobId = i64;
 
 /// The longest a failed job waits before it is tried again.
 pub const MAX_RETRY_DELAY: Duration = Duration::from_secs(60 * 60);
+
+/// How long past the stop deadline a step a job began ([`Context::step`]) may take to
+/// finish before it is cut off.
+pub const STEP_GRACE: Duration = Duration::from_secs(3);
 
 /// A kind of job. The value is the job itself: it is stored as JSON in its row when
 /// enqueued, and rebuilt from there to run, maybe after a restart.
@@ -195,6 +201,7 @@ pub struct Context {
     events: broadcast::Sender<Event>,
     /// When the runner must be done by, once it is stopping.
     stop: watch::Receiver<Option<Instant>>,
+    steps: Steps,
 }
 
 impl Context {
@@ -251,6 +258,25 @@ impl Context {
         // An error means the runner is gone, which stops the job anyway.
         let _ = stop.wait_for(Option::is_some).await;
     }
+
+    /// Runs `step` in a task of its own, so that a job dropped at the stop deadline still
+    /// finishes the step it began: a write with the files it removes or the notice it
+    /// publishes, say. The stop waits for it up to [`STEP_GRACE`] past the deadline, then
+    /// drops it at its next await. A panic in it resumes here; one that was cut off is
+    /// [`Failure::stopped`].
+    pub async fn step<T, F>(&self, step: F) -> Result<T, Failure>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, Failure>> + Send + 'static,
+    {
+        match self.steps.spawn(step).await {
+            Ok(Some(done)) => done,
+            Ok(None) => Err(Failure::stopped()),
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            // Only a runtime that is shutting down cancels the task.
+            Err(_) => Err(Failure::stopped()),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -280,6 +306,7 @@ impl Context {
             hub,
             events,
             stop: stopping,
+            steps: Steps::new(),
         };
         (context, received, stop)
     }

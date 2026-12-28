@@ -19,7 +19,6 @@
 //! [`jobs::enqueue_unless_pending`](crate::jobs::enqueue_unless_pending).
 
 use std::collections::BTreeSet;
-use std::future::Future;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -82,11 +81,12 @@ impl Job for Reconcile {
             if folder > 0 && context.is_stopping() {
                 return Err(Failure::stopped());
             }
-            let held = held.clone();
-            let tidied = in_a_task(&context, move |context| async move {
-                reconcile(&context, folder, &held).await
-            })
-            .await?;
+            // A step, so that a job dropped at the stop deadline holds the gate until the
+            // folder it began is finished: a file being moved or removed is never adopted
+            // again meanwhile.
+            let tidied = context
+                .step(reconcile(context.clone(), folder, held.clone()))
+                .await?;
             failed += tidied.failed;
             not_put_back.extend(tidied.not_put_back);
             let done = u64::from(folder) + 1;
@@ -97,10 +97,8 @@ impl Job for Reconcile {
         if context.is_stopping() {
             return Err(Failure::stopped());
         }
-        failed += in_a_task(&context, move |context| async move {
-            expire(&context, &not_put_back).await
-        })
-        .await?;
+        // A step for the same reason.
+        failed += context.step(expire(context.clone(), not_put_back)).await?;
         if failed > 0 {
             return Err(Failure::retry(format!(
                 "could not tidy {failed} files of the blob store; the log names them"
@@ -114,21 +112,6 @@ fn listing_held(error: crate::blobs::Error) -> Failure {
     Failure::retry(format!("could not list the held files: {error}"))
 }
 
-/// Runs one step in a task of its own, so that a job dropped at the stop deadline holds
-/// the gate until the step it began has finished: a file being moved or removed is never
-/// adopted again meanwhile.
-async fn in_a_task<T, F>(context: &Context, step: impl FnOnce(Context) -> F) -> Result<T, Failure>
-where
-    T: Send + 'static,
-    F: Future<Output = Result<T, Failure>> + Send + 'static,
-{
-    match tokio::spawn(step(context.clone())).await {
-        Ok(done) => done,
-        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
-        Err(_) => Err(Failure::stopped()),
-    }
-}
-
 /// What one folder's pass could not do.
 struct Tidied {
     /// How many files it could not move or delete, each of them logged.
@@ -140,9 +123,9 @@ struct Tidied {
 /// Reconciles one folder, under the store's removal. `held` is what was held when the run
 /// began.
 async fn reconcile(
-    context: &Context,
+    context: Context,
     folder: u8,
-    held: &BTreeSet<BlobId>,
+    held: Arc<BTreeSet<BlobId>>,
 ) -> Result<Tidied, Failure> {
     let removal = context.blobs().removal().await;
     let stored: BTreeSet<BlobId> = context
@@ -185,7 +168,7 @@ async fn reconcile(
         .into_iter()
         .filter(|blob| !rows.contains(blob) && !stored.contains(blob) && !held.contains(blob))
         .collect();
-    tidied.failed += remove_thumbnails(context, orphans).await;
+    tidied.failed += remove_thumbnails(&context, orphans).await;
     for blob in rows.difference(&stored) {
         match context.blobs().put_back(blob, &removal).await {
             Ok(true) => tracing::info!("put the held file of {blob} back, since a row names it"),
@@ -229,7 +212,7 @@ async fn remove_thumbnails(context: &Context, blobs: Vec<BlobId>) -> usize {
 /// one write. Gives how many files it could not delete, the write counting as one if it
 /// fails, each of them logged. A held file that a row names was put back by its folder's pass, or is in
 /// `not_put_back`, so rows are not read again here.
-async fn expire(context: &Context, not_put_back: &BTreeSet<BlobId>) -> Result<usize, Failure> {
+async fn expire(context: Context, not_put_back: BTreeSet<BlobId>) -> Result<usize, Failure> {
     let removal = context.blobs().removal().await;
     let held = context.blobs().held().await.map_err(listing_held)?;
     let Some(before) = SystemTime::now().checked_sub(HELD_FOR) else {
@@ -253,7 +236,7 @@ async fn expire(context: &Context, not_put_back: &BTreeSet<BlobId>) -> Result<us
             }
         }
     }
-    failed += remove_thumbnails(context, expired).await;
+    failed += remove_thumbnails(&context, expired).await;
     drop(removal);
     // The refusals are kept as long as a held file is.
     let before = crate::accounts::now()

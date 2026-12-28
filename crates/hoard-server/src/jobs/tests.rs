@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Semaphore, broadcast, mpsc};
+use tokio::sync::{Semaphore, broadcast, mpsc, watch};
 
 use super::*;
 use crate::db::{self, Database};
@@ -37,6 +37,33 @@ enum Step {
     SucceedWhenAsked,
     /// Returns `Failure::stopped` at once.
     StoppedAnyway,
+    /// Runs [`Context::step`], which waits for the script's gate and notes in the script's
+    /// `apart` how far it got.
+    Apart,
+}
+
+/// How far the step of a [`Step::Apart`] got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Apart {
+    NotBegun,
+    Waiting,
+    Finished,
+    Cut,
+}
+
+/// Notes a step dropped while it waited.
+struct NoteCut(Arc<Script>);
+
+impl Drop for NoteCut {
+    fn drop(&mut self) {
+        self.0.apart.send_if_modified(|apart| {
+            let cut = *apart == Apart::Waiting;
+            if cut {
+                *apart = Apart::Cut;
+            }
+            cut
+        });
+    }
 }
 
 /// One attempt that began.
@@ -52,6 +79,7 @@ struct Script {
     steps: Mutex<VecDeque<Step>>,
     runs: mpsc::UnboundedSender<Run>,
     gate: Semaphore,
+    apart: watch::Sender<Apart>,
     running: AtomicUsize,
     most_running: AtomicUsize,
 }
@@ -74,6 +102,7 @@ impl Scripted {
             steps: Mutex::new(steps.into_iter().collect()),
             runs,
             gate: Semaphore::new(0),
+            apart: watch::Sender::new(Apart::NotBegun),
             running: AtomicUsize::new(0),
             most_running: AtomicUsize::new(0),
         });
@@ -160,6 +189,19 @@ async fn run_script(number: u64, label: String, context: Context) -> Result<(), 
             Err(Failure::stopped())
         }
         Step::StoppedAnyway => Err(Failure::stopped()),
+        Step::Apart => {
+            let script = script.clone();
+            context
+                .step(async move {
+                    let noted = NoteCut(script.clone());
+                    script.apart.send_replace(Apart::Waiting);
+                    script.gate.acquire().await.unwrap().forget();
+                    script.apart.send_replace(Apart::Finished);
+                    drop(noted);
+                    Ok(())
+                })
+                .await
+        }
     };
     script.running.fetch_sub(1, Ordering::SeqCst);
     outcome
@@ -341,6 +383,25 @@ async fn start_with_clock(scratch: &Scratch, database: &Database, clock: &Clock)
         .unwrap()
         .with_clock(clock.clone())
         .start()
+}
+
+/// Started jobs whose stop gives the steps they began `grace`.
+async fn start_with_grace(scratch: &Scratch, database: &Database, grace: Duration) -> Jobs {
+    let (blobs, thumbnails, events) = services(scratch);
+    Jobs::recover(database.clone(), kinds(), blobs, thumbnails, events)
+        .await
+        .unwrap()
+        .with_grace(grace)
+        .start()
+}
+
+/// Waits until the step of `script`'s [`Step::Apart`] has begun.
+async fn step_waits(script: &Scripted) {
+    let mut apart = script.script.apart.subscribe();
+    tokio::time::timeout(HANG, apart.wait_for(|apart| *apart == Apart::Waiting))
+        .await
+        .expect("the step began")
+        .unwrap();
 }
 
 /// How many rows of `kind` are in `state`.
@@ -1152,4 +1213,61 @@ async fn a_stop_does_not_wait_for_a_finishing_write_to_be_due_again() {
     // The stop has the write tried once more, at once.
     assert_eq!(endings(&database).await, [("waiting".into(), None)]);
     assert_eq!(rows(&database).await, []);
+}
+
+// Steps in tasks of their own.
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_waits_past_its_deadline_for_a_step_a_job_began() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    // A grace no hang bound reaches: the stop must end with the step.
+    let jobs = start_with_grace(&scratch, &database, Duration::from_secs(3600)).await;
+    let mut events = jobs.subscribe();
+    let script = Scripted::new([Step::Apart]);
+    let id = enqueue(&database, script.job::<Plain>("apart")).await;
+    step_waits(&script).await;
+    // What the stop found when it returned.
+    let stopping = tokio::spawn({
+        let script = script.script.clone();
+        async move {
+            jobs.stop(Duration::ZERO).await.unwrap();
+            *script.apart.borrow()
+        }
+    });
+    // The deadline has passed once the job is dropped and written down as requeued.
+    events_until(&mut events, id, |h| matches!(h, Happened::Requeued)).await;
+    // A stop that did not wait has one write left, and writes are one at a time: it would
+    // be over well within these.
+    for _ in 0..50 {
+        database.write(|_| Ok::<_, db::Error>(())).await.unwrap();
+    }
+    assert!(!stopping.is_finished(), "the stop left the step running");
+    script.open_gate();
+    let found = tokio::time::timeout(HANG, stopping)
+        .await
+        .expect("the stop ended with the step")
+        .unwrap();
+    assert_eq!(found, Apart::Finished);
+    assert_eq!(rows_of(&database, "plain", "queued").await, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_still_running_after_the_grace_is_cut_before_the_stop_returns() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let grace = Duration::from_millis(100);
+    let jobs = start_with_grace(&scratch, &database, grace).await;
+    let script = Scripted::new([Step::Apart]);
+    enqueue(&database, script.job::<Plain>("endless")).await;
+    step_waits(&script).await;
+    // A test of the grace itself: the gate never opens.
+    let started = Instant::now();
+    tokio::time::timeout(HANG, jobs.stop(Duration::ZERO))
+        .await
+        .expect("the stop cut the step off")
+        .unwrap();
+    assert_eq!(*script.script.apart.borrow(), Apart::Cut);
+    assert!(started.elapsed() >= grace);
+    assert_eq!(rows_of(&database, "plain", "queued").await, 1);
 }

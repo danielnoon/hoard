@@ -205,14 +205,11 @@ impl Job for Probe {
         }
 
         if let Some(reason) = refused {
-            // A task of its own, so that a job dropped at the stop deadline still removes
-            // the files of the rows it deleted and announces it.
-            let task = tokio::spawn(refuse(context, item, reason, self.device));
-            return match task.await {
-                Ok(result) => result,
-                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
-                Err(_) => Err(Failure::stopped()),
-            };
+            // A step, so that a job dropped at the stop deadline still removes the files
+            // of the rows it deleted and announces it.
+            return context
+                .step(refuse(context.clone(), item, reason, self.device))
+                .await;
         }
 
         let cover = match covered {
@@ -227,11 +224,11 @@ impl Job for Probe {
             None => None,
         };
 
-        // The write and its notice run in a task of their own, so that a job dropped at
-        // the stop deadline still announces a change it has committed. The cover's pin
-        // goes with them: it is held until its row is written.
+        // The write and its notice are one step, so that a job dropped at the stop
+        // deadline still announces a change it has committed. The cover's pin goes with
+        // them: it is held until its row is written.
         let (database, events) = (context.database().clone(), context.events().clone());
-        let task = tokio::spawn(async move {
+        let step = async move {
             let (cover, pin) = cover.map_or((None, None), |(cover, pin)| (Some(cover), Some(pin)));
             let changed = database
                 .write(move |tx| apply(tx, item, &updates, &meta, cover.as_ref()))
@@ -247,13 +244,8 @@ impl Job for Probe {
                 });
             }
             Ok(())
-        });
-        match task.await {
-            Ok(result) => result,
-            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
-            // Only a runtime that is shutting down cancels the task.
-            Err(_) => Err(Failure::stopped()),
-        }
+        };
+        context.step(step).await
     }
 }
 

@@ -26,11 +26,11 @@ database closes.
   answered, so the hashing comes before the pin (a test in `tests/ingest.rs`: a second
   hard link to the upload's file makes hashing refuse it).
 - [ ] #264: `convert` hashes its staged file before it takes the pin (read in the code).
-- [ ] #265: a stop whose deadline passes while a job's step waits returns only after the
+- [x] #265: a stop whose deadline passes while a job's step waits returns only after the
   step has finished, when it finishes within the grace (a test in `jobs::tests`).
-- [ ] #265: a step still running after the grace is cut before the stop returns (a test
+- [x] #265: a step still running after the grace is cut before the stop returns (a test
   in `jobs::tests`, with a short grace).
-- [ ] `purge`, `reconcile` and `probe` spawn no task of their own: each uses
+- [x] `purge`, `reconcile` and `probe` spawn no task of their own: each uses
   `Context::step` (`grep -n 'tokio::spawn'` in the three files finds only tests).
 - [ ] server.md says all of this.
 
@@ -110,8 +110,8 @@ Owner, 2026-12-28, written into server.md, "Jobs":
 
 ## State
 
-Approved by the owner, 2026-12-28. Step 1 is built.
+Approved by the owner, 2026-12-28. Steps 1 and 2 are built.
 
 ## Next step
 
-Step 2 of the plan.
+Step 3 of the plan.

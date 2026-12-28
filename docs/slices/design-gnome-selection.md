@@ -268,31 +268,35 @@ the start (decision 0118), built by `grid-answers`.
 
 `finish-slice`, 2026-12-28: steps 1, 3 and 4 done (every acceptance check shown; the
 diff holds only what the plan names, with decision 0118 and its lines from the owner's
-answer). The independent review has run, on the extra-large model. Its findings, all
-open until struck here:
+answer). The independent review has run, on the extra-large model, and found eleven
+defects, all fixed in the design files and mockups on 2026-12-28 and not reviewed
+again:
 
-1. A change of more items than the cap on `items` cannot be undone, and a selection
-   made by hand above the cap cannot be acted on (server.md, core.md, 0111).
-2. `all` carries no sort, so `until` cannot be read in a collection's own order.
-3. #316: the Trash's row and page go stale after emptying a Trash of hidden items;
-   nothing reloads the grid when the job ends.
-4. A range read by positions can name other items when the result moves, when a read
-   is retried, and when a tile inside a pending range is toggled.
-5. A failed Undo's toast lasts five seconds; an Undo that changed nothing says nothing.
-6. Decisions 0112 and 0113 disagree with gnome-screens.md (what replaces the toast; the
-   ways into the mode).
-7. Deleting a selection: how its tiles look after the 202, the failure's copy, progress
-   with no figures.
-8. "Everything" in a smart collection whose query another device changes.
-9. `GridItem::sensitive`, `GridState::unseen`, `ViewerItem::sensitive` and the reading
-   of `many` are in no roadmap slice; core.md does not say what a grid does with `many`.
-10. Mockups against the text: selection-trash panels 3 and 7, selection-narrow's Trash
-    and out-of-mode headers, callout order in selection-actions.
-11. Smaller text: the tile menu's last section in the Trash; "hidden on this computer"
-    for an admin never granted; the Windows key table's Ctrl+Z row; both sensitive
-    entries after a read range; a cancelled question, a role lost mid-mode, Ctrl+C.
+1. More items than a request can name: the owner chose, against the recommendation,
+   that "everything" above the limit asks first and has no Undo, and a hand-picked
+   selection above it is not acted on (decision 0119).
+2. `all` carries the grid's `sort`, which says what `until` bounds.
+3. The Trash's grid reloads when a `purge` job ends, so #316's row and page are right
+   after an emptying.
+4. A range read by positions is proved by its ends' IDs and given up when they do not
+   match (`range_lost`); a failed read is tried once more; a tile taken out of a
+   pending range stays out.
+5. A failed Undo's toast stays; `undo` answers a count, and none changed says so.
+6. Decisions 0112 and 0113 say what gnome-screens.md says.
+7. Deleting a selection: its tiles are ordinary once the request is taken; the failure
+   reads "Some items in the Trash could not be deleted"; progress without figures.
+8. "Everything" in a smart collection carries its query; another query by then changes
+   nothing and answers `result_changed`.
+9. The roadmap's `vm-selection`, `vm-selection-commands` and `change-items` name the
+   work that was in no slice; core.md says how a grid meets a notice of many.
+10. The mockups selection-actions, selection-narrow and selection-trash are redrawn.
+11. The smaller text: the tile menu in the Trash, "hidden items" in place of "hidden on
+    this computer", the Windows key row restored, both sensitive entries after a read
+    range, a cancelled question, a role lost mid-mode, Ctrl+C.
+
+Not verified, for the pull request: the fixes above were not reviewed again; nothing of
+the design has been seen with the real widgets (gnome-screens.md, "Not confirmed").
 
 ## Next step
 
-Fix findings 1 to 11 in the design files and mockups (1 needs the owner's answer on
-what a selection above the cap does), strike each here, push, read CI, then close.
+Read CI on the pushed head, then close out (step 6).

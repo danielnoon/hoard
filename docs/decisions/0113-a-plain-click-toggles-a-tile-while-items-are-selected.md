@@ -28,7 +28,8 @@ and the tile's mark alone, which needs no mode and is hard by touch.
 
 - A plain click no longer opens an item while the mode lasts. Enter and a middle click
   still do.
-- A long press stays the tile's menu on a touch screen, so touch enters the mode by the
-  header's button.
+- A long press stays the tile's menu on a touch screen, so touch enters the mode by
+  the menu's Select, at every width, and by the header's button where the header is
+  wide enough to hold it.
 - The mode is the grid's: it ends where the selection ends
   ([decision 0108](0108-a-selection-is-made-of-items.md)).

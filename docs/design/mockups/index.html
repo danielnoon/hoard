@@ -299,11 +299,11 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <ol><li>Select Items, in the header at 500 px and wider, for someone who may act on a selection. It begins selecting with nothing selected.</li>
   <li>Select, the last entry of a tile's menu, begins selecting with that tile selected. The menu also gains Mark as Sensitive. Ctrl+click, Shift+click, a rubber band, Space and Ctrl+A begin selecting too.</li>
   <li>Opened on a selected tile, the tile's menu acts on the whole selection and holds only what does: Open, Details and Copy are one item's.</li>
+  <li>After Select All the title gives the grid's count; tiles clicked afterwards are taken out and the count goes down.</li>
   <li>More Actions, in the action bar, opens upwards. After Select All the app does not know every item, so it offers both marks.</li>
   <li>When an action is taken the mode ends at once, and the selected tiles on screen dim and take no input until the library has answered; then the grid reloads in place without them.</li>
   <li>The toast gives the number the library changed, with Undo, and stays until it is closed or another toast takes its place. Ctrl+Z does what Undo does. Undo puts back exactly those items.</li>
-  <li>A failure changes nothing, since the library takes the change whole or not at all. Try Again sends it again for the same items, though the mode is over.</li>
-  <li>After Select All the title gives the grid's count; tiles clicked afterwards are taken out and the count goes down.</li></ol>
+  <li>A failure changes nothing, since the library takes the change whole or not at all. Try Again sends it again for the same items, though the mode is over.</li></ol>
 </section>
 <section><h3>GNOME: Selecting in a narrow window<small>gnome/selection-narrow.html</small></h3>
 <div class="pic"><img src="gnome/selection-narrow.png" alt="GNOME: Selecting in a narrow window" loading="lazy"></div>
@@ -311,7 +311,7 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>The action bar holds icons under 500 px: Mark as Triaged at the start, Move to Trash and More Actions at the end.</li>
   <li>Under 500 px the header has no Select Items button. A long press opens the tile's menu, whose last entry, Select, begins selecting with that tile. With a keyboard, Space and Ctrl+A work at any width.</li>
   <li>The toast is as wide as the window allows; its title is cut before its buttons.</li>
-  <li>In the Trash the bar's two actions keep their labels, since no icon says Restore.</li></ol>
+  <li>In the Trash the bar's two actions keep their labels, since no icon says Restore. The row above the grid gives its count up for Empty Trash…, as it does out of the mode.</li></ol>
 </section>
 <section><h3>GNOME: Marking items sensitive, and showing them<small>gnome/selection-sensitive.html</small></h3>
 <div class="pic"><img src="gnome/selection-sensitive.png" alt="GNOME: Marking items sensitive, and showing them" loading="lazy"></div>
@@ -326,9 +326,9 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <div class="pic"><img src="gnome/selection-trash.png" alt="GNOME: A selection in the Trash, and a Trash with hidden items" loading="lazy"></div>
 <ol><li>In the Trash the action bar has Restore and, for an admin, Delete Permanently…. Both keep their labels at every width.</li>
   <li>Delete Permanently… asks first, with the count, Cancel as the default. After Select All the count is the grid's.</li>
-  <li>The library deletes a selection in the background, a batch at a time, as it empties the Trash. The row shows "Deleting… 500 of 2140" where Empty Trash… is, for a selection and for an emptying alike.</li>
+  <li>The library deletes a selection in the background, a batch at a time, as it empties the Trash. The row shows "Deleting… 500 of 2140" where Empty Trash… is, for a selection and for an emptying alike. The items are ordinary tiles of the Trash until their batch goes.</li>
   <li>Restore over a selection acts at once and its toast offers Undo, which moves those items back to the Trash. One item's Restore, outside the mode, still says nothing.</li>
-  <li>The library tells an admin whether the Trash holds items hidden from them: sensitive ones, on a computer that does not show them. The count then says so. It never says which or how many.</li>
+  <li>The library tells an admin whether the Trash holds items hidden from them: sensitive ones, which this admin does not see. The count then says so. It never says which or how many.</li>
   <li>When the admin sees nothing in such a Trash, the row keeps Empty Trash… and the page says why nothing shows, where "Trash Is Empty" would be.</li>
   <li>The question before emptying then has one more sentence.</li></ol>
 </section>

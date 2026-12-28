@@ -273,7 +273,9 @@ slices, which start from these. What it asks of the library and of the core is i
   100,000 items is as quick as over ten, and loads none of them.
 - **A range made by hand** (from one tile to another, or swept over) may cover tiles
   that are not loaded. They show as selected at once; the app learns which items they
-  are in the background, and an action taken meanwhile waits for that.
+  are in the background, and an action taken meanwhile waits for that. If the result
+  moved meanwhile, so that the app cannot tell which items the range covered, the
+  part it had not loaded is dropped from the selection and the app says so.
 - **The count** is the number of items picked, or the result's total less those taken
   out. It is what the person selected, and can be a little more than the library then
   changes: the message afterwards gives the number changed.
@@ -315,8 +317,18 @@ Each has its place among the actions.
   When it changed nothing, the message says that.
 - **Only what cannot be taken back asks first.** Deleting for good asks, with the
   count, and says that it cannot be undone. So does marking sensitive by someone who
-  will not see the items afterwards ([Marking sensitive](#marking-sensitive)). Nothing
-  else asks.
+  will not see the items afterwards ([Marking sensitive](#marking-sensitive)), and
+  so does any action on more items than have an Undo (below). Nothing else asks.
+- **More items than one request can name** (a number the library sets, not under
+  100,000; owner, 2026-12-28, [decision
+  0119](../decisions/0119-a-change-of-more-items-than-a-request-can-name-asks-first-and-has-no-undo.md)).
+  Everything in a result of more items than that can still be acted on: the app asks
+  first, saying that it cannot be undone from the app, and the message afterwards
+  offers no Undo. A selection picked by hand of more items than that cannot be acted
+  on: the app says so, the selection stays, and Select All or fewer items is the way.
+- **Everything in a smart collection is what its query matched when it was read.** If
+  another device has changed the query since, nothing is changed, and the app says
+  that the collection changed.
 - **Deleting a selection for good is the library's work in the background**, as
   emptying the Trash is: a batch at a time, with its progress in the Trash on every
   device that shows it, not to be cancelled, and an item restored before its batch is
@@ -330,7 +342,12 @@ Each has its place among the actions.
 
 - **Every action of a selection that destroys nothing can be undone**, Restore
   included: its message offers Undo, and stays until it is dismissed or another
-  message takes its place. A slip over four hundred items is not given five seconds.
+  message takes its place, whatever that message is about. A slip over four hundred
+  items is not given five seconds. The one exception is an action on more items than
+  one request can name, which asked first (above).
+- **An Undo that fails keeps its offer**: the message that says so stays as the first
+  did, with a way to try again. An Undo that changed nothing, because the items have
+  changed since, says that.
 - **Undo reverses exactly what the action changed** ([decision
   0111](../decisions/0111-the-library-answers-what-it-changed-and-undo-reverses-exactly-that.md)):
   the library says which items it changed, and Undo puts those back and no others. An
@@ -963,6 +980,7 @@ The keys are GNOME's, in every table above, with these changes:
 |---|---|
 | Search here | Ctrl+E as well as Ctrl+F and typing |
 | Details | Alt+Enter or Ctrl+I, in the grid and in the viewer; not F9 |
+| Undo a move to the Trash or a mark, while its message shows | Ctrl+Z |
 | Move between the title bar, the pane, the content and the details | F6, Shift+F6 |
 | Keyboard shortcuts | F1 as well as Ctrl+? |
 | The main menu, and the sidebar in a narrow window | None: there is neither |

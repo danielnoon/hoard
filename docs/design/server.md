@@ -1385,7 +1385,8 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
     issue #316). It is false for a caller who sees sensitive items, and absent in
     every other place and for a caller without `empty_trash`. No notice reaches such
     a caller's stream when a hidden item is trashed or restored, so the value is as
-    fresh as the read.
+    fresh as the read. A client reads the Trash's range again when a `purge` job
+    ends, whose `job` notices do reach it, so the value is right after an emptying.
   - `only=ids` answers a range's IDs alone ([Many items at once](#many-items-at-once)).
 - **The places.** All holds every item not in the Trash, the Inbox's included; the Inbox
   every untrashed item in it; the Trash every trashed item; a tag's place
@@ -1615,7 +1616,7 @@ yet. The slices that build it write the exact schemas into this section and meas
 | Form | Names |
 |---|---|
 | `{"items": [id, …]}` | Those items |
-| `{"all": {"in": …, "until": …, "except": [id, …]}}` | Everything a grid holds, less `except` |
+| `{"all": {"in": …, "sort": …, "until": …, "except": [id, …]}}` | Everything a grid holds, less `except` |
 
 - `in` says which grid: `{"place": "all"}`, `"inbox"` or `"trash"`; `{"tag": id}`;
   `{"collection": id}`, regular or smart; or `{"search": {"q": …, "scope": …,
@@ -1627,13 +1628,24 @@ yet. The slices that build it write the exact schemas into this section and meas
   required: what the snapshot leaves out of a range is left out here, so items added
   after the grid was read are not named. What the snapshot does not hold still is
   named as it stands at the request.
+- `sort` is the sort the client's grid was read with, spelled as the grid's range
+  takes it, and its default when absent. It orders nothing here: it says what `until`
+  bounds, which in a collection's own order is a position and anywhere else a date
+  ([Grids](#grids), "The snapshot").
+- A smart collection is named with the query its grid was read by: `{"collection":
+  id, "query": …}`. When the collection's query is another by the time of the request,
+  "everything" is no longer what the person saw: nothing is changed and the answer is
+  `result_changed`, a new code. A regular collection takes no `query`.
 - `except` holds the items taken out of "everything". An ID in it that the grid does
   not hold is ignored.
 - A tag or a collection that is not there is `not_found`; a query with mistakes is
   `invalid_query`; `all` with no `until`, and either form with an unknown field, is
-  `invalid_request`. `items` and `except` take at most a number of IDs that the
-  building slice sets with its measurement, not under 100,000; more is
   `invalid_request`.
+- **The limit on IDs.** `items` and `except` take at most `hoard_api::SELECTION_IDS`
+  IDs, a constant the building slice sets with its measurement, not under 100,000;
+  more is `invalid_request`. `all` has no limit on how many items it names. A client
+  knows the constant, so it never sends more: what it does with a selection above it
+  is [core.md](core.md#a-selection)'s.
 
 **`PATCH /api/items`** (operation `change_items`) changes one thing for every item of
 a selection ([decision
@@ -1655,12 +1667,17 @@ Its body is `of`, a selection, and exactly one change:
   Trash is seen by anyone with `triage`, so `items` reaches it whatever is changed. A
   [processing](#items) item named by `items` is changed as `PATCH /api/items/{id}`
   changes one; no grid holds one, so `all` never names one.
-- **It answers** 200 with `hoard_api::ItemsChanged`: `changed`, the IDs of the items it
-  changed, in no promised order ([decision
+- **It answers** 200 with `hoard_api::ItemsChanged`: `count`, how many items it
+  changed, and `changed`, their IDs in no promised order ([decision
   0111](../decisions/0111-the-library-answers-what-it-changed-and-undo-reverses-exactly-that.md)).
   Nothing says which of the others were passed over or why, so the answer betrays no
   hidden item. An undo is this operation again with the opposite value and `{"items":
   changed}`.
+- **A change of more than the limit on IDs** is made like any other, and answers
+  `changed: null` with its `count`: the list could not be sent back as `items`, so
+  there is nothing to undo it by (owner's choice, 2026-12-28, [decision
+  0119](../decisions/0119-a-change-of-more-items-than-a-request-can-name-asks-first-and-has-no-undo.md)).
+  Only `all` can name so many.
 - **Each changed item** has its changed date and changed by set, as by the single
   operation.
 - **Its notice** is `items_changed` with the caller's device, split by `hidden` as
@@ -1993,8 +2010,9 @@ as `POST /api/trash/empty` does. The job deletes them as it empties the Trash: i
 batches, each announced, an item restored before its batch kept, an item that is not
 in the Trash by then passed over, its progress counting only what every user may know
 of. Unlike an emptying it deletes nothing the caller does not see: "everything in the
-Trash" less some is the caller's Trash. How the job holds 100,000 named items is the
-building slice's to settle. The job is of the kind `purge`, so a client that follows
+Trash" less some is the caller's Trash. Its progress therefore has no figures when
+every item it deletes is sensitive, and counts only the others when some are. How the
+job holds 100,000 named items is the building slice's to settle. The job is of the kind `purge`, so a client that follows
 an emptying follows this the same way, and cannot tell the two apart.
 
 `POST /api/trash/empty` (`empty_trash`, which only an admin has; operation

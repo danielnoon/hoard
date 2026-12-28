@@ -30,6 +30,9 @@ is exact and slow at 100,000 items.
 
 ## Consequences
 
+- "Everything" in a smart collection is what its query matched when it was read: the
+  request carries the query, and the library changes nothing when the collection's
+  query is another by then.
 - What is acted on is what was picked, whatever the result has become since.
 - "Everything in this result" is named to the library by the place or the search, with
   the grid's snapshot, so that items added after the grid was read are not acted on

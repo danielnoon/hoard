@@ -138,19 +138,22 @@ Built from `design-gnome-selection`
   library's owner is granted sensitive items from the start
   ([auth.md](design/auth.md#sensitive-items)).
 - [ ] `change-items` (large; after `grid-answers`): `PATCH /api/items`, one write over a
-  selection named by its items or as everything in a result, with the notice for many
-  items, measured at 100,000 items against a budget it sets. Large for one write over
+  selection named by its items or as everything in a result, with the limit on IDs and
+  the answer beyond it, the notice for many items, and a smart collection whose query
+  changed, measured at 100,000 items against a budget it sets. Large for one write over
   many rows, and for the sensitive filter, which decides what a caller may change.
 - [ ] `delete-items` (medium; after `change-items`): `POST /api/trash/delete`, the `purge`
   job deleting a selection of the Trash.
 - [ ] `vm-selection` (large; after `change-items`): the selection in the core's grid
   ([core.md](design/core.md#a-selection)): held as items, ranges over tiles that are not
-  loaded, and what a reload, a new order and this device's own commands do to it. Large
+  loaded, and what a reload, a new order and this device's own commands do to it; with
+  it what the grid now answers (`GridItem::sensitive`, `GridState::unseen`,
+  `ViewerItem::sensitive`) and how a grid and a viewer meet a notice of many. Large
   for the state it shares with the grid's reads and its departed items.
 - [ ] `vm-selection-commands` (large; after `vm-selection` and `delete-items`): the
   commands over a selection and their undo, in order with one item's commands; marking
-  one item sensitive, which can take it out of a run; the device's switch; their commands
-  in the developer client. Large for the ordering and the departures.
+  one item sensitive, which can take it out of a run; the device's switch; the Trash's
+  grid reloading when a `purge` job ends; their commands in the developer client. Large for the ordering and the departures.
 - [ ] `gnome-selection-mode` (large; after `vm-selection-commands`): the grid's selection
   model over the core's, every way into the mode and out of it, the header, the tiles'
   marks, the keys and the rubber band. Large because it first confirms what

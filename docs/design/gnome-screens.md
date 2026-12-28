@@ -355,8 +355,9 @@ A `GtkPopoverMenu` at the pointer, or at the tile when opened from the keyboard
 | Move to Trash (Delete) | For someone who may triage: moves the item to the Trash |
 | Select (M3) | In a section of its own, last, for someone who may act on a selection: selects the tile, which begins [selecting](#selecting) |
 
-In the Trash that last section holds Restore and, for an admin, Delete Permanently…
-(Delete) instead ([The Trash](#the-trash)).
+In the Trash, Restore and, for an admin, Delete Permanently… (Delete) stand where
+Mark as Triaged, the sensitive entry and Move to Trash do ([The Trash](#the-trash));
+Select stays last.
 
 - Copy and the two Open entries need a file, which is fetched first into the app's cache
   and removed when Hoard quits. Copy copies what Hoard shows, never the original. A fetch that takes more than a second shows a toast that stays,
@@ -1729,7 +1730,10 @@ Out of the mode a click opens an item, as in M2. Any of these begins selecting:
 - **It ends** with Escape, with Cancel in the header, when an action is taken, with a
   new search (the mode offers no way to start one), and with leaving the place: a
   sidebar row, the path bar, Alt+Up, Back and Forward all work, and take the selection
-  with them without asking.
+  with them without asking. An action that asks first ends it when the question is
+  answered with the action; Cancel there leaves the mode and the selection as they
+  were. It ends too when the person's role stops allowing every action of a
+  selection (`me_changed`), as everything a role cannot do goes at once.
 - **It lasts** through a reload (F5, Ctrl+R, the New Items pill, the grid's own after a
   change), a new tile size (Ctrl+Plus and Ctrl+Minus) and a resized window.
 - The selection is one grid's. Coming back to a place through Back shows it with
@@ -1754,11 +1758,15 @@ The content header shows these and nothing else
 - The row above the grid stays: the path leads out of the place, and out of the mode.
 - Select All selects everything in the grid, the items not loaded included, and the
   title gives the grid's count: "1204 Selected"
-  ([selection-actions](mockups/gnome/selection-actions.png) (8)). Tiles clicked after it
+  ([selection-actions](mockups/gnome/selection-actions.png) (4)). Tiles clicked after it
   are taken out again and the count goes down. There is no Select None: Escape leaves
   the mode, and that is how a selection is dropped.
 - While the app is still learning which items a range covers
-  ([interaction.md](interaction.md#a-selection)) the title already counts them.
+  ([interaction.md](interaction.md#a-selection)) the title already counts them. When
+  the grid changed under a range so that the app cannot tell what it covered
+  (`SelectionState::range_lost`, [core.md](core.md#a-selection)), the tiles it had
+  not loaded are no longer selected, the count goes down, and a toast says "The
+  library changed, so some items are no longer selected".
 
 ### Tiles while selecting
 
@@ -1814,6 +1822,8 @@ The content header shows these and nothing else
   without a selection.
 - Delete and Ctrl+M do not repeat while held, as for one item, and do nothing with
   nothing selected.
+- Ctrl+C copies the focused tile's item, as out of the mode, whatever is selected: a
+  selection is not put on the clipboard.
 
 ### The action bar
 
@@ -1829,7 +1839,7 @@ nothing is selected.
 | The Trash | Restore, which keeps its label at every width | For an admin, Delete Permanently…, in the `destructive-action` style, which keeps its label too |
 
 - **More Actions** is a `GtkMenuButton`, `view-more-symbolic`, whose menu opens
-  upwards ([selection-actions](mockups/gnome/selection-actions.png) (4)): Mark as
+  upwards ([selection-actions](mockups/gnome/selection-actions.png) (5)): Mark as
   Sensitive and Mark as Not Sensitive, each present as
   [Marking sensitive](#marking-sensitive) says.
 - Mark as Triaged is offered where a tile offers it, for the reason a tile gives
@@ -1858,12 +1868,12 @@ nothing is selected.
 
 - **The mode ends at once**, and the selected tiles on screen dim to half their
   opacity and take no click, key or menu, as one item's does
-  ([selection-actions](mockups/gnome/selection-actions.png) (5)). Marking sensitive by
+  ([selection-actions](mockups/gnome/selection-actions.png) (6)). Marking sensitive by
   someone who sees sensitive items, and unmarking, dim nothing: the tiles stay.
 - **When the library has answered** the grid reloads in place, without the items that
   left, with no pill; the focus stays at its position, as after one item's action.
 - **Then a toast says what was done**, with the number the library changed, which can
-  be fewer than were selected (6). It is an `AdwToast` with no timeout: it stays until
+  be fewer than were selected (7). It is an `AdwToast` with no timeout: it stays until
   its close button is pressed or another toast takes its place.
 
 | Action | Toast | Its button |
@@ -1873,19 +1883,24 @@ nothing is selected.
 | Mark as Sensitive, by someone who sees sensitive items | "12 items marked as sensitive" | Undo |
 | Mark as Not Sensitive | "12 items marked as not sensitive" | Undo |
 | Restore | "12 items restored" | Undo |
+| Any of these, on more items than have an Undo ([below](#more-items-than-have-an-undo)) | The same sentence, for its usual five seconds | None |
 | Any of these, when the library changed nothing | "No items were changed", for its usual five seconds | |
 | Mark as Sensitive, by someone who does not see them; Delete Permanently… | None: each asked first | |
 
 - **Undo** puts back exactly the items the library changed
   ([interaction.md](interaction.md#a-selection)): out of the Trash, back into the Inbox,
   back to sensitive or not, back into the Trash. The grid reloads in place. Nothing is
-  selected again and the mode does not come back.
+  selected again and the mode does not come back. The toast goes when Undo is
+  pressed and nothing follows it when the library put the items back; when it put
+  none back, because they have changed since, "No items were changed" shows for five
+  seconds.
 - **Ctrl+Z** presses the Undo of the toast that shows, of one item's toast too, with
   the focus in the grid, or in the viewer on the media or the header. In a text entry
   it is the entry's own.
 - **One toast at a time**, as in M2: whatever toast comes next takes this one's place
-  and its Undo goes with it. The toast stays whatever is shown meanwhile, another
-  place or the viewer.
+  and its Undo goes with it, a toast about something else included ("10 items
+  added", say; owner, 2026-12-28). The toast stays whatever is shown meanwhile,
+  another place or the viewer.
 - A toast for one item, taken outside the mode, is as it was: five seconds, and none
   for Restore ([What follows](#what-follows)).
 
@@ -1898,10 +1913,43 @@ after a failure every item is where it was, and the tiles are no longer dimmed.
 |---|---|---|
 | The library did not answer, or failed | "Couldn't move the selected items to the Trash", "Couldn't mark the selected items as triaged", "Couldn't mark the selected items as sensitive", "Couldn't mark the selected items as not sensitive", "Couldn't restore the selected items", "Couldn't delete the selected items"; for an Undo, "Couldn't undo that" | Try Again, which sends the same again, for the same items, though the mode is over |
 | The role no longer allows it | As for one item ([When it fails](#when-it-fails)) | |
+| Everything in a smart collection, whose query another device has changed since (`ResultChanged`) | "This collection has changed. Select the items again." The grid reloads | None |
 
-- A failure's toast has its usual five seconds.
+- A failure's toast has its usual five seconds. The one for an Undo has none: it
+  stays as the toast it replaced did, so the Undo is not lost to a network that
+  dropped for a moment, and Ctrl+Z presses its Try Again.
 - An action whose items are all gone or already as asked is no failure: "No items were
   changed".
+
+### More items than have an Undo
+
+([interaction.md](interaction.md#a-selection), [decision
+0119](../decisions/0119-a-change-of-more-items-than-a-request-can-name-asks-first-and-has-no-undo.md).)
+The library names at most a set number of items in one request, 100,000 or more
+([server.md](server.md#many-items-at-once)), and the core says how a selection stands
+to it (`SelectionState::size`). No mockup shows these two: they are the dialog and the
+toast drawn elsewhere, with other words.
+
+- **Everything in a grid of more items than that** (`BeyondUndo`: Select All, less any
+  tiles taken out) can be acted on, and asks first: an `AdwAlertDialog` whose heading
+  is the action with the count, "Move 250000 Items to Trash?", "Mark 250000 Items as
+  Triaged?", "Mark 250000 Items as Sensitive?", "Mark 250000 Items as Not
+  Sensitive?", "Restore 250000 Items?", and whose body is "This is too many items to
+  undo at once. Each can still be changed back by hand." The responses are "Cancel",
+  the default and Escape's, and the action's own label, in no special style. The
+  toast afterwards has no Undo. Marking sensitive by someone who does not see
+  sensitive items asks once, with [its own question](#marking-sensitive), which
+  already says there is no way back; Delete Permanently… asks as it always does.
+- **If the library changed fewer** than the limit after all, it answers their list and
+  the toast has its Undo: the question was asked for nothing, and nothing is lost.
+  The reverse can happen too, where a smart collection grew: then the toast has no
+  Undo though nothing was asked. Whether Undo shows follows the library's answer
+  (`Changed::can_undo`).
+- **A selection picked by hand of more items than that** (`TooMany`: a range from the
+  first tile to the last of a very large grid, say) cannot be acted on. The action
+  bar's buttons and the menu's entries stay available; pressing one changes nothing,
+  keeps the mode and the selection, and shows the toast "Too many items are selected.
+  Use Select All, or select fewer than 100000.", with the library's number.
 
 ### Marking sensitive
 
@@ -1918,7 +1966,7 @@ in the viewer's header. In the Trash, and in the Trash's viewer, it is not offer
 
 | Who | One item | A selection |
 |---|---|---|
-| Sees sensitive items on this computer | Mark as Sensitive, or on a sensitive item Mark as Not Sensitive | Mark as Sensitive unless every selected item is known to be sensitive; Mark as Not Sensitive unless every one is known not to be. After Select All, and while a range is still being read, both |
+| Sees sensitive items on this computer | Mark as Sensitive, or on a sensitive item Mark as Not Sensitive | Mark as Sensitive unless every selected item is known to be sensitive; Mark as Not Sensitive unless every one is known not to be. After Select All, and once a range has covered tiles that were not loaded, both: the app then knows those items only by name |
 | Does not | Mark as Sensitive… | Mark as Sensitive… |
 
 **For someone who sees sensitive items** nothing is asked. The items stay where they
@@ -1965,10 +2013,21 @@ other does. Its action bar has Restore and, for an admin, Delete Permanently… 
   empties the Trash ([server.md](server.md#trash)). The row above the grid shows the
   progress where Empty Trash… is, for this and for an emptying alike (3): an
   `AdwSpinner` and "Deleting… 500 of 2140", or "Deleting…" until the first batch is
-  counted. This replaces M2's "Emptying…", since the library's job does not say which
-  of the two it is. Everything [Empty Trash](#empty-trash) says of its progress, of
-  quitting meanwhile and of its two failures holds here, with "Couldn't delete the
-  selected items" for a request the library did not take.
+  counted, and throughout when the library gives no figures, as it does when every
+  item deleted is sensitive ([server.md](server.md#trash)). This replaces M2's
+  "Emptying…", since the library's job does not say which of the two it is.
+- **The tiles meanwhile.** The mode ends when "Delete" is pressed and the tiles dim
+  until the library has taken the request. Then they are ordinary tiles of the Trash
+  again, since they are still in it: each can be opened, and restored, which keeps
+  it. They leave as their batch is deleted, the grid reloading in place.
+- Everything [Empty Trash](#empty-trash) says of its progress, of quitting meanwhile
+  and of its two failures holds here, with two changes of copy. A request the library
+  did not take says "Couldn't delete the selected items". A deletion or an emptying
+  that began and then failed says "Some items in the Trash could not be deleted",
+  for the reason the progress reads "Deleting…".
+- **When the library's work ends**, well or not, the Trash's grid reloads in place,
+  so the row and the page beneath it are right though the last items deleted were
+  ones this computer does not show ([core.md](core.md#a-selection)).
 
 ### Selecting in a narrow window
 
@@ -1978,7 +2037,8 @@ other does. Its action bar has Restore and, for an admin, Delete Permanently… 
   Cancel. "1204 Selected" fits; the title is what is cut if it must be.
 - **The action bar** (2) holds icons: Mark as Triaged, Move to Trash, More Actions. In
   the Trash "Restore" and "Delete Permanently…" keep their labels and fit side by
-  side.
+  side; the row above the grid shows Empty Trash… and not the count, as it does out
+  of the mode ([The narrow window](#the-narrow-window)).
 - **The way in** is the tile's menu, on a long press (3): the header has no Select
   Items button under 500 sp. With a keyboard, Space and Ctrl+A work at any width.
 - **The questions** float over the window, their buttons one above the other when
@@ -2024,14 +2084,17 @@ A flat [grid](#a-grid) like the Inbox's, with these differences:
   0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md);
   [selection-trash](mockups/gnome/selection-trash.png) (5 to 7)). The library tells an
   admin whether the Trash holds items hidden from them
-  ([server.md](server.md#trash)): sensitive ones, on a computer that does not show
-  them. Then the count reads "214 items, and items hidden on this computer" (5). When
-  the admin sees none at all, the count reads "Items hidden on this computer", the
-  button "Empty Trash…" stays, and the page beneath is "Nothing to Show", "The Trash
-  holds only items that are hidden on this computer", with `user-trash-symbolic` (6),
-  in place of "Trash Is Empty". The question before emptying then has a second
-  sentence in its body (7): "This includes items that are hidden on this computer."
-  Someone who may not empty the Trash is told none of this.
+  ([server.md](server.md#grids)): sensitive ones, which this admin does not see. The
+  copy says "hidden items" and not where they are hidden, since an admin who was
+  never granted sensitive items sees them on no device. Then the count reads "214
+  items, and hidden items" (5). When the admin sees none at all, the count reads
+  "Hidden items", the button "Empty Trash…" stays, and the page beneath is "Nothing
+  to Show", "The Trash holds only sensitive items, which are hidden", with
+  `user-trash-symbolic` (6), in place of "Trash Is Empty". The question before
+  emptying then has a second sentence in its body (7): "This includes sensitive
+  items, which are hidden." Someone who may not empty the Trash is told none of
+  this. The row and the page are as fresh as the grid's last read, and the grid
+  reads again when an emptying or a deletion ends ([Empty Trash](#empty-trash)).
 - **A tile's menu** (5): Open, Details, Copy, Open in Another App…, Open Original in
   Another App… as anywhere, then Restore and, for an admin, Delete Permanently…
   (Delete).
@@ -2126,7 +2189,8 @@ focus goes to the grid.
   Permanently… keep working meanwhile, and an item restored before its batch is kept.
 - **When it ends** the row is as before: the button again if anything is left (an item
   trashed after the emptying began), and "Trash Is Empty" beneath the row otherwise.
-  Nothing says that it worked.
+  Nothing says that it worked. From M3 the grid reloads in place when it ends
+  (designed, not built; [A selection in the Trash](#a-selection-in-the-trash)).
 - **When it fails:** a request the library did not take says "Couldn't empty the
   Trash" in a toast, with Try Again where that can help, which does not ask again, and
   which goes when the Trash is being emptied after all. An

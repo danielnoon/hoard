@@ -660,10 +660,25 @@ pub struct SelectionState {
     pub everything: bool,
     /// The items of a range made over tiles that are not loaded are still being read.
     pub reading: bool,
+    /// A range could not be read as the person made it, and was given up (rule 3).
+    /// True until the selection next changes.
+    pub range_lost: bool,
+    /// What acting on a selection of this size takes.
+    pub size: SelectionSize,
     /// Whether the selected items are sensitive, as far as the grid knows.
     pub sensitive: SelectedSensitive,
     /// Rises with every change of what is selected: a list asks `selected_in` again.
     pub version: u64,
+}
+
+pub enum SelectionSize {
+    /// The library answers the items it changed, so the change can be undone.
+    Fits,
+    /// "Everything", of more items than a request can name: it can be changed, and
+    /// cannot be undone. An app asks first.
+    BeyondUndo,
+    /// A set of more IDs than a request can name: it cannot be acted on.
+    TooMany,
 }
 
 pub enum SelectedSensitive {
@@ -726,8 +741,18 @@ impl Selected {
    them as any range is. Until they answer, the range is held as asked: `selected_in`
    gives its positions as selected, `count` counts them, and `reading` is true. The
    reads are carried through a reload and a new order, which they were asked before.
-   A read that fails is tried again when the grid reloads and when the selection is
-   acted on.
+   - **Its ends prove it.** Both ends of a range are tiles a person pointed at, so
+     they are loaded and the core holds their IDs. The IDs read must begin with the
+     one and end with the other. When they do not, the result moved between the call
+     and the read (another device's change, or this device's own through the viewer),
+     and the positions no longer name what was pointed at: the range is given up.
+     Its tiles that were loaded at the call stay selected, by rule 2; the rest are
+     not, and `range_lost` says so.
+   - **A read that fails** is tried again once, when the selection is acted on, at
+     the same positions and under the same proof. When it fails again the range is
+     given up in the same way and the command answers `NoAnswer`.
+   - **A tile taken out of a range still being read** is remembered by its ID, which
+     the tile gave when it loaded, and stays out when the read answers.
 4. **`selected_in`** answers from what the grid holds: with a set of IDs, the loaded
    tiles whose item is in it and the ranges still being read; with everything, every
    item's position but the loaded tiles taken out. It reads nothing and waits for
@@ -741,13 +766,19 @@ impl Selected {
 7. **It lasts** through a reload, whoever asked for it, a new order, and a viewer
    opened and closed over the grid. It ends with `end_selecting`, with a new search
    text or scope, with the end of a search, and when the model is dropped.
-8. **What this device takes out of the result leaves the selection.** When a command
+8. **Its size** is `TooMany` for a set of more IDs than a request can name
+   (`hoard_api::SELECTION_IDS`), the positions still being read counted; `BeyondUndo`
+   for "everything" in a grid of more items than that; `Fits` otherwise. "Everything"
+   with more IDs taken out than a request can name is `TooMany` too
+   ([decision 0119](../decisions/0119-a-change-of-more-items-than-a-request-can-name-asks-first-and-has-no-undo.md)).
+9. **What this device takes out of the result leaves the selection.** When a command
    of this device is answered well and takes an item out of the grid (as
    [An item's state](#an-items-state) says an item leaves), that item's ID leaves the
    set.
-9. **Everything means the grid as it was last read.** `selected()` of "everything"
-   takes the grid's place or search and its present snapshot, so what the last reload
-   brought in is named and what was added since is not.
+10. **Everything means the grid as it was last read.** `selected()` of "everything"
+    takes the grid's place or search, its sort and its present snapshot, and for a
+    smart collection the query the grid was read by, so what the last reload brought
+    in is named and what was added since is not.
 
 **The commands** are the `ShellModel`'s, beside one item's, for the reason those are:
 a selection's action outlives the mode and the grid it was made in.
@@ -763,8 +794,9 @@ impl ShellModel {
     pub async fn change_selected(
         &self, of: Arc<Selected>, change: StateChange,
     ) -> Result<Arc<Changed>, StateError>;
-    /// The opposite change, for exactly the items `changed` names.
-    pub async fn undo(&self, changed: Arc<Changed>) -> Result<(), StateError>;
+    /// The opposite change, for exactly the items `changed` names. Answers how many
+    /// the library changed back. `Failed` for a `Changed` that cannot be undone.
+    pub async fn undo(&self, changed: Arc<Changed>) -> Result<u64, StateError>;
     /// Asks the library to delete a selection of the Trash for good. Answers when the
     /// library has taken the request: `ShellState::emptying` follows the work.
     pub async fn delete_selected_for_good(&self, of: Arc<Selected>) -> Result<(), StateError>;
@@ -782,12 +814,25 @@ pub struct Changed { /* … */ }
 impl Changed {
     pub fn count(&self) -> u64;
     pub fn change(&self) -> StateChange;
+    /// False when the library changed more items than a request can name, and so
+    /// answered no list of them.
+    pub fn can_undo(&self) -> bool;
+}
+
+pub enum StateError {
+    // …
+    /// A selection of more IDs than a request can name. Nothing was sent.
+    TooMany,
+    /// `result_changed`: "everything" in a smart collection whose query is another now.
+    ResultChanged,
 }
 ```
 
 - `change_selected` is `PATCH /api/items` with the selection and the change
   ([server.md](server.md#many-items-at-once)); taken while a range is still being
-  read, it waits for those reads, and answers `NoAnswer` when one fails. `undo` is the
+  read, it waits for those reads, and answers `NoAnswer` when one fails for the second
+  time (rule 3). A `Selected` whose size was `TooMany` is answered `TooMany` and
+  nothing is sent. `undo` is the
   same operation with the opposite value and the IDs the library answered.
   `delete_selected_for_good` is `POST /api/trash/delete`. `set_sensitive` is `PATCH
   /api/items/{id}`.
@@ -815,7 +860,15 @@ impl Changed {
   reads the account again and reloads every grid and count, as it does today.
   `ShellState` gains `sensitive_granted` and `shows_sensitive`, from `GET /api/me`.
 - **`ShellState::emptying`** follows a selection's deletion as it follows an emptying:
-  both are `purge` jobs.
+  both are `purge` jobs. When a `purge` job ends, well or not, the Trash's grid
+  reloads in place: its last batch may have held only items this device does not
+  see, whose notice never reaches it, and `GridState::unseen` is only as fresh as the
+  grid's last read ([server.md](server.md#grids)).
+- **A notice of many** (`items_changed` with `many`, [server.md](server.md#events))
+  names no item, so a grid cannot find its items "all loaded". A grid of a place it
+  names meets it as a notice whose items are not loaded: this device's own reloads
+  it in place, another's sets `may_have_changed`, as does this device's own under an
+  open viewer. A viewer reads its item again.
 
 **In the developer client:** `hoard-dev items-change` and `trash-delete`, each taking
 IDs or a place with `--all` and `--except`, and `--ids` on its grid command.

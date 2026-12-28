@@ -153,10 +153,11 @@ What this makes easy, what it makes hard, what must be watched.
 | [0109](0109-the-cores-grid-holds-the-selection.md) | The core's grid holds the selection; changes 0015 | Accepted |
 | [0110](0110-a-change-over-many-items-is-one-request-and-one-write.md) | A change over many items is one request and one write | Accepted |
 | [0111](0111-the-library-answers-what-it-changed-and-undo-reverses-exactly-that.md) | The library answers what a bulk change changed, and Undo reverses exactly that | Accepted |
-| [0112](0112-every-action-of-a-selection-that-destroys-nothing-has-an-undo.md) | Every action of a selection that destroys nothing has an Undo, for as long as its toast stays | Accepted |
+| [0112](0112-every-action-of-a-selection-that-destroys-nothing-has-an-undo.md) | Every action of a selection that destroys nothing has an Undo, for as long as its toast stays | Accepted; narrowed by 0119 |
 | [0113](0113-a-plain-click-toggles-a-tile-while-items-are-selected.md) | While items are selected, a plain click toggles the tile | Accepted |
 | [0114](0114-anyone-who-may-triage-marks-items-sensitive.md) | Anyone who may triage marks items sensitive, and is asked first when they will not see them again | Accepted |
 | [0115](0115-a-tile-shows-that-its-item-is-sensitive.md) | A tile shows that its item is sensitive, to someone who sees sensitive items | Accepted |
 | [0116](0116-the-switch-that-shows-sensitive-items-is-designed-with-marking-them.md) | GNOME's switch that shows sensitive items is designed with marking them | Accepted |
 | [0117](0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md) | The library tells an admin when the Trash holds items they do not see | Accepted |
 | [0118](0118-the-librarys-owner-is-granted-sensitive-items-from-the-start.md) | The library's owner is granted sensitive items from the start | Accepted |
+| [0119](0119-a-change-of-more-items-than-a-request-can-name-asks-first-and-has-no-undo.md) | A change of more items than a request can name asks first and has no Undo | Accepted |

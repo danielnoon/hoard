@@ -133,20 +133,22 @@ The owner's answers of 2026-12-28, each a decision record, each written into
 
 Approved by the owner, 2026-12-28.
 
-The ten questions are answered and recorded. Read on 2026-12-28 in libadwaita 1.10.0's
-source (`src/adw-sidebar.c`) and GTK's and Files' `main`: `AdwSidebar` has
-`setup_drop_target` with `drop`, `drop-enter` and `drop-value-loaded` per row, a
-`menu-model` with `setup-menu`, `drag-motion-activate` at 500 ms, no drag source, no
-drop between rows and no accessor for its rows; a section's heading is a `GtkLabel`
-beside the section's `suffix` widget and takes no click; `GtkGridView` has no drop
-position or insertion mark, and scrolls by itself within 30 px of its edge during a
-drag; its rubber band can begin on an item, which Files works around by turning it off
-while an item is pressed (GTK issue 5670); a `GtkDragSource` offers copy alone unless
-told otherwise, and Shift asks for a move on Wayland and X11; an inner drop target
-takes a drop before an outer one, and whose action shows while hovering was not
-confirmed. These go into "Findings this rests on" in step 4.
+Done: the ten answers (0129 to 0138) and four more asked while writing (0139 to 0142:
+a drop that reorders has an Undo and a key none; the collection shown has its menu on
+the path bar; the Trash's row takes dropped items; the chooser can make a collection).
+The shared rules are in `interaction.md` ("Collections"), the screens in
+`gnome-screens.md` ("Collections", with what it touches elsewhere, "Not confirmed" and
+"Findings this rests on"), the asks in `server.md` ("Arranging, and filing many") and
+`core.md` ("Collections"), issue #241 in `gnome-screens.md`, `core.md` and
+`android-screens.md`, and the build slices in the roadmap (tracks
+`server-collections`, `core-collections`, `gnome-collections`). `m3-collections` is
+deleted. Plan steps 1 to 4 and 6 to 8 are done.
+
+In progress: step 5, the eight `collections-*` mockups, drawn by a subagent from the
+text and not yet checked or committed.
 
 ## Next step
 
-Plan step 4: the shared rules in `interaction.md` and the screens in `gnome-screens.md`,
-then the mockups (step 5).
+Check each `collections-*.png` against `gnome-screens.md`, commit them with the
+regenerated `index.html`, publish the gallery to the owner's review page (step 9) and
+ask for the design's approval; then `finish-slice`.

@@ -258,7 +258,7 @@ async fn desktop(harness: &Harness, expiry: Option<i64>) -> Desktop {
 async fn desktop_with(harness: &Harness, taps: Taps) -> Desktop {
     let dir = Scratch::new();
     let open = Arc::new(AtomicUsize::new(0));
-    let gate = GatedClient::new(Arc::new(ReqwestHttpClient::unix_socket(&harness.socket)));
+    let gate = GatedClient::new(support::local(&harness.socket));
     let links = Arc::new(Mutex::new(Vec::new()));
     let tap = Tap {
         fail_first: std::sync::atomic::AtomicBool::new(taps.fail_first),

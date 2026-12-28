@@ -73,6 +73,18 @@ fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
+/// The client of the server's local endpoint, as the desktop makes it: over its socket, or on
+/// Windows its pipe.
+pub fn local(endpoint: &std::path::Path) -> Arc<dyn HttpClient> {
+    #[cfg(unix)]
+    return Arc::new(ReqwestHttpClient::unix_socket(endpoint));
+    #[cfg(windows)]
+    {
+        use hoard_core::http::{LocalHttpClient, PipeServer};
+        Arc::new(LocalHttpClient::named_pipe(endpoint, PipeServer::SameUser))
+    }
+}
+
 /// A server on the test's runtime. [`Harness::start`] opens its network listener on a free
 /// port; [`Harness::local_only`] leaves it closed.
 pub struct Harness {
@@ -141,7 +153,7 @@ impl Harness {
 
     /// The owner's client, over the local socket.
     pub fn owner(&self) -> ApiClient {
-        ApiClient::local(Arc::new(ReqwestHttpClient::unix_socket(&self.socket)))
+        ApiClient::local(local(&self.socket))
     }
 
     pub fn tcp(&self) -> Arc<dyn HttpClient> {
@@ -342,7 +354,7 @@ pub struct Counting {
 
 impl Counting {
     pub fn new(socket: &std::path::Path) -> Counting {
-        let gate = GatedClient::new(Arc::new(ReqwestHttpClient::unix_socket(socket)));
+        let gate = GatedClient::new(local(socket));
         Counting {
             inner: gate.clone(),
             gate,

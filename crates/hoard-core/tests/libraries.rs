@@ -11,7 +11,7 @@ use hoard_core::api::{ApiClient, ClientError};
 use hoard_core::http::testing::{HANG, MemoryHttpClient, Route, ScriptedServer};
 use hoard_core::http::{
     HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead, OpenResponse,
-    ReqwestHttpClient, StreamTimeouts,
+    StreamTimeouts,
 };
 use hoard_core::libraries::{
     BUNDLED_ID, CodeKind, HoardCore, LibrariesListener, LibrariesState, LibraryError, LibraryRole,
@@ -444,7 +444,7 @@ async fn the_bundled_library_is_first_has_no_token_and_cannot_be_forgotten() {
             tcp,
             store_secrets,
             store_dir,
-            Some(Arc::new(ReqwestHttpClient::unix_socket(&socket))),
+            Some(support::local(&socket)),
             None,
         )
     })

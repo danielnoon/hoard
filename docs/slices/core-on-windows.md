@@ -153,10 +153,15 @@ there, and read the `windows` job itself. Before a push it may type-check one cr
 
 ## State
 
-Approved by the owner, 2026-12-28.
+Approved by the owner, 2026-12-28. Steps 1 to 5's code is written; it passes on Linux and
+type-checks for `x86_64-pc-windows-gnu`. Nothing has run on Windows yet, and the documents
+are not brought up to date.
 
-Nothing is built.
+- `cancel` in `hoard-pipe` is not in the plan. Dropping mio's pipe cancels a read and not a
+  write (its source, 1.2.5), so a request given up on while it is written would keep its
+  connection until the server had read all of it. The test for that is in
+  `tests/local_pipe.rs`; it is pushed once before the fix, to see it fail.
 
 ## Next step
 
-The implementer begins at step 1.
+Read the `windows` job, fix what it finds, then the documents.

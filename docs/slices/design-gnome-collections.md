@@ -78,7 +78,7 @@ No implementer: the orchestrator does this with the owner.
    made here", with the toolkit read at its source for drag and drop.)
 2. Write each answer as a decision record and into `interaction.md`, in the commit
    `Plan slice design-gnome-collections` with this file. (Done.)
-3. Push; open the track's draft pull request.
+3. Push; open the track's draft pull request. (Done: pull request 393.)
 4. Write the shared rules in `interaction.md` and the screens in `gnome-screens.md`,
    in sections of this slice's own, touching the selection's and the details' text only
    where a sentence there defers to this slice. `design-gnome-items` writes into the
@@ -131,7 +131,7 @@ The owner's answers of 2026-12-28, each a decision record, each written into
 
 ## State
 
-Not yet approved by the owner.
+Approved by the owner, 2026-12-28.
 
 The ten questions are answered and recorded. Read on 2026-12-28 in libadwaita 1.10.0's
 source (`src/adw-sidebar.c`) and GTK's and Files' `main`: `AdwSidebar` has
@@ -148,4 +148,5 @@ confirmed. These go into "Findings this rests on" in step 4.
 
 ## Next step
 
-The owner's approval of this plan; then step 3 (push, draft pull request) and step 4.
+Plan step 4: the shared rules in `interaction.md` and the screens in `gnome-screens.md`,
+then the mockups (step 5).

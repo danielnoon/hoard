@@ -120,4 +120,23 @@ the production grace of 3 s is not exercised.
 
 ## Next step
 
-Take the review's findings, then close.
+One round of fixes from the review (all low), then the orchestrator closes:
+
+1. The grace is counted from the stop's deadline, not from when the last job was written
+   down: `timeout_at(deadline + grace)` in `drain`. Test it if it can be shown without a
+   fixed wait; else say so in the report.
+2. `Jobs::stop`'s doc and server.md, "Stopping", say what a cut leaves: one database write
+   or one call already on a blocking thread, which may be the thumbnails of a whole batch.
+   `Jobs::stop` claims this of steps only: a dropped job's own blocking call is not
+   waited for.
+3. `Job::ended`'s doc and server.md, "Finishing": the job runs again after the next stop
+   or start, unless the server crashes first while the job was at its last attempt; then
+   recovery fails it and the ready sweep refuses its item (#395).
+4. `finish`: the time recorded for the ending is read at each try; `Retrying.at` stays.
+5. `not_stored` logs "could not be hashed or moved into the blob store".
+6. Tests: on a manual clock, a failed finishing write is not tried again before its delay
+   (a sentinel, as the backoff test does); a retry's own write that fails is tried again
+   (a trigger on `jobs` can fail it); a panic in a step resumes in the job, which is
+   retried; a step begun after a cut is `Failure::stopped`; an upload whose file vanishes
+   between hashing and placing is answered `internal` and its row is gone (hold a
+   `Removal`, wait for `waiting().pins == 1`, delete the file, drop the removal).

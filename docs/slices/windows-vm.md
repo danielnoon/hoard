@@ -176,9 +176,11 @@ The owner's, 2026-12-28, all written into
 
 ## State
 
+Approved by the owner, 2026-12-28.
+
 Planned. `swtpm` is installed, and the command line in step 2 started and quit cleanly
 on 2026-12-28 (2 GB of memory, no window, no Windows).
 
 ## Next step
 
-The owner approves the plan; then the implementer begins at step 1.
+The implementer begins at step 1.

@@ -67,7 +67,7 @@ in its own session; how many run at once is the owner's call.
 |---|---|---|
 | `design-gnome-selection` | `design-gnome-selection`, `design-gnome-selection-edits` | nothing |
 | `design-gnome-organising` | `design-gnome-collections`, `design-gnome-tags`, `design-gnome-search-building` | `design-gnome-selection` |
-| `design-gnome-items` | `design-gnome-pages`, `design-gnome-image-edits`, `design-gnome-slideshows` | `design-gnome-selection` |
+| `design-gnome-items` | `design-gnome-pages`, `design-gnome-files`, `design-gnome-image-edits`, `design-gnome-slideshows` | `design-gnome-selection` |
 | `design-gnome-library` | `design-gnome-library-settings`, `design-gnome-fields`, `design-gnome-libraries`, `design-gnome-moving-in` | nothing |
 | `server-selection` | `grid-answers`, `change-items`, `delete-items`, `edit-items` | `design-gnome-selection`, `backlog-server` |
 | `core-selection` | `vm-selection`, `vm-selection-commands`, `vm-selection-edits` | `server-selection`, `backlog-core` |
@@ -114,9 +114,13 @@ Approving it cuts the slices that build it.
 - [ ] `design-gnome-search-building` (after `design-gnome-tags`): the chips builder,
   suggested values, saving a search as a collection, searching inside a smart collection,
   and whether the Trash can be searched. Takes issues #84 and #101.
-- [ ] `design-gnome-pages` (after `design-gnome-selection`): items of several files: adding
-  as one, combining, splitting, attaching, versions, and the paged viewer.
-- [ ] `design-gnome-image-edits` (after `design-gnome-pages`): rotate and crop.
+- [ ] `design-gnome-pages` (after `design-gnome-selection`): items of several pages: adding
+  files as one item, the paged viewer, the grid of an item's pages, ordering, combining
+  and splitting.
+- [ ] `design-gnome-files` (after `design-gnome-pages`): attaching files to an item, a
+  page's versions and their switcher, and a version added to an item that is ready. Split
+  from `design-gnome-pages` on 2026-12-28.
+- [ ] `design-gnome-image-edits` (after `design-gnome-files`): rotate and crop.
 - [ ] `design-gnome-slideshows` (after `design-gnome-selection`): playing a place, a search
   or a selection, and what a collection remembers of it.
 - [ ] `design-gnome-library-settings`: the library's name, users, roles, invites, devices,

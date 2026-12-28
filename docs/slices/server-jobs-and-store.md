@@ -22,17 +22,17 @@ database closes.
   refunded (a test in `jobs::tests`).
 - [x] #197: a stop while a finishing write waits for its next try returns without that
   wait (a test in `jobs::tests`, on a manual clock that never moves).
-- [ ] #264: with a `Removal` held, a commit of an upload that cannot be hashed is
+- [x] #264: with a `Removal` held, a commit of an upload that cannot be hashed is
   answered, so the hashing comes before the pin (a test in `tests/ingest.rs`: a second
   hard link to the upload's file makes hashing refuse it).
-- [ ] #264: `convert` hashes its staged file before it takes the pin (read in the code).
+- [x] #264: `convert` hashes its staged file before it takes the pin (read in the code).
 - [x] #265: a stop whose deadline passes while a job's step waits returns only after the
   step has finished, when it finishes within the grace (a test in `jobs::tests`).
 - [x] #265: a step still running after the grace is cut before the stop returns (a test
   in `jobs::tests`, with a short grace).
 - [x] `purge`, `reconcile` and `probe` spawn no task of their own: each uses
   `Context::step` (`grep -n 'tokio::spawn'` in the three files finds only tests).
-- [ ] server.md says all of this.
+- [x] server.md says all of this.
 
 ## Out of scope
 
@@ -110,8 +110,8 @@ Owner, 2026-12-28, written into server.md, "Jobs":
 
 ## State
 
-Approved by the owner, 2026-12-28. Steps 1 and 2 are built.
+Approved by the owner, 2026-12-28. All four steps are built.
 
 ## Next step
 
-Step 3 of the plan.
+The orchestrator checks and reviews the slice.

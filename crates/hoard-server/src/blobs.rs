@@ -126,6 +126,16 @@ pub struct Stored {
     pub size: u64,
 }
 
+/// A file outside the store that has been hashed and is on disk ([`BlobStore::hash`]),
+/// for [`BlobStore::place`] to move in.
+#[derive(Debug)]
+pub struct Hashed {
+    path: PathBuf,
+    stored: Stored,
+    /// The file's own, given back to it when it cannot be moved in.
+    permissions: fs::Permissions,
+}
+
 /// Why the blob store could not be opened.
 #[derive(Debug)]
 pub struct OpenError {
@@ -359,7 +369,7 @@ impl Inner {
     /// When this returns `Ok` the blob survives a power cut.
     ///
     /// `source` must be on the same filesystem as the store; otherwise this fails with
-    /// [`io::ErrorKind::CrossesDevices`], the one error [`Inner::adopt`] falls back on.
+    /// [`io::ErrorKind::CrossesDevices`], the one error [`Inner::store`] falls back on.
     fn place(&self, source: &Path, id: &BlobId) -> io::Result<()> {
         let file = platform::open_to_sync(source)?;
         // A stored blob is never written again.
@@ -387,11 +397,10 @@ impl Inner {
         sync_dir(&self.shard(id))
     }
 
-    /// Stores the file at `source` by moving it. Only a regular file with no other name
-    /// qualifies: a symlink would be stored as a link, and another name for the file
-    /// would go on reaching the stored blob. A failure leaves the file as it was, its
-    /// mode included, unless the blob was already moved in.
-    fn adopt(&self, source: &Path) -> io::Result<Stored> {
+    /// Hashes the file at `source` once it is on disk, for [`Inner::store`] to move in.
+    /// Only a regular file with no other name qualifies: a symlink would be stored as a
+    /// link, and another name for the file would go on reaching the stored blob.
+    fn hash(&self, source: &Path) -> io::Result<Hashed> {
         let metadata = fs::symlink_metadata(source)?;
         if !metadata.is_file() || !platform::has_one_name(source, &metadata)? {
             return Err(io::Error::new(
@@ -402,28 +411,41 @@ impl Inner {
                 ),
             ));
         }
-        let stored = self.adopt_file(source);
-        if stored.is_err() {
-            // `place` makes the file read-only before it knows it can move it. Nothing
-            // to restore, and nothing to report, when the file is already gone.
-            let _ = fs::set_permissions(source, metadata.permissions());
-        }
-        stored
+        platform::open_to_sync(source)?.sync_all()?;
+        let mut hasher = blake3::Hasher::new();
+        let size = hasher.update_reader(File::open(source)?)?.count();
+        Ok(Hashed {
+            path: source.to_owned(),
+            stored: Stored {
+                id: BlobId::from(hasher.finalize()),
+                size,
+            },
+            permissions: metadata.permissions(),
+        })
     }
 
-    fn adopt_file(&self, source: &Path) -> io::Result<Stored> {
-        let mut file = File::open(source)?;
-        let mut hasher = blake3::Hasher::new();
-        let size = hasher.update_reader(&mut file)?.count();
-        drop(file);
-        let id = BlobId::from(hasher.finalize());
-        match self.place(source, &id) {
-            Ok(()) => Ok(Stored { id, size }),
+    /// Stores a hashed file by moving it, or by copying it when it is on another
+    /// filesystem. A failure leaves the file as it was, its mode included, unless the
+    /// blob was already moved in.
+    fn store(&self, hashed: Hashed) -> io::Result<Stored> {
+        let Hashed {
+            path,
+            stored,
+            permissions,
+        } = hashed;
+        let placed = match self.place(&path, &stored.id) {
+            Ok(()) => Ok(stored),
             Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
-                self.adopt_by_copy(source)
+                self.adopt_by_copy(&path)
             }
             Err(error) => Err(error),
+        };
+        if placed.is_err() {
+            // `place` makes the file read-only before it knows it can move it. Nothing
+            // to restore, and nothing to report, when the file is already gone.
+            let _ = fs::set_permissions(&path, permissions);
         }
+        placed
     }
 
     /// Stores the file at `source` by copying it into the store's own filesystem first,
@@ -519,11 +541,31 @@ impl BlobStore {
     /// Stores the file at `path` as a blob by moving it: it is hashed, then renamed into
     /// the store, or removed when the blob is already there. The file must be on the
     /// library's filesystem for the move to cost nothing (it is copied otherwise) and
-    /// must not change while this runs.
+    /// must not change while this runs. It is [`BlobStore::hash`] and
+    /// [`BlobStore::place`] in a row, for a file small enough to hash under a [`Pin`].
     pub async fn adopt(&self, path: &Path) -> Result<Stored, Error> {
         let inner = self.inner.clone();
         let path = path.to_owned();
-        blocking(move || inner.adopt(&path)).await
+        blocking(move || inner.store(inner.hash(&path)?)).await
+    }
+
+    /// Makes the file at `path` durable and hashes it, for [`BlobStore::place`] to move
+    /// in: the part of storing it that takes as long as the file is large, and needs no
+    /// [`Pin`]. Moves nothing and leaves the file's mode alone. Refuses anything but a
+    /// regular file with one name. The file must not change until it is placed.
+    pub async fn hash(&self, path: &Path) -> Result<Hashed, Error> {
+        let inner = self.inner.clone();
+        let path = path.to_owned();
+        blocking(move || inner.hash(&path)).await
+    }
+
+    /// Stores a hashed file as a blob by moving it, or removes it when the blob is already
+    /// there. It is copied when it is not on the store's filesystem. Called under the
+    /// store's [`Pin`], held until the row that names the blob is written. A failure leaves
+    /// the file with the mode it had, unless the blob was already moved in.
+    pub async fn place(&self, hashed: Hashed) -> Result<Stored, Error> {
+        let inner = self.inner.clone();
+        blocking(move || inner.store(hashed)).await
     }
 
     /// Causes the next [`BlobStore::adopt`] (or finish) to fail right after renaming the

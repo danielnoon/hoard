@@ -4,6 +4,7 @@ mod support;
 
 use std::fs;
 
+use hoard_server::blobs::{BlobId, BlobStore};
 use hoard_server::{ServeOptions, Server, StartError};
 use support::{Scratch, TestServer};
 
@@ -73,4 +74,29 @@ async fn the_store_is_open_before_the_socket_is() {
     .unwrap_err();
     assert!(matches!(error, StartError::Endpoint(_)), "{error}");
     assert!(library.join("blobs/b3/00").is_dir());
+}
+
+#[tokio::test]
+async fn hashing_moves_nothing_and_placing_stores_the_file() {
+    let scratch = Scratch::new();
+    let store = BlobStore::open(scratch.path()).unwrap();
+    let source = scratch.path().join("upload");
+    fs::write(&source, b"hashed, then placed").unwrap();
+    let permissions = fs::metadata(&source).unwrap().permissions();
+    let id = BlobId::of(b"hashed, then placed");
+
+    // Needs no pin: a removal is held meanwhile.
+    let removal = store.removal().await;
+    let hashed = store.hash(&source).await.unwrap();
+    drop(removal);
+    assert_eq!(fs::read(&source).unwrap(), b"hashed, then placed");
+    assert_eq!(fs::metadata(&source).unwrap().permissions(), permissions);
+    assert_eq!(store.local_path(&id), None);
+
+    let _pin = store.pin().await;
+    let stored = store.place(hashed).await.unwrap();
+    assert_eq!((stored.id, stored.size), (id, 19));
+    assert!(!source.exists());
+    let path = store.local_path(&id).expect("the blob is stored");
+    assert_eq!(fs::read(path).unwrap(), b"hashed, then placed");
 }

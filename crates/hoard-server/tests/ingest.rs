@@ -1169,6 +1169,33 @@ async fn a_failed_post_adopt_commit_keeps_the_upload_and_reuses_the_blob_on_retr
 }
 
 #[tokio::test]
+async fn a_commit_hashes_its_uploads_before_it_pins_the_store() {
+    let server = TestServer::start().await;
+    let owner = Client::owner(&server);
+    let upload = owner
+        .upload(&media(b"two names"), &[("filename", "two.png")])
+        .await;
+    // A file with a second name is refused by the hashing.
+    let file = server.upload_file(&upload);
+    let second_name = file.with_file_name("second-name");
+    std::fs::hard_link(&file, &second_name).unwrap();
+
+    // While a removal is held no pin is given, so an answer is given without one.
+    let removal = server.state().blobs.removal().await;
+    let body = json!({"uploads": [upload]});
+    let reply = tokio::time::timeout(HANG, owner.commit(body.clone()))
+        .await
+        .expect("the commit was answered while a removal held the gate");
+    error(&reply, 500, "internal");
+    drop(removal);
+
+    // The upload is still there, and commits once its file has one name.
+    std::fs::remove_file(&second_name).unwrap();
+    let retry = owner.commit(body).await;
+    assert_eq!(retry.status, 201, "{retry:?}");
+}
+
+#[tokio::test]
 async fn a_post_rename_adopt_failure_forgets_only_that_upload_and_keeps_earlier_ones() {
     let server = TestServer::start().await;
     let owner = Client::owner(&server);

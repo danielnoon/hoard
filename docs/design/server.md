@@ -8,7 +8,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>] [--stop-when-stdin-closes]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, [copying](#migrations) a database that already holds a library first, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired and pruning old [pairing codes](auth.md#pairing), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT, on Windows Ctrl-C or Ctrl-Break, or, with `--stop-when-stdin-closes`, until its standard input closes (owner, 2026-12-28, on every system: how the [Windows app](windows.md#starting-and-watching-the-server) stops it). With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests, in-flight commits, [deletes of an item for good](#trash) and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, its copy before migrating, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, SQLite unable to write the database, or SQLite unable to open it while the permissions of its directory or of its `-wal`, `-shm` or database file stop it being written); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>] [--stop-when-stdin-closes]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, [copying](#migrations) a database that already holds a library first, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired and pruning old [pairing codes](auth.md#pairing), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT, on Windows Ctrl-C or Ctrl-Break, or, with `--stop-when-stdin-closes`, until its standard input closes (owner, 2026-12-28, on every system: how the [Windows app](windows.md#starting-and-watching-the-server) stops it). With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests, in-flight commits, [deletes of an item for good](#trash) and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, gives a [step](#jobs) a dropped job began up to three seconds more (`STEP_GRACE`), queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, its copy before migrating, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, SQLite unable to write the database, or SQLite unable to open it while the permissions of its directory or of its `-wal`, `-shm` or database file stop it being written); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
 | `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory, or on Windows the library's [pipe](#on-windows), unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket (`NotFound` or `ConnectionRefused`) it says so and exits non-zero; any other socket error (such as permission denied or a path too long) or a server that does not answer within ten seconds (`invite::TIMEOUT`) prints that error; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
@@ -199,16 +199,19 @@ store; it needs the library's lock and no database.
   none rename identical bytes to the same name, and the later rename atomically replaces
   the earlier, so the name is never without a whole file and a reader that had opened
   the first keeps it. Either way one file remains and no staging file is left.
-- **Adopting.** `BlobStore::adopt(path)` hashes a file that is already in the library
-  directory (a finished upload, say) and moves it into the store with the same sequence,
-  without copying the bytes; the source is gone afterwards, whether or not the blob was
-  already stored. The file must be a regular file with one name (a symlink or a file
-  with another hard link is refused as invalid input, since the stored blob would
-  stay reachable through the other name) and must not change while this runs. A
-  failed adopt leaves the file with the mode it had, unless the blob was already
-  moved in before the error. If the move crosses
-  filesystems (a `blobs/` that is a mount of its own) the bytes are copied in and the
-  source removed.
+- **Adopting.** A file that is already in the library directory (a finished upload, say)
+  is stored in two parts, so that what takes long for a large file is done without the
+  [gate](#blob-store). `BlobStore::hash(path)` makes the file durable and hashes it, and
+  gives a `Hashed`; it moves nothing, leaves the file's mode alone and needs no `Pin`.
+  The file must be a regular file with one name (a symlink or a file with another hard
+  link is refused as invalid input, since the stored blob would stay reachable through
+  the other name) and must not change until it is placed. `BlobStore::place(hashed)`,
+  called under a `Pin`, moves it into the store with the same sequence as a writer's
+  file, without copying the bytes; the source is gone afterwards, whether or not the
+  blob was already stored. A failed place leaves the file with the mode it had, unless
+  the blob was already moved in before the error. If the move crosses filesystems (a
+  `blobs/` that is a mount of its own) the bytes are copied in, under the pin, and the
+  source removed. `BlobStore::adopt(path)` is the two in a row.
 - **Reading.** `BlobStore::read(id)` gives `None` for an ID nothing is stored under, or a
   `BlobReader` with the blob's `size()`. `range(start..end)` gives the bytes from
   `start` up to, not including, `end` as an `AsyncRead` that knows its `len()`; the empty
@@ -254,7 +257,7 @@ store; it needs the library's lock and no database.
 
 `hoard_server::blobs` is the only code that knows a blob is a file on local disk, as
 `local_endpoint` is for the socket: its types hide paths, and a caller holds a `BlobId`,
-a `BlobWriter` or a `BlobReader`. When a second backend is wanted the module's operations
+a `BlobWriter`, a `Hashed` or a `BlobReader`. When a second backend is wanted the module's operations
 become a trait with the local disk as its first implementation; until then a trait would
 only be a generic parameter on everything that uses the store (owner's choice,
 2026-12-08).
@@ -268,7 +271,7 @@ temporary copy here and the callers would not change.
 ### What the code around the store must hold to
 
 - **The file is stored before the row that names it commits.** An item's version row is
-  written after `finish` or `adopt` returns, in the transaction that creates the item. A
+  written after `finish` or `place` returns, in the transaction that creates the item. A
   blob with no row is harmless leftover, which the [reconcile](#jobs) job finds;
   a row with no blob is a bug.
 - **Whether a blob may be removed is decided against the database**, by the `purge` and
@@ -279,9 +282,9 @@ temporary copy here and the callers would not change.
   removed under it. The store's [gate](#blob-store) keeps the two apart (owner's choice,
   2026-12-09, over having the commit's write check that each file is still there, which
   would lose that upload; [decision
-  0049](../decisions/0049-the-trash-is-emptied-by-a-job-behind-a-gate.md)): a [commit](#the-commit) holds a `Pin` from before its first
-  adopt until its write has returned, and whatever removes blobs holds a `Removal` while
-  it decides which to remove, deletes their rows and removes their files, one batch (or
+  0049](../decisions/0049-the-trash-is-emptied-by-a-job-behind-a-gate.md)): a [commit](#the-commit) holds a `Pin` from before it places
+  its first file until its write has returned, hashing its files before it takes it, and
+  whatever removes blobs holds a `Removal` while it decides which to remove, deletes their rows and removes their files, one batch (or
   one folder) at a time. Code that stores bytes for a row it is about to write does the
   same as the commit (the tests' `TestServer::add_item` does). One server has the
   library, so a lock in memory covers every writer. The gate is taken before the
@@ -314,7 +317,7 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   judges each page's default version against [the set](#the-set) (`formats::judge`;
   attachments are not judged): a version the store has no local file for, one `ffprobe`
   cannot read, or one that is neither in the set nor convertible [refuses](#from-a-file-to-a-ready-item)
-  the item. A refused item is deleted in a task of its own, as one of `purge`'s batches
+  the item. A refused item is deleted in a step (`Context::step`), as one of `purge`'s batches
   is: take the store's `Removal`; in one write `items::refuse` deletes the item, still
   processing, and the `blobs` rows nothing else names (`purge::delete_items`), and keeps
   its `refused_items` row, `not_media` for a file `ffprobe` refused or that is neither
@@ -330,7 +333,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   which looks again that the item is there without one; a cover that cannot be taken out
   or stored is logged, and the item goes on without it. In the same write it sets
   `versions.convertible` (migration `0019-originals`) on each default version it
-  judged: 1 for a convertible file, 0 otherwise. For a ready item, which it never
+  judged: 1 for a convertible file, 0 otherwise. That write and its notice are a step
+  too. For a ready item, which it never
   judges, it then publishes `items_changed` with `device: null` when it changed
   anything; for a processing one it publishes nothing of its own (below). The write
   that ends it, when it fails for good (a missing `ffprobe`, its last attempt) and the
@@ -367,8 +371,9 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   over 24 hours is killed and fails it for good, since starting a film that slow over
   would not end sooner; one that fails fails it for good with its last line of errors. The staged file is removed on every way out, and a job
   dropped at the stop deadline kills `ffmpeg` and leaves it to the next opening. It
-  then stores the conversion: it takes the store's `Pin`, writes a picture's bytes
-  through a `BlobWriter` or moves the staged file into the store (`BlobStore::adopt`),
+  then stores the conversion: it hashes a staged file (`BlobStore::hash`), takes the
+  store's `Pin`, writes a picture's bytes through a `BlobWriter` or moves the staged file
+  into the store (`BlobStore::place`),
   and holds the pin through one write that, only if the page still has no original and
   the item is processing, records the blob, sets the version it converted `is_default =
   0, is_original = 1`, and adds the conversion as the page's default version (kind,
@@ -432,8 +437,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   `until` and the asking device (owner's choice, 2026-12-09, over deleting every trashed
   item in the request's own write, which would hold every other write for seconds in a
   large Trash). It counts the ready items trashed at or before `until` that are not
-  sensitive (the total), then works in batches of at most 500 (`purge::BATCH`), each in a task of its own, so that a job
-  dropped at the stop deadline still finishes the batch it began: take the store's
+  sensitive (the total), then works in batches of at most 500 (`purge::BATCH`), each a
+  step (`Context::step`), so that a job dropped at the stop deadline still finishes the batch it began: take the store's
   `Removal`; in one write, `purge::batch` deletes the oldest 500 such items (by
   `trashed_at`, then ID, read from the Trash's index, which holds ready items only; once
   the ready ones run short, the batch is filled with processing ones, read from their
@@ -482,8 +487,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   hold, put back or expire, or a thumbnail it cannot delete, is
   logged and counted, and the run goes on; at the end a count above 0 fails the run as
   retryable. A folder (or `held/`) it cannot list, or rows it cannot read, fail it at
-  once. Each folder, and the deleting of held files, runs in a task of its own, as each of
-  `purge`'s batches does, so that a job dropped at the stop deadline holds the gate until
+  once. Each folder, and the deleting of held files, is a step (`Context::step`), as each of
+  `purge`'s batches is, so that a job dropped at the stop deadline holds the gate until
   the moves and removals of the step it began have finished. It does not hash files against their names (verifying
   them is an issue). `Server::open` enqueues it after recovering the jobs, and
   `Server::run` every 24 hours (`RECONCILE_EVERY`), both with
@@ -522,7 +527,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   `events::Notice` to publish: `Items(ItemsChange)` or `Refused(Refusal)`, which the
   runner hands to `Events::notice`).
   If that write fails, it alone is tried again, not the job's work: five tries in all,
-  waiting between them as between attempts and cut short by a stop. When all fail, the
+  waiting between them as between attempts (`ENDING_TRIES`; a stop ends the wait and
+  leaves one more try). The job keeps its slot meanwhile. When all fail, the
   row stays `running`, the job's slot is free again, nothing is published, and the job
   is queued again when the server stops or next starts (owner's choice, 2026-12-28, over
   failing the job, whose item the ready sweep would refuse though its file was read).
@@ -570,7 +576,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   between steps. Nor is a step a job runs in a task of its own (`Context::step`):
   `purge` finishes the batch, `reconcile` the folder, and `probe` the refusal or the
   write it began. The stop waits for such a step up to three seconds past the deadline
-  (`STEP_GRACE`), then cuts it at its next await, before the database closes (owner's
+  (`jobs::STEP_GRACE`), then cuts it at its next await, before the database closes: a
+  database write already begun still commits, and one file operation finishes (owner's
   choice, 2026-12-28; the GNOME app kills a server 15 seconds after telling it to stop).
   The step may land after the job is written down as requeued. That is safe because running any of them
   again does the same (a purged batch is not found again, and a probe run again finds
@@ -2447,7 +2454,7 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
   boundary's refusals included, except OPTIONS's, which sets its own, and refuses a
   request without it, OPTIONS excepted, with 412 before it reaches the boundary.
 - A finished upload's bytes are at `Uploads::path`, for the commit's
-  `BlobStore::adopt` ([Ingest](#ingest)).
+  `BlobStore::hash` and `place` ([Ingest](#ingest)).
 - The protocol's small parts (header numbers, the metadata check, base64 for that
   check, the date) are in `api::tus`, with no dependency.
 
@@ -2517,13 +2524,16 @@ The steps, in this order:
    commits naming the same uploads cannot each wait for the other, and hold the claims to
    the end. Read the rows and offsets again, now that nothing is writing them, and refuse
    as in step 2.
+   Then **hash** the file of every upload whose row carries no `blob_id`, in order
+   (`BlobStore::hash`), before the pin, so that a large file holds up no other commit or
+   delete.
 4. **Pin** the blob store (`BlobStore::pin`), so that no blob is removed until the write
    in step 5 has returned, then for each upload in order: if its row already carries
    `blob_id` from an earlier failed commit, reuse that stored blob (checking its file is
-   still in the store); otherwise **adopt** its file into the blob store
-   (`BlobStore::adopt`) and immediately record `blob_id` on the upload row (`rows::set_blob`)
-   while the pin is held (owner's choice, 2026-12-14, issue #96). If an adopt fails before
-   `blob_id` is recorded (or `set_blob` fails), delete only that upload's row when its
+   still in the store); otherwise **place** its hashed file in the blob store
+   (`BlobStore::place`) and immediately record `blob_id` on the upload row (`rows::set_blob`)
+   while the pin is held (owner's choice, 2026-12-14, issue #96). If hashing or placing
+   fails before `blob_id` is recorded (or `set_blob` fails), delete only that upload's row when its
    file is no longer in `uploads/` (`forget`); uploads whose `blob_id` was already
    recorded stay recoverable, and `internal` is answered.
 5. **One write** (`ingest::commit`, through `write_and_publish`): look for a match when
@@ -2905,7 +2915,10 @@ state.database.write(move |tx| tags::delete(tx, id)).await?;
    is long, and return `Failure::retry` for what may pass, `Failure::permanent` for what
    will not, and `Failure::stopped` when it gives up because `is_stopping()`. A
    `db::Error` converts into a retryable failure. Make running it twice the same as
-   running it once.
+   running it once. Work that must not be left half-done when the job is dropped at the
+   stop deadline, such as a write with the files it removes or the notice it publishes,
+   goes in `context.step(...)`, never in a `tokio::spawn` of its own, which the stop
+   would not wait for ([Stopping](#jobs)). Keep a step well under its three seconds.
 3. Register it in `jobs::kinds()`, one line: a kind that is not there is never run.
 4. Enqueue it in the transaction of the change that needs it:
 

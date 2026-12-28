@@ -178,11 +178,22 @@ impl Job for Convert {
             return Err(Failure::stopped());
         }
 
-        // As a commit does: nothing is removed from the store from before the blob is
-        // written until the row that names it is.
+        // As a commit does: a staged file, which may be large, is hashed before the pin,
+        // and nothing is removed from the store from before the blob is written until the
+        // row that names it is.
+        let hashed = match &encoded.body {
+            Body::Bytes(_) => None,
+            Body::Staged(file) => Some(
+                context
+                    .blobs()
+                    .hash(file.path())
+                    .await
+                    .map_err(store_failed)?,
+            ),
+        };
         let pin = context.blobs().pin().await;
-        let stored = match &encoded.body {
-            Body::Bytes(bytes) => {
+        let stored = match (&encoded.body, hashed) {
+            (Body::Bytes(bytes), _) => {
                 let mut writer = context.blobs().writer().await.map_err(store_failed)?;
                 writer
                     .write_all(bytes)
@@ -190,11 +201,10 @@ impl Job for Convert {
                     .map_err(|error| store_failed(error.into()))?;
                 writer.finish().await.map_err(store_failed)?
             }
-            Body::Staged(file) => context
-                .blobs()
-                .adopt(file.path())
-                .await
-                .map_err(store_failed)?,
+            (Body::Staged(_), hashed) => {
+                let hashed = hashed.expect("a staged file was hashed above");
+                context.blobs().place(hashed).await.map_err(store_failed)?
+            }
         };
         context
             .database()

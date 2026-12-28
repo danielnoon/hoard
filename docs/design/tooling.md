@@ -818,13 +818,14 @@ paired again.
 
 #### The release's files
 
-When the tag has a GitHub release, the workflow's second job, `attach`, puts two files on
-it once the signing job has passed (owner's choice, 2026-12-28):
+When the tag has a GitHub release, the workflow's second job, `attach`, puts three files on
+it once the signing job has passed (owner's choices, 2026-12-28):
 
 | File | Is |
 |---|---|
 | `hoard-<tag>-arm64-v8a.apk` | The signed APK |
 | `hoard-<tag>-x86_64.flatpak` | The Flatpak bundle the tag's CI run built: the build `stable` gets, when the tag is newer than what `stable` holds |
+| `hoard.flatpakref` | The file that installs the app from [the remote](#the-flatpak-remote), on `stable`, and adds the remote as `hoard`: the install then updates like any other. It names Flathub for the runtime |
 
 - **The release is found by its tag**, whatever its title. The owner makes it on GitHub's
   "Draft a new release" page, choosing a new tag `v<X.Y.Z>` on `main`; publishing it
@@ -838,13 +839,16 @@ it once the signing job has passed (owner's choice, 2026-12-28):
   which is what a moved tag gives, and a rerun of the tag's CI run, whose build is new: to
   replace the file, delete it from the release and rerun the job. What a broken upload
   left is removed and uploaded again.
-- **The bundle is not the way to stay current.** An install from it follows no remote and
-  is not signed; [gnome.md](gnome.md#installing-and-updating) installs from the remote.
-  It is there to try or keep one release's build.
+- **The bundle is one release's build; the `.flatpakref` is the way to stay current.** An
+  install from the bundle follows no remote and is not signed. The `.flatpakref` is the
+  same on every release: it installs the newest `stable`, whichever release it was
+  downloaded from, as the commands in [gnome.md](gnome.md#installing-and-updating) do.
+  The job writes it with the public key that the remote's own `hoard.flatpakrepo`
+  serves, so the remote must have been published once.
 - **What the job may do.** Its token can write to the repository's contents, which a
-  release's files need, and it is given no secret: it names no environment. It checks
-  nothing out, runs two of GitHub's own actions, pinned, and `gh`, and treats both files as
-  data. It runs only after the signing job, so only for a tag whose commit was a tip of
+  release's files need, and read the address of the Pages site; it is given no secret: it
+  names no environment. It checks nothing out, runs two of GitHub's own actions, pinned,
+  `gh` and `curl`, and treats the files it fetches as data. It runs only after the signing job, so only for a tag whose commit was a tip of
   `main`, and it checks again that the tag still names the run's commit.
 - **Not yet seen working** (2026-12-28): no tag has been pushed since the job was added.
   If the repository turns on immutable releases, a published release takes no more

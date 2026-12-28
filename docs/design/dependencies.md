@@ -109,8 +109,8 @@ before it is added.
 Chosen in design on 2026-12-23
 ([windows.md](windows.md); decisions [0085](../decisions/0085-the-windows-client-is-winui-3-in-c-sharp.md)
 to [0090](../decisions/0090-the-windows-apps-library-is-removed-with-the-app.md)). **Only
-windows-sys and CI's nasm and ffmpeg are in the repository**, and nothing else here was built
-or run: the slice that adds each
+windows-sys, the core's client of the pipe and CI's nasm and ffmpeg are in the
+repository**, and nothing else here was built or run: the slice that adds each
 checks its version again, and a spike confirms the ones marked so. NuGet packages and
 bundled programs are outside cargo-deny's sight; their licences are recorded here.
 
@@ -125,7 +125,7 @@ bundled programs are outside cargo-deny's sight; their licences are recorded her
 | Token store | Windows Credential Manager, a generic credential with local persistence | none | Owner's choice, 2026-12-23, over a file encrypted with DPAPI. `PasswordVault` roams with the Microsoft account. Which crate or call writes it is asked when it is built: keyring-core 1.1.0 with windows-native-keyring-store 1.1.0 (MIT OR Apache-2.0) defaults to a persistence that roams in a domain profile |
 | Delivery | An MSIX through the Microsoft Store | none | Owner's choice, 2026-12-23, over an installer on GitHub Releases. Free for an individual; Microsoft signs and updates the package. Whether the app is kept able to run outside the Store's package is decided after the trial submission (owner's choice, 2026-12-23); Velopack (1.2.161, MIT) with a bought certificate was the route seen |
 | Windows' API, for the pipe and the server's file calls | windows-sys, by feature | 0.101.0 (2026-11-30) | Owner's choice, 2026-12-28, over `windows` 0.101.0 (heavier), interprocess 2.4.11 (its checks would need windows-sys beside it) and bindings generated with windows-bindgen (leanest, with a generator and its output to keep). None of windows-rs's focused crates covers pipes, access lists, files or processes (read 2026-12-28). MIT OR Apache-2.0. Used by `hoard-pipe` and `hoard-server` |
-| The core's client of the pipe | hyper, hyper-util and http-body-util, behind a feature of `hoard-core` | 1.13.1, 0.1.22, 0.1.5 | Owner's choice, 2026-12-28, over reqwest's `windows_named_pipe`, which has no place to check whose pipe it opened. All MIT and in `Cargo.lock` already. Added by `core-on-windows` |
+| The core's client of the pipe | hyper, hyper-util and http-body-util, behind `hoard-core`'s `local-pipe` feature | 1.13.1, 0.1.22, 0.1.5 | Owner's choice, 2026-12-28, over reqwest's `windows_named_pipe`, which has no place to check whose pipe it opened. All MIT and in `Cargo.lock` already, as is tower-service 0.3.3 (MIT), whose trait a connector implements and hyper-util does not re-export |
 | CI's nasm and ffmpeg, never shipped | nasm's release zip; BtbN's `win64-gpl-shared` | 3.02; n9.1 of 2026-11-30 | Owner's choice, 2026-12-28, each pinned by SHA-256. nasm over the setup-nasm action and Chocolatey; the GPL ffmpeg over the LGPL build that ships, which lacks encoders the tests make their media with |
 | Tray icon | Open: H.NotifyIcon.WinUI, or `Shell_NotifyIcon` by hand | 2.4.1 (MIT) | WinUI 3 has none of its own (microsoft-ui-xaml 2020, open). Asked when it is built |
 | Smoke tests | Proposed: FlaUI | 5.0.0 (2025-02-25) | MIT. WinAppDriver's last release was in 2020, and appium-windows-driver was archived on 2026-11-07. Asked when there are screens to drive |

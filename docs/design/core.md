@@ -1511,7 +1511,7 @@ only Kotlin; `with_foreign` is its deprecated spelling). `Duration` is a
 
 #### The contract
 
-Both implementations follow it, and [the contract suite](#the-contract-suite) checks
+Every implementation follows it, and [the contract suite](#the-contract-suite) checks
 each point. The owner settled the time limits, redirects, retries, the end of a stream
 and cancellation on 2026-12-08
 ([decision 0021](../decisions/0021-the-http-contract.md)).
@@ -1615,6 +1615,17 @@ and cancellation on 2026-12-08
   it, come with the first slice that needs HTTPS (issue #31). `unix_socket(path)`
   builds the same client bound to the bundled server's local socket
   (`ClientBuilder::unix_socket`), where the peer is the library's owner.
+- **`LocalHttpClient`**, behind the cargo feature `local-pipe`, is `unix_socket`'s
+  counterpart on Windows: `named_pipe(name, server)` goes to that pipe whatever the URL's
+  host, and checks at every connection, before it sends anything, that the pipe is
+  `server`'s ([windows.md](windows.md#the-local-pipe)). It is hyper-util's client, which
+  reqwest is built on too, with a connector of Hoard's own, and shares the streamed body's
+  code with `ReqwestHttpClient`. Plain HTTP/1.1, no redirects, and no retry but of a request
+  never written. An idle connection is kept 20 seconds, under the server's 30. A pipe that
+  is another's or is not there is `Connect`; one that stays busy for the 10-second connect
+  limit is `Timeout`. Only the pipe itself needs Windows: the client is built on every
+  system, over TCP for the contract suite. A server that was started again is another
+  process, so its app makes a new client.
 - **`MemoryHttpClient`**, behind the cargo feature `http-testing`, plays a scripted
   server's routes without a socket. A URL on `127.0.0.1`, `::1` or `localhost` reaches
   the scripted server on its port, nothing listening there is a refused connection,
@@ -1635,8 +1646,8 @@ and cancellation on 2026-12-08
 - **`OkHttpHttpClient`**, in the Android app, is Android's. How it meets the contract,
   and what OkHttp needed beyond its settings, is in
   [android.md](android.md#the-http-trait-in-kotlin).
-- The Android library the app ships is built without either feature, so it links no
-  reqwest; it links tokio, which the core's runtime needs. Only the app's
+- The Android library the app ships is built with none of these features, so it links no
+  reqwest and no hyper; it links tokio, which the core's runtime needs. Only the app's
   `httpTesting` build type, never shipped, enables `http-testing`.
 - The core reads a body through its own wrapper, `Body`. Dropping the wrapper calls
   `release`, because dropping the last Rust reference to a Kotlin object frees its
@@ -1657,7 +1668,8 @@ shipped app never enables.
   send a chunk, wait, wait for a gate the case opens, finish the body, drop the
   connection, hang. A head without `content-length` makes a chunked body. The server
   logs each request it received and when the client closed or abandoned the
-  connection. `ScriptedServer` listens on `127.0.0.1` inside the library;
+  connection. `ScriptedServer` listens on `127.0.0.1` inside the library, and with
+  `local-pipe` on Windows on a pipe named for its process and port too;
   `MemoryHttpClient` plays the same scripts without the socket, so the cases serve
   both. `Route`, `Step`, `RecordedRequest`, `ScriptedServer`, `MemoryHttpClient`,
   `GatedClient` and `RequestGate` are public, for the core's own tests.
@@ -1667,7 +1679,7 @@ shipped app never enables.
   - The server is one address, so a client that retries over another route is not
     caught.
   - `compressed_response_arrives_decoded` exercises decoding only in a client that asks
-    for compression. Neither Rust client does; OkHttp does, and it was shown to bite
+    for compression. No Rust client does; OkHttp does, and it was shown to bite
     there ([android.md](android.md#the-http-trait-in-kotlin)).
     `unrequested_encoding_is_passed_through` runs for all.
   - Every case that cancels or releases keeps the body alive until the server has seen
@@ -1705,11 +1717,16 @@ shipped app never enables.
   caller only awaits it. Every case finishes within 150 seconds, a bound on a hang; most take
   a few.
 - **From Rust**, `hoard-core`'s tests (`tests/http_contract.rs`) run every case
-  against `MemoryHttpClient` and `ReqwestHttpClient` through these functions, one test
-  per case and client, and check that the list of tests matches
-  `http_contract_cases()`. The crate enables both features for its own tests through a
-  dev-dependency on itself. `tests/http_contract_breakers.rs` shows that the suite
-  fails clients that each break one rule, for that reason.
+  against `MemoryHttpClient`, `ReqwestHttpClient` and `LocalHttpClient` through these
+  functions, one test per case and client, and check that the list of tests matches
+  `http_contract_cases()`. `LocalHttpClient` runs them over TCP (`local_over_tcp`) and, on
+  Windows, over the scripted server's pipe (`local_over_pipe`). Over the pipe
+  `unresolvable_name_is_connect` is left out: the client resolves no name.
+  `tests/local_pipe.rs` has what only a pipe can show: whose it is, one that is busy or not
+  there, and a request given up on while it is written. The crate enables all three
+  features for its own tests through a dev-dependency on itself.
+  `tests/http_contract_breakers.rs` shows that the suite fails clients that each break one
+  rule, for that reason.
 - **From Kotlin**, the app's `httpTesting` build type builds `hoard-core` with
   `--features http-testing` and generates its bindings from that build, and a JUnit
   test calls `runHttpContractCase(name, client)` with the OkHttp client for each name in

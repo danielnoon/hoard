@@ -5,9 +5,8 @@ on x64. It runs its own library, as the GNOME app does, and pairs with other lib
 ([decision 0084](../decisions/0084-hoard-gets-a-windows-client.md)).
 
 **Nothing of the app is built.** What runs on Windows today is
-[the server](#the-server-on-windows), over [its pipe](#the-local-pipe), in CI. The rest of
-this file was written on 2026-12-23 from documentation,
-release pages and a reading of Hoard's code, and none of it has run on Windows. Each
+[the server](#the-server-on-windows), over [its pipe](#the-local-pipe), and the core, in
+CI. The rest of this file was written on 2026-12-23 from documentation, release pages and a reading of Hoard's code, and none of it has run on Windows. Each
 section says what the owner chose, what is **Proposed** (a starting point the owner has
 not confirmed) and what a spike must find. The slices that build each part replace this
 with what they observed, as [gnome.md](gnome.md) and [android.md](android.md) did.
@@ -67,8 +66,9 @@ The reasons for keeping that much in Rust:
 
 - A desktop app needs `ReqwestHttpClient`, which the bindings do not export: the GNOME
   app links it as Rust ([core.md](core.md#implementations)). Its client of the local
-  endpoint is `unix_socket`, compiled on Unix only; its Windows counterpart sits beside
-  it in `hoard-core`, over a connector of Hoard's own ([below](#the-local-pipe)).
+  endpoint is `unix_socket`, compiled on Unix only; its Windows counterpart beside it in
+  `hoard-core` is `LocalHttpClient::named_pipe`, over a connector of Hoard's own
+  ([below](#the-local-pipe)).
 - The alternative is the HTTP trait implemented in C#. That is a third client to hold
   to the [HTTP contract](core.md#the-contract), and `HttpClient` and `ResponseBody` are
   async foreign traits, called at every chunk: the part of a third-party generator
@@ -111,8 +111,8 @@ finds:
 1. How the core is made from C#: through a second exporting crate, as
    [proposed](#the-parts), or with the HTTP traits implemented in C#.
 2. Whether every exported shape generates and runs.
-3. What the program talks to: the server on Windows over its pipe, once
-   `core-on-windows` has its client, which needs no token.
+3. What the program talks to: the server on Windows over its pipe, through the core's
+   client of it, which needs no token.
 
 ## Packaging
 
@@ -275,8 +275,8 @@ other. It calls Windows through `windows-sys` and is empty on other systems (own
   with the process: a server told to stop waits so for a client that is still reading, up to
   its drain deadline.
 
-**A client's side**, `hoard_pipe::open`, used by the `invite` command, and by `hoard-core`'s
-client from `core-on-windows`:
+**A client's side**, `hoard_pipe::open`, used by the `invite` command and by `hoard-core`'s
+`LocalHttpClient` ([core.md](core.md#implementations)):
 
 - **A client lets the server identify it and no more.** A pipe's server can act as
   whoever connects unless the client forbids it when opening. tokio's client forbids
@@ -286,16 +286,21 @@ client from `core-on-windows`:
   handle the supervisor holds, not a bare number. reqwest's `windows_named_pipe` opens
   the pipe itself and gives no place for that check, so the core supplies its own
   connector, on hyper
-  ([decision 0124](../decisions/0124-a-client-checks-whose-pipe-it-reached.md)).
+  ([decision 0124](../decisions/0124-a-client-checks-whose-pipe-it-reached.md)). The
+  supervisor gives `named_pipe` that handle, and makes a new client for a server it starts
+  again.
 - **A client that did not start the server**, the `invite` command and the developer
   client among them, cannot make that check. It checks instead that the pipe's owner is
   its own user.
+- **A connection given up on is closed, with a write in progress too.** Dropping tokio's
+  client cancels a read and leaves a write, so the server would read to its end a request
+  that was cancelled, and one that had stopped reading would keep the connection. The core's
+  connection cancels what is in progress when it is dropped (`hoard_pipe::cancel`).
 
 ## The server on Windows
 
 The server builds and runs on Windows, and its tests run in the Windows job; what differs
-there is in [server.md](server.md#on-windows). `core-on-windows` adds the pipe's client to
-`hoard-core` and ports the core's Unix-only tests; it needs no C# and no bindings.
+there is in [server.md](server.md#on-windows).
 
 ### ffmpeg
 
@@ -451,7 +456,7 @@ change can affect it
 | From | The job runs |
 |---|---|
 | `server-on-windows` | `hoard-pipe`'s, `hoard-server`'s, `hoard-api`'s and `hoard-query`'s tests on Windows; cargo-deny judges the Windows target |
-| `core-on-windows` | `hoard-core`'s tests too, once its Unix-only ones are ported |
+| `core-on-windows` | `hoard-core`'s tests too |
 | `spike-windows-package` | A C# window built with MSBuild, the pinned ffmpeg checked for what the server names, and the package, uploaded as an artifact |
 | `spike-windows-bindings` | The bindings generated, and a C# program that uses them |
 | The first app slice | The app in the spike's place, and the tests of the Rust beside the core |

@@ -153,15 +153,17 @@ there, and read the `windows` job itself. Before a push it may type-check one cr
 
 ## State
 
-Approved by the owner, 2026-12-28. Steps 1 to 5's code is written; it passes on Linux and
-type-checks for `x86_64-pc-windows-gnu`. Nothing has run on Windows yet, and the documents
-are not brought up to date.
+Approved by the owner, 2026-12-28. Every step is built, the documents included.
 
+- CI run 52359030639, on the commit before the fix below: every test of `hoard-core` passed
+  on Windows, in both the contract suite's new modules too, but the one it was pushed to see
+  fail.
 - `cancel` in `hoard-pipe` is not in the plan. Dropping mio's pipe cancels a read and not a
-  write (its source, 1.2.5), so a request given up on while it is written would keep its
-  connection until the server had read all of it. The test for that is in
-  `tests/local_pipe.rs`; it is pushed once before the fix, to see it fail.
+  write (its source, 1.2.5), so a request given up on while it was written kept its
+  connection for as long as the server read nothing: the last test of `tests/local_pipe.rs`
+  waited its 60 seconds in that run. The core's connection now cancels what is in progress
+  when it is dropped.
 
 ## Next step
 
-Read the `windows` job, fix what it finds, then the documents.
+Read CI's run on the last commit, then the orchestrator's check and review.

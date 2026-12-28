@@ -59,9 +59,15 @@ pub(super) async fn connect(name: &OsStr, server: &PipeServer) -> io::Result<Tok
     Ok(TokioIo::new(PipeStream(client)))
 }
 
-/// A connection over the pipe.
+/// A connection over the pipe. Dropping it closes it, with a write in progress too.
 #[derive(Debug)]
 pub struct PipeStream(hoard_pipe::Client);
+
+impl Drop for PipeStream {
+    fn drop(&mut self) {
+        hoard_pipe::cancel(&self.0);
+    }
+}
 
 impl Connection for PipeStream {
     fn connected(&self) -> Connected {

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: The details of a selection in a narrow window</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.going { opacity: .45; }
+.toast span.t { overflow: hidden; text-overflow: ellipsis; }
+.toast .x { width: 30px; height: 30px; display: grid; place-items: center; opacity: .8; }
+.toast .x i[data-i] { width: 12px; height: 12px; }
+.mark { position: absolute; left: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 2px rgba(255,255,255,.92); display: grid; place-items: center; color: #fff; }
+.mark.on { background: var(--accent-bg); box-shadow: 0 0 0 2px #fff; }
+.mark i[data-i] { width: 14px; height: 14px; }
+.tile.sel { outline: 2px solid var(--accent-bg); outline-offset: -2px; }
+.sens { position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 99px; background: rgba(0,0,0,.62); color: #fff; display: grid; place-items: center; }
+.sens i[data-i] { width: 13px; height: 13px; }
+.actionbar { flex: none; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--headerbar-bg); box-shadow: 0 -1px var(--border); z-index: 2; }
+.actionbar .btn { background: var(--fill); }
+.actionbar .btn.destructive { background: var(--destructive); }
+.band { position: absolute; border: 1px solid var(--accent-bg); background: color-mix(in srgb, var(--accent-bg) 22%, transparent); border-radius: 3px; z-index: 5; }
+.body.above .toast { bottom: 12px; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="48">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;gap:26px;padding:6px;overflow:visible;align-items:flex-start"><div class="panel"><p class="cap">The details as a sheet, at 360 px</p><div class="win sm" style="width:360px;height:700px;"><div class="content"><div class="headerbar"><span class="btn"><i data-i="sidebar"></i></span><span class="btn"><i data-i="select-all"></i></span><span class="title">3 Selected</span><span class="btn raised text">Cancel</span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:12px"><div class="grid" style="--cols:2;--gap:12px"><div class="tile sel"><div class="ph" style="--h:159;--l:60%;width:100%;aspect-ratio:16/9"></div><span class="mark on"><i data-i="check"></i></span></div><div class="tile"><div class="ph" style="--h:212;--l:66%;width:100%;aspect-ratio:5/4"></div><span class="mark"></span></div><div class="tile"><div class="ph" style="--h:265;--l:72%;width:100%;aspect-ratio:4/3"></div><span class="mark"></span></div><div class="tile sel"><div class="ph" style="--h:318;--l:60%;width:100%;aspect-ratio:3/2"></div><span class="mark on"><i data-i="check"></i></span></div><div class="tile sel"><div class="ph" style="--h:11;--l:66%;width:100%;aspect-ratio:2/1"></div><span class="mark on"><i data-i="check"></i></span></div><div class="tile"><div class="ph" style="--h:64;--l:72%;width:100%;aspect-ratio:1"></div><span class="mark"></span></div><div class="tile"><div class="ph" style="--h:117;--l:60%;width:100%;aspect-ratio:4/3"></div><span class="mark"></span></div><div class="tile"><div class="ph" style="--h:170;--l:66%;width:100%;aspect-ratio:16/9"></div><span class="mark"></span></div></div></div><div style="position:absolute;left:0;right:0;bottom:46px;height:300px;background:var(--sidebar-bg,#ebebed);border-radius:14px 14px 0 0;box-shadow:0 -2px 14px rgba(0,0,0,.25);overflow:hidden;z-index:3"><div style="width:44px;height:5px;border-radius:9px;background:rgba(0,0,0,.25);margin:7px auto 4px"></div><div style="padding:2px 14px;display:flex;flex-direction:column;gap:12px"><div class="dim" style="padding:2px 4px 0">3 items selected</div><div class="group"><h5>Tags</h5><div class="boxed" style="padding:9px;min-height:44px"><div class="chips"><span class="chip"><i data-i="tag"></i>ink<i data-i="close" class="x"></i></span></div></div><div class="boxed" style="margin-top:8px;padding:0 12px;height:40px;display:flex;align-items:center;gap:8px"><i data-i="minus" style="opacity:.6"></i><span class="dim">Remove a tag</span></div></div><div class="group"><h5>Fields</h5><div class="boxed"><div class="arow s"><span class="t">Rating</span><span class="stars">★★★★☆</span></div><div class="arow s"><span class="t dim">Artist</span><span class="dim">Mixed</span></div><div class="arow s"><span class="t dim">Album</span></div><div class="arow s"><span class="t cap"><small>Source</small>Sketchbook 3</span></div><div class="arow s"><span class="t">Created</span><span class="dim">Mixed</span></div><div class="arow s"><span class="t">Medium</span><span>Ink<i data-i="down" class="drop"></i></span></div><div class="arow s"><span class="t">Printed</span><span>Mixed<i data-i="down" class="drop"></i></span></div></div></div></div></div><div class="actionbar"><span class="btn"><i data-i="check"></i></span><span style="flex:1"></span><span class="btn"><i data-i="trash"></i></span><span class="btn active"><i data-i="sidebar-end"></i></span><span class="btn"><i data-i="more-v"></i></span></div></div></div><b class="co" style="left:30px;top:370px">1</b><b class="co" style="left:300px;top:220px">2</b><b class="co" style="left:262px;top:672px">3</b></div></div>
+</div>
+<ol class="notes">
+  <li>Under 1000 px the details are a sheet over the lower part of the grid, above the action bar, with the same contents. It scrolls, and is dragged down or closed with F9.</li>
+  <li>The sheet is not modal: tiles above it are still selected and taken out, and the sheet follows. The grid scrolls its last rows clear of the sheet.</li>
+  <li>Details in the action bar, as an icon under 500 px.</li>
+</ol>
+</body>
+</html>

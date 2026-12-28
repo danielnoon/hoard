@@ -305,6 +305,26 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>The toast gives the number the library changed, with Undo, and stays until it is closed or another toast takes its place. Ctrl+Z does what Undo does. Undo puts back exactly those items.</li>
   <li>A failure changes nothing, since the library takes the change whole or not at all. Try Again sends it again for the same items, though the mode is over.</li></ol>
 </section>
+<section><h3>GNOME: The details of a selection in a narrow window<small>gnome/selection-details-narrow.html</small></h3>
+<div class="pic"><img src="gnome/selection-details-narrow.png" alt="GNOME: The details of a selection in a narrow window" loading="lazy"></div>
+<ol><li>Under 1000 px the details are a sheet over the lower part of the grid, above the action bar, with the same contents. It scrolls, and is dragged down or closed with F9.</li>
+  <li>The sheet is not modal: tiles above it are still selected and taken out, and the sheet follows. The grid scrolls its last rows clear of the sheet.</li>
+  <li>Details in the action bar, as an icon under 500 px.</li></ol>
+</section>
+<section><h3>GNOME: The details of a selection<small>gnome/selection-details.html</small></h3>
+<div class="pic"><img src="gnome/selection-details.png" alt="GNOME: The details of a selection" loading="lazy"></div>
+<ol><li>The details of the selection: a pane at the end of the grid while items are being selected, for someone who may edit items. The grid lays out again in the width that is left.</li>
+  <li>How many items the pane speaks of. It follows the selection as tiles are selected and taken out.</li>
+  <li>The tag entry shows only the tags every selected item carries. A tag typed here is added to all of them; a chip's button removes it from all.</li>
+  <li>Remove a tag: a second entry, for a tag that only some of the selected items carry, which the pane does not list. It takes a tag of the library and removes it from every selected item that has it.</li>
+  <li>A field whose value every selected item shares shows it. A star, a day or a choice picked here is saved for all at once.</li>
+  <li>A field the items differ in says "Mixed" and shows no value. Setting it replaces them all; a row nobody typed in saves nothing.</li>
+  <li>A date and a choice say "Mixed" in the value's place. The list of a choice offers Not Set and the choices, never Mixed.</li>
+  <li>With nothing selected the pane says so. The Details button is the one button of the action bar that is available then.</li>
+  <li>Each edit's toast gives the number of items the library changed and has Undo, which puts back exactly what was there: the tag off the items that gained it, each item's own value in a field. It stays until closed or replaced. The mode and the selection stay too.</li>
+  <li>Details, in the action bar, shows and hides the pane, as F9 does. There is no Title or Description here: those are one item's.</li>
+  <li>Typed text is saved on Enter, and only then. Leaving the row, by Tab or by a click on a tile, puts back what the selection holds.</li></ol>
+</section>
 <section><h3>GNOME: Selecting in a narrow window<small>gnome/selection-narrow.html</small></h3>
 <div class="pic"><img src="gnome/selection-narrow.png" alt="GNOME: Selecting in a narrow window" loading="lazy"></div>
 <ol><li>The header keeps the sidebar button, Select All as an icon, the title and Cancel.</li>

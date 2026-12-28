@@ -1,15 +1,9 @@
-//! The local endpoint: how the desktop app on the same machine reaches the server
-//! without pairing (docs/design/auth.md).
-//!
-//! This is the only module that knows the endpoint is a Unix socket. A Windows build
-//! would give this module a named pipe and leave the rest of the server alone
-//! (docs/design/server.md).
+//! The local endpoint on Unix: a socket file.
 //!
 //! The socket is created readable and writable by this user only, before it accepts
 //! connections, which is what lets the server trust whoever connects as the library's
 //! owner.
 
-use std::fmt;
 use std::fs;
 use std::io;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
@@ -17,12 +11,31 @@ use std::path::{Path, PathBuf};
 
 use tokio::net::{UnixListener, UnixSocket, UnixStream, unix::SocketAddr};
 
+use super::EndpointError;
+
+/// The socket's name inside the library directory, unless `--socket` moves it.
+const SOCKET_FILE: &str = "server.sock";
+
 /// The longest socket path Linux accepts, in bytes: `sun_path` holds 108, with a
 /// terminating NUL.
 pub const MAX_PATH_BYTES: usize = 107;
 
 /// Connections waiting to be accepted before the kernel refuses more.
 const BACKLOG: u32 = 128;
+
+/// A client's end of a connection to the local endpoint.
+pub type LocalStream = UnixStream;
+
+/// Connects to the server listening at `path`.
+pub async fn connect(path: &Path) -> io::Result<LocalStream> {
+    UnixStream::connect(path).await
+}
+
+/// Where the endpoint of the library at `library` is when `--socket` does not say
+/// otherwise.
+pub fn default_path(library: &Path) -> io::Result<PathBuf> {
+    Ok(library.join(SOCKET_FILE))
+}
 
 /// A listening local socket. The socket file is removed when this is dropped.
 #[derive(Debug)]
@@ -42,7 +55,7 @@ impl LocalListener {
     ///
     /// A socket file left at `path` by a server that has gone is replaced. A socket
     /// something still answers on, or any other file, is left alone and is an error.
-    pub fn bind(path: &Path) -> Result<LocalListener, EndpointError> {
+    pub async fn bind(path: &Path) -> Result<LocalListener, EndpointError> {
         if path.as_os_str().len() > MAX_PATH_BYTES {
             return Err(EndpointError::PathTooLong {
                 path: path.to_owned(),
@@ -148,56 +161,6 @@ fn clear_stale(path: &Path) -> Result<(), EndpointError> {
     }
 }
 
-/// Why the local endpoint could not be opened.
-#[derive(Debug)]
-pub enum EndpointError {
-    /// The path is longer than a Unix socket path can be.
-    PathTooLong { path: PathBuf },
-    /// Something is listening on the socket already.
-    InUse { path: PathBuf },
-    /// A file that is not a socket is in the way.
-    NotASocket { path: PathBuf },
-    /// The operating system refused.
-    Io { path: PathBuf, source: io::Error },
-}
-
-impl fmt::Display for EndpointError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            EndpointError::PathTooLong { path } => write!(
-                f,
-                "the socket path {} is {} bytes long, and a socket path can be at most \
-                 {MAX_PATH_BYTES}; choose a shorter one with --socket",
-                path.display(),
-                path.as_os_str().len()
-            ),
-            EndpointError::InUse { path } => write!(
-                f,
-                "another server is already listening on {}",
-                path.display()
-            ),
-            EndpointError::NotASocket { path } => write!(
-                f,
-                "{} is in the way of the socket and is not one; move it or choose another \
-                 path with --socket",
-                path.display()
-            ),
-            EndpointError::Io { path, source } => {
-                write!(f, "could not listen on {}: {source}", path.display())
-            }
-        }
-    }
-}
-
-impl std::error::Error for EndpointError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            EndpointError::Io { source, .. } => Some(source),
-            _ => None,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::os::unix::net;
@@ -205,11 +168,17 @@ mod tests {
     use super::*;
     use crate::scratch::Scratch;
 
+    #[test]
+    fn the_socket_is_in_the_library_by_default() {
+        let library = Path::new("/library");
+        assert_eq!(default_path(library).unwrap(), library.join("server.sock"));
+    }
+
     #[tokio::test]
     async fn listens_on_a_socket_only_this_user_can_open() {
         let scratch = Scratch::new();
         let path = scratch.path().join("server.sock");
-        let listener = LocalListener::bind(&path).unwrap();
+        let listener = LocalListener::bind(&path).await.unwrap();
         assert_eq!(listener.path(), path);
         let metadata = fs::symlink_metadata(&path).unwrap();
         assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
@@ -220,7 +189,7 @@ mod tests {
     async fn a_path_too_long_is_refused_naming_the_option() {
         let scratch = Scratch::new();
         let path = scratch.path().join("s".repeat(MAX_PATH_BYTES));
-        let error = LocalListener::bind(&path).unwrap_err();
+        let error = LocalListener::bind(&path).await.unwrap_err();
         assert!(
             matches!(error, EndpointError::PathTooLong { .. }),
             "{error:?}"
@@ -235,7 +204,7 @@ mod tests {
         // Dropping a listener leaves its socket file behind, as a killed server does.
         drop(net::UnixListener::bind(&path).unwrap());
         assert!(path.exists());
-        let _listener = LocalListener::bind(&path).unwrap();
+        let _listener = LocalListener::bind(&path).await.unwrap();
         UnixStream::connect(&path).await.unwrap();
     }
 
@@ -244,7 +213,7 @@ mod tests {
         let scratch = Scratch::new();
         let path = scratch.path().join("server.sock");
         let _other = net::UnixListener::bind(&path).unwrap();
-        let error = LocalListener::bind(&path).unwrap_err();
+        let error = LocalListener::bind(&path).await.unwrap_err();
         assert!(matches!(error, EndpointError::InUse { .. }), "{error:?}");
         net::UnixStream::connect(&path).unwrap();
     }
@@ -254,7 +223,7 @@ mod tests {
         let scratch = Scratch::new();
         let path = scratch.path().join("server.sock");
         fs::write(&path, "keep me").unwrap();
-        let error = LocalListener::bind(&path).unwrap_err();
+        let error = LocalListener::bind(&path).await.unwrap_err();
         assert!(
             matches!(error, EndpointError::NotASocket { .. }),
             "{error:?}"
@@ -266,7 +235,7 @@ mod tests {
     async fn the_socket_file_is_removed_on_drop() {
         let scratch = Scratch::new();
         let path = scratch.path().join("server.sock");
-        drop(LocalListener::bind(&path).unwrap());
+        drop(LocalListener::bind(&path).await.unwrap());
         assert!(!path.exists());
     }
 
@@ -274,7 +243,7 @@ mod tests {
     async fn drop_leaves_a_socket_that_has_replaced_ours() {
         let scratch = Scratch::new();
         let path = scratch.path().join("server.sock");
-        let ours = LocalListener::bind(&path).unwrap();
+        let ours = LocalListener::bind(&path).await.unwrap();
         fs::remove_file(&path).unwrap();
         let _theirs = net::UnixListener::bind(&path).unwrap();
         drop(ours);

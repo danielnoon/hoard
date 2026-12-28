@@ -14,7 +14,7 @@ use hoard_core::api::{ApiClient, GridPlace};
 use hoard_core::http::testing::{At, GatedClient, HANG, RequestGate};
 use hoard_core::http::{
     HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead,
-    OpenResponse, ReqwestHttpClient, ResponseBody, StreamTimeouts,
+    OpenResponse, ResponseBody, StreamTimeouts,
 };
 use hoard_core::libraries::HoardCore;
 use hoard_core::listener::ListenerError;
@@ -89,7 +89,7 @@ struct Tap {
 impl Tap {
     fn new(harness: &Harness) -> Arc<Tap> {
         Arc::new(Tap {
-            inner: GatedClient::new(Arc::new(ReqwestHttpClient::unix_socket(&harness.socket))),
+            inner: GatedClient::new(support::local(&harness.socket)),
             fail_from: AtomicUsize::new(usize::MAX),
             patches: AtomicUsize::new(0),
             lose_commit: AtomicBool::new(false),

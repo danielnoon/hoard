@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::process::{ExitStatus, Output, Stdio};
 use std::time::Duration;
 
 use hoard_api::{AttachmentRole, ItemId, Kind};
@@ -321,7 +321,7 @@ async fn read_file(path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure
     };
     let mut facts = facts(&report);
     if report.format.format_name.as_deref() == Some("webp_pipe") {
-        // ffprobe does not see that a WebP is animated, nor its size.
+        // ffprobe before 9.0 does not see that a WebP is animated, nor its size.
         if let Some((width, height)) = animated_webp(path).await {
             facts.kind = Some(Kind::Animation);
             (facts.width, facts.height) = (Some(width), Some(height));
@@ -894,6 +894,18 @@ async fn ffprobe_with(program: &str, path: &Path) -> Result<Option<Report>, Fail
     }
 }
 
+/// Whether the system ended the program, not the program itself: it says nothing then of the
+/// file it read.
+pub(crate) fn ended_by_system(status: ExitStatus) -> bool {
+    match status.code() {
+        // A signal.
+        None => true,
+        // On Windows a crash is an exit code too, with the two highest bits set, as in
+        // 0xC0000005 for an access violation.
+        Some(code) => cfg!(windows) && code.cast_unsigned() >= 0xC000_0000,
+    }
+}
+
 /// Runs `ffprobe` on the file at `path` for the sections `show` asks for, in JSON,
 /// however it ends.
 async fn run_ffprobe(program: &str, show: &[&str], path: &Path) -> Result<Output, Failure> {
@@ -991,9 +1003,9 @@ fn video_kind(report: &Report, stream: &Stream) -> Kind {
     if (format == "gif" && more_than_one)
         || (codec == "webp" && more_than_one)
         // ffprobe's apng demuxer is used only for an animated PNG, and gives no count;
-        // its jpegxl_anim demuxer only for an animated JPEG XL.
+        // its jpegxl_anim and webp_anim demuxers only for an animated JPEG XL and WebP.
         || codec == "apng"
-        || format == "jpegxl_anim"
+        || matches!(format, "jpegxl_anim" | "webp_anim")
     {
         Kind::Animation
     } else if format == "image2"
@@ -1055,7 +1067,7 @@ fn media_type(report: &Report, kind: Kind) -> Option<&'static str> {
     Some(match format {
         "png_pipe" => "image/png",
         "jpeg_pipe" => "image/jpeg",
-        "webp_pipe" | "webp" => "image/webp",
+        "webp_pipe" | "webp" | "webp_anim" => "image/webp",
         "gif" => "image/gif",
         "apng" => "image/apng",
         "bmp_pipe" => "image/bmp",
@@ -1334,6 +1346,13 @@ mod tests {
             "format": {"format_name": "webp_pipe"},
         })));
         assert_eq!(webp.kind, Some(Kind::Animation));
+        // From ffmpeg 9.0 an animated WebP has a demuxer of its own, which gives no count.
+        let webp = facts(&report(json!({
+            "streams": [picture("webp_anim", None)],
+            "format": {"format_name": "webp_anim"},
+        })));
+        assert_eq!(webp.kind, Some(Kind::Animation));
+        assert_eq!(webp.media_type, Some("image/webp"));
     }
 
     #[test]
@@ -1942,7 +1961,8 @@ mod tests {
         assert_eq!(exif_orientation(&undated), None);
     }
 
-    /// A program at a path in `scratch` that runs `script` with `sh`.
+    /// A program at a path in `scratch` that runs `script` with `sh`, which only Unix has.
+    #[cfg(unix)]
     fn scripted(scratch: &crate::scratch::Scratch, name: &str, script: &str) -> String {
         use std::os::unix::fs::PermissionsExt;
         let path = scratch.path().join(name);
@@ -1951,6 +1971,7 @@ mod tests {
         path.to_str().unwrap().to_owned()
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn only_ffprobes_error_exit_says_a_file_is_not_media() {
         let scratch = crate::scratch::Scratch::new();
@@ -1981,6 +2002,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_cover_that_cannot_be_taken_out_is_an_error_that_says_why() {
         let scratch = crate::scratch::Scratch::new();
@@ -2006,6 +2028,32 @@ mod tests {
     }
 
     #[test]
+    fn a_program_the_system_ended_is_told_from_one_that_failed() {
+        #[cfg(unix)]
+        let status = {
+            use std::os::unix::process::ExitStatusExt;
+            ExitStatus::from_raw
+        };
+        #[cfg(windows)]
+        let status = {
+            use std::os::windows::process::ExitStatusExt;
+            ExitStatus::from_raw
+        };
+        // Unix keeps an exit code in the second byte and a signal in the first.
+        #[cfg(unix)]
+        let (own, by_system) = ([0, 1 << 8, 183 << 8], [9, 11]);
+        // An access violation, and a DLL that is not there.
+        #[cfg(windows)]
+        let (own, by_system) = ([0, 1, 0xBFFF_FFFF], [0xC000_0005, 0xC000_0135]);
+        for raw in own {
+            assert!(!ended_by_system(status(raw)), "{raw:#x}");
+        }
+        for raw in by_system {
+            assert!(ended_by_system(status(raw)), "{raw:#x}");
+        }
+    }
+
+    #[test]
     fn a_covers_type_is_told_by_its_bytes() {
         assert_eq!(cover_type(b"\xFF\xD8\xFF\xE0"), Some("image/jpeg"));
         assert_eq!(cover_type(b"\x89PNG\r\n\x1a\n\0"), Some("image/png"));
@@ -2016,7 +2064,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_missing_ffprobe_fails_the_job_for_good_and_says_so() {
-        let failure = ffprobe_with("hoard-no-such-program", Path::new("/dev/null"))
+        let failure = ffprobe_with("hoard-no-such-program", Path::new("any-file"))
             .await
             .unwrap_err();
         assert!(failure.is_permanent(), "{failure}");

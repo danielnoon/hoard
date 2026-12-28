@@ -21,21 +21,30 @@
 #                  jobs run its commands), the workspace manifests, the VERSION file, the
 #                  toolchain pin, or CI itself.
 #
+#   windows=true   the change can affect the server or the core on Windows: the crates the
+#                  Windows job tests (the server, the core, the local pipe, and the API and
+#                  query crates they build on), the strings catalog the app will share, the
+#                  app's folder once it is there, the workspace manifests, the VERSION file,
+#                  the toolchain pin, the lints' settings (clippy.toml), the line endings
+#                  git writes (.gitattributes), or CI itself.
+#
 # Try it:  printf 'crates/hoard-server/src/main.rs\n' | .github/scripts/changed-areas.sh
 set -euo pipefail
 
 android=false
 gnome=false
+windows=false
 
 if [ "${1:-}" = "--all" ]; then
   android=true
   gnome=true
+  windows=true
 else
   while IFS= read -r path; do
     case "$path" in
       android/* | strings/* | \
       crates/hoard-core/* | crates/hoard-api/* | crates/hoard-query/* | \
-      crates/hoard-uniffi-bindgen/* | xtask/* | \
+      crates/hoard-pipe/* | crates/hoard-uniffi-bindgen/* | xtask/* | \
       Cargo.toml | Cargo.lock | VERSION | rust-toolchain.toml | .cargo/* | \
       .github/*)
         android=true
@@ -43,9 +52,18 @@ else
     esac
     case "$path" in
       crates/hoard-gnome/* | crates/hoard-server/* | crates/hoard-core/* | \
-      crates/hoard-api/* | crates/hoard-query/* | flatpak/* | strings/* | xtask/* | \
+      crates/hoard-api/* | crates/hoard-query/* | crates/hoard-pipe/* | \
+      flatpak/* | strings/* | xtask/* | \
       Cargo.toml | Cargo.lock | VERSION | rust-toolchain.toml | .cargo/* | .github/*)
         gnome=true
+        ;;
+    esac
+    case "$path" in
+      windows/* | crates/hoard-pipe/* | crates/hoard-server/* | crates/hoard-api/* | \
+      crates/hoard-query/* | crates/hoard-core/* | strings/* | \
+      Cargo.toml | Cargo.lock | VERSION | rust-toolchain.toml | \
+      clippy.toml | .cargo/* | .gitattributes | .github/*)
+        windows=true
         ;;
     esac
   done
@@ -53,3 +71,4 @@ fi
 
 echo "android=$android"
 echo "gnome=$gnome"
+echo "windows=$windows"

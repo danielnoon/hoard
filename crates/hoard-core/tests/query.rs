@@ -9,8 +9,7 @@ use hoard_core::api::{ApiClient, ClientError};
 use hoard_core::grid::GridModel;
 use hoard_core::http::testing::{HANG, RequestGate};
 use hoard_core::http::{
-    HttpClient, HttpError, HttpRequest, HttpResponse, OpenResponse, ReqwestHttpClient,
-    StreamTimeouts,
+    HttpClient, HttpError, HttpRequest, HttpResponse, OpenResponse, StreamTimeouts,
 };
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::{
@@ -46,7 +45,7 @@ async fn editor(harness: &Harness, dir: &Scratch, units: TextUnits) -> Arc<Query
 /// The bundled library's client, counting the reads of the fields list and failing them
 /// while told to.
 struct Tap {
-    inner: ReqwestHttpClient,
+    inner: Arc<dyn HttpClient>,
     fail_fields: AtomicBool,
     fields_reads: AtomicUsize,
     /// The gate the next read of the fields waits at, once its answer is back.
@@ -56,7 +55,7 @@ struct Tap {
 impl Tap {
     fn new(harness: &Harness) -> Arc<Tap> {
         Arc::new(Tap {
-            inner: ReqwestHttpClient::unix_socket(&harness.socket),
+            inner: support::local(&harness.socket),
             fail_fields: AtomicBool::new(false),
             fields_reads: AtomicUsize::new(0),
             hold_next: std::sync::Mutex::default(),

@@ -73,7 +73,7 @@ in its own session; how many run at once is the owner's call.
 | `core-selection` | `vm-selection`, `vm-selection-commands`, `vm-selection-edits` | `server-selection`, `backlog-core` |
 | `gnome-selection` | `gnome-selection-mode`, `gnome-selection-actions`, `gnome-sensitive`, `gnome-selection-details` | `core-selection`, `backlog-gnome` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
-| `server-on-windows` | `server-on-windows` | nothing |
+| `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
 | `spike-windows-package` | `spike-windows-package` | `server-on-windows` |
 | `spike-windows-playback` | `spike-windows-playback` | nothing |
@@ -217,10 +217,13 @@ Its first slices are cut; what they find decides how the rest is
 ([decision 0084](decisions/0084-hoard-gets-a-windows-client.md)). `design-windows`, its
 screens' design, was approved on 2026-12-24.
 
-- [ ] `server-on-windows` (large): the server builds, runs and passes its
+- [x] `server-on-windows` (large): the server builds, runs and passes its
   tests on Windows: the named pipe and [who may open it](design/windows.md#the-local-pipe),
-  with the core's client of it, stopping, file permissions, ffmpeg's place. It brings the
-  `windows` job to CI and the Windows target to cargo-deny. It needs no C#. Takes issue #33.
+  stopping, file permissions, ffmpeg's place. It brings the `windows` job to CI and the
+  Windows target to cargo-deny. It needs no C#. Takes issue #33.
+- [x] `core-on-windows` (large; after `server-on-windows`): `hoard-core` reaches a server
+  over the pipe and checks whose it is before it sends anything, and passes its tests on
+  Windows.
 - [ ] `spike-windows-package` (large; after `server-on-windows`): an MSIX holding the
   server and ffmpeg behind a throwaway window, its version, its firewall rules, its start at
   sign-in and its link scheme, and a trial submission to the Store. The owner opens the
@@ -228,14 +231,15 @@ screens' design, was approved on 2026-12-24.
 - [ ] `spike-windows-playback` (medium): one file of every video and audio format in the
   set through FFmpegInteropX and a stream of the spike's own, with LibVLCSharp tried if
   it fails. It needs no bindings and no Hoard server.
-- [ ] `spike-windows-bindings` (large; after `server-on-windows`, and after a release of
+- [ ] `spike-windows-bindings` (large; after `core-on-windows`, and after a release of
   `uniffi-bindgen-cs` supports the pinned UniFFI,
   [decision 0088](decisions/0088-uniffi-upgrades-wait-for-both-generators.md)): C#
   bindings generated on CI's Windows runner and driven from a console program against
   the server. Its first question is how the core is made from C#
   ([windows.md](design/windows.md#building-the-core-in)).
 - [ ] `spike-windows-grid` (large; after `spike-windows-bindings`): 100,000 tiles in
-  `ItemsView` with pictures decoded in Rust, measured on the owner's Windows machine.
+  `ItemsView` with pictures decoded in Rust, measured on the owner's Windows machine, with
+  what [opening many connections at once](design/windows.md#grid) costs over the pipe.
 - [ ] `windows-vm` (medium): `cargo xtask windows-vm` and the script that provisions
   [the Windows virtual machine](design/tooling.md#the-windows-virtual-machine), tried
   against a machine the owner installs at the slice's start, to the steps the slice

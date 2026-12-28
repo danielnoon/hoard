@@ -1,13 +1,13 @@
-//! A scripted HTTP/1.1 server on loopback. It plays a route's steps over a real socket
-//! and logs what it receives and when the client goes away.
+//! A scripted HTTP/1.1 server on loopback, and on Windows on a pipe too. It plays a route's
+//! steps over a real socket or pipe and logs what it receives and when the client goes away.
 
 use std::future::Future;
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpListener;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::Instant;
 
@@ -20,6 +20,15 @@ pub struct ScriptedServer {
     state: Arc<ServerState>,
     port: u16,
     accept: JoinHandle<()>,
+    #[cfg(all(windows, feature = "local-pipe"))]
+    accept_pipe: JoinHandle<()>,
+}
+
+/// The pipe of the scripted server of this process at `port`.
+#[cfg(all(windows, feature = "local-pipe"))]
+pub(super) fn pipe_name(port: u16) -> std::ffi::OsString {
+    let process = std::process::id();
+    format!("{}hoard-scripted-{process}-{port}", hoard_pipe::PREFIX).into()
 }
 
 impl ScriptedServer {
@@ -27,13 +36,19 @@ impl ScriptedServer {
     pub async fn start(routes: Vec<Route>) -> io::Result<ScriptedServer> {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let port = listener.local_addr()?.port();
+        #[cfg(all(windows, feature = "local-pipe"))]
+        let pipe = hoard_pipe::Listener::first(&pipe_name(port))?;
         let state = Arc::new(ServerState::new(routes));
         script::register(port, &state);
         let accept = tokio::spawn(accept_loop(listener, state.clone()));
+        #[cfg(all(windows, feature = "local-pipe"))]
+        let accept_pipe = tokio::spawn(accept_pipe_loop(pipe, state.clone()));
         Ok(ScriptedServer {
             state,
             port,
             accept,
+            #[cfg(all(windows, feature = "local-pipe"))]
+            accept_pipe,
         })
     }
 
@@ -100,6 +115,8 @@ impl Drop for ScriptedServer {
     fn drop(&mut self) {
         script::unregister(self.port);
         self.accept.abort();
+        #[cfg(all(windows, feature = "local-pipe"))]
+        self.accept_pipe.abort();
     }
 }
 
@@ -115,6 +132,21 @@ async fn accept_loop(listener: TcpListener, state: Arc<ServerState>) {
                     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                     continue;
                  };
+                let connection = state.new_connection();
+                connections.spawn(serve(Conn::new(stream), state.clone(), connection));
+            }
+            Some(_) = connections.join_next(), if !connections.is_empty() => {}
+        }
+    }
+}
+
+/// As [`accept_loop`], for the server's pipe.
+#[cfg(all(windows, feature = "local-pipe"))]
+async fn accept_pipe_loop(mut listener: hoard_pipe::Listener, state: Arc<ServerState>) {
+    let mut connections = JoinSet::new();
+    loop {
+        tokio::select! {
+            stream = listener.accept() => {
                 let connection = state.new_connection();
                 connections.spawn(serve(Conn::new(stream), state.clone(), connection));
             }
@@ -257,16 +289,19 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
+trait Stream: AsyncRead + AsyncWrite + Send + Unpin {}
+impl<S: AsyncRead + AsyncWrite + Send + Unpin> Stream for S {}
+
 /// A connection, with what has been read from it and not yet parsed.
 struct Conn {
-    stream: TcpStream,
+    stream: Box<dyn Stream>,
     pending: Vec<u8>,
 }
 
 impl Conn {
-    fn new(stream: TcpStream) -> Self {
+    fn new(stream: impl Stream + 'static) -> Self {
         Conn {
-            stream,
+            stream: Box::new(stream),
             pending: Vec::new(),
         }
     }

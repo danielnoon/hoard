@@ -1,4 +1,4 @@
-//! `ReqwestHttpClient`'s body closes its connection on release whatever a read in
+//! A Rust client's body closes its connection on release whatever a read in
 //! progress does afterwards, including when that read's future is dropped without being
 //! polled again. The contract suite cannot set this up from outside: it needs a read
 //! polled exactly once.
@@ -8,11 +8,28 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
-use hoard_core::http::testing::{HANG, Route, ScriptedServer};
+#[cfg(windows)]
+use hoard_core::http::testing::local_over_pipe;
+use hoard_core::http::testing::{HANG, Route, ScriptedServer, local_over_tcp};
 use hoard_core::http::{HttpClient, HttpMethod, HttpRequest, ReqwestHttpClient, StreamTimeouts};
 
 #[tokio::test]
 async fn release_closes_even_when_the_waiting_read_is_dropped_unpolled() {
+    release_closes_when_the_read_is_dropped_unpolled(Arc::new(ReqwestHttpClient::new())).await;
+}
+
+#[tokio::test]
+async fn so_does_the_local_endpoints_client() {
+    release_closes_when_the_read_is_dropped_unpolled(local_over_tcp()).await;
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn so_does_the_local_endpoints_client_over_a_pipe() {
+    release_closes_when_the_read_is_dropped_unpolled(local_over_pipe()).await;
+}
+
+async fn release_closes_when_the_read_is_dropped_unpolled(client: Arc<dyn HttpClient>) {
     let server = ScriptedServer::start(vec![Route::new("/s").head(200, &[]).hang()])
         .await
         .unwrap();
@@ -21,7 +38,7 @@ async fn release_closes_even_when_the_waiting_read_is_dropped_unpolled() {
         // Long past the hang bound, so that only the release can close the connection.
         idle: HANG * 60,
     };
-    let opened = ReqwestHttpClient::new()
+    let opened = client
         .open(
             HttpRequest::new(HttpMethod::Get, server.url("/s")),
             timeouts,

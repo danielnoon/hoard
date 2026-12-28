@@ -332,6 +332,7 @@ val coreSources = fileTree(rustWorkspace) {
         "crates/hoard-core/**",
         "crates/hoard-api/**",
         "crates/hoard-query/**",
+        "crates/hoard-pipe/**",
     )
 }
 

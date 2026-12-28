@@ -168,3 +168,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0124](0124-typed-text-over-a-selection-is-saved-by-a-button-on-its-row.md) | Typed text over a selection is saved by a button on its row | Accepted |
 | [0125](0125-edits-over-a-selection-are-designed-in-a-slice-of-their-own.md) | Tags and field values over a selection are designed in a slice of their own | Accepted |
 | [0126](0126-the-repositorys-rules-bind-the-owner-too.md) | The repository's rules bind the owner too, and a release tag stays | Accepted |
+| [0127](0127-a-client-checks-whose-pipe-it-reached.md) | On Windows a client checks whose pipe it reached, through a connector of Hoard's own | Accepted |
+| [0128](0128-a-library-on-windows-has-its-folders-permissions.md) | A library on Windows has the permissions of the folder it is in | Accepted |

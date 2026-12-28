@@ -5,15 +5,14 @@
 //! library's identity is the one row of its database's `library` table.
 
 use std::fmt;
-use std::fs::{self, DirBuilder, File, TryLockError};
+use std::fs::{self, File, TryLockError};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+
+use crate::platform;
 
 /// The lock file's name inside the library directory.
 const LOCK_FILE: &str = "server.lock";
-/// The local socket's name inside the library directory, unless `--socket` moves it.
-pub const SOCKET_FILE: &str = "server.sock";
 
 /// An open library directory. The library stays locked until this is dropped.
 #[derive(Debug)]
@@ -27,14 +26,10 @@ impl Library {
     /// Opens the library at `dir`, creating the directory (readable only by this user)
     /// if it does not exist, and takes its lock.
     pub fn open(dir: &Path) -> Result<Library, LibraryError> {
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
-            .map_err(|source| LibraryError::Open {
-                path: dir.to_owned(),
-                source,
-            })?;
+        platform::private_dir(dir).map_err(|source| LibraryError::Open {
+            path: dir.to_owned(),
+            source,
+        })?;
         // Absolute from here on, so logs and the socket path do not depend on where the
         // server was started.
         let root = fs::canonicalize(dir).map_err(|source| LibraryError::Open {
@@ -42,12 +37,8 @@ impl Library {
             source,
         })?;
         let lock_path = root.join(LOCK_FILE);
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            // Anyone who could open the file could hold its lock and keep the server out.
-            .mode(0o600)
+        // Anyone who could open the file could hold its lock and keep the server out.
+        let lock = platform::private_file(File::options().create(true).truncate(false).write(true))
             .open(&lock_path)
             .map_err(|source| LibraryError::Open {
                 path: lock_path.clone(),
@@ -71,11 +62,6 @@ impl Library {
     /// The library's database.
     pub fn database(&self) -> PathBuf {
         self.root.join(crate::db::FILE)
-    }
-
-    /// Where the local socket is when `--socket` does not say otherwise.
-    pub fn default_socket(&self) -> PathBuf {
-        self.root.join(SOCKET_FILE)
     }
 }
 
@@ -115,11 +101,10 @@ pub const FALLBACK_NAME: &str = "Hoard";
 /// The library's name: the host's name, until Library Settings can change it
 /// (docs/design/interaction.md).
 pub fn name() -> String {
-    name_from(fs::read_to_string("/proc/sys/kernel/hostname"))
+    name_from(platform::host_name())
 }
 
-/// The name from the host name file's contents, or [`FALLBACK_NAME`] if it could not be
-/// read or is blank.
+/// The name from the host's, or [`FALLBACK_NAME`] if it could not be read or is blank.
 fn name_from(read: io::Result<String>) -> String {
     match read {
         Ok(text) if !text.trim().is_empty() => text.trim().to_owned(),
@@ -166,14 +151,8 @@ impl std::error::Error for LibraryError {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
-    use crate::scratch::Scratch;
-
-    fn mode(path: &Path) -> u32 {
-        fs::metadata(path).unwrap().permissions().mode() & 0o777
-    }
+    use crate::scratch::{Scratch, assert_mode};
 
     #[test]
     fn creates_a_missing_directory_for_this_user_only() {
@@ -181,32 +160,31 @@ mod tests {
         let dir = scratch.path().join("new").join("library");
         let library = Library::open(&dir).unwrap();
         assert!(dir.is_dir());
-        assert_eq!(mode(&dir), 0o700);
+        assert_mode(&dir, 0o700);
         assert_eq!(library.root(), fs::canonicalize(&dir).unwrap());
     }
 
+    #[cfg(unix)] // Windows has no modes.
     #[test]
     fn opens_an_existing_directory_without_touching_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
         let scratch = Scratch::new();
         fs::set_permissions(scratch.path(), fs::Permissions::from_mode(0o750)).unwrap();
         Library::open(scratch.path()).unwrap();
-        assert_eq!(mode(scratch.path()), 0o750);
+        assert_mode(scratch.path(), 0o750);
     }
 
     #[test]
     fn the_lock_file_is_for_this_user_only() {
         // Anyone who can open the lock file can hold its lock and keep the server out.
         let scratch = Scratch::new();
-        fs::set_permissions(scratch.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(scratch.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        }
         Library::open(scratch.path()).unwrap();
-        assert_eq!(mode(&scratch.path().join("server.lock")), 0o600);
-    }
-
-    #[test]
-    fn the_socket_is_in_the_library_by_default() {
-        let scratch = Scratch::new();
-        let library = Library::open(scratch.path()).unwrap();
-        assert_eq!(library.default_socket(), library.root().join("server.sock"));
+        assert_mode(&scratch.path().join("server.lock"), 0o600);
     }
 
     #[test]
@@ -261,9 +239,11 @@ mod tests {
                 .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)),
             "{identity:?}"
         );
-        // SQLite's clock is read as a fraction of a second and rounded to a millisecond.
+        // SQLite's clock is read as a fraction of a second and rounded to a millisecond. On
+        // Windows it is the coarse one, up to 16 ms behind the one `now_ms` reads.
+        let behind = if cfg!(windows) { 17 } else { 1 };
         assert!(
-            (before - 1..=after + 1).contains(&identity.created_at),
+            (before - behind..=after + 1).contains(&identity.created_at),
             "{before} <= {} <= {after}",
             identity.created_at
         );

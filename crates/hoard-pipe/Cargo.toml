@@ -1,0 +1,26 @@
+[package]
+name = "hoard-pipe"
+description = "Hoard's local endpoint on Windows: a named pipe only its own user can open. Empty on other systems."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Everything under `cfg(windows)`, as the code is.
+[target.'cfg(windows)'.dependencies]
+blake3 = "1.8.9"
+tokio = { version = "1.54.1", features = ["net", "time"] }
+tracing = "0.1.44"
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+tokio = { version = "1.54.1", features = ["io-util", "macros", "rt", "test-util"] }

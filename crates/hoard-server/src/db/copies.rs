@@ -2,13 +2,13 @@
 //! "Migrations").
 
 use std::fmt;
-use std::fs::{self, DirBuilder, File};
+use std::fs;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
+
+use crate::platform;
 
 /// How many copies are kept: the one just made and those of the highest versions.
 pub(crate) const KEPT: usize = 3;
@@ -27,10 +27,7 @@ pub(crate) fn write(
     version: i64,
 ) -> Result<PathBuf, CopyError> {
     let folder = folder(database);
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&folder)?;
+    platform::private_dir(&folder)?;
     let copy = folder.join(format!("hoard-{version:04}.db"));
     let temporary = copy.with_extension("db.tmp");
     let mut journal = temporary.clone().into_os_string();
@@ -47,11 +44,11 @@ pub(crate) fn write(
             let _ = remove_if_there(leftover);
         }
     })?;
-    File::open(&folder)?.sync_all()?;
+    platform::sync_dir(&folder)?;
     // The folder's own entry, when it was just made. An empty parent is the current
     // directory.
     let parent = folder.parent().filter(|parent| *parent != Path::new(""));
-    File::open(parent.unwrap_or(Path::new(".")))?.sync_all()?;
+    platform::sync_dir(parent.unwrap_or(Path::new(".")))?;
     Ok(copy)
 }
 
@@ -60,9 +57,9 @@ fn write_under(connection: &Connection, temporary: &Path, copy: &Path) -> Result
     // The cast keeps the bytes of a path that is not UTF-8.
     connection.execute(
         "VACUUM INTO CAST(?1 AS TEXT)",
-        [temporary.as_os_str().as_bytes()],
+        [platform::sqlite_path(temporary)?],
     )?;
-    File::open(temporary)?.sync_all()?;
+    platform::open_to_sync(temporary)?.sync_all()?;
     Ok(fs::rename(temporary, copy)?)
 }
 

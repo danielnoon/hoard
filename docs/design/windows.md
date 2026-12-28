@@ -4,8 +4,9 @@ Written in C# with WinUI 3, over C# bindings generated from `hoard-core`. For Wi
 on x64. It runs its own library, as the GNOME app does, and pairs with other libraries
 ([decision 0084](../decisions/0084-hoard-gets-a-windows-client.md)).
 
-**Nothing here is built.** This file was written on 2026-12-23 from documentation,
-release pages and a reading of Hoard's code; no line of it has run on Windows. Each
+**Nothing of the app is built.** What runs on Windows today is
+[the server](#the-server-on-windows), over [its pipe](#the-local-pipe), and the core, in
+CI. The rest of this file was written on 2026-12-23 from documentation, release pages and a reading of Hoard's code, and none of it has run on Windows. Each
 section says what the owner chose, what is **Proposed** (a starting point the owner has
 not confirmed) and what a spike must find. The slices that build each part replace this
 with what they observed, as [gnome.md](gnome.md) and [android.md](android.md) did.
@@ -65,8 +66,9 @@ The reasons for keeping that much in Rust:
 
 - A desktop app needs `ReqwestHttpClient`, which the bindings do not export: the GNOME
   app links it as Rust ([core.md](core.md#implementations)). Its client of the local
-  endpoint is `unix_socket`, compiled on Unix only; its Windows counterpart, over
-  reqwest's `windows_named_pipe`, would sit beside it in `hoard-core`.
+  endpoint is `unix_socket`, compiled on Unix only; its Windows counterpart beside it in
+  `hoard-core` is `LocalHttpClient::named_pipe`, over a connector of Hoard's own
+  ([below](#the-local-pipe)).
 - The alternative is the HTTP trait implemented in C#. That is a third client to hold
   to the [HTTP contract](core.md#the-contract), and `HttpClient` and `ResponseBody` are
   async foreign traits, called at every chunk: the part of a third-party generator
@@ -109,8 +111,8 @@ finds:
 1. How the core is made from C#: through a second exporting crate, as
    [proposed](#the-parts), or with the HTTP traits implemented in C#.
 2. Whether every exported shape generates and runs.
-3. What the program talks to: the server on Windows over its pipe, once
-   `server-on-windows` has it, which needs no token.
+3. What the program talks to: the server on Windows over its pipe, through the core's
+   client of it, which needs no token.
 
 ## Packaging
 
@@ -226,59 +228,79 @@ the server's output kept for Copy details are the same. What differs on Windows:
 |---|---|
 | A Unix socket in the library, mode 0600 | A named pipe ([below](#the-local-pipe)) |
 | The socket's peer is checked to be the child (`SO_PEERCRED`) | The pipe's server process is checked to be the child |
-| SIGTERM to stop, a kill after 15 seconds | Windows has no SIGTERM for a child with no window. The server, asked by a flag, stops and drains when its standard input closes; the app closes it to stop the server, and a crashed app closes it too |
+| SIGTERM to stop, a kill after 15 seconds | Windows has no SIGTERM for a child with no window. The server, started with `--stop-when-stdin-closes`, stops and drains when its standard input closes (owner, 2026-12-28); the app closes it to stop the server, and a crashed app closes it too |
 | `PR_SET_PDEATHSIG`, so a crashed app leaves no server | The same closed input. A job object that kills the server with the app would cut the drain short; whether one backs it up, after a delay, is the slice's |
-| `ffmpeg` from the runtime, on the `PATH` | The bundled programs, their folder given to the server |
+| `ffmpeg` from the runtime, on the `PATH` | The bundled programs, beside `hoard-server.exe` ([below](#ffmpeg)) |
 
 The server is started with a hidden console, not detached from one: detached, each
 `ffmpeg` it runs would open a console window. The stop is asked for by a flag because a
-server run by hand or by a test may have no standard input at all.
+server run by hand or by a test may have no standard input at all. The flag exists on
+every system, so that Linux tests it too; on Windows Ctrl-C and Ctrl-Break stop the server
+as well (owner, 2026-12-28).
 
 ### The local pipe
 
 Whoever connects to the local endpoint is the library's owner, with no token
 ([auth.md](auth.md#local-trust-and-bootstrap)). On Unix a socket file of mode 0600 in
-the library says who may. A pipe has none of that. What must hold instead is in two
-lists, and the review of each slice checks its list.
+the library says who may. A pipe has none of that. What holds instead is in two lists; a
+change to the pipe is reviewed against them.
 
-**The server's side**, in `server-on-windows`:
+The pipe's code is a crate of its own, `hoard-pipe`: its name, its listening, its opening
+and the checks below. The server and the core both need it and neither depends on the
+other. It calls Windows through `windows-sys` and is empty on other systems (owner,
+2026-12-28).
 
-- **An access list naming the server's own user**, set when the pipe is made, before
-  anything can connect. A pipe's default access list is not that user alone.
+**The server's side**, `hoard_pipe::Listener`:
+
+- **An access list naming the server's own user** and nobody else, inheriting nothing, set
+  as each instance of the pipe is made, before anything can connect; the user is the pipe's
+  owner too. A pipe's default access list is not that user alone.
   Administrators and the system can still connect, as root can on Linux.
 - **No remote clients.** A pipe can be reached from another machine unless it refuses.
 - **The first instance only, and always one waiting.** Pipe names are global to the
   machine: another program can make the name first and wait for the app. The server
   asks to be the first instance of its name and fails otherwise, and it makes the next
   instance before it serves the one that connected, so the name is never free while it
-  runs. A program that took the name first stops the server from starting; that is
-  accepted.
-- **A name made from the library's path** by a hash: a pipe's name holds no path and is
-  short.
+  runs. A program that took the name first stops the server from starting, once it has
+  waited 5 seconds ([server.md](server.md#on-windows)); that is accepted.
+- **A name made from the library's path**: `\\.\pipe\hoard-` and the first 32 hex digits of the
+  BLAKE3 hash of its canonical path. A pipe's name holds no path and is short, and every
+  spelling of the path gives the same one.
+- **A connection given up on is thrown away.** Closing a pipe does not cancel a write in
+  progress, so a client that does not read could keep the connection, and the pipe's name,
+  after the server had stopped. A connection that the server drops before it shut it down is
+  disconnected: what the client has not read is lost, and it reads an error, not an end.
+  One shut down first, as after every whole answer, is left for the client to read out.
+  Shutting down waits until the pipe has taken every byte, since a write in progress ends
+  with the process: a server told to stop waits so for a client that is still reading, up to
+  its drain deadline.
 
-**A client's side**, in the slice that adds the pipe's client to `hoard-core`, which is
-`server-on-windows` too since the spikes after it talk over the pipe:
+**A client's side**, `hoard_pipe::open`, used by the `invite` command and by `hoard-core`'s
+`LocalHttpClient` ([core.md](core.md#implementations)):
 
 - **A client lets the server identify it and no more.** A pipe's server can act as
   whoever connects unless the client forbids it when opening. tokio's client forbids
-  it by default; the requirement is written so that it does not hold by accident.
+  it by default; `open` asks for it in words, so that it does not hold by accident.
 - **The app checks whom it reached**, at every connection and before it sends a byte:
   the pipe's server process is the child it started, compared against the process
   handle the supervisor holds, not a bare number. reqwest's `windows_named_pipe` opens
-  the pipe itself and gives no place for that check. So the slice either supplies the
-  local endpoint's connector itself, or puts to the owner whether the server's side
-  above is enough without it.
+  the pipe itself and gives no place for that check, so the core supplies its own
+  connector, on hyper
+  ([decision 0127](../decisions/0127-a-client-checks-whose-pipe-it-reached.md)). The
+  supervisor gives `named_pipe` that handle, and makes a new client for a server it starts
+  again.
 - **A client that did not start the server**, the `invite` command and the developer
-  client among them, cannot make that check. What it does instead, such as checking
-  that the pipe's server runs as its own user, is the slice's to settle.
+  client among them, cannot make that check. It checks instead that the pipe's owner is
+  its own user.
+- **A connection given up on is closed, with a write in progress too.** Dropping tokio's
+  client cancels a read and leaves a write, so the server would read to its end a request
+  that was cancelled, and one that had stopped reading would keep the connection. The core's
+  connection cancels what is in progress when it is dropped (`hoard_pipe::cancel`).
 
 ## The server on Windows
 
-The server's Unix assumptions are listed in [server.md](server.md#on-windows). They are
-closed by the `server-on-windows` slice, which takes issue #33, and whose tests run in
-the Windows job. It adds the pipe's client to `hoard-core` as well, and ports the
-core's Unix-only tests. It needs no C# and no bindings, so it is the first Windows
-slice. It is sized large for [the pipe](#the-local-pipe).
+The server builds and runs on Windows, and its tests run in the Windows job; what differs
+there is in [server.md](server.md#on-windows).
 
 ### ffmpeg
 
@@ -287,10 +309,20 @@ package (owner's choice, 2026-12-23). LGPLv3. It has the encoders the server
 [converts](server.md#converting) with (SVT-AV1, libopus, libwebp, FLAC) and no x264 or
 x265, which Hoard never asks for.
 
+- **Its place** is beside `hoard-server.exe` (owner, 2026-12-28, over an option naming its
+  folder). It needs no code: on Windows, Rust's `Command` looks for a bare name in the
+  running program's own folder before the `PATH` (read in the standard library's 1.101.0
+  source, 2026-12-28).
+- **CI's tests use another build**, BtbN's GPL one of the same series, pinned by hash and
+  never shipped (owner, 2026-12-28): they make their sample media with encoders the LGPL
+  build lacks.
 - Only `ffmpeg.exe`, `ffprobe.exe` and their libraries ship; `ffplay` and the
   development files are dropped. The size after that is unmeasured (about 83 MB zipped
   before it, n9.1).
-- The Windows job checks the pinned build for every decoder, encoder and muxer the
+- **The server works with ffmpeg 8.1 and 9.1**, which its tests run with on Linux and on
+  Windows. Between them an animated WebP got a demuxer of its own (`webp_anim`, 9.0) and the
+  EXR decoder lost `-apply_trc`; both failed tests here (2026-12-28).
+- The Windows job will check the pinned build for every decoder, encoder and muxer the
   server names, as the Flatpak's were read by hand.
 - Each release carries ffmpeg's licence texts and credit in About, and the exact
   source: FFmpeg's commit, BtbN's scripts, and each library's source, mirrored beside
@@ -398,6 +430,11 @@ server, scrolled fast and dragged by the scroll bar, with pictures decoded as
 source says an item changed, moved or left. It finds, too, whether a data source can be
 filled by position, or the control wants every item up front.
 
+It measures the pipe under a grid as well. One instance waits at a time, and a client that
+finds it taken tries again every 10 ms, so thumbnails asked for together each wait a few
+tries for a new connection. Whether several instances should wait is decided on that figure
+(owner, 2026-12-28).
+
 ## Strings
 
 The app's text comes from the strings catalog ([strings.md](strings.md)), by a third
@@ -419,7 +456,8 @@ change can affect it
 
 | From | The job runs |
 |---|---|
-| `server-on-windows` | `hoard-server`'s, `hoard-api`'s and `hoard-query`'s tests on Windows, and `hoard-core`'s once its Unix-only tests are ported; cargo-deny judges the Windows target |
+| `server-on-windows` | `hoard-pipe`'s, `hoard-server`'s, `hoard-api`'s and `hoard-query`'s tests on Windows; cargo-deny judges the Windows target |
+| `core-on-windows` | `hoard-core`'s tests too |
 | `spike-windows-package` | A C# window built with MSBuild, the pinned ffmpeg checked for what the server names, and the package, uploaded as an artifact |
 | `spike-windows-bindings` | The bindings generated, and a C# program that uses them |
 | The first app slice | The app in the spike's place, and the tests of the Rust beside the core |
@@ -429,16 +467,18 @@ and all three have Unix-only code.
 
 What CI cannot show: its runners are Windows Server with a software graphics card and
 no Store extensions, so playback and the look of the real system are the owner's eyes
-on a real machine. The server builds `image` with its `nasm` feature, so the runner
-needs the `nasm` program; whether it has one is unchecked.
+on a real machine. The server builds `image` with its `nasm` feature, and the runner image
+lists no `nasm` (read 2026-12-28), so the job fetches the release's zip, pinned by hash
+(owner, 2026-12-28).
 
 **Before a push**, a session builds and tests the crates it changed in the owner's
 Windows virtual machine, once the `windows-vm` slice has built it
-([decision 0107](../decisions/0107-a-windows-virtual-machine-for-iterating.md)). Two
-things were not asked: `cargo check --target x86_64-pc-windows-msvc` for one crate in
-the dev container, which downloads no Microsoft SDK but fails for a crate whose build
-compiles C; and keeping the app's C# logic in a plain .NET library whose tests run on
-Linux.
+([decision 0107](../decisions/0107-a-windows-virtual-machine-for-iterating.md)). It may
+also type-check one crate at a time in the dev container, with
+`cargo check --target x86_64-pc-windows-gnu` and Ubuntu's mingw-w64 (owner, 2026-12-28).
+That links and runs nothing, and the target that ships is `x86_64-pc-windows-msvc`. Both
+save CI runs and neither is evidence. Not asked yet: keeping the app's C# logic in a plain
+.NET library whose tests run on Linux.
 
 **Proposed**, for when there are screens: a smoke test that drives the app with FlaUI
 (5.0.0 seen, MIT) and uploads screenshots; whether a runner has a desktop to capture is
@@ -458,7 +498,6 @@ the GNOME app follows alongside Android's, in M4.
 | Whether `ItemsView` holds 100,000 items, and the cost of pictures decoded in Rust | `spike-windows-grid` |
 | Whether FFmpegInteropX plays the whole set through the app's stream; what the LGPL asks of a player's FFmpeg in a Store package | `spike-windows-playback` |
 | Whether the Store certifies the app; where a packaged app's files land; which firewall profiles; whether a running app is updated; how a CI build reaches a test machine | `spike-windows-package`; the firewall's profiles are then the owner's |
-| How the server is told to stop; the pipe, to [its requirements](#the-local-pipe) | `server-on-windows` |
 | What happens when the app and a library are of different versions: the Store updates a friend's app on its own schedule and cannot go back, and a library it hosts is migrated by whatever the Store installs | Not scheduled; before the first release to friends |
 | Whether a library should outlive its app | Issue #322 |
 | Whether the app is kept able to run outside the Store's package | The owner, after the trial submission |

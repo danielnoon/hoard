@@ -108,8 +108,9 @@ before it is added.
 
 Chosen in design on 2026-12-23
 ([windows.md](windows.md); decisions [0085](../decisions/0085-the-windows-client-is-winui-3-in-c-sharp.md)
-to [0090](../decisions/0090-the-windows-apps-library-is-removed-with-the-app.md)). **None
-is in the repository yet**, and nothing here was built or run: the slice that adds each
+to [0090](../decisions/0090-the-windows-apps-library-is-removed-with-the-app.md)). **Only
+windows-sys, the core's client of the pipe and CI's nasm and ffmpeg are in the
+repository**, and nothing else here was built or run: the slice that adds each
 checks its version again, and a spike confirms the ones marked so. NuGet packages and
 bundled programs are outside cargo-deny's sight; their licences are recorded here.
 
@@ -123,6 +124,9 @@ bundled programs are outside cargo-deny's sight; their licences are recorded her
 | Playback | FFmpegInteropX, with its FFmpeg package; to be confirmed by `spike-windows-playback` | 2.1.0 (2026-07-08); FFmpeg package 8.1.2 | Owner's choice, 2026-12-23, over LibVLCSharp 3.10.2 (LGPL-2.1 or later; VideoLAN's own WinUI control; libVLC is about 140 MB; reports of blocking reads on an app's stream), which is the fallback, and over the stock player (does not promise HEVC, Ogg, Vorbis or WebM). Feeds `MediaPlayerElement` from a stream the app supplies. Wrapper Apache-2.0; its FFmpeg package LGPL-2.1 or later, linked dynamically. Few maintainers |
 | Token store | Windows Credential Manager, a generic credential with local persistence | none | Owner's choice, 2026-12-23, over a file encrypted with DPAPI. `PasswordVault` roams with the Microsoft account. Which crate or call writes it is asked when it is built: keyring-core 1.1.0 with windows-native-keyring-store 1.1.0 (MIT OR Apache-2.0) defaults to a persistence that roams in a domain profile |
 | Delivery | An MSIX through the Microsoft Store | none | Owner's choice, 2026-12-23, over an installer on GitHub Releases. Free for an individual; Microsoft signs and updates the package. Whether the app is kept able to run outside the Store's package is decided after the trial submission (owner's choice, 2026-12-23); Velopack (1.2.161, MIT) with a bought certificate was the route seen |
+| Windows' API, for the pipe and the server's file calls | windows-sys, by feature | 0.101.0 (2026-11-30) | Owner's choice, 2026-12-28, over `windows` 0.101.0 (heavier), interprocess 2.4.11 (its checks would need windows-sys beside it) and bindings generated with windows-bindgen (leanest, with a generator and its output to keep). None of windows-rs's focused crates covers pipes, access lists, files or processes (read 2026-12-28). MIT OR Apache-2.0. Used by `hoard-pipe` and `hoard-server` |
+| The core's client of the pipe | hyper, hyper-util and http-body-util, behind `hoard-core`'s `local-pipe` feature | 1.13.1, 0.1.22, 0.1.5 | Owner's choice, 2026-12-28, over reqwest's `windows_named_pipe`, which has no place to check whose pipe it opened. All MIT and in `Cargo.lock` already, as is tower-service 0.3.3 (MIT), whose trait a connector implements and hyper-util does not re-export |
+| CI's nasm and ffmpeg, never shipped | nasm's release zip; BtbN's `win64-gpl-shared` | 3.02; n9.1 of 2026-11-30 | Owner's choice, 2026-12-28, each pinned by SHA-256. nasm over the setup-nasm action and Chocolatey; the GPL ffmpeg over the LGPL build that ships, which lacks encoders the tests make their media with |
 | Tray icon | Open: H.NotifyIcon.WinUI, or `Shell_NotifyIcon` by hand | 2.4.1 (MIT) | WinUI 3 has none of its own (microsoft-ui-xaml 2020, open). Asked when it is built |
 | Smoke tests | Proposed: FlaUI | 5.0.0 (2025-02-25) | MIT. WinAppDriver's last release was in 2020, and appium-windows-driver was archived on 2026-11-07. Asked when there are screens to drive |
 
@@ -231,7 +235,7 @@ the hygiene pass checks against upstream:
 | actix-web 4.22.0; poem 3.1.12 with poem-openapi 5.1.16 | Instead of axum. actix-web has no OpenAPI pairing as current as utoipa-axum; poem would tie the shared API types to its macros, which the core would then compile (2026-12-08) |
 | aide 0.15.1 with schemars; a hand-written OpenAPI document | aide's axum 0.8 line was still alpha (0.16.0-alpha.4); a hand-written document can drift from the types (2026-12-08) |
 | utoipa behind a feature of `hoard-api` | Two build configurations and a `cfg_attr` on every type, to spare the core's build a crate it never calls (2026-12-08) |
-| interprocess 2.4.11 for the local socket | Unix sockets and Windows named pipes behind one API, but Windows was not a target then and would have been untested; the local socket sits behind a seam instead (2026-12-08, issue #33). `server-on-windows` chooses the named pipe's code afresh |
+| interprocess 2.4.11 for the local socket | Unix sockets and Windows named pipes behind one API, but Windows was not a target then and would have been untested; the local socket sits behind a seam instead (2026-12-08, issue #33). Looked at again for the named pipe and passed over for tokio's with windows-sys (owner, 2026-12-28) |
 | For the Windows app: `windows-reactor` (WinUI 3 from Rust, 0.101.0); uniffi-bindgen-cpp with C++/WinRT; Slint; iced; Avalonia 12.2.2 | A preview by mostly one author, with no grid or media control found; no async functions; GPL, or a royalty-free licence that is not open source; no accessibility; the same C# generator with a toolkit that is not Windows' own (2026-12-23, [decision 0085](../decisions/0085-the-windows-client-is-winui-3-in-c-sharp.md)) |
 | For the Windows app's pictures: ImageSharp; SkiaSharp | The Six Labors Split License is not open source; SkiaSharp does not decode AVIF (2026-12-23) |
 | cargo-xwin 0.25.0, to compile for Windows on Linux | It downloads Microsoft's CRT and SDK under terms nobody has checked for that use; the Windows job builds on Windows (2026-12-23) |

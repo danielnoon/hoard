@@ -8,7 +8,7 @@ use reqwest::header::{HeaderName, HeaderValue};
 use super::body::{Chunks, StreamedBody, chain, timed_out};
 use super::{
     CONNECT_TIMEOUT, HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse,
-    HttpResponseHead, OpenResponse, StreamTimeouts,
+    HttpResponseHead, KEPT_IDLE, OpenResponse, StreamTimeouts,
 };
 
 // With no TLS backend and no system proxy lookup, nothing here can fail.
@@ -47,6 +47,7 @@ impl ReqwestHttpClient {
             // (hyper-util retries those by itself); every other retry is the core's.
             .retry(reqwest::retry::never())
             .connect_timeout(CONNECT_TIMEOUT)
+            .pool_idle_timeout(KEPT_IDLE)
             // Hoard's servers are on the local network or the tailnet, which a proxy
             // from the environment would not reach.
             .no_proxy()

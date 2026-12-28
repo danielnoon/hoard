@@ -17,13 +17,9 @@ use hyper_util::rt::{TokioExecutor, TokioTimer};
 
 use super::body::{Chunks, StreamedBody, chain, timed_out};
 use super::{
-    HttpClient, HttpError, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead, OpenResponse,
-    StreamTimeouts,
+    HttpClient, HttpError, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead, KEPT_IDLE,
+    OpenResponse, StreamTimeouts,
 };
-
-/// How long a connection is kept with nothing to do: under the server's 30 seconds, so that
-/// a request rarely meets a connection the server is closing.
-const KEPT_IDLE: Duration = Duration::from_secs(20);
 
 /// An HTTP client whose connections `C` makes: plain HTTP/1.1, no redirects followed, no
 /// retries. Must be polled on a tokio runtime, the core's own.

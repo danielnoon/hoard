@@ -1,12 +1,13 @@
 //! A Rust client's body closes its connection on release whatever a read in
 //! progress does afterwards, including when that read's future is dropped without being
 //! polled again. The contract suite cannot set this up from outside: it needs a read
-//! polled exactly once.
+//! polled exactly once. And for how long an idle connection is kept.
 
 use std::future::Future;
 use std::pin::pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
 #[cfg(windows)]
 use hoard_core::http::testing::local_over_pipe;
@@ -62,6 +63,36 @@ async fn release_closes_when_the_read_is_dropped_unpolled(client: Arc<dyn HttpCl
         .await
         .expect("release closes the connection");
     drop(opened);
+}
+
+/// The server closes a connection left idle for 30 seconds: one is not kept so long that a
+/// request may be written to it just then.
+#[tokio::test]
+async fn a_connection_is_used_again_for_20_seconds_and_not_after() {
+    let clients: [Arc<dyn HttpClient>; 2] = [Arc::new(ReqwestHttpClient::new()), local_over_tcp()];
+    for client in clients {
+        let server =
+            ScriptedServer::start(vec![Route::new("/s").sized(200, 2).chunk("ok").finish()])
+                .await
+                .unwrap();
+        for idle in [0, 19, 21] {
+            // Paused only while no request is out, whose limits the clock would jump past. A
+            // sleep, and not `advance`: it ends once every task has gone idle, and so after
+            // the last connection was given back.
+            tokio::time::pause();
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "idle time on the paused clock: the kept connection's limit is what the test checks"
+            )]
+            tokio::time::sleep(Duration::from_secs(idle)).await;
+            tokio::time::resume();
+            let request = HttpRequest::new(HttpMethod::Get, server.url("/s"));
+            client.send(request, HANG).await.unwrap();
+        }
+        let on: Vec<u64> = server.requests().iter().map(|r| r.connection).collect();
+        assert_eq!(on[0], on[1], "19 seconds after the last request");
+        assert_ne!(on[1], on[2], "21 seconds after the last request");
+    }
 }
 
 /// A request reaches a server listening on a Unix socket, whatever host its URL names.

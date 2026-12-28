@@ -38,6 +38,11 @@ pub mod testing;
 /// How long a platform may spend connecting, inside the call's own limit.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long a connection is kept with nothing to do: under the server's 30 seconds, so that
+/// a request rarely meets a connection the server is closing.
+#[cfg(any(feature = "reqwest", feature = "local-pipe"))]
+pub(crate) const KEPT_IDLE: Duration = Duration::from_secs(20);
+
 /// The platform's HTTP client. Implemented in Rust on the desktop and in Kotlin on
 /// Android.
 #[uniffi::export(rust, foreign)]

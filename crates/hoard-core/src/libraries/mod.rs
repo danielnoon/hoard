@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use tokio::sync::{Notify, watch};
 
@@ -32,7 +32,7 @@ use crate::viewer::{ItemViewer, ViewerError};
 mod records;
 mod store;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use records::{
     CodeKind, CodeLook, LibrariesState, LibraryEntry, LibraryError, LibraryRole, PairingError,
@@ -164,6 +164,9 @@ pub(crate) struct Shared {
     /// Held through a change of the state and its save, so that each is made to what the
     /// last left. Taken after `commit_lock` and before `state`.
     writing: Mutex<()>,
+    /// Counts the changes that had to wait for another.
+    #[cfg(test)]
+    writers_waiting: watch::Sender<usize>,
     /// The key of the active library, sent at each change of it.
     active_key: watch::Sender<ActiveKey>,
     /// Held, never across an await or a listener call, by each step that changes the
@@ -175,12 +178,21 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
+    /// Waits for the change under way, if one is, and keeps the next from beginning.
+    fn write(&self) -> MutexGuard<'_, ()> {
+        #[cfg(test)]
+        if let Err(std::sync::TryLockError::WouldBlock) = self.writing.try_lock() {
+            self.writers_waiting.send_modify(|count| *count += 1);
+        }
+        self.writing.lock().expect("libraries writer's lock")
+    }
+
     /// Applies `change` to a copy of the state. It returns whether it changed anything
     /// and a result. A change is saved to the store first, then kept and announced to the
     /// listeners; a failed save changes nothing.
     fn commit<R>(&self, change: impl FnOnce(&mut State) -> (bool, R)) -> Result<R, String> {
         blocking(|| {
-            let _writing = self.writing.lock().expect("libraries writer's lock");
+            let _writing = self.write();
             let mut next = self.state.lock().expect("libraries lock").clone();
             let (changed, result) = change(&mut next);
             if !changed {
@@ -441,7 +453,7 @@ impl Shared {
     /// save under way all the same, which would put the old address back.
     fn note_chosen(&self, key: &Key, route: &Route) {
         blocking(|| {
-            let _writing = self.writing.lock().expect("libraries writer's lock");
+            let _writing = self.write();
             let mut state = self.state.lock().expect("libraries lock");
             let address = route.last();
             let entry = state.entries.iter_mut().find(|e| e.key() == *key);
@@ -811,6 +823,8 @@ impl HoardCore {
             active_key: watch::channel(state.active_key()).0,
             state: Mutex::new(state),
             writing: Mutex::new(()),
+            #[cfg(test)]
+            writers_waiting: watch::Sender::new(0),
             commit_lock: Mutex::new(()),
             listeners: Listeners::default(),
             wake: Notify::new(),

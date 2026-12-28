@@ -142,11 +142,15 @@ the hygiene pass checks against upstream:
 - in the CI workflow: cargo-ndk's version and the JDK's major version;
 - in `android/app/build.gradle.kts`: `compileSdk`, `buildToolsVersion` and `ndkVersion`,
   the Android SDK packages, which CI reads from there (`cargo xtask android-sdk`);
+- in `xtask/windows-vm/provision.ps1`: Git for Windows, and nasm and ffmpeg, which are
+  kept at the versions CI's `windows` job pins;
 - the digests of CI's two container images, the check job's Ubuntu and the Flatpak
   build's GNOME image (rows below).
 
 | Slot | Choice | Version seen | Why |
 |---|---|---|---|
+| Windows virtual machine | QEMU, OVMF and swtpm, from the container's packages | 11.0.3, 2026.05, 0.10.1 | Owner's choice, 2026-12-28 ([decision 0107](../decisions/0107-a-windows-virtual-machine-for-iterating.md), [tooling.md](tooling.md#the-windows-virtual-machine)). swtpm is the TPM 2.0 Windows 11 asks for |
+| Windows virtual machine: what is installed in it | Visual Studio Build Tools 2022, rustup, Git for Windows, nasm, BtbN's ffmpeg (GPL, for tests alone, never shipped), by `xtask/windows-vm/provision.ps1` | 17.14, 1.29.4, 2.56.1.2, 3.02, 9.1 | Owner's choice, each download, 2026-12-28. Git, nasm and ffmpeg are pinned by hash; rustup-init is checked against its published hash, and the Build Tools installer by Microsoft's signature |
 | Rust toolchain | Exact pin in `rust-toolchain.toml` | 1.100.1 | A new compiler's lints never fail an unrelated pull request |
 | Dependency check | cargo-deny | 0.22.3 | Licences as an allow-list with per-crate exceptions, bans and sources in the check; advisories in the hygiene pass ([tooling.md](tooling.md#dependency-checks)) |
 | Property tests | proptest, default features off, as a dev-dependency | 1.12.0 | Owner's choice, 2026-12-08, first in `hoard-query`. Generates inputs and shrinks a failure to a minimal case, kept in a checked-in `*.proptest-regressions` file. MIT OR Apache-2.0; released 2026-10-10. Without its default features it does without forking and timeouts |

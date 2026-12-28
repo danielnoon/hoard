@@ -318,7 +318,8 @@ runs it. Seen on 2026-12-28, on Windows 11 Pro (build 26300) as the owner instal
   minutes. The disk file was 21 GiB with the toolchain and its snapshot.
 - `run -- cargo test -p hoard-query` built and tested an unpushed commit with an
   uncommitted change, from a machine that was off, in 53 seconds with nothing built
-  before, and a failing test failed the command.
+  before, and a failing test failed the command. The first push after a `reset` sends the
+  whole history: `run -- cargo --version` then took 40 seconds.
 - A second `run`, a `stop` and a `reset` were refused while one held the lock. A run
   ended at its limit left none of its processes; one interrupted on this side
   (Ctrl-C) leaves them until the next `run`, which ends them first.

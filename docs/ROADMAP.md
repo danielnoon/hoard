@@ -260,7 +260,7 @@ Each slice closes the group of issues on its line, which the hygiene pass of 202
 made by the code they touch; it takes no others unless the owner adds them with its
 plan. Its plan settles the design questions those issues raise with the owner first.
 
-- [ ] `server-jobs-and-store` (large): a job whose last write keeps failing ends, a long
+- [x] `server-jobs-and-store` (large): a job whose last write keeps failing ends, a long
   adopt does not stall commits, and no purge batch outlives the database. Takes issues
   #197, #264 and #265.
 - [ ] `server-tests` (medium): job tests on the manual clock, a seam for ffprobe, and the

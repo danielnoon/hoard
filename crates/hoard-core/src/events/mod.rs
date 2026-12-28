@@ -423,7 +423,15 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
             may_hurry = true;
         }
         let mut did_open = false;
+        // Whether the stream opened and was then lost, but for want of an address.
+        let mut dropped = false;
         let (opened, passed) = client.open_events(last_id.as_deref()).await;
+        // One whose address was given up while it opened, with no other found, is not open.
+        let given_up = client
+            .route()
+            .zip(passed.as_ref())
+            .and_then(|(route, passed)| route.failed_since(passed.epoch));
+        let opened = opened.and_then(|body| given_up.map_or(Ok(body), Err));
         let error = match opened {
             Ok(mut body) => {
                 refused = false;
@@ -437,7 +445,10 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
                         Poll::Ready(Gone::Elsewhere) => Poll::Ready(None),
                         // The library is not to be reached where the stream is open.
                         Poll::Ready(Gone::NoAddress(error)) => Poll::Ready(Some(error)),
-                        Poll::Pending => read.as_mut().poll(cx).map(Some),
+                        Poll::Pending => read.as_mut().poll(cx).map(|error| {
+                            dropped = true;
+                            Some(error)
+                        }),
                     })
                     .await
                 };
@@ -510,9 +521,10 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
         }
         // An answer clears `Retrying`, which only a failed attempt brings back should the
         // server go again, so that attempt must not be far off; but every reconnection
-        // reads everything again, so a stream that opens and drops is not hurried twice.
+        // reads everything again, so a stream that opens and drops is not hurried twice. One
+        // closed because no address passed was not dropped by a server.
         // One that was refused is not hurried at all: the server was answering then.
-        let not_before = match (may_hurry, did_open) {
+        let not_before = match (may_hurry, dropped) {
             _ if was_refused => None,
             (true, _) => Some(Duration::ZERO),
             (false, false) => Some(settings.first_wait),

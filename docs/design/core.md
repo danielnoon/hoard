@@ -2209,9 +2209,10 @@ limit are all retried.
 The stream of a paired library follows [its address](#addresses). It is opened again at
 once when another address is chosen, with no `Retrying` between, and a body silent past
 the idle limit has an address chosen again. When no address passes at a choice, the
-open stream is closed at once and is `Retrying`, for the reason none passed (owner's
-choice, 2026-12-28, with `core-streams`). A 401, or that the library no longer knows
-the device, is `Connection::Unpaired`, which the shell shows as `Ended { DeviceRevoked }`:
+open stream is closed at once, and one still opening is never `Connected`: it is
+`Retrying`, for the reason none passed (owner's choice, 2026-12-28, with
+`core-streams`). A 401, or that the library no longer knows the device, is
+`Connection::Unpaired`, which the shell shows as `Ended { DeviceRevoked }`:
 the stream's task and its subscribers stay, and `HoardCore::network_changed()` has it
 tried again. While the stream waits to retry, `network_changed()` ends the wait. A change
 of network starts the backoff over, whatever the stream was at: the next failure is
@@ -2227,10 +2228,10 @@ published for it: it says nothing of the server as it is now. That is done once,
 after a wait no answer cut short (`retry_now` ending it counts) or a stream that stayed
 open for the longest wait. In between, an answer still clears `Retrying` until the next
 attempt fails, and that attempt comes after the first wait (1 second) when the last did
-not open, so a server that has gone again is noticed soon. When the last stream opened and
-dropped, the wait runs on, up to its 30 seconds: every reconnection reads everything
-again, so a server that answers requests and drops the stream is still backed off from.
-The app sends
+not open, or was closed because no address passed, so a server that has gone again is
+noticed soon. When the last stream opened and was dropped, the wait runs on, up to its 30
+seconds: every reconnection reads everything again, so a server that answers requests and
+drops the stream is still backed off from. The app sends
 some requests of the core's making itself (thumbnails, a player's), and says so with
 `HoardCore::answered(url, status)`, which finds the library by any of its addresses (a
 scheme's own port written or not) and ignores any other. An answer from an address that

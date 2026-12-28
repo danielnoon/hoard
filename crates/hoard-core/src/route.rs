@@ -221,6 +221,14 @@ impl Route {
         self.ended.subscribe()
     }
 
+    /// Why no address passed at the last choice to end, when that was a later one than
+    /// `epoch`.
+    pub(crate) fn failed_since(&self, epoch: u64) -> Option<ClientError> {
+        let ended = self.ended.borrow();
+        let failed = ended.as_ref().filter(|failed| failed.epoch > epoch)?;
+        Some(failed.error.clone())
+    }
+
     /// Told at each change of network.
     pub(crate) fn watch_network(&self) -> watch::Receiver<u64> {
         self.network.subscribe()

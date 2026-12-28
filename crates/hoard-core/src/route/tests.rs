@@ -11,7 +11,7 @@ use super::*;
 use crate::addresses::is_https;
 use crate::api::{ApiClient, ThumbnailSize};
 use crate::events::{Connection, EventSettings, EventStream, Gone, Subscription, Update, gone};
-use crate::http::testing::{HANG, proof_answer};
+use crate::http::testing::{HANG, RequestGate, proof_answer};
 use crate::http::{
     HttpError, HttpResponse, HttpResponseHead, OpenResponse, ResponseBody, StreamTimeouts,
 };
@@ -75,6 +75,8 @@ struct Net {
     passed: Mutex<HashSet<String>>,
     leaks: Mutex<Vec<String>>,
     opened: AtomicUsize,
+    /// Holds the answers that open a stream, when there is one.
+    opening: Mutex<Option<Arc<RequestGate>>>,
     /// The streams the core let go of.
     closed: Arc<AtomicUsize>,
     /// Ends the bodies open by the idle limit.
@@ -253,6 +255,10 @@ impl HttpClient for Net {
                 body: Arc::new(Empty),
             }),
             Ours => {
+                let gate = self.opening.lock().unwrap().clone();
+                if let Some(gate) = gate {
+                    gate.pass().await;
+                }
                 self.opened.fetch_add(1, Ordering::SeqCst);
                 Ok(OpenResponse {
                     head: HttpResponseHead {
@@ -893,6 +899,57 @@ async fn a_stream_is_closed_when_no_address_passes_and_opened_when_one_does() {
 
     s.net.put(A, Ours);
     s.network_changed();
+    states(&mut updates, is_connected).await;
+}
+
+#[tokio::test]
+async fn a_stream_that_opens_after_no_address_passed_is_never_shown_as_connected() {
+    let s = with(Core::new().unwrap(), &[(A, Ours)], Some(ID), "");
+    let gate = RequestGate::new();
+    *s.net.opening.lock().unwrap() = Some(gate.clone());
+    let events = EventStream::start_with(&s.core, s.client.clone(), HOUR);
+    let mut updates = events.subscribe();
+    gate.reached(1).await;
+    // The library has taken the stream; before the core hears of it, a choice fails.
+    s.net.put(A, Nobody);
+    s.route.doubt(1);
+    s.call().await.unwrap_err();
+    gate.open();
+    let seen = states(&mut updates, |c| *c != Connection::Connecting).await;
+    assert!(none_passed_held(seen.last().unwrap()).is_some(), "{seen:?}");
+    assert_eq!(s.net.closed.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn an_answer_hurries_a_stream_no_address_passed_for_though_the_last_wait_was_cut_short() {
+    let s = with(Core::new().unwrap(), &[(A, Nobody)], Some(ID), "");
+    let settings = EventSettings {
+        first_wait: Duration::from_millis(10),
+        longest_wait: Duration::from_secs(3600),
+    };
+    let events = EventStream::start_with(&s.core, s.client.clone(), settings);
+    let mut updates = events.subscribe();
+    // The waits double until one that runs on would outlast the test.
+    loop {
+        let seen = states(&mut updates, |c| matches!(c, Connection::Retrying { .. })).await;
+        if matches!(seen.last(), Some(Connection::Retrying { next_attempt_in, .. })
+            if *next_attempt_in > HANG * 2)
+        {
+            break;
+        }
+        events.retry_now();
+    }
+    // An answer cuts the wait short, and the stream opens.
+    s.net.put(A, Ours);
+    events.answered(true);
+    states(&mut updates, is_connected).await;
+
+    s.net.put(A, Nobody);
+    s.route.doubt(s.route.peek().unwrap().epoch);
+    states(&mut updates, |c| matches!(c, Connection::Retrying { .. })).await;
+    // The server dropped nothing: an answer hurries the next attempt again.
+    s.net.put(A, Ours);
+    events.answered(true);
     states(&mut updates, is_connected).await;
 }
 

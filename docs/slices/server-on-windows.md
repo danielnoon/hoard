@@ -20,50 +20,50 @@ can open, stops cleanly, and passes its tests in CI.
 
 CI:
 
-- [ ] A `windows` job on `windows-2025` passes `cargo clippy --all-targets -- -D warnings`
+- [x] A `windows` job on `windows-2025` passes `cargo clippy --all-targets -- -D warnings`
       and `cargo test` for `hoard-pipe`, `hoard-api`, `hoard-query` and `hoard-server`,
       named one by one, never `--workspace`. `ci` needs it.
-- [ ] The job is skipped only when `changed-areas.sh` answers `windows=false`:
+- [x] The job is skipped only when `changed-areas.sh` answers `windows=false`:
       `printf 'docs/x.md\n' | .github/scripts/changed-areas.sh` says so, and a path in
       `crates/hoard-server/` or `crates/hoard-pipe/`, or `.gitattributes`, says `true`.
-- [ ] `deny.toml` lists `x86_64-pc-windows-msvc` and the `deny` job passes.
-- [ ] The Linux, Android and Flatpak jobs still pass, with no test removed from Linux.
+- [x] `deny.toml` lists `x86_64-pc-windows-msvc` and the `deny` job passes.
+- [x] The Linux, Android and Flatpak jobs still pass, with no test removed from Linux.
 
 The pipe's server side, each a test in the `windows` job:
 
-- [ ] The pipe's access list has exactly one entry, the current user's SID, is protected
+- [x] The pipe's access list has exactly one entry, the current user's SID, is protected
       from inheritance, and the pipe's owner is that SID (read back from the handle).
-- [ ] The pipe refuses remote clients: opened as `\\127.0.0.1\pipe\<name>` it fails, while
+- [x] The pipe refuses remote clients: opened as `\\127.0.0.1\pipe\<name>` it fails, while
       a pipe the test makes without the refusal opens that way. If the runner shares no
       files, so that the second fails too, this is not shown, and the report says so.
-- [ ] With another first instance of the name held open, the server does not start and its
+- [x] With another first instance of the name held open, the server does not start and its
       error names the pipe.
-- [ ] With one client connected and idle, a second connects and is answered.
-- [ ] Two libraries have two names; one library reached by two spellings of its path has one.
+- [x] With one client connected and idle, a second connects and is answered.
+- [x] Two libraries have two names; one library reached by two spellings of its path has one.
 
 The pipe's client side, each a test in the `windows` job:
 
-- [ ] The client opens the pipe at identification level: a test server that impersonates
+- [x] The client opens the pipe at identification level: a test server that impersonates
       its client finds `SecurityIdentification`.
-- [ ] `PipeServer::Process` accepts the pipe of that process and refuses another
+- [x] `PipeServer::Process` accepts the pipe of that process and refuses another
       process's before a byte is sent: the test server sees the connection end with
       nothing read.
-- [ ] `PipeServer::SameUser` accepts a pipe owned by the current user. The refusal is
+- [x] `PipeServer::SameUser` accepts a pipe owned by the current user. The refusal is
       tested on the comparison, with another SID; a second Windows user is not made in CI.
 
 The server:
 
-- [ ] `serve --stop-when-stdin-closes` drains and exits 0 when its standard input closes,
+- [x] `serve --stop-when-stdin-closes` drains and exits 0 when its standard input closes,
       on Linux and Windows. Without the flag, a server whose input is closed at once keeps
       serving.
-- [ ] On Windows, Ctrl-Break stops it the same way (a test sends it to a child in its own
+- [x] On Windows, Ctrl-Break stops it the same way (a test sends it to a child in its own
       process group).
-- [ ] A killed server's library opens again at the next start, on Windows too.
-- [ ] A server restarted on its library while a client's old connection is still closing
+- [x] A killed server's library opens again at the next start, on Windows too.
+- [x] A server restarted on its library while a client's old connection is still closing
       starts, and one never released fails as in use after the wait.
-- [ ] `invite` reaches a running server over the pipe and says "No server is running" when
+- [x] `invite` reaches a running server over the pipe and says "No server is running" when
       there is none.
-- [ ] An upload, a commit, a thumbnail, a conversion, a purge and a reconcile pass their
+- [x] An upload, a commit, a thumbnail, a conversion, a purge and a reconcile pass their
       existing tests on Windows, with ffmpeg and ffprobe the pinned build.
 
 ## Out of scope
@@ -311,10 +311,10 @@ first check; one that is not allowed comes back as a question.
 
 Approved by the owner, 2026-12-28.
 
-All nine steps are written (2026-12-28). In the `windows` job's second run (52263932028)
-clippy passed, and every test but three: one was the test's own fault, and two were ffmpeg
-9.1 differing from the 8.1 on Linux. All three are answered in the commit after it. The other
-jobs passed.
+Built, 2026-12-28: all nine steps. Every job passes in CI's run 52267544260 on commit
+3c41d24d. In its `windows` job clippy is clean and 1,152 tests pass, none fails, and two
+at-scale ones are ignored, as on Linux. The remote-client check was shown: the pipe made
+without the refusal opened over `\\127.0.0.1`, and Hoard's did not.
 
 Differs from the plan:
 
@@ -328,4 +328,4 @@ Differs from the plan:
 
 ## Next step
 
-Read the `windows` job, then report.
+The orchestrator checks and reviews the slice (`finish-slice`).

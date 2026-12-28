@@ -279,12 +279,13 @@ plan. Its plan settles the design questions those issues raise with the owner fi
   #192, #238, #241, #315, #319 and #321.
 - [ ] `core-tests` (medium; after `core-grid-and-viewer`): the core's missing tests, and
   its tests held to the rules of [tooling.md](design/tooling.md#tests-and-time). Takes
-  issues #200, #202, #203, #281, #294 and #363.
+  issues #200, #202, #203, #281, #294, #363, #386 and #387.
 - [ ] `core-small-points` (medium; after `core-tests`): the developer client's fill offset,
   one length everywhere, and names checked as the server checks them. Takes issues #207,
   #248 and #282.
 - [ ] `gnome-viewer-points` (medium): why a file could not be loaded, a sound's cover, keys,
-  dates and Reduced Motion. Takes issues #240, #243, #253, #254, #295, #336 and #350.
+  dates and Reduced Motion. Takes issues #240, #243, #253, #254, #295, #336, #350 and
+  #384.
 - [ ] `gnome-grid-points` (medium; after `gnome-viewer-points`): the grid's drift and
   dimming, the search entry's focus, and names in toasts. Takes issues #222, #310, #328 and
   #329.

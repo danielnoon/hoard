@@ -2180,16 +2180,21 @@ least the first, neither more than an hour, so that no setting makes a tight loo
 overflows). The
 wait goes back to 1 second only once a stream has stayed open for the longest wait, so a
 server that accepts and drops at once is still backed off from (owner's choice,
-2026-12-15, with `stream-hardening`). It stops only on a 4xx answer other than 408 and
-429, and a paired library's over plain HTTP only when the address then chosen again
-refuses it too, with no stream open between: another machine may have answered; a 408 or 429 is retried with the usual backoff
-(owner's choice, 2026-12-15). A stream that ends or is lost, a 5xx, a refused
+2026-12-15, with `stream-hardening`). It stops only on a 401. Any other
+4xx is retried with the usual backoff, a 408 or 429 (owner's choice, 2026-12-15) and the
+rest alike: a proxy in front of the library may have answered (owner's choice,
+2026-12-28, with `core-streams`). The shell shows the rest, though not a 408 or 429, as
+`Ended { Refused }` until the stream opens. Over plain HTTP a paired library refused
+so first has its address chosen again and is tried there at once, one time until a
+stream opens, since another machine may have answered. A stream that ends or is lost, a 5xx, a refused
 connection, an answer that is not `text/event-stream` and a body silent past the idle
 limit are all retried.
 
 The stream of a paired library follows [its address](#addresses). It is opened again at
 once when another address is chosen, with no `Retrying` between, and a body silent past
-the idle limit has an address chosen again. A 401, or that the library no longer knows
+the idle limit has an address chosen again. When no address passes at a choice, the
+open stream is closed at once and is `Retrying`, for the reason none passed (owner's
+choice, 2026-12-28, with `core-streams`). A 401, or that the library no longer knows
 the device, is `Connection::Unpaired`, which the shell shows as `Ended { DeviceRevoked }`:
 the stream's task and its subscribers stay, and `HoardCore::network_changed()` has it
 tried again. While the stream waits to retry, `network_changed()` ends the wait.

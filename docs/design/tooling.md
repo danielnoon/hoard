@@ -328,7 +328,6 @@ runs it. Seen on 2026-12-28, on Windows 11 Pro (build 26300) as the owner instal
 - With an empty disk, `stop` gave up after 10 minutes on a machine that takes no notice
   of its power button.
 
-
 - **It runs in the session container**, under the container's QEMU with KVM, as the
   development copy runs there; nothing is installed on the host and it needs no
   `distrobox-host-exec`. Seen on 2026-12-28: the container has QEMU 11.0.3, OVMF 2026.05
@@ -364,7 +363,8 @@ runs it. Seen on 2026-12-28, on Windows 11 Pro (build 26300) as the owner instal
   container shares the computer's network (seen 2026-12-28), so any program on the
   computer can reach that port, and needs the key. Password sign-in is turned off; the key pair is
   for this machine alone and the commands pass it themselves, so the owner's `~/.ssh` is
-  not changed. The guest reaches the internet, which rustup and cargo need.
+  not changed. The guest reaches the internet, which rustup and cargo need, and by the
+  same network it reaches whatever listens on the computer's 127.0.0.1, through 10.0.2.2.
 - **Code reaches it by `git push`** over that connection (owner's choice, 2026-12-28),
   into a repository on the machine's own disk, with the uncommitted changes to
   tracked files, in one commit made for the push. Untracked and ignored files are never sent. Unpushed work can be tried, the machine holds no GitHub credentials, and
@@ -384,11 +384,11 @@ runs it. Seen on 2026-12-28, on Windows 11 Pro (build 26300) as the owner instal
 | Command | Does |
 |---|---|
 | `create --iso <path>` | Makes the disk, the TPM's state and the key pair, opens Windows' installer in a window and prints the owner's steps (`xtask/windows-vm/owner-steps.txt`). Refused when a disk is there. Run for the owner's steps only |
-| `provision` | Installs the toolchain over SSH, in at most 90 minutes, shuts Windows down and takes the snapshot `reset` returns to. Where there is one already, the machine must be off and it starts from that; the old one is replaced only when the script succeeded |
+| `provision` | Installs the toolchain over SSH, in at most 90 minutes, shuts Windows down and takes the snapshot `reset` returns to. Where there is one already, the machine must be off and it starts from that; the old one is replaced only when the script succeeded, and the new one is taken before the old is deleted |
 | `status` | Says which holds: absent (no disk image), off, starting, ready, or in use and by which worktree |
-| `start` | Starts the machine without a window and returns once its SSH server answers, within 5 minutes. With `--window`, and the owner's leave, its screen shows on the owner's desktop; a running machine is stopped first |
+| `start` | Starts the machine without a window and returns once its SSH server answers, within 5 minutes. With `--window`, and the owner's leave, its screen shows on the owner's desktop; refused while the machine is running |
 | `run [--limit <minutes>] -- <command>` | Takes the lock, starts the machine if it is off, ends what an earlier run left, sends the worktree, and runs the command in it, for at most 30 minutes unless `--limit` says otherwise. It fails when the command does, naming its status, and leaves the machine on |
-| `stop` | Asks Windows to shut down (over SSH, or by the power button where SSH does not answer) and waits 10 minutes for QEMU to exit. It never kills it: it says its process id and gives up. Refused while a `run` holds the lock |
+| `stop` | Asks Windows to shut down (over SSH, or by the power button where SSH does not answer or the request fails), asks again every 30 seconds, and waits 10 minutes for QEMU to exit. It never kills it: it says its process id and gives up. Refused while a `run` holds the lock |
 | `reset` | With the machine off and the lock free, returns its disk to the snapshot taken after provisioning |
 
 The rules:
@@ -397,9 +397,16 @@ The rules:
   `run` holds it for as long as its command runs; a second one is refused and told which
   command and worktree hold it.
 - **The command** is one program and its arguments, run by Windows PowerShell in the
-  machine's repository, each argument taken literally. An argument holding a double quote
-  is refused: Windows PowerShell 5.1 passes it on wrongly. The commit sent and the number
-  of untracked files left behind are printed first.
+  machine's repository, each argument taken literally. Refused are an argument that holds
+  a double quote, an empty one, and one that holds white space and ends in a backslash:
+  Windows PowerShell 5.1 passes each on wrongly. The commit sent and the number of
+  untracked files left behind are printed first. A file added with `git add -N` alone
+  stops the sending: add it or unstage it.
+- **Its status** reaches the session as it is from 0 to 254. SSH carries no more, and 255
+  is its own, reported as the connection having failed; a status outside that is printed
+  in full on the error stream and becomes 1.
+- **Ending a run** (at its limit, or as the next `run` or `provision` begins) reaches the
+  processes still in its tree; one whose parent has already exited is not among them.
 - **It is one build.** A run in the machine counts as the session's one build at a time,
   never beside a build of the same session in the container, and the machine counts
   among the sessions building at once.
@@ -407,7 +414,7 @@ The rules:
   Windows ([above](#windows)).
 - **Off when unused.** The session that started it stops it when it is done, which gives
   its memory back.
-- **Absent means CI.** When `status` says absent, or the command does not exist yet, the
+- **Absent means CI.** When `status` says absent, the
   session pushes and reads the `windows` job as before. It does not create the machine:
   that begins with the owner's steps.
 - **`reset` when it misbehaves.** The snapshot holds the provisioned toolchain and no

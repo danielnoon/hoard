@@ -28,11 +28,11 @@ function Invoke-Installer($file, $arguments) {
     }
 }
 
-function Add-ToPath($folder) {
+# The folder takes the place of any other of the program's, so that a new pin wins.
+function Add-ToPath($program, $folder) {
     $path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
-    if (($path -split ';') -notcontains $folder) {
-        [Environment]::SetEnvironmentVariable('Path', "$path;$folder", 'Machine')
-    }
+    $kept = @($path -split ';' | Where-Object { $_ -and $_ -notlike "C:\tools\$program\*" })
+    [Environment]::SetEnvironmentVariable('Path', (($kept + $folder) -join ';'), 'Machine')
 }
 
 # Git
@@ -72,6 +72,9 @@ if (-not (Find-BuildTools)) {
         ' --add Microsoft.VisualStudio.Workload.VCTools' +
         ' --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64' +
         ' --add Microsoft.VisualStudio.Component.Windows11SDK.26100')
+    if (-not (Find-BuildTools)) {
+        throw 'Build Tools installed, but the C++ tools or the Windows SDK are not there'
+    }
 }
 
 # rustup and the pinned toolchain
@@ -108,7 +111,7 @@ function Install-Zip($program, $url, $sha256) {
     }
     $exe = Get-ChildItem -Path $folder -Recurse -Filter "$program.exe" | Select-Object -First 1
     if (-not $exe) { throw "$folder holds no $program.exe" }
-    Add-ToPath $exe.DirectoryName
+    Add-ToPath $program $exe.DirectoryName
     $exe.FullName
 }
 $nasm = Install-Zip 'nasm' `

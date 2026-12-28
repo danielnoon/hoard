@@ -31,6 +31,9 @@ const START_LIMIT: Duration = Duration::from_secs(5 * 60);
 const STOP_LIMIT: Duration = Duration::from_secs(10 * 60);
 /// How long provisioning may take.
 const PROVISION_LIMIT: Duration = Duration::from_secs(90 * 60);
+/// How long one request to shut down has, and how long before it is made again.
+const ASK_LIMIT: Duration = Duration::from_secs(30);
+const ASK_AGAIN: Duration = Duration::from_secs(30);
 /// How long a short command in the guest may take.
 const GUEST_LIMIT: Duration = Duration::from_secs(10 * 60);
 /// How long the port has to send its banner.
@@ -240,13 +243,8 @@ fn remove(path: &Path) -> Result<(), String> {
 }
 
 fn create(dir: &Path, iso: &Path) -> Result<(), String> {
+    may_create(dir)?;
     let disk = dir.join("disk.qcow2");
-    if disk.exists() {
-        return Err(format!(
-            "there is a machine already: {} exists",
-            disk.display()
-        ));
-    }
     if !iso.is_file() {
         return Err(format!("{} is not a file", iso.display()));
     }
@@ -292,6 +290,57 @@ fn create(dir: &Path, iso: &Path) -> Result<(), String> {
     }
     println!("{OWNER_STEPS}");
     Ok(())
+}
+
+/// Refuses when there is a machine, or one is running.
+fn may_create(dir: &Path) -> Result<(), String> {
+    let disk = dir.join("disk.qcow2");
+    if disk.exists() {
+        return Err(format!(
+            "there is a machine already: {} exists",
+            disk.display()
+        ));
+    }
+    // One whose disk was deleted under it still has its TPM's state and keys in use.
+    off(dir)
+}
+
+/// Asks Windows to shut down over `ssh`, and presses the power button when there is no
+/// `ssh` or it fails.
+fn ask_to_shut_down(
+    ssh: Option<Command>,
+    button: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if let Some(mut ssh) = ssh {
+        eprintln!("    asking Windows to shut down");
+        let status = limited(&mut ssh, ASK_LIMIT, || Ok(()))?;
+        if status.is_some_and(|status| status.success()) {
+            return Ok(());
+        }
+    }
+    eprintln!("    pressing the machine's power button");
+    button()
+}
+
+/// Calls `ask` at once and then `every` so often until `gone` says so; false past
+/// `limit`.
+fn ask_until_gone(
+    limit: Duration,
+    every: Duration,
+    mut ask: impl FnMut(),
+    mut gone: impl FnMut() -> bool,
+) -> Result<bool, String> {
+    let mut asked: Option<Instant> = None;
+    wait_until(limit, || {
+        if gone() {
+            return Ok(true);
+        }
+        if asked.is_none_or(|at| at.elapsed() >= every) {
+            ask();
+            asked = Some(Instant::now());
+        }
+        Ok(false)
+    })
 }
 
 /// Starts the machine if it is off, and waits for its SSH server.
@@ -343,11 +392,13 @@ fn limited(
     Ok(status)
 }
 
-/// Fails unless `what` ran to its end, within `limit`, with status 0.
+/// Fails unless `what`, run over ssh, ran to its end, within `limit`, with status 0.
 fn succeeded(what: &str, status: Option<ExitStatus>, limit: Duration) -> Result<(), String> {
     match status {
         Some(status) if status.success() => Ok(()),
         Some(status) => match status.code() {
+            // ssh's own: the guest's scripts exit with less.
+            Some(255) => Err(format!("{what}: the connection to the machine failed")),
             Some(code) => Err(format!("{what} exited with status {code}")),
             None => Err(format!("{what} failed ({status})")),
         },
@@ -401,6 +452,7 @@ fn provision(root: &Path, dir: &Path) -> Result<(), String> {
         snapshot(dir, "-a")?;
     }
     start(dir, false)?;
+    end_run(dir)?;
     let files = [
         root.join("xtask/windows-vm/provision.ps1"),
         root.join("rust-toolchain.toml"),
@@ -419,10 +471,10 @@ fn provision(root: &Path, dir: &Path) -> Result<(), String> {
     let script = guest::run_script("$HOME", &argv)?;
     in_guest(dir, "provision.ps1", &script, PROVISION_LIMIT)?;
     stop(dir)?;
-    if has_snapshot(dir)? {
-        snapshot(dir, "-d")?;
-    }
-    snapshot(dir, "-c")?;
+    retake(
+        |flag| snapshot(dir, flag),
+        || Ok(count_snapshots(&snapshot_list(dir)?)),
+    )?;
     println!("provisioned, and off");
     Ok(())
 }
@@ -445,13 +497,30 @@ fn snapshot(dir: &Path, flag: &str) -> Result<(), String> {
     )
 }
 
-/// Whether `qemu-img snapshot -l` lists the snapshot: its second column is the tag.
-fn lists_snapshot(list: &str) -> bool {
-    list.lines()
-        .any(|line| line.split_whitespace().nth(1) == Some(SNAPSHOT))
+/// Takes the snapshot anew with `snapshot`, given `qemu-img snapshot`'s flag, so that
+/// one named `provisioned` is there at every step where one was. qemu-img renames none,
+/// keeps several of one name, and applies and deletes the oldest of them.
+fn retake(
+    mut snapshot: impl FnMut(&str) -> Result<(), String>,
+    mut count: impl FnMut() -> Result<usize, String>,
+) -> Result<(), String> {
+    snapshot("-c")?;
+    while count()? > 1 {
+        snapshot("-d")?;
+    }
+    Ok(())
 }
 
-fn has_snapshot(dir: &Path) -> Result<bool, String> {
+/// How many snapshots `qemu-img snapshot -l` lists under the name: the second column is
+/// the tag.
+fn count_snapshots(list: &str) -> usize {
+    list.lines()
+        .filter(|line| line.split_whitespace().nth(1) == Some(SNAPSHOT))
+        .count()
+}
+
+/// What `qemu-img snapshot -l` says of the disk.
+fn snapshot_list(dir: &Path) -> Result<String, String> {
     // `-U` reads a disk that a running machine holds.
     let output = Command::new("qemu-img")
         .args(["snapshot", "-U", "-l"])
@@ -462,7 +531,11 @@ fn has_snapshot(dir: &Path) -> Result<bool, String> {
     if !output.status.success() {
         return Err(format!("qemu-img failed ({})", output.status));
     }
-    Ok(lists_snapshot(&String::from_utf8_lossy(&output.stdout)))
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn has_snapshot(dir: &Path) -> Result<bool, String> {
+    Ok(count_snapshots(&snapshot_list(dir)?) > 0)
 }
 
 fn stop(dir: &Path) -> Result<(), String> {
@@ -470,18 +543,18 @@ fn stop(dir: &Path) -> Result<(), String> {
     if !machine::answers(dir) && pid.is_none() {
         return Ok(());
     }
-    if ssh_answers() {
-        eprintln!("    asking Windows to shut down");
-        let mut ssh = guest::ssh(dir, "shutdown /s /t 0");
-        // The connection can drop as Windows goes: whether it went is seen below.
-        limited(&mut ssh, GUEST_LIMIT, || Ok(()))?;
-    } else {
-        eprintln!("    pressing the machine's power button");
-        machine::qmp(dir, "system_powerdown")?;
-    }
-    let gone = wait_until(STOP_LIMIT, || {
-        Ok(!machine::answers(dir) && machine::qemu_pid(dir).is_none())
-    })?;
+    let gone = ask_until_gone(
+        STOP_LIMIT,
+        ASK_AGAIN,
+        || {
+            let ssh = ssh_answers().then(|| guest::ssh(dir, "shutdown /s /t 0"));
+            // A request can fail as Windows goes: whether it went is what is looked at.
+            if let Err(error) = ask_to_shut_down(ssh, || machine::qmp(dir, "system_powerdown")) {
+                eprintln!("    {error}");
+            }
+        },
+        || !machine::answers(dir) && machine::qemu_pid(dir).is_none(),
+    )?;
     if gone {
         Ok(())
     } else {
@@ -544,14 +617,158 @@ mod tests {
     }
 
     #[test]
-    fn the_snapshot_is_found_by_its_tag() {
+    fn the_snapshots_are_counted_by_their_tag() {
         let list = "Snapshot list:\n\
                     ID        TAG               VM SIZE   DATE\n\
                     1         provisioned           0 B   2026-12-28 12:00:00\n";
-        assert!(lists_snapshot(list));
-        assert!(!lists_snapshot(""));
-        assert!(!lists_snapshot(
-            &list.replace("provisioned ", "provisioned2 ")
-        ));
+        assert_eq!(count_snapshots(list), 1);
+        assert_eq!(count_snapshots(""), 0);
+        assert_eq!(
+            count_snapshots(&list.replace("provisioned ", "provisioned2 ")),
+            0
+        );
+        let two = format!("{list}2         provisioned           0 B   2026-12-29 12:00:00\n");
+        assert_eq!(count_snapshots(&two), 2);
+    }
+
+    #[test]
+    fn retaking_the_snapshot_never_leaves_none() {
+        use std::cell::RefCell;
+        // As qemu-img does with snapshots of one name: `-c` adds one, `-d` takes the
+        // oldest. None, one, and the two an interrupted retake leaves.
+        for before in [vec![], vec![1], vec![1, 2]] {
+            let had = !before.is_empty();
+            let disk = RefCell::new(before);
+            retake(
+                |flag| {
+                    match flag {
+                        "-c" => disk.borrow_mut().push(9),
+                        "-d" => drop(disk.borrow_mut().remove(0)),
+                        other => panic!("{other}"),
+                    }
+                    assert!(!had || !disk.borrow().is_empty());
+                    Ok(())
+                },
+                || Ok(disk.borrow().len()),
+            )
+            .unwrap();
+            assert_eq!(*disk.borrow(), [9]);
+        }
+        // A snapshot that cannot be taken costs the old one nothing.
+        retake(
+            |flag| {
+                assert_eq!(flag, "-c");
+                Err("full".to_owned())
+            },
+            || Ok(1),
+        )
+        .unwrap_err();
+    }
+
+    #[test]
+    fn create_is_refused_while_qemu_runs_or_a_disk_is_there() {
+        let scratch = Scratch::new();
+        may_create(&scratch.0).unwrap();
+        let running = std::os::unix::net::UnixListener::bind(scratch.0.join("qmp.sock")).unwrap();
+        let error = may_create(&scratch.0).unwrap_err();
+        assert!(error.contains("running"), "{error}");
+        drop(running);
+        fs::write(scratch.0.join("disk.qcow2"), "").unwrap();
+        let error = may_create(&scratch.0).unwrap_err();
+        assert!(error.contains("already"), "{error}");
+    }
+
+    #[test]
+    fn a_shutdown_that_ssh_cannot_ask_for_presses_the_power_button() {
+        for (ssh, pressed) in [
+            (None, true),
+            (Some(Command::new("false")), true),
+            (Some(Command::new("true")), false),
+        ] {
+            let mut button = false;
+            ask_to_shut_down(ssh, || {
+                button = true;
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(button, pressed);
+        }
+    }
+
+    #[test]
+    fn the_shutdown_is_asked_for_again_until_the_machine_is_gone() {
+        let mut asked = 0;
+        let mut looked = 0;
+        let gone = ask_until_gone(
+            Duration::from_secs(60),
+            Duration::ZERO,
+            || asked += 1,
+            || {
+                looked += 1;
+                looked > 3
+            },
+        );
+        assert_eq!((gone, asked), (Ok(true), 3));
+        // Not asked again before its time, and given up at the limit.
+        let mut asked = 0;
+        let gone = ask_until_gone(
+            Duration::ZERO,
+            Duration::from_secs(60),
+            || asked += 1,
+            || false,
+        );
+        assert_eq!((gone, asked), (Ok(false), 1));
+    }
+
+    #[test]
+    fn a_command_past_its_limit_is_ended_after_what_it_left_is() {
+        let scratch = Scratch::new();
+        let word = scratch.0.join("followed");
+        fs::write(&word, "").unwrap();
+        let running = || {
+            fs::read_dir("/proc").unwrap().any(|entry| {
+                fs::read(entry.unwrap().path().join("cmdline")).is_ok_and(|line| {
+                    String::from_utf8_lossy(&line).contains(word.to_str().unwrap())
+                })
+            })
+        };
+        let mut command = Command::new("tail");
+        command.arg("-f").arg(&word);
+        let mut ran_at_limit = false;
+        let status = limited(&mut command, Duration::ZERO, || {
+            // Its command line may not be there the moment it is spawned.
+            ran_at_limit = wait_until(Duration::from_secs(60), || Ok(running()))?;
+            Ok(())
+        });
+        assert_eq!(status, Ok(None));
+        assert!(ran_at_limit, "`at_limit` comes before the kill");
+        assert!(!running());
+    }
+
+    #[test]
+    fn a_command_within_its_limit_gives_its_status() {
+        let status = limited(&mut Command::new("false"), Duration::from_secs(60), || {
+            panic!("within the limit")
+        })
+        .unwrap();
+        assert_eq!(status.and_then(|status| status.code()), Some(1));
+    }
+
+    #[test]
+    fn a_failure_is_named_by_its_status() {
+        use std::os::unix::process::ExitStatusExt;
+        let limit = Duration::from_secs(120);
+        // A wait status: the exit code in the second byte, a signal in the first.
+        let of = |raw| succeeded("it", Some(ExitStatus::from_raw(raw)), limit);
+        assert_eq!(of(0), Ok(()));
+        assert_eq!(of(3 << 8), Err("it exited with status 3".to_owned()));
+        let error = of(255 << 8).unwrap_err();
+        assert!(
+            error.contains("the connection to the machine failed"),
+            "{error}"
+        );
+        assert!(of(9).unwrap_err().starts_with("it failed"));
+        let error = succeeded("it", None, limit).unwrap_err();
+        assert!(error.contains("limit of 2 minutes"), "{error}");
     }
 }

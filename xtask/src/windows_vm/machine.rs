@@ -6,6 +6,8 @@ use std::net::{SocketAddr, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
@@ -113,16 +115,49 @@ pub fn exited(dir: &Path) -> String {
     format!("QEMU exited; the end of {}:\n{}", log.display(), tail(&log))
 }
 
+/// Ends the swtpm that `swtpm.pid` still names, and waits until it is gone: it holds the
+/// TPM's state, so no other starts beside it.
+fn end_swtpm(dir: &Path) -> Result<(), String> {
+    let file = dir.join("swtpm.pid");
+    // The socket's path is in the command line of this machine's swtpm alone.
+    let socket = dir.join("tpm.sock").display().to_string();
+    let Some(pid) = process(&file, &socket) else {
+        return Ok(());
+    };
+    Command::new("kill")
+        .arg(pid.to_string())
+        .status()
+        .map_err(|error| format!("could not run kill: {error}"))?;
+    if wait_until(QMP_LIMIT, || Ok(process(&file, &socket).is_none()))? {
+        Ok(())
+    } else {
+        Err(format!("the swtpm left behind did not end, pid {pid}"))
+    }
+}
+
+/// Gives `child` to `check`, and kills and waits for it when that fails.
+fn kill_on_error(
+    mut child: Child,
+    check: impl FnOnce(&mut Child) -> Result<(), String>,
+) -> Result<(), String> {
+    let checked = check(&mut child);
+    if checked.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    checked
+}
+
 /// Starts swtpm and then QEMU, detached, and waits until QEMU answers QMP.
 pub fn boot(dir: &Path, window: bool, iso: Option<&Path>) -> Result<(), String> {
     check_needs(&["swtpm", "qemu-system-x86_64"])?;
-    let swtpm_pid = dir.join("swtpm.pid");
+    end_swtpm(dir)?;
     let at = |name: &str| dir.join(name).display().to_string();
     let status = Command::new("swtpm")
         .args(["socket", "--tpm2"])
         .args(["--tpmstate", &format!("dir={}", at("tpm"))])
         .args(["--ctrl", &format!("type=unixio,path={}", at("tpm.sock"))])
-        .args(["--pid", &format!("file={}", swtpm_pid.display())])
+        .args(["--pid", &format!("file={}", at("swtpm.pid"))])
         .args(["--terminate", "--daemon"])
         .status()
         .map_err(|error| format!("could not run swtpm: {error}"))?;
@@ -130,11 +165,10 @@ pub fn boot(dir: &Path, window: bool, iso: Option<&Path>) -> Result<(), String> 
         return Err(format!("swtpm did not start ({status})"));
     }
     let started = start_qemu(dir, window, iso);
-    if started.is_err()
-        && let Some(pid) = process(&swtpm_pid, "swtpm")
-    {
-        // It ends itself only once QEMU has connected and gone.
-        let _ = Command::new("kill").arg(pid.to_string()).status();
+    if started.is_err() {
+        // It ends itself only once QEMU has connected and gone. The failure to start is
+        // the one to report.
+        let _ = end_swtpm(dir);
     }
     started
 }
@@ -144,7 +178,7 @@ fn start_qemu(dir: &Path, window: bool, iso: Option<&Path>) -> Result<(), String
     let opened = |error| format!("could not open {}: {error}", log.display());
     let file = File::create(&log).map_err(opened)?;
     let again = file.try_clone().map_err(opened)?;
-    let mut child = Command::new("qemu-system-x86_64")
+    let child = Command::new("qemu-system-x86_64")
         .args(qemu_args(dir, window, iso))
         .stdin(Stdio::null())
         .stdout(file)
@@ -152,19 +186,19 @@ fn start_qemu(dir: &Path, window: bool, iso: Option<&Path>) -> Result<(), String
         .process_group(0)
         .spawn()
         .map_err(|error| format!("could not start qemu-system-x86_64: {error}"))?;
-    let up = wait_until(QMP_LIMIT, || {
-        if gone(&mut child) {
-            return Err(exited(dir));
+    kill_on_error(child, |child| {
+        let up = wait_until(QMP_LIMIT, || {
+            if gone(child) {
+                return Err(exited(dir));
+            }
+            Ok(answers(dir))
+        })?;
+        if up {
+            qmp(dir, "query-status")
+        } else {
+            Err(format!("QEMU did not answer QMP: {}", tail(&log)))
         }
-        Ok(answers(dir))
-    })?;
-    if up {
-        qmp(dir, "query-status")
-    } else {
-        let _ = child.kill();
-        let _ = child.wait();
-        Err(format!("QEMU did not answer QMP: {}", tail(&log)))
-    }
+    })
 }
 
 /// Whether `child` has exited.
@@ -175,7 +209,10 @@ fn gone(child: &mut Child) -> bool {
 /// The arguments of QEMU for the machine whose files are in `dir`. `iso` is given to
 /// `create` alone.
 pub fn qemu_args(dir: &Path, window: bool, iso: Option<&Path>) -> Vec<String> {
-    let at = |name: &str| dir.join(name).display().to_string();
+    let plain = |name: &str| dir.join(name).display().to_string();
+    // In a list of options a comma ends a value, and two stand for one.
+    let listed = |path: &str| path.replace(',', ",,");
+    let at = |name: &str| listed(&plain(name));
     let mut args: Vec<String> = Vec::new();
     let mut add = |option: &str, value: String| args.extend([option.to_owned(), value]);
     add("-name", NAME.to_owned());
@@ -231,13 +268,13 @@ pub fn qemu_args(dir: &Path, window: bool, iso: Option<&Path>) -> Vec<String> {
         "-qmp",
         format!("unix:{},server=on,wait=off", at("qmp.sock")),
     );
-    add("-pidfile", at("qemu.pid"));
+    add("-pidfile", plain("qemu.pid"));
     if let Some(iso) = iso {
         add(
             "-drive",
             format!(
                 "if=none,id=iso,media=cdrom,format=raw,readonly=on,file={}",
-                iso.display()
+                listed(&iso.display().to_string())
             ),
         );
         add("-device", "ide-cd,drive=iso,bootindex=1".to_owned());
@@ -374,5 +411,141 @@ mod tests {
             .local_addr()
             .unwrap();
         assert!(!banner(address, Duration::from_secs(60)));
+    }
+
+    use crate::scratch::Scratch;
+    use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn a_comma_in_a_path_is_doubled_where_qemu_splits_options() {
+        let args = qemu_args(Path::new("/d,x"), true, Some(Path::new("/w,in.iso"))).join(" ");
+        for want in [
+            "file=/d,,x/vars.fd",
+            "file=/d,,x/disk.qcow2,",
+            "path=/d,,x/tpm.sock",
+            "unix:/d,,x/qmp.sock,server=on",
+            "file=fat:/d,,x/setup",
+            "file=/w,,in.iso",
+            // Not a list of options: taken as it is.
+            "-pidfile /d,x/qemu.pid",
+        ] {
+            assert!(args.contains(want), "{want}: {args}");
+        }
+    }
+
+    /// Serves one QMP connection: the greeting, then `replies` for each request.
+    fn serve(dir: &Path, replies: &'static [&'static str]) -> std::thread::JoinHandle<()> {
+        let listener = UnixListener::bind(dir.join("qmp.sock")).unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut requests = BufReader::new(stream.try_clone().unwrap()).lines();
+            writeln!(stream, r#"{{"QMP": {{}}}}"#).unwrap();
+            for reply in replies {
+                requests.next().unwrap().unwrap();
+                writeln!(stream, "{reply}").unwrap();
+            }
+        })
+    }
+
+    #[test]
+    fn qmp_reads_past_events_to_the_reply() {
+        let scratch = Scratch::new();
+        let server = serve(
+            &scratch.0,
+            &[
+                r#"{"return": {}}"#,
+                "{\"event\": \"POWERDOWN\"}\n{\"return\": {}}",
+            ],
+        );
+        qmp(&scratch.0, "system_powerdown").unwrap();
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn qmp_reports_an_error_and_a_closed_connection() {
+        let scratch = Scratch::new();
+        let server = serve(
+            &scratch.0,
+            &[
+                r#"{"return": {}}"#,
+                r#"{"error": {"desc": "no such thing"}}"#,
+            ],
+        );
+        let error = qmp(&scratch.0, "nonsense").unwrap_err();
+        assert!(error.contains("no such thing"), "{error}");
+        server.join().unwrap();
+
+        let scratch = Scratch::new();
+        let server = serve(&scratch.0, &[r#"{"return": {}}"#]);
+        let error = qmp(&scratch.0, "query-status").unwrap_err();
+        assert!(error.contains("query-status"), "{error}");
+        server.join().unwrap();
+    }
+
+    /// A process with `word` in its command line, which lives while its input is open.
+    fn waiting(word: &str) -> Child {
+        let mut child = Command::new("sh")
+            .args(["-c", "echo here; read line", "sh", word])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // It says so itself: its command line is not there the moment it is spawned.
+        let mut here = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut here)
+            .unwrap();
+        child
+    }
+
+    #[test]
+    fn a_pid_file_names_a_process_only_while_it_is_that_program() {
+        let scratch = Scratch::new();
+        let file = scratch.0.join("pid");
+        assert_eq!(process(&file, "needle"), None);
+        fs::write(&file, "not a number").unwrap();
+        assert_eq!(process(&file, "needle"), None);
+        let mut child = waiting("needle");
+        fs::write(&file, format!("{}\n", child.id())).unwrap();
+        assert_eq!(process(&file, "needle"), Some(child.id()));
+        // The number has gone to another program.
+        assert_eq!(process(&file, "something-else"), None);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(process(&file, "needle"), None);
+    }
+
+    #[test]
+    fn an_swtpm_left_behind_is_ended_and_no_other_process() {
+        let scratch = Scratch::new();
+        let file = scratch.0.join("swtpm.pid");
+        end_swtpm(&scratch.0).unwrap();
+
+        let mut other = waiting("path=/elsewhere/tpm.sock");
+        fs::write(&file, other.id().to_string()).unwrap();
+        end_swtpm(&scratch.0).unwrap();
+        assert!(!gone(&mut other));
+        other.kill().unwrap();
+        other.wait().unwrap();
+
+        let word = format!("path={}", scratch.0.join("tpm.sock").display());
+        let mut left = waiting(&word);
+        // Its input stays open: only being killed ends it.
+        let input = left.stdin.take();
+        fs::write(&file, left.id().to_string()).unwrap();
+        end_swtpm(&scratch.0).unwrap();
+        assert!(!left.wait().unwrap().success());
+        drop(input);
+    }
+
+    #[test]
+    fn a_child_that_fails_its_check_is_killed_and_waited_for() {
+        let child = waiting("x");
+        let proc = PathBuf::from(format!("/proc/{}", child.id()));
+        assert_eq!(
+            kill_on_error(child, |_| Err("no".to_owned())),
+            Err("no".to_owned())
+        );
+        assert!(!proc.exists());
     }
 }

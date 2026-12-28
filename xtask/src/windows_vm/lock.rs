@@ -13,7 +13,15 @@ const POLL: Duration = Duration::from_millis(50);
 
 /// The lock, held until dropped.
 #[derive(Debug)]
-pub struct Lock(#[allow(dead_code, reason = "held for the lock on it")] File);
+pub struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // Closing the file is not enough: a child between its fork and its exec holds a
+        // copy of the descriptor, and the lock with it.
+        let _ = self.0.unlock();
+    }
+}
 
 fn failed(path: &Path, error: &io::Error) -> String {
     format!("could not lock {}: {error}", path.display())
@@ -68,9 +76,13 @@ pub fn holder(path: &Path) -> Result<Option<String>, String> {
     if !path.exists() {
         return Ok(None);
     }
-    // The lock taken here to see is released as the file closes.
-    match open(path)?.try_lock() {
-        Ok(()) => Ok(None),
+    let file = open(path)?;
+    match file.try_lock() {
+        // Released at once, and by name, as `Lock` is.
+        Ok(()) => {
+            drop(Lock(file));
+            Ok(None)
+        }
         Err(TryLockError::WouldBlock) => contents(path).map(Some),
         Err(TryLockError::Error(error)) => Err(failed(path, &error)),
     }
@@ -94,5 +106,17 @@ mod tests {
         assert_eq!(holder(&path).unwrap(), None);
         let _again = take(&path, "stop /work/two").unwrap();
         assert_eq!(holder(&path).unwrap().as_deref(), Some("stop /work/two"));
+    }
+
+    #[test]
+    fn a_dropped_lock_is_free_while_a_copy_of_its_descriptor_lives() {
+        let scratch = Scratch::new();
+        let path = scratch.0.join("lock");
+        let held = take(&path, "run /work/one").unwrap();
+        // As a child between its fork and its exec holds one.
+        let copy = held.0.try_clone().unwrap();
+        drop(held);
+        assert_eq!(holder(&path).unwrap(), None);
+        drop(copy);
     }
 }

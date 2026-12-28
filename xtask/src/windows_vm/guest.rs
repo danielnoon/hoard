@@ -11,26 +11,29 @@ const ACCOUNT: &str = "vm@127.0.0.1";
 /// Where a run notes the process id of its PowerShell, in the guest.
 const PID_FILE: &str = "C:\\hoard-run.pid";
 
-/// Ends what the last run left in the guest, when its PowerShell is still there.
+/// Ends what the last run left in the guest: the process that noted itself, and no other
+/// that has its number since.
 pub const END_RUN: &str = "\
 $ProgressPreference = 'SilentlyContinue'
-$id = Get-Content 'C:\\hoard-run.pid' -ErrorAction SilentlyContinue
-if ($id -and (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName -eq 'powershell') {
+$file = 'C:\\hoard-run.pid'
+$id, $ticks = (Get-Content $file -ErrorAction SilentlyContinue) -split ' '
+$process = if ($id) { Get-Process -Id $id -ErrorAction SilentlyContinue }
+if ($process -and $process.StartTime.Ticks -eq $ticks) {
     taskkill /T /F /PID $id | Out-Null
-    exit $LASTEXITCODE
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
+Remove-Item $file -ErrorAction SilentlyContinue
 exit 0
 ";
 
 /// The script that puts the guest's repository on `commit`, its build output kept.
 pub fn checkout_script(commit: &str) -> String {
-    format!(
-        "$ProgressPreference = 'SilentlyContinue'\n\
-         Set-Location 'C:\\hoard' -ErrorAction Stop\n\
-         git checkout --quiet --force --detach {commit}\n\
-         if ($LASTEXITCODE) {{ exit $LASTEXITCODE }}\n\
-         git clean --quiet -fd\n\
-         exit $LASTEXITCODE\n"
+    script(
+        "'C:\\hoard'",
+        &format!(
+            "git checkout --quiet --force --detach {commit}\n\
+             if (-not $LASTEXITCODE) {{ git clean --quiet -fd }}"
+        ),
     )
 }
 
@@ -64,6 +67,9 @@ fn options(dir: &Path) -> Vec<String> {
         format!("UserKnownHostsFile={}", dir.join("known_hosts").display()),
         "StrictHostKeyChecking=accept-new".to_owned(),
         "ConnectTimeout=10".to_owned(),
+        // A push or a copy to a guest that has hung ends within a minute or so.
+        "ServerAliveInterval=15".to_owned(),
+        "ServerAliveCountMax=4".to_owned(),
         // Without it every command warns of the server's key exchange.
         "LogLevel=ERROR".to_owned(),
     ] {
@@ -127,13 +133,31 @@ fn base64(bytes: &[u8]) -> String {
 
 /// `argument` as a PowerShell string literal that reaches a program unchanged.
 fn quote(argument: &str) -> Result<String, String> {
-    if argument.contains('"') {
+    // Windows PowerShell 5.1 passes these on to a program wrongly.
+    let wrong = if argument.contains('"') {
+        Some("an argument holding a double quote")
+    } else if argument.is_empty() {
+        Some("an empty argument")
+    } else if argument.contains(char::is_whitespace) && argument.ends_with('\\') {
+        Some("an argument that holds white space and ends in a backslash")
+    } else {
+        None
+    };
+    if let Some(wrong) = wrong {
         return Err(format!(
-            "cannot send `{argument}`: Windows PowerShell passes an argument holding a \
-             double quote on wrongly"
+            "cannot send `{argument}`: Windows PowerShell passes {wrong} on wrongly"
         ));
     }
-    Ok(format!("'{}'", argument.replace('\'', "''")))
+    let mut literal = String::from("'");
+    for character in argument.chars() {
+        // Each of these ends a literal, and twice over stands for itself.
+        if matches!(character, '\'' | '\u{2018}'..='\u{201B}') {
+            literal.push(character);
+        }
+        literal.push(character);
+    }
+    literal.push('\'');
+    Ok(literal)
 }
 
 /// The command line that runs `script` in the guest's PowerShell.
@@ -148,22 +172,36 @@ pub fn powershell(script: &str) -> String {
     )
 }
 
-/// The script that runs `argv` in `location` (a PowerShell expression), noting its own
-/// process id first so that it can be ended.
+/// `body`, run in `location` (a PowerShell expression), between what notes the script's
+/// process, so that it can be ended, and what passes its status on. `body` leaves the
+/// status in `$LASTEXITCODE`.
+fn script(location: &str, body: &str) -> String {
+    // The status is 1 until a program sets it: one that is not found sets none. ssh
+    // carries 8 bits of a status, and 255 is its own.
+    format!(
+        "$ProgressPreference = 'SilentlyContinue'\n\
+         Set-Content -Path '{PID_FILE}' \
+         -Value \"$PID $((Get-Process -Id $PID).StartTime.Ticks)\"\n\
+         $global:LASTEXITCODE = 1\n\
+         Set-Location {location} -ErrorAction Stop\n\
+         {body}\n\
+         $status = $LASTEXITCODE\n\
+         Remove-Item '{PID_FILE}' -ErrorAction SilentlyContinue\n\
+         if ($status -lt 0 -or $status -gt 254) {{\n\
+         [Console]::Error.WriteLine(\"the command exited with status $status\")\n\
+         $status = 1\n\
+         }}\n\
+         exit $status\n"
+    )
+}
+
+/// The script that runs `argv` in `location`.
 pub fn run_script(location: &str, argv: &[String]) -> Result<String, String> {
     let quoted: Vec<String> = argv
         .iter()
         .map(|argument| quote(argument))
         .collect::<Result<_, _>>()?;
-    // The status is 1 until the command sets it: a command that is not found sets none.
-    Ok(format!(
-        "$ProgressPreference = 'SilentlyContinue'\n\
-         Set-Content -Path '{PID_FILE}' -Value $PID\n\
-         Set-Location {location} -ErrorAction Stop\n\
-         $global:LASTEXITCODE = 1\n\
-         & {}; exit $LASTEXITCODE\n",
-        quoted.join(" ")
-    ))
+    Ok(script(location, &format!("& {}", quoted.join(" "))))
 }
 
 /// What [`send`] did.
@@ -177,7 +215,12 @@ pub struct Sent {
 /// `incoming` branch of the repository at `url`. The worktree and the stash list are
 /// not touched.
 pub fn send(root: &Path, url: &str, ssh: &str) -> Result<Sent, String> {
-    let mut commit = git(root, &["stash", "create"])?;
+    let mut commit = git(root, &["stash", "create"]).map_err(|error| {
+        format!(
+            "{error}. Files added with `git add -N` are the usual cause: add them or \
+             unstage them"
+        )
+    })?;
     if commit.is_empty() {
         commit = git(root, &["rev-parse", "HEAD"])?;
     }
@@ -223,6 +266,18 @@ mod tests {
         assert_eq!(quote("cargo").unwrap(), "'cargo'");
         assert_eq!(quote("a b $x; `y`").unwrap(), "'a b $x; `y`'");
         assert_eq!(quote("it's").unwrap(), "'it''s'");
+        // PowerShell takes these four for a single quote too.
+        for mark in ['\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'] {
+            assert_eq!(
+                quote(&format!("a{mark}b")).unwrap(),
+                format!("'a{mark}{mark}b'")
+            );
+        }
+        assert!(quote("").is_err());
+        assert!(quote("C:\\my dir\\").is_err());
+        assert!(quote("a\tb\\").is_err());
+        assert_eq!(quote("C:\\dir\\").unwrap(), "'C:\\dir\\'");
+        assert_eq!(quote("C:\\my dir").unwrap(), "'C:\\my dir'");
         assert!(quote("say \"x\"").is_err());
     }
 
@@ -235,18 +290,56 @@ mod tests {
         );
     }
 
+    const PROLOGUE: &str = "$ProgressPreference = 'SilentlyContinue'\n\
+        Set-Content -Path 'C:\\hoard-run.pid' \
+        -Value \"$PID $((Get-Process -Id $PID).StartTime.Ticks)\"\n\
+        $global:LASTEXITCODE = 1\n";
+
+    const EPILOGUE: &str = "$status = $LASTEXITCODE\n\
+        Remove-Item 'C:\\hoard-run.pid' -ErrorAction SilentlyContinue\n\
+        if ($status -lt 0 -or $status -gt 254) {\n\
+        [Console]::Error.WriteLine(\"the command exited with status $status\")\n\
+        $status = 1\n\
+        }\n\
+        exit $status\n";
+
     #[test]
-    fn the_script_notes_its_pid_and_ends_with_the_command() {
+    fn a_run_notes_itself_runs_the_command_and_passes_on_its_status() {
         let argv = ["cargo", "test", "-p", "hoard-query"].map(String::from);
         assert_eq!(
             run_script("'C:\\hoard'", &argv).unwrap(),
-            "$ProgressPreference = 'SilentlyContinue'\n\
-             Set-Content -Path 'C:\\hoard-run.pid' -Value $PID\n\
-             Set-Location 'C:\\hoard' -ErrorAction Stop\n\
-             $global:LASTEXITCODE = 1\n\
-             & 'cargo' 'test' '-p' 'hoard-query'; exit $LASTEXITCODE\n"
+            format!(
+                "{PROLOGUE}Set-Location 'C:\\hoard' -ErrorAction Stop\n\
+                 & 'cargo' 'test' '-p' 'hoard-query'\n{EPILOGUE}"
+            )
         );
         assert!(run_script("x", &["a\"".to_owned()]).is_err());
+    }
+
+    #[test]
+    fn the_checkout_notes_itself_as_a_run_does() {
+        assert_eq!(
+            checkout_script("abc"),
+            format!(
+                "{PROLOGUE}Set-Location 'C:\\hoard' -ErrorAction Stop\n\
+                 git checkout --quiet --force --detach abc\n\
+                 if (-not $LASTEXITCODE) {{ git clean --quiet -fd }}\n{EPILOGUE}"
+            )
+        );
+    }
+
+    #[test]
+    fn a_run_is_ended_only_as_the_process_that_noted_itself() {
+        assert!(END_RUN.contains("$id, $ticks = "), "{END_RUN}");
+        assert!(END_RUN.contains("$process.StartTime.Ticks -eq $ticks"));
+        assert!(END_RUN.contains("Remove-Item $file"));
+    }
+
+    #[test]
+    fn a_connection_to_a_hung_guest_ends() {
+        let options = options(Path::new("/d")).join(" ");
+        assert!(options.contains("-o ServerAliveInterval=15 "), "{options}");
+        assert!(options.contains("-o ServerAliveCountMax=4"));
     }
 
     fn git(dir: &Path, args: &[&str]) -> String {
@@ -310,5 +403,26 @@ mod tests {
         assert_eq!(git(&work, &["status", "--porcelain"]), before);
         assert_eq!(git(&work, &["rev-parse", "HEAD"]), head);
         assert_eq!(git(&work, &["stash", "list"]), "");
+    }
+
+    #[test]
+    fn a_staged_new_file_is_sent() {
+        let scratch = Scratch::new();
+        let (work, bare) = repository(&scratch);
+        fs::write(work.join("new"), "new\n").unwrap();
+        git(&work, &["add", "new"]);
+        let sent = send(&work, bare.to_str().unwrap(), "false").unwrap();
+        assert_eq!(sent.untracked, 0);
+        assert_eq!(git(&bare, &["show", "incoming:new"]), "new");
+    }
+
+    #[test]
+    fn a_file_added_with_intent_alone_is_named_as_the_cause() {
+        let scratch = Scratch::new();
+        let (work, bare) = repository(&scratch);
+        fs::write(work.join("new"), "new\n").unwrap();
+        git(&work, &["add", "-N", "new"]);
+        let error = send(&work, bare.to_str().unwrap(), "false").unwrap_err();
+        assert!(error.contains("git add -N"), "{error}");
     }
 }

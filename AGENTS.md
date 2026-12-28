@@ -117,6 +117,8 @@ Map each size to the models your session's tooling offers:
 ## Working with the owner
 
 - Put decisions to the owner with the question tool, recommended option first.
+- Merging a pull request is the owner's. The one exception is the scheduled task that
+  merges Dependabot's routine groups: `docs/design/tooling.md`, "The scheduled merge".
 - Every significant new dependency is asked about individually, with alternatives and
   freshly checked versions. Licence rules and the record of choices:
   `docs/design/dependencies.md`.

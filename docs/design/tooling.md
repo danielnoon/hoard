@@ -959,8 +959,9 @@ bump it by hand: `./gradlew wrapper --gradle-version <version>
 publishes beside the distribution, and record here that Dependabot does not.
 
 Its pull requests go through the protected `main` like any other: CI runs on them (with a
-read-only token and no Actions secrets, which CI does not need), and the owner merges
-them; nothing is merged automatically. Dependabot rebases its own pull request only when
+read-only token and no Actions secrets, which CI does not need). The owner merges them,
+except the two routine groups, which [a scheduled task](#the-scheduled-merge) merges.
+Dependabot rebases its own pull request only when
 it conflicts with `main`, so after one merges the others are merely behind, which `main`
 does not accept: comment `@dependabot rebase` on the next one. "Update branch" works too,
 but Dependabot stops rebasing a pull request once anyone else has pushed to it, and
@@ -972,6 +973,31 @@ The pins in ordinary files are beyond it. They are listed in
 resolves crates with the toolchain the pin names, because its cargo updater copies
 `rust-toolchain.toml` in (read in its source on 2026-12-08). An update to a crate
 version that needs a newer compiler therefore fails there rather than in CI.
+
+### The scheduled merge
+
+A cloud scheduled task in the owner's Claude account, named `hoard-dependabot-merge`,
+runs each Tuesday on the medium model and merges Dependabot's routine updates
+([decision 0106](../decisions/0106-a-scheduled-agent-merges-routine-dependabot-updates.md)).
+Its prompt holds these limits; a change here is copied into it by hand.
+
+- **What it may merge:** an open pull request whose author is Dependabot and whose branch
+  is the `crates` group (`dependabot/cargo/crates-…`) or the `gradle` group
+  (`dependabot/gradle/android/gradle-…`). Nothing else: no major update, toolchain,
+  UniFFI, security update or `actions` group, and no pull request by anyone else.
+- **When:** the `ci` check passed on the head commit, the branch is up to date with
+  `main`, and the diff stays inside what the group changes: `Cargo.lock`, `Cargo.toml`
+  files and `android/app/aboutlibraries/` for crates; files under `android/` for Gradle.
+  It merges with a merge commit, naming the head commit it checked.
+- **Behind `main`:** it updates the branch with "Update branch" and waits for the new
+  run.
+- **A failed `licences` step:** it runs `cargo xtask licences` on the branch and commits
+  the result. Any other failure it leaves alone, with one comment saying what failed.
+- **Never:** a push to `main`, a tag, a change to a workflow or a setting, or a merge
+  that skips a check.
+
+Not yet seen working (2026-12-27): no run has happened. The first one shows whether the
+cloud session's GitHub access lets it merge and push to Dependabot's branches.
 
 ### Pull requests that need more than a merge
 

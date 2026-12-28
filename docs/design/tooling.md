@@ -1086,7 +1086,8 @@ checked. A Dependabot pull request does not update them; the hygiene pass does.
 
 `github.com/danielnoon/hoard`, public.
 
-`main` is protected, and the rules apply to administrators too:
+`main` is protected, and the rules apply to administrators too, once the owner has done
+step 1 [below](#the-owners-steps-for-the-repositorys-rules):
 
 - Changes arrive only through pull requests.
 - The `ci` check must pass, on a branch that is up to date with `main` (owner's choice,
@@ -1097,3 +1098,53 @@ checked. A Dependabot pull request does not update them; the hygiene pass does.
 
 Pull requests land as **merge commits**; squash and rebase merging are disabled
 ([decision 0007](../decisions/0007-merge-commits.md)). The branch is deleted on merge.
+
+A tag `v*` stays where it was pushed: a rule set lets nobody move or delete one. A mistyped
+tag stays, and the release takes the next number. The environments that hold the signing
+keys, `android-release` and `github-pages`, give administrators no way past their rules, and
+ask for no approval: a pushed tag is what asks for a signature
+([decision 0107](../decisions/0107-the-repositorys-rules-bind-the-owner-too.md)).
+
+#### The owner's steps for the repository's rules
+
+Once, by the owner. No session changes these settings. **Not yet done** (2026-12-28): until
+then an administrator can push to `main` past its rules, both environments let an
+administrator bypass theirs, and a tag can be moved and deleted.
+
+1. Bind administrators to `main`'s protection:
+
+   ```sh
+   gh api --method POST repos/danielnoon/hoard/branches/main/protection/enforce_admins
+   ```
+
+2. On GitHub, under Settings, Environments, open `android-release`, clear "Allow
+   administrators to bypass configured protection rules" and press "Save protection rules".
+   Do the same for `github-pages`. GitHub's documentation names no API for this
+   (2026-12-28).
+3. Last, because no tag can be deleted afterwards, keep the release tags where they are:
+
+   ```sh
+   gh api --method POST repos/danielnoon/hoard/rulesets --input - <<'JSON'
+   {
+     "name": "Release tags stay",
+     "target": "tag",
+     "enforcement": "active",
+     "bypass_actors": [],
+     "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+     "rules": [{"type": "update"}, {"type": "deletion"}, {"type": "non_fast_forward"}]
+   }
+   JSON
+   ```
+
+4. See what is set. The first prints `true`, the second `false` for both environments, the
+   third the rule set as `active`:
+
+   ```sh
+   gh api repos/danielnoon/hoard/branches/main/protection --jq .enforce_admins.enabled
+   gh api repos/danielnoon/hoard/environments \
+     --jq '.environments[] | "\(.name) \(.can_admins_bypass)"'
+   gh api repos/danielnoon/hoard/rulesets --jq '.[] | "\(.name) \(.enforcement)"'
+   ```
+
+An administrator can still take any of these rules away again: they stop a slip and a
+session that does not set out to lift them.

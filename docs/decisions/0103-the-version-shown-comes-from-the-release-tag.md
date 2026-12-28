@@ -1,7 +1,7 @@
 # 0103: The version Hoard shows comes from its release tag
 
 - Date: 2026-12-25
-- Status: Accepted
+- Status: Accepted; what it says of a mistyped tag is superseded by 0107
 
 ## Context
 

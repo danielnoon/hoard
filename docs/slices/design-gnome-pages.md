@@ -139,8 +139,8 @@ The owner's answers of 2026-12-28, before the plan:
 
 ## State
 
-Drafted from the owner's eight answers of 2026-12-28. Not yet approved.
+Approved by the owner, 2026-12-28. Drafted from the owner's eight answers of that day.
 
 ## Next step
 
-The owner approves this plan; then step 1.
+Step 1: the shared rules in `interaction.md`.

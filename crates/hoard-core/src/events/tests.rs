@@ -1075,6 +1075,19 @@ fn settings_are_clamped_into_range() {
     assert_eq!(clamp(Duration::MAX, Duration::MAX), (hour, hour));
 }
 
+#[test]
+fn a_wait_doubles_up_to_the_longest_and_cannot_overflow() {
+    assert_eq!(
+        SETTINGS.after(SETTINGS.first_wait),
+        Duration::from_millis(40)
+    );
+    assert_eq!(
+        SETTINGS.after(Duration::from_millis(41)),
+        SETTINGS.longest_wait
+    );
+    assert_eq!(SETTINGS.after(Duration::MAX), SETTINGS.longest_wait);
+}
+
 #[tokio::test]
 async fn a_zero_first_wait_does_not_retry_in_a_tight_loop() {
     let platform = Platform::new((0..3).map(|_| refused()).collect());

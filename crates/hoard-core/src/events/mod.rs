@@ -58,6 +58,11 @@ impl EventSettings {
             longest_wait: self.longest_wait.clamp(first_wait, LONGEST_WAIT),
         }
     }
+
+    /// The wait that follows `wait` when another try fails: double it, up to the longest.
+    pub(crate) fn after(&self, wait: Duration) -> Duration {
+        wait.saturating_mul(2).min(self.longest_wait)
+    }
 }
 
 impl Default for EventSettings {
@@ -502,7 +507,7 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
         };
         let answer = not_before.map(|not_before| (answer, not_before));
         may_hurry = !wait_or_retry(retry, network.as_mut(), answer, next_attempt_in).await;
-        wait = wait.saturating_mul(2).min(settings.longest_wait);
+        wait = settings.after(wait);
     }
 }
 

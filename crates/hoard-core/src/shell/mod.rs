@@ -76,8 +76,9 @@ struct Inner {
     wake: Notify,
     /// The stream the running session holds, for `retry_now`.
     retry: Mutex<Option<RetryHandle>>,
-    /// The backoff of a stream a session starts; a test sets a long one. A stream already
-    /// live keeps its own.
+    /// The backoff of a stream a session starts, clamped as the stream clamps it, since the
+    /// session's own waits are these too; a test sets a long one. A stream already live
+    /// keeps its own.
     events: EventSettings,
 }
 
@@ -456,7 +457,7 @@ async fn session(inner: Arc<Inner>, client: ApiClient, key: Key) {
                     )]
                     let timer = tokio::time::sleep(wait);
                     retry = Some(Box::pin(timer));
-                    wait = (wait * 2).min(inner.events.longest_wait);
+                    wait = inner.events.after(wait);
                 } else {
                     failed = Parts::default();
                     retry = None;
@@ -567,7 +568,7 @@ impl ShellModel {
             listeners: Listeners::default(),
             wake: Notify::new(),
             retry: Mutex::new(None),
-            events,
+            events: events.clamped(),
         });
         let (watching, watched) = watch::channel(false);
         let announcer = core.spawn(inner.clone().announce());
@@ -1226,6 +1227,22 @@ mod tests {
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
+    }
+
+    #[tokio::test]
+    async fn the_waits_between_reads_are_the_streams_clamped_ones() {
+        let core = core_over(Arc::new(Server::default()), "clamped").await;
+        for (first, longest) in [
+            (Duration::ZERO, Duration::ZERO),
+            (Duration::MAX, Duration::MAX),
+        ] {
+            let settings = EventSettings {
+                first_wait: first,
+                longest_wait: longest,
+            };
+            let shell = ShellModel::with_events(core.parts().0, core.parts().1, settings);
+            assert_eq!(shell.inner.events, settings.clamped());
+        }
     }
 
     #[tokio::test]

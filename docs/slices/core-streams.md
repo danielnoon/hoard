@@ -20,7 +20,7 @@ A library's event stream comes back by itself from everything but a device the l
 - [ ] #337: a choice at which the library says it no longer knows the device makes an open stream `Unpaired`. (test in `route/tests.rs`)
 - [ ] #337: a change of network starts the backoff over: after several failures, a failed attempt made because the network changed is followed by the first wait. (test in `route/tests.rs` or `events/tests.rs`)
 - [ ] #232: the desktop's client opens a new connection for a request made more than 20 seconds after the last one, and uses the kept one before that. (test over `ScriptedServer`)
-- [ ] #245: the shell's waits between tries of a failed read are those of `EventSettings::clamped()`, and doubling cannot overflow. (unit test)
+- [x] #245: the shell's waits between tries of a failed read are those of `EventSettings::clamped()`, and doubling cannot overflow. (unit test)
 - [ ] #293: with a core of one worker thread, other work on the core runs while a `SecretStore` call made by `pair` does not return, and while a save of a store file does not. `HoardCore::state()` answers during such a save. (tests in `libraries`)
 - [ ] `cargo test -p hoard-core` for the files touched, `cargo clippy -p hoard-core --all-targets --all-features` and `cargo fmt --all --check` pass; CI passes on the pushed head.
 
@@ -67,8 +67,8 @@ Test first, one issue after another, a commit each.
 
 Approved by the owner, 2026-12-28.
 
-Nothing built yet.
+Built: step 1 (#245).
 
 ## Next step
 
-Implement step 1 of the plan.
+Implement step 2 of the plan.

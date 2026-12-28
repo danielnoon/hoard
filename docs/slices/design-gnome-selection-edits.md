@@ -118,9 +118,26 @@ not end the mode. One answer changed the design: typed text is saved by a Save b
 on its row (or Enter), never by leaving the row; the owner chose the button for typed
 rows over every field and over one Save for the pane (decision 0122).
 
-Not done: `finish-slice` (step 8).
+`finish-slice`, 2026-12-28: steps 1, 3 and 4 done. The independent review has run, on
+the extra-large model. Its findings, open until struck:
+
+1. The mode's keys (Delete, Ctrl+M, Space, Ctrl+A, Escape) against the pane's own.
+2. Typed text that is not saved: one item's rules contradict the Save button; a row
+   being typed in when the summary is read again.
+3. An item an edit takes out of the result: interaction.md and core.md rule 9 say it
+   leaves the selection, the new text says it stays, citing rule 5.
+4. A remembered pane opens in the middle of the gesture that begins selecting.
+5. The summary and a range whose read failed; no call for the summary's Try Again.
+6. `restore`, and the undo of a tag, when the field, the choice or the tag is no more.
+7. Earlier text left stale: F9 and Ctrl+T in the Trash, the key table, the two
+   breakpoints, "when an action is taken", who may select, the icons list.
+8. The summary's field order; `SummaryField`'s name and link; where the custom fields
+   come from.
+9. A summary read begun before an edit can answer after it.
+10. The Save button is the owner's own decision and has no record of its own.
+11. "The place an app shows one item's details" is not where GNOME shows these.
 
 ## Next step
 
-`finish-slice`: the checks, CI on the head commit, the independent review on the
-extra-large model with the diff from 802fdcd5 and this file, the close.
+Fix findings 1 to 11, renumber decision 0107 (taken on `main`), merge `origin/main`,
+push, read CI, close, and ready the pull request.

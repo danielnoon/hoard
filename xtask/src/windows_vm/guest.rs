@@ -11,6 +11,9 @@ const ACCOUNT: &str = "vm@127.0.0.1";
 /// Where a run notes the process id of its PowerShell, in the guest.
 const PID_FILE: &str = "C:\\hoard-run.pid";
 
+/// Turns off, for a run's command, the privileges that pass over access lists.
+const DROP_PRIVILEGES: &str = include_str!("../../windows-vm/drop-privileges.ps1");
+
 /// Ends what the last run left in the guest: the process that noted itself, and no other
 /// that has its number since.
 pub const END_RUN: &str = "\
@@ -195,13 +198,25 @@ fn script(location: &str, body: &str) -> String {
     )
 }
 
-/// The script that runs `argv` in `location`.
+/// The script that runs `argv` in the guest's repository, without the privileges that
+/// pass over access lists.
+pub fn command_script(argv: &[String]) -> Result<String, String> {
+    let call = call(argv)?;
+    Ok(script("'C:\\hoard'", &format!("{DROP_PRIVILEGES}{call}")))
+}
+
+/// The script that runs `argv` in `location`, with all an administrator may do.
 pub fn run_script(location: &str, argv: &[String]) -> Result<String, String> {
+    Ok(script(location, &call(argv)?))
+}
+
+/// The PowerShell that calls the program `argv` names with its arguments.
+fn call(argv: &[String]) -> Result<String, String> {
     let quoted: Vec<String> = argv
         .iter()
         .map(|argument| quote(argument))
         .collect::<Result<_, _>>()?;
-    Ok(script(location, &format!("& {}", quoted.join(" "))))
+    Ok(format!("& {}", quoted.join(" ")))
 }
 
 /// What [`send`] did.
@@ -307,13 +322,14 @@ mod tests {
     fn a_run_notes_itself_runs_the_command_and_passes_on_its_status() {
         let argv = ["cargo", "test", "-p", "hoard-query"].map(String::from);
         assert_eq!(
-            run_script("'C:\\hoard'", &argv).unwrap(),
+            command_script(&argv).unwrap(),
             format!(
                 "{PROLOGUE}Set-Location 'C:\\hoard' -ErrorAction Stop\n\
-                 & 'cargo' 'test' '-p' 'hoard-query'\n{EPILOGUE}"
+                 {DROP_PRIVILEGES}& 'cargo' 'test' '-p' 'hoard-query'\n{EPILOGUE}"
             )
         );
-        assert!(run_script("x", &["a\"".to_owned()]).is_err());
+        assert!(command_script(&["a\"".to_owned()]).is_err());
+        assert!(!run_script("$HOME", &argv).unwrap().contains("Privilege"));
     }
 
     #[test]

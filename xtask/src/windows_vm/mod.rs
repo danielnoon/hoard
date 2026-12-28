@@ -99,7 +99,7 @@ pub fn run(root: &Path, task: &VmTask) -> Result<(), String> {
         }
         VmTask::Run { limit, command } => {
             // Refused before anything is started or sent.
-            let script = guest::run_script("'C:\\hoard'", command)?;
+            let script = guest::command_script(command)?;
             present(&dir)?;
             let _lock = lock("run")?;
             run_command(root, &dir, &script, Duration::from_secs(limit * 60))

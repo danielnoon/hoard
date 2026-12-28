@@ -403,6 +403,11 @@ The rules:
   Windows PowerShell 5.1 passes each on wrongly. The commit sent and the number of
   untracked files left behind are printed first. A file added with `git add -N` alone
   stops the sending: add it or unstage it.
+- **Permissions stop it**, as they do on CI's runner. A sign-in over SSH has an
+  administrator's privileges to back up, restore and take over files turned on, which
+  write past any access list; `run` turns them off for its command
+  (`xtask/windows-vm/drop-privileges.ps1`). Without that, on 2026-12-28,
+  `hoard-server`'s test of a library that cannot be written failed in the machine alone.
 - **Its status** reaches the session as it is from 0 to 254. SSH carries no more, and 255
   is its own, reported as the connection having failed; a status outside that is printed
   in full on the error stream and becomes 1.

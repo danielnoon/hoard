@@ -67,8 +67,18 @@ Test first, one issue after another, a commit each.
 
 Approved by the owner, 2026-12-28.
 
-Built: every step.
+Built: every step. Reviewed once (extra-large model), 2026-12-28: no blocking defect. Scope: every file changed is the plan's, or a test of one.
+
+Dropped from the review: the second choice made at once after a change of network has left no address. It costs one round of requests, and telling the change from a later one needs the route to number them.
 
 ## Next step
 
-The orchestrator checks and reviews the slice, and pushes for CI.
+The implementer fixes what the review found; then the orchestrator checks, pushes and closes.
+
+1. `events/mod.rs`, `run`: a stream whose opening ends after a later choice has failed is not published as `Connected`: look at the held failure first. Test in `route/tests.rs`: hold the open, fail a choice, let the open answer; no `Connected` is seen.
+2. `events/mod.rs`, `run`: a stream closed because no address passed was not dropped by the server, so an answer while it waits always hurries the next attempt, to the first wait at most, also when the last wait was cut short by an answer. Test in `route/tests.rs`. Bring core.md's "Listeners" in line if it says otherwise.
+3. `events/tests.rs`, `an_answer_to_another_request_changes_nothing_after_a_refusal`: wait until the attempt has reached the platform before the answer that comes "during the attempt".
+4. `libraries/tests.rs`, `a_save_of_the_libraries_that_does_not_return_...`: the test must show that `note_chosen` waits: make sure that it has begun, and not finished, before the save is let go. It must fail with the writer's lock taken out of `note_chosen`.
+5. `query/mod.rs`, `kept_fields` and `keep_fields`: the `fields` lock is held across `shared.active()`, which may wait for the secret store or a save. Run both through `runtime::blocking`. Look for any other lock of the core held across `active()`, `client_for` or a commit, and treat it alike.
+6. A test in `libraries/tests.rs` that a `remove` which does not return, made by `forget`, holds up no other work.
+7. `libraries/tests.rs`, `dir`: remove the directories the tests make.

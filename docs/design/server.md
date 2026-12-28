@@ -2490,11 +2490,11 @@ system; `local_endpoint` is split the same way. What differs there:
   can open ([windows.md](windows.md#the-local-pipe)). Its name comes from the library's path,
   and `--socket` takes another pipe's name, beginning `\\.\pipe\` and holding no `\` or `/`
   after that. A name that is taken is waited for, up to 5 seconds, and is then an error: a
-  pipe's name lives until the client of its last connection has read what was left or closed
-  its end, so a server started again at once can meet the one before it. A killed server leaves nothing behind. While a
-  client still holds the name of a server that has stopped, `invite` tries for 5 seconds
-  and then reports that the pipe is busy, not that no server is running: a server at its
-  cap of connections looks the same.
+  pipe's name lives until the last of its server's handles is closed, so a server started
+  again at once can meet the one before it on its way out. A killed server leaves nothing
+  behind, and a client still reading keeps no name. `invite` therefore says that no server is
+  running once one has stopped. A pipe that is there but takes nobody, as one of a server at
+  its cap of connections, it tries for 5 seconds and then reports as busy.
 - **Stopping.** Ctrl-C and Ctrl-Break stop the server as SIGINT and SIGTERM do elsewhere. A
   child with no window gets neither, so the app closes its standard input
   ([Command line](#command-line)).

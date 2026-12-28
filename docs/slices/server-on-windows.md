@@ -357,10 +357,14 @@ Fixes of the review: all seven are written.
   both of its tests: 4096 bytes arrived of an answer of 220737. `poll_shutdown` now
   completes once the pipe has taken every byte, found out by a write of no bytes, which mio
   refuses while another is in progress.
-- 1, made strict, showed in the same run that a client which has read everything no longer
-  holds the name; only one with something left in the pipe does. The documents say so. Run
-  52277744061 on 2dfb0092 passed 4's tests and failed this one again: the client's end had
-  read the small answer ahead. The test now leaves 32 KiB.
+- 1, made strict, disproved what it was to show. A client does not hold the name of a
+  stopped server, whatever it has left to read: run 52280303043 on d4238259 counted no
+  instance of the pipe with 28 KiB unread. Only the server's own handles hold it. The test
+  now has the server keep a connection, and a second shows that a client still reading keeps
+  no name.
+- 2 follows: `invite` against a stopped server says that none is running, and "busy" is left
+  for a server at its cap. server.md says that, in place of what the fix asked for; the
+  first of the findings dropped above rests on the same mistake.
 
 ## Next step
 

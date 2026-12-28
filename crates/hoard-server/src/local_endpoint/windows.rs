@@ -11,8 +11,8 @@ use tokio::time::Instant;
 use super::EndpointError;
 
 /// How long [`LocalListener::bind`] waits for a name that is taken. A pipe's name lives until
-/// the client of its last connection has read what was left or closed its end, so a server
-/// started again at once can meet the one before it.
+/// the last of its server's handles is closed, so a server started again at once can meet the
+/// one before it on its way out.
 const NAME_FREED_WITHIN: Duration = Duration::from_secs(5);
 
 /// How long [`connect`] waits while other clients take every instance of the pipe.
@@ -202,23 +202,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_name_is_waited_for_while_a_client_lets_go_of_it() {
+    async fn a_name_is_waited_for_while_a_server_still_has_a_connection() {
         let scratch = Scratch::new();
         let path = a_name(&scratch);
         let mut first = LocalListener::bind(&path).await.unwrap();
-        let mut client = connect(&path).await.unwrap();
-        let (mut server, ()) = first.accept().await;
-        // Ended as an answer's connection is, which leaves the client the answer to read. The
-        // pipe holds all of it, and the client's end takes no more than 4 KiB ahead: with
-        // nothing left in the pipe, the name would be free.
-        server.write_all(&[7; 32 << 10]).await.unwrap();
-        server.shutdown().await.unwrap();
-        drop(server);
+        let client = connect(&path).await.unwrap();
+        let (server, ()) = first.accept().await;
         drop(first);
-        // The client can write until the server's end is closed, and the listener's own
-        // instance is closed once the client's is the only one left.
+        // Until the listener's own instance is closed too.
         let alone = async {
-            while client.write_all(b"x").await.is_ok() || instances(&client) > 1 {
+            while instances(&client) > 1 {
                 #[allow(
                     clippy::disallowed_methods,
                     reason = "a poll: nothing announces that a handle is closed; HANG bounds it"
@@ -227,18 +220,37 @@ mod tests {
             }
         };
         tokio::time::timeout(HANG, alone).await.unwrap();
-        assert_eq!(instances(&client), 1);
-        let taken = Listener::first(path.as_os_str()).unwrap_err();
-        assert_eq!(taken.kind(), io::ErrorKind::PermissionDenied, "{taken}");
         let mut second = std::pin::pin!(LocalListener::bind(&path));
         tokio::select! {
             biased;
             early = &mut second => panic!("the name was free: {early:?}"),
             () = std::future::ready(()) => {}
         }
-        drop(client);
+        drop(server);
         let second = tokio::time::timeout(HANG, second).await.unwrap().unwrap();
         connect(second.path()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_client_still_reading_does_not_keep_the_name() {
+        let scratch = Scratch::new();
+        let path = a_name(&scratch);
+        let mut listener = LocalListener::bind(&path).await.unwrap();
+        let mut client = connect(&path).await.unwrap();
+        let (mut server, ()) = listener.accept().await;
+        // What the pipe holds, and more than the client's end takes ahead.
+        let sent = [7; 32 << 10];
+        server.write_all(&sent).await.unwrap();
+        server.shutdown().await.unwrap();
+        drop(server);
+        drop(listener);
+        // Tries again while the pipe is busy, which it is until the handles are closed.
+        let gone = connect(&path).await.unwrap_err();
+        assert_eq!(gone.kind(), io::ErrorKind::NotFound, "{gone}");
+        Listener::first(path.as_os_str()).unwrap();
+        let mut read = Vec::new();
+        client.read_to_end(&mut read).await.unwrap();
+        assert!(read == sent, "{} bytes", read.len());
     }
 
     #[tokio::test(start_paused = true)]

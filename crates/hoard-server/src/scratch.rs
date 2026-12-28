@@ -85,14 +85,21 @@ impl Unwritable {
         })
     }
 
-    /// Always `Some`: a refusal in an access list holds for administrators too.
+    /// `None` for a process with the privilege to restore files, whom an access list does not
+    /// stop. An administrator's programs run from Git's bash have it switched on.
     #[cfg(windows)]
     pub fn new(path: &Path) -> Option<Unwritable> {
         // S-1-1-0 is everyone; WD and AD write and append data, or make files and folders.
         icacls(path, &["/deny", "*S-1-1-0:(WD,AD)"]);
-        Some(Unwritable {
+        let unwritable = Unwritable {
             path: path.to_owned(),
-        })
+        };
+        let probe = path.join("can-be-written");
+        if path.is_dir() && fs::create_dir(&probe).is_ok() {
+            fs::remove_dir(&probe).unwrap();
+            return None;
+        }
+        Some(unwritable)
     }
 }
 

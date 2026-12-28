@@ -333,7 +333,8 @@ fn a_library_that_cannot_be_written_is_refused() {
     let scratch = Scratch::new();
     let parent = scratch.path().join("read-only");
     std::fs::create_dir(&parent).unwrap();
-    let _unwritable = Unwritable::new(&parent).expect("the tests do not run as root");
+    let _unwritable =
+        Unwritable::new(&parent).expect("the tests run as a user whom permissions stop");
     let output = Command::new(BINARY)
         .arg("serve")
         .arg("--library")

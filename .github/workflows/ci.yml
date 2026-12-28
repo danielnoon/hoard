@@ -318,7 +318,10 @@ jobs:
           fetch ffmpeg "$FFMPEG_URL" "$FFMPEG_SHA256" -version
       # Named one by one: the workspace has crates that are not built for Windows.
       - run: cargo clippy -p hoard-pipe -p hoard-api -p hoard-query -p hoard-server --all-targets --locked -- -D warnings
-      - run: cargo test -p hoard-pipe -p hoard-api -p hoard-query -p hoard-server --no-fail-fast --locked
+      # Not from bash: Git's switches on the privilege to write whatever an access list says,
+      # and its children keep it, so tests of a folder that cannot be written would fail.
+      - shell: pwsh
+        run: cargo test -p hoard-pipe -p hoard-api -p hoard-query -p hoard-server --no-fail-fast --locked
 
   # The crates the Flatpak build needs, from Cargo.lock: the same command a local build
   # runs first. Generated here, outside the container, so that job needs no Rust.

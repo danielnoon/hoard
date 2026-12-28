@@ -239,9 +239,11 @@ mod tests {
                 .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)),
             "{identity:?}"
         );
-        // SQLite's clock is read as a fraction of a second and rounded to a millisecond.
+        // SQLite's clock is read as a fraction of a second and rounded to a millisecond. On
+        // Windows it is the coarse one, up to 16 ms behind the one `now_ms` reads.
+        let behind = if cfg!(windows) { 17 } else { 1 };
         assert!(
-            (before - 1..=after + 1).contains(&identity.created_at),
+            (before - behind..=after + 1).contains(&identity.created_at),
             "{before} <= {} <= {after}",
             identity.created_at
         );

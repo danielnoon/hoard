@@ -213,9 +213,10 @@ which says what the job runs and from which slice). What the first Windows slice
 - **Nothing Windows is built on the owner's machine.** WinUI 3 builds only on Windows
   and does not run under Wine or Proton, and the Rust parts are not cross-compiled from
   Linux with cargo-xwin. The `windows` job builds, tests and packages
-  ([below](#ci)); a session reads its run, as it reads the check's. Whether a session
-  may type-check one crate for the Windows target in the dev container is open
-  ([windows.md](windows.md#building-and-checking)).
+  ([below](#ci)); a session reads its run, as it reads the check's. Before a push it may
+  type-check one crate for `x86_64-pc-windows-gnu` in the dev container, with mingw-w64
+  (`sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64`), which is never
+  evidence ([windows.md](windows.md#building-and-checking)).
 - **A look at the app** is the job's package, installed on the owner's Windows 11
   machine or in a virtual machine on Bazzite. A session cannot do that: it asks the
   owner, and says what it could not see.

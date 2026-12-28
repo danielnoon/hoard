@@ -70,7 +70,7 @@ in its own session; how many run at once is the owner's call.
 | `design-gnome-items` | `design-gnome-pages`, `design-gnome-image-edits`, `design-gnome-slideshows` | `design-gnome-selection` |
 | `design-gnome-library` | `design-gnome-library-settings`, `design-gnome-fields`, `design-gnome-libraries`, `design-gnome-moving-in` | nothing |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
-| `server-on-windows` | `server-on-windows` | nothing |
+| `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
 | `spike-windows-package` | `spike-windows-package` | `server-on-windows` |
 | `spike-windows-playback` | `spike-windows-playback` | nothing |
@@ -153,8 +153,11 @@ screens' design, was approved on 2026-12-24.
 
 - [ ] `server-on-windows` (large): the server builds, runs and passes its
   tests on Windows: the named pipe and [who may open it](design/windows.md#the-local-pipe),
-  with the core's client of it, stopping, file permissions, ffmpeg's place. It brings the
-  `windows` job to CI and the Windows target to cargo-deny. It needs no C#. Takes issue #33.
+  stopping, file permissions, ffmpeg's place. It brings the `windows` job to CI and the
+  Windows target to cargo-deny. It needs no C#. Takes issue #33.
+- [ ] `core-on-windows` (large; after `server-on-windows`): `hoard-core` reaches a server
+  over the pipe and checks whose it is before it sends anything, and passes its tests on
+  Windows.
 - [ ] `spike-windows-package` (large; after `server-on-windows`): an MSIX holding the
   server and ffmpeg behind a throwaway window, its version, its firewall rules, its start at
   sign-in and its link scheme, and a trial submission to the Store. The owner opens the
@@ -162,7 +165,7 @@ screens' design, was approved on 2026-12-24.
 - [ ] `spike-windows-playback` (medium): one file of every video and audio format in the
   set through FFmpegInteropX and a stream of the spike's own, with LibVLCSharp tried if
   it fails. It needs no bindings and no Hoard server.
-- [ ] `spike-windows-bindings` (large; after `server-on-windows`, and after a release of
+- [ ] `spike-windows-bindings` (large; after `core-on-windows`, and after a release of
   `uniffi-bindgen-cs` supports the pinned UniFFI,
   [decision 0088](decisions/0088-uniffi-upgrades-wait-for-both-generators.md)): C#
   bindings generated on CI's Windows runner and driven from a console program against

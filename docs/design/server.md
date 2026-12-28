@@ -2493,11 +2493,15 @@ was found Unix-only by reading the code on 2026-12-23, for that slice to answer:
   [windows.md](windows.md#the-local-pipe). reqwest 0.13.5 has `windows_named_pipe` for
   the client's side.
 - **Stopping.** `serve` stops on SIGTERM and SIGINT. Windows has Ctrl-C for a console
-  and nothing for a child with no window; the app needs a stop the server can drain
-  on ([windows.md](windows.md#starting-and-watching-the-server)).
+  and nothing for a child with no window, so `serve --stop-when-stdin-closes`, on every
+  system, drains and stops when its standard input closes (owner, 2026-12-28;
+  [windows.md](windows.md#starting-and-watching-the-server)).
 - **File modes.** The library's directories and files are made 0700, 0600 and, for
-  blobs, 0400. On Windows the user's profile keeps other users out, and a read-only
-  file cannot be renamed over or deleted as on Unix.
+  blobs, 0400. On Windows the server sets nothing: a library has its folder's own
+  permissions (owner, 2026-12-28, over an access list on the library). In the user's profile
+  that keeps other users out; elsewhere, on `D:\` say, the PC's other users may be able to
+  read it. A blob is not marked read-only, since a read-only file cannot be renamed over
+  or deleted as on Unix.
 - **Syncing a directory** after a rename, in the blob store and the uploads, is opening
   it as a file, which Windows refuses.
 - **`adopt`** counts hard links.
@@ -2513,7 +2517,8 @@ was found Unix-only by reading the code on 2026-12-23, for that slice to answer:
 - **Free space and the not-writable check** use rustix (`statvfs`, `access`).
 - **The library's default name** is read from `/proc/sys/kernel/hostname`.
 - **`ffmpeg` and `ffprobe`** are found on the `PATH` by bare names; the Windows app
-  ships them beside the server.
+  ships them beside `hoard-server.exe`, where Windows' search looks first
+  ([windows.md](windows.md#ffmpeg)).
 - **The tests** connect over Unix sockets, send signals and change modes.
 
 The listener, the address discovery by routing and the library's lock are written with

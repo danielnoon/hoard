@@ -410,12 +410,17 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
     // address has been chosen again since.
     let mut refused = false;
     let mut network = client.route().map(|route| route.watch_network());
+    let mut networks = network.as_ref().map(|network| *network.borrow());
     loop {
         let answers = shared.shared.answers.load(Ordering::SeqCst);
         // A change of network from here on, during the attempt too, is told to the wait
-        // after it.
-        if let Some(network) = &mut network {
-            network.borrow_and_update();
+        // after it. One before it, whatever it ended or came during, starts the backoff
+        // over: what failed on the last network says nothing of this one.
+        let changes = network.as_mut().map(|network| *network.borrow_and_update());
+        if changes != networks {
+            networks = changes;
+            wait = settings.first_wait;
+            may_hurry = true;
         }
         let mut did_open = false;
         let (opened, passed) = client.open_events(last_id.as_deref()).await;
@@ -427,12 +432,12 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
                 let opened = tokio::time::Instant::now();
                 let stopped = {
                     let mut read = pin!(read(&mut body, &mut last_id, &shared));
-                    let mut moved = pin!(moved(&client, passed.as_ref()));
-                    std::future::poll_fn(|cx| {
-                        if moved.as_mut().poll(cx).is_ready() {
-                            return Poll::Ready(None);
-                        }
-                        read.as_mut().poll(cx).map(Some)
+                    let mut gone = pin!(gone(&client, passed.as_ref()));
+                    std::future::poll_fn(|cx| match gone.as_mut().poll(cx) {
+                        Poll::Ready(Gone::Elsewhere) => Poll::Ready(None),
+                        // The library is not to be reached where the stream is open.
+                        Poll::Ready(Gone::NoAddress(error)) => Poll::Ready(Some(error)),
+                        Poll::Pending => read.as_mut().poll(cx).map(Some),
                     })
                     .await
                 };
@@ -532,21 +537,47 @@ pub(crate) fn refused_otherwise(error: &ClientError) -> bool {
         if (400..500).contains(status) && !matches!(status, 401 | 408 | 429))
 }
 
-/// Completes once the address in use is another than the one the stream was opened at,
-/// `opened_at`; never for a client with one address.
-async fn moved(client: &ApiClient, opened_at: Option<&Passed>) {
-    if let (Some(mut chosen), Some(opened_at)) = (client.watch_address(), opened_at) {
-        // Not an earlier choice, which may be told of after the stream was opened.
-        let elsewhere = |chosen: &Option<Passed>| {
-            chosen.as_ref().is_some_and(|chosen| {
-                chosen.epoch > opened_at.epoch && chosen.address != opened_at.address
-            })
-        };
-        if chosen.wait_for(elsewhere).await.is_ok() {
-            return;
+/// What takes an open stream away from the address it was opened at.
+#[derive(Debug)]
+pub(crate) enum Gone {
+    /// Another address is in use.
+    Elsewhere,
+    /// No address passed at a later choice, for this reason.
+    NoAddress(ClientError),
+}
+
+/// Completes once a choice later than the one the stream was opened at, `opened_at`, gave
+/// another address or none; never for a client with one address. It compares the choices'
+/// numbers with the values held, since a choice may end before this is first polled, and an
+/// earlier one be told of after the stream was opened.
+pub(crate) async fn gone(client: &ApiClient, opened_at: Option<&Passed>) -> Gone {
+    let (Some(route), Some(opened_at)) = (client.route(), opened_at) else {
+        return std::future::pending().await;
+    };
+    let (mut chosen, mut failed) = (route.watch(), route.watch_failed());
+    // The route, and so what is waited on, lives as long as the client.
+    let mut elsewhere = pin!(chosen.wait_for(|chosen| {
+        chosen.as_ref().is_some_and(|chosen| {
+            chosen.epoch > opened_at.epoch && chosen.address != opened_at.address
+        })
+    }));
+    let mut no_address = pin!(failed.wait_for(|failed| {
+        failed
+            .as_ref()
+            .is_some_and(|failed| failed.epoch > opened_at.epoch)
+    }));
+    std::future::poll_fn(|cx| {
+        if elsewhere.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Gone::Elsewhere);
         }
-    }
-    std::future::pending().await
+        if let Poll::Ready(Ok(failed)) = no_address.as_mut().poll(cx)
+            && let Some(failed) = &*failed
+        {
+            return Poll::Ready(Gone::NoAddress(failed.error.clone()));
+        }
+        Poll::Pending
+    })
+    .await
 }
 
 /// Waits `wait`, or until `retry_now` is called or the network changed, or, when `answer`

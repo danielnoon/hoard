@@ -16,9 +16,9 @@ A library's event stream comes back by itself from everything but a device the l
 - [x] #199: while the stream waits after such a refusal, an answer to another request neither changes the connection's state nor shortens the wait; `retry_now` and a change of network still end it. (test in `events/tests.rs`)
 - [x] #199: the shell shows such a refusal as `Ended { Refused { status, .. } }` and then `Connected`, with no `Retrying` between, once the server takes the stream. (test in `tests/shell.rs` or `shell/mod.rs`)
 - [x] #199: an upload row waiting for its item through a stream refused with a 403 stays `Processing` and becomes `Added` when the item is ready. (test in `tests/upload_queue.rs`)
-- [ ] #337: with a stream open and no address passing at a new choice, the stream's connection is closed and the state becomes `Retrying` with the choice's `NoAnswer`, its `held_back` included; when an address passes again it is `Connected`. A choice at which the same address passes leaves the stream alone, as now. (tests in `route/tests.rs`)
-- [ ] #337: a choice at which the library says it no longer knows the device makes an open stream `Unpaired`. (test in `route/tests.rs`)
-- [ ] #337: a change of network starts the backoff over: after several failures, a failed attempt made because the network changed is followed by the first wait. (test in `route/tests.rs` or `events/tests.rs`)
+- [x] #337: with a stream open and no address passing at a new choice, the stream's connection is closed and the state becomes `Retrying` with the choice's `NoAnswer`, its `held_back` included; when an address passes again it is `Connected`. A choice at which the same address passes leaves the stream alone, as now. (tests in `route/tests.rs`)
+- [x] #337: a choice at which the library says it no longer knows the device makes an open stream `Unpaired`. (test in `route/tests.rs`)
+- [x] #337: a change of network starts the backoff over: after several failures, a failed attempt made because the network changed is followed by the first wait. (test in `route/tests.rs` or `events/tests.rs`)
 - [x] #232: the desktop's client opens a new connection for a request made more than 20 seconds after the last one, and uses the kept one before that. (test over `ScriptedServer`)
 - [x] #245: the shell's waits between tries of a failed read are those of `EventSettings::clamped()`, and doubling cannot overflow. (unit test)
 - [ ] #293: with a core of one worker thread, other work on the core runs while a `SecretStore` call made by `pair` does not return, and while a save of a store file does not. `HoardCore::state()` answers during such a save. (tests in `libraries`)
@@ -67,8 +67,8 @@ Test first, one issue after another, a commit each.
 
 Approved by the owner, 2026-12-28.
 
-Built: steps 1 (#245), 2 (#232) and 3 (#199).
+Built: steps 1 (#245), 2 (#232), 3 (#199) and 4 (#337).
 
 ## Next step
 
-Implement step 4 of the plan.
+Implement step 5 of the plan.

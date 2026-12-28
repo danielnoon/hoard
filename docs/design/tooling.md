@@ -321,28 +321,30 @@ session works through CI. Only what is marked seen below has run.
   on a port forwarded from 127.0.0.1 and answered QMP. The container has no `swtpm`,
   which Windows 11's TPM 2.0 needs; installing it there is asked of the owner in the
   slice's plan. GNOME Boxes, a Flatpak on the host, is not used.
-- **Its size**: 4 of the computer's 12 cores, 8 of its 31 GB of memory, and a disk image
-  that grows to 64 GB at most, Windows 11's minimum, and gives freed blocks back. Its
-  files are in `~/.local/share/hoard-windows-vm/`, outside every worktree: the disk, the
+- **Its size**: 4 of the computer's 12 cores, 8 of its 31 GB of memory, and a 64 GB
+  disk, Windows 11's minimum, in an image that grows as it fills and gives freed blocks
+  back. The snapshot is kept in the same file, which can therefore pass 64 GB; `status`
+  prints its size. Its files are in `~/.local/share/hoard-windows-vm/`, outside every worktree: the disk, the
   firmware's variables, the TPM's state, the key pair, the lock and QEMU's sockets.
 - **What is the owner's**: the Windows image and its licence (Microsoft's Windows 11
   ISO, owner's choice, 2026-12-28), installing Windows, the account and its password,
   and putting the machine's public key among the account's authorized keys. A session
-  does none of them. No password and no private key is written into the repository, a
+  does none of them. The key pair is made by the command, during the owner's steps. No password and no private key is written into the repository, a
   log or a message. The slice writes the owner's steps.
 - **A session reaches it over SSH**: Windows' own OpenSSH server, its port 22 forwarded
-  from `127.0.0.1:2222` and from no other address, by QEMU's user networking. Password
-  sign-in is turned off; the key pair is made for this machine alone and the commands
-  pass it themselves, so the owner's `~/.ssh` is not changed. The guest reaches the
-  internet, which rustup and cargo need.
+  from `127.0.0.1:2222` and from no other address, by QEMU's user networking. The
+  container shares the computer's network (seen 2026-12-28), so any program on the
+  computer can reach that port, and needs the key. Password sign-in is turned off; the key pair is
+  for this machine alone and the commands pass it themselves, so the owner's `~/.ssh` is
+  not changed. The guest reaches the internet, which rustup and cargo need.
 - **Code reaches it by `git push`** over that connection (owner's choice, 2026-12-28),
-  into a repository on the machine's own disk, followed by the worktree's uncommitted
-  changes. Unpushed work can be tried, the machine holds no GitHub credentials, and
+  into a repository on the machine's own disk, followed by the uncommitted changes to
+  tracked files. Untracked and ignored files are never sent. Unpushed work can be tried, the machine holds no GitHub credentials, and
   Windows' build output never lands in a worktree.
 - **Its toolchain follows the `windows` job's**: Visual Studio Build Tools 2022 with the
   C++ workload and the Windows 11 SDK (the runner has Visual Studio Enterprise 2022
   17.14, read 2026-12-28), rustup with the toolchain `rust-toolchain.toml` pins, Git, and
-  the nasm and ffmpeg the job fetches. A PowerShell script in the repository installs
+  the nasm and ffmpeg the job pins once `server-on-windows` has brought the job. A PowerShell script in the repository installs
   them unattended; each download is named to the owner in the slice's plan. Microsoft's
   download page (read 2026-12-28) asks for a Visual Studio licence for Build Tools
   except to build open-source dependencies: accepting its terms is the owner's. It
@@ -354,10 +356,10 @@ session works through CI. Only what is marked seen below has run.
 | Command | Does |
 |---|---|
 | `status` | Says which holds: absent (no disk image), off, starting, ready, or in use and by which worktree |
-| `start` | Starts the machine without a window and returns once its SSH server answers |
+| `start` | Starts the machine without a window and returns once its SSH server answers. With `--window`, and the owner's leave, its screen shows on the owner's desktop |
 | `run -- <command>` | Takes the lock, starts the machine if it is off, sends the worktree, and runs the command in it, with a time limit |
-| `stop` | Asks Windows to shut down, and waits for QEMU to exit |
-| `reset` | With the machine off, returns its disk to the snapshot taken after provisioning |
+| `stop` | Asks Windows to shut down, and waits for QEMU to exit. Refused while a `run` holds the lock |
+| `reset` | With the machine off and the lock free, returns its disk to the snapshot taken after provisioning |
 
 The rules:
 
@@ -366,8 +368,8 @@ The rules:
 - **It is one build.** A run in the machine counts as the session's one build at a time,
   never beside a build of the same session in the container, and the machine counts
   among the sessions building at once.
-- **Runs are aimed**: named crates, as the `windows` job names them, never
-  `--workspace`.
+- **Runs are aimed**: named crates, never `--workspace`, which does not build on
+  Windows ([above](#windows)).
 - **Off when unused.** The session that started it stops it when it is done, which gives
   its memory back.
 - **Absent means CI.** When `status` says absent, or the command does not exist yet, the
@@ -375,8 +377,9 @@ The rules:
   that begins with the owner's steps.
 - **`reset` when it misbehaves.** The snapshot holds the provisioned toolchain and no
   build output, so the next build is a full one.
-- **A look at the app** in it is the owner's eyes: its window shows on the owner's
-  desktop with the owner's leave, as the development copy's does, it draws in software,
+- **A look at the app** in it is the owner's eyes. This is the virtual machine
+  [windows.md](windows.md#who-it-is-for) says the owner tests in: its window shows on
+  the owner's desktop with the owner's leave, as the development copy's does, it draws in software,
   and playback is judged on the real machine ([windows.md](windows.md#who-it-is-for)).
 
 ## The check command

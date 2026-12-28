@@ -54,10 +54,10 @@ work M3 begins. The owner confirmed that sentence, and chose each point marked.
 - A second environment to keep like CI's: Build Tools, Rust, nasm and ffmpeg drift from
   the runner's unless the provisioning script follows the job. It is Windows 11 where
   the runner is Windows Server 2025, which is one more reason it is never evidence.
-- 8 GB of memory and up to 64 GB of disk on a machine that has run out of both. The
-  machine is off when no session is using it.
+- 8 GB of memory, and 64 GB of disk or more with its snapshot, on a machine that has
+  run out of both. The machine is off when no session is using it.
 - The guest reaches the internet, as cargo and rustup need; nothing reaches the guest
-  but the container's own loopback.
+  but a loopback address, by key.
 - Looking at the app stays the owner's eyes: the machine draws in software, and playback
   is judged on the real machine.
 - Until `windows-vm` is built, sessions work through CI as before.

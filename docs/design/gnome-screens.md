@@ -2484,8 +2484,11 @@ one page, without search.
   holds: while it waits it is unavailable, and a change that fails puts it back and
   says "Couldn't change whether sensitive items are shown" in a toast.
 - Granting is an admin's, in Library Settings (`design-gnome-library-settings`). Until
-  that is built nothing in the app grants, so the group shows only where the developer
-  client has granted.
+  that is built nothing in the app grants. The library's owner is granted from the
+  start ([auth.md](auth.md#sensitive-items), [decision
+  0118](../decisions/0118-the-librarys-owner-is-granted-sensitive-items-from-the-start.md)),
+  so the group shows on the computer that holds the library, and on the owner's other
+  devices.
 
 ## Keyboard Shortcuts and About
 

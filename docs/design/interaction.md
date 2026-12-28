@@ -371,7 +371,8 @@ an admin's, in Library settings; the device's switch is in App settings.
   offered to them.
 - **In the Trash** neither is offered: an item is restored first.
 - **The device's switch** shows only to someone who has been granted sensitive items.
-  Turning it on or off reloads what is shown.
+  The library's owner is, from the start ([auth.md](auth.md#sensitive-items)). Turning
+  it on or off reloads what is shown.
 - **A Trash that holds what its admin does not see** says so, and can still be emptied
   ([decision
   0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md)):

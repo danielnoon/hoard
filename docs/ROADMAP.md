@@ -134,7 +134,9 @@ Built from `design-gnome-selection`
 
 - [ ] `grid-answers` (medium): a grid's items say whether they are sensitive, the Trash's
   range says whether it holds what its admin does not see, and every grid and search
-  answers a range's IDs alone ([server.md](design/server.md#many-items-at-once)).
+  answers a range's IDs alone ([server.md](design/server.md#many-items-at-once)). The
+  library's owner is granted sensitive items from the start
+  ([auth.md](design/auth.md#sensitive-items)).
 - [ ] `change-items` (large; after `grid-answers`): `PATCH /api/items`, one write over a
   selection named by its items or as everything in a result, with the notice for many
   items, measured at 100,000 items against a budget it sets. Large for one write over

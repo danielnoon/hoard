@@ -22,7 +22,7 @@ sensitive items.
 
 - Marking and seeing again are built together: without the switch nothing marked from
   GNOME could be seen again from GNOME.
-- Until `design-gnome-library-settings` is built there is no screen that grants. The
-  bundled library's owner is granted by the developer client or not at all; the slice
-  that builds the switch says what that leaves a first user with.
+- Until `design-gnome-library-settings` is built there is no screen that grants.
+  [Decision 0118](0118-the-librarys-owner-is-granted-sensitive-items-from-the-start.md)
+  grants the library's owner from the start, so the switch has someone to show to.
 - The switch follows the grant at once, as every ability follows `me_changed`.

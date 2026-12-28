@@ -52,7 +52,8 @@ principal with no user row: attribution and the sensitive switches then need no 
 case; [decision 0030](../decisions/0030-capabilities-declared-as-security-requirements.md)).
 The owner is always an admin and cannot be removed or demoted, and the local device
 cannot be revoked; the API answers `permanent`, and the schema refuses it too. The
-owner can be renamed and granted sensitive items like anyone. Any admin manages every
+owner can be renamed like anyone, and their grant of sensitive items given and withdrawn
+like anyone's ([below](#sensitive-items)). Any admin manages every
 user this way, the owner and other admins included: an admin may rename the owner,
 withdraw the owner's grant, and demote or remove another admin; only the owner's role
 and the owner's existence are fixed.
@@ -287,7 +288,11 @@ costs nothing, since all are asked at once and none gets the token unproved
 Two switches, both must be on:
 
 1. An admin grants a user the right to see sensitive items (`sensitive_granted`, through
-   `PATCH /api/users/{id}`).
+   `PATCH /api/users/{id}`). The library's owner will hold it from the start (designed,
+   not built; slice `grid-answers`): a new library's owner is created with it, and a
+   migration grants it once to the owner of a library that already exists. It is a
+   grant like any other after that, and an admin may withdraw it (owner's choice,
+   2026-12-28, [decision 0118](../decisions/0118-the-librarys-owner-is-granted-sensitive-items-from-the-start.md)).
 2. That user turns them on for a particular device (`shows_sensitive`, through
    `PATCH /api/me/device`, from that device). Off by default, the owner's local device
    included.

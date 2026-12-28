@@ -257,19 +257,17 @@ selection"), and the build slices in the roadmap (tracks `server-selection`,
 `core-selection`, `gnome-selection`). Issue #316 is answered here and handed to the
 build slice `gnome-sensitive` to close, since nothing is built by this slice.
 
-Choices made while writing that the owner has not been asked about, to put at step 7:
-the viewer still opens (Enter, a middle click) while selecting; a rubber band begins
-only off the tiles; the header's Select Items button shows at 500 sp and wider and the
-tile's menu has Select at every width; sensitive marks are in More Actions; one toast
-at a time, so any newer toast takes the Undo with it; "Deleting…" replaces "Emptying…"
-in the Trash's row; selecting is offered only to someone who may triage, until other
-slices add actions for others; nothing in the app grants sensitive items until
-`design-gnome-library-settings` is built.
+Step 7 is done: the owner saw the mockups and approved the design on 2026-12-28, with
+the choices made while writing (the viewer still opens by Enter and a middle click
+while selecting; a rubber band begins only off the tiles; the header's Select Items
+button at 500 sp and wider and Select in the tile's menu at every width; sensitive
+marks in More Actions; one toast at a time; "Deleting…" in the Trash's row; selecting
+offered only to someone who may triage), and approved the roadmap's cut. One answer
+went against the recommendation: the library's owner is granted sensitive items from
+the start (decision 0118), built by `grid-answers`.
 
-Not done: the owner's review of the documents and mockups (step 7), then
-`finish-slice` (step 8).
+Not done: `finish-slice` (step 8).
 
 ## Next step
 
-Step 7: show the owner the mockups and the choices above, make their changes, and
-write the approval's date into `docs/design/README.md`. Then `finish-slice`.
+`finish-slice`: the checks, CI on the head commit, the independent review, the close.

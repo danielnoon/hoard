@@ -1215,6 +1215,7 @@ Not observed:
 
 ## Open
 
-- **How the phone gets updates.** A signed release is a run artifact, which needs a GitHub
-  login and expires. An update channel is not decided
+- **How the phone gets updates.** A signed release is a file on its GitHub release
+  ([tooling.md](tooling.md#the-releases-files)), which the owner downloads and installs by
+  hand. An update channel is not decided
   ([decision 0102](../decisions/0102-ci-signs-the-android-release-on-a-tag.md)).

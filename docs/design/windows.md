@@ -4,8 +4,10 @@ Written in C# with WinUI 3, over C# bindings generated from `hoard-core`. For Wi
 on x64. It runs its own library, as the GNOME app does, and pairs with other libraries
 ([decision 0084](../decisions/0084-hoard-gets-a-windows-client.md)).
 
-**Nothing here is built.** This file was written on 2026-12-23 from documentation,
-release pages and a reading of Hoard's code; no line of it has run on Windows. Each
+**Nothing of the app is built.** What runs on Windows today is
+[the server](#the-server-on-windows), over [its pipe](#the-local-pipe), in CI. The rest of
+this file was written on 2026-12-23 from documentation,
+release pages and a reading of Hoard's code, and none of it has run on Windows. Each
 section says what the owner chose, what is **Proposed** (a starting point the owner has
 not confirmed) and what a spike must find. The slices that build each part replace this
 with what they observed, as [gnome.md](gnome.md) and [android.md](android.md) did.
@@ -240,35 +242,42 @@ as well (owner, 2026-12-28).
 
 Whoever connects to the local endpoint is the library's owner, with no token
 ([auth.md](auth.md#local-trust-and-bootstrap)). On Unix a socket file of mode 0600 in
-the library says who may. A pipe has none of that. What must hold instead is in two
-lists, and the review of each slice checks its list.
+the library says who may. A pipe has none of that. What holds instead is in two lists; a
+change to the pipe is reviewed against them.
 
 The pipe's code is a crate of its own, `hoard-pipe`: its name, its listening, its opening
 and the checks below. The server and the core both need it and neither depends on the
 other. It calls Windows through `windows-sys` and is empty on other systems (owner,
 2026-12-28).
 
-**The server's side**, in `server-on-windows`:
+**The server's side**, `hoard_pipe::Listener`:
 
-- **An access list naming the server's own user**, set when the pipe is made, before
-  anything can connect. A pipe's default access list is not that user alone.
+- **An access list naming the server's own user** and nobody else, inheriting nothing, set
+  as each instance of the pipe is made, before anything can connect; the user is the pipe's
+  owner too. A pipe's default access list is not that user alone.
   Administrators and the system can still connect, as root can on Linux.
 - **No remote clients.** A pipe can be reached from another machine unless it refuses.
 - **The first instance only, and always one waiting.** Pipe names are global to the
   machine: another program can make the name first and wait for the app. The server
   asks to be the first instance of its name and fails otherwise, and it makes the next
   instance before it serves the one that connected, so the name is never free while it
-  runs. A program that took the name first stops the server from starting; that is
-  accepted.
-- **A name made from the library's path** by a hash: a pipe's name holds no path and is
-  short.
+  runs. A program that took the name first stops the server from starting, once it has
+  waited 5 seconds ([server.md](server.md#on-windows)); that is accepted.
+- **A name made from the library's path**: `\\.\pipe\hoard-` and the first 32 hex digits of the
+  BLAKE3 hash of its canonical path. A pipe's name holds no path and is short, and every
+  spelling of the path gives the same one.
+- **A connection given up on is thrown away.** Closing a pipe does not cancel a write in
+  progress, so a client that does not read could keep the connection, and the pipe's name,
+  after the server had stopped. A connection that the server drops before it shut it down is
+  disconnected: what the client has not read is lost, and it reads an error, not an end.
+  One shut down first, as after every whole answer, is left for the client to read out.
 
-**A client's side**, in `hoard-pipe` with `server-on-windows`, and used by `hoard-core`'s
+**A client's side**, `hoard_pipe::open`, used by the `invite` command, and by `hoard-core`'s
 client from `core-on-windows`:
 
 - **A client lets the server identify it and no more.** A pipe's server can act as
   whoever connects unless the client forbids it when opening. tokio's client forbids
-  it by default; the requirement is written so that it does not hold by accident.
+  it by default; `open` asks for it in words, so that it does not hold by accident.
 - **The app checks whom it reached**, at every connection and before it sends a byte:
   the pipe's server process is the child it started, compared against the process
   handle the supervisor holds, not a bare number. reqwest's `windows_named_pipe` opens
@@ -280,11 +289,9 @@ client from `core-on-windows`:
 
 ## The server on Windows
 
-The server's Unix assumptions are listed in [server.md](server.md#on-windows). They are
-closed by the `server-on-windows` slice, which takes issue #33, and whose tests run in
-the Windows job. `core-on-windows`, after it in the same track, adds the pipe's client to
-`hoard-core` and ports the core's Unix-only tests. They need no C# and no bindings, so they
-are the first Windows slices. Both are sized large for [the pipe](#the-local-pipe).
+The server builds and runs on Windows, and its tests run in the Windows job; what differs
+there is in [server.md](server.md#on-windows). `core-on-windows` adds the pipe's client to
+`hoard-core` and ports the core's Unix-only tests; it needs no C# and no bindings.
 
 ### ffmpeg
 

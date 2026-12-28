@@ -680,6 +680,7 @@ async fn an_upload_belongs_to_the_user_who_made_it() {
     assert_eq!(nobody.patch(&path, 0, b"x").await.status, 401);
 }
 
+#[cfg(unix)] // Windows has no modes.
 #[tokio::test]
 async fn the_directory_is_for_this_user_only() {
     use std::os::unix::fs::PermissionsExt;

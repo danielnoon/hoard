@@ -126,11 +126,10 @@ pub fn lasts(remaining_ms: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
-    use tokio::net::UnixListener;
+    use axum::serve::Listener as _;
 
     use super::*;
+    use crate::local_endpoint::{LocalListener, default_path};
     use crate::scratch::Scratch;
 
     #[test]
@@ -147,28 +146,35 @@ mod tests {
     #[tokio::test]
     async fn missing_or_stale_socket_reports_not_running() {
         let scratch = Scratch::new();
-        let missing = scratch.path().join("missing.sock");
+        let socket = default_path(scratch.path()).unwrap();
         assert!(matches!(
-            make(&missing, "Sam", Role::Editor).await,
+            make(&socket, "Sam", Role::Editor).await,
             Err(InviteError::NotRunning)
         ));
 
-        let stale = scratch.path().join("stale.sock");
-        let listener = UnixListener::bind(&stale).unwrap();
-        drop(listener);
+        // On Unix its file is left behind.
+        drop(LocalListener::bind(&socket).await.unwrap());
         assert!(matches!(
-            make(&stale, "Sam", Role::Editor).await,
+            make(&socket, "Sam", Role::Editor).await,
             Err(InviteError::NotRunning)
         ));
     }
 
     #[tokio::test]
-    async fn other_socket_connect_errors_report_failed() {
+    async fn a_socket_path_no_server_can_have_reports_failed() {
         let scratch = Scratch::new();
-        let too_long = scratch.path().join("s".repeat(120));
-        let error = make(&too_long, "Sam", Role::Editor).await.unwrap_err();
+        // Longer than a Unix socket's may be, and not the name of a pipe.
+        let path = scratch.path().join("s".repeat(120));
+        let error = make(&path, "Sam", Role::Editor).await.unwrap_err();
         assert!(matches!(error, InviteError::Failed(_)), "{error:?}");
+    }
 
+    #[cfg(unix)] // The refusal is by the socket file's mode.
+    #[tokio::test]
+    async fn a_socket_that_cannot_be_opened_reports_failed() {
+        use std::os::unix::fs::PermissionsExt;
+        use tokio::net::UnixListener;
+        let scratch = Scratch::new();
         let unreadable = scratch.path().join("unreadable.sock");
         let _listener = UnixListener::bind(&unreadable).unwrap();
         std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
@@ -180,10 +186,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_silent_server_times_out_with_failed() {
         let scratch = Scratch::new();
-        let socket = scratch.path().join("silent.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
+        let socket = default_path(scratch.path()).unwrap();
+        let mut listener = LocalListener::bind(&socket).await.unwrap();
         let _accept = tokio::spawn(async move {
-            let _stream = listener.accept().await.unwrap();
+            let _stream = listener.accept().await;
             std::future::pending::<()>().await;
         });
 

@@ -571,16 +571,15 @@ impl std::error::Error for StartError {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::{self, Permissions};
+    use std::fs;
     use std::io;
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::path::PathBuf;
 
     use hoard_api::serve::ServeFailure;
 
     use super::*;
     use crate::db::migrations::MigrationError;
-    use crate::scratch::Scratch;
+    use crate::scratch::{Scratch, Unwritable};
 
     fn io_error(kind: io::ErrorKind) -> io::Error {
         io::Error::from(kind)
@@ -640,40 +639,27 @@ mod tests {
         sqlite_error(path.to_owned(), rusqlite::ffi::SQLITE_CANTOPEN).failure()
     }
 
-    fn set_mode(path: &Path, mode: u32) {
-        fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
-    }
-
-    /// Root can write whatever the mode says.
-    fn root() -> bool {
-        fs::metadata("/proc/self").unwrap().uid() == 0
-    }
-
     #[test]
     fn a_database_that_cannot_be_opened_in_a_directory_that_cannot_be_written_is_not_writable() {
-        if root() {
-            return;
-        }
         let scratch = Scratch::new();
         let database = scratch.path().join("hoard.db");
-        set_mode(scratch.path(), 0o500);
+        let Some(_unwritable) = Unwritable::new(scratch.path()) else {
+            return;
+        };
         let failure = cannot_open(&database);
-        set_mode(scratch.path(), 0o700);
         assert_eq!(failure, Some(ServeFailure::NotWritable));
     }
 
     #[test]
     fn a_database_that_cannot_be_opened_for_its_files_modes_is_not_writable() {
-        if root() {
-            return;
-        }
         for name in ["hoard.db", "hoard.db-wal", "hoard.db-shm"] {
             let scratch = Scratch::new();
             let file = scratch.path().join(name);
             fs::write(&file, b"").unwrap();
-            set_mode(&file, 0o000);
+            let Some(_unwritable) = Unwritable::new(&file) else {
+                return;
+            };
             let failure = cannot_open(&scratch.path().join("hoard.db"));
-            set_mode(&file, 0o600);
             assert_eq!(failure, Some(ServeFailure::NotWritable), "{name}");
         }
     }
@@ -739,18 +725,16 @@ mod tests {
 
     #[test]
     fn a_copy_that_cannot_be_opened_in_a_folder_that_cannot_be_written_is_not_writable() {
-        if root() {
-            return;
-        }
         let scratch = Scratch::new();
         let database = scratch.path().join("hoard.db");
         let error = || copy_sqlite_error(database.clone(), rusqlite::ffi::SQLITE_CANTOPEN);
         let backups = scratch.path().join("backups");
         fs::create_dir(&backups).unwrap();
         assert_eq!(error().failure(), None);
-        set_mode(&backups, 0o500);
+        let Some(_unwritable) = Unwritable::new(&backups) else {
+            return;
+        };
         let failure = error().failure();
-        set_mode(&backups, 0o700);
         assert_eq!(failure, Some(ServeFailure::NotWritable));
     }
 

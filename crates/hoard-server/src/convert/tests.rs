@@ -729,12 +729,26 @@ async fn library_with_a_video(scratch: Scratch, path: &Path, seconds: u32) -> Li
     }
 }
 
-/// Whether a process's command line names `path`, as a running `ffmpeg` writing it does.
-fn a_process_names(path: &Path) -> bool {
+/// Whether an `ffmpeg` is writing `path`: a process's command line names it.
+#[cfg(unix)]
+fn being_written(path: &Path) -> bool {
     process_naming(path).is_some()
 }
 
+/// Whether an `ffmpeg` is writing `path`: another process holds it open.
+#[cfg(windows)]
+fn being_written(path: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(path)
+        .is_err_and(|error| error.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
+}
+
 /// The ID of a process whose command line names `path`.
+#[cfg(unix)]
 fn process_naming(path: &Path) -> Option<String> {
     let wanted = path.as_os_str().as_encoded_bytes();
     std::fs::read_dir("/proc")
@@ -747,14 +761,10 @@ fn process_naming(path: &Path) -> Option<String> {
         })
 }
 
-/// The ID of the `ffmpeg` writing `staged`, once it has started; a poll, as nothing
-/// announces it.
-async fn ffmpeg_writing(staged: &Path) -> String {
+/// Returns once an `ffmpeg` is writing `staged`; a poll, as nothing announces it.
+async fn ffmpeg_writing(staged: &Path) {
     let waiting = async {
-        loop {
-            if let Some(id) = process_naming(staged) {
-                return id;
-            }
+        while !being_written(staged) {
             #[allow(
                 clippy::disallowed_methods,
                 reason = "a poll: nothing announces that ffmpeg started; the timeout bounds it"
@@ -807,11 +817,12 @@ async fn a_stop_is_seen_without_a_progress_line_and_kills_ffmpeg() {
     .expect("the stop was seen");
     let failure = failure.unwrap_err();
     assert!(is_stopped(&failure), "{failure}");
-    assert!(!a_process_names(&staged), "ffmpeg was killed");
+    assert!(!being_written(&staged), "ffmpeg was killed");
     drop(guard);
     assert!(!staged.exists());
 }
 
+#[cfg(unix)] // Windows does not tell an ffmpeg ended by another program from one that failed.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ffmpeg_killed_from_outside_is_retried() {
     let scratch = Scratch::new();
@@ -821,7 +832,8 @@ async fn an_ffmpeg_killed_from_outside_is_retried() {
     let guard = Staged(staged.clone());
     let converting = convert_media(&source, quiet_encode(), &guard, &run);
     let kill = async {
-        let id = ffmpeg_writing(&staged).await;
+        ffmpeg_writing(&staged).await;
+        let id = process_naming(&staged).expect("ffmpeg runs");
         let status = std::process::Command::new("kill")
             .args(["-KILL", &id])
             .status()
@@ -895,7 +907,7 @@ async fn a_convert_stopped_mid_encode_kills_ffmpeg_leaves_nothing_staged_and_run
     assert!(!published.hidden);
     let staged = root.join("derivatives/tmp/convert-1");
     assert!(staged.exists());
-    assert!(a_process_names(&staged));
+    assert!(being_written(&staged));
 
     stop.send(Some(std::time::Instant::now())).unwrap();
     let failure = tokio::time::timeout(Duration::from_secs(120), running)
@@ -904,7 +916,7 @@ async fn a_convert_stopped_mid_encode_kills_ffmpeg_leaves_nothing_staged_and_run
         .unwrap()
         .unwrap_err();
     assert!(is_stopped(&failure), "{failure}");
-    assert!(!a_process_names(&staged), "ffmpeg was killed");
+    assert!(!being_written(&staged), "ffmpeg was killed");
     assert!(!staged.exists());
     assert_eq!(version_count(&library).await, 1);
     // Opened again, the library has nothing staged.

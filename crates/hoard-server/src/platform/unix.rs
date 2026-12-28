@@ -40,6 +40,12 @@ pub(crate) fn has_one_name(_path: &Path, metadata: &Metadata) -> io::Result<bool
     Ok(metadata.nlink() == 1)
 }
 
+/// What tells the file at `path` from another put in its place.
+#[cfg(test)]
+pub(crate) fn file_id(path: &Path) -> u64 {
+    fs::metadata(path).unwrap().ino()
+}
+
 /// Writes all of `bytes` into `file` from `offset`.
 pub(crate) fn write_all_at(file: &File, bytes: &[u8], offset: u64) -> io::Result<()> {
     file.write_all_at(bytes, offset)

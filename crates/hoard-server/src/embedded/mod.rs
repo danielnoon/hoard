@@ -413,7 +413,10 @@ mod tests {
                 .collect();
             let block = tiff(vec![(TIFF_IPTC, Value::Long(numbers))], little_endian);
             let exif = exif::Reader::new().read_raw(block).unwrap();
-            let found = of_picture(Path::new("/dev/null"), Some(&exif), &TimeZone::UTC);
+            let scratch = crate::scratch::Scratch::new();
+            let empty = scratch.path().join("empty");
+            std::fs::write(&empty, b"").unwrap();
+            let found = of_picture(&empty, Some(&exif), &TimeZone::UTC);
             assert_eq!(found.title, some("IPTC title"));
         }
     }

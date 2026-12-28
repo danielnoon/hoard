@@ -151,14 +151,8 @@ impl std::error::Error for LibraryError {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
-    use crate::scratch::Scratch;
-
-    fn mode(path: &Path) -> u32 {
-        fs::metadata(path).unwrap().permissions().mode() & 0o777
-    }
+    use crate::scratch::{Scratch, assert_mode};
 
     #[test]
     fn creates_a_missing_directory_for_this_user_only() {
@@ -166,25 +160,31 @@ mod tests {
         let dir = scratch.path().join("new").join("library");
         let library = Library::open(&dir).unwrap();
         assert!(dir.is_dir());
-        assert_eq!(mode(&dir), 0o700);
+        assert_mode(&dir, 0o700);
         assert_eq!(library.root(), fs::canonicalize(&dir).unwrap());
     }
 
+    #[cfg(unix)] // Windows has no modes.
     #[test]
     fn opens_an_existing_directory_without_touching_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
         let scratch = Scratch::new();
         fs::set_permissions(scratch.path(), fs::Permissions::from_mode(0o750)).unwrap();
         Library::open(scratch.path()).unwrap();
-        assert_eq!(mode(scratch.path()), 0o750);
+        assert_mode(scratch.path(), 0o750);
     }
 
     #[test]
     fn the_lock_file_is_for_this_user_only() {
         // Anyone who can open the lock file can hold its lock and keep the server out.
         let scratch = Scratch::new();
-        fs::set_permissions(scratch.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(scratch.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        }
         Library::open(scratch.path()).unwrap();
-        assert_eq!(mode(&scratch.path().join("server.lock")), 0o600);
+        assert_mode(&scratch.path().join("server.lock"), 0o600);
     }
 
     #[test]

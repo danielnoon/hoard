@@ -688,8 +688,9 @@ async fn convert_media(
             return Err(stopped_or(Failure::retry("ffmpeg did not exit"), run));
         }
     };
-    if status.code().is_none() {
-        // Killed from outside: out of memory, or a stop sent to the process group.
+    if probe::ended_by_system(status) {
+        // Killed from outside, out of memory or by a stop sent to the process group, or
+        // crashed.
         let failure = Failure::retry(format!("ffmpeg was ended by {status}"));
         return Err(stopped_or(failure, run));
     }

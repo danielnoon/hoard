@@ -37,7 +37,7 @@ utoipa-axum = "0.3.0"
 roxmltree = "0.21.3"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1.6", features = ["fs"] }
+rustix = { version = "1.1.6", features = ["fs", "process"] }
 
 [target.'cfg(windows)'.dependencies]
 hoard-pipe.workspace = true
@@ -46,3 +46,6 @@ windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem", "Win32
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["io-util", "test-util"] }
 tower = "0.5.3"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Console", "Win32_System_Threading"] }

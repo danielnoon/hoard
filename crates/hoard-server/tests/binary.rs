@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 use hoard_server::local_endpoint::default_path;
 use support::{HANG, Scratch, TestServer, endpoint_answers, endpoint_is_gone};
 
+use hoard_server::scratch::Unwritable;
+
 const BINARY: &str = env!("CARGO_BIN_EXE_hoard-server");
 
 /// Given to the servers of tests that are not about the network, so that the default
@@ -226,6 +228,41 @@ async fn sigint_stops_it_cleanly_too() {
     assert!(endpoint_is_gone(&socket));
 }
 
+/// What Ctrl-Break in its console does; a program can send it to another only by the group
+/// that one leads.
+#[cfg(windows)]
+#[tokio::test]
+async fn ctrl_break_stops_it_cleanly_too() {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::Console::{
+        AllocConsole, CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent,
+    };
+    use windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP;
+
+    // The event reaches only processes on this one's console, which it may lack.
+    // SAFETY: takes nothing, and fails, changing nothing, where there is one.
+    unsafe { AllocConsole() };
+    let scratch = Scratch::new();
+    let library = scratch.path().join("library");
+    let mut child = Running(Some(
+        command(&["--library".as_ref(), library.as_ref(), LOCAL_ONLY.as_ref()])
+            .stdin(Stdio::null())
+            .creation_flags(CREATE_NEW_PROCESS_GROUP)
+            .spawn()
+            .unwrap(),
+    ));
+    let socket = wait_until_serving(&mut child, &library);
+    // SAFETY: takes two numbers. The child leads the group of its own number, and is not
+    // waited for yet, so the number is still its.
+    let sent = unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.child().id()) };
+    assert_ne!(sent, 0, "{}", std::io::Error::last_os_error());
+    let output = child.output();
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{}: {log}", output.status);
+    assert!(log.contains("stopped"), "{log}");
+    assert!(endpoint_is_gone(&socket));
+}
+
 #[tokio::test]
 async fn a_killed_server_is_replaced_by_the_next_start() {
     let scratch = Scratch::new();
@@ -234,8 +271,12 @@ async fn a_killed_server_is_replaced_by_the_next_start() {
     let socket = wait_until_serving(&mut first, &library);
     let output = first.kill();
     assert!(!output.status.success());
-    #[cfg(unix)] // A pipe goes with the process that made it.
-    assert!(socket.exists(), "a killed server leaves its socket behind");
+    // A pipe goes with the process that made it.
+    assert_eq!(
+        endpoint_is_gone(&socket),
+        cfg!(windows),
+        "a killed server leaves its socket"
+    );
     let first_id = logged_library_id(&String::from_utf8_lossy(&output.stderr)).to_owned();
 
     let mut second = serve(&["--library".as_ref(), library.as_ref(), LOCAL_ONLY.as_ref()]);
@@ -289,11 +330,10 @@ async fn a_second_server_on_the_same_library_is_refused() {
 
 #[test]
 fn a_library_that_cannot_be_written_is_refused() {
-    use std::os::unix::fs::PermissionsExt;
     let scratch = Scratch::new();
     let parent = scratch.path().join("read-only");
     std::fs::create_dir(&parent).unwrap();
-    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let _unwritable = Unwritable::new(&parent).expect("the tests do not run as root");
     let output = Command::new(BINARY)
         .arg("serve")
         .arg("--library")
@@ -301,8 +341,6 @@ fn a_library_that_cannot_be_written_is_refused() {
         .arg(LOCAL_ONLY)
         .output()
         .unwrap();
-    // So the scratch directory can be removed.
-    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o700)).unwrap();
     let log = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(4), "{log}");
     assert!(log.contains("could not open the library"), "{log}");

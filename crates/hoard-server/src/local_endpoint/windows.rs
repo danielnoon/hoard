@@ -191,8 +191,11 @@ mod tests {
         drop(server);
         drop(first);
         let mut second = std::pin::pin!(LocalListener::bind(&path));
-        let early = futures_util::poll!(second.as_mut());
-        assert!(early.is_pending(), "{early:?}");
+        tokio::select! {
+            biased;
+            early = &mut second => panic!("the name was free: {early:?}"),
+            () = std::future::ready(()) => {}
+        }
         drop(client);
         let second = tokio::time::timeout(HANG, second).await.unwrap().unwrap();
         connect(second.path()).await.unwrap();

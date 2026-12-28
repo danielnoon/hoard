@@ -551,14 +551,9 @@ mod tests {
 
     #[test]
     fn opening_makes_the_directory_for_this_user_only() {
-        use std::os::unix::fs::PermissionsExt;
         let scratch = Scratch::new();
         Uploads::open(scratch.path()).unwrap();
-        let mode = fs::metadata(scratch.path().join("uploads"))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o700);
+        crate::scratch::assert_mode(&scratch.path().join("uploads"), 0o700);
     }
 
     #[test]

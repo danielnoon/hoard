@@ -275,21 +275,18 @@ async fn unless_gone(context: &Context, item: ItemId, failure: Failure) -> Resul
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
-    use crate::scratch::Scratch;
+    use crate::scratch::{Scratch, assert_mode};
 
     #[test]
     fn opening_makes_the_folders_for_this_user_only() {
         let scratch = Scratch::new();
         Thumbnails::open(scratch.path()).unwrap();
         let root = scratch.path().join("derivatives");
-        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&root.join("tmp")), 0o700);
-        assert_eq!(mode(&root.join("thumbnails")), 0o700);
+        assert_mode(&root.join("tmp"), 0o700);
+        assert_mode(&root.join("thumbnails"), 0o700);
         assert_eq!(fs::read_dir(root.join("thumbnails")).unwrap().count(), 256);
-        assert_eq!(mode(&root.join("thumbnails/ff")), 0o700);
+        assert_mode(&root.join("thumbnails/ff"), 0o700);
     }
 
     #[test]

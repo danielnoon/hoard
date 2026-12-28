@@ -46,6 +46,18 @@ pub(crate) fn sync_dir(_dir: &Path) -> io::Result<()> {
 
 /// Whether the file at `path` has no other name.
 pub(crate) fn has_one_name(path: &Path, _metadata: &Metadata) -> io::Result<bool> {
+    Ok(information(path)?.nNumberOfLinks == 1)
+}
+
+/// What tells the file at `path` from another put in its place.
+#[cfg(test)]
+pub(crate) fn file_id(path: &Path) -> u64 {
+    let information = information(path).unwrap();
+    u64::from(information.nFileIndexHigh) << 32 | u64::from(information.nFileIndexLow)
+}
+
+/// What Windows says of the file at `path`.
+fn information(path: &Path) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
     let file = File::open(path)?;
     let mut information = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: the handle is open for as long as `file` lives, which is past the call, and
@@ -54,7 +66,7 @@ pub(crate) fn has_one_name(path: &Path, _metadata: &Metadata) -> io::Result<bool
     if read == 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(information.nNumberOfLinks == 1)
+    Ok(information)
 }
 
 /// Writes all of `bytes` into `file` from `offset`.

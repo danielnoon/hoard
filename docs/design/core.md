@@ -11,7 +11,7 @@ directly; the Android app calls it through generated Kotlin bindings.
 | `hoard-query` | Query language: lexer, parser, syntax tree |
 | `hoard-core` | Client core: API client, view-models, bindings surface |
 | `hoard-server` | The server |
-| `hoard-pipe` | The local endpoint on Windows, for the server and the core: a named pipe's name, listening, opening and checks ([windows.md](windows.md#the-local-pipe)). Empty on other systems. Being added by `server-on-windows` |
+| `hoard-pipe` | The local endpoint on Windows, for the server and the core: a named pipe's name, listening, opening and checks ([windows.md](windows.md#the-local-pipe)). Empty on other systems |
 | `hoard-gnome` | The GNOME app |
 | `hoard-import-wtag` | The wtag importer |
 | `hoard-uniffi-bindgen` | UniFFI's binding generator, built from the same UniFFI version as `hoard-core`; the Android build runs it |

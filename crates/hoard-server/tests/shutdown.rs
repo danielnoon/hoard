@@ -72,10 +72,11 @@ async fn a_stalled_request_does_not_hold_shutdown_past_the_deadline() {
     Library::open(&library).expect("the library was released");
     // Ended already, since the server has returned: a hang bound, not a wait.
     let mut rest = Vec::new();
-    tokio::time::timeout(HANG, stream.read_to_end(&mut rest))
+    let ended = tokio::time::timeout(HANG, stream.read_to_end(&mut rest))
         .await
-        .expect("the server ended the connection")
-        .unwrap();
+        .expect("the server ended the connection");
+    // A pipe the server gives up on ends in an error.
+    assert!(ended.is_ok() || cfg!(windows), "{ended:?}");
     assert!(rest.is_empty(), "{:?}", String::from_utf8_lossy(&rest));
 }
 
@@ -281,7 +282,9 @@ async fn flood(server: &TestServer, reader: &mut support::EventStream, count: us
 
 #[tokio::test]
 async fn a_stream_that_is_not_read_does_not_hold_the_stop() {
-    for over_tcp in [false, true] {
+    // How much TCP holds unread, which the test must exceed, is read from Linux.
+    let ways: &[bool] = if cfg!(unix) { &[false, true] } else { &[false] };
+    for &over_tcp in ways {
         let server = TestServer::sharing().await;
         let sam = server.pair("Sam", Role::Viewer).await;
         let last = server.hub().subscribe(None).latest_id().to_owned();

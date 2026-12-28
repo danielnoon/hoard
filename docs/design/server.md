@@ -8,8 +8,8 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, [copying](#migrations) a database that already holds a library first, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired and pruning old [pairing codes](auth.md#pairing), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT. With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests, in-flight commits, [deletes of an item for good](#trash) and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, its copy before migrating, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, SQLite unable to write the database, or SQLite unable to open it while the permissions of its directory or of its `-wal`, `-shm` or database file stop it being written); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
-| `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket (`NotFound` or `ConnectionRefused`) it says so and exits non-zero; any other socket error (such as permission denied or a path too long) or a server that does not answer within ten seconds (`invite::TIMEOUT`) prints that error; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>] [--stop-when-stdin-closes]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, [copying](#migrations) a database that already holds a library first, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired and pruning old [pairing codes](auth.md#pairing), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT, on Windows Ctrl-C or Ctrl-Break, or, with `--stop-when-stdin-closes`, until its standard input closes (owner, 2026-12-28, on every system: how the [Windows app](windows.md#starting-and-watching-the-server) stops it). With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests, in-flight commits, [deletes of an item for good](#trash) and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, its copy before migrating, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, SQLite unable to write the database, or SQLite unable to open it while the permissions of its directory or of its `-wal`, `-shm` or database file stop it being written); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
+| `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory, or on Windows the library's [pipe](#on-windows), unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket (`NotFound` or `ConnectionRefused`) it says so and exits non-zero; any other socket error (such as permission denied or a path too long) or a server that does not answer within ten seconds (`invite::TIMEOUT`) prints that error; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
 The log goes to standard error, one line per event, which the app that supervises the
@@ -2218,7 +2218,7 @@ form one item.
 - An upload states its length when it is made; deferred length is not offered. There
   is no fixed cap: one longer than the free space on the library's disk at that moment
   is refused with 413 (owner's choice, 2026-12-09; free space read with rustix's
-  `statvfs`).
+  `statvfs`, on Windows with `GetDiskFreeSpaceExW`).
 
 As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploads`
 (the protocol), in [auth.md](auth.md#the-api)'s rows:
@@ -2256,8 +2256,8 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
   one without a row. `Server::open` runs it once and `Server::run` every hour until it
   stops, pruning old [pairing codes](auth.md#pairing) alongside it.
 - **Creation** checks that `Upload-Length` fits in `i64` (refusing larger with 413 naming
-  the maximum length), then reads the free space with `rustix::fs::statvfs` on `uploads/`
-  (`f_bavail * f_frsize`) and refuses a larger length with 413 naming the free space. It refuses a missing
+  the maximum length), then reads the free space with `platform::free_space` on `uploads/`
+  (on Unix `f_bavail * f_frsize`) and refuses a larger length with 413 naming the free space. It refuses a missing
   or non-numeric `Upload-Length`, `Upload-Defer-Length`, and an `Upload-Metadata` that
   is not comma-separated `key base64value` pairs with unique, non-empty, visible-ASCII
   keys (a key may have no value, or an empty one after its space) with 400. The response is 201 with `Location:
@@ -2392,8 +2392,8 @@ makes it processing and calls it the same way, with no device.
   library has no lock of its own, so two servers must never be given the same one. A
   Unix socket path is at most 107 bytes; a longer one fails and names `--socket`.
 - The local socket sits behind a seam: `hoard-server`'s `local_endpoint` module is the
-  only code that listens on it as a Unix socket; the `invite` command connects to it as
-  one. On Windows it will be a named pipe ([below](#on-windows)).
+  only code that knows it is a Unix socket, or on Windows a named pipe
+  ([below](#on-windows)); the `invite` command connects through it.
 - A **network listener** serves the same API, with the same router, over plain HTTP.
   `hoard-server serve` opens it at start, after the socket; with `--local-only` it
   starts closed, which is how a desktop app starts its bundled server. Either way an
@@ -2479,50 +2479,44 @@ makes it processing and calls it the same way, with no device.
 
 ## On Windows
 
-The server will run on Windows, bundled in the Windows app
+The server builds and runs on Windows, where the Windows app will bundle it
 ([windows.md](windows.md#the-server-on-windows),
-[decision 0084](../decisions/0084-hoard-gets-a-windows-client.md)). **Nothing builds or
-tests it there today**; the `server-on-windows` slice does that, taking issue #33. What
-was found Unix-only by reading the code on 2026-12-23, for that slice to answer:
+[decision 0084](../decisions/0084-hoard-gets-a-windows-client.md)). CI's `windows` job runs
+its tests there ([tooling.md](tooling.md#windows)). What it asks of the operating system
+beyond the standard library is in `platform`, one function for each need with one file per
+system; `local_endpoint` is split the same way. What differs there:
 
-- **The local endpoint.** A named pipe in `local_endpoint`, and in the `invite`
-  command's client. Whoever connects is the library's owner
-  ([auth.md](auth.md#local-trust-and-bootstrap)), and the mode 0600 that keeps others
-  out of a socket has no meaning for a pipe; neither has the device and inode by which
-  the server knows its socket file. What the pipe must hold to is in
-  [windows.md](windows.md#the-local-pipe). reqwest 0.13.5 has `windows_named_pipe` for
-  the client's side.
-- **Stopping.** `serve` stops on SIGTERM and SIGINT. Windows has Ctrl-C for a console
-  and nothing for a child with no window, so `serve --stop-when-stdin-closes`, on every
-  system, drains and stops when its standard input closes (owner, 2026-12-28;
-  [windows.md](windows.md#starting-and-watching-the-server)).
-- **File modes.** The library's directories and files are made 0700, 0600 and, for
-  blobs, 0400. On Windows the server sets nothing: a library has its folder's own
-  permissions (owner, 2026-12-28, over an access list on the library). In the user's profile
-  that keeps other users out; elsewhere, on `D:\` say, the PC's other users may be able to
-  read it. A blob is not marked read-only, since a read-only file cannot be renamed over
-  or deleted as on Unix.
-- **Syncing a directory** after a rename, in the blob store and the uploads, is opening
-  it as a file, which Windows refuses.
-- **`adopt`** counts hard links.
-- **Uploads** write at an offset through Unix's `FileExt`.
-- **Files in use.** On Windows a file another program holds open cannot be renamed
-  over or deleted: ffmpeg reading a blob, or a virus scanner or indexer holding a new
-  file for a moment. Which of the store's renames and the purge's removals that reaches
-  has not been traced.
+- **The local endpoint** is a named pipe, `hoard_pipe`'s, which only the server's own user
+  can open ([windows.md](windows.md#the-local-pipe)). Its name comes from the library's path,
+  and `--socket` takes another pipe's name, beginning `\\.\pipe\`. A name that is taken is
+  waited for, up to 5 seconds, and is then an error: a pipe's name lives until both ends of
+  its last connection have closed, so a server started again at once can meet the one
+  before it. A killed server leaves nothing behind.
+- **Stopping.** Ctrl-C and Ctrl-Break stop the server as SIGINT and SIGTERM do elsewhere. A
+  child with no window gets neither, so the app closes its standard input
+  ([Command line](#command-line)).
+- **File modes.** The server sets none: a library has its folder's own permissions (owner,
+  2026-12-28, over an access list on the library). In the user's profile that keeps other
+  users out; elsewhere, on `D:\` say, the PC's other users may be able to read it. A blob is
+  not marked read-only, since a read-only file cannot be renamed over or deleted as on Unix.
+- **A rename is not forced to disk.** Windows has no way to sync a directory, so a power cut
+  just after a blob, an upload or a copy of the database was put in its place can undo that.
+  The files' own contents are synced as everywhere. What such a cut leaves is what
+  reconcile and the uploads' sweep tidy, or a row whose file is missing, which reconcile logs.
+- **Files in use.** A file that another program holds open without sharing its deletion
+  cannot be renamed, renamed over or deleted, and `ffmpeg` opens a blob so. A purge that
+  meets one logs it and goes on, leaving a file no row names; reconcile counts it, fails to
+  be tried again, and holds it once it is let go. The server's own readers share deletion and
+  block nothing. A virus scanner holding a new file for a moment has the same effect on the
+  rename that stores it, which is not tried again.
+- **Whether a folder can be written** is tried, by opening the database's files to write and
+  making a file in the folder, since an access list cannot be asked simply.
+- **`ffmpeg` and `ffprobe`** are found beside `hoard-server.exe` before the `PATH`
+  ([windows.md](windows.md#ffmpeg)). A crash there is an exit code, from 0xC0000000 up, and
+  is taken as a signal is on Unix: tried again, and no judgement of the file. One ended by
+  another program, as by Task Manager, exits with 1 and looks like a failure of its own.
 - **File names.** A name a Linux library accepts (`a:b?.jpg`, `CON`, a trailing dot)
   cannot be written on Windows, by an export or by a client saving a file.
-- **The copy made before migrating** gives SQLite its path as bytes, through Unix's
-  `OsStrExt`.
-- **Free space and the not-writable check** use rustix (`statvfs`, `access`).
-- **The library's default name** is read from `/proc/sys/kernel/hostname`.
-- **`ffmpeg` and `ffprobe`** are found on the `PATH` by bare names; the Windows app
-  ships them beside `hoard-server.exe`, where Windows' search looks first
-  ([windows.md](windows.md#ffmpeg)).
-- **The tests** connect over Unix sockets, send signals and change modes.
-
-The listener, the address discovery by routing and the library's lock are written with
-nothing Unix in them; none has run on Windows.
 
 ## Export
 
@@ -2582,7 +2576,8 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::probe`, `hoard_server::convert` | The `probe` and `convert` jobs ([Jobs](#jobs)) |
 | `hoard_server::embedded` | What a picture's file says of itself ([Derivatives](#derivatives)): `of_picture`, called by the `probe` job, with its parts `container` (finding the packets), `xmp` and `iptc` |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
-| `hoard_server::local_endpoint` | The local socket, the [seam](#listening) |
+| `hoard_server::local_endpoint` | The local socket, or on Windows the pipe, the [seam](#listening) |
+| `hoard_server::platform` | What is asked of the operating system, one file per system ([On Windows](#on-windows)) |
 | `hoard_server::network` | The network listener, its [seam](#listening): `Sharing`, which opens and closes it, `OpenError`, `DEFAULT_PORT`, and the addresses it reports |
 | `hoard_server::connections` | How both listeners serve their connections ([Listening](#listening)): `serve`, the head timeout, the cap (`Limits`), and `ConnectionHandle`, which the event stream marks its connection with |
 | `hoard_server::api` | The routes: one module per resource, each handler beside its OpenAPI annotation, all registered in `api::routes()`; `AppState`, what handlers share, holding the database, the blob store, the thumbnails, the uploads, the network listener's `Sharing`, the library's name and ID, the `StrangerKeys` and the event hub, with `write_and_publish` for a write whose change is announced; `ApiFailure`, the error a handler returns |
@@ -2680,7 +2675,7 @@ expires_at)` moves a code's expiry, as `backdate_seen` does a device's last seen
 token, and a role without the capability. Dropping a `TestServer` aborts its server without waiting; a test
 that needs the server's files closed calls `stop()`. Tests of the binary itself
 (`tests/binary.rs`) start `hoard-server serve`, wait until its socket accepts a connection, as the app will, and
-stop it with SIGTERM; those not about the network pass `--local-only`, so the default
+stop it with SIGTERM, on Windows by closing its input; those not about the network pass `--local-only`, so the default
 port is never in their way. Unit tests that need a directory use the `Scratch` type in
 `src/scratch.rs`, which keeps paths short enough for a socket.
 

@@ -311,10 +311,9 @@ first check; one that is not allowed comes back as a question.
 
 Approved by the owner, 2026-12-28.
 
-Steps 1 to 4 are written (2026-12-28): the endpoint's seam, stopping by closed input, the
-system's calls in `platform`, and the crate `hoard-pipe`. On Linux the server's tests pass
-with them. `hoard-pipe` and `local_endpoint/windows.rs` are type-checked at most; no Windows
-behaviour has been observed.
+All nine steps are written (2026-12-28). On Linux the server's tests and clippy pass. The
+Windows code type-checks for `x86_64-pc-windows-gnu`, and cargo-deny passes with the Windows
+target. No Windows behaviour has been observed yet: the `windows` job's first run says.
 
 Differs from the plan:
 
@@ -324,4 +323,4 @@ Differs from the plan:
 
 ## Next step
 
-Port the unit tests (step 7), then ffmpeg (6), CI (8), and the first push.
+Read the `windows` job, and fix what it shows.

@@ -208,8 +208,10 @@ mod tests {
         let mut first = LocalListener::bind(&path).await.unwrap();
         let mut client = connect(&path).await.unwrap();
         let (mut server, ()) = first.accept().await;
-        // Ended as an answer's connection is, which leaves the client the answer to read.
-        server.write_all(b"an answer").await.unwrap();
+        // Ended as an answer's connection is, which leaves the client the answer to read. The
+        // pipe holds all of it, and the client's end takes no more than 4 KiB ahead: with
+        // nothing left in the pipe, the name would be free.
+        server.write_all(&[7; 32 << 10]).await.unwrap();
         server.shutdown().await.unwrap();
         drop(server);
         drop(first);
@@ -225,6 +227,7 @@ mod tests {
             }
         };
         tokio::time::timeout(HANG, alone).await.unwrap();
+        assert_eq!(instances(&client), 1);
         let taken = Listener::first(path.as_os_str()).unwrap_err();
         assert_eq!(taken.kind(), io::ErrorKind::PermissionDenied, "{taken}");
         let mut second = std::pin::pin!(LocalListener::bind(&path));

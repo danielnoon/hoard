@@ -358,7 +358,9 @@ Fixes of the review: all seven are written.
   completes once the pipe has taken every byte, found out by a write of no bytes, which mio
   refuses while another is in progress.
 - 1, made strict, showed in the same run that a client which has read everything no longer
-  holds the name; only one with something left to read does. The documents say so.
+  holds the name; only one with something left in the pipe does. The documents say so. Run
+  52277744061 on 2dfb0092 passed 4's tests and failed this one again: the client's end had
+  read the small answer ahead. The test now leaves 32 KiB.
 
 ## Next step
 

@@ -37,7 +37,9 @@ designed in design slices, whose output is a written interaction model with rend
 mockups of the key screens, approved by the owner
 ([decision 0016](../decisions/0016-app-design-before-app-code.md)). The model the apps
 share is [interaction.md](interaction.md), approved on 2026-12-08; the GNOME app's
-screens are [gnome-screens.md](gnome-screens.md), approved on 2026-12-08, and the
+screens are [gnome-screens.md](gnome-screens.md), approved on 2026-12-08, with its
+[selection](gnome-screens.md#selecting) and
+[its details](gnome-screens.md#the-details-of-a-selection) approved on 2026-12-28, and the
 Android app's are [android-screens.md](android-screens.md), approved on 2026-12-09, and the
 Windows app's are [windows-screens.md](windows-screens.md), approved on 2026-12-24; the mockups' format
 is [decision 0023](../decisions/0023-mockups-are-html-rendered-to-png.md). A platform adapter
@@ -65,7 +67,6 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 | Add-by-URL fetch limits (size, private addresses) | `design-gnome-moving-in`, M3 ([server.md](server.md#ingest)) |
 | A tailnet subnet router in front of a LAN address, and Android 16, observed on a phone | Not scheduled ([not observed](android.md#observed-on-the-owners-phone), issue #14) |
 | Whether the Trash can be searched, and by which query key | `design-gnome-search-building`, M3 ([interaction.md](interaction.md#search)) |
-| Who owns a grid's selection; how a large selection is named for a bulk operation; how a selection follows a result that changes | `design-gnome-selection`, M3 ([gnome.md](gnome.md#grid)) |
 | Whether the C# bindings, a grid of 100k items, playback of the whole set and the Store's certification hold on Windows | The four Windows spikes, M3 ([windows.md](windows.md#open)) |
 | How the server on Windows is told to stop, and its pipe; which networks the Windows firewall rules cover | `server-on-windows` and `spike-windows-package`, M3 ([windows.md](windows.md#open)) |
 | What happens when an app and a library are of different versions, now that the Store updates a friend's app by itself and the Flatpak remote updates a desktop's library ahead of the phone's app | Not scheduled; before the first release to friends ([windows.md](windows.md#open), [tooling.md](tooling.md#the-flatpak-remote)) |

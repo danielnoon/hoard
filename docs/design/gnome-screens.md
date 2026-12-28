@@ -13,7 +13,9 @@ keyboard, focus, every state, the icons and the starting copy.
   [library](mockups/gnome/library.png) (4) means callout 4 on that picture. A mockup
   shows the layout, the copy and what each icon stands for. Its pixels are not a
   specification: the widgets named here are.
-- M3's areas are not here. The screens leave room for them as
+- M3's areas arrive here as their design slices are approved. The first is
+  [Selecting](#selecting), with marking items sensitive: designed, and not built. For
+  the others the screens leave room as
   [interaction.md](interaction.md#every-area-of-v1) lays them out, and the two M3
   pictures in `mockups/gnome/` belong to that file.
 
@@ -60,7 +62,7 @@ The library page is an `AdwOverlaySplitView`: the sidebar, and the content, each
 
 ### What changes with width
 
-Two breakpoints (`AdwBreakpoint` on the window), and nothing else moves.
+Two breakpoints (`AdwBreakpoint` on the window), and nothing else moves. M3 adds a third, at 1000 sp, for [the details of a selection](#the-details-of-a-selection) alone (designed, not built).
 
 | Window | Sidebar | Search | Scope switch | Upload progress |
 |---|---|---|---|---|
@@ -136,8 +138,12 @@ In order ([library](mockups/gnome/library.png) (4 to 6)):
 | Upload progress, only under 700 sp and while files are added | `GtkMenuButton` holding a ring the app draws (`progress_widgets.rs`) | "Adding Files" |
 | Search, as the header's title widget | Custom entry ([Search](#search)); under 500 sp, and in the Trash at any width, an `AdwWindowTitle` with the place's name | |
 | Search button, only under 500 sp | `GtkToggleButton` | `system-search-symbolic`, "Search" |
+| Select Items, at 500 sp and wider, for someone who may act on a selection; not in the top level of Tags or of collections (M3, [Selecting](#selecting)) | `GtkButton` | `selection-mode-symbolic`, "Select Items" |
 | View options | `GtkMenuButton` | `view-sort-descending-symbolic`, "View Options" |
 | Window controls | The header bar's own | |
+
+While items are being selected the header is another one
+([The header while selecting](#the-header-while-selecting)).
 
 There are no back and forward buttons. Alt+Left and Alt+Right, the mouse's back and
 forward buttons and the path bar do that work, and the header keeps its room for
@@ -153,11 +159,12 @@ The library follows the desktop's light or dark style. The viewer is always dark
 | Do this | With |
 |---|---|
 | Main menu | F10 |
-| Show or hide the sidebar (narrow window), or the details (viewer) | F9 |
+| Show or hide the sidebar (narrow window), or the details (viewer; from M3 the details of a selection while items are selected) | F9 |
 | Keyboard Shortcuts | Ctrl+? |
 | Preferences | Ctrl+comma |
 | Close the open dialog, or the window when there is none | Ctrl+W |
 | Quit Hoard | Ctrl+Q |
+| Undo, while a toast offers it (M3, [What follows a selection's action](#what-follows-a-selections-action)) | Ctrl+Z |
 
 Ctrl+W closes a dialog as its close button does (owner, 2026-12-22, issue #141); on "Stop
 Adding Files?" that is Keep Open. Unlike Escape, it does not first leave a subpage or a
@@ -235,6 +242,10 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
   length for a video; `audio-x-generic-symbolic` and the length for a sound; a pages
   glyph and the count for several pages; `media-playlist-repeat-symbolic` alone for an
   animated image (the mockups write "GIF" there).
+- **A sensitive item**, for someone who sees sensitive items, carries a second badge at
+  the top end: `view-conceal-symbolic` alone
+  ([selection-sensitive](mockups/gnome/selection-sensitive.png) (1); M3,
+  [Marking sensitive](#marking-sensitive)).
 - **Folder tiles** ([collection](mockups/gnome/collection.png) (3)): the same square,
   with the collection's or tag's icon, its name on one line and "86 items" beneath.
   They come first, and the items begin on a new row: the grid's list holds empty
@@ -289,8 +300,8 @@ count is at the row's start ([The Trash](#its-grid)).
 - The click is the tile's own `GtkGestureClick`, on release. `single-click-activate` is
   not used: it makes the grid select whatever the pointer passes over.
 - Nothing is highlighted under the pointer, and M2 draws no selection. The grid view
-  is given a selection model that selects nothing; M3 puts the model of
-  [decision 0015](../decisions/0015-grid-own-selection-model.md) in its place.
+  is given a selection model that selects nothing; M3 puts a model of the app's own in
+  its place, which reads the core's selection ([Selecting](#selecting)).
 - A middle click opens a tile, a folder's or an item's, as a click does (owner,
   2026-12-25); a
   double-click does nothing more than a click. Every new page ignores presses for the
@@ -324,8 +335,8 @@ count is at the row's start ([The Trash](#its-grid)).
 - Coming back from the viewer, focus is on the tile of the item last shown, scrolled
   into view. Coming back to a place through Back, focus and scroll are where they were.
 - A printable key typed in the grid goes to the search entry
-  ([Search](#search)). Space is not one of them and does nothing in M2: it is kept for
-  M3's selection.
+  ([Search](#search)). Space is not one of them and does nothing in M2: in M3 it
+  selects the focused tile ([Selecting](#selecting)).
 
 ### The tile's menu
 
@@ -340,18 +351,21 @@ A `GtkPopoverMenu` at the pointer, or at the tile when opened from the keyboard
 | Open in Another App… | Hands the file Hoard shows to the system's app chooser |
 | Open Original in Another App… | Only for an item whose file the library converted ([server.md](server.md#formats)): hands the original, as it was added, to the app chooser |
 | Mark as Triaged (Ctrl+M) | In a section of its own with the next, for someone who may triage, and only in the Inbox or a search of it: takes the item out of the Inbox ([An item's state](#an-items-state)) |
+| Mark as Sensitive, or Mark as Not Sensitive (M3) | For someone who may triage, between those two: [Marking sensitive](#marking-sensitive) |
 | Move to Trash (Delete) | For someone who may triage: moves the item to the Trash |
+| Select (M3) | In a section of its own, last, for someone who may act on a selection: selects the tile, which begins [selecting](#selecting) |
 
-In the Trash that last section holds Restore and, for an admin, Delete Permanently…
-(Delete) instead ([The Trash](#the-trash)).
+In the Trash, Restore and, for an admin, Delete Permanently… (Delete) stand where
+Mark as Triaged, the sensitive entry and Move to Trash do ([The Trash](#the-trash));
+Select stays last.
 
 - Copy and the two Open entries need a file, which is fetched first into the app's cache
   and removed when Hoard quits. Copy copies what Hoard shows, never the original. A fetch that takes more than a second shows a toast that stays,
   "Getting “hands-ref-07.png”…" with "Cancel". Then Copy says "Copied to clipboard" in
   a toast; a fetch that failed says "Couldn't get the file".
 - A folder tile's menu has Open alone. M3 adds a folder's actions to it, and makes an
-  item's act on the selection when there is one
-  ([What M3's selection grows from](#what-m3s-selection-grows-from)).
+  item's act on the selection when it is opened on a selected tile
+  ([The tile's menu and the keys while selecting](#the-tiles-menu-and-the-keys-while-selecting)).
 
 Built (`grid/tile.rs`, `grid/view.rs`, `grid/tile_menu.rs`, `item_actions.rs`,
 `originals.rs`): the menu is one `GtkPopoverMenu` per grid, a child of the grid view,
@@ -752,6 +766,7 @@ An `AdwHeaderBar` over the top of the media
 | Mark as Triaged, for someone who may triage, while the item is in the Inbox and not in the Trash | Button | `object-select-symbolic`, "Mark as Triaged" ([item-actions](mockups/gnome/item-actions.png) (5)) |
 | Move to Trash, for someone who may triage, while the item is not in the Trash | Button | `user-trash-symbolic`, "Move to Trash" (6) |
 | Restore, for someone who may triage, in the [Trash's viewer](#the-trashs-viewer), while the item is in the Trash | Button with the label "Restore" and no icon | ([trash-viewer](mockups/gnome/trash-viewer.png) (1)) |
+| Sensitive, for someone who sees sensitive items, on a sensitive item (M3) | `GtkImage`, not a button, after Back | `view-conceal-symbolic`, "Sensitive" ([selection-sensitive](mockups/gnome/selection-sensitive.png) (3)) |
 | Details | `GtkToggleButton` | `sidebar-show-right-symbolic`, "Details" |
 | Item menu | `GtkMenuButton` | `view-more-symbolic`, "Item Menu" |
 | Window controls | The header bar's own; in the details pane's header while that is open beside the media | |
@@ -838,7 +853,9 @@ language as GStreamer reports it, or "Track 2" when it has none.
   ([item-actions](mockups/gnome/item-actions.png) (7)): Mark as Triaged (Ctrl+M) while
   the item is in the Inbox, and Move to Trash (Delete); for an item in the Trash it
   holds Restore and, for an admin, Delete Permanently… (Delete) instead
-  ([An item's state](#an-items-state), [The Trash](#the-trash)). Built: a `GtkMenuButton` in the header, packed after the
+  ([An item's state](#an-items-state), [The Trash](#the-trash)). M3 puts Mark as
+  Sensitive, or Mark as Not Sensitive, between the first two
+  ([Marking sensitive](#marking-sensitive)). Built: a `GtkMenuButton` in the header, packed after the
   details button's place so it sits between it and the window controls, with the
   actions of the group `viewer` on the page; Copy and Open in Another App… are off
   until the item is ready and has its file, and act on the item shown, whose file is
@@ -1669,21 +1686,544 @@ What an editor's Trash lacks is drawn in
 ([core.md](core.md#an-items-state)), which follow a change of role at once: the
 buttons, the menus' sections and the sidebar's row come and go with them.
 
-### What M3's selection grows from
+## Selecting
 
-M2 has no selection ([Pointer](#pointer)), and nothing here stands in for one.
+Pictures: [selection](mockups/gnome/selection.png),
+[selection-actions](mockups/gnome/selection-actions.png),
+[selection-narrow](mockups/gnome/selection-narrow.png),
+[selection-sensitive](mockups/gnome/selection-sensitive.png),
+[selection-trash](mockups/gnome/selection-trash.png).
 
-- The tile's menu acts on the tile it was opened for. In M3, opened on a tile that is
-  selected, the same entries act on the whole selection, and on any other tile they
-  act on that tile, as now.
-- Delete and Ctrl+M act on the focused tile. In M3 they act on the selection when
-  there is one.
-- M3's action bar holds the same two actions for the selection, and Restore and Delete
-  Permanently… in the Trash.
-- The toast names the item. Over a selection it gives a count ("12 items moved to
-  Trash") with the same Undo.
-- No button is drawn on a tile (owner, 2026-12-23): a tile's corner is left for M3's
-  selection mark.
+Acting on many items at once: the HIG's selection mode, in the grid of a place or of a
+search. The rules every app shares are in [interaction.md](interaction.md#a-selection)
+(owner, 2026-12-28, decisions
+[0108](../decisions/0108-a-selection-is-made-of-items.md) to
+[0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md)).
+**Designed by `design-gnome-selection`, and not built**: nothing here has been seen
+with the real widgets, and [Not confirmed](#not-confirmed) lists what the design leans
+on without a source.
+
+The selection is the core's ([core.md](core.md#a-selection)): the grid view's
+`GtkSelectionModel` is the app's own, holds nothing, and answers GTK from the core's
+grid ([gnome.md](gnome.md#grid)). Everything below is offered to someone who may act
+on a selection, which as designed here means someone who may triage or may edit items
+(an editor or an admin, who may do both); for a viewer none of it shows and none of
+its keys does anything.
+
+### Entering and leaving
+
+Out of the mode a click opens an item, as in M2. Any of these begins selecting:
+
+| Do this | And |
+|---|---|
+| Ctrl+click a tile | It is selected |
+| Shift+click a tile | Every tile from the focused one to it is selected |
+| Drag from between the tiles, or from beside or beneath them | A rubber band: every tile it touches is selected ([selection](mockups/gnome/selection.png) (6)) |
+| Space | The focused tile is selected |
+| Shift with an arrow, Home, End, Page Up or Page Down | The tiles the focus passes are selected |
+| Ctrl+A | Everything in the grid is selected |
+| The tile's menu, Select | That tile is selected. A long press opens the menu on a touch screen, so this is the way in by touch at any width ([selection-narrow](mockups/gnome/selection-narrow.png) (3)) |
+| The header's Select Items button, at 500 sp and wider ([selection-actions](mockups/gnome/selection-actions.png) (1)) | The mode begins with nothing selected |
+
+- A folder tile takes none of these: Ctrl+click and Shift+click on one do nothing, a
+  rubber band and a range pass over it, and its menu has no Select. At the top level of
+  Tags and of collections, where there are only folder tiles, nothing begins selecting.
+- **It ends** with Escape, with Cancel in the header, when an action of the action
+  bar or of a selected tile's menu is taken (an
+  [edit in the details](#the-details-of-a-selection) does not end it), with a
+  new search (the mode offers no way to start one), and with leaving the place: a
+  sidebar row, the path bar, Alt+Up, Back and Forward all work, and take the selection
+  with them without asking. An action that asks first ends it when the question is
+  answered with the action; Cancel there leaves the mode and the selection as they
+  were. It ends too when the person's role stops allowing every action of a
+  selection (`me_changed`), as everything a role cannot do goes at once.
+- **It lasts** through a reload (F5, Ctrl+R, the New Items pill, the grid's own after a
+  change), a new tile size (Ctrl+Plus and Ctrl+Minus) and a resized window.
+- The selection is one grid's. Coming back to a place through Back shows it with
+  nothing selected.
+
+### The header while selecting
+
+The content header shows these and nothing else
+([selection](mockups/gnome/selection.png) (1 to 3)):
+
+| Part | Widget | Icon, tooltip, copy |
+|---|---|---|
+| Sidebar button, only under 700 sp | As out of the mode | |
+| Select All | `GtkButton` with the label "Select All"; under 500 sp an icon | `edit-select-all-symbolic`, "Select All" |
+| Title | `AdwWindowTitle` | "12 Selected"; "1 Selected"; with nothing selected, "Select Items". Digits are not grouped, as the grid's count is not |
+| Cancel | `GtkButton` with the label "Cancel" | |
+| Window controls | The header bar's own | |
+
+- Add, the search entry and its button, the scope switch and View Options are away
+  until the mode ends. Files can still be added by Ctrl+O, a drop and a paste, and
+  their upload goes on; what is added is not selected.
+- The row above the grid stays: the path leads out of the place, and out of the mode.
+- Select All selects everything in the grid, the items not loaded included, and the
+  title gives the grid's count: "1204 Selected"
+  ([selection-actions](mockups/gnome/selection-actions.png) (4)). Tiles clicked after it
+  are taken out again and the count goes down. There is no Select None: Escape leaves
+  the mode, and that is how a selection is dropped.
+- While the app is still learning which items a range covers
+  ([interaction.md](interaction.md#a-selection)) the title already counts them. When
+  the grid changed under a range so that the app cannot tell what it covered
+  (`SelectionState::range_lost`, [core.md](core.md#a-selection)), the tiles it had
+  not loaded are no longer selected, the count goes down, and a toast says "The
+  library changed, so some items are no longer selected".
+
+### Tiles while selecting
+
+- **Every item's tile shows a mark** at its top start, 6 sp in from the corner: a ring
+  22 sp across over a faint dark disc when the tile is not selected
+  ([selection](mockups/gnome/selection.png) (5)), and filled with the accent colour,
+  holding `object-select-symbolic`, when it is (4). A selected tile's well also has a
+  2 sp ring in the accent colour. Out of the mode no tile shows a mark.
+- The kind's badge stays at the bottom start and the sensitive badge at the top end.
+- Folder tiles show no mark and are dimmed to half their opacity while the mode lasts:
+  they take no click then.
+- The mark is part of the tile, not a button of its own: the whole tile is the target.
+- A tile's accessible description says "Selected" or "Not selected" while the mode
+  lasts.
+
+### Pointer and keys while selecting
+
+| Do this | With |
+|---|---|
+| Select a tile, or take it out again | A click or a tap; Ctrl+click; Space on the focused tile |
+| Select from the focused tile to this one | Shift+click |
+| Select what a rubber band touches | A drag that begins off the tiles |
+| Move the focus without selecting | Arrow keys, Home, End, Page Up, Page Down |
+| Select what the focus passes | Shift with those keys |
+| Select everything | Ctrl+A; Select All |
+| Look at the focused item | Enter; Alt+Enter with the details shown. A middle click on a tile |
+| The tile's menu | Right-click; a long press; Shift+F10 or the Menu key |
+| Move the selection to the Trash; in the Trash, for an admin, delete it for good, after asking | Delete |
+| Mark the selection as triaged, in the Inbox | Ctrl+M |
+| Leave the mode | Escape; Cancel |
+
+- **A click toggles and does not open** ([decision
+  0113](../decisions/0113-a-plain-click-toggles-a-tile-while-items-are-selected.md)).
+  The tile's own `GtkGestureClick` does it, as it opens the item out of the mode. The
+  focus moves to the tile clicked.
+- **A range adds.** Shift+click, Shift with a movement key and a rubber band add to
+  what is selected and take nothing out. A range runs in the grid's order, over the
+  tiles between its ends, loaded or not; folder tiles and the fillers after them are
+  passed over.
+- **The rubber band** is the grid view's own (`enable-rubberband`), and scrolls the
+  grid when it reaches an edge. It begins only where there is no tile: in a gap, in
+  the margin, or beneath the last row. A drag that begins on a tile does nothing here,
+  and is kept for dragging items into a collection (`design-gnome-collections`). A
+  touch screen has no rubber band: a drag there scrolls.
+- **Looking at an item** opens the viewer over the grid as always, on Enter and a
+  middle click. Coming back, the mode and the selection are as they were. What the
+  viewer does, it does to the item it shows, never to the selection; an item it takes
+  out of the grid (moved to the Trash, say) is out of the selection too.
+- **Typing does not start a search**, and Ctrl+F and Shift+Ctrl+F do nothing: a new
+  search would end the selection. Escape first.
+- F9 shows and hides [the details of the selection](#the-details-of-a-selection)
+  while the mode lasts, at every width, and Ctrl+T puts the focus in their tag entry,
+  showing them first when they are hidden. In a narrow window the sidebar is then
+  opened by its header button alone. In the Trash, and for someone who may not edit
+  items, there are no such details: F9 does what it does out of the mode and Ctrl+T
+  nothing.
+- **These keys are the grid's.** Delete, Ctrl+M, Space, Ctrl+A, Enter and Shift with
+  a movement key act on the selection, as this table says, while the focus is in the
+  grid. With the focus in the details they are the details' own: a chip's, a row's or
+  an entry's. Escape there puts back a row that was typed in, and with nothing typed
+  leaves the mode; F9, Ctrl+T and Ctrl+Z work from both.
+- Delete and Ctrl+M do not repeat while held, as for one item, and do nothing with
+  nothing selected.
+- Ctrl+C copies the focused tile's item, as out of the mode, whatever is selected: a
+  selection is not put on the clipboard.
+
+### The action bar
+
+A `GtkActionBar` at the foot of the content, revealed while the mode lasts
+([selection](mockups/gnome/selection.png) (7 to 9)). Its buttons carry a label at
+500 sp and wider and an icon with a tooltip under that; they are unavailable while
+nothing is selected.
+
+| Where | At the start | At the end |
+|---|---|---|
+| The Inbox, and a search of it while its scope is the Inbox | Mark as Triaged (`object-select-symbolic`) | Move to Trash (`user-trash-symbolic`); More Actions |
+| Any other grid but the Trash's | | Move to Trash; More Actions |
+| The Trash | Restore, which keeps its label at every width | For an admin, Delete Permanently…, in the `destructive-action` style, which keeps its label too |
+
+- **More Actions** is a `GtkMenuButton`, `view-more-symbolic`, whose menu opens
+  upwards ([selection-actions](mockups/gnome/selection-actions.png) (5)): Mark as
+  Sensitive and Mark as Not Sensitive, each present as
+  [Marking sensitive](#marking-sensitive) says.
+- Mark as Triaged is offered where a tile offers it, for the reason a tile gives
+  ([Where the actions are](#where-the-actions-are)): the grid does not say which items
+  are in the Inbox.
+- **Details**, for someone who may edit items and not in the Trash: a
+  `GtkToggleButton` at the end, before More Actions, `sidebar-show-right-symbolic`,
+  labelled "Details" at 500 sp and wider, tooltip "Details (F9)" ([selection-details](mockups/gnome/selection-details.png) (10)). It shows and hides
+  [the details of the selection](#the-details-of-a-selection), and unlike the bar's
+  other buttons it is available with nothing selected.
+- The bar is where the later designs put their actions: filing into a collection,
+  combining and playing. They are not drawn here.
+- The bar takes the grid's lowest 46 sp. The grid scrolls a focused tile clear of it,
+  and a toast shows above it.
+
+### The tile's menu and the keys while selecting
+
+- **Opened on a selected tile, the menu acts on the selection**
+  ([selection-actions](mockups/gnome/selection-actions.png) (3)) and holds what the
+  action bar and More Actions hold, with their keys: Mark as Triaged (Ctrl+M) where it
+  is offered, Mark as Sensitive, Mark as Not Sensitive, Move to Trash (Delete); in the
+  Trash, Restore and, for an admin, Delete Permanently… (Delete). Open, Details, Copy
+  and the two Open in Another App entries are not there: they are one item's.
+- **Opened on a tile that is not selected**, in the mode or out of it, it acts on that
+  tile as it always has, and ends with Select (2).
+- Delete and Ctrl+M act on the selection while the mode lasts, and on the focused tile
+  out of it.
+
+### What follows a selection's action
+
+- **The mode ends at once**, and the selected tiles on screen dim to half their
+  opacity and take no click, key or menu, as one item's does
+  ([selection-actions](mockups/gnome/selection-actions.png) (6)). Marking sensitive by
+  someone who sees sensitive items, and unmarking, dim nothing: the tiles stay.
+- **When the library has answered** the grid reloads in place, without the items that
+  left, with no pill; the focus stays at its position, as after one item's action.
+- **Then a toast says what was done**, with the number the library changed, which can
+  be fewer than were selected (7). It is an `AdwToast` with no timeout: it stays until
+  its close button is pressed or another toast takes its place.
+
+| Action | Toast | Its button |
+|---|---|---|
+| Move to Trash | "12 items moved to Trash"; "1 item moved to Trash" | Undo |
+| Mark as Triaged | "12 items marked as triaged" | Undo |
+| Mark as Sensitive, by someone who sees sensitive items | "12 items marked as sensitive" | Undo |
+| Mark as Not Sensitive | "12 items marked as not sensitive" | Undo |
+| Restore | "12 items restored" | Undo |
+| Any of these, on more items than have an Undo ([below](#more-items-than-have-an-undo)) | The same sentence, for its usual five seconds | None |
+| Any of these, when the library changed nothing | "No items were changed", for its usual five seconds | |
+| Mark as Sensitive, by someone who does not see them; Delete Permanently… | None: each asked first | |
+
+- **Undo** puts back exactly the items the library changed
+  ([interaction.md](interaction.md#a-selection)): out of the Trash, back into the Inbox,
+  back to sensitive or not, back into the Trash. The grid reloads in place. Nothing is
+  selected again and the mode does not come back. The toast goes when Undo is
+  pressed and nothing follows it when the library put the items back; when it put
+  none back, because they have changed since, "No items were changed" shows for five
+  seconds.
+- **Ctrl+Z** presses the Undo of the toast that shows, of one item's toast too, with
+  the focus in the grid, or in the viewer on the media or the header. In a text entry
+  it is the entry's own.
+- **One toast at a time**, as in M2: whatever toast comes next takes this one's place
+  and its Undo goes with it, a toast about something else included ("10 items
+  added", say; owner, 2026-12-28). The toast stays whatever is shown meanwhile,
+  another place or the viewer.
+- A toast for one item, taken outside the mode, is as it was: five seconds, and none
+  for Restore ([What follows](#what-follows)).
+
+### When a selection's action fails
+
+The library changes all of it or none ([server.md](server.md#many-items-at-once)), so
+after a failure every item is where it was, and the tiles are no longer dimmed.
+
+| What happened | The toast | Button |
+|---|---|---|
+| The library did not answer, or failed | "Couldn't move the selected items to the Trash", "Couldn't mark the selected items as triaged", "Couldn't mark the selected items as sensitive", "Couldn't mark the selected items as not sensitive", "Couldn't restore the selected items", "Couldn't delete the selected items"; for an Undo, "Couldn't undo that" | Try Again, which sends the same again, for the same items, though the mode is over |
+| The role no longer allows it | As for one item ([When it fails](#when-it-fails)) | |
+| Everything in a smart collection, whose query another device has changed since (`ResultChanged`) | "This collection has changed. Select the items again." The grid reloads | None |
+
+- A failure's toast has its usual five seconds. The one for an Undo has none: it
+  stays as the toast it replaced did, so the Undo is not lost to a network that
+  dropped for a moment, and Ctrl+Z presses its Try Again.
+- An action whose items are all gone or already as asked is no failure: "No items were
+  changed".
+
+### More items than have an Undo
+
+([interaction.md](interaction.md#a-selection), [decision
+0119](../decisions/0119-a-change-of-more-items-than-a-request-can-name-asks-first-and-has-no-undo.md).)
+The library names at most a set number of items in one request, 100,000 or more
+([server.md](server.md#many-items-at-once)), and the core says how a selection stands
+to it (`SelectionState::size`). No mockup shows these two: they are the dialog and the
+toast drawn elsewhere, with other words.
+
+- **Everything in a grid of more items than that** (`BeyondUndo`: Select All, less any
+  tiles taken out) can be acted on, and asks first: an `AdwAlertDialog` whose heading
+  is the action with the count, "Move 250000 Items to Trash?", "Mark 250000 Items as
+  Triaged?", "Mark 250000 Items as Sensitive?", "Mark 250000 Items as Not
+  Sensitive?", "Restore 250000 Items?", and whose body is "This is too many items to
+  undo at once. Each can still be changed back by hand." The responses are "Cancel",
+  the default and Escape's, and the action's own label, in no special style. The
+  toast afterwards has no Undo. Marking sensitive by someone who does not see
+  sensitive items asks once, with [its own question](#marking-sensitive), which
+  already says there is no way back; Delete Permanently… asks as it always does.
+- **If the library changed fewer** than the limit after all, it answers their list and
+  the toast has its Undo: the question was asked for nothing, and nothing is lost.
+  The reverse can happen too, where a smart collection grew: then the toast has no
+  Undo though nothing was asked. Whether Undo shows follows the library's answer
+  (`Changed::can_undo`).
+- **A selection picked by hand of more items than that** (`TooMany`: a range from the
+  first tile to the last of a very large grid, say) cannot be acted on. The action
+  bar's buttons and the menu's entries stay available; pressing one changes nothing,
+  keeps the mode and the selection, and shows the toast "Too many items are selected.
+  Use Select All, or select fewer than 100000.", with the library's number.
+
+### The details of a selection
+
+([selection-details](mockups/gnome/selection-details.png),
+[selection-details-narrow](mockups/gnome/selection-details-narrow.png)) Designed by
+`design-gnome-selection-edits` on 2026-12-28 and not built
+([interaction.md](interaction.md#edits-over-a-selection), decisions
+[0120](../decisions/0120-a-selection-is-edited-in-a-details-pane-beside-the-grid.md) to
+[0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)).
+For someone who may edit items, in every grid but the Trash's.
+
+**The pane.** While items are being selected, the content has an end pane 320 sp
+wide, beside the grid and the action bar (1): an `AdwOverlaySplitView` whose sidebar
+is at the end. The Details button of the action bar and F9 show and hide it. Whether
+it is shown is kept from one selecting to the next and from one session to the next
+(the settings file's `selection` / `details`, off in a new install), and it goes with
+the mode. When the setting is on, the pane comes when the gesture that began the mode
+is over: at once for a key, a button or a menu's Select, and for a click or a rubber
+band when the pointer is released, so that the tiles do not lay out again under a
+drag. Its header reads "Details" and holds the window controls while the pane is
+shown, as the viewer's does. It is the grid that narrows: the tiles lay out again in
+the width that is left.
+
+**What it holds,** scrolling as one, in the widgets of
+[one item's form](#editing-the-details):
+
+| Section | Holds |
+|---|---|
+| (no heading) | One line, dimmed: "12 items selected", "1 item selected" (2) |
+| Tags | The tag entry, with a chip for each tag every selected item carries (3), and under it the entry "Remove a tag" (4) |
+| Fields | An `AdwPreferencesGroup` with a row for every field a person sets, in the order of one item's form: Rating, Artist, Album, Source, Created, then each custom field (5 to 7) |
+
+- There is no Title and no Description, no Collections, no Added or Changed and no
+  File section: the first two are one item's
+  ([decision 0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)),
+  filing is `design-gnome-collections`', and the rest describe one item.
+- **Only what every item has in common shows**
+  ([decision 0121](../decisions/0121-the-details-of-a-selection-show-only-what-every-item-has-in-common.md)).
+  With one item selected that is everything it has, and the pane is still this one.
+- **It follows the selection.** Each tile selected or taken out reads the summary
+  again (`GridModel::summarise_selection`, [core.md](core.md#a-selection)). While it
+  is read the chips are away and the rows are empty and take no change, without
+  losing the focus; after a second an `AdwSpinner` shows beside the count's line. A
+  read after an edit, or after another device's change, keeps what is shown until it
+  answers, and a row that is being typed in keeps its text through it. When the
+  selection itself changes, a row that was typed in goes back first: its text was
+  typed for other items.
+- **With nothing selected** the sections are away and an `AdwStatusPage` in the
+  `compact` style says "No Items Selected", "Select items to edit their tags and
+  fields" (8).
+- **When the summary cannot be read,** or a range made by hand could not be
+  ([core.md](core.md#a-selection), rule 3): "Couldn't load the details" with "Try
+  Again" (`GridModel::retry_summary`), as in the viewer.
+- **More hand-picked items than a request can name**
+  ([above](#more-items-than-have-an-undo)): the sections are away and the page says
+  "Too Many Items Selected", "Use Select All, or select fewer than 100000".
+
+**Tags** ([Tags in the details](#tags-in-the-details) describes the entry, its
+suggestions, its keys and a new tag):
+
+- **A tag entered is added to every selected item** at once. Its chip shows when the
+  summary has been read again, since every item then carries it.
+- **A chip's × removes the tag from every selected item.** The chip goes at once and
+  comes back if the library refuses.
+- **"Remove a tag"** is a second entry, of one line with `list-remove-symbolic` at its
+  start and no chips, for a tag that only some of the selected items carry, which the
+  pane does not list. It suggests the library's tags as the first entry does, without
+  the offer of a new one, and takes only a suggestion: Enter with text that is no tag
+  does nothing, and the text stays. Entering a tag removes it from every selected item
+  that carries it and empties the entry.
+- Suggestions of the first entry leave out the tags shown as chips. A tag that only
+  some carry is suggested, and adding it gives it to the rest.
+- Backspace in the empty first entry moves to the last chip, and the chips' keys are
+  one item's.
+
+**Fields** ([A row for each type of field](#a-row-for-each-type-of-field) has the
+widgets):
+
+| The selected items hold | A typed row (text, web address, number) | Rating | A date | Yes or no; a choice |
+|---|---|---|---|---|
+| The same value | The value | The stars | The day | The choice |
+| No value | The title alone | Five empty stars | "Not Set", dimmed | Not Set |
+| Different values, or some none | The title alone, and "Mixed", dimmed, at the row's end (6) | Five empty stars and "Mixed" | "Mixed", dimmed | "Mixed" shown as the row's value; the list offers Not Set and the choices, and no Mixed |
+
+- **A pick is saved when it is made**, for every selected item: a star, a day, a
+  choice, Not Set. On a Rating that is Mixed, 0, Delete and Backspace clear it for
+  all; a click on the star that is the common rating clears it, as for one item.
+- **Typed text is saved by its row's Save button** (11; owner, 2026-12-28): once a
+  row is typed in, it shows the entry row's own apply button at its end
+  (`AdwEntryRow`'s `show-apply-button`), in the `suggested-action` style, with the
+  tooltip "Save for All Selected Items". Pressing it, or Enter, saves the value for
+  every selected item, and the button goes. When the focus leaves the row another
+  way, by Tab, by a click or by F9, the row goes back to what the selection holds, as
+  Escape puts it back, and nothing is saved: a click on a tile leaves the row, and
+  what was half typed must not reach every selected item that way. This is where the
+  pane differs from one item's, which has no button and saves when the focus leaves.
+- **A typed row nobody typed in saves nothing.** Enter in a row that shows "Mixed"
+  and was not typed in does nothing. Typed in and emptied, Enter clears the field for
+  every selected item.
+- Source's link button shows only while every selected item holds the same address.
+- **What is not valid** (not a number, not a web address) is found when Save or
+  Enter is pressed: the row takes the `error` style with the reason in a note under
+  it, as [one item's](#an-edit-that-is-not-saved) does, and nothing is sent. The mark
+  lasts while the focus is in the row; leaving it puts the row back, as always here.
+  Nothing else of that section holds: no text is kept unsaved in a row, and none is
+  sent again by leaving it.
+
+**What follows an edit.** The mode and the selection stay, and so does the focus.
+The grid reloads in place when the library has answered, and an item the edit took
+out of this grid (a tag removed in that tag's own place, a search that no longer
+matches) leaves it then. Picked by hand, such an item is still selected and still
+counted in the header and the pane, though no tile shows it: Undo brings it back,
+and the next edit or action reaches it. After Select All it is simply no longer in
+the grid. A toast says what was done, with the number the library
+changed, and has Undo; it stays as [a selection's toast](#what-follows-a-selections-action)
+does, and the next edit's toast takes its place (9).
+
+| Edit | Toast |
+|---|---|
+| A tag added | "“sketch” added to 12 items"; "“sketch” added to 1 item" |
+| A tag removed | "“sketch” removed from 7 items" |
+| A field set | "Artist set on 12 items" |
+| A field cleared | "Artist cleared on 9 items" |
+| Any of these, when the library changed nothing | "No items were changed", for five seconds, with no button |
+
+- **Undo** takes the tag off, or gives it back to, exactly the items the edit
+  changed, and puts back on each item the value its field held before
+  ([decision 0122](../decisions/0122-an-edit-over-a-selection-has-an-undo.md)). The
+  pane reads the summary again. Ctrl+Z presses it, with the focus anywhere but in a
+  text entry, where it is the entry's own.
+- **More items than have an Undo**: the edit asks first, as
+  [above](#more-items-than-have-an-undo), with the headings "Add “sketch” to 250000
+  Items?", "Remove “sketch” From 250000 Items?", "Set Artist on 250000 Items?" and
+  "Clear Artist on 250000 Items?", and its toast has no Undo. Cancel puts a pick or
+  a typed row back.
+- **A failure** changes nothing. A pick goes back and a toast says "Couldn't add
+  “sketch” to the selected items", "Couldn't remove “sketch” from the selected
+  items" or "Couldn't change “Artist” for the selected items", with Try Again where
+  that can help. Typed text is treated as a pick is: the row goes back and the same
+  toast shows, whose Try Again sends the value that was typed to the items it was
+  typed for, whatever is selected by then. An Undo the library refuses because the
+  tag, the field or the choice is no more says "Couldn't undo that" with no button. A
+  role that no longer allows it gets "You can
+  no longer edit items in this library", and the pane goes.
+
+**In a narrow window**
+([selection-details-narrow](mockups/gnome/selection-details-narrow.png)): under
+1000 sp the grid is too narrow to give up 320 sp, and the details are an
+`AdwBottomSheet` over the lower part of the content, 45% of its height at most,
+above the action bar's place, with the same contents (1). It is not modal: the tiles
+above it are selected and taken out as before, and the pane follows (2). The grid has
+a bottom margin as tall as the sheet, so its last rows scroll clear of it. The sheet
+is dragged down or closed with F9 or the Details button; Escape in it puts back a
+typed row, and with nothing typed leaves the mode. A row that takes the focus is
+scrolled into view, and a popover may reach over the grid, as in
+[the viewer's sheet](#editing-in-the-narrow-sheet).
+
+### Marking sensitive
+
+([selection-sensitive](mockups/gnome/selection-sensitive.png)) For someone who may
+triage ([interaction.md](interaction.md#marking-sensitive), decisions
+[0114](../decisions/0114-anyone-who-may-triage-marks-items-sensitive.md) and
+[0115](../decisions/0115-a-tile-shows-that-its-item-is-sensitive.md)).
+
+**Where:** for one item, the tile's menu (2) and the viewer's item menu (3); for a
+selection, More Actions and the menu of a selected tile. It has no key and no button
+in the viewer's header. In the Trash, and in the Trash's viewer, it is not offered.
+
+**Which entry shows:**
+
+| Who | One item | A selection |
+|---|---|---|
+| Sees sensitive items on this computer | Mark as Sensitive, or on a sensitive item Mark as Not Sensitive | Mark as Sensitive unless every selected item is known to be sensitive; Mark as Not Sensitive unless every one is known not to be. After Select All, and once a range has covered tiles that were not loaded, both: the app then knows those items only by name |
+| Does not | Mark as Sensitive… | Mark as Sensitive… |
+
+**For someone who sees sensitive items** nothing is asked. The items stay where they
+are; each sensitive item's tile carries the badge (1) and the viewer's header the mark
+(3), so what was done shows. A toast follows with Undo (5): for one item
+"“hands-ref-07.png” marked as sensitive" or "“hands-ref-07.png” marked as not
+sensitive", for five seconds; for a selection as
+[above](#what-follows-a-selections-action).
+
+**For someone who does not**, the entry ends in an ellipsis and asks first (4): an
+`AdwAlertDialog`, heading "Mark 12 Items as Sensitive?", or for one item "Mark
+“hands-ref-07.png” as Sensitive?" ("Mark This Item as Sensitive?" for one with neither
+title nor file name). Its body is one of two:
+
+- for someone who has been granted sensitive items and has them turned off here:
+  "Sensitive items are not shown on this computer, so these will disappear from view.
+  To see them again, turn on Show Sensitive Items in Preferences.";
+- for anyone else: "Sensitive items are not shown to you, so these will disappear from
+  view. Someone who sees sensitive items can show them again."
+
+The responses are "Cancel", the default and Escape's, and "Mark as Sensitive", in no
+special style: nothing is destroyed. Then the items leave as items moved to the Trash
+do: the tiles dim and the grid reloads without them, and the viewer shows the next
+item, the marked one being [This Item Is Gone](#states-1) when stepped back to. There
+is no toast and no Undo. A failure says "Couldn't mark “hands-ref-07.png” as
+sensitive", or the selection's sentence, with Try Again, which does not ask again.
+
+**The switch** is in [Preferences](#preferences).
+
+### A selection in the Trash
+
+([selection-trash](mockups/gnome/selection-trash.png)) The Trash's grid selects as any
+other does. Its action bar has Restore and, for an admin, Delete Permanently… (1).
+
+- **Restore** acts at once, and its toast, "12 items restored", has Undo, which moves
+  those items back to the Trash (4).
+- **Delete Permanently…** asks first (2): an `AdwAlertDialog`, heading "Permanently
+  Delete 12 Items?" ("Permanently Delete 1 Item?"), body "They will be removed from the
+  library with their files. This can't be undone.", and the responses "Cancel", the
+  default, and "Delete" in the `destructive` style, its keys guarded as
+  [one item's question](#delete-permanently) is. After Select All the count is the
+  grid's. A toast of an earlier move to the Trash, still showing, goes with its Undo.
+- **The library then deletes them in the background**, a batch at a time, as it
+  empties the Trash ([server.md](server.md#trash)). The row above the grid shows the
+  progress where Empty Trash… is, for this and for an emptying alike (3): an
+  `AdwSpinner` and "Deleting… 500 of 2140", or "Deleting…" until the first batch is
+  counted, and throughout when the library gives no figures, as it does when every
+  item deleted is sensitive ([server.md](server.md#trash)). This replaces M2's
+  "Emptying…", since the library's job does not say which of the two it is.
+- **The tiles meanwhile.** The mode ends when "Delete" is pressed and the tiles dim
+  until the library has taken the request. Then they are ordinary tiles of the Trash
+  again, since they are still in it: each can be opened, and restored, which keeps
+  it. They leave as their batch is deleted, the grid reloading in place.
+- Everything [Empty Trash](#empty-trash) says of its progress, of quitting meanwhile
+  and of its two failures holds here, with two changes of copy. A request the library
+  did not take says "Couldn't delete the selected items". A deletion or an emptying
+  that began and then failed says "Some items in the Trash could not be deleted",
+  for the reason the progress reads "Deleting…".
+- **When the library's work ends**, well or not, the Trash's grid reloads in place,
+  so the row and the page beneath it are right though the last items deleted were
+  ones this computer does not show ([core.md](core.md#a-selection)).
+
+### Selecting in a narrow window
+
+([selection-narrow](mockups/gnome/selection-narrow.png)) At 360 sp:
+
+- **The header** (1) is the sidebar button, Select All as an icon, the title and
+  Cancel. "1204 Selected" fits; the title is what is cut if it must be.
+- **The action bar** (2) holds icons: Mark as Triaged, Move to Trash, More Actions. In
+  the Trash "Restore" and "Delete Permanently…" keep their labels and fit side by
+  side; the row above the grid shows Empty Trash… and not the count, as it does out
+  of the mode ([The narrow window](#the-narrow-window)).
+- **The way in** is the tile's menu, on a long press (3): the header has no Select
+  Items button under 500 sp. With a keyboard, Space and Ctrl+A work at any width.
+- **The questions** float over the window, their buttons one above the other when
+  they do not fit ([The narrow window](#the-narrow-window)).
+- **The toast** (4) is as wide as the window allows, above the action bar when there
+  is one; its title is cut before its button.
+
+### What M2 left for this
+
+- No button is drawn on a tile (owner, 2026-12-23): the corner M2 left free is the
+  selection mark's.
+- The tile's menu, Delete and Ctrl+M act on a selection through the same entries and
+  keys as on one tile.
+- The toast gives a count where one item's gives a name, with the same Undo.
 
 ## The Trash
 
@@ -1711,11 +2251,28 @@ A flat [grid](#a-grid) like the Inbox's, with these differences:
   count, dimmed, "214 items"; at its end, for an admin, the button "Empty Trash…". The
   row stays above the place's state pages; the button is absent while the Trash is
   empty.
+- **A Trash that holds what its admin does not see** (M3, issue #316, [decision
+  0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md);
+  [selection-trash](mockups/gnome/selection-trash.png) (5 to 7)). The library tells an
+  admin whether the Trash holds items hidden from them
+  ([server.md](server.md#grids)): sensitive ones, which this admin does not see. The
+  copy says "hidden items" and not where they are hidden, since an admin who was
+  never granted sensitive items sees them on no device. Then the count reads "214
+  items, and hidden items" (5). When the admin sees none at all, the count reads
+  "Hidden items", the button "Empty Trash…" stays, and the page beneath is "Nothing
+  to Show", "The Trash holds only sensitive items, which are hidden", with
+  `user-trash-symbolic` (6), in place of "Trash Is Empty". The question before
+  emptying then has a second sentence in its body (7): "This includes sensitive
+  items, which are hidden." Someone who may not empty the Trash is told none of
+  this. The row and the page are as fresh as the grid's last read, and the grid
+  reads again when an emptying or a deletion ends ([Empty Trash](#empty-trash)).
 - **A tile's menu** (5): Open, Details, Copy, Open in Another App…, Open Original in
   Another App… as anywhere, then Restore and, for an admin, Delete Permanently…
   (Delete).
 - **Empty:** "Trash Is Empty" ([States](#states);
   [trash-states](mockups/gnome/trash-states.png) (1)).
+- **Selecting** works as in any grid, with the Trash's own actions
+  ([A selection in the Trash](#a-selection-in-the-trash)).
 - It is a place like any other for Back and Forward, for reopening where the app was
   left, for the New Items pill and for the banner of a library that cannot be reached.
 
@@ -1803,7 +2360,8 @@ focus goes to the grid.
   Permanently… keep working meanwhile, and an item restored before its batch is kept.
 - **When it ends** the row is as before: the button again if anything is left (an item
   trashed after the emptying began), and "Trash Is Empty" beneath the row otherwise.
-  Nothing says that it worked.
+  Nothing says that it worked. From M3 the grid reloads in place when it ends
+  (designed, not built; [A selection in the Trash](#a-selection-in-the-trash)).
 - **When it fails:** a request the library did not take says "Couldn't empty the
   Trash" in a toast, with Try Again where that can help, which does not ask again, and
   which goes when the Trash is being emptied after all. An
@@ -2148,7 +2706,24 @@ one page, without search.
 - **Share With Other Devices** (5): a row that opens that dialog, with "Off" or the
   address as its subtitle.
 
-M3 adds whether sensitive items are shown on this computer.
+**Sensitive items** (M3; designed by `design-gnome-selection`, not built;
+[selection-sensitive](mockups/gnome/selection-sensitive.png) (6))
+
+- **Show Sensitive Items**, an `AdwSwitchRow`, "On this computer", off in a new
+  install. The group shows only to someone who has been granted sensitive items
+  ([auth.md](auth.md#sensitive-items), [decision
+  0116](../decisions/0116-the-switch-that-shows-sensitive-items-is-designed-with-marking-them.md)),
+  and comes and goes with the grant at once. Turning it on or off asks the library
+  (`PATCH /api/me/device`); when it has answered, every grid reloads and the sidebar's
+  counts follow, since they now hold other items. The switch shows what the library
+  holds: while it waits it is unavailable, and a change that fails puts it back and
+  says "Couldn't change whether sensitive items are shown" in a toast.
+- Granting is an admin's, in Library Settings (`design-gnome-library-settings`). Until
+  that is built nothing in the app grants. The library's owner is granted from the
+  start ([auth.md](auth.md#sensitive-items), [decision
+  0118](../decisions/0118-the-librarys-owner-is-granted-sensitive-items-from-the-start.md)),
+  so the group shows on the computer that holds the library, and on the owner's other
+  devices.
 
 ## Keyboard Shortcuts and About
 
@@ -2166,7 +2741,9 @@ M3 adds whether sensitive items are shown on this computer.
   Search everywhere), the viewer's and the media keys. For someone who may triage the
   Library and Viewer sections each list "Move to Trash" (Delete) and "Mark as Triaged"
   (Ctrl+M); they are not listed for anyone else. For an admin, "Move to Trash" has
-  "In the Trash, Delete Permanently" under it. `AdwShortcutLabel` draws a key by
+  "In the Trash, Delete Permanently" under it. M3 adds, for someone who may act on a
+  selection, a section Selection: "Select" (Space), "Select a Range" (Shift with an
+  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T). `AdwShortcutLabel` draws a key by
   its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
   accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,
   libadwaita 1.10), and an item with no accelerator shows "No Shortcut".
@@ -2208,7 +2785,8 @@ From the system's theme, adwaita-icon-theme 51: `open-menu`, `list-add`,
 `media-playback-pause`, `media-playlist-repeat`, `audio-volume-high`, `-medium`, `-low`
 and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-in`,
 `zoom-out`, `edit-copy`, `dialog-warning`, `emblem-system`, `phone`, `starred`,
-`non-starred`; each with `-symbolic`. From libadwaita's own icons:
+`non-starred`, and for M3's selection `selection-mode`, `edit-select-all` and
+`view-conceal`; each with `-symbolic`. From libadwaita's own icons:
 `adw-external-link-symbolic`.
 
 Bundled with the app, from GNOME's Icon Development Kit (CC0-1.0), because the theme
@@ -2274,6 +2852,31 @@ desktop.
   that a toast shown while the viewer's header is faded is still seen (it is the
   window's, not the page's); and a button with a label in the viewer's header beside its
   icon buttons, at 360 px.
+
+- For [the details of a selection](#the-details-of-a-selection), none of which is
+  built or seen: an `AdwOverlaySplitView` with its pane at the end, inside the content
+  of the window's own split view; an `AdwBottomSheet` over a grid with a
+  `GtkActionBar` beneath it, and the grid's bottom margin following the sheet's
+  height; a click on a tile taking the focus from a row of the pane, so that the row
+  can go back before the tile toggles; the apply button of an `AdwEntryRow` given a tooltip of the app's own, and the row
+  going back when the focus leaves it without the button pressed; an `AdwComboRow`
+  showing "Mixed" as its value
+  without offering it in its list; a dimmed label at the end of an `AdwEntryRow`; and
+  two tag entries in one pane, each with its popover.
+
+- For [selecting](#selecting), none of which is built or seen: that a
+  `GtkSelectionModel` of the app's own can answer `GtkGridView` for 100,000 positions
+  from the core without a bitset of its own, and that the view redraws the tiles on
+  screen when it says the selection changed; that the view's rubber band can be kept
+  to drags that begin off a tile, and what it asks of the model as it sweeps over
+  positions that are not loaded; that arrow keys can move the focus without selecting
+  while Shift with them selects, given that `GtkGridView` selects as it moves
+  ([Findings](#findings-this-rests-on)); that a tile's `GtkGestureClick` sees Ctrl and
+  Shift; that `selection-mode-symbolic`, `edit-select-all-symbolic`, `list-remove-symbolic`, `sidebar-show-right-symbolic` and
+  `view-conceal-symbolic` are in adwaita-icon-theme 51; a `GtkActionBar` under the
+  grid at 360 sp, and a toast above it; an `AdwToast` with no timeout, and whether
+  its close button can be reached from the keyboard; and Ctrl+Z reaching the window
+  while the focus is in the grid. The slice that builds the mode confirms these first.
 
 ## Findings this rests on
 

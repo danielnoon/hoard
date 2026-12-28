@@ -112,7 +112,7 @@ platform, and leaves rendering and navigation to each toolkit.
   ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). Changing an
   item's state (the Inbox, the Trash) is built (`vm-item-states`, `vm-viewer-run`): [An
   item's state](#an-items-state)
-  ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)). Selection and
+  ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)). [Selection](#a-selection), designed and not built, and
   slideshow sequencing and timing are added in M3. Each comes after its design slice
   ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
 - The tus client the upload queue drives (`hoard_core::uploads`): bounded chunks,
@@ -363,7 +363,7 @@ Designed for both apps by `design-gnome-trash-inbox`
 built by `vm-item-states` and, for the grids, `vm-viewer-run`: all of it is as the code
 has it. GNOME is its first user
 ([gnome-screens.md](gnome-screens.md#an-items-state)). Android's screens, designed in
-M4, and M3's selection are to need nothing changed here, only added. The server is used
+M4, and M3's [selection](#a-selection) are to need nothing changed here, only added. The server is used
 as it is: `PATCH /api/items/{id}`, `DELETE /api/items/{id}`, `POST /api/trash/empty` and
 the `purge` job's events ([server.md](server.md#trash)).
 
@@ -414,7 +414,8 @@ pub enum StateError {
   The core checks nothing first. The library changes nothing for an item already in
   the state asked for, and the command answers well.
 - An app offers Try Again for `NoAnswer` and `Failed`, and for no other.
-- There is no command over several items. M3's design adds what its selection needs.
+- There is no command over several items yet. [A selection](#a-selection) designs
+  them.
 
 **What the state gives for it.**
 
@@ -626,6 +627,370 @@ the shell's stream, whichever device asked for the emptying:
 **What stays in the app:** the dimmed tile; stepping the viewer after a command; the
 toasts, their Undo and which toast is the latest; the two questions before a delete;
 and the count of commands not yet answered, which quitting waits for with the edits'.
+
+### A selection
+
+Designed for every app by `design-gnome-selection` on 2026-12-28
+([interaction.md](interaction.md#a-selection), decisions
+[0108](../decisions/0108-a-selection-is-made-of-items.md),
+[0109](../decisions/0109-the-cores-grid-holds-the-selection.md) and
+[0111](../decisions/0111-the-library-answers-what-it-changed-and-undo-reverses-exactly-that.md)),
+and **not built**: the signatures below are the design, and the slices that build them
+may change their spelling, not what they hold. GNOME is the first user
+([gnome-screens.md](gnome-screens.md#selecting)). What it asks of the library is in
+[server.md](server.md#many-items-at-once).
+
+**The selection is the grid's.** A `GridModel` holds at most one, for the place or the
+search it shows.
+
+```rust
+pub struct GridState {
+    // …
+    /// `None` while nothing is being selected. `Some` with a count of 0 is the mode
+    /// with nothing selected yet.
+    pub selection: Option<SelectionState>,
+    /// In the Trash, for someone who may empty it: it holds items hidden from them.
+    pub unseen: bool,
+}
+
+pub struct SelectionState {
+    /// The items picked; or, with `everything`, the grid's count less those taken out.
+    pub count: u64,
+    /// Everything in the result is selected, less what was taken out again.
+    pub everything: bool,
+    /// The items of a range made over tiles that are not loaded are still being read.
+    pub reading: bool,
+    /// A range could not be read as the person made it, and was given up (rule 3).
+    /// True until the selection next changes.
+    pub range_lost: bool,
+    /// What acting on a selection of this size takes.
+    pub size: SelectionSize,
+    /// Whether the selected items are sensitive, as far as the grid knows.
+    pub sensitive: SelectedSensitive,
+    /// Rises with every change of what is selected: a list asks `selected_in` again.
+    pub version: u64,
+}
+
+pub enum SelectionSize {
+    /// The library answers the items it changed, so the change can be undone.
+    Fits,
+    /// "Everything", of more items than a request can name: it can be changed, and
+    /// cannot be undone. An app asks first.
+    BeyondUndo,
+    /// A set of more IDs than a request can name: it cannot be acted on.
+    TooMany,
+}
+
+pub enum SelectedSensitive {
+    None,
+    All,
+    /// Some are and some are not, or the grid does not know every item.
+    SomeOrUnknown,
+}
+
+pub struct GridItem {
+    // …
+    /// Only someone who sees sensitive items is ever given a sensitive one.
+    pub sensitive: bool,
+}
+
+#[uniffi::export]
+impl GridModel {
+    /// Begins selecting, with nothing selected. Changes nothing while a selection is.
+    pub fn begin_selecting(&self);
+    /// Ends it, and forgets what was selected.
+    pub fn end_selecting(&self);
+    /// Selects the tiles from `first` to `last`, or takes them out, beginning a
+    /// selection if there is none. Positions are the grid's own; folder tiles among
+    /// them are passed over.
+    pub fn select(&self, first: u64, last: u64, selected: bool);
+    /// Selects the tile if it is not selected, and takes it out if it is.
+    pub fn toggle(&self, position: u64);
+    /// Selects everything in the result.
+    pub fn select_all(&self);
+    /// The selected positions among `count` from `first`, as runs in order.
+    pub fn selected_in(&self, first: u64, count: u64) -> Vec<Run>;
+    /// The selection as it stands, to act on. `None` with nothing selected.
+    pub fn selected(&self) -> Option<Arc<Selected>>;
+}
+
+pub struct Run { pub first: u64, pub count: u64 }
+
+/// What a selection named when it was taken. It does not change with the grid.
+#[derive(uniffi::Object)]
+pub struct Selected { /* … */ }
+
+#[uniffi::export]
+impl Selected {
+    pub fn count(&self) -> u64;
+    /// Whether it names this item, as far as is known: an app dims the tiles on screen.
+    pub fn holds(&self, item: String) -> bool;
+}
+```
+
+**How it is held.**
+
+1. **As items.** Either a set of item IDs, or "everything" with a set of IDs taken
+   out. Positions are how an app says what a person pointed at; nothing is kept as a
+   position but a range whose items are not yet known (rule 3).
+2. **A loaded tile gives its ID at once.** `select` and `toggle` over loaded tiles
+   change the set in the call, and the state tells the listeners.
+3. **A range over tiles that are not loaded is read.** The core asks the library for
+   the IDs of those positions (`only=ids`, 10,000 at a time), at the positions and
+   with the snapshot of the grid as it stood at the call, less the departed before
+   them as any range is. Until they answer, the range is held as asked: `selected_in`
+   gives its positions as selected, `count` counts them, and `reading` is true. The
+   reads are carried through a reload and a new order, which they were asked before.
+   - **Its ends prove it.** Both ends of a range are tiles a person pointed at, so
+     they are loaded and the core holds their IDs. The IDs read must begin with the
+     one and end with the other. When they do not, the result moved between the call
+     and the read (another device's change, or this device's own through the viewer),
+     and the positions no longer name what was pointed at: the range is given up.
+     Its tiles that were loaded at the call stay selected, by rule 2; the rest are
+     not, and `range_lost` says so.
+   - **A read that fails** is tried again once, when the selection is acted on, at
+     the same positions and under the same proof. When it fails again the range is
+     given up in the same way and the command answers `NoAnswer`.
+   - **A tile taken out of a range still being read** is remembered by its ID, which
+     the tile gave when it loaded, and stays out when the read answers.
+4. **`selected_in`** answers from what the grid holds: with a set of IDs, the loaded
+   tiles whose item is in it and the ranges still being read; with everything, every
+   item's position but the loaded tiles taken out. It reads nothing and waits for
+   nothing, so a platform's list can ask it for every range it draws.
+5. **`count`** is the set's size and the positions still being read; or the grid's
+   item count less the IDs taken out. An item that left the result since it was
+   picked, by another device's doing, is still counted: the library passes it over
+   and the answer gives the number changed.
+6. **`sensitive`** is `All` or `None` when the selection is a set of IDs each picked
+   from a loaded tile and they agree, and `SomeOrUnknown` otherwise.
+7. **It lasts** through a reload, whoever asked for it, a new order, and a viewer
+   opened and closed over the grid. It ends with `end_selecting`, with a new search
+   text or scope, with the end of a search, and when the model is dropped.
+8. **Its size** is `TooMany` for a set of more IDs than a request can name
+   (`hoard_api::SELECTION_IDS`), the positions still being read counted; `BeyondUndo`
+   for "everything" in a grid of more items than that; `Fits` otherwise. "Everything"
+   with more IDs taken out than a request can name is `TooMany` too
+   ([decision 0119](../decisions/0119-a-change-of-more-items-than-a-request-can-name-asks-first-and-has-no-undo.md)).
+9. **What this device takes out of the result leaves the selection.** When a command
+   of this device on one item is answered well and takes an item out of the grid (as
+   [An item's state](#an-items-state) says an item leaves), that item's ID leaves the
+   set.
+10. **Everything means the grid as it was last read.** `selected()` of "everything"
+    takes the grid's place or search, its sort and its present snapshot, and for a
+    smart collection the query the grid was read by, so what the last reload brought
+    in is named and what was added since is not.
+
+**The commands** are the `ShellModel`'s, beside one item's, for the reason those are:
+a selection's action outlives the mode and the grid it was made in.
+
+```rust
+pub enum StateChange {
+    MoveToTrash, Restore, MarkTriaged, ReturnToInbox, MarkSensitive, MarkNotSensitive,
+}
+
+#[uniffi::export]
+impl ShellModel {
+    /// One request for the whole selection. Answers what the library changed.
+    pub async fn change_selected(
+        &self, of: Arc<Selected>, change: StateChange,
+    ) -> Result<Arc<Changed>, StateError>;
+    /// The opposite change, for exactly the items `changed` names. Answers how many
+    /// the library changed back. `Failed` for a `Changed` that cannot be undone.
+    pub async fn undo(&self, changed: Arc<Changed>) -> Result<u64, StateError>;
+    /// Asks the library to delete a selection of the Trash for good. Answers when the
+    /// library has taken the request: `ShellState::emptying` follows the work.
+    pub async fn delete_selected_for_good(&self, of: Arc<Selected>) -> Result<(), StateError>;
+    /// One item, marked sensitive or not.
+    pub async fn set_sensitive(&self, item: String, sensitive: bool) -> Result<(), StateError>;
+    /// Whether this device shows sensitive items: `PATCH /api/me/device`.
+    pub async fn show_sensitive(&self, show: bool) -> Result<(), StateError>;
+}
+
+/// What a change over a selection changed.
+#[derive(uniffi::Object)]
+pub struct Changed { /* … */ }
+
+#[uniffi::export]
+impl Changed {
+    pub fn count(&self) -> u64;
+    pub fn change(&self) -> StateChange;
+    /// False when the library changed more items than a request can name, and so
+    /// answered no list of them.
+    pub fn can_undo(&self) -> bool;
+}
+
+pub enum StateError {
+    // …
+    /// A selection of more IDs than a request can name. Nothing was sent.
+    TooMany,
+    /// `result_changed`: "everything" in a smart collection whose query is another now.
+    ResultChanged,
+}
+```
+
+- `change_selected` is `PATCH /api/items` with the selection and the change
+  ([server.md](server.md#many-items-at-once)); taken while a range is still being
+  read, it waits for those reads, and answers `NoAnswer` when one fails for the second
+  time (rule 3). A `Selected` whose size was `TooMany` is answered `TooMany` and
+  nothing is sent. `undo` is the
+  same operation with the opposite value and the IDs the library answered.
+  `delete_selected_for_good` is `POST /api/trash/delete`. `set_sensitive` is `PATCH
+  /api/items/{id}`.
+- **The rules of one item's commands hold** ([An item's state](#an-items-state),
+  rules 2 and 4 to 6): taken at the first poll and the core's from then, nothing shown
+  before the answer, nothing tried again, nothing kept. A `Selected` and a `Changed`
+  are the app's to keep for as long as it offers Try Again or Undo.
+- **In order.** A command over a selection is sent once every command taken before it
+  is answered, and those taken after it wait for it, so an undo follows what it undoes
+  and one item's command never overtakes a change that names it.
+- **The grids, with no viewer open,** reload at the notice, which carries this device,
+  and at a well answer, as for one item's command.
+- **A grid under an open viewer** keeps nothing departed for a change over a
+  selection: it meets it as another device's, sets `may_have_changed`, and catches up
+  when its viewer closes. The mode cannot be acted in while a viewer covers the grid,
+  so this is met only by an Undo or a Try Again pressed from the viewer, and by
+  another grid's selection. Ranges read under that viewer afterwards are shifted, as
+  for any change the core cannot place (issue #315).
+- **`set_sensitive`** follows one item's rules whole. An item marked sensitive by a
+  device that does not see sensitive items leaves every grid, and departs under an
+  open viewer as one moved to the Trash does; its viewer then reads `Gone`. For a
+  device that sees them nothing leaves: the tile and `ViewerItem::sensitive` (an
+  `Option<bool>`, as `in_inbox` is) follow the next read.
+- **`show_sensitive`** answers once the library has; the `me_changed` that follows
+  reads the account again and reloads every grid and count, as it does today.
+  `ShellState` gains `sensitive_granted` and `shows_sensitive`, from `GET /api/me`.
+- **`ShellState::emptying`** follows a selection's deletion as it follows an emptying:
+  both are `purge` jobs. When a `purge` job ends, well or not, the Trash's grid
+  reloads in place: its last batch may have held only items this device does not
+  see, whose notice never reaches it, and `GridState::unseen` is only as fresh as the
+  grid's last read ([server.md](server.md#grids)).
+- **A notice of many** (`items_changed` with `many`, [server.md](server.md#events))
+  names no item, so a grid cannot find its items "all loaded". A grid of a place it
+  names meets it as a notice whose items are not loaded: this device's own reloads
+  it in place, another's sets `may_have_changed`, as does this device's own under an
+  open viewer. A viewer reads its item again.
+
+**Edits over a selection** (designed by `design-gnome-selection-edits` on 2026-12-28,
+not built; [interaction.md](interaction.md#edits-over-a-selection),
+[server.md](server.md#many-items-at-once)).
+
+```rust
+#[uniffi::export]
+impl GridModel {
+    /// Keeps `SelectionState::summary` current while `keep` is true: an app asks
+    /// while it shows the details of the selection.
+    pub fn summarise_selection(&self, keep: bool);
+    /// Reads a summary that failed again, and with it the ranges whose read failed.
+    pub fn retry_summary(&self);
+}
+
+pub struct SelectionState {
+    // …
+    pub summary: SelectionSummaryState,
+}
+
+pub enum SelectionSummaryState {
+    /// Nobody asked, or nothing is selected.
+    None,
+    /// Being read for the first time, or again after the selection changed: what is
+    /// in common is not known.
+    Reading,
+    Ready { summary: SelectionSummary },
+    Failed { can_retry: bool },
+}
+
+pub struct SelectionSummary {
+    pub count: u64,
+    /// The tags every selected item carries, by name.
+    pub tags: Vec<DetailsTag>,
+    /// A row for each field a person sets, in the order of one item's details, without
+    /// the title and the description.
+    pub fields: Vec<SummaryField>,
+}
+
+pub struct SummaryField {
+    pub key: String,
+    /// `None` for a built-in field, which the app names, as in `DetailsField`.
+    pub name: Option<String>,
+    /// For a value every item shares: where it opens, as `DetailsField::link`.
+    pub link: Option<String>,
+    pub kind: FieldKind,
+    pub choices: Vec<String>,
+    pub held: Held,
+}
+
+pub enum Held { None, Same { value: DetailsValue }, Mixed }
+
+pub enum SelectionEdit {
+    AddTag { tag: TagToAdd },
+    RemoveTag { tag: i64 },
+    SetField { key: String, value: DetailsValue },
+    ClearField { key: String },
+}
+
+#[uniffi::export]
+impl ShellModel {
+    /// One request for the whole selection.
+    pub async fn edit_selected(
+        &self, of: Arc<Selected>, edit: SelectionEdit,
+    ) -> Result<Arc<Edited>, EditError>;
+    /// Reverses exactly what `edited` changed. Answers how many items it put back.
+    pub async fn undo_edit(&self, edited: Arc<Edited>) -> Result<u64, EditError>;
+}
+
+/// What an edit over a selection changed, with what it takes to reverse it.
+#[derive(uniffi::Object)]
+pub struct Edited { /* … */ }
+
+#[uniffi::export]
+impl Edited {
+    pub fn count(&self) -> u64;
+    /// The tag added or removed, as the library has it; `None` for a field.
+    pub fn tag(&self) -> Option<DetailsTag>;
+    pub fn can_undo(&self) -> bool;
+}
+```
+
+- **The summary** is `POST /api/items/summary` for `selected()`. It is read when it
+  is first asked for, and again when the selection changes, when an edit of this
+  device over a selection is answered, and at a notice that may have changed an item
+  (`items_changed` for the grid's place, `tags_changed`, a change of the library's
+  fields). One read is out at a time: a reason that comes while it is out starts one
+  more when it answers, and the answer of a read begun before the selection last
+  changed, or before an edit of this device was answered, is dropped. It waits for
+  the ranges still being read (rule 3); a range whose read failed makes it `Failed`,
+  and `retry_summary` reads that range again, under rule 3's proof and without giving
+  it up. While the selection is `TooMany` it is `None`.
+- **Its fields** are the library's answer joined with the fields the core knows: the
+  built-in ones, and the library's custom fields, which the grid reads when a summary
+  is first asked for and again when the library's fields change. While those cannot
+  be read the summary is `Failed`.
+- **`Reading` after `Ready`** only when the selection changed: a read for any other
+  reason keeps showing the summary it has until the new one answers, so the rows do
+  not empty under a person who is editing.
+- **`edit_selected`** is `PATCH /api/items` with the edit's change; `undo_edit` is the
+  opposite tag change for the items answered, or `restore` with the values answered.
+  They follow the rules of the commands above: in order with every other command,
+  nothing shown before the answer, nothing tried again. `EditError` is one item's
+  ([Editing an item](#editing-an-item)), with `TooMany` and `ResultChanged` added to
+  it as to `StateError`. An undo the library refuses because the tag, the field or
+  the choice is no more answers the error one item's edit answers for that, which
+  cannot be tried again.
+- **An edit does not end the selection** and takes nothing out of it. The grid
+  reloads in place at the answer, as for any change of this device; an item picked by
+  hand that the edit took out of the result stays in the set and is counted. Rule 9
+  is for a command on one item: the core cannot tell which of the items an edit
+  changed have left a search's result.
+- **`Edited`** is the app's to keep while it offers Undo. Above the limit on IDs
+  `can_undo` is false, as `Changed`'s is.
+
+**In the developer client:** `hoard-dev items-summary` and `items-edit` beside the
+others below. `hoard-dev items-change` and `trash-delete`, each taking
+IDs or a place with `--all` and `--except`, and `--ids` on its grid command.
+
+**What stays in the app:** the mode's look and its keys; which tile is the end of a
+range; the dimmed tiles; the toast, its Undo and the `Changed` it keeps; the questions
+that ask first.
 
 ## What stays out
 

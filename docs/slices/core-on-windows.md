@@ -58,6 +58,13 @@ the direct uses of `unix_socket` (`support`, `uploads`, `api_client`, `query`,
 `symlink_dir` and `symlink_file`. `reqwest_release.rs`'s socket test gets a pipe
 counterpart.
 
+### To settle when this is planned
+
+From the review of `server-on-windows` (2026-12-28): one instance waits at a time and
+`hoard_pipe::open` tries a busy pipe again every 10 ms, so N connections opened at once take
+about N x 10 ms. A grid's thumbnails open several. Decide whether more instances wait, or the
+first tries come sooner.
+
 ## Decisions made here
 
 The core's own connector, on hyper 1.13.1, hyper-util 0.1.22 and http-body-util 0.1.5

@@ -331,13 +331,48 @@ Checked by the orchestrator, 2026-12-28 (`finish-slice`):
 - Steps 1 to 4 done. CI's run 52270809973 on 909e6e16 passed every job; its `windows` log
   shows the tests each acceptance check names. The scope holds, the ffmpeg 9.1 fixes
   included, since the tests could not pass on the pinned build without them.
-- Independent review: running.
+- Independent review done (extra-large model, one pass): nothing high; its findings are
+  sorted below.
 - For "Not verified": a second Windows user; Windows 11 or a real desktop; ffmpeg found
   beside `hoard-server.exe`; the LGPL ffmpeg that ships; a power cut after a rename; a
   restart of two real server processes while a client lets go (tested on the listener).
 - To file: ffmpeg ended by Task Manager; Linux CI runs only ffmpeg 8.1; no
   `timeout-minutes` on the `windows` job.
 
+Dropped from the review, with why:
+
+- `invite` against a stopped server whose name a client still holds says the pipe is busy,
+  not that no server runs. Kept: a running server at its connection cap looks the same, and
+  "No server is running" would be wrong of it. Documented instead (fix 2).
+- The EXR and `webp_anim` changes are outside the plan's steps. Kept: the pinned ffmpeg
+  cannot pass the plan's conversion check without them.
+- `scratch::Unwritable` in the library's own dependencies follows `scratch`'s pattern; its
+  use on a file under a restore privilege does not arise, since CI runs from PowerShell.
+- Clients that connect at once are let in about 10 ms apart: for `core-on-windows`, in whose
+  draft it is written.
+
 ## Next step
 
-Sort the review's findings (`finish-slice`, step 5).
+The implementer fixes these, one round, then CI again. None is reviewed again.
+
+1. `local_endpoint/windows.rs`, `a_name_is_waited_for_while_a_client_lets_go_of_it`: its
+   negative half passes whatever the client holds, since the listener's own handles are not
+   closed until the runtime's driver has run. First wait, on a state and not a time, until
+   only the client's connection keeps the name (`GetNamedPipeHandleStateW`'s count of
+   instances is 1, say), then show the name is still refused.
+2. server.md, "On Windows": say what `invite` reports while a client still holds the name of
+   a server that has stopped (busy, after 5 seconds).
+3. `hoard_pipe::is_pipe` accepts `\\.\pipe\..\C:\file`, which Windows resolves to a file.
+   Refuse `\` and `/` after the prefix, with a test.
+4. The end of an answer when the process exits. `Server::shut_down` is set as soon as
+   tokio's `poll_shutdown` returns, which for a pipe does nothing, so a last write may still
+   be pending. Write a test on the real binary: an answer larger than the pipe's buffer, the
+   server told to stop, the client reading only after the server's process has ended; every
+   byte arrives, or the server waited for the client within its drain deadline. If it fails,
+   make `poll_shutdown` complete only when no write is pending, so that a client that does
+   not read is ended at the deadline as today. If that cannot be had from mio's and tokio's
+   public API, return with the question.
+5. `Listener::accept` logs an error every 100 ms while Windows goes on refusing: log the
+   first of a run of failures only.
+6. `changed-areas.sh`: `clippy.toml` sets `windows=true`; tooling.md's path filter says so.
+7. The `windows` job gets `timeout-minutes: 45`, since a hung test would hold it for hours.

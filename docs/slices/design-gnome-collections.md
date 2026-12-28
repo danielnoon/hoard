@@ -154,6 +154,41 @@ picture shows a menu during a drag, the details popover is drawn below the chips
 The owner approved the design on 2026-12-28 (written into `docs/design/README.md`).
 `finish-slice`: `mockups/options/` is absent; the review has not run yet.
 
+The review ran on 2026-12-28 (extra-large model, one pass). Findings, all open:
+
+1. Undo of a reorder cannot restore the order once the move renumbered neighbours
+   (`refile`'s `put`, `move_collections`' `restore` carry only the moved rows).
+2. The order of a hand-picked selection ("in the order they have in the grid") is held
+   by no layer.
+3. `place_items` promises to gather items already in the collection; `file` with
+   `before` passes them over; `move` refuses if `before` is one of the moved.
+4. `file_item` with `Filing::Move` is two requests, against decision 0130.
+5. `interaction.md` (about line 54) and `gnome-screens.md` "The row above the grid"
+   still say the top levels are not a place.
+6. `gnome-screens.md` sidebar: "When it is gone, All is chosen" against Delete going to
+   the Collections page.
+7. A drag from the Trash's grid is not excluded.
+8. A Shift-drop onto the origin collection, and Shift on a drop between tiles of
+   another collection, are unanswered.
+9. Plan step 7's two named questions (Undo after one item; a drop on the collection
+   shown) have no record.
+10. More than 500 selected collections: the screens say no limit, the server refuses.
+11. The question for several collections gives no count; failures' copy for several
+    collections is missing.
+12. Icons and Findings assert `folder-new` and `pan-down` are the theme's; Not
+    confirmed says unverified.
+13. Mockups: the path bar's last part is a plain label in `collections-drag` and
+    `collections-select`; `collections-narrow` panels 2 and 3 lack the fold button.
+14. `refile` names no `not_found`; no copy for an Undo that can no longer be done;
+    "at most `SELECTION_IDS` items" should say distinct items.
+15. A step with a scattered selection is undefined; `step_items`' request is unnamed;
+    a selected tile's menu does not list Move to Start and End.
+16. The mode with nothing selected: old text says folder tiles take no click.
+17. Roadmap: `gnome-collections-drag` needs `vm-select-collections`; `vm-collections`
+    does not name its developer-client commands.
+18. A collection dropped onto its present parent moves to the end; the chooser dims
+    that parent.
+
 ## Next step
 
 `finish-slice` from step 1: tick the checks, read CI on the head, run the review on the

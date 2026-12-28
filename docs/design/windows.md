@@ -410,8 +410,9 @@ built with the first screen.
 
 ## Building and checking
 
-Nothing Windows is built on the owner's machine: WinUI builds only on Windows, and the
-full check is CI's anyway. One `windows` job, on GitHub's Windows runner, run when a
+Windows code is built on Windows: WinUI builds nowhere else. CI is the check; the
+owner's virtual machine is where a session iterates before it pushes, and is never
+evidence ([tooling.md](tooling.md#the-windows-virtual-machine)). One `windows` job, on GitHub's Windows runner, run when a
 change can affect it
 ([decision 0085](../decisions/0085-the-windows-client-is-winui-3-in-c-sharp.md);
 [tooling.md](tooling.md#windows) has its paths). What it runs grows with the slices:
@@ -431,12 +432,13 @@ no Store extensions, so playback and the look of the real system are the owner's
 on a real machine. The server builds `image` with its `nasm` feature, so the runner
 needs the `nasm` program; whether it has one is unchecked.
 
-**Open, to put to the owner with the first Windows slice**: how a session checks
-Windows code before pushing, since nothing aimed at it runs locally and each try is a
-CI run. Two things were not asked: `cargo check --target x86_64-pc-windows-msvc` for
-one crate in the dev container, which downloads no Microsoft SDK but fails for a crate
-whose build compiles C; and keeping the app's C# logic in a plain .NET library whose
-tests run on Linux.
+**Before a push**, a session builds and tests the crates it changed in the owner's
+Windows virtual machine, once the `windows-vm` slice has built it
+([decision 0107](../decisions/0107-a-windows-virtual-machine-for-iterating.md)). Two
+things were not asked: `cargo check --target x86_64-pc-windows-msvc` for one crate in
+the dev container, which downloads no Microsoft SDK but fails for a crate whose build
+compiles C; and keeping the app's C# logic in a plain .NET library whose tests run on
+Linux.
 
 **Proposed**, for when there are screens: a smoke test that drives the app with FlaUI
 (5.0.0 seen, MIT) and uploads screenshots; whether a runner has a desktop to capture is
@@ -459,7 +461,6 @@ the GNOME app follows alongside Android's, in M4.
 | How the server is told to stop; the pipe, to [its requirements](#the-local-pipe) | `server-on-windows` |
 | What happens when the app and a library are of different versions: the Store updates a friend's app on its own schedule and cannot go back, and a library it hosts is migrated by whatever the Store installs | Not scheduled; before the first release to friends |
 | Whether a library should outlive its app | Issue #322 |
-| How a session checks Windows code before pushing | The owner, with the first Windows slice |
 | Whether the app is kept able to run outside the Store's package | The owner, after the trial submission |
 | The lowest Windows 11 release; Native AOT | The first slice that builds the app |
 | The tray icon's library, the credential store's crate, the smoke test's library | Asked of the owner by the slice that adds each |

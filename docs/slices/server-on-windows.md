@@ -326,6 +326,18 @@ Differs from the plan:
   decoder's `-apply_trc` is gone.
 - The job's tests run from PowerShell, not bash.
 
+Checked by the orchestrator, 2026-12-28 (`finish-slice`):
+
+- Steps 1 to 4 done. CI's run 52270809973 on 909e6e16 passed every job; its `windows` log
+  shows the tests each acceptance check names. The scope holds, the ffmpeg 9.1 fixes
+  included, since the tests could not pass on the pinned build without them.
+- Independent review: running.
+- For "Not verified": a second Windows user; Windows 11 or a real desktop; ffmpeg found
+  beside `hoard-server.exe`; the LGPL ffmpeg that ships; a power cut after a rename; a
+  restart of two real server processes while a client lets go (tested on the listener).
+- To file: ffmpeg ended by Task Manager; Linux CI runs only ffmpeg 8.1; no
+  `timeout-minutes` on the `windows` job.
+
 ## Next step
 
-The orchestrator checks and reviews the slice (`finish-slice`).
+Sort the review's findings (`finish-slice`, step 5).

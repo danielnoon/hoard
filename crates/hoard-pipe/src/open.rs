@@ -79,7 +79,11 @@ pub fn is_busy(error: &io::Error) -> bool {
 pub fn cancel(client: &Client) {
     // SAFETY: the client's handle is open while it is borrowed, and null means everything in
     // progress on it. What is cancelled still completes, and its memory is kept until then.
-    // Fails only when nothing is in progress.
+    // There is nearly always something to cancel, since mio keeps a read in progress, and a
+    // failure changes nothing: the client is dropped all the same.
+    //
+    // mio 1.2.5 asserts in debug builds that a write that failed moved no bytes (its
+    // `write_done`), as a cancelled one had not in CI. Check a mio upgrade against it.
     unsafe { CancelIoEx(client.as_raw_handle(), null()) };
 }
 

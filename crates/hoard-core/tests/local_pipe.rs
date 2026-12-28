@@ -54,7 +54,8 @@ async fn is_answered(expected: PipeServer) {
         server.write_all(answer).await.unwrap();
         server
     };
-    let (response, _server) = tokio::join!(ask(&name, expected), serve);
+    let (response, server) = tokio::join!(ask(&name, expected), tokio::time::timeout(HANG, serve));
+    let _server = server.expect("the client asked");
     let response = response.unwrap();
     assert_eq!((response.head.status, response.body), (200, b"ok".to_vec()));
 }
@@ -83,16 +84,21 @@ async fn the_pipe_of_another_process_is_connect_and_is_sent_nothing() {
         .spawn()
         .unwrap();
     let _input = other.stdin.take();
-    let error = ask(&name, PipeServer::Process(OwnedHandle::from(other)))
-        .await
-        .unwrap_err();
-    assert!(matches!(error, HttpError::Connect { .. }), "{error:?}");
     let mut read = Vec::new();
-    let mut server = listener.accept().await;
-    // An end and an error are both an end.
-    let _ = tokio::time::timeout(HANG, server.read_to_end(&mut read))
-        .await
-        .expect("the client ended the connection");
+    let serve = async {
+        let mut server = listener.accept().await;
+        // An end and an error are both an end.
+        let _ = server.read_to_end(&mut read).await;
+    };
+    // Together and the server first, so that its end is waiting when the client connects, and
+    // would read what the client sent.
+    let (served, answer) = tokio::join!(
+        tokio::time::timeout(HANG, serve),
+        ask(&name, PipeServer::Process(OwnedHandle::from(other)))
+    );
+    let error = answer.unwrap_err();
+    assert!(matches!(error, HttpError::Connect { .. }), "{error:?}");
+    served.expect("the client connected and ended the connection");
     assert_eq!(read, b"");
 }
 
@@ -136,7 +142,9 @@ async fn a_request_given_up_on_while_it_is_written_ends_its_connection_though_no
     };
     let call = tokio::spawn(async move { client.send(request, HANG).await });
     // The rest of the write is in progress from here on.
-    let (mut server, _) = next_head(&mut listener).await;
+    let (mut server, _) = tokio::time::timeout(HANG, next_head(&mut listener))
+        .await
+        .expect("the client asked");
     call.abort();
     assert!(call.await.unwrap_err().is_cancelled());
     let ended = async {

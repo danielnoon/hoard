@@ -164,6 +164,34 @@ Approved by the owner, 2026-12-28. Every step is built, the documents included.
   waited its 60 seconds in that run. The core's connection now cancels what is in progress
   when it is dropped.
 
+Checked by the orchestrator, 2026-12-28 (`finish-slice`): CI's run 52363605887 on 7e143689
+passed every job, its `windows` job 1,952 tests, with 37 contract cases over TCP and 36 over
+the pipe. Scope and design files hold. `cancel` is kept: without it a check of the contract
+(a cancel closes the connection) does not hold over a pipe.
+
+Independent review done (extra-large model, one pass): three findings, all low.
+
+- To an issue: a pipe takes a write whole, so hyper may put a connection back in its pool
+  while a body answered early is still in flight on it.
+- Dropped: the abort test is backed by the contract's cancel cases, as the review says; a
+  raw space in a URL is `Unexpected` where reqwest encodes it, which no caller sends; the
+  name of `reqwest_release.rs`.
+
+For "Not verified": the fixes below are not reviewed again; another Windows user's pipe;
+Windows 11; a server restarted under a supervisor; many connections at once; whether the
+symlink tests made links on the runner.
+
 ## Next step
 
-Read CI's run on the last commit, then the orchestrator's check and review.
+The implementer fixes these, in `tests/local_pipe.rs` and one comment, commits and does not
+push: the orchestrator merges `main` and pushes once.
+
+1. `the_pipe_of_another_process_is_connect_and_is_sent_nothing`: accept while the client asks
+   (`tokio::join!`), so that the server's end is connected while the client lives and would
+   read what it sent.
+2. Bound the waits that have none with `HANG`: `listener.accept()` there, the server's half
+   of `is_answered`, and `next_head` in the last test.
+3. `hoard_pipe::cancel`'s comment: mio 1.2.5 asserts in debug builds that a write which failed
+   moved no bytes (`write_done`), which a cancelled one satisfied in CI; a mio upgrade is
+   checked against it. Its last sentence, on when it fails, is corrected: mio keeps a read in
+   progress, so there is nearly always something to cancel, and a failure changes nothing.

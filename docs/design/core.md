@@ -993,6 +993,224 @@ IDs or a place with `--all` and `--except`, and `--ids` on its grid command.
 range; the dimmed tiles; the toast, its Undo and the `Changed` it keeps; the questions
 that ask first.
 
+### Collections
+
+Designed for every app by `design-gnome-collections` on 2026-12-28
+([interaction.md](interaction.md#collections), decisions
+[0129](../decisions/0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md)
+to [0142](../decisions/0142-the-chooser-of-collections-can-make-one.md)), and **not
+built**: the signatures below are the design, and the slices that build them may
+change their spelling, not what they hold. GNOME is the first user
+([gnome-screens.md](gnome-screens.md#collections)). What it asks of the library is in
+[server.md](server.md#arranging-and-filing-many). `make_collection` and
+`collection_tree` are built, and are what the New Collection form, the chooser and
+the details' popover use.
+
+**Filing** is the `ShellModel`'s, for the reason a selection's commands are: a
+`Selected` outlives its grid, and a drag hands one back after the place has changed.
+
+```rust
+pub enum Filing {
+    /// Into a regular collection, at its end.
+    Add { into: i64 },
+    /// Into one and out of another, as one change.
+    Move { into: i64, out_of: i64 },
+    Remove { out_of: i64 },
+}
+
+#[uniffi::export]
+impl ShellModel {
+    /// One request for the whole selection. Answers what the library changed.
+    pub async fn file_selected(
+        &self, of: Arc<Selected>, filing: Filing,
+    ) -> Result<Arc<Filed>, FilingError>;
+    /// One item, from its tile.
+    pub async fn file_item(&self, item: String, filing: Filing)
+        -> Result<Arc<Filed>, FilingError>;
+    /// Reverses exactly what `filed` did, a reorder included: takes out what was
+    /// added, and puts back in its place what was taken out or moved. Answers how
+    /// many items it changed.
+    pub async fn undo_filing(&self, filed: Arc<Filed>) -> Result<u64, FilingError>;
+}
+
+/// What a filing or a reorder changed, with what it takes to reverse it.
+#[derive(uniffi::Object)]
+pub struct Filed { /* … */ }
+
+#[uniffi::export]
+impl Filed {
+    /// The items added, taken out or moved.
+    pub fn count(&self) -> u64;
+    pub fn can_undo(&self) -> bool;
+}
+
+pub enum FilingError {
+    NoLibrary, NoAnswer, NotAllowed,
+    /// A collection named is no more.
+    CollectionGone,
+    /// The item is gone, for one item's filing.
+    Gone,
+    TooMany, ResultChanged,
+    /// Not where an order can be changed, or the library refused it.
+    Refused,
+    Failed,
+}
+```
+
+- `file_selected` is `PATCH /api/items` with `file` or `unfile`; `file_item` is
+  `PATCH /api/collections/{id}/items`, twice in order for a `Move`; `undo_filing` is
+  `refile` with what was answered. They follow the rules of
+  [a selection's commands](#a-selection): in order with every other command, nothing
+  shown before the answer, nothing tried again, waiting for ranges still being read.
+- **`Filing::Add` does not end the selection** and takes nothing out of it, as an
+  edit does not. `Remove` and `Move` are the app's to end the mode for. The grids
+  reload in place at the answer.
+- **The viewer** files the item it shows: `ItemViewer::file(collection: i64)` and
+  `unfile(collection: i64)`, by the rules of [an edit](#editing-an-item): sent in the
+  order made, the item read again after each, an edit already given carried through
+  a step. `Details::collections` holds only regular collections, as the library
+  answers them, so no `DetailsCollection` says whether it is smart (issue #241).
+
+**An order changed by hand** is the grid's, which knows the neighbours.
+
+```rust
+pub enum Step { Earlier, Later, ToStart, ToEnd }
+
+#[uniffi::export]
+impl GridModel {
+    /// In a regular collection's grid, in its own order and with no search: puts
+    /// the items of `of` side by side before the item at `before`, or at the end,
+    /// filing those that are not in the collection. `Refused` anywhere else, and
+    /// for "everything".
+    pub async fn place_items(&self, of: Arc<Selected>, before: Option<u64>)
+        -> Result<Arc<Filed>, FilingError>;
+    /// The selected items, or with none selected the item at `position`, one step.
+    pub async fn step_items(&self, position: u64, step: Step)
+        -> Result<(), FilingError>;
+    /// The same for the collections among this place's children.
+    pub async fn place_children(&self, collections: Vec<i64>, before: Option<u64>)
+        -> Result<Arc<Moved>, CollectionError>;
+    pub async fn step_children(&self, position: u64, step: Step)
+        -> Result<(), CollectionError>;
+}
+```
+
+- **Shown at once.** The loaded tiles take their new places at the call; the grid
+  reloads in place at the answer, and at a refusal, which puts them back.
+- A step moves the block past one neighbour that is not in it; `Earlier` at the start
+  and `Later` at the end change nothing and ask nothing. The neighbour is a loaded
+  tile, since the focus is beside it; `ToStart` reads the first item when it is not
+  loaded.
+- `place_items` is `PATCH /api/collections/{id}/items` with `move` for a selection of
+  this grid, and `PATCH /api/items` with `file` and `before` for one made elsewhere.
+  `place_children` moves collections that are this place's children among
+  themselves, and brings in those that are not.
+
+**A collection's commands** are the `ShellModel`'s, beside `make_collection`.
+
+```rust
+pub struct CollectionInfo {
+    pub id: i64,
+    pub name: String,
+    pub kind: CollectionKind,
+    /// The names above it, from the top level.
+    pub path: Vec<PathStep>,
+    /// How many collections are inside it, at every depth.
+    pub collections_inside: u64,
+}
+
+#[uniffi::export]
+impl ShellModel {
+    /// Read from the library, for the question before a deletion.
+    pub async fn collection(&self, id: i64) -> Result<CollectionInfo, CollectionError>;
+    pub async fn rename_collection(&self, id: i64, name: String)
+        -> Result<(), CollectionError>;
+    /// Into a regular collection, or to the top level with `None`; before the
+    /// sibling `before`, or at the end.
+    pub async fn move_collections(
+        &self, collections: Vec<i64>, into: Option<i64>, before: Option<i64>,
+    ) -> Result<Arc<Moved>, CollectionError>;
+    /// Puts each back where it was.
+    pub async fn undo_move(&self, moved: Arc<Moved>) -> Result<(), CollectionError>;
+    pub async fn delete_collections(&self, collections: Vec<i64>)
+        -> Result<(), CollectionError>;
+}
+
+/// Where each collection moved was, to put it back.
+#[derive(uniffi::Object)]
+pub struct Moved { /* … */ }
+
+pub enum CollectionError {
+    NoLibrary, NoAnswer, NotAllowed,
+    /// As `make_collection` finds it, before anything is sent.
+    InvalidName { problem: NameProblem },
+    /// A sibling has the name, where the collection is or would be: `named` is the
+    /// collection it was refused for.
+    NameTaken { named: String },
+    /// The collection, or the one it was to go into, is no more.
+    Gone,
+    /// Into itself, into a collection inside it, or into a smart one.
+    Refused,
+    Failed,
+}
+```
+
+- They are `PATCH /api/collections/{id}` for a rename, `PATCH /api/collections` for a
+  move and its undo, and `POST /api/collections/delete`. Each answers once the
+  library has; the shell's top-level collections and every grid of collections
+  follow the `collections_changed` that the library then sends, as they do today.
+- A grid whose place was deleted fails as a place that is not found does; an app
+  that deleted it shows another place first.
+
+**A selection of collections** is the grid's too
+([decision 0138](../decisions/0138-folder-tiles-of-collections-can-be-selected.md)).
+
+```rust
+pub enum Selecting { Nothing, Items, Collections }
+
+pub struct SelectionState {
+    // …
+    /// What the selection holds. `count` counts that kind.
+    pub holds: Selecting,
+}
+
+#[uniffi::export]
+impl GridModel {
+    /// As `select` and `toggle`, over this place's children, which must be
+    /// collections. Changes nothing while items are selected, as `select` and
+    /// `toggle` change nothing while collections are.
+    pub fn select_children(&self, first: u64, last: u64, selected: bool);
+    pub fn toggle_child(&self, position: u64);
+    pub fn selected_children_in(&self, first: u64, count: u64) -> Vec<Run>;
+    /// The collections selected, in the grid's order.
+    pub fn selected_collections(&self) -> Vec<i64>;
+}
+```
+
+- It is a set of collection IDs. `holds` goes back to `Nothing` when the last thing
+  is taken out. `select_all` selects every collection among the children while
+  `holds` is `Collections`, or while it is `Nothing` in a place with no items; every
+  item otherwise.
+- Children that a range or `select_all` covers and that are not loaded are read
+  first, a page at a time, with `reading` true meanwhile. Nothing here is
+  "everything": the set is always the IDs.
+- A collection that leaves the children (deleted or moved, by any device) leaves the
+  selection when the children are read again. The rest of rule 7 holds: it lasts
+  through a reload and ends with a search and with the model.
+- `size`, `sensitive` and `summary` are of a selection of items; for collections they
+  are `Fits`, `None` and `None`.
+- Tags are never selected: `select_children` in a tag's grid, or at the top level of
+  tags, changes nothing.
+
+**In the developer client:** `hoard-dev items-file` (with `--out-of` and `--before`),
+`items-unfile`, `collections-move`, `collections-delete` and `collection-rename`,
+beside the collection commands it has.
+
+**What stays in the app:** the drag, its picture and its targets, and the `Selected`
+or the collection IDs it carries; the half-second a drag rests; where between two
+tiles a drop lands, as a position; the chooser and its tree; the toasts with the
+`Filed` or `Moved` they keep; the questions.
+
 ## What stays out
 
 - **Rendering and navigation.** Each UI owns its screens, routes and lifecycle.

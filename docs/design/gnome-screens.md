@@ -14,10 +14,10 @@ keyboard, focus, every state, the icons and the starting copy.
   shows the layout, the copy and what each icon stands for. Its pixels are not a
   specification: the widgets named here are.
 - M3's areas arrive here as their design slices are approved. The first is
-  [Selecting](#selecting), with marking items sensitive: designed, and not built. For
+  [Selecting](#selecting), with marking items sensitive, and the second
+  [Collections](#collections): designed, and not built. For
   the others the screens leave room as
-  [interaction.md](interaction.md#every-area-of-v1) lays them out, and the two M3
-  pictures in `mockups/gnome/` belong to that file.
+  [interaction.md](interaction.md#every-area-of-v1) lays them out, and the picture `m3-tags` in `mockups/gnome/` belongs to that file.
 
 ## Reading this file
 
@@ -108,6 +108,9 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   section holds one item, "New Collection" with `list-add-symbolic`, which opens the
   same dialog as the plus and is not a place; with it the heading and its plus draw
   too, and it goes when the first collection exists (owner, 2026-12-16, issue #142).
+  From M3 the heading leads to [the Collections page](#the-collections-page), and a
+  collection's row has [a menu](#a-collections-menu) and takes
+  [what is dragged onto it](#dragging), as the Trash's row does.
 - Choosing the place a search is in goes to that place's top level as a visit, leaving
   the search in Back (owner, 2026-12-11).
 - The sidebar scrolls as a whole when the collections outgrow it. A name too long for
@@ -122,7 +125,8 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   changes, All is chosen. The Trash's row goes when the user's role no longer lets
   them see it, and All is chosen if the Trash was.
 - `drag-motion-activate` is off: a drag held over a row does not change place, because
-  in M2 the whole window is one drop target.
+  in M2 the whole window is one drop target. M3 turns it on
+  ([Dragging](#dragging)).
 - **Foot:** upload progress, only while there is any, in the bottom bar of the
   sidebar's `AdwToolbarView`, as Files does ([Progress](#progress)).
 
@@ -138,7 +142,7 @@ In order ([library](mockups/gnome/library.png) (4 to 6)):
 | Upload progress, only under 700 sp and while files are added | `GtkMenuButton` holding a ring the app draws (`progress_widgets.rs`) | "Adding Files" |
 | Search, as the header's title widget | Custom entry ([Search](#search)); under 500 sp, and in the Trash at any width, an `AdwWindowTitle` with the place's name | |
 | Search button, only under 500 sp | `GtkToggleButton` | `system-search-symbolic`, "Search" |
-| Select Items, at 500 sp and wider, for someone who may act on a selection; not in the top level of Tags or of collections (M3, [Selecting](#selecting)) | `GtkButton` | `selection-mode-symbolic`, "Select Items" |
+| Select Items, at 500 sp and wider, for someone who may act on a selection; not in the top level of Tags (M3, [Selecting](#selecting)) | `GtkButton` | `selection-mode-symbolic`, "Select Items" |
 | View options | `GtkMenuButton` | `view-sort-descending-symbolic`, "View Options" |
 | Window controls | The header bar's own | |
 
@@ -275,7 +279,9 @@ count is at the row's start ([The Trash](#its-grid)).
 
 - **Path bar**, at its start ([collection](mockups/gnome/collection.png) (2)): custom,
   a box of flat buttons with `go-next-symbolic` between them, one per place from the
-  top-level place to this one. The last is the place shown and does nothing. When the
+  top-level place to this one. The last is the place shown and does nothing. From M3 a
+  collection's path begins with "Collections", and its last part is
+  [the collection's menu](#a-collections-menu). When the
   path is wider than its room, its first parts fold into one button, "…", tooltip
   "Parent Places", that opens them as a menu; the place shown and its parent always
   stay ([path-and-order](mockups/gnome/path-and-order.png) (1)).
@@ -319,13 +325,14 @@ count is at the row's start ([The Trash](#its-grid)).
 | Copy the focused item | Ctrl+C |
 | Move the focused item to the Trash; in the Trash, for an admin, delete it for good, after asking | Delete |
 | Mark the focused item as triaged, in the Inbox | Ctrl+M |
-| Up to the parent place (none at a top-level collection, All, the Inbox or Tags) | Alt+Up |
+| Up to the parent place (none at a top-level collection, All, the Inbox or Tags; from M3 a top-level collection goes up to [the Collections page](#the-collections-page)) | Alt+Up |
 | Back, forward | Alt+Left, Alt+Right |
 | Search here; search everywhere | Ctrl+F, or typing; Shift+Ctrl+F |
 | Reload | F5 or Ctrl+R |
 | Larger, smaller tiles | Ctrl+Plus, Ctrl+Minus |
 | Add files; add with options; a new collection | Ctrl+O; Shift+Ctrl+O; Shift+Ctrl+N |
 | Paste files or a picture | Ctrl+V |
+| Move the focused tile along a collection's order; rename or delete the focused collection (M3, [Collections](#collections)) | Ctrl+Shift with Left, Right, Home or End; F2; Delete |
 
 - Focus is a ring around the tile ([tile-menu](mockups/gnome/tile-menu.png) (1)), shown
   when the keyboard is used. Tab moves between the sidebar, the header and the grid,
@@ -350,6 +357,8 @@ A `GtkPopoverMenu` at the pointer, or at the tile when opened from the keyboard
 | Copy (Ctrl+C) | Puts the item on the clipboard: an image as a picture and as a file, anything else as a file |
 | Open in Another App… | Hands the file Hoard shows to the system's app chooser |
 | Open Original in Another App… | Only for an item whose file the library converted ([server.md](server.md#formats)): hands the original, as it was added, to the app chooser |
+| Add to Collection… (M3) | For someone who may edit items, not in the Trash: [the chooser](#the-chooser), for this item |
+| Remove From Collection; Move to Start, Move to End (M3) | In a regular collection's grid, for someone who may edit items: [Filing](#filing-items-without-a-drag), [Reordering](#reordering) |
 | Mark as Triaged (Ctrl+M) | In a section of its own with the next, for someone who may triage, and only in the Inbox or a search of it: takes the item out of the Inbox ([An item's state](#an-items-state)) |
 | Mark as Sensitive, or Mark as Not Sensitive (M3) | For someone who may triage, between those two: [Marking sensitive](#marking-sensitive) |
 | Move to Trash (Delete) | For someone who may triage: moves the item to the Trash |
@@ -363,7 +372,7 @@ Select stays last.
   and removed when Hoard quits. Copy copies what Hoard shows, never the original. A fetch that takes more than a second shows a toast that stays,
   "Getting “hands-ref-07.png”…" with "Cancel". Then Copy says "Copied to clipboard" in
   a toast; a fetch that failed says "Couldn't get the file".
-- A folder tile's menu has Open alone. M3 adds a folder's actions to it, and makes an
+- A folder tile's menu has Open alone. M3 adds [a collection's actions](#a-collections-menu) to it, and makes an
   item's act on the selection when it is opened on a selected tile
   ([The tile's menu and the keys while selecting](#the-tiles-menu-and-the-keys-while-selecting)).
 
@@ -1028,7 +1037,7 @@ the role change; a field renamed keeps its row, which moves to its place with it
 |---|---|
 | (no heading) | An `AdwPreferencesGroup` of two rows that are always there: [Title and Description](#title-and-description) (1) |
 | Tags | [The tag entry](#tags-in-the-details), always there (2) |
-| Collections | As in the other form: chips that go to their place, left out when the item is in no collection (3). Filing an item is M3's |
+| Collections | As in the other form: chips that go to their place, left out when the item is in no collection (3). From M3 it is always there, with a plus and a × on each chip ([Filing from the details](#filing-from-the-details)) |
 | Fields | An `AdwPreferencesGroup` with [a row for every field](#a-row-for-each-type-of-field), set or not: Rating, Artist, Album, Source, Created, each custom field by its name, then Added and Changed, which nobody edits (4, 5) |
 | File | As in the other form |
 
@@ -1725,9 +1734,12 @@ Out of the mode a click opens an item, as in M2. Any of these begins selecting:
 | The tile's menu, Select | That tile is selected. A long press opens the menu on a touch screen, so this is the way in by touch at any width ([selection-narrow](mockups/gnome/selection-narrow.png) (3)) |
 | The header's Select Items button, at 500 sp and wider ([selection-actions](mockups/gnome/selection-actions.png) (1)) | The mode begins with nothing selected |
 
-- A folder tile takes none of these: Ctrl+click and Shift+click on one do nothing, a
+- A tag's folder tile takes none of these: Ctrl+click and Shift+click on one do nothing, a
   rubber band and a range pass over it, and its menu has no Select. At the top level of
-  Tags and of collections, where there are only folder tiles, nothing begins selecting.
+  Tags, where there are only folder tiles, nothing begins selecting. A collection's
+  folder tile is selected among its own kind
+  ([Selecting collections](#selecting-collections)), and what this section says of a
+  folder tile holds for it while items are selected.
 - **It ends** with Escape, with Cancel in the header, when an action of the action
   bar or of a selected tile's menu is taken (an
   [edit in the details](#the-details-of-a-selection) does not end it), with a
@@ -1812,7 +1824,8 @@ The content header shows these and nothing else
 - **The rubber band** is the grid view's own (`enable-rubberband`), and scrolls the
   grid when it reaches an edge. It begins only where there is no tile: in a gap, in
   the margin, or beneath the last row. A drag that begins on a tile does nothing here,
-  and is kept for dragging items into a collection (`design-gnome-collections`). A
+  and is kept for [dragging](#dragging), which selects the tile and carries the
+  selection. A
   touch screen has no rubber band: a drag there scrolls.
 - **Looking at an item** opens the viewer over the grid as always, on Enter and a
   middle click. Coming back, the mode and the selection are as they were. What the
@@ -1861,8 +1874,10 @@ nothing is selected.
   labelled "Details" at 500 sp and wider, tooltip "Details (F9)" ([selection-details](mockups/gnome/selection-details.png) (10)). It shows and hides
   [the details of the selection](#the-details-of-a-selection), and unlike the bar's
   other buttons it is available with nothing selected.
-- The bar is where the later designs put their actions: filing into a collection,
-  combining and playing. They are not drawn here.
+- Add to Collection… and, in a regular collection, Remove From Collection are at the
+  bar's start ([Filing items without a drag](#filing-items-without-a-drag)).
+- The bar is where the later designs put their actions: combining and playing. They
+  are not drawn here.
 - The bar takes the grid's lowest 46 sp. The grid scrolls a focused tile clear of it,
   and a toast shows above it.
 
@@ -1871,7 +1886,8 @@ nothing is selected.
 - **Opened on a selected tile, the menu acts on the selection**
   ([selection-actions](mockups/gnome/selection-actions.png) (3)) and holds what the
   action bar and More Actions hold, with their keys: Mark as Triaged (Ctrl+M) where it
-  is offered, Mark as Sensitive, Mark as Not Sensitive, Move to Trash (Delete); in the
+  is offered, Add to Collection… and Remove From Collection where they are, Mark as
+  Sensitive, Mark as Not Sensitive, Move to Trash (Delete); in the
   Trash, Restore and, for an admin, Delete Permanently… (Delete). Open, Details, Copy
   and the two Open in Another App entries are not there: they are one item's.
 - **Opened on a tile that is not selected**, in the mode or out of it, it acts on that
@@ -2000,7 +2016,9 @@ the width that is left.
 - There is no Title and no Description, no Collections, no Added or Changed and no
   File section: the first two are one item's
   ([decision 0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)),
-  filing is `design-gnome-collections`', and the rest describe one item.
+  a selection is filed from the action bar
+  ([decision 0129](../decisions/0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md)),
+  and the rest describe one item.
 - **Only what every item has in common shows**
   ([decision 0121](../decisions/0121-the-details-of-a-selection-show-only-what-every-item-has-in-common.md)).
   With one item selected that is everything it has, and the pane is still this one.
@@ -2427,6 +2445,8 @@ makes nothing in the library.
   2026-12-16). Text on the clipboard does nothing in M2.
 - An open dialog takes neither, except Add With Options, which gathers what is dropped
   or pasted onto it.
+- From M3 a collection under the pointer takes the files, and the overlay is a bar at
+  the content's foot ([Dragging](#dragging)).
 
 ### Where they go
 
@@ -2584,8 +2604,9 @@ resumes them when Hoard is next opened. The upload list is in memory only.
 ## Making a collection
 
 Pictures: [new-collection](mockups/gnome/new-collection.png). In M2 a collection can be
-made and filled; renaming, moving, deleting, reordering and smart collections are M3's
-([decision 0031](../decisions/0031-gnome-design-changes-three-points.md)).
+made and filled ([decision 0031](../decisions/0031-gnome-design-changes-three-points.md));
+renaming, moving, deleting and reordering are designed under
+[Collections](#collections), and smart collections by `design-gnome-search-building`.
 
 - **From the sidebar's plus:** always a top-level collection.
 - **From the add menu, or Shift+Ctrl+N:** inside the regular collection being shown; at
@@ -2606,6 +2627,461 @@ made and filled; renaming, moving, deleting, reordering and smart collections ar
 - If the dialog is closed while the library is asked, the collection is still made and
   is not shown. Inside a collection whose own name is not read yet, the line under the
   heading says "In this collection".
+
+## Collections
+
+Pictures: [collections-page](mockups/gnome/collections-page.png),
+[collections-drag](mockups/gnome/collections-drag.png),
+[collections-reorder](mockups/gnome/collections-reorder.png),
+[collections-chooser](mockups/gnome/collections-chooser.png),
+[collections-dialogs](mockups/gnome/collections-dialogs.png),
+[collections-select](mockups/gnome/collections-select.png),
+[collections-details](mockups/gnome/collections-details.png),
+[collections-narrow](mockups/gnome/collections-narrow.png).
+
+Filling, arranging, renaming and deleting collections. The rules every app shares are
+in [interaction.md](interaction.md#collections) (owner, 2026-12-28, decisions
+[0129](../decisions/0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md)
+to [0142](../decisions/0142-the-chooser-of-collections-can-make-one.md)). **Designed by
+`design-gnome-collections`, and not built**: nothing here has been seen with the real
+widgets, and [Not confirmed](#not-confirmed) lists what the design leans on without a
+source. [Making a collection](#making-a-collection) is M2's and built.
+
+| What | Who |
+|---|---|
+| Filing items into a regular collection, taking them out, reordering them | May edit items (`edit_items`) |
+| Renaming, moving, nesting, reordering and deleting collections, and selecting them | May arrange collections (`arrange_collections`) |
+| Making a collection, from the chooser too | May make one (`create_tags_and_collections`) |
+
+Today an editor and an admin may do all three and a viewer none; each part below is
+absent for a role that may not do it.
+
+A smart collection is renamed, moved, reordered and deleted as a regular one is. It
+holds no collection and takes no item: nothing is dropped on it or filed into it, and
+it is not in the chooser. Making one and changing its search are
+`design-gnome-search-building`'s.
+
+### The Collections page
+
+([collections-page](mockups/gnome/collections-page.png)) The top level of collections
+is a place of the window from M3
+([decision 0134](../decisions/0134-the-top-level-collections-have-a-page.md)): a grid
+of folder tiles, one for each top-level collection, in the library's order, and no
+items (3, 4). It is the core's `Place::Collections`.
+
+- **The way there** is the sidebar's "Collections" heading (1): a click on it shows
+  the page. While the page is shown no sidebar row is selected, and the heading is
+  drawn as a selected row is. `AdwSidebar` draws a section's heading as a label that
+  takes no click ([Findings](#findings-this-rests-on)), so the heading is to be a flat
+  button of the app's own in the section's `suffix`, beside the plus, with the
+  section's own title left empty. **Nobody has seen that lay out.** The slice that
+  builds the page confirms it first; where it cannot be done cleanly the way there is
+  a first row of the section, "All Collections" with `collection-symbolic`, and the
+  slice comes back to the owner.
+- **The path bar** of every collection begins with "Collections", which goes to the
+  page, and Alt+Up from a top-level collection goes there too. On the page the row
+  above the grid holds "Collections" alone at its start and "8 collections" at its end
+  (2).
+- **The header** is the content header of any place. A search started here looks
+  everywhere and has no scope switch
+  ([interaction.md](interaction.md#places)). View Options offers the tile size alone:
+  the order is the library's.
+- **With no collections** the page is an `AdwStatusPage`, `collection-symbolic`: "No
+  Collections", "Collections group items in an order you choose", and for someone who
+  may make one a pill button "New Collection…".
+- The sidebar keeps its rows for the top-level collections: they are the quick way to
+  each, and the page is where they are dragged.
+
+### A collection's menu
+
+One menu, in three places: a sidebar row
+([collections-page](mockups/gnome/collections-page.png) (5)), a folder tile, and the
+path bar ([collections-dialogs](mockups/gnome/collections-dialogs.png) (3)).
+
+| Item | Where | Does |
+|---|---|---|
+| Open | A folder tile | The same as a click |
+| Rename… (F2) | All three | [Its dialog](#rename-move-to-and-delete) |
+| Move To… | All three | [The chooser](#the-chooser) |
+| Move Up, Move Down (Ctrl+Shift+Up, Ctrl+Shift+Down) | A sidebar row | One place among the top-level collections. The one that cannot be done is unavailable |
+| Move to Start, Move to End (Ctrl+Shift+Home, Ctrl+Shift+End) | A folder tile | To the start or the end of its siblings |
+| New Collection Inside… | All three, on a regular collection, for someone who may make one | [The New Collection dialog](#making-a-collection), for that collection |
+| Delete… (Delete) | All three, in a section of its own | [Its question](#rename-move-to-and-delete) |
+| Select | A folder tile, last | Selects the tile ([Selecting collections](#selecting-collections)) |
+
+- **A sidebar row's menu** is the section's `menu-model`, set up for the row it opens
+  on (`AdwSidebar::setup-menu`): a right-click, a long press, Shift+F10 or the Menu
+  key. The rows of the first section (All, the Inbox, Tags, the Trash) have no menu.
+- **A folder tile's menu** is the tile's menu of M2, which held Open alone. A tag's
+  folder tile keeps Open alone until `design-gnome-tags`.
+- **The path bar's last part**, when the place shown is a collection
+  ([decision 0140](../decisions/0140-the-collection-shown-has-its-menu-on-the-path-bar.md)):
+  a flat `GtkMenuButton` with the collection's name and `pan-down-symbolic`, tooltip
+  "Collection Menu", whose menu has Rename…, Move To…, New Collection Inside… and
+  Delete…. A right-click on any other part that is a collection opens the same menu
+  for that one. For someone who may neither arrange nor make collections the last part
+  is the plain label it was.
+- **The keys** act on the focused folder tile or the focused sidebar row. F2 and
+  Delete on an item's tile are not these: Delete there moves the item to the Trash.
+
+### Rename, Move To and Delete
+
+([collections-dialogs](mockups/gnome/collections-dialogs.png))
+
+- **Rename…** (1) opens the dialog of [New Collection](#making-a-collection) with the
+  heading "Rename Collection", the name in the entry and selected, and a suggested
+  "Rename", unavailable while the name is empty, only spaces or unchanged. A refusal
+  shows under the field and the dialog stays: "“Reference” already has a collection
+  called “Hands”", "There is already a collection called “Hands”" at the top level, or
+  "A collection's name can't contain “/”". Nothing follows a rename but the name
+  changing wherever it shows. A saved search that names the collection by `in:` no
+  longer finds it and says so in its own place
+  ([search-and-viewing.md](search-and-viewing.md#values); issue #212).
+- **Move To…** opens [the chooser](#the-chooser). A collection moved goes to the end
+  of its new siblings. A toast follows, with Undo, for five seconds (4): "“Hands” moved
+  to “Reference”", or "“Hands” moved to the top level". The app goes on showing what it
+  showed; a collection that is shown keeps its place in Back and its path bar follows.
+- **Delete…** asks first (2;
+  [decision 0132](../decisions/0132-deleting-a-collection-asks-first-and-has-no-undo.md)):
+  an `AdwAlertDialog`, heading "Delete “Reference”?", with the body
+
+  | The collection | Body |
+  |---|---|
+  | Holds other collections | "The 4 collections inside it will be deleted too. Their items stay in the library. This can't be undone." ("The collection inside it will be deleted too. …" for one) |
+  | Holds none | "Its items stay in the library. This can't be undone." |
+  | Is smart | "Only the saved search is deleted. The items it finds stay in the library. This can't be undone." |
+
+  and the responses "Cancel", the default and Escape's, and "Delete" in the
+  `destructive` style, its keys guarded as [Delete Permanently](#delete-permanently)'s
+  are. No toast follows. When the place shown was the collection or inside it, the app
+  shows its parent, or the Collections page, as a visit; places of it left in Back
+  show "This Collection No Longer Exists" when they are gone back to.
+- **Failures** are toasts with their five seconds: "Couldn't move “Hands”", "Couldn't
+  delete “Hands”", each with Try Again where that can help; "This collection no longer
+  exists" when another device deleted it meanwhile; "“Reference” already has a
+  collection called “Hands”" for a move the library refuses for the name; and for a
+  role that no longer allows it, "You can no longer arrange collections in this
+  library".
+
+### The chooser
+
+([collections-chooser](mockups/gnome/collections-chooser.png)) One dialog picks the
+collection that something goes into
+([decision 0129](../decisions/0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md)):
+Add to Collection… for items (1 to 5), and Move To… for collections (6, 7). An
+`AdwDialog`, 420 sp wide and 560 sp high at most, a sheet from the bottom in a narrow
+window ([collections-narrow](mockups/gnome/collections-narrow.png) (3)).
+
+| Part | Add to Collection… | Move To… |
+|---|---|---|
+| Header | "Cancel" (Escape); the title "Add to Collection"; a suggested "Add" (5) | "Cancel"; "Move “Hands”" or "Move 3 Collections"; a suggested "Move" |
+| Under it | A `GtkSearchEntry`, placeholder "Search collections", where the focus starts (1) | The same |
+| The list (2) | The regular collections as a tree: a row for each with `collection-symbolic`, its name, and an expander when it holds regular collections. Closed at first, but for the way to the collection being shown | The same, under a first row "Top Level" (6). The collections being moved, and everything inside them, are left out; the parent they are in already is shown dimmed and cannot be picked (7) |
+| Foot | "New Collection…", a flat button at the start, for someone who may make one (4) | The same |
+
+- **One row is picked** (3): a click, or Up and Down with the focus in the list or in
+  the search entry. The suggested button is unavailable until one is. A double-click
+  on a row, and Enter, pick it and press the button.
+- **Typing narrows** the tree to the collections whose name holds what is typed,
+  compared as names are, shown flat, each with its path dimmed beneath its name
+  ("Reference › Anatomy"). With no match: "No Collections Found".
+- **New Collection…** ([decision
+  0142](../decisions/0142-the-chooser-of-collections-can-make-one.md)) pushes a second
+  page inside the dialog (an `AdwNavigationView`, as Add With Options has), which is
+  the [New Collection](#making-a-collection) form: where it will be ("In Reference ›
+  Anatomy" for the row picked, "At the top level" with none), the name, and "Create".
+  Then the dialog is back at its list with the new collection shown and picked. It is
+  made whether or not the chooser is then cancelled.
+- The tree is read when the dialog opens (`collection_tree`,
+  [core.md](core.md#collections)): an `AdwSpinner` if that takes more than a second,
+  "Couldn't load the collections" with "Try Again" if it fails. A library with no
+  regular collection shows "No Collections" and, for someone who may make one, only
+  New Collection… to press.
+- The list is a `GtkListView` over a `GtkTreeListModel`, each row a `GtkTreeExpander`.
+  Right opens a row and Left closes it, as in any tree.
+
+### Filing items without a drag
+
+For someone who may edit items, in every grid but the Trash's
+([collections-select](mockups/gnome/collections-select.png) (5 to 7),
+[collections-reorder](mockups/gnome/collections-reorder.png) (4)).
+
+| Entry | Where it is | Offered |
+|---|---|---|
+| Add to Collection… | The action bar, at its start, after Mark as Triaged where that is: `folder-new-symbolic`, labelled at 500 sp and wider (5). The menu of a selected tile. The menu of a tile that is not selected, after Copy and the Open entries, for that one item | In every grid but the Trash's |
+| Remove From Collection | The action bar, after Add to Collection…: `list-remove-symbolic`, labelled at 700 sp and wider (6). The menu of a selected tile, and of one that is not | In the grid of a regular collection, and not in a search of it: a search there also finds what is in the collections beneath, which this one does not hold |
+
+Neither has a key.
+
+- **Add to Collection…** opens [the chooser](#the-chooser). Its "Add" files every
+  selected item into the collection picked, at its end, in the order they have in the
+  grid. An item already there is passed over.
+- **The selection stays** after an add ([decision
+  0131](../decisions/0131-filing-keeps-the-selection-and-taking-out-ends-it.md)): the
+  mode goes on, nothing dims, and the items can be filed again or acted on. A toast
+  says what was done, with the number the library changed, and has Undo (7); it stays
+  as [a selection's toast](#what-follows-a-selections-action) does.
+- **Remove From Collection** acts at once and ends the mode, as Move to Trash does:
+  the tiles dim, the grid reloads in place without them, and the toast has Undo, which
+  puts each item back where it was in the collection's order. The items stay in the
+  library and in every other collection.
+
+| What was done | Toast | Its button |
+|---|---|---|
+| A selection added | "12 items added to “Wallpapers”"; "1 item added to “Wallpapers”" | Undo |
+| A selection removed | "12 items removed from “Hands”" | Undo |
+| One item, from a tile's menu out of the mode | "“hands-ref-07.png” added to “Wallpapers”"; "“hands-ref-07.png” removed from “Hands”", for five seconds | Undo |
+| The library changed nothing: every item was there already, or is gone | "No items were changed", for five seconds | |
+
+- **More items than have an Undo** asks first, as
+  [every action of a selection does](#more-items-than-have-an-undo): "Add 250000
+  Items to “Wallpapers”?", "Remove 250000 Items From “Hands”?", and its toast has no
+  Undo. A selection picked by hand of more items than a request can name gets that
+  section's toast and nothing is changed.
+- **A failure** changes nothing and the tiles are no longer dimmed: "Couldn't add the
+  selected items to “Wallpapers”", "Couldn't remove the selected items from “Hands”",
+  or for one item "Couldn't add “hands-ref-07.png” to “Wallpapers”", each with Try
+  Again where that can help. "This collection no longer exists" when the collection
+  was deleted meanwhile, and "You can no longer edit items in this library" for a role
+  that no longer allows it.
+- A name in a toast is shown as text, never read as markup (issue #328).
+
+### Filing from the details
+
+([collections-details](mockups/gnome/collections-details.png)) The Collections section
+of [the details' editing form](#editing-the-details), for someone who may edit items
+([decision 0136](../decisions/0136-an-item-is-filed-from-its-details-by-chips-and-a-popover.md)).
+It is the Collections field of [Add With Options](#add-with-options), on an item that
+exists: each change is saved as it is made.
+
+- **The section is always there** in the editing form: a plus (1), then a chip for
+  each regular collection the item is in, by its path (2).
+- **The plus** is a flat `GtkMenuButton`, `list-add-symbolic`, tooltip "Add to
+  Collection". Its popover (3) is Add With Options': a field, "Search collections",
+  over the tree of regular collections, with a tick on each the item is in. A click
+  on a row files the item there at once, or takes it out, and the popover stays open
+  for the next.
+- **A chip** is the tag chip's two buttons in one pill: its path, with
+  `collection-symbolic`, goes to the collection as a place, and a small
+  `window-close-symbolic`, tooltip "Remove", takes the item out of it at once. The
+  chips' keys are the tag chips' ([Tags in the details](#tags-in-the-details)).
+- **What is done shows at once**: a chip comes when the library has answered, and one
+  removed goes at once and comes back if the library refuses. Nothing says that it
+  worked and nothing undoes it, as for a tag: the collection is ticked or unticked
+  again.
+- **A failure** is a toast: "Couldn't add this item to “Wallpapers”", "Couldn't remove
+  this item from “Wallpapers”", with Try Again where that can help.
+- Only regular collections are listed. A smart collection that finds the item is a
+  search, not somewhere the item was filed, so the details never show one and no chip
+  needs a second icon (issue #241).
+- The form that only shows, and an item in the Trash, keep the chips without the plus
+  and the ×, as in M2.
+- An item filed or taken out here, while the viewer was opened from that collection's
+  grid, stays in the run being viewed
+  ([interaction.md](interaction.md#editing-in-the-details)).
+
+### Dragging
+
+([collections-drag](mockups/gnome/collections-drag.png)) With a mouse or a touchpad. A
+touch screen has no drag here: a drag there scrolls, and a long press opens the
+tile's menu.
+
+**What is dragged.**
+
+- **A drag that begins on an item's tile selects it, and carries the selection**
+  ([decision 0133](../decisions/0133-a-drag-from-a-tile-selects-it.md)). Out of the
+  mode that begins selecting, with that one item; in the mode, a tile that was not
+  selected joins what is. The drag begins when the pointer has moved the desktop's
+  drag threshold with the button down; a press and release without it is the click it
+  always was, and selects nothing by itself out of the mode.
+- **A drag that begins on a collection's folder tile** does the same for collections
+  ([Selecting collections](#selecting-collections)), for someone who may arrange them.
+  A tag's folder tile is not dragged.
+- **The picture under the pointer** (1) is the thumbnails of up to three of the
+  dragged items, stacked, 64 sp across, with a badge of the count when there is more
+  than one ("12"); for collections, `collection-symbolic` on a card with the name, or
+  the count.
+- **For someone who may not edit items** an item's tile begins no drag, and for
+  someone who may not arrange collections a folder tile begins none.
+- **The drag is the app's own.** It carries what the core named
+  (`Selected`, [core.md](core.md#collections)), in a form no other app takes: nothing
+  can be dragged out of Hoard.
+- **A selection the app is still learning** (a range over tiles not loaded) can be
+  dragged at once; the drop waits for it. A selection picked by hand of more items
+  than a request can name is dragged too, and its drop gets
+  [that toast](#more-items-than-have-an-undo).
+- Escape while dragging ends the drag and changes nothing. The selection stays.
+
+**Where items are dropped.**
+
+| Dropped on | Does |
+|---|---|
+| A regular collection: its sidebar row (2), its folder tile (3), its part of the path bar | Adds the items to it, at its end |
+| The same, with Shift held, when the items were dragged out of a regular collection's own grid | Moves them: adds them to it and takes them out of the collection they came from ([decision 0130](../decisions/0130-a-drop-on-a-collection-adds-and-with-shift-moves.md)) |
+| The Trash's sidebar row (4) | Moves them to the Trash ([decision 0141](../decisions/0141-the-trash-takes-dropped-items.md)), with [its toast](#what-follows-a-selections-action). Not for items dragged in the Trash |
+| Between the tiles of the regular collection shown, in its own order | [Reorders them](#reordering), or, when they came from another place, adds them at that position |
+| The tiles of a regular collection shown in another order, when the items came from another place | Adds them to it, at its end |
+| Anything else: All, the Inbox, Tags, a tag's tile, a smart collection, the grid the items came from in any order but a collection's own | Nothing: no target shows, and the drop is refused |
+
+- **A target shows it would take the drop**: a sidebar row, a folder tile and a part
+  of the path bar are drawn with the accent ring GTK gives a drop target.
+- **The pointer says which**: the cursor for a copy while a drop would add, and for a
+  move while it would move or reorder. Shift held where there is nothing to take the
+  items out of (they came from All, the Inbox, a tag, a search or a smart collection)
+  is an add like any other.
+- **Resting opens** ([decision
+  0137](../decisions/0137-a-drag-resting-on-a-collection-opens-it.md)): a drag held
+  over a sidebar row, a folder tile or a part of the path bar for 500 ms shows that
+  place, as a click would, and the drag goes on over it. The sidebar does this itself
+  (`drag-motion-activate`, on from M3) for every row, All, the Inbox and Tags
+  included; for a folder tile and the path bar the timer is the app's, begun again
+  when the pointer moves on to another target. Under 700 sp a drag resting on the
+  sidebar button slides the sidebar in. The place the drag began in is one step Back.
+- **Leaving the place ends the selecting**, as it always does
+  ([Entering and leaving](#entering-and-leaving)). The drag keeps what it carried.
+- **The grid scrolls** while a drag is within 30 sp of its top or bottom edge, which
+  `GtkGridView` does by itself.
+
+**What follows a drop** is what follows the same done without a drag:
+
+| Drop | Then | Toast, with Undo, staying |
+|---|---|---|
+| Added | The selection and the mode stay where the grid is still shown | "12 items added to “Wallpapers”" (5) |
+| Moved, with Shift | The tiles dim and leave the grid; the mode ends | "12 items moved to “Wallpapers”" (6). Its Undo takes them out of the one and puts them back in the other, each where it was |
+| On the Trash | As Move to Trash | "12 items moved to Trash" |
+
+- A drop that the library changed nothing for says "No items were changed".
+- More items than have an Undo asks first, when the items are dropped: "Add 250000
+  Items to “Wallpapers”?", "Move 250000 Items to “Wallpapers”?".
+- Failures are [filing's](#filing-items-without-a-drag), and for a move "Couldn't move
+  the selected items to “Wallpapers”".
+
+**Where collections are dropped**, for someone who may arrange them:
+
+| Dropped on | Does |
+|---|---|
+| A regular collection: its folder tile, its sidebar row, its part of the path bar | Nests them in it, at the end of what it holds |
+| "Collections" in the path bar | Moves them to the top level, at its end |
+| Between the folder tiles of the place shown | [Reorders them](#reordering) among their siblings; from another place, moves them here at that position |
+| Themselves, a collection inside one of them, a smart collection, a tag, anything else | Nothing |
+
+- A toast follows a nesting, with Undo, staying: "“Hands” moved to “Reference”", "3
+  collections moved to “Reference”", "3 collections moved to the top level". Undo puts
+  each back in the collection and at the place it was in.
+- Collections are never copied: Shift and Ctrl change nothing.
+- The mode ends when collections are moved out of the grid shown.
+
+**Files from outside the app** ([collections-drag](mockups/gnome/collections-drag.png)
+(7)):
+
+- M2's one drop target over the whole window stays, and a regular collection's sidebar
+  row, folder tile and part of the path bar are targets inside it. Dropped on one of
+  those, the files are added to the library and filed into that collection; dropped
+  anywhere else they go [where M2 puts them](#where-they-go).
+- M2's overlay covered the window, and would hide the rows and tiles a drop can now
+  aim at. In M3 it is a bar at the foot of the content, where a toast shows:
+  `upload-symbolic` and "Drop to Add 12 Files", and with a collection under the
+  pointer "Drop to Add 12 Files to “Wallpapers”".
+- Resting opens here too. Shift means nothing, and the Trash's row takes no file.
+
+### Reordering
+
+([collections-reorder](mockups/gnome/collections-reorder.png)) A regular collection
+keeps its items in an order of its own, and collections keep theirs among their
+siblings.
+
+- **Items are reordered only where the grid shows the collection's own order**
+  (Collection Order in [View options](#view-options)), with no search. Under any
+  other order, and during a search, the keys do nothing, the menu's entries are
+  absent, and a drop between tiles is refused.
+- **Collections are always in their own order**, so their folder tiles are reordered
+  wherever they show: on the Collections page and in a collection.
+
+| Do this | With |
+|---|---|
+| Move what is dragged to a place between two tiles | A drop there. A bar 2 sp wide in the accent colour, the height of a tile, shows in the gap where it would go (1) |
+| Move the focused tile, or with tiles selected the selection, one place earlier or later | Ctrl+Shift+Left, Ctrl+Shift+Right |
+| Move it to the start or the end | Ctrl+Shift+Home, Ctrl+Shift+End; Move to Start and Move to End in the tile's menu (4) |
+| Move the focused sidebar row up or down | Ctrl+Shift+Up, Ctrl+Shift+Down; Move Up and Move Down in its menu |
+
+- **Where a drop lands.** Over the first half of a tile's width the place is before
+  that tile, over the second half after it; in a gap, between the two tiles beside
+  it; beneath the last row, at the end. Items land among items and collections among
+  collections: an item dragged over the folder tiles lands before the first item.
+- **Several move together.** Dropped or stepped, the selected tiles end up side by
+  side, in the order they had among themselves. A step moves them past one tile that
+  is not selected.
+- **The focus follows** a tile moved by a key, and the grid scrolls to keep it in
+  view. The keys repeat while held. The selection and the mode stay.
+- **A drop is followed by a toast with Undo** ([decision
+  0139](../decisions/0139-a-drop-that-reorders-has-an-undo-and-a-key-has-none.md)),
+  "Order changed" (3), which stays as a selection's does and puts everything moved
+  back where it was. A key and a menu entry say nothing: the opposite key is the way
+  back.
+- **It shows at once.** The tiles take their new places when the key is pressed or
+  the drop made, and go back if the library refuses, with the toast "Couldn't change
+  the order".
+- **Everything in the grid** (Select All) is not reordered: the keys and a drop
+  between tiles do nothing while it is selected.
+- A sidebar row cannot be dragged, and nothing is dropped between rows: `AdwSidebar`
+  has neither ([Findings](#findings-this-rests-on)). The top-level collections are
+  dragged on [their page](#the-collections-page).
+
+### Selecting collections
+
+([collections-select](mockups/gnome/collections-select.png) (1 to 4)) For someone who
+may arrange collections, on the Collections page and in a collection
+([decision 0138](../decisions/0138-folder-tiles-of-collections-can-be-selected.md)).
+It is [the selecting mode](#selecting), holding collections where it holds items.
+
+- **A selection holds items or collections, never both.** What is selected first
+  decides, and the tiles of the other kind are then dimmed to half their opacity and
+  take no click, as folder tiles were for a selection of items. With nothing selected
+  yet, both kinds can be clicked.
+- **Every way into the mode works on a folder tile**: Ctrl+click, Shift+click, Space,
+  Shift with a movement key, the menu's Select, a drag, and a click once the mode is
+  on. A range and a rubber band select the tiles of the kind that the selection
+  holds, and with nothing selected yet the items they cover, or the collections when
+  they cover no item.
+- **Select All and Ctrl+A** select everything of the kind selected: every collection
+  shown, when collections are; otherwise every item, and on the Collections page,
+  which has none, every collection.
+- **A selected folder tile** shows the mark and the ring an item's tile does (1).
+- **The header's title** counts them (2): "3 Collections Selected", "1 Collection
+  Selected". The Select Items button is on the Collections page too.
+- **The action bar** (4) has Move To… at its start (`folder-symbolic`) and Delete… at
+  its end, in the `destructive-action` style; both keep their labels at every width.
+  The menu of a selected folder tile has the same two.
+- **Move To…** opens [the chooser](#the-chooser), "Move 3 Collections". **Delete…**
+  asks, "Delete 3 Collections?", with the body "Collections inside them will be
+  deleted too. Their items stay in the library. This can't be undone." Both end the
+  mode; the move's toast has Undo and the deletion has none.
+- **The keys** act on the selection while collections are selected: Delete opens the
+  question, and Ctrl+Shift with a movement key reorders.
+- **There are no details** of a selection of collections: F9 and Ctrl+T do what they
+  do out of the mode, and the action bar has no Details button.
+- A tag's folder tile is not selected.
+- A library has few collections beside its items, so everything selected is always a
+  set of collections the app holds by name: none of what a selection of items does
+  for a size beyond one request applies.
+
+### Collections in a narrow window
+
+([collections-narrow](mockups/gnome/collections-narrow.png)) At 360 sp:
+
+- **The Collections page** (1) is two folder tiles to a row at the medium size, under
+  the header with the place's name. The sidebar, slid over the grid by its button, has
+  the heading that leads here.
+- **The action bar** over items (2) holds icons: Mark as Triaged where it is, Add to
+  Collection…, Remove From Collection where it is, then Move to Trash, Details and
+  More Actions; five at the most in any one grid, which fit. Over collections it holds
+  "Move To…" and "Delete…" with their labels.
+- **The chooser** (3) and the Rename dialog are sheets from the bottom; the question
+  before a deletion floats, its buttons one above the other when they do not fit.
+- **The path bar** folds its first parts as it always does; "Collections" is among
+  what folds, and the last part keeps its menu.
+- **Dragging** works at any width with a pointer. The sidebar is away under 700 sp, so
+  a drag rests on the sidebar button to reach its rows.
 
 ## Share With Other Devices
 
@@ -2785,8 +3261,9 @@ From the system's theme, adwaita-icon-theme 51: `open-menu`, `list-add`,
 `media-playback-pause`, `media-playlist-repeat`, `audio-volume-high`, `-medium`, `-low`
 and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-in`,
 `zoom-out`, `edit-copy`, `dialog-warning`, `emblem-system`, `phone`, `starred`,
-`non-starred`, and for M3's selection `selection-mode`, `edit-select-all` and
-`view-conceal`; each with `-symbolic`. From libadwaita's own icons:
+`non-starred`, for M3's selection `selection-mode`, `edit-select-all` and
+`view-conceal`, and for M3's collections `folder-new`, `list-remove` and `pan-down`;
+each with `-symbolic`. From libadwaita's own icons:
 `adw-external-link-symbolic`.
 
 Bundled with the app, from GNOME's Icon Development Kit (CC0-1.0), because the theme
@@ -2863,6 +3340,27 @@ desktop.
   showing "Mixed" as its value
   without offering it in its list; a dimmed label at the end of an `AdwEntryRow`; and
   two tag entries in one pane, each with its popover.
+
+- For [collections](#collections), none of which is built or seen: a button of the
+  app's own in an `AdwSidebarSection`'s `suffix` standing as the section's heading,
+  with the section's title empty, and drawn as selected while no row is; `AdwSidebar`
+  with no row selected; its `menu-model` on one section and not the other; its
+  `drag-motion-activate` and its per-row drop target beside the window's own drop
+  target for files, and which of two nested targets decides the action shown while a
+  drag hovers; the keys of a focused sidebar row reaching the app (F2, Delete,
+  Ctrl+Shift+Up and Down); a `GtkDragSource` on a tile beside the grid view's rubber
+  band, which GTK begins on an item too and Files turns off while an item is pressed;
+  a tile's click still arriving when a press does not become a drag; a drag from a
+  tile selecting it before the drag's picture is made; a drop target on each tile
+  that tells the first half of its width from the second, and the bar drawn in the
+  gap; the capture-phase handler taking Ctrl+Shift with a movement key before the
+  grid view does; the grid scrolling by itself under a drag; a drag that goes on over
+  a grid that was replaced when a place opened under it; a `GtkMenuButton` as the
+  last part of the path bar and a right-click on its other parts; a `GtkListView`
+  over a `GtkTreeListModel` inside an `AdwDialog`, as a sheet too; that
+  `folder-new-symbolic` and `pan-down-symbolic` are in adwaita-icon-theme 51; and the
+  bar at the content's foot in place of M2's overlay. The slice that builds each
+  confirms it first.
 
 - For [selecting](#selecting), none of which is built or seen: that a
   `GtkSelectionModel` of the app's own can answer `GtkGridView` for 100,000 positions
@@ -2996,6 +3494,46 @@ Interface Guidelines. Nothing was run; each is what the source or the page says.
   Background".
 - `AdwPreferencesDialog` has search off by default. `AdwShortcutsDialog` (1.8) is
   opened by Ctrl+? when the app ships a `shortcuts-dialog.ui`.
+
+**Drag and drop**, read on 2026-12-28 for `design-gnome-collections`: libadwaita at tag
+1.10.0 (`src/adw-sidebar.c`, `adw-sidebar-item.c`, `adw-sidebar-section.c`), and GTK
+(`gtk/gtklistbase.c`, `gtkgridview.c`, `gtkdroptarget.c`, `gtkdragsource.c`), Files
+(`src/nautilus-list-base.c`, `nautilus-dnd.c`) and Mutter on their main branches, GTK
+not at a 4.24 tag. Nothing was run.
+
+- `adw_sidebar_setup_drop_target` (1.9) puts a drop target on every row; the signals
+  `drop`, `drop-enter` and `drop-value-loaded` name the row by its index. The action a
+  handler answers is reduced to one, a copy before a move. `AdwSidebar` has no drag
+  source, no drop between rows and no public way to a row's widget.
+- `drag-motion-activate` selects and activates the row a drag has rested on for
+  500 ms. `AdwSidebarItem` has one of its own.
+- `AdwSidebar:menu-model`, `AdwSidebarSection:menu-model` and the signal `setup-menu`
+  give a row a context menu, opened by a right-click, a long press, Shift+F10 and the
+  Menu key.
+- A section's heading is a `GtkLabel` in a box with the section's `suffix` after it
+  (`create_header`). It shows when the section has a title or a suffix. Nothing makes
+  it take a click.
+- A section is bound to a model or filled item by item, and has no move: a row moves
+  by being removed and put back, and removing the selected row leaves none selected.
+- `GtkGridView` has no drop position and no insertion mark, and the function that
+  turns a point into a position is private: an app puts a target on each tile and
+  reads the pointer's place in it. `GtkListBase` scrolls by itself while a drag or a
+  rubber band is within 30 px of its edge.
+- The grid view's rubber band (`enable-rubberband`) is a drag gesture on the list
+  that claims a drag begun anywhere, on an item too. Files puts a `GtkDragSource` on
+  each cell in the capture phase and turns the rubber band off while an item is
+  pressed, as a workaround for GTK issue 5670.
+- Files opens a folder under a drag that rests for 500 ms (`HOVER_TIMEOUT`), and draws
+  the drag's picture as up to four stacked icons with a count.
+- A `GtkDragSource` offers a copy alone unless it is given more. With a copy and a
+  move offered, Shift asks for the move and Ctrl for the copy, on Wayland (Mutter) and
+  on X11, and no modifier gives the copy first.
+- An inner drop target is given a drop before an outer one, as in Files, whose view
+  and cells both have one. Which decides the action shown while hovering was not
+  found.
+- The HIG's keyboard page asks that everything a pointer does can be done from the
+  keyboard, and its pointer page that Escape cancels a drag. It names no key for
+  moving something along a list.
 
 **Icons**
 

@@ -1683,9 +1683,10 @@ Its body is `of`, a selection, and exactly one change:
 - **Its notice** is `items_changed` with the caller's device, split by `hidden` as
   every notice is. A notice names at most 500 items; a change of more is announced
   with `many` ([Events](#events)).
-- **Room for more.** Filing into a collection (`design-gnome-collections`) is a
-  further change of this operation, with the capability its single operation needs. A
-  caller is checked for the capability of the change it sends and no other.
+- **Room for more.** Filing into a collection is a further change of this operation
+  ([Collections](#arranging-and-filing-many)), with the capability its single
+  operation needs. A caller is checked for the capability of the change it sends and
+  no other.
 - **Budget.** The slice that builds it measures a change of 100,000 items in a library
   of 1,000,000, by `items` and by `all`, with its answer, on the owner's desktop, and
   writes the figures and the budget here. One write of that size holds every other
@@ -1936,6 +1937,69 @@ levels of a path in a query's `in:`; a smart collection has no children
   collection or any collection beneath it, which [a search](#search) compiles a scope
   to; `collections::subtree` reads the IDs of a collection and every one beneath it,
   which a search resolves an `in:` term to.
+
+#### Arranging, and filing many
+
+Designed by `design-gnome-collections` on 2026-12-28 for
+[interaction.md](interaction.md#collections), and **not built**: the slices that build
+it write the exact schemas here and measure it. Everything above this heading is
+built, and changes only where this says so.
+
+**Filing a selection** is three more changes of `PATCH /api/items`
+([Many items at once](#many-items-at-once)), one to a request like the others, each
+needing `edit_items`:
+
+| Change | Does | Answers, with `count` and `changed` |
+|---|---|---|
+| `file`, `{"into": id, "out_of": id, "before": item}`, the last two optional | Adds every item of the selection that is not in the regular collection `into` to it: at its end, or before its item `before`. For `items` they are added in the order given, for `all` in the order of the selection's `sort`. With `out_of`, in the same write, takes out of that regular collection every item of the selection that is in it, whether or not it was added | `added`, the IDs it added; with `out_of`, `taken`: `[{"item": …, "position": …}, …]`, the items it took out, each with the position it had there. `changed` is every item of either |
+| `unfile`, `{"out_of": id}` | Takes every item of the selection that is in the regular collection out of it | `taken`, as above |
+| `refile`, with no `of`: `{"put": {"collection": id, "was": […]}, "take": {"collection": id, "items": [id, …]}}`, either part or both | The undo of the two above and of a reorder. `put` gives each item of `was` the position it names in that collection, filing it there when it is not in it; `take` takes the items named out of the other. One write. Between them the parts name at most `hoard_api::SELECTION_IDS` items | |
+
+- **A position** is the collection's own (`collection_items.position`), an integer a
+  client hands back as it was given and never reads. Put back, an item sits where it
+  sat among those that have not moved since; two items with one position are ordered
+  by their IDs, as the order's rule for ties has it.
+- **Undo.** Of `file` without `out_of`: `refile` with `take` of `into` and `added`.
+  Of `file` with `out_of`: the same, and `put` of `out_of` and `taken`, so an item
+  that was already in `into` stays there. Of `unfile`: `refile` with `put`.
+- **Refused:** `into` or `out_of` that is no collection is `not_found`; one that is
+  smart, `into` and `out_of` the same, a `before` that is not in `into`, and a
+  `refile` with neither part, are `invalid_request`.
+- **Passed over, and no error**, as for every change of the operation: an item
+  already there (for `file`) or not there (for `unfile`), an ID that is no item, an
+  item the caller does not see. A trashed item is filed only by someone with
+  `triage`, as by the single operation.
+- **More than the limit on IDs** answers `changed`, `added` and `taken` as null with
+  its `count`, and cannot be undone.
+- **Each item added or taken out** has its changed date and changed by set; one that
+  `put` only moves has not. The notice is `items_changed` for the items, with both
+  collections among its places, and `many` above 500.
+- **Budget.** The building slice measures `file` with `out_of` and `unfile` over
+  100,000 items in a library of 1,000,000, and `refile` of 100,000 positions, and
+  writes the figures here.
+
+**One collection's items.** `PATCH /api/collections/{id}/items`, which files, takes
+out and reorders items named one by one, answers 200 with what it did, where it
+answered 204: `added`, the IDs added; `removed` and `moved`, each `[{"item": …,
+"position": …}, …]` with the position the item had before. An app undoes a reorder
+with `refile`'s `put` of `moved`, and one item's removal with `put` of `removed`.
+
+**Several collections at once.**
+
+| Operation | Requires | Answers |
+|---|---|---|
+| `PATCH /api/collections` (`move_collections`) | `arrange_collections` | Body `{"collections": [id, …], "parent": id or null, "before": id or null}`: moves them into `parent`, or to the top level, in the order given, before the sibling `before` or at the end, all or none. 200 with `was`: `[{"id": …, "parent": …, "position": …}, …]`, where each was. Or body `{"restore": was}`, which puts each back under the parent and at the position named. At most 500 collections. A parent that is one of them, beneath one of them, smart or no collection, and a `before` that is not a sibling after the move, are `invalid_request`; a name a sibling has in the parent it ends up in is `name_taken`, with the collection's ID; a collection named that is none is `not_found`, for `restore` too |
+| `POST /api/collections/delete` (`delete_collections`) | `arrange_collections` | Body `{"collections": [id, …]}`: deletes each with every collection beneath it, as `DELETE /api/collections/{id}` deletes one, in one write. 204. An ID that is no collection is passed over, one beneath another that is named included. At most 500 |
+
+- A `Collection` also answers `collection_count`: how many collections are beneath
+  it, at every depth, for the question an app asks before deleting it. A smart one's
+  is 0.
+- Each publishes `collections_changed` once, with the device, when its write
+  commits, and nothing when it is refused or changes nothing.
+- A position of a collection is `collections.position`, handed back as it was given.
+  A `restore` whose parent is gone since is `not_found` with nothing applied.
+- Renaming one collection, and stepping one among its siblings, are `PATCH
+  /api/collections/{id}` as built.
 
 ### Search
 

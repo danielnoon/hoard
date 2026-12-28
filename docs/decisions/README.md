@@ -180,3 +180,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0136](0136-an-item-is-filed-from-its-details-by-chips-and-a-popover.md) | An item is filed from its details by chips and the plus popover | Accepted |
 | [0137](0137-a-drag-resting-on-a-collection-opens-it.md) | A drag resting on a collection opens it | Accepted |
 | [0138](0138-folder-tiles-of-collections-can-be-selected.md) | Folder tiles of collections can be selected | Accepted |
+| [0139](0139-a-drop-that-reorders-has-an-undo-and-a-key-has-none.md) | A drop that reorders has an Undo, and a key that reorders has none | Accepted |
+| [0140](0140-the-collection-shown-has-its-menu-on-the-path-bar.md) | The collection shown has its menu on the path bar | Accepted |
+| [0141](0141-the-trash-takes-dropped-items.md) | The Trash's sidebar row takes dropped items | Accepted |
+| [0142](0142-the-chooser-of-collections-can-make-one.md) | The chooser of collections can make a new one | Accepted |

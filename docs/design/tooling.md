@@ -706,8 +706,13 @@ not tried).
 
 `.github/scripts/test-release-guard.sh` tests it: `tip` on a repository it makes, `apk` and
 `flatpak` on the builds of the CI run, each with the run's version and with another. The
-two workflows run only from `main`, so CI does not run them. **Not yet seen refusing a
-tag** (2026-12-28).
+two workflows run only from `main`, so CI does not run them.
+
+**Seen on 2026-12-28:** both workflows refused both tags they were tried with, each with the
+key's step skipped. `v0.1.0`, whose CI run was run again, failed at the build's version (runs
+52374786562 and 52374786532). `v0.0.2`, a throwaway on a merged branch's commit, failed at the
+check of the tip (runs 52378229045 and 52378229191); it was deleted before the rule on tags
+went in.
 
 ### The Flatpak remote
 
@@ -1263,8 +1268,7 @@ checked. A Dependabot pull request does not update them; the hygiene pass does.
 
 `github.com/danielnoon/hoard`, public.
 
-`main` is protected, and the rules apply to administrators too, once the owner has done
-step 1 [below](#the-owners-steps-for-the-repositorys-rules):
+`main` is protected, and the rules apply to administrators too:
 
 - Changes arrive only through pull requests.
 - The `ci` check must pass, on a branch that is up to date with `main` (owner's choice,
@@ -1276,18 +1280,16 @@ step 1 [below](#the-owners-steps-for-the-repositorys-rules):
 Pull requests land as **merge commits**; squash and rebase merging are disabled
 ([decision 0007](../decisions/0007-merge-commits.md)). The branch is deleted on merge.
 
-Once the owner has done step 3 [below](#the-owners-steps-for-the-repositorys-rules), a tag
-`v*` stays where it was pushed: a rule set lets nobody move or delete one. A mistyped tag
-stays, and the release takes the next number. Once step 2 is done, the environments that
-hold the signing keys, `android-release` and `github-pages`, give administrators no way past
-their rules. They ask for no approval: a pushed tag is what asks for a signature
+A tag `v*` stays where it was pushed: a rule set lets nobody move or delete one. A mistyped
+tag stays, and the release takes the next number. The environments that hold the signing
+keys, `android-release` and `github-pages`, give administrators no way past their rules, and
+ask for no approval: a pushed tag is what asks for a signature
 ([decision 0126](../decisions/0126-the-repositorys-rules-bind-the-owner-too.md)).
 
 #### The owner's steps for the repository's rules
 
-Once, by the owner. No session changes these settings. **Not yet done** (2026-12-28): until
-then an administrator can push to `main` past its rules, both environments let an
-administrator bypass theirs, and a tag can be moved and deleted.
+Once, by the owner. No session changes these settings. Steps 1 to 3 were done on
+2026-12-28, and seen through GitHub's API with the commands of step 4.
 
 1. Bind administrators to `main`'s protection:
 

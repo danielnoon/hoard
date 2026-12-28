@@ -172,7 +172,8 @@ screens' design, was approved on 2026-12-24.
   the server. Its first question is how the core is made from C#
   ([windows.md](design/windows.md#building-the-core-in)).
 - [ ] `spike-windows-grid` (large; after `spike-windows-bindings`): 100,000 tiles in
-  `ItemsView` with pictures decoded in Rust, measured on the owner's Windows machine.
+  `ItemsView` with pictures decoded in Rust, measured on the owner's Windows machine, with
+  what [opening many connections at once](design/windows.md#grid) costs over the pipe.
 
 A spike's programs are thrown away; the CI job, the cargo-deny target and what each
 spike writes into [windows.md](design/windows.md) are kept.

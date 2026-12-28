@@ -425,6 +425,11 @@ server, scrolled fast and dragged by the scroll bar, with pictures decoded as
 source says an item changed, moved or left. It finds, too, whether a data source can be
 filled by position, or the control wants every item up front.
 
+It measures the pipe under a grid as well. One instance waits at a time, and a client that
+finds it taken tries again every 10 ms, so thumbnails asked for together each wait a few
+tries for a new connection. Whether several instances should wait is decided on that figure
+(owner, 2026-12-28).
+
 ## Strings
 
 The app's text comes from the strings catalog ([strings.md](strings.md)), by a third

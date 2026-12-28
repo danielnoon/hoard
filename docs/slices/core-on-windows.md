@@ -147,15 +147,16 @@ there, and read the `windows` job itself. Before a push it may type-check one cr
   (owner, 2026-12-28;
   [decision 0124](../decisions/0124-a-client-checks-whose-pipe-it-reached.md),
   dependencies.md).
-- **Open, planned on the first option**: how clients that connect at once are let in. One
-  instance of the pipe waits at a time, and a client that finds it taken tries again every
-  10 ms, so many connections opened together wait a few tries each. (1) Leave it, and have
-  `spike-windows-grid` measure it with a real grid. (2) Keep several instances waiting, now.
+- One instance of the pipe goes on waiting at a time, and `spike-windows-grid` measures what
+  that costs a real grid (owner, 2026-12-28, over several waiting now; windows.md,
+  ROADMAP.md).
 
 ## State
 
-Planned, 2026-12-28. Nothing is built.
+Approved by the owner, 2026-12-28.
+
+Nothing is built.
 
 ## Next step
 
-The owner approves this plan. Then the implementer begins at step 1.
+The implementer begins at step 1.

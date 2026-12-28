@@ -151,7 +151,7 @@ Its first slices are cut; what they find decides how the rest is
 ([decision 0084](decisions/0084-hoard-gets-a-windows-client.md)). `design-windows`, its
 screens' design, was approved on 2026-12-24.
 
-- [ ] `server-on-windows` (large): the server builds, runs and passes its
+- [x] `server-on-windows` (large): the server builds, runs and passes its
   tests on Windows: the named pipe and [who may open it](design/windows.md#the-local-pipe),
   stopping, file permissions, ffmpeg's place. It brings the `windows` job to CI and the
   Windows target to cargo-deny. It needs no C#. Takes issue #33.

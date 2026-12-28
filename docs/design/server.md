@@ -2498,8 +2498,8 @@ system; `local_endpoint` is split the same way. What differs there:
 - **Stopping.** Ctrl-C and Ctrl-Break stop the server as SIGINT and SIGTERM do elsewhere. A
   child with no window gets neither, so the app closes its standard input
   ([Command line](#command-line)).
-- **File modes.** The server sets none: a library has its folder's own permissions (owner,
-  2026-12-28, over an access list on the library). In the user's profile that keeps other
+- **File modes.** The server sets none: a library has its folder's own permissions
+  ([decision 0125](../decisions/0125-a-library-on-windows-has-its-folders-permissions.md)). In the user's profile that keeps other
   users out; elsewhere, on `D:\` say, the PC's other users may be able to read it. A blob is
   not marked read-only, since a read-only file cannot be renamed over or deleted as on Unix.
 - **A rename is not forced to disk.** Windows has no way to sync a directory, so a power cut

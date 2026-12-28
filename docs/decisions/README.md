@@ -148,3 +148,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0104](0104-android-repeats-a-read-on-a-dead-connection.md) | Android's HTTP client repeats a read once when its kept connection was dead; an exception to 0021 | Accepted |
 | [0105](0105-no-list-uses-a-cursor.md) | No list uses a cursor; changes what 0014 says of lists that are not grids | Accepted |
 | [0106](0106-a-scheduled-agent-merges-routine-dependabot-updates.md) | A scheduled agent merges Dependabot's routine `crates` and `gradle` groups; every other merge stays the owner's | Accepted |
+| [0124](0124-a-client-checks-whose-pipe-it-reached.md) | On Windows a client checks whose pipe it reached, through a connector of Hoard's own | Accepted |
+| [0125](0125-a-library-on-windows-has-its-folders-permissions.md) | A library on Windows has the permissions of the folder it is in | Accepted |

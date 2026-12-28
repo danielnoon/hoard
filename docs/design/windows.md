@@ -285,7 +285,8 @@ client from `core-on-windows`:
   the pipe's server process is the child it started, compared against the process
   handle the supervisor holds, not a bare number. reqwest's `windows_named_pipe` opens
   the pipe itself and gives no place for that check, so the core supplies its own
-  connector, on hyper (owner, 2026-12-28).
+  connector, on hyper
+  ([decision 0124](../decisions/0124-a-client-checks-whose-pipe-it-reached.md)).
 - **A client that did not start the server**, the `invite` command and the developer
   client among them, cannot make that check. It checks instead that the pipe's owner is
   its own user.

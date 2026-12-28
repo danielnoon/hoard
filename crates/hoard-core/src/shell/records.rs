@@ -7,7 +7,7 @@ use hoard_api::{Capability, CollectionKind, ErrorCode};
 use serde::{Deserialize, Serialize};
 
 use crate::api::ClientError;
-use crate::events::Connection;
+use crate::events::{Connection, refused_otherwise};
 use crate::http::HttpError;
 use crate::libraries::LibraryRole;
 use crate::runtime::TaskFailed;
@@ -166,8 +166,10 @@ pub enum ShellConnection {
         /// in the library's order.
         held_back: Vec<String>,
     },
-    /// The server refused the connection for good: no further attempt is made, but for a
-    /// paired library that no longer knows this device, when the network changes.
+    /// The server refused the connection. For a device it no longer knows no further attempt
+    /// is made, but for a paired library when the network changes. After any other refusal
+    /// the core goes on trying, and this becomes `Connected` once the server takes the
+    /// stream.
     Ended {
         reason: ConnectionEnd,
     },
@@ -177,7 +179,8 @@ pub enum ShellConnection {
 pub enum ConnectionEnd {
     /// The server no longer knows this device (a 401).
     DeviceRevoked,
-    /// Any other refusal with a 4xx.
+    /// Any other refusal with a 4xx, a 408 and a 429 apart, which are `Retrying`. Another
+    /// attempt is made after a wait.
     Refused { status: u16, detail: String },
 }
 
@@ -186,6 +189,11 @@ impl From<Connection> for ShellConnection {
         match connection {
             Connection::Connecting => ShellConnection::Connecting,
             Connection::Connected => ShellConnection::Connected,
+            Connection::Retrying { error, .. } if refused_otherwise(&error) => {
+                ShellConnection::Ended {
+                    reason: end_of(error),
+                }
+            }
             Connection::Retrying {
                 error,
                 next_attempt_in,
@@ -200,19 +208,24 @@ impl From<Connection> for ShellConnection {
                 reason: ConnectionEnd::DeviceRevoked,
             },
             Connection::Ended { error } => ShellConnection::Ended {
-                reason: match error {
-                    ClientError::Refused { status: 401, .. } => ConnectionEnd::DeviceRevoked,
-                    ClientError::Refused { status, .. } => ConnectionEnd::Refused {
-                        status,
-                        detail: error.to_string(),
-                    },
-                    other => ConnectionEnd::Refused {
-                        status: 0,
-                        detail: other.to_string(),
-                    },
-                },
+                reason: end_of(error),
             },
         }
+    }
+}
+
+/// The reason to show for a stream refused with `error`.
+fn end_of(error: ClientError) -> ConnectionEnd {
+    match error {
+        ClientError::Refused { status: 401, .. } => ConnectionEnd::DeviceRevoked,
+        ClientError::Refused { status, .. } => ConnectionEnd::Refused {
+            status,
+            detail: error.to_string(),
+        },
+        other => ConnectionEnd::Refused {
+            status: 0,
+            detail: other.to_string(),
+        },
     }
 }
 

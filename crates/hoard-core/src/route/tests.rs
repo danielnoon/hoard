@@ -849,33 +849,65 @@ async fn a_stream_refused_by_another_machine_is_tried_where_the_library_is() {
     let events = EventStream::start_with(&s.core, s.client.clone(), HOUR);
     let mut updates = events.subscribe();
     let seen = states(&mut updates, |c| {
-        matches!(c, Connection::Connected | Connection::Ended { .. })
+        matches!(c, Connection::Connected | Connection::Retrying { .. })
     })
     .await;
     assert_eq!(seen.last(), Some(&Connection::Connected), "{seen:?}");
     assert_eq!(s.net.sent(), [A, A, B]);
 }
 
+/// Whether the stream was refused with a 403 and waits to be tried again.
+fn is_forbidden(connection: &Connection) -> bool {
+    matches!(
+        connection,
+        Connection::Retrying {
+            error: ClientError::Refused { status: 403, .. },
+            ..
+        }
+    )
+}
+
 #[tokio::test]
-async fn a_stream_the_library_itself_refuses_ends() {
-    // Once more where the address is only as good as its last proof.
-    for (address, asked) in [(A, 2), (S, 1)] {
-        let (s, _events, mut updates) = streaming(&[(address, OursForbidding)]);
-        let seen = states(&mut updates, |c| {
-            matches!(c, Connection::Ended { .. } | Connection::Retrying { .. })
-        })
-        .await;
-        assert!(
-            matches!(
-                seen.last(),
-                Some(Connection::Ended {
-                    error: ClientError::Refused { status: 403, .. }
-                })
-            ),
-            "{seen:?}"
-        );
-        assert_eq!(s.net.sent().len(), asked);
-    }
+async fn a_refused_stream_has_one_choice_made_until_it_has_opened() {
+    let (s, events, mut updates) = streaming(&[(A, OursForbidding)]);
+    // Tried at once where the library was chosen again, without being shown as refused.
+    let seen = states(&mut updates, |c| matches!(c, Connection::Retrying { .. })).await;
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(is_forbidden(&seen[1]), "{seen:?}");
+    assert_eq!(s.net.sent(), [A, A]);
+    assert_eq!(s.route.peek().unwrap().epoch, 2);
+
+    // Refused again: it waits, and no other choice is made.
+    events.retry_now();
+    let seen = states(&mut updates, |c| matches!(c, Connection::Retrying { .. })).await;
+    assert!(is_forbidden(&seen[0]), "{seen:?}");
+    assert_eq!(s.net.sent(), [A]);
+    assert_eq!(s.route.peek().unwrap().epoch, 2);
+
+    s.net.put(A, Ours);
+    events.retry_now();
+    states(&mut updates, is_connected).await;
+    assert_eq!(s.route.peek().unwrap().epoch, 2);
+
+    // It has opened, so the next refusal is doubted once more. The silence that ends the
+    // stream has a choice made too.
+    s.net.put(A, OursForbidding);
+    s.net.idle.notify_one();
+    states(&mut updates, |c| matches!(c, Connection::Retrying { .. })).await;
+    events.retry_now();
+    states(&mut updates, is_forbidden).await;
+    assert_eq!(s.route.peek().unwrap().epoch, 4);
+}
+
+#[tokio::test]
+async fn a_refusal_over_https_is_believed_and_a_change_of_network_ends_its_wait() {
+    let (s, _events, mut updates) = streaming(&[(S, OursForbidding)]);
+    states(&mut updates, is_forbidden).await;
+    assert_eq!(s.net.sent(), [S]);
+    assert_eq!(s.route.peek().unwrap().epoch, 1);
+    s.net.put(S, Ours);
+    s.network_changed();
+    states(&mut updates, is_connected).await;
 }
 
 /// Keeps every state of a shell.

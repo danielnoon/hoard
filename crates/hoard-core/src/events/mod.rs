@@ -81,13 +81,14 @@ pub enum Connection {
     /// stream was `Retrying`, so it is reachable and the stream is not open yet.
     Connecting,
     Connected,
-    /// The stream was lost or could not be opened; another attempt comes after the wait.
+    /// The stream was lost, or could not be opened, or was refused with a 4xx other than
+    /// 401; another attempt comes after the wait.
     Retrying {
         error: ClientError,
         next_attempt_in: Duration,
     },
-    /// The server refused the stream with a 4xx other than 408 and 429, such as 401 for
-    /// a revoked device. No further attempt is made.
+    /// The server no longer knows this device (a 401), and there is no other address to try.
+    /// No further attempt is made.
     Ended {
         error: ClientError,
     },
@@ -136,11 +137,14 @@ impl Shared {
     }
 
     /// Another request was answered. By the address in use, the server is reachable,
-    /// whatever the stream last found; by another, only a new attempt can tell.
+    /// whatever the stream last found; by another, only a new attempt can tell. A stream
+    /// that was refused was refused by a server that answers, so it learns nothing.
     fn answered(&self, in_use: bool) {
         let mut latest = self.connection.lock().expect("connection lock");
         self.answers.fetch_add(1, Ordering::SeqCst);
-        if in_use && matches!(*latest, Connection::Retrying { .. }) {
+        if in_use
+            && matches!(&*latest, Connection::Retrying { error, .. } if !refused_otherwise(error))
+        {
             *latest = Connection::Connecting;
             if let Some(updates) = self.updates.upgrade() {
                 let _ = updates.send(Update::Connection(Connection::Connecting));
@@ -246,7 +250,8 @@ impl EventStream {
     /// cut to the first wait; after a stream that opened and dropped it runs on, so that a
     /// server that answers requests and drops the stream is still backed off from. An
     /// answer from an address of the library that is not the one `in_use` hurries the next
-    /// attempt alike, and leaves the state as it is.
+    /// attempt alike, and leaves the state as it is. A stream that waits because it was
+    /// [refused](refused_otherwise) waits on.
     pub(crate) fn answered(&self, in_use: bool) {
         self.shared.answered(in_use);
     }
@@ -394,7 +399,7 @@ impl Subscription {
     }
 }
 
-/// The stream's task: open, read, and open again until the server refuses for good.
+/// The stream's task: open, read, and open again until the server no longer knows the device.
 async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
     let mut last_id: Option<String> = None;
     let mut wait = settings.first_wait;
@@ -451,15 +456,20 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
             Err(error) => error,
         };
         if let Some(network) = &mut network
-            && matches!(error, ClientError::Refused { status: 401, .. })
+            && is_revoked(&error)
         {
             shared.set_connection(Connection::Unpaired { error });
             // The route, and what it is told by, lives as long as the client.
             let _ = network.changed().await;
             continue;
         }
+        if is_revoked(&error) {
+            shared.set_connection(Connection::Ended { error });
+            return;
+        }
+        let was_refused = refused_otherwise(&error);
         if let (Some(route), Some(passed)) = (client.route(), &passed)
-            && is_final(&error)
+            && was_refused
             && !is_https(&passed.address)
             && !refused
         {
@@ -467,10 +477,6 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
             refused = true;
             route.doubt(passed.epoch);
             continue;
-        }
-        if is_final(&error) {
-            shared.set_connection(Connection::Ended { error });
-            return;
         }
         let next_attempt_in = jitter.apply(wait);
         // Registered before `Retrying` is published, so a press or an answer made on
@@ -484,7 +490,7 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
                 error,
                 next_attempt_in,
             },
-            (!did_open && may_hurry).then_some(answers),
+            (!did_open && may_hurry && !was_refused).then_some(answers),
         );
         if !published {
             // The server answered while this attempt was failing: the attempt says nothing
@@ -500,7 +506,9 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
         // An answer clears `Retrying`, which only a failed attempt brings back should the
         // server go again, so that attempt must not be far off; but every reconnection
         // reads everything again, so a stream that opens and drops is not hurried twice.
+        // One that was refused is not hurried at all: the server was answering then.
         let not_before = match (may_hurry, did_open) {
+            _ if was_refused => None,
             (true, _) => Some(Duration::ZERO),
             (false, false) => Some(settings.first_wait),
             (false, true) => None,
@@ -511,11 +519,17 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
     }
 }
 
-/// Whether the server's answer ends the stream for good: a 4xx, except the two that ask
-/// for another try.
-fn is_final(error: &ClientError) -> bool {
+/// Whether the server no longer knows the device.
+fn is_revoked(error: &ClientError) -> bool {
+    matches!(error, ClientError::Refused { status: 401, .. })
+}
+
+/// Whether the stream was refused with a 4xx that neither says that the device is revoked
+/// (401) nor asks for another try (408 and 429): by the library, or by something in front of
+/// it, such as a proxy. It is tried again all the same.
+pub(crate) fn refused_otherwise(error: &ClientError) -> bool {
     matches!(error, ClientError::Refused { status, .. }
-        if (400..500).contains(status) && !matches!(status, 408 | 429))
+        if (400..500).contains(status) && !matches!(status, 401 | 408 | 429))
 }
 
 /// Completes once the address in use is another than the one the stream was opened at,

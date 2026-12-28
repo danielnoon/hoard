@@ -771,10 +771,12 @@ mod tests {
     const INFO: &str = r#"{"api_version":1,"server_version":"9","library_name":"lounge","library_id":"abababababababababababababababab"}"#;
 
     /// A bundled library's server: answers who and what it is, refuses the rest, and
-    /// opens the event stream only once `up` is set.
+    /// opens the event stream only once `up` is set. Until then its connection fails, or,
+    /// with `forbids`, it is refused with a 403.
     #[derive(Default)]
     struct Server {
         up: AtomicBool,
+        forbids: AtomicBool,
         opens: Mutex<VecDeque<()>>,
     }
 
@@ -784,6 +786,18 @@ mod tests {
     impl ResponseBody for Silent {
         async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
             std::future::pending().await
+        }
+
+        fn release(&self) {}
+    }
+
+    /// The body of a refusal that says nothing.
+    struct Nothing;
+
+    #[async_trait::async_trait]
+    impl ResponseBody for Nothing {
+        async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+            Ok(None)
         }
 
         fn release(&self) {}
@@ -808,9 +822,19 @@ mod tests {
 
         async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
             self.opens.lock().unwrap().push_back(());
-            if !self.up.load(Ordering::SeqCst) {
+            let up = self.up.load(Ordering::SeqCst);
+            if !up && !self.forbids.load(Ordering::SeqCst) {
                 return Err(HttpError::Connect {
                     detail: "refused".into(),
+                });
+            }
+            if !up {
+                return Ok(OpenResponse {
+                    head: HttpResponseHead {
+                        status: 403,
+                        headers: Vec::new(),
+                    },
+                    body: Arc::new(Nothing),
                 });
             }
             Ok(OpenResponse {
@@ -921,6 +945,47 @@ mod tests {
         })
         .await;
         (core, shell, states)
+    }
+
+    #[tokio::test]
+    async fn a_refused_stream_shows_ended_until_the_server_takes_it() {
+        let server = Arc::new(Server::default());
+        server.forbids.store(true, Ordering::SeqCst);
+        let core = core_over(server.clone(), "forbidden").await;
+        let hour = EventSettings {
+            first_wait: Duration::from_secs(3600),
+            longest_wait: Duration::from_secs(3600),
+        };
+        let shell = ShellModel::with_events(core.parts().0, core.parts().1, hour);
+        let (tx, mut states) = tokio::sync::mpsc::unbounded_channel();
+        shell.watch(Arc::new(Watcher(tx)));
+        let refused = |s: &ShellState| {
+            matches!(
+                &s.connection,
+                ShellConnection::Ended {
+                    reason: ConnectionEnd::Refused { status: 403, .. }
+                }
+            )
+        };
+        let mut seen = Vec::new();
+        until(&mut states, |s| {
+            let refused = refused(s);
+            assert!(refused || s.connection == ShellConnection::Connecting);
+            refused
+        })
+        .await;
+        server.up.store(true, Ordering::SeqCst);
+        shell.retry_now();
+        tokio::time::timeout(HANG, async {
+            while seen.last() != Some(&ShellConnection::Connected) {
+                let state = states.recv().await.expect("the model lives");
+                assert!(refused(&state) || state.connection == ShellConnection::Connected);
+                seen.push(state.connection);
+            }
+        })
+        .await
+        .expect("the stream opened");
+        assert_eq!(server.opens.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]

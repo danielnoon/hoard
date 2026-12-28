@@ -75,8 +75,9 @@ struct Tap {
     /// While true, the event stream's connection is lost, as when the network drops:
     /// the stream reconnects without the server stopping.
     cut: watch::Sender<bool>,
-    /// The event stream is refused with a 401, as for a revoked device.
-    refuse_stream: AtomicBool,
+    /// While not 0, the event stream is refused with this status: 401 as for a revoked
+    /// device.
+    refuse_stream: AtomicU16,
     /// Event streams open.
     streams: Arc<AtomicUsize>,
     /// Event streams opened, ever.
@@ -109,7 +110,7 @@ impl Tap {
             hold_commit: watch::Sender::new(false),
             hold_open: watch::Sender::new(false),
             cut: watch::Sender::new(false),
-            refuse_stream: AtomicBool::new(false),
+            refuse_stream: AtomicU16::new(0),
             streams: Arc::default(),
             opened: AtomicUsize::new(0),
             chunks: Mutex::default(),
@@ -362,10 +363,11 @@ impl HttpClient for Shared {
     ) -> Result<OpenResponse, HttpError> {
         let tap = &self.0;
         pass(&tap.hold_open).await;
-        if tap.refuse_stream.load(Ordering::SeqCst) {
+        let status = tap.refuse_stream.load(Ordering::SeqCst);
+        if status != 0 {
             return Ok(OpenResponse {
                 head: HttpResponseHead {
-                    status: 401,
+                    status,
                     headers: vec![HttpHeader::new("content-type", "application/json")],
                 },
                 body: Arc::new(Empty),
@@ -1487,7 +1489,7 @@ async fn a_stream_refused_as_revoked_fails_the_waiting_rows() {
     let harness = Harness::local_only(0).await;
     let desk = desktop(&harness).await;
     desk.tap.hold_ready.store(true, Ordering::SeqCst);
-    desk.tap.refuse_stream.store(true, Ordering::SeqCst);
+    desk.tap.refuse_stream.store(401, Ordering::SeqCst);
     desk.queue
         .add(vec![desk.file("a.bin", 1, 1000)], AddOptions::default())
         .unwrap();
@@ -1499,6 +1501,37 @@ async fn a_stream_refused_as_revoked_fails_the_waiting_rows() {
             can_retry: false
         }
     );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_row_waits_through_a_stream_refused_otherwise() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    desk.tap.hold_ready.store(true, Ordering::SeqCst);
+    desk.tap.refuse_stream.store(403, Ordering::SeqCst);
+    desk.queue
+        .add(vec![desk.file("a.bin", 1, 1000)], AddOptions::default())
+        .unwrap();
+    // The first read is made as the row is handed over, and the second at the refusal.
+    let state = desk
+        .until("read at the refusal, or settled", |s| {
+            desk.tap.answered.load(Ordering::SeqCst) >= 2
+                || s.rows
+                    .iter()
+                    .any(|row| matches!(row.state, UploadRowState::Failed { .. }))
+        })
+        .await;
+    assert_eq!(
+        state.rows[0].state,
+        UploadRowState::Processing { conversion: None }
+    );
+    assert_eq!(desk.tap.opened.load(Ordering::SeqCst), 0);
+    // The server takes the stream, and the item is ready.
+    desk.tap.release_ready();
+    desk.tap.refuse_stream.store(0, Ordering::SeqCst);
+    let state = desk.settled(1).await;
+    added(&state.rows[0].state);
     harness.stop().await;
 }
 

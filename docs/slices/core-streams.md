@@ -11,11 +11,11 @@ A library's event stream comes back by itself from everything but a device the l
 
 ## Acceptance checks
 
-- [ ] #199: a stream refused with a 403 or a 404 is tried again with the usual doubling waits, and is `Connected` once the server takes it. A 401 to a client with one address still ends it. (tests in `events/tests.rs`)
-- [ ] #199: a paired library over plain HTTP that is refused with such a 4xx has its address chosen again once and is tried there at once; refused again, it waits its backoff, with no further choice made until a stream has opened. (test in `route/tests.rs`)
-- [ ] #199: while the stream waits after such a refusal, an answer to another request neither changes the connection's state nor shortens the wait; `retry_now` and a change of network still end it. (test in `events/tests.rs`)
-- [ ] #199: the shell shows such a refusal as `Ended { Refused { status, .. } }` and then `Connected`, with no `Retrying` between, once the server takes the stream. (test in `tests/shell.rs` or `shell/mod.rs`)
-- [ ] #199: an upload row waiting for its item through a stream refused with a 403 stays `Processing` and becomes `Added` when the item is ready. (test in `tests/upload_queue.rs`)
+- [x] #199: a stream refused with a 403 or a 404 is tried again with the usual doubling waits, and is `Connected` once the server takes it. A 401 to a client with one address still ends it. (tests in `events/tests.rs`)
+- [x] #199: a paired library over plain HTTP that is refused with such a 4xx has its address chosen again once and is tried there at once; refused again, it waits its backoff, with no further choice made until a stream has opened. (test in `route/tests.rs`)
+- [x] #199: while the stream waits after such a refusal, an answer to another request neither changes the connection's state nor shortens the wait; `retry_now` and a change of network still end it. (test in `events/tests.rs`)
+- [x] #199: the shell shows such a refusal as `Ended { Refused { status, .. } }` and then `Connected`, with no `Retrying` between, once the server takes the stream. (test in `tests/shell.rs` or `shell/mod.rs`)
+- [x] #199: an upload row waiting for its item through a stream refused with a 403 stays `Processing` and becomes `Added` when the item is ready. (test in `tests/upload_queue.rs`)
 - [ ] #337: with a stream open and no address passing at a new choice, the stream's connection is closed and the state becomes `Retrying` with the choice's `NoAnswer`, its `held_back` included; when an address passes again it is `Connected`. A choice at which the same address passes leaves the stream alone, as now. (tests in `route/tests.rs`)
 - [ ] #337: a choice at which the library says it no longer knows the device makes an open stream `Unpaired`. (test in `route/tests.rs`)
 - [ ] #337: a change of network starts the backoff over: after several failures, a failed attempt made because the network changed is followed by the first wait. (test in `route/tests.rs` or `events/tests.rs`)
@@ -67,8 +67,8 @@ Test first, one issue after another, a commit each.
 
 Approved by the owner, 2026-12-28.
 
-Built: steps 1 (#245) and 2 (#232).
+Built: steps 1 (#245), 2 (#232) and 3 (#199).
 
 ## Next step
 
-Implement step 3 of the plan.
+Implement step 4 of the plan.

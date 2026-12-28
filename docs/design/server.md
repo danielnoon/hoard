@@ -1363,7 +1363,8 @@ spells it: a built-in key in lowercase, a custom field's as defined), `default_s
 duration of its first page's default version, `file` (that version's blob as `b3:` and
 64 hex digits, the one its thumbnail is made from; null for an item with no page), its
 page count, `has_original` (whether that page keeps the file as it was added beside its
-conversion, [Converting](#converting); false for an item with no page) and `sort_value`: the
+conversion, [Converting](#converting); false for an item with no page), `sensitive`
+(designed and not built, below) and `sort_value`: the
 item's value for the sort's key as a `FieldValue` (a string, a number, an integer or a
 boolean; a date in milliseconds, a choice's or a user's name, a kind's name), the
 item's position in `collection`, and null when it has no value and in random. A client
@@ -1372,6 +1373,20 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
 ([Media](#media)). Every grid and search answer builds its items in
 `items::grid::grid_items`, which reads `file` with the kind, file name, duration and `has_original`.
 
+- **Designed by `design-gnome-selection` and not built** (2026-12-28):
+  - Each item of a range says whether it is `sensitive`, so that a tile can show it
+    ([decision 0115](../decisions/0115-a-tile-shows-that-its-item-is-sensitive.md)).
+    Only a caller who sees sensitive items is ever answered a sensitive one, so for
+    anyone else it is always false. Every place's index already holds the column.
+  - A range of the Trash, for a caller with `empty_trash`, has `unseen`: whether the
+    Trash holds any item the sensitive filter keeps out of this caller's range, read
+    in the range's transaction ([decision
+    0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md),
+    issue #316). It is false for a caller who sees sensitive items, and absent in
+    every other place and for a caller without `empty_trash`. No notice reaches such
+    a caller's stream when a hidden item is trashed or restored, so the value is as
+    fresh as the read.
+  - `only=ids` answers a range's IDs alone ([Many items at once](#many-items-at-once)).
 - **The places.** All holds every item not in the Trash, the Inbox's included; the Inbox
   every untrashed item in it; the Trash every trashed item; a tag's place
   (`items::grid::Place::Tag`, [Tags](#tags)) every untrashed item carrying that tag itself; a collection's place
@@ -1585,8 +1600,90 @@ an item the caller does not see is `not_found`, also for an empty body. Whether 
 caller sees the item is decided once, at the start; once it is found, every change in
 the body applies, so a caller who does not see sensitive items can mark one sensitive
 and trash it in one request, though they no longer see it afterwards. Edits to fields,
-built-in ones included, are [`PATCH /api/items/{id}/fields`](#fields); bulk changes over a
-selection are M3's. `POST /api/items` is [Ingest](#ingest)'s.
+built-in ones included, are [`PATCH /api/items/{id}/fields`](#fields); a change over a
+selection is [`PATCH /api/items`](#many-items-at-once), designed and not built.
+`POST /api/items` is [Ingest](#ingest)'s.
+
+### Many items at once
+
+Designed by `design-gnome-selection` on 2026-12-28 for
+[a selection](interaction.md#a-selection), and **not built**: no operation here exists
+yet. The slices that build it write the exact schemas into this section and measure it.
+
+**A selection, as a request names it** (`hoard_api::Selection`), is one of:
+
+| Form | Names |
+|---|---|
+| `{"items": [id, …]}` | Those items |
+| `{"all": {"in": …, "until": …, "except": [id, …]}}` | Everything a grid holds, less `except` |
+
+- `in` says which grid: `{"place": "all"}`, `"inbox"` or `"trash"`; `{"tag": id}`;
+  `{"collection": id}`, regular or smart; or `{"search": {"q": …, "scope": …,
+  "utc_offset": …}}`, each as [Grids](#grids), [Tags](#tags),
+  [Collections](#collections) and [Search](#search) read it. It holds what that grid's
+  range holds for the caller when the request is carried out: the place's or the
+  search's condition, ready items only, through the sensitive filter.
+- `until` is the snapshot the client's grid was answered ([Grids](#grids)), and is
+  required: what the snapshot leaves out of a range is left out here, so items added
+  after the grid was read are not named. What the snapshot does not hold still is
+  named as it stands at the request.
+- `except` holds the items taken out of "everything". An ID in it that the grid does
+  not hold is ignored.
+- A tag or a collection that is not there is `not_found`; a query with mistakes is
+  `invalid_query`; `all` with no `until`, and either form with an unknown field, is
+  `invalid_request`. `items` and `except` take at most a number of IDs that the
+  building slice sets with its measurement, not under 100,000; more is
+  `invalid_request`.
+
+**`PATCH /api/items`** (operation `change_items`) changes one thing for every item of
+a selection ([decision
+0110](../decisions/0110-a-change-over-many-items-is-one-request-and-one-write.md)).
+Its body is `of`, a selection, and exactly one change:
+
+| Change | Requires | Does |
+|---|---|---|
+| `inbox`, a boolean | `triage` | As `PATCH /api/items/{id}` does for each |
+| `sensitive`, a boolean | `triage` | The same |
+| `trashed`, a boolean | `triage` | The same |
+
+- **One write, all or none.** The selection is resolved and the change made in the
+  same write. A body with no change or with two is `invalid_request`.
+- **Passed over, and no error:** an item already in the state asked for; an ID that is
+  no item; an item the caller does not see, by the rules of `PATCH /api/items/{id}` (a
+  sensitive one for a caller who does not see them, decided at the start of the write,
+  so such a caller can mark items sensitive and no longer sees them). An item in the
+  Trash is seen by anyone with `triage`, so `items` reaches it whatever is changed. A
+  [processing](#items) item named by `items` is changed as `PATCH /api/items/{id}`
+  changes one; no grid holds one, so `all` never names one.
+- **It answers** 200 with `hoard_api::ItemsChanged`: `changed`, the IDs of the items it
+  changed, in no promised order ([decision
+  0111](../decisions/0111-the-library-answers-what-it-changed-and-undo-reverses-exactly-that.md)).
+  Nothing says which of the others were passed over or why, so the answer betrays no
+  hidden item. An undo is this operation again with the opposite value and `{"items":
+  changed}`.
+- **Each changed item** has its changed date and changed by set, as by the single
+  operation.
+- **Its notice** is `items_changed` with the caller's device, split by `hidden` as
+  every notice is. A notice names at most 500 items; a change of more is announced
+  with `many` ([Events](#events)).
+- **Room for more.** Tags and field values over a selection
+  (`design-gnome-selection-edits`), and filing into a collection
+  (`design-gnome-collections`), are further changes of this operation, each with the
+  capability its single operation needs. A caller is checked for the capability of the
+  change it sends and no other.
+- **Budget.** The slice that builds it measures a change of 100,000 items in a library
+  of 1,000,000, by `items` and by `all`, with its answer, on the owner's desktop, and
+  writes the figures and the budget here. One write of that size holds every other
+  write meanwhile; if that proves too long, the question goes back to the owner
+  ([decision 0110](../decisions/0110-a-change-over-many-items-is-one-request-and-one-write.md)).
+
+**The IDs of a range.** Every grid and [search](#search) takes `only=ids`: the same
+range, by the same `sort`, `until` and filter, answered as `hoard_api::GridIds` with
+`total`, `offset`, `until` and `ids`, and nothing else of the items. `limit` is then 1
+to 10,000, default 1,000. This is how a client learns which items a range made by hand
+covers when it has not loaded them ([core.md](core.md#a-selection)).
+
+**Deleting a selection for good** is [Trash](#trash)'s `POST /api/trash/delete`.
 
 ### Fields
 
@@ -1886,6 +1983,20 @@ A processing item reaches the Trash only by `PATCH /api/items/{id}`; the `purge`
 deletes it with the others, after the ready ones, names it in its notices (issue #198)
 and leaves it out of its progress.
 
+**Designed by `design-gnome-selection` and not built** (2026-12-28): `POST
+/api/trash/delete` (`empty_trash`; operation `delete_items`) deletes a
+[selection](#many-items-at-once) for good. Its body is `of`, a selection; `all` is
+taken only with `in` the Trash, and anything else is `invalid_request`. In one write it
+resolves the selection to the trashed items the caller sees and enqueues a
+[`purge`](#jobs) job for those, with the asking device, answering 202 `{"job": <id>}`
+as `POST /api/trash/empty` does. The job deletes them as it empties the Trash: in
+batches, each announced, an item restored before its batch kept, an item that is not
+in the Trash by then passed over, its progress counting only what every user may know
+of. Unlike an emptying it deletes nothing the caller does not see: "everything in the
+Trash" less some is the caller's Trash. How the job holds 100,000 named items is the
+building slice's to settle. The job is of the kind `purge`, so a client that follows
+an emptying follows this the same way, and cannot tell the two apart.
+
 `POST /api/trash/empty` (`empty_trash`, which only an admin has; operation
 `empty_trash`) takes no body and, in one write, enqueues a [`purge`](#jobs) job for the
 items trashed up to that moment (the request's millisecond: an item trashed later in
@@ -2064,7 +2175,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
 
   | `type` | Carries |
   |---|---|
-  | `items_changed` | `items`, the IDs; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
+  | `items_changed` | `items`, the IDs, 500 at most; `many`, designed and not built: true, with `items` empty, when the change is of more ([Many items at once](#many-items-at-once)), and a client then takes every grid of the places named as maybe changed and reads again any item it shows; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
   | `item_refused` | `item`, the ID; `reason`, `not_media` or `not_convertible`; `device`, the device that committed the item: a processing item was [refused](#from-a-file-to-a-ready-item) and deleted, and will never be ready |
   | `converting` | `item`, the ID; `done`, the milliseconds converted; `total`, the item's whole length in milliseconds: a processing item's video or sound is being [converted](#from-a-file-to-a-ready-item), published at most once a second while it converts, live only (below) |
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |

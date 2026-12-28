@@ -148,8 +148,15 @@ Found while planning, 2026-12-28, beyond what the issues say:
 
 ## State
 
-Approved by the owner, 2026-12-28. Nothing is implemented.
+Implemented on 2026-12-28, steps 1 to 6; not yet run in CI. Shown on the implementer's
+machine: the `tip` test, and the `apk` check on the real APKs of `v0.1.0` (refused, 0.0.0
+and 1) and `v0.2.0` (passed). There is no `ostree` there, so the `flatpak` check ran only
+against a stand-in for it, on the two real bundles (both refused, no version file) and on
+made-up builds: the `flatpak-remote` job is the first to run it with the real `ostree`.
 
 ## Next step
 
-The implementer starts at step 2 of the plan with the failing test of step 3.
+The orchestrator pushes and reads the run of the head commit: the steps "Test the check
+that a commit was a tip of main" (`changes`), "Check the release APK's version, and test
+the check" (`android`) and "Check the bundle's version, and test the check"
+(`flatpak-remote`). Then the review.

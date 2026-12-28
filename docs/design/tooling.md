@@ -475,13 +475,13 @@ not cancel each other: the concurrency group of a push is its ref and its commit
 
 | Job | Runs | Does |
 |---|---|---|
-| `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main`. Tests [the version script](#the-version-a-build-shows) and fails the run for a tag that is not a release |
+| `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main`. Tests [the version script](#the-version-a-build-shows) and [the check that a commit was a tip of `main`](#what-a-release-must-pass), and fails the run for a tag that is not a release |
 | `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest and pulled through `mirror.gcr.io`, with the GTK, libadwaita, GStreamer and glycin development packages ([Flatpak](#flatpak)) and `dbus-daemon` ([Build environment](#build-environment)) |
 | `deny` | Always | The `deny` step's command, run by cargo-deny's release binary at the version `CARGO_DENY_VERSION` names, against the same `deny.toml` |
-| `android` | When `changes` says so | `cargo xtask android`: builds the debug and release APKs, checks each for 16 KB page size, and runs the HTTP contract suite on the JVM. Fails unless the release APK's `versionName` and `versionCode`, read with `aapt2`, are [the run's](#the-version-a-build-shows). Then tests [the signing script](#signing-the-android-release) on the release APK with a throwaway key, and uploads the unsigned APK and its `mapping.txt` as the run artifact `hoard-android-unsigned`. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
+| `android` | When `changes` says so | `cargo xtask android`: builds the debug and release APKs, checks each for 16 KB page size, and runs the HTTP contract suite on the JVM. Fails unless the release APK carries [the run's version](#the-version-a-build-shows), and tests [the check that says so](#what-a-release-must-pass). Then tests [the signing script](#signing-the-android-release) on the release APK with a throwaway key, and uploads the unsigned APK and its `mapping.txt` as the run artifact `hoard-android-unsigned`. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
 | `flatpak-sources` | When `changes` says `gnome` | `cargo xtask flatpak-sources`, uploaded as a run artifact |
 | `flatpak` | When `changes` says `gnome` | Builds `flatpak/dev.beaw.Hoard.yml` offline in the pinned GNOME 51 image, fails unless `hoard-gnome` and `hoard-server` are in `/app/bin`, fails unless `hoard-server --version` inside the build shows [the run's version](#the-version-a-build-shows), and uploads the bundle as a run artifact |
-| `flatpak-remote` | When `changes` says `gnome` | Runs `.github/scripts/test-flatpak-remote.sh` with that bundle, on the plain runner: publishes to a web server on the runner with a key made for the run, and installs and updates from it ([the Flatpak remote](#the-flatpak-remote)) |
+| `flatpak-remote` | When `changes` says `gnome` | Runs `.github/scripts/test-flatpak-remote.sh` with that bundle, on the plain runner: publishes to a web server on the runner with a key made for the run, and installs and updates from it ([the Flatpak remote](#the-flatpak-remote)). Fails unless the bundle carries [the run's version](#the-version-a-build-shows), and tests [the check that says so](#what-a-release-must-pass) |
 | `ci` | Always, last | Fails if any job above failed or was cancelled; a skipped job counts as passing |
 
 `check`, `deny` and `android` together are exactly `cargo xtask check --for-main`, on
@@ -527,7 +527,9 @@ jobs write over it in their checkouts before they build; the `check` job does no
 nothing it makes is shipped. All three builds read the file, the Flatpak's included, whose
 sandbox gets the source tree but no environment: the crates through `hoard_api::VERSION`,
 and the Android app's Gradle build ([android.md](android.md#building-the-core-in)). The
-crates' own version in `Cargo.toml` is not shown anywhere.
+crates' own version in `Cargo.toml` is not shown anywhere. The Flatpak also installs the
+file, as `/app/share/hoard/VERSION`, so that its version can be read without running it
+(owner's choice, 2026-12-28); the APK states its own.
 
 `.github/scripts/version.sh` holds the rule, and `test-version.sh` tests it:
 
@@ -541,6 +543,30 @@ crates' own version in `Cargo.toml` is not shown anywhere.
 There are no pre-release tags. Nothing refuses a tag lower than the last release's: a
 phone refuses to install such an APK over a newer one by itself. The tag's name reaches
 the script through `GITHUB_REF_NAME` alone, never through an expression in a script.
+
+#### What a release must pass
+
+A tag's CI run uses the workflow of the commit it names, so an old commit's run may check
+no version. The two workflows that hold a signing key therefore check for themselves,
+with `main`'s copy of the scripts and before the step that is given the key. Each check
+that does not pass fails the job:
+
+| Check | [Signing the APK](#signing-the-android-release) | [Publishing `stable`](#the-flatpak-remote) |
+|---|---|---|
+| The tag is a release's, by `version.sh` | Yes | Yes |
+| The commit is or was the tip of `main`: `release-guard.sh tip` | Yes | Yes, and for `main` too |
+| The build carries the tag's version | `release-guard.sh apk`: `versionName` and `versionCode`, read with `aapt2` | `release-guard.sh flatpak`: the version file, read with `ostree` |
+
+`.github/scripts/release-guard.sh` reads the builds as data and runs nothing of them. What
+is missing, empty or unreadable is refused. So `v0.1.0`, whose APK says 0.0.0, is refused
+by both workflows, and `v0.2.0` by the publishing one, because its bundle was built before
+the Flatpak held the file; both were published before these checks. What `main` publishes
+to the branch `main` is no release, and its version is not checked.
+
+`.github/scripts/test-release-guard.sh` tests it: `tip` on a repository it makes, `apk` and
+`flatpak` on the builds of the CI run, each with the run's version and with another. The
+two workflows run only from `main`, so CI does not run them. **Not yet seen refusing a
+tag** (2026-12-28).
 
 ### The Flatpak remote
 
@@ -588,11 +614,11 @@ both branches verify, and Flatpak finds `stable` through `hoard.flatpakrepo`.
   workflow from the copy of its file on `main`, with `main` as its ref, whatever commit
   the finished run was of. It goes on only when that run passed, was of a push in this
   repository, and was named `main` or `v...`. The name alone proves nothing, since a tag
-  can be called `main` and a branch `v1`. So two checks come before the key is read:
+  can be called `main` and a branch `v1`. So these checks come before the key is read:
   the run's commit must have been a tip of `main`: `main` as it is or as an earlier pull
   request's merge left it (`git rev-list --first-parent`); and a run not named `main` must
-  be named `v` followed by letters, digits and `._-`, the names the
-  [Android release](#signing-the-android-release) admits, and GitHub must give the run's
+  be named like a release's tag, its bundle must carry that version
+  ([what a release must pass](#what-a-release-must-pass)), and GitHub must give the run's
   commit for the tag of that name (`commits/refs/tags/<tag>`, which gives the commit for an
   annotated tag too; tried on 2026-12-24). A run named `main` publishes `main`, one that
   passes the tag's check publishes `stable`. So a commit of a merged branch, although
@@ -758,9 +784,9 @@ is a tag on a commit that is or was `main`'s tip. The owner makes it with a GitH
 release, whose form creates the tag and writes the notes, and whose page then gets
 [the release's files](#the-releases-files); `git tag v<X.Y.Z> <commit>` and
 `git push origin v<X.Y.Z>` do the same without a page. CI fails a tag of any other shape, and the number becomes
-[the version the apps and the server show](#the-version-a-build-shows). The commit must hold
-`.github/scripts/version.sh`: a tag's run uses the workflow of the commit it names, so a tag
-on an older tip is not checked, and would be signed and published showing 0.0.0.
+[the version the apps and the server show](#the-version-a-build-shows). A tag on a tip of
+`main` too old to build that version is refused
+([what a release must pass](#what-a-release-must-pass)).
 
 **Seen on 2026-12-25:** the first signing run, for `v0.1.0` at 4a3ddd1f (run 51753877503).
 It started from the tag's CI run, read the environment's secrets, signed with the
@@ -777,9 +803,10 @@ paired again.
   the job fails before the key is read. A commit of a merged branch is refused, although
   `main` holds it as an ancestor: the branch may have taken back what that commit did before
   it merged. Rerunning a tag's CI run, once it passes, signs again.
-- **The tag's name** is in the APK's file name, so it may hold letters, digits, `.`, `_`
-  and `-` only. Any other fails the job, also before the key is read. More than three tags
-  pushed at once start nothing: GitHub makes no event for them.
+- **The tag and the APK.** The tag must be a release's, `vX.Y.Z`, and the APK must carry that
+  version ([what a release must pass](#what-a-release-must-pass)). Otherwise the job fails,
+  also before the key is read. The tag's name is in the signed APK's file name. More than
+  three tags pushed at once start nothing: GitHub makes no event for them.
 - **What is signed** is the APK the tag's own CI run uploaded. The job treats it as data and
   runs no code of the build.
 - **The script**, `.github/scripts/sign-apk.sh`, signs with the newest released `apksigner`
@@ -808,7 +835,7 @@ paired again.
   own and pinned to a full commit hash, which GitHub's documentation advises.
 - **What this rests on.** `main`'s protection: whoever can merge a changed signing workflow
   can read the key, and an administrator can lift the rules. And push access: whoever can
-  push a tag can have any past tip of `main` signed.
+  push a tag can have any past tip of `main` signed whose build carries the tag's version.
 - **No cache on a tag.** GitHub keeps a cache under the tag's name. A tag pushed on another
   commit and then moved to `main` would restore what the first run saved, and code that was
   never on `main` could be signed. So no job of CI restores or saves a cache on a tag:
@@ -850,9 +877,10 @@ it once the signing job has passed (owner's choices, 2026-12-28):
   names no environment. It checks nothing out, runs two of GitHub's own actions, pinned,
   `gh` and `curl`, and treats the files it fetches as data. It runs only after the signing job, so only for a tag whose commit was a tip of
   `main`, and it checks again that the tag still names the run's commit.
-- **Not yet seen working** (2026-12-28): no tag has been pushed since the job was added.
-  If the repository turns on immutable releases, a published release takes no more
-  files, and the job would have to make the release itself.
+- **Seen on 2026-12-28:** the signing run of `v0.2.0` (run 52251446193) attached all three
+  files to its release.
+- **Immutable releases.** If the repository turns them on, a published release takes no
+  more files, and the job would have to make the release itself.
 
 #### The owner's steps for the Android key
 
@@ -978,8 +1006,9 @@ toolchain is one dependency, so a new compiler always arrives on its own, as
 left for the next run (Dependabot's default cooldown). Security updates arrive as soon
 as an advisory has a fix, outside the schedule; the groups apply to version updates only
 (`applies-to` is left at its default), so each security update is a pull request of its
-own. UniFFI is left out of the crates' group, so even its patch updates arrive alone
-(see [below](#pull-requests-that-need-more-than-a-merge)).
+own. The first run, on 2026-12-26, opened six pull requests, #368 to #373. UniFFI is left
+out of the crates' group, so even its patch updates arrive alone (see
+[below](#pull-requests-that-need-more-than-a-merge)).
 
 **A refused file stops everything.** One value Dependabot does not accept in
 `dependabot.yml` stops every ecosystem. Dependabot checks the file on a pull request that
@@ -994,13 +1023,15 @@ rewrites `distributionUrl` and `distributionSha256Sum` in `gradle-wrapper.proper
 taking the checksum Gradle publishes for the new distribution; every other line of the
 file is kept. Read in dependabot-core's source on 2026-12-08 (its Gradle
 `requirements_updater.rb` and `wrapper/properties_reconciler.rb`); the documentation
-says only that the wrapper files are updated. Not yet seen working: the `wrapper` task
+says only that the wrapper files are updated. Seen on 2026-12-26: #373
+took the wrapper to 9.9.4 with its new checksum. It changed neither the scripts nor the
+jar, so it does not show whether the `wrapper` task ran. That task
 configures the Android build in Dependabot's copy of `android/`, which has no Android SDK
 and no Rust workspace beside it, and when it fails Dependabot leaves the files as they
-were. If the first wrapper update arrives without the new checksum, or does not arrive,
-bump it by hand: `./gradlew wrapper --gradle-version <version>
+were. If a wrapper update arrives without the new checksum, bump
+it by hand: `./gradlew wrapper --gradle-version <version>
 --gradle-distribution-sha256-sum <checksum>` in `android/`, with the checksum Gradle
-publishes beside the distribution, and record here that Dependabot does not.
+publishes beside the distribution.
 
 Its pull requests go through the protected `main` like any other: CI runs on them (with a
 read-only token and no Actions secrets, which CI does not need). The owner merges them,

@@ -311,16 +311,21 @@ first check; one that is not allowed comes back as a question.
 
 Approved by the owner, 2026-12-28.
 
-All nine steps are written (2026-12-28). On Linux the server's tests and clippy pass. The
-Windows code type-checks for `x86_64-pc-windows-gnu`, and cargo-deny passes with the Windows
-target. No Windows behaviour has been observed yet: the `windows` job's first run says.
+All nine steps are written (2026-12-28). In the `windows` job's second run (52263932028)
+clippy passed, and every test but three: one was the test's own fault, and two were ffmpeg
+9.1 differing from the 8.1 on Linux. All three are answered in the commit after it. The other
+jobs passed.
 
 Differs from the plan:
 
 - The tests that wait for a listener to close wait for its `accepted` count to end, not for
   a failed attempt to open: a pipe that is busy and one closed under a client look alike.
 - `hoard-pipe` also depends on `tracing`, already in the workspace, for what `accept` logs.
+- The server is made to work with ffmpeg 9.1, which the plan pins for the tests: it knows
+  the demuxer `webp_anim`, and encodes an EXR's linear samples as sRGB itself, since the
+  decoder's `-apply_trc` is gone.
+- The job's tests run from PowerShell, not bash.
 
 ## Next step
 
-Read the `windows` job, and fix what it shows.
+Read the `windows` job, then report.

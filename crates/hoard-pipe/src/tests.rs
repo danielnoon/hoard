@@ -43,12 +43,26 @@ async fn open_own(name: &OsStr) -> Client {
     open(name, &PipeServer::SameUser, HANG).await.unwrap()
 }
 
-/// A pipe as a program that is not Hoard makes one, with none of `Listener`'s care.
+/// A pipe as a program that is not Hoard makes one, with none of `Listener`'s care. An
+/// administrator's belongs to the administrators and not to the user.
 fn plain_pipe(name: &OsStr) -> NamedPipeServer {
     ServerOptions::new()
         .first_pipe_instance(true)
         .create(name)
         .unwrap()
+}
+
+/// This user's pipe, one instance of it, which clients on other machines can reach.
+fn own_pipe(name: &OsStr) -> NamedPipeServer {
+    let security = OnlyThisUser::new().unwrap();
+    let mut attributes = security.attributes();
+    // SAFETY: `attributes` and what it points at outlive the call.
+    unsafe {
+        ServerOptions::new()
+            .reject_remote_clients(false)
+            .create_with_security_attributes_raw(name, (&raw mut attributes).cast())
+    }
+    .unwrap()
 }
 
 /// What `server` reads until its client ends the connection, which it must.
@@ -160,15 +174,7 @@ async fn a_client_from_another_machine_is_refused() {
     };
     // The same pipe without the refusal, which shows that this machine can be reached so.
     let open_to_all = a_name();
-    let security = OnlyThisUser::new().unwrap();
-    let mut attributes = security.attributes();
-    // SAFETY: `attributes` and what it points at outlive the call.
-    let _server = unsafe {
-        ServerOptions::new()
-            .reject_remote_clients(false)
-            .create_with_security_attributes_raw(&open_to_all, (&raw mut attributes).cast())
-    }
-    .unwrap();
+    let _server = own_pipe(&open_to_all);
     remote(&open_to_all).expect("this machine serves pipes over the network");
 
     let name = a_name();
@@ -298,7 +304,7 @@ async fn a_connection_dropped_after_its_end_leaves_the_rest_to_read() {
 #[tokio::test]
 async fn a_client_lets_the_server_identify_it_and_no_more() {
     let name = a_name();
-    let mut server = plain_pipe(&name);
+    let mut server = own_pipe(&name);
     let mut client = open_own(&name).await;
     server.connect().await.unwrap();
     // A server may act as its client only once it has read from it.

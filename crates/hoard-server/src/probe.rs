@@ -321,7 +321,7 @@ async fn read_file(path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure
     };
     let mut facts = facts(&report);
     if report.format.format_name.as_deref() == Some("webp_pipe") {
-        // ffprobe does not see that a WebP is animated, nor its size.
+        // ffprobe before 9.0 does not see that a WebP is animated, nor its size.
         if let Some((width, height)) = animated_webp(path).await {
             facts.kind = Some(Kind::Animation);
             (facts.width, facts.height) = (Some(width), Some(height));
@@ -1003,9 +1003,9 @@ fn video_kind(report: &Report, stream: &Stream) -> Kind {
     if (format == "gif" && more_than_one)
         || (codec == "webp" && more_than_one)
         // ffprobe's apng demuxer is used only for an animated PNG, and gives no count;
-        // its jpegxl_anim demuxer only for an animated JPEG XL.
+        // its jpegxl_anim and webp_anim demuxers only for an animated JPEG XL and WebP.
         || codec == "apng"
-        || format == "jpegxl_anim"
+        || matches!(format, "jpegxl_anim" | "webp_anim")
     {
         Kind::Animation
     } else if format == "image2"
@@ -1067,7 +1067,7 @@ fn media_type(report: &Report, kind: Kind) -> Option<&'static str> {
     Some(match format {
         "png_pipe" => "image/png",
         "jpeg_pipe" => "image/jpeg",
-        "webp_pipe" | "webp" => "image/webp",
+        "webp_pipe" | "webp" | "webp_anim" => "image/webp",
         "gif" => "image/gif",
         "apng" => "image/apng",
         "bmp_pipe" => "image/bmp",
@@ -1346,6 +1346,13 @@ mod tests {
             "format": {"format_name": "webp_pipe"},
         })));
         assert_eq!(webp.kind, Some(Kind::Animation));
+        // From ffmpeg 9.0 an animated WebP has a demuxer of its own, which gives no count.
+        let webp = facts(&report(json!({
+            "streams": [picture("webp_anim", None)],
+            "format": {"format_name": "webp_anim"},
+        })));
+        assert_eq!(webp.kind, Some(Kind::Animation));
+        assert_eq!(webp.media_type, Some("image/webp"));
     }
 
     #[test]

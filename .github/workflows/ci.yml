@@ -318,8 +318,8 @@ jobs:
           fetch ffmpeg "$FFMPEG_URL" "$FFMPEG_SHA256" -version
       # Named one by one: the workspace has crates that are not built for Windows.
       - run: cargo clippy -p hoard-pipe -p hoard-api -p hoard-query -p hoard-server --all-targets --locked -- -D warnings
-      # Not from bash: Git's switches on the privilege to write whatever an access list says,
-      # and its children keep it, so tests of a folder that cannot be written would fail.
+      # Not from bash, whose children can write whatever an access list says: tests of a
+      # folder that cannot be written fail there (docs/design/tooling.md#windows).
       - shell: pwsh
         run: cargo test -p hoard-pipe -p hoard-api -p hoard-query -p hoard-server --no-fail-fast --locked
 

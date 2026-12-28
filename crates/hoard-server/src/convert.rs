@@ -903,32 +903,66 @@ async fn decode(
     if bytes > MAX_DECODED {
         return Err(too_big());
     }
-    // A linear-light EXR is handed over as sRGB-encoded samples, as a PNG holds them.
-    let codec = report
-        .streams()
-        .iter()
-        .find(|stream| stream.is_picture())
-        .and_then(|stream| stream.codec_name());
-    let input: &[&str] = if codec == Some("exr") {
-        &["-apply_trc", "iec61966_2_1"]
-    } else {
-        &[]
-    };
     let png = match alpha_stream {
         // An alpha plane that is a second stream is put back on the picture; when that
         // fails, the picture alone.
-        true => match frame(ffmpeg, path, input, pixels, true).await {
+        true => match frame(ffmpeg, path, pixels, true).await {
             Ok(png) => png,
-            Err(failure) if failure.is_permanent() => {
-                frame(ffmpeg, path, input, pixels, false).await?
-            }
+            Err(failure) if failure.is_permanent() => frame(ffmpeg, path, pixels, false).await?,
             Err(failure) => return Err(failure),
         },
-        false => frame(ffmpeg, path, input, pixels, false).await?,
+        false => frame(ffmpeg, path, pixels, false).await?,
     };
-    tokio::task::spawn_blocking(move || read_png(&png))
-        .await
-        .map_err(|_| Failure::stopped())?
+    // An EXR holds linear light, and ffmpeg hands its samples over as they are.
+    let linear = report
+        .streams()
+        .iter()
+        .find(|stream| stream.is_picture())
+        .is_some_and(|stream| stream.codec_name() == Some("exr"));
+    tokio::task::spawn_blocking(move || {
+        let mut picture = read_png(&png)?;
+        if linear {
+            picture.image = srgb_encoded(picture.image);
+        }
+        Ok(picture)
+    })
+    .await
+    .map_err(|_| Failure::stopped())?
+}
+
+/// `image`, whose samples are linear light at 16 bits, with them encoded as sRGB, as a PNG
+/// holds them; its alpha as it is. Done here since ffmpeg's EXR decoder lost the option for
+/// it, `-apply_trc`, by 9.1.
+fn srgb_encoded(mut image: DynamicImage) -> DynamicImage {
+    let curve: Vec<u16> = (0..=u16::MAX)
+        .map(|sample| {
+            let linear = f64::from(sample) / f64::from(u16::MAX);
+            let encoded = if linear <= 0.003_130_8 {
+                linear * 12.92
+            } else {
+                1.055 * linear.powf(1.0 / 2.4) - 0.055
+            };
+            (encoded * f64::from(u16::MAX)).round() as u16
+        })
+        .collect();
+    let encode = |samples: &mut [u16]| {
+        for sample in samples {
+            *sample = curve[usize::from(*sample)];
+        }
+    };
+    match &mut image {
+        DynamicImage::ImageLuma16(pixels) => encode(pixels),
+        DynamicImage::ImageRgb16(pixels) => encode(pixels),
+        DynamicImage::ImageLumaA16(pixels) => {
+            pixels.pixels_mut().for_each(|p| encode(&mut p.0[..1]))
+        }
+        DynamicImage::ImageRgba16(pixels) => {
+            pixels.pixels_mut().for_each(|p| encode(&mut p.0[..3]))
+        }
+        // ffmpeg is asked for 16 bits for an EXR's floats.
+        _ => {}
+    }
+    image
 }
 
 fn too_big() -> Failure {
@@ -992,23 +1026,17 @@ fn read_png(png: &[u8]) -> Result<Picture, Failure> {
     decoded(decoder)?.ok_or_else(failed)
 }
 
-/// The PNG of the whole picture at `path` in the pixel format `pixels`, `input` the
-/// options before it, its alpha plane merged from the second stream when `merge_alpha`.
-/// ffmpeg's last line of errors fails it for good; a timeout or a failure to run it is retried; a missing program fails for
-/// good.
+/// The PNG of the whole picture at `path` in the pixel format `pixels`, its alpha plane
+/// merged from the second stream when `merge_alpha`. ffmpeg's last line of errors fails it
+/// for good; a timeout or a failure to run it is retried; a missing program fails for good.
 async fn frame(
     ffmpeg: &str,
     path: &Path,
-    input: &[&str],
     pixels: &str,
     merge_alpha: bool,
 ) -> Result<Vec<u8>, Failure> {
     let mut command = Command::new(ffmpeg);
-    command
-        .args(["-v", "error"])
-        .args(input)
-        .arg("-i")
-        .arg(path);
+    command.args(["-v", "error", "-i"]).arg(path);
     if merge_alpha {
         command.args([
             "-filter_complex",

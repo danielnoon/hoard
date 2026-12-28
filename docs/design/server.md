@@ -703,8 +703,8 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   such as `rgb565le`, counts as 8), with alpha when its pixel format has it or its
   alpha plane is a second stream (merged as a thumbnail's is, falling back to the
   picture alone), and turned as its display matrix says; that PNG carries the ICC
-  profile ffmpeg found. A linear-light EXR is decoded with `-apply_trc iec61966_2_1`,
-  so the PNG holds sRGB-encoded samples. An ICC profile whose colour space is not the
+  profile ffmpeg found. An EXR's samples are linear light, and the server encodes them as
+  sRGB itself: ffmpeg's decoder had an option for it, `-apply_trc`, which 9.1 lacks. An ICC profile whose colour space is not the
   picture's (RGB, or grey for a grey picture), such as CMYK, is dropped: carried into
   no PNG and used for no conversion to sRGB. A PNG conversion keeps 16 bits a channel. An
   AVIF's pixels are made 8-bit RGB or RGBA and converted to sRGB. Animations, video and
@@ -1034,9 +1034,9 @@ measured, and a 10-bit encode's speed is not known.
     `major_brand` tag decides first: `avif`, `heic`, `heix`, `heim`, `heis` and `mif1`
     are `image` (`image/avif`, `image/heic`, `image/heif`); `avis`, `msf1` and `hevc` are
     `animation`; the format `ico` is `image`. An animated WebP is reported as 0 by 0
-    with no frame count, so for a `webp_pipe` file the probe reads the first 30 bytes:
+    with no frame count by an ffprobe before 9.0, so for a `webp_pipe` file the probe reads the first 30 bytes:
     a `VP8X` header with the animation flag makes it `animation`, its width and height
-    the canvas. An AVIF, HEIC or HEIF that is an `image` may be made of tiles, each a
+    the canvas. A later one names its format `webp_anim`, with its size. An AVIF, HEIC or HEIF that is an `image` may be made of tiles, each a
     stream of its own (an iPhone's are 512 by 512), so for these a second run,
     `ffprobe -show_stream_groups`, is read for its default "Tile Grid" group
     (`disposition.default`, the main picture), else its first, whose size replaces the stream's; when that run fails (an `ffprobe` before 7.0 has no such

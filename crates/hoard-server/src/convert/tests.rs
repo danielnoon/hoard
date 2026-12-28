@@ -10,6 +10,24 @@ use crate::items::{NewItem, NewVersion};
 use crate::scratch::Scratch;
 use crate::thumbnails::Thumbnails;
 
+#[test]
+fn linear_samples_are_encoded_as_srgb_and_alpha_is_left() {
+    // The ends, a sample below the curve's straight part's end, and a half: the standard's
+    // own formula, at 16 bits.
+    let known = [(0, 0), (65535, 65535), (100, 1292), (32768, 48192)];
+    for (linear, encoded) in known {
+        let pixel = image::Rgba([linear, linear, linear, linear]);
+        let picture = DynamicImage::from(ImageBuffer::from_pixel(1, 1, pixel));
+        let found = srgb_encoded(picture).into_rgba16().get_pixel(0, 0).0;
+        assert_eq!(found, [encoded, encoded, encoded, linear], "{linear}");
+        let grey = DynamicImage::from(ImageBuffer::from_pixel(1, 1, image::Luma([linear])));
+        assert_eq!(
+            srgb_encoded(grey).into_luma16().get_pixel(0, 0).0,
+            [encoded]
+        );
+    }
+}
+
 /// A picture of 64 by 48, its left half red and its right half blue.
 fn halves() -> RgbImage {
     RgbImage::from_fn(64, 48, |x, _| {
@@ -185,7 +203,7 @@ async fn a_picture_ffmpeg_cannot_decode_fails_for_good() {
             .collect::<Vec<_>>(),
     )
     .unwrap();
-    let failure = frame(FFMPEG, &path, &[], "rgb24", false).await.unwrap_err();
+    let failure = frame(FFMPEG, &path, "rgb24", false).await.unwrap_err();
     assert!(failure.is_permanent(), "{failure}");
     assert!(
         failure.to_string().contains("ffmpeg could not convert"),

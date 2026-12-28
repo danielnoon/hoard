@@ -227,6 +227,10 @@ The server is built and tested on Windows; the app is designed and not built
   `dotnet build`, whose resource step fails on WinUI projects. The runner is Windows Server with a
   software graphics card and no Store extensions: it proves the build and the tests,
   not playback.
+- **Its tests run from PowerShell.** The workflow's default shell is Git's bash, whose
+  children can write whatever an access list says when the user is an administrator, as the
+  runner's is: the tests of a folder that cannot be written failed there and pass from
+  PowerShell (2026-12-28).
 - **Line endings.** `.gitattributes` has git write every text file with line feeds on every
   system. The runner's git writes CRLF otherwise, which changes the migrations' SQL and the
   API document under their tests.

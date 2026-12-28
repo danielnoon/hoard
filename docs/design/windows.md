@@ -310,7 +310,10 @@ x265, which Hoard never asks for.
 - Only `ffmpeg.exe`, `ffprobe.exe` and their libraries ship; `ffplay` and the
   development files are dropped. The size after that is unmeasured (about 83 MB zipped
   before it, n9.1).
-- The Windows job checks the pinned build for every decoder, encoder and muxer the
+- **The server works with ffmpeg 8.1 and 9.1**, which its tests run with on Linux and on
+  Windows. Between them an animated WebP got a demuxer of its own (`webp_anim`, 9.0) and the
+  EXR decoder lost `-apply_trc`; both failed tests here (2026-12-28).
+- The Windows job will check the pinned build for every decoder, encoder and muxer the
   server names, as the Flatpak's were read by hand.
 - Each release carries ffmpeg's licence texts and credit in About, and the exact
   source: FFmpeg's commit, BtbN's scripts, and each library's source, mirrored beside

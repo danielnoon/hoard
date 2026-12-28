@@ -345,8 +345,25 @@ to or removed from collections, have a field set, be marked triaged, be marked
 sensitive, be combined into one item, be moved to the Trash, or be played as a
 slideshow.
 
-**Open:** who owns a selection, how a large one is named to the server for a bulk
-operation, and how it follows a result that changes ([gnome.md](gnome.md#grid)).
+A selection is made of items, not of positions: a set of item IDs, or everything in a
+result less a set of item IDs, which is what Select All makes. It survives a reload and
+a new order of the same result, and ends with a new search and with leaving the place
+([decision 0108](../decisions/0108-a-selection-is-made-of-items.md)). The core's grid
+holds it, for every app
+([decision 0109](../decisions/0109-the-cores-grid-holds-the-selection.md)). A change
+of state over a selection is one request to the library and one write, all or none;
+deleting a selection for good is a job
+([decision 0110](../decisions/0110-a-change-over-many-items-is-one-request-and-one-write.md)).
+The library answers which items it changed, and Undo reverses exactly those
+([decision 0111](../decisions/0111-the-library-answers-what-it-changed-and-undo-reverses-exactly-that.md)).
+
+Designed by `design-gnome-selection` and not built. The rules the apps share are in
+[interaction.md](interaction.md), the GNOME app's screens in
+[gnome-screens.md](gnome-screens.md), what the library is asked in
+[server.md](server.md) and the core's state in [core.md](core.md). Tags and field
+values over a selection are designed too
+([interaction.md](interaction.md#edits-over-a-selection)); collections, combining and
+slideshows belong to the design slices of those areas ([roadmap](../ROADMAP.md)).
 
 ## Tagging ergonomics
 

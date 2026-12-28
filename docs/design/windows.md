@@ -286,7 +286,7 @@ other. It calls Windows through `windows-sys` and is empty on other systems (own
   handle the supervisor holds, not a bare number. reqwest's `windows_named_pipe` opens
   the pipe itself and gives no place for that check, so the core supplies its own
   connector, on hyper
-  ([decision 0124](../decisions/0124-a-client-checks-whose-pipe-it-reached.md)). The
+  ([decision 0127](../decisions/0127-a-client-checks-whose-pipe-it-reached.md)). The
   supervisor gives `named_pipe` that handle, and makes a new client for a server it starts
   again.
 - **A client that did not start the server**, the `invite` command and the developer

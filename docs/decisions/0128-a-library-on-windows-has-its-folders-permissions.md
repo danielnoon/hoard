@@ -1,4 +1,4 @@
-# 0125: A library on Windows has its folder's permissions
+# 0128: A library on Windows has its folder's permissions
 
 - Date: 2026-12-28
 - Status: Accepted

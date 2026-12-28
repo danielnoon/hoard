@@ -400,6 +400,7 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 | `background` | `run-in-background` | Run in Background, on in a new install |
 | `background` | `start-at-login` | Start at Login, off in a new install. Turned off when it is switched on and the portal does not grant autostart, and when Run in Background is turned off; a later refusal leaves it as stored |
 | `view` | `tile-size` | The tile size of every grid: `small`, `medium`, `large` or `extra-large`; a missing or unknown value is `medium`. Written at each change, read at start |
+| `selection` | `details` | Designed by `design-gnome-selection-edits`, not built: whether the details of a selection are shown while items are selected, as the pane or the sheet; off in a new install |
 | `viewer` | `details` | Whether the viewer's details are open, as the pane or the sheet: off in a new install; written at each change (the header's button, F9, the sheet dragged down, Escape, Alt+Enter on a tile), read when the app starts |
 | `viewer` | `scroll-wheel` | What the scroll wheel does in the viewer, Preferences' Scroll Wheel: `items` (Previous and Next) or `zoom`; a missing or unknown value is `items`. Written at each change, read when the app starts |
 | `playback` | `repeat` | The playback menu's Repeat: off in a new install; written at each change, read when the app starts |
@@ -686,10 +687,12 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   loader is given the same range.
 - **Selection.** M2 has none: the view is given a `gtk::NoSelection`, rubber-band
   selection is off, and the grid's CSS draws nothing under the pointer. M3 puts in its
-  own `GtkSelectionModel`: a `gtk::Bitset` of positions that never asks the model for
-  items. Not `GtkMultiSelection`, which fetches and keeps every item whose selection
-  changes ([decision 0015](../decisions/0015-grid-own-selection-model.md)), with
-  rubber-band selection on.
+  own `GtkSelectionModel`, which never asks the model for items and holds no selection
+  itself: it answers GTK from the selection the core's grid holds
+  ([decision 0109](../decisions/0109-the-cores-grid-holds-the-selection.md)), with
+  rubber-band selection on. Not `GtkMultiSelection`, which fetches and keeps every item
+  whose selection changes
+  ([decision 0015](../decisions/0015-grid-own-selection-model.md)).
 - **Columns.** `max-columns` is kept at what fits, recomputed on resize: the fewest
   columns that keep a tile at or under the chosen size
   ([gnome-screens.md](gnome-screens.md#tiles), `grid/layout.rs`), and `min-columns` is 1.
@@ -821,11 +824,12 @@ What a person sees when the result changes while a grid is shown is in
 [interaction.md](interaction.md#a-library-that-changes); how positions stay put is
 settled by the snapshot in [server.md](server.md#grids).
 
-**Open:** who owns the selection (Android needs the same state), how a selection is
-named to the server for a bulk operation (after "select all" over 1M items almost no
-selected positions are loaded), and how a selection held as positions follows a result
-that changes while it is shown (the event stream says only that it changed). To be
-settled before selection and bulk operations are built (M3).
+The selection is the core's grid's, and is made of items, not of positions, so that it
+names the same items to the library whatever the result has become
+([search-and-viewing.md](search-and-viewing.md#selection-and-bulk-operations),
+decisions [0108](../decisions/0108-a-selection-is-made-of-items.md) and
+[0109](../decisions/0109-the-cores-grid-holds-the-selection.md); owner, 2026-12-28).
+Designed and not built.
 
 ### Grid: measured on the owner's desktop
 

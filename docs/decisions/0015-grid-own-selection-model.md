@@ -1,7 +1,7 @@
 # 0015: The grid has its own selection model
 
 - Date: 2026-12-08
-- Status: Accepted
+- Status: Accepted; where the selection is held is changed by 0109
 
 ## Context
 

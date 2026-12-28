@@ -7,10 +7,10 @@ use std::time::Duration;
 use hoard_api::{ItemId, Place, Role};
 use hoard_server::events::{BUFFER, ItemsChange};
 use hoard_server::library::Library;
-use hoard_server::{DRAIN_DEADLINE, ServeOptions, Server};
+use hoard_server::{DRAIN_DEADLINE, ServeOptions, Server, local_endpoint};
 use support::{HANG, Scratch, TestServer};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::{TcpSocket, UnixStream};
+use tokio::net::TcpSocket;
 use tokio::sync::oneshot;
 
 #[tokio::test(start_paused = true)]
@@ -38,7 +38,7 @@ async fn a_stalled_request_does_not_hold_shutdown_past_the_deadline() {
     ));
 
     // A request whose headers never end, as a stalled or hostile client sends.
-    let mut stream = UnixStream::connect(&socket).await.unwrap();
+    let mut stream = local_endpoint::connect(&socket).await.unwrap();
     stream
         .write_all(b"GET /api/server-info HTTP/1.1\r\nHost: localhost\r\n")
         .await
@@ -62,17 +62,21 @@ async fn a_stalled_request_does_not_hold_shutdown_past_the_deadline() {
         elapsed >= deadline && elapsed < deadline + Duration::from_secs(1),
         "{elapsed:?}"
     );
-    assert!(!socket.exists(), "the socket outlived the server");
+    assert!(
+        support::endpoint_is_gone(&socket),
+        "the socket outlived the server"
+    );
     // The stalled request still holds the router, and with it a handle on the database,
     // yet every connection was closed before the library's lock was released.
     assert!(!library.join("hoard.db-wal").exists());
     Library::open(&library).expect("the library was released");
     // Ended already, since the server has returned: a hang bound, not a wait.
     let mut rest = Vec::new();
-    tokio::time::timeout(HANG, stream.read_to_end(&mut rest))
+    let ended = tokio::time::timeout(HANG, stream.read_to_end(&mut rest))
         .await
-        .expect("the server ended the connection")
-        .unwrap();
+        .expect("the server ended the connection");
+    // A pipe the server gives up on ends in an error.
+    assert!(ended.is_ok() || cfg!(windows), "{ended:?}");
     assert!(rest.is_empty(), "{:?}", String::from_utf8_lossy(&rest));
 }
 
@@ -200,7 +204,10 @@ async fn an_in_flight_task_does_not_hold_shutdown_past_the_deadline() {
         .expect("the server stopped at the drain deadline despite an in-flight task")
         .unwrap()
         .unwrap();
-    assert!(!socket.exists(), "the socket outlived the server");
+    assert!(
+        support::endpoint_is_gone(&socket),
+        "the socket outlived the server"
+    );
     assert!(!library.join("hoard.db-wal").exists());
     Library::open(&library).expect("the library was released");
     drop(guard);
@@ -275,7 +282,9 @@ async fn flood(server: &TestServer, reader: &mut support::EventStream, count: us
 
 #[tokio::test]
 async fn a_stream_that_is_not_read_does_not_hold_the_stop() {
-    for over_tcp in [false, true] {
+    // How much TCP holds unread, which the test must exceed, is read from Linux.
+    let ways: &[bool] = if cfg!(unix) { &[false, true] } else { &[false] };
+    for &over_tcp in ways {
         let server = TestServer::sharing().await;
         let sam = server.pair("Sam", Role::Viewer).await;
         let last = server.hub().subscribe(None).latest_id().to_owned();
@@ -293,7 +302,7 @@ async fn a_stream_that_is_not_read_does_not_hold_the_stop() {
             unread_stream(stream, Some(&sam.token), &last).await;
             notices_past(tcp_send_buffer_max() + held + (1 << 20))
         } else {
-            let stream = UnixStream::connect(server.socket()).await.unwrap();
+            let stream = local_endpoint::connect(server.socket()).await.unwrap();
             unread_stream(stream, None, &last).await;
             notices_past(0)
         };
@@ -314,7 +323,7 @@ async fn a_stream_that_is_not_read_does_not_hold_the_stop() {
 #[tokio::test]
 async fn a_stream_asked_for_while_the_listener_stops_ends_at_once_with_nothing() {
     let mut server = TestServer::start().await;
-    let mut stream = UnixStream::connect(server.socket()).await.unwrap();
+    let mut stream = local_endpoint::connect(server.socket()).await.unwrap();
     stream
         .write_all(b"GET /api/events HTTP/1.1\r\nHost: localhost\r\n")
         .await

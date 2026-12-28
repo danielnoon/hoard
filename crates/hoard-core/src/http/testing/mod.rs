@@ -15,11 +15,17 @@ use crate::api::DeviceToken;
 
 mod cases;
 mod gate;
+#[cfg(feature = "local-pipe")]
+mod local;
 mod memory;
 mod script;
 mod server;
 
 pub use gate::{At, GatedClient, RequestGate};
+#[cfg(all(windows, feature = "local-pipe"))]
+pub use local::local_over_pipe;
+#[cfg(feature = "local-pipe")]
+pub use local::local_over_tcp;
 pub use memory::MemoryHttpClient;
 pub use script::{RecordedRequest, Route, Step};
 pub use server::ScriptedServer;

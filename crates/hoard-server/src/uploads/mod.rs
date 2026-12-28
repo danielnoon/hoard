@@ -9,9 +9,8 @@ pub mod rows;
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
-use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,6 +20,7 @@ use hyper::body::{Body, Bytes};
 use tokio::sync::{oneshot, watch};
 
 use crate::db::Database;
+use crate::platform;
 
 /// The directory inside the library that holds the uploads.
 pub const DIRECTORY: &str = "uploads";
@@ -208,10 +208,7 @@ impl Uploads {
     /// by this user only) if it is missing.
     pub fn open(library: &Path) -> io::Result<Uploads> {
         let directory = library.join(DIRECTORY);
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&directory)?;
+        platform::private_dir(&directory)?;
         Ok(Uploads {
             inner: Arc::new(Inner {
                 directory,
@@ -256,18 +253,14 @@ impl Uploads {
 
     /// The bytes the library's disk has room for.
     pub fn free_space(&self) -> io::Result<u64> {
-        let stat = rustix::fs::statvfs(&self.inner.directory)?;
-        Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
+        platform::free_space(&self.inner.directory)
     }
 
     /// Makes the empty file of a new upload and syncs `uploads/`. Blocks briefly.
     pub fn create(&self, id: &UploadId) -> io::Result<()> {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
+        platform::private_file(OpenOptions::new().write(true).create_new(true))
             .open(self.path(id))?;
-        sync_dir(&self.inner.directory)
+        platform::sync_dir(&self.inner.directory)
     }
 
     /// How many bytes the upload holds: its offset.
@@ -407,7 +400,9 @@ impl Uploads {
                     let file = file.clone();
                     let at = offset;
                     let chunk = data.slice(..write_len);
-                    if let Err(error) = blocking(move || file.write_all_at(&chunk, at)).await {
+                    if let Err(error) =
+                        blocking(move || platform::write_all_at(&file, &chunk, at)).await
+                    {
                         break Err(error);
                     }
                     offset += write_len as u64;
@@ -477,11 +472,6 @@ impl Uploads {
             })
             .await
     }
-}
-
-/// Makes a directory entry change durable.
-fn sync_dir(dir: &Path) -> io::Result<()> {
-    File::open(dir)?.sync_all()
 }
 
 /// Completes when `stop` is true.
@@ -561,14 +551,9 @@ mod tests {
 
     #[test]
     fn opening_makes_the_directory_for_this_user_only() {
-        use std::os::unix::fs::PermissionsExt;
         let scratch = Scratch::new();
         Uploads::open(scratch.path()).unwrap();
-        let mode = fs::metadata(scratch.path().join("uploads"))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o700);
+        crate::scratch::assert_mode(&scratch.path().join("uploads"), 0o700);
     }
 
     #[test]

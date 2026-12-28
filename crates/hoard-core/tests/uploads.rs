@@ -10,7 +10,7 @@ use hoard_core::api::{ApiClient, ClientError};
 use hoard_core::http::testing::RequestGate;
 use hoard_core::http::{
     HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead, OpenResponse,
-    ReqwestHttpClient, StreamTimeouts,
+    StreamTimeouts,
 };
 use hoard_core::uploads::{
     FileSource, UploadError, UploadId, UploadMetadata, UploadSettings, UploadSource, Uploader,
@@ -98,7 +98,7 @@ struct Logged {
 /// The real client, logging each request and applying a script to the n-th PATCH
 /// (counting from 1).
 struct Faulty {
-    inner: Arc<ReqwestHttpClient>,
+    inner: Arc<dyn HttpClient>,
     log: Mutex<Vec<Logged>>,
     patches: AtomicUsize,
     /// The next this many HEADs are lost before sending.
@@ -122,7 +122,7 @@ impl Faulty {
         script: impl Fn(usize) -> Option<Fault> + Send + Sync + 'static,
     ) -> Arc<Faulty> {
         Arc::new(Faulty {
-            inner: Arc::new(ReqwestHttpClient::unix_socket(&harness.socket)),
+            inner: support::local(&harness.socket),
             log: Mutex::default(),
             patches: AtomicUsize::new(0),
             fail_heads: AtomicUsize::new(0),

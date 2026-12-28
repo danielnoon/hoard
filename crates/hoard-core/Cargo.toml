@@ -14,6 +14,16 @@ crate-type = ["lib", "cdylib"]
 [features]
 # The desktop's HTTP client. The Android library is built without it.
 reqwest = ["dep:reqwest", "tokio/macros", "tokio/net", "tokio/sync"]
+# The client of the server's local endpoint on Windows, a named pipe. It is built on every
+# system, for its tests over TCP; only Windows has the pipe.
+local-pipe = [
+    "dep:hoard-pipe",
+    "dep:http-body-util",
+    "dep:hyper",
+    "dep:hyper-util",
+    "dep:tower-service",
+    "tokio/macros",
+]
 # The in-memory HTTP client, the scripted server and the HTTP contract suite, exported
 # through the bindings so a Kotlin test can run the suite (docs/design/core.md).
 http-testing = ["tokio/net", "tokio/io-util", "tokio/sync", "tokio/macros"]
@@ -25,6 +35,9 @@ blake3 = "1.8.9"
 getrandom = "0.4.4"
 hoard-api.workspace = true
 hoard-query.workspace = true
+http-body-util = { version = "0.1.5", optional = true }
+hyper = { version = "1.13.1", features = ["client", "http1"], optional = true }
+hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "tokio"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
 serde_urlencoded = "0.7.1"
@@ -32,12 +45,21 @@ serde_urlencoded = "0.7.1"
 reqwest = { version = "0.13.5", default-features = false, optional = true }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync"] }
 
+[target.'cfg(windows)'.dependencies]
+hoard-pipe = { workspace = true, optional = true }
+# The trait hyper-util's client takes a connector by, which it does not re-export.
+tower-service = { version = "0.3.3", optional = true }
+
 [dev-dependencies]
-# The crate's own tests run with both features on.
-hoard-core = { path = ".", features = ["reqwest", "http-testing"] }
+# The crate's own tests run with every feature on.
+hoard-core = { path = ".", features = ["reqwest", "local-pipe", "http-testing"] }
 hoard-server = { path = "../hoard-server" }
 # PNG fixtures: the server refuses a commit of bytes that are no media. The version and
 # features are hoard-server's, so no crate is added.
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 # `test-util` for the paused clock of the tests' `Core::paused` (docs/design/tooling.md).
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "net", "io-util", "macros", "test-util"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+hoard-pipe.workspace = true
+windows-sys = { workspace = true, features = ["Win32_System_Threading"] }

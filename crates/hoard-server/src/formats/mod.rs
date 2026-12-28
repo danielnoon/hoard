@@ -50,7 +50,10 @@ pub fn judge(report: &Report, facts: &Facts) -> Judgement {
                 .is_some_and(|format| !has_bit_depth(format)),
             _ => false,
         },
-        Kind::Animation => matches!(container, Container::Named("gif" | "webp_pipe" | "webp")),
+        Kind::Animation => matches!(
+            container,
+            Container::Named("gif" | "webp_pipe" | "webp" | "webp_anim")
+        ),
         Kind::Audio => {
             let all = |codecs: &[&str]| {
                 sounds.iter().all(|stream| {
@@ -609,6 +612,9 @@ mod tests {
         let mut facts = probe::facts(&webp);
         facts.kind = Some(Kind::Animation);
         assert_eq!(judge(&webp, &facts), InSet);
+        // From 9.0 on it does.
+        let webp = file("webp_anim", None, vec![picture("webp_anim", json!({}))]);
+        assert_eq!(judged(webp), InSet);
     }
 
     #[test]

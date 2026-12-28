@@ -150,6 +150,10 @@ fn folder(path: &Path, walked: &mut Walked) {
 mod tests {
     use super::super::{Measured, measure_paths};
     use super::{unreadable_all, walk};
+    #[cfg(unix)]
+    use std::os::unix::fs::{symlink as symlink_dir, symlink as symlink_file};
+    #[cfg(windows)]
+    use std::os::windows::fs::{symlink_dir, symlink_file};
 
     fn write(path: &std::path::Path, bytes: usize) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -203,7 +207,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         write(&dir.join("pics/a.png"), 10);
         write(&dir.join("elsewhere/b.png"), 100);
-        if std::os::unix::fs::symlink(dir.join("elsewhere"), dir.join("pics/link")).is_err() {
+        if symlink_dir(dir.join("elsewhere"), dir.join("pics/link")).is_err() {
             // A system that cannot make a symlink has nothing to show here.
             let _ = std::fs::remove_dir_all(&dir);
             return;
@@ -279,8 +283,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         write(&dir.join("pics/a.png"), 1);
         let (notes, photo) = (dir.join("pics/notes.txt"), dir.join("pics/photo.jpg"));
-        let linked = std::os::unix::fs::symlink(dir.join("nowhere.txt"), &notes)
-            .and_then(|()| std::os::unix::fs::symlink(dir.join("nowhere.jpg"), &photo));
+        let linked = symlink_file(dir.join("nowhere.txt"), &notes)
+            .and_then(|()| symlink_file(dir.join("nowhere.jpg"), &photo));
         if linked.is_err() {
             // A system that cannot make a symlink has nothing to show here.
             let _ = std::fs::remove_dir_all(&dir);

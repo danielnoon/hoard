@@ -15,7 +15,7 @@ use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
 use support::{HANG, ItemSpec, Paired, Reply, TestServer};
-use tokio::net::{TcpStream, UnixStream};
+use tokio::net::TcpStream;
 
 const OFFSET_TYPE: &str = "application/offset+octet-stream";
 
@@ -55,7 +55,7 @@ impl Client {
         let request = request.body(Full::new(Bytes::from(body))).unwrap();
         let response = match self {
             Client::Owner(socket) => {
-                let stream = UnixStream::connect(socket).await.unwrap();
+                let stream = hoard_server::local_endpoint::connect(socket).await.unwrap();
                 send(TokioIo::new(stream), request).await
             }
             Client::Tcp(port, _) => {
@@ -914,7 +914,9 @@ async fn a_commit_whose_request_is_dropped_leaves_no_row_without_its_file() {
             .upload(&media(format!("dropped {round}").as_bytes()), &[])
             .await;
         let body = json!({"uploads": [upload]}).to_string();
-        let mut stream = UnixStream::connect(server.socket()).await.unwrap();
+        let mut stream = hoard_server::local_endpoint::connect(server.socket())
+            .await
+            .unwrap();
         let text = format!(
             "POST /api/items HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
             body.len()

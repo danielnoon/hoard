@@ -13,10 +13,9 @@
 //! and moved back or deleted later (decision 0074).
 
 use std::fmt;
-use std::fs::{self, DirBuilder, File, Permissions};
+use std::fs::{self, File};
 use std::io::{self, Read, SeekFrom, Write as _};
 use std::ops::Range;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
@@ -26,6 +25,8 @@ use std::time::{Duration, SystemTime};
 
 use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, watch};
+
+use crate::platform::{self, sync_dir};
 
 /// The directory of blobs inside the library directory.
 const BLOBS_DIR: &str = "blobs";
@@ -40,10 +41,6 @@ const TMP_DIR: &str = "tmp";
 const HELD: &str = "held";
 /// How long a held blob is kept, from the moment it was moved to `held/`.
 pub const HELD_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
-/// A stored blob is never written again.
-const BLOB_MODE: u32 = 0o400;
-/// Folders are for this user only, like the library directory.
-const DIR_MODE: u32 = 0o700;
 /// What the copy that adopting falls back on reads at a time.
 const COPY_BUFFER: usize = 256 * 1024;
 
@@ -280,9 +277,8 @@ impl Inner {
         let stored = self.blob_path(id);
         // Stamped, durably, while still in its folder, so that no file is ever in `held/`
         // with the old time a failure between moving and stamping would leave, which the
-        // expiry would take at once. Its owner may set the time of a read-only file
-        // through a read-only handle.
-        let file = match File::open(&stored) {
+        // expiry would take at once.
+        let file = match platform::open_to_sync(&stored) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(error) => return Err(error),
@@ -365,8 +361,9 @@ impl Inner {
     /// `source` must be on the same filesystem as the store; otherwise this fails with
     /// [`io::ErrorKind::CrossesDevices`], the one error [`Inner::adopt`] falls back on.
     fn place(&self, source: &Path, id: &BlobId) -> io::Result<()> {
-        let file = File::open(source)?;
-        file.set_permissions(Permissions::from_mode(BLOB_MODE))?;
+        let file = platform::open_to_sync(source)?;
+        // A stored blob is never written again.
+        platform::make_read_only(&file)?;
         file.sync_all()?;
         drop(file);
         let destination = self.blob_path(id);
@@ -396,7 +393,7 @@ impl Inner {
     /// mode included, unless the blob was already moved in.
     fn adopt(&self, source: &Path) -> io::Result<Stored> {
         let metadata = fs::symlink_metadata(source)?;
-        if !metadata.is_file() || metadata.nlink() != 1 {
+        if !metadata.is_file() || !platform::has_one_name(source, &metadata)? {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
@@ -472,11 +469,6 @@ impl Inner {
     }
 }
 
-/// Makes what was created, renamed or removed in `dir` durable.
-fn sync_dir(dir: &Path) -> io::Result<()> {
-    File::open(dir)?.sync_all()
-}
-
 /// Runs blocking file work off the async threads. A panic in it resumes in the caller.
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> io::Result<T> + Send + 'static,
@@ -513,11 +505,8 @@ impl BlobStore {
         // One system call, made here and not on a blocking thread, so that a future dropped
         // mid-way cannot leave a staging file that no writer owns.
         let temp = self.inner.new_temp();
-        let file = File::options()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temp)?;
+        let file =
+            platform::private_file(File::options().write(true).create_new(true)).open(&temp)?;
         Ok(BlobWriter {
             store: self.clone(),
             temp: Some(temp),
@@ -723,15 +712,7 @@ fn open_folders(library: &Path, inner: &Inner) -> Result<(), (PathBuf, io::Error
     fn at<T>(path: &Path, result: io::Result<T>) -> Result<T, (PathBuf, io::Error)> {
         result.map_err(|error| (path.to_owned(), error))
     }
-    let make = |path: &Path| {
-        at(
-            path,
-            DirBuilder::new()
-                .recursive(true)
-                .mode(DIR_MODE)
-                .create(path),
-        )
-    };
+    let make = |path: &Path| at(path, platform::private_dir(path));
     let temp = inner.temp_dir();
     let algorithm = inner.root.join(ALGORITHM);
     let held = inner.held_dir();
@@ -910,14 +891,14 @@ impl AsyncRead for BlobRange {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::sync::Arc;
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::sync::Barrier;
 
     use super::*;
-    use crate::scratch::{HANG, Scratch};
+    use crate::platform::file_id;
+    use crate::scratch::{HANG, Scratch, Unwritable, assert_mode};
 
     /// The BLAKE3 hash of no bytes, from the BLAKE3 test vectors.
     const EMPTY: &str = "b3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262";
@@ -991,10 +972,6 @@ mod tests {
         files(&scratch.path().join("blobs").join("tmp"))
     }
 
-    fn mode(path: &Path) -> u32 {
-        fs::metadata(path).unwrap().permissions().mode() & 0o777
-    }
-
     // The ID
 
     #[test]
@@ -1041,13 +1018,13 @@ mod tests {
     fn opening_makes_the_folders_for_this_user_only() {
         let (scratch, _store) = store();
         let blobs = scratch.path().join("blobs");
-        assert_eq!(mode(&blobs), 0o700);
-        assert_eq!(mode(&blobs.join("tmp")), 0o700);
-        assert_eq!(mode(&blobs.join("b3")), 0o700);
+        assert_mode(&blobs, 0o700);
+        assert_mode(&blobs.join("tmp"), 0o700);
+        assert_mode(&blobs.join("b3"), 0o700);
         for shard in 0..=255u8 {
             let dir = blobs.join("b3").join(format!("{shard:02x}"));
             assert!(dir.is_dir(), "{}", dir.display());
-            assert_eq!(mode(&dir), 0o700, "{}", dir.display());
+            assert_mode(&dir, 0o700);
         }
         assert_eq!(fs::read_dir(blobs.join("b3")).unwrap().count(), 256);
     }
@@ -1136,7 +1113,7 @@ mod tests {
         let hex = &stored.id.to_string()[3..];
         let path = scratch.path().join("blobs/b3").join(&hex[..2]).join(hex);
         assert_eq!(stored_files(&scratch), vec![path.clone()]);
-        assert_eq!(mode(&path), 0o400);
+        assert_mode(&path, 0o400);
         assert_eq!(fs::read(&path).unwrap(), b"where do I live");
     }
 
@@ -1172,11 +1149,11 @@ mod tests {
         let (scratch, store) = store();
         let first = store_chunks(&store, b"twice", 5).await;
         let path = stored_files(&scratch).pop().unwrap();
-        let inode = fs::metadata(&path).unwrap().ino();
+        let before = file_id(&path);
         let second = store_chunks(&store, b"twice", 2).await;
         assert_eq!(first, second);
         assert_eq!(stored_files(&scratch), vec![path.clone()]);
-        assert_eq!(fs::metadata(&path).unwrap().ino(), inode);
+        assert_eq!(file_id(&path), before);
         assert_eq!(temp_files(&scratch), Vec::<PathBuf>::new());
     }
 
@@ -1519,7 +1496,7 @@ mod tests {
         assert_eq!(read_all(&store, &stored.id).await, data);
         let files = stored_files(&scratch);
         assert_eq!(files.len(), 1);
-        assert_eq!(mode(&files[0]), 0o400);
+        assert_mode(&files[0], 0o400);
         assert_eq!(temp_files(&scratch), Vec::<PathBuf>::new());
     }
 
@@ -1528,13 +1505,13 @@ mod tests {
         let (scratch, store) = store();
         let first = store_chunks(&store, b"already here", 3).await;
         let path = stored_files(&scratch).pop().unwrap();
-        let inode = fs::metadata(&path).unwrap().ino();
+        let before = file_id(&path);
         let source = scratch.path().join("upload");
         fs::write(&source, b"already here").unwrap();
         assert_eq!(store.adopt(&source).await.unwrap(), first);
         assert!(!source.exists());
         assert_eq!(stored_files(&scratch), vec![path.clone()]);
-        assert_eq!(fs::metadata(&path).unwrap().ino(), inode);
+        assert_eq!(file_id(&path), before);
     }
 
     #[tokio::test]
@@ -1555,8 +1532,12 @@ mod tests {
         let (scratch, store) = store();
         let target = scratch.path().join("target");
         fs::write(&target, b"the bytes").unwrap();
+        let permissions = fs::metadata(&target).unwrap().permissions();
         let link = scratch.path().join("link");
+        #[cfg(unix)]
         std::os::unix::fs::symlink(&target, &link).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_file(&target, &link).unwrap();
         let second_name = scratch.path().join("second-name");
         fs::hard_link(&target, &second_name).unwrap();
         for source in [&link, &second_name, &target, scratch.path()] {
@@ -1569,45 +1550,37 @@ mod tests {
         }
         // Nothing was moved or changed.
         assert_eq!(fs::read(&target).unwrap(), b"the bytes");
-        assert_eq!(mode(&target), 0o666 & !umask());
+        assert_eq!(fs::metadata(&target).unwrap().permissions(), permissions);
         assert!(link.is_symlink() && second_name.exists());
         assert_eq!(stored_files(&scratch), Vec::<PathBuf>::new());
     }
 
-    /// The process's umask, which a created file's mode is taken from.
-    fn umask() -> u32 {
-        let probe = Scratch::new();
-        let path = probe.path().join("probe");
-        fs::write(&path, b"").unwrap();
-        0o666 & !mode(&path)
-    }
-
     #[tokio::test]
     async fn a_failed_adopt_leaves_the_file_as_it_was() {
-        // A folder this user cannot write to, which also stops root's own checks short.
-        if fs::metadata("/proc/self").unwrap().uid() == 0 {
-            return;
-        }
         let (scratch, store) = store();
         let source = scratch.path().join("upload");
         fs::write(&source, b"keep my mode").unwrap();
-        fs::set_permissions(&source, Permissions::from_mode(0o640)).unwrap();
+        let permissions = fs::metadata(&source).unwrap().permissions();
         let id = BlobId::of(b"keep my mode");
         let shard = store.inner.shard(&id);
-        fs::set_permissions(&shard, Permissions::from_mode(0o500)).unwrap();
+        let Some(unwritable) = Unwritable::new(&shard) else {
+            return;
+        };
         let error = store.adopt(&source).await.unwrap_err();
-        fs::set_permissions(&shard, Permissions::from_mode(0o700)).unwrap();
+        drop(unwritable);
         assert!(
             matches!(&error, Error::Io(e) if e.kind() == io::ErrorKind::PermissionDenied),
             "{error:?}"
         );
         assert_eq!(fs::read(&source).unwrap(), b"keep my mode");
-        assert_eq!(mode(&source), 0o640);
+        assert_eq!(fs::metadata(&source).unwrap().permissions(), permissions);
         assert_eq!(stored_files(&scratch), Vec::<PathBuf>::new());
     }
 
+    #[cfg(unix)] // Windows has no second filesystem to count on.
     #[tokio::test]
     async fn a_file_on_another_filesystem_is_adopted_by_copying_it() {
+        use std::os::unix::fs::MetadataExt;
         // /dev/shm is a different filesystem from the scratch directory on the machines
         // this runs on; where it is not, there is nothing to provoke.
         let (scratch, store) = store();
@@ -1640,11 +1613,11 @@ mod tests {
         let id = store_chunks(&store, &data, 1000).await.id;
         let reader = store.read(&id).await.unwrap().unwrap();
         let path = stored_files(&scratch).pop().unwrap();
-        let inode = fs::metadata(&path).unwrap().ino();
+        let before = file_id(&path);
         let replacement = scratch.path().join("blobs/tmp/replacement");
         fs::write(&replacement, &data).unwrap();
         fs::rename(&replacement, &path).unwrap();
-        assert_ne!(fs::metadata(&path).unwrap().ino(), inode);
+        assert_ne!(file_id(&path), before);
         let mut out = Vec::new();
         reader
             .range(0..10_000)
@@ -1688,7 +1661,7 @@ mod tests {
         let (scratch, _store) = store();
         let held = scratch.path().join("blobs/held");
         assert!(held.is_dir());
-        assert_eq!(mode(&held), 0o700);
+        assert_mode(&held, 0o700);
     }
 
     #[tokio::test]
@@ -1728,7 +1701,7 @@ mod tests {
         let id = store_chunks(&store, b"stamped", 7).await.id;
         // An old file, as a blob stored long ago is.
         let long_ago = std::time::SystemTime::now() - Duration::from_secs(90 * 24 * 60 * 60);
-        File::open(store.local_path(&id).unwrap())
+        platform::open_to_sync(&store.local_path(&id).unwrap())
             .unwrap()
             .set_modified(long_ago)
             .unwrap();
@@ -1878,7 +1851,7 @@ mod tests {
         let files = stored_files(&scratch);
         assert_eq!(files.len(), 1);
         assert_eq!(fs::read(&files[0]).unwrap(), data);
-        assert_eq!(mode(&files[0]), 0o400);
+        assert_mode(&files[0], 0o400);
         assert_eq!(temp_files(&scratch), Vec::<PathBuf>::new());
     }
 }

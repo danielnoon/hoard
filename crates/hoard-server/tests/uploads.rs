@@ -14,7 +14,7 @@ use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
 use support::{HANG, Reply, TestServer};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::{TcpStream, UnixStream};
+use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -42,7 +42,11 @@ impl Target {
     {
         match self {
             Target::Socket(path) => {
-                connect(UnixStream::connect(path).await.unwrap(), request).await
+                connect(
+                    hoard_server::local_endpoint::connect(path).await.unwrap(),
+                    request,
+                )
+                .await
             }
             Target::Tcp(port, _) => {
                 connect(
@@ -676,6 +680,7 @@ async fn an_upload_belongs_to_the_user_who_made_it() {
     assert_eq!(nobody.patch(&path, 0, b"x").await.status, 401);
 }
 
+#[cfg(unix)] // Windows has no modes.
 #[tokio::test]
 async fn the_directory_is_for_this_user_only() {
     use std::os::unix::fs::PermissionsExt;

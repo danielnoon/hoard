@@ -470,9 +470,6 @@ impl std::error::Error for OpenError {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::PermissionsExt;
     use std::sync::Barrier;
     use std::sync::mpsc;
 
@@ -1092,12 +1089,14 @@ mod tests {
         assert_eq!(version_and_extra(&copy), (1, false));
         assert_eq!(count(&Connection::open(&copy).unwrap()).unwrap(), 7);
         assert_eq!(version_and_extra(&path), (2, true));
-        let folder = std::fs::metadata(scratch.path().join("backups")).unwrap();
-        assert_eq!(folder.permissions().mode() & 0o777, 0o700);
+        crate::scratch::assert_mode(&scratch.path().join("backups"), 0o700);
     }
 
+    #[cfg(unix)] // Only Unix has paths of bytes.
     #[test]
     fn a_library_whose_folder_is_not_utf_8_is_copied() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
         let scratch = Scratch::new();
         let library = scratch.path().join(OsStr::from_bytes(b"\xff"));
         std::fs::create_dir(&library).unwrap();

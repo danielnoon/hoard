@@ -457,7 +457,7 @@ mod tests {
     /// Sets the modified time of `blob`'s held file to `days` days ago.
     fn backdate_held(library: &Library, blob: &BlobId, days: u32) {
         let day = std::time::Duration::from_secs(24 * 60 * 60);
-        std::fs::File::open(library.blobs.held_path(blob))
+        crate::platform::open_to_sync(&library.blobs.held_path(blob))
             .unwrap()
             .set_modified(std::time::SystemTime::now() - day * days)
             .unwrap();
@@ -468,7 +468,7 @@ mod tests {
         let library = Library::new();
         let stored = library.store("stored long ago", false).await;
         let day = std::time::Duration::from_secs(24 * 60 * 60);
-        std::fs::File::open(library.blobs.local_path(&stored.id).unwrap())
+        crate::platform::open_to_sync(&library.blobs.local_path(&stored.id).unwrap())
             .unwrap()
             .set_modified(std::time::SystemTime::now() - day * 31)
             .unwrap();
@@ -588,6 +588,50 @@ mod tests {
         let (context, _events, _stop) = library.context();
         Reconcile.run(context).await.unwrap();
         assert_eq!(library.held().await.len(), 2);
+    }
+
+    #[cfg(windows)] // Unix removes and renames a file whoever has it open.
+    #[tokio::test]
+    async fn a_blob_a_program_was_reading_when_it_was_purged_is_held_later() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+
+        let library = Library::new();
+        let stored = library.store("read by ffmpeg", true).await;
+        // As ffmpeg opens its input: letting others read and write it, and not delete it.
+        let reading = std::fs::File::options()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .open(library.blobs.local_path(&stored.id).unwrap())
+            .unwrap();
+        let (done, failed) = crate::purge::delete_for_good(
+            &library.database,
+            &library.blobs,
+            &library.thumbnails,
+            &Events::new(),
+            None,
+            move |tx| {
+                tx.execute("DELETE FROM blobs", [])?;
+                Ok::<_, db::Error>(crate::purge::Batch {
+                    removed: vec![stored.id],
+                    ..Default::default()
+                })
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(done.removed, vec![stored.id]);
+        assert!(failed.is_some(), "the file was removed under its reader");
+        assert_eq!(library.has_files(&stored.id), [true, false]);
+
+        // Still read, it cannot be held, and the job is to be tried again.
+        let (context, _events, _stop) = library.context();
+        let failure = Reconcile.run(context).await.unwrap_err();
+        assert!(!failure.is_permanent(), "{failure}");
+        drop(reading);
+        let (context, _events, _stop) = library.context();
+        Reconcile.run(context).await.unwrap();
+        assert_eq!(library.held().await, vec![stored.id]);
     }
 
     #[tokio::test]

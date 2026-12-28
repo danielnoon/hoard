@@ -6,9 +6,8 @@
 mod decode;
 mod make;
 
-use std::fs::{self, DirBuilder};
+use std::fs;
 use std::io::{self, Write};
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,6 +20,7 @@ use crate::blobs::BlobId;
 use crate::events::Notice;
 use crate::items;
 use crate::jobs::{Context, Failure, Job, Outcome};
+use crate::platform;
 use crate::probe::SEES_ALL;
 
 /// The derivatives directory inside the library directory.
@@ -29,8 +29,6 @@ const THUMBNAILS_DIR: &str = "thumbnails";
 /// Where writes are staged, beside `thumbnails/` so a move into place stays on one
 /// filesystem.
 const TMP_DIR: &str = "tmp";
-/// Folders are for this user only, like the library directory.
-const DIR_MODE: u32 = 0o700;
 
 /// A thumbnail's size: the length of its long edge, at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,17 +68,11 @@ impl Thumbnails {
     /// which is what makes the second safe.
     pub fn open(library: &Path) -> io::Result<Thumbnails> {
         let root = library.join(DERIVATIVES_DIR);
-        let make = |path: &Path| {
-            DirBuilder::new()
-                .recursive(true)
-                .mode(DIR_MODE)
-                .create(path)
-        };
         let temp = root.join(TMP_DIR);
-        make(&temp)?;
+        platform::private_dir(&temp)?;
         let thumbnails = root.join(THUMBNAILS_DIR);
         for shard in 0..=255u8 {
-            make(&thumbnails.join(format!("{shard:02x}")))?;
+            platform::private_dir(&thumbnails.join(format!("{shard:02x}")))?;
         }
         for entry in fs::read_dir(&temp)? {
             let path = entry?.path();
@@ -283,21 +275,18 @@ async fn unless_gone(context: &Context, item: ItemId, failure: Failure) -> Resul
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
-    use crate::scratch::Scratch;
+    use crate::scratch::{Scratch, assert_mode};
 
     #[test]
     fn opening_makes_the_folders_for_this_user_only() {
         let scratch = Scratch::new();
         Thumbnails::open(scratch.path()).unwrap();
         let root = scratch.path().join("derivatives");
-        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&root.join("tmp")), 0o700);
-        assert_eq!(mode(&root.join("thumbnails")), 0o700);
+        assert_mode(&root.join("tmp"), 0o700);
+        assert_mode(&root.join("thumbnails"), 0o700);
         assert_eq!(fs::read_dir(root.join("thumbnails")).unwrap().count(), 256);
-        assert_eq!(mode(&root.join("thumbnails/ff")), 0o700);
+        assert_mode(&root.join("thumbnails/ff"), 0o700);
     }
 
     #[test]

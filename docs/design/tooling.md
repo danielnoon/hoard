@@ -206,34 +206,39 @@ How the app is compiled in each place (owner's choices, 2026-12-09,
 
 ### Windows
 
-Designed on 2026-12-23 and not built ([windows.md](windows.md#building-and-checking),
-which says what the job runs and from which slice). What the first Windows slice,
-`server-on-windows`, puts in place, and the slices after it add to:
+The server and the core are built and tested on Windows; the app is designed and not built
+([windows.md](windows.md#building-and-checking) says what the job runs from which slice).
 
 - **Windows code is built on Windows**: in CI's `windows` job, which is the check, and
   for iteration in [the virtual machine](#the-windows-virtual-machine). WinUI 3 builds only on Windows
   and does not run under Wine or Proton, and the Rust parts are not cross-compiled from
-  Linux with cargo-xwin. The `windows` job builds, tests and packages
-  ([below](#ci)); a session reads its run, as it reads the check's. Whether a session
-  may type-check one crate for the Windows target in the dev container is open
-  ([windows.md](windows.md#building-and-checking)).
-- **A look at the app** is the job's package, installed on the owner's Windows 11
+  Linux with cargo-xwin. The `windows` job builds and tests
+  ([below](#ci)); a session reads its run, as it reads the check's. Before a push it may
+  type-check one crate for `x86_64-pc-windows-gnu` in the dev container, with mingw-w64
+  (`sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64`), which is never
+  evidence ([windows.md](windows.md#building-and-checking)).
+- **A look at the app**, once there is one, is the job's package, installed on the owner's Windows 11
   machine or in a virtual machine on Bazzite. A session cannot do that: it asks the
   owner, and says what it could not see.
-- **The `windows` job**, on GitHub's `windows-2025` runner (seen 2026-12-23: Visual
-  Studio 2026, .NET 10, Rust 1.100.1), runs when a change touches `windows/`,
-  `hoard-windows` if that crate is made, `hoard-server`, `hoard-core`, `hoard-api`, `hoard-query`, `strings/`,
-  the root Cargo files, the toolchain pin, `.cargo/` or `.github/`
-  ([path filters](#path-filters)). The app is built with MSBuild, not `dotnet build`,
-  whose resource step fails on WinUI projects. The runner is Windows Server with a
+- **The `windows` job**, on GitHub's `windows-2025` runner, runs clippy and the tests of
+  `hoard-pipe`, `hoard-api`, `hoard-query`, `hoard-server` and `hoard-core`, when a change can
+  affect them
+  ([path filters](#path-filters)). It fetches nasm, which rav1e's assembly needs and the
+  runner lacks, and an ffmpeg for the tests, each pinned by hash
+  ([dependencies.md](dependencies.md#windows)). The app will be built with MSBuild, not
+  `dotnet build`, whose resource step fails on WinUI projects. The runner is Windows Server with a
   software graphics card and no Store extensions: it proves the build and the tests,
   not playback.
-- **cargo-deny** gains `x86_64-pc-windows-msvc` in `[graph]`, and from then on judges
-  the crates only Windows compiles.
+- **Its tests run from PowerShell.** The workflow's default shell is Git's bash, whose
+  children can write whatever an access list says when the user is an administrator, as the
+  runner's is: the tests of a folder that cannot be written failed there and pass from
+  PowerShell (2026-12-28).
+- **Line endings.** `.gitattributes` has git write every text file with line feeds on every
+  system. The runner's git writes CRLF otherwise, which changes the migrations' SQL and the
+  API document under their tests.
 - **Dependabot** gains a `nuget` entry for `windows/`, with the first C#.
 - **Not every crate builds there.** `hoard-gnome` needs GTK, and it, `hoard-dev` and
-  `xtask` have Unix-only code; so have `hoard-core`'s tests (its upload walk's make
-  symlinks). The job names the crates it tests and never passes `--workspace`.
+  `xtask` have Unix-only code. The job names the crates it tests and never passes `--workspace`.
 
 ### Development sessions
 
@@ -513,9 +518,8 @@ The `deny` step runs cargo-deny's licences, bans and sources checks against `den
 (issue #1, owner's choices, 2026-12-08):
 
 - Only the platforms Hoard builds for are judged: x86_64 and aarch64 Linux, and the two
-  Android targets. Crates that only Windows or macOS would compile are not. A new
-  platform adds its targets to `[graph]`; Windows' is added with its first code
-  ([above](#windows)).
+  Android targets, and x86_64 Windows. Crates that only macOS would compile are not. A new
+  platform adds its targets to `[graph]`.
 - **Bans.** Two versions of one crate are a warning, not a failure: they are common and
   mostly up to upstream, and failing on them would fail Dependabot's pull requests. The
   hygiene pass reads the list. A wildcard version requirement fails; workspace crates,
@@ -609,6 +613,7 @@ not cancel each other: the concurrency group of a push is its ref and its commit
 | `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest and pulled through `mirror.gcr.io`, with the GTK, libadwaita, GStreamer and glycin development packages ([Flatpak](#flatpak)) and `dbus-daemon` ([Build environment](#build-environment)) |
 | `deny` | Always | The `deny` step's command, run by cargo-deny's release binary at the version `CARGO_DENY_VERSION` names, against the same `deny.toml` |
 | `android` | When `changes` says so | `cargo xtask android`: builds the debug and release APKs, checks each for 16 KB page size, and runs the HTTP contract suite on the JVM. Fails unless the release APK carries [the run's version](#the-version-a-build-shows), and tests [the check that says so](#what-a-release-must-pass). Then tests [the signing script](#signing-the-android-release) on the release APK with a throwaway key, and uploads the unsigned APK and its `mapping.txt` as the run artifact `hoard-android-unsigned`. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
+| `windows` | When `changes` says so | On `windows-2025`, with the build cached: `cargo clippy --all-targets -- -D warnings` and `cargo test` for `hoard-pipe`, `hoard-api`, `hoard-query`, `hoard-server` and `hoard-core`, named one by one ([Windows](#windows)). It is stopped after 45 minutes, since a hung test would hold it for hours |
 | `flatpak-sources` | When `changes` says `gnome` | `cargo xtask flatpak-sources`, uploaded as a run artifact |
 | `flatpak` | When `changes` says `gnome` | Builds `flatpak/dev.beaw.Hoard.yml` offline in the pinned GNOME 51 image, fails unless `hoard-gnome` and `hoard-server` are in `/app/bin`, fails unless `hoard-server --version` inside the build shows [the run's version](#the-version-a-build-shows), and uploads the bundle as a run artifact |
 | `flatpak-remote` | When `changes` says `gnome` | Runs `.github/scripts/test-flatpak-remote.sh` with that bundle, on the plain runner: publishes to a web server on the runner with a key made for the run, and installs and updates from it ([the Flatpak remote](#the-flatpak-remote)). Fails unless the bundle carries [the run's version](#the-version-a-build-shows), and tests [the check that says so](#what-a-release-must-pass) |
@@ -1101,16 +1106,20 @@ read one. The versions of cargo-ndk and the JDK are written in the workflow.
 ### Path filters
 
 A change triggers the `android` job when it touches `android/`, `strings/`, a crate the
-app compiles (`hoard-core`, `hoard-api`, `hoard-query`), `hoard-uniffi-bindgen`, `xtask/`
+app compiles (`hoard-core`, `hoard-api`, `hoard-query`) or names (`hoard-pipe`), `hoard-uniffi-bindgen`, `xtask/`
 (the job runs `cargo xtask android`), the root Cargo files, `VERSION`, the toolchain pin,
 `.cargo/` or `.github/`. The Gradle tasks' lists of Rust inputs name the same crates. A server-only or GNOME-only change does not.
 
 A change triggers the `flatpak-sources`, `flatpak` and `flatpak-remote` jobs (`gnome`) when it touches
-`hoard-gnome`, `hoard-server`, `hoard-core`, `hoard-api`, `hoard-query`, `flatpak/`,
+`hoard-gnome`, `hoard-server`, `hoard-core`, `hoard-api`, `hoard-query`, `hoard-pipe`, `flatpak/`,
 `strings/`, `xtask/`, the root Cargo files, `VERSION`, the toolchain pin, `.cargo/` or
 `.github/`. An Android-only change does not. On `main` and on a tag
 every job runs: the script is called with `--all`, so a passed run always has a bundle to
 publish.
+
+A change triggers the `windows` job when it touches `windows/`, `hoard-pipe`,
+`hoard-server`, `hoard-core`, `hoard-api`, `hoard-query`, `strings/`, the root Cargo files,
+`VERSION`, the toolchain pin, `clippy.toml`, `.cargo/`, `.gitattributes` or `.github/`.
 
 A new optional job gets a new output in `changed-areas.sh`, a matching output on the
 `changes` job, an `if:` on the new job that skips it only when the output is `false`,

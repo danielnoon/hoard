@@ -46,3 +46,79 @@ impl Drop for Scratch {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
+
+/// Asserts that the mode of `path` is `mode`. On Windows nothing has one: a library has the
+/// permissions of the folder it is in (docs/design/server.md, "On Windows").
+#[cfg(test)]
+pub(crate) fn assert_mode(path: &Path, mode: u32) {
+    let metadata = fs::metadata(path).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let found = metadata.permissions().mode() & 0o777;
+        assert_eq!(found, mode, "{found:o} is not {mode:o}: {}", path.display());
+    }
+    #[cfg(windows)]
+    let _ = (metadata, mode);
+}
+
+/// Stops this user writing to a file, or making anything in a directory, until dropped.
+pub struct Unwritable {
+    path: PathBuf,
+    #[cfg(unix)]
+    before: fs::Permissions,
+}
+
+impl Unwritable {
+    /// `None` for root, whom nothing stops.
+    #[cfg(unix)]
+    pub fn new(path: &Path) -> Option<Unwritable> {
+        use std::os::unix::fs::PermissionsExt;
+        if rustix::process::geteuid().is_root() {
+            return None;
+        }
+        let before = fs::metadata(path).unwrap().permissions();
+        fs::set_permissions(path, fs::Permissions::from_mode(before.mode() & 0o555)).unwrap();
+        Some(Unwritable {
+            path: path.to_owned(),
+            before,
+        })
+    }
+
+    /// `None` for a process with the privilege to restore files, whom an access list does not
+    /// stop. An administrator's programs run from Git's bash have it switched on.
+    #[cfg(windows)]
+    pub fn new(path: &Path) -> Option<Unwritable> {
+        // S-1-1-0 is everyone; WD and AD write and append data, or make files and folders.
+        icacls(path, &["/deny", "*S-1-1-0:(WD,AD)"]);
+        let unwritable = Unwritable {
+            path: path.to_owned(),
+        };
+        let probe = path.join("can-be-written");
+        if path.is_dir() && fs::create_dir(&probe).is_ok() {
+            fs::remove_dir(&probe).unwrap();
+            return None;
+        }
+        Some(unwritable)
+    }
+}
+
+impl Drop for Unwritable {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        fs::set_permissions(&self.path, self.before.clone()).unwrap();
+        #[cfg(windows)]
+        icacls(&self.path, &["/remove:d", "*S-1-1-0"]);
+    }
+}
+
+/// Changes the access list of `path`.
+#[cfg(windows)]
+fn icacls(path: &Path, args: &[&str]) {
+    let output = std::process::Command::new("icacls")
+        .arg(path)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}

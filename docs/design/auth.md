@@ -274,9 +274,9 @@ costs nothing, since all are asked at once and none gets the token unproved
   The trust rests on the operating system: the socket is created readable and writable
   by the server's own user only, before it accepts a connection
   ([server.md](server.md#listening)), so only that user's processes can connect. On
-  Windows, where the server does not run yet, the endpoint is a named pipe and a file's
-  mode says nothing: what must hold there instead is in
-  [windows.md](windows.md#the-local-pipe).
+  Windows the endpoint is a named pipe, whose access list names that user alone and which
+  refuses other machines, and a client checks whose pipe it reached
+  ([windows.md](windows.md#the-local-pipe)).
 - A standalone server's first admin is created by an invite generated on its command
   line, which needs the network listener open, so a server started with `--local-only`
   has an admin open it first. There is no unauthenticated bootstrap endpoint.

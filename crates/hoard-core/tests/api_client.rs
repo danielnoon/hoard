@@ -3,14 +3,12 @@
 //! `hoard_core::api::OPERATIONS` is called, and each is checked against what the server
 //! returns.
 
-use std::sync::Arc;
-
 use hoard_api::{
     API_VERSION, CodeKind, CodeStatus, DeviceChange, ErrorCode, GridQuery, InviteRequest, ItemId,
     ItemStateChange, ProveRequest, Role, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace};
-use hoard_core::http::{HttpError, ReqwestHttpClient};
+use hoard_core::http::HttpError;
 use hoard_core::pairing::{self, PairingLink};
 use hoard_core::runtime::Core;
 use hoard_core::secrets::{MemorySecretStore, SecretStore};
@@ -349,7 +347,7 @@ async fn a_paired_device_over_tcp_calls_every_operation() {
 async fn a_call_runs_through_the_core_runtime() {
     let harness = Harness::start().await;
     let core = Core::new().unwrap();
-    let client = ApiClient::local(Arc::new(ReqwestHttpClient::unix_socket(&harness.socket)));
+    let client = ApiClient::local(support::local(&harness.socket));
     let me = core
         .run(async move { client.me().await })
         .await

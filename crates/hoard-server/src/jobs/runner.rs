@@ -16,6 +16,7 @@ use super::{
 use crate::blobs::BlobStore;
 use crate::db::{self, Database};
 use crate::events::Events;
+use crate::probe::Programs;
 use crate::thumbnails::Thumbnails;
 
 /// How many events a subscriber may fall behind before it misses some.
@@ -38,6 +39,7 @@ pub struct Runner {
     blobs: BlobStore,
     thumbnails: Thumbnails,
     hub: Events,
+    programs: Programs,
     kinds: Arc<Kinds>,
     /// The highest job ID whose kind has been checked.
     checked: JobId,
@@ -82,6 +84,7 @@ impl Jobs {
             blobs,
             thumbnails,
             hub: events,
+            programs: Programs::default(),
             kinds,
             checked,
             events: broadcast::channel(EVENTS).0,
@@ -131,6 +134,11 @@ impl Runner {
         }
     }
 
+    /// The same runner whose jobs run `programs`.
+    pub fn with_programs(self, programs: Programs) -> Runner {
+        Runner { programs, ..self }
+    }
+
     /// The same runner, reading the time from `clock`.
     #[cfg(test)]
     pub(crate) fn with_clock(self, clock: Clock) -> Runner {
@@ -158,6 +166,7 @@ impl Runner {
             blobs: self.blobs,
             thumbnails: self.thumbnails,
             hub: self.hub,
+            programs: self.programs,
             kinds: self.kinds,
             checked: self.checked,
             clock: self.clock,
@@ -182,6 +191,7 @@ struct Scheduler {
     blobs: BlobStore,
     thumbnails: Thumbnails,
     hub: Events,
+    programs: Programs,
     kinds: Arc<Kinds>,
     checked: JobId,
     clock: Clock,
@@ -285,6 +295,7 @@ impl Scheduler {
             blobs: self.blobs.clone(),
             thumbnails: self.thumbnails.clone(),
             hub: self.hub.clone(),
+            programs: self.programs,
             events: self.events.clone(),
             stop: self.stop.clone(),
             steps: self.steps.clone(),

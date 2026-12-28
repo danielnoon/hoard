@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use hoard_server::blobs::BlobId;
 use hoard_server::local_endpoint;
+use hoard_server::probe::Programs;
 use hoard_server::thumbnails::Size;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
@@ -1366,5 +1367,56 @@ async fn a_sound_whose_cover_cannot_be_kept_is_ready_without_one() {
     let found = item(&server, &id).await;
     assert_eq!(found["processing"], false, "{found}");
     assert_eq!(found["title"], "Song");
+    assert_eq!(found["attachments"], json!([]));
+}
+
+/// A program no `PATH` has.
+const NO_PROGRAM: &str = "hoard-no-such-program";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_ffprobe_a_new_item_is_refused_as_not_convertible() {
+    let server = TestServer::with_programs(Programs {
+        ffprobe: NO_PROGRAM,
+        ..Programs::default()
+    })
+    .await;
+    let dir = Scratch::new();
+    let device = server.get("/api/me").await.json()["device"]["id"].clone();
+    let mut events = server.events(None).await;
+    let upload = upload(&server, &picture(&dir, "a.png", 1), &[]).await;
+    let reply = commit_body(&server, json!({"uploads": [upload]})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["item"].as_str().unwrap().to_owned();
+    let refusal = loop {
+        let event = events.data().await;
+        if event["type"] == "item_refused" {
+            break event;
+        }
+        assert_ne!(event["type"], "items_changed", "{event}");
+    };
+    assert_eq!(
+        refusal,
+        json!({"type": "item_refused", "item": id, "reason": "not_convertible", "device": device})
+    );
+    let reply = server.get(&format!("/api/items/{id}")).await;
+    assert_eq!(reply.status, 410, "{reply:?}");
+    assert_eq!(reply.json()["code"], "not_convertible", "{reply:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_ffmpeg_a_sound_with_a_cover_is_ready_without_one() {
+    let server = TestServer::with_programs(Programs {
+        ffmpeg: NO_PROGRAM,
+        ..Programs::default()
+    })
+    .await;
+    let dir = Scratch::new();
+    picture(&dir, "cover.jpg", 1);
+    let mp3 = sound_with_cover(&dir, "a.mp3", "libmp3lame", "cover.jpg", "Song");
+    let id = commit(&server, &mp3, None).await;
+    let found = item(&server, &id).await;
+    assert_eq!(found["processing"], false, "{found}");
+    assert_eq!(found["title"], "Song");
+    assert!(version(&found)["duration_ms"].is_u64(), "{found}");
     assert_eq!(found["attachments"], json!([]));
 }

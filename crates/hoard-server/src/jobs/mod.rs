@@ -27,6 +27,7 @@ use tokio::sync::{broadcast, watch};
 use crate::blobs::BlobStore;
 use crate::db::{self, Database};
 use crate::events::{Events, Notice};
+use crate::probe::Programs;
 use crate::thumbnails::Thumbnails;
 
 pub use runner::{Jobs, Runner};
@@ -200,6 +201,7 @@ pub struct Context {
     blobs: BlobStore,
     thumbnails: Thumbnails,
     hub: Events,
+    programs: Programs,
     events: broadcast::Sender<Event>,
     /// When the runner must be done by, once it is stopping.
     stop: watch::Receiver<Option<Instant>>,
@@ -228,6 +230,11 @@ impl Context {
     /// The library's thumbnails.
     pub fn thumbnails(&self) -> &Thumbnails {
         &self.thumbnails
+    }
+
+    /// The names of the programs the job runs.
+    pub fn programs(&self) -> Programs {
+        self.programs
     }
 
     /// The server's event hub, for a job that changes what clients show. Such a change is
@@ -306,6 +313,7 @@ impl Context {
             blobs,
             thumbnails,
             hub,
+            programs: Programs::default(),
             events,
             stop: stopping,
             steps: Steps::new(),

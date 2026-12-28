@@ -551,8 +551,11 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   from `Server::open`, so a job reads a file through `BlobStore::local_path` and
   announces its change with `items_changed` and `device: None`, unless it acts for a
   device, as `purge` does for the one that asked for the emptying, and `probe` and
-  `thumbnails` for the one that committed the item when they make it ready. Scheduling does not
-  depend on them.
+  `thumbnails` for the one that committed the item when they make it ready. It also names
+  programs a job runs (`programs()`, a `probe::Programs`: `ffprobe` and `ffmpeg`), which
+  are those on the `PATH` unless a test names others (`Server::with_programs`). `probe`
+  runs those; `convert` and `thumbnails` find their programs on the `PATH`. Scheduling
+  does not depend on any of them.
 - **Progress.** A job reports done-of-total through its context. Progress is published
   to subscribers and not stored: a job that runs again starts over (owner's choice,
   2026-12-08).
@@ -2934,4 +2937,5 @@ state.database.write(move |tx| {
 ```
 
 5. Test the kind's `run` directly, and its enqueuing through the change that does it.
-   The runner's own behaviour is tested in `jobs::tests`, with scripted kinds.
+   The runner's own behaviour is tested in `jobs::tests`, with scripted kinds. A test
+   of a kind without its programs names them with `Server::with_programs`.

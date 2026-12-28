@@ -75,8 +75,9 @@ None beyond the plan.
 
 ## State
 
-Approved by the owner, 2026-12-28.
+Approved by the owner, 2026-12-28. Steps 1, 2 and 6 of the plan are done; `tests/probe.rs`
+passes.
 
 ## Next step
 
-Step 1 of the plan.
+Step 3 of the plan.

@@ -56,6 +56,23 @@ const FFMPEG: &str = "ffmpeg";
 const COVER_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_COVER_BYTES: u64 = 64 << 20;
 
+/// The names of the programs a probe runs, which its job gets from its context. The
+/// default is what the `PATH` has; a test names others.
+#[derive(Clone, Copy, Debug)]
+pub struct Programs {
+    pub ffprobe: &'static str,
+    pub ffmpeg: &'static str,
+}
+
+impl Default for Programs {
+    fn default() -> Programs {
+        Programs {
+            ffprobe: FFPROBE,
+            ffmpeg: FFMPEG,
+        }
+    }
+}
+
 /// The job: probe the files of one item. `time_zone` is the IANA name of the zone the
 /// uploading client is in, which a zoneless date is read in; UTC without one. `device` is
 /// the one that committed the item, which the notice that it is ready names.
@@ -151,7 +168,7 @@ impl Job for Probe {
                     }
                     continue;
                 };
-                let Some(read) = read_file(&path, &zone).await? else {
+                let Some(read) = read_file(context.programs().ffprobe, &path, &zone).await? else {
                     if judged {
                         refused = Some(RefusalReason::NotMedia);
                         break 'pages;
@@ -307,8 +324,8 @@ struct Read {
 }
 
 /// Reads one file; `None` when `ffprobe` says it is not media.
-async fn read_file(path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure> {
-    let Some(report) = ffprobe(path).await? else {
+async fn read_file(program: &str, path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure> {
+    let Some(report) = ffprobe_with(program, path).await? else {
         return Ok(None);
     };
     let mut facts = facts(&report);
@@ -320,7 +337,7 @@ async fn read_file(path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure
         }
     }
     if by_brand(&report).is_some_and(|(kind, _)| kind == Kind::Image)
-        && let Some((width, height)) = tile_grid(path).await
+        && let Some((width, height)) = tile_grid(program, path).await
     {
         // The streams of a HEIF or AVIF made of tiles are its tiles.
         (facts.width, facts.height) = (Some(width), Some(height));
@@ -353,7 +370,7 @@ async fn read_file(path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure
 /// Takes the picture that is the stream `stream` out of the sound at `path` and stores
 /// it. The pin is held from before it is stored, and is to be until its row is written.
 async fn save_cover(context: &Context, path: &Path, stream: usize) -> Result<(Cover, Pin), String> {
-    let bytes = take_cover(FFMPEG, path, stream).await?;
+    let bytes = take_cover(context.programs().ffmpeg, path, stream).await?;
     let media_type = cover_type(&bytes).ok_or("it is neither a JPEG nor a PNG")?;
     let not_stored = |error: crate::blobs::Error| format!("it could not be stored: {error}");
     let pin = context.blobs().pin().await;
@@ -417,8 +434,8 @@ fn cover_type(bytes: &[u8]) -> Option<&'static str> {
 
 /// The size of the picture that the file at `path` holds as tiles; `None` when it is not
 /// in tiles, or `ffprobe` does not say (one before 7.0 cannot).
-async fn tile_grid(path: &Path) -> Option<(u32, u32)> {
-    let output = run_ffprobe(FFPROBE, &["-show_stream_groups"], path)
+async fn tile_grid(program: &str, path: &Path) -> Option<(u32, u32)> {
+    let output = run_ffprobe(program, &["-show_stream_groups"], path)
         .await
         .ok()?;
     main_tile_grid(&output.stdout)

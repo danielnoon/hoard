@@ -226,6 +226,15 @@ impl Server {
         }
     }
 
+    /// Names the programs the server's jobs run. For tests.
+    #[doc(hidden)]
+    pub fn with_programs(self, programs: probe::Programs) -> Server {
+        Server {
+            jobs: self.jobs.with_programs(programs),
+            ..self
+        }
+    }
+
     /// Whether the network listener is open, and where it can be reached.
     pub fn sharing(&self) -> hoard_api::Sharing {
         self.sharing.state()

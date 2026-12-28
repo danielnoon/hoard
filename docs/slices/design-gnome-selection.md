@@ -266,8 +266,33 @@ offered only to someone who may triage), and approved the roadmap's cut. One ans
 went against the recommendation: the library's owner is granted sensitive items from
 the start (decision 0118), built by `grid-answers`.
 
-Not done: `finish-slice` (step 8).
+`finish-slice`, 2026-12-28: steps 1, 3 and 4 done (every acceptance check shown; the
+diff holds only what the plan names, with decision 0118 and its lines from the owner's
+answer). The independent review has run, on the extra-large model. Its findings, all
+open until struck here:
+
+1. A change of more items than the cap on `items` cannot be undone, and a selection
+   made by hand above the cap cannot be acted on (server.md, core.md, 0111).
+2. `all` carries no sort, so `until` cannot be read in a collection's own order.
+3. #316: the Trash's row and page go stale after emptying a Trash of hidden items;
+   nothing reloads the grid when the job ends.
+4. A range read by positions can name other items when the result moves, when a read
+   is retried, and when a tile inside a pending range is toggled.
+5. A failed Undo's toast lasts five seconds; an Undo that changed nothing says nothing.
+6. Decisions 0112 and 0113 disagree with gnome-screens.md (what replaces the toast; the
+   ways into the mode).
+7. Deleting a selection: how its tiles look after the 202, the failure's copy, progress
+   with no figures.
+8. "Everything" in a smart collection whose query another device changes.
+9. `GridItem::sensitive`, `GridState::unseen`, `ViewerItem::sensitive` and the reading
+   of `many` are in no roadmap slice; core.md does not say what a grid does with `many`.
+10. Mockups against the text: selection-trash panels 3 and 7, selection-narrow's Trash
+    and out-of-mode headers, callout order in selection-actions.
+11. Smaller text: the tile menu's last section in the Trash; "hidden on this computer"
+    for an admin never granted; the Windows key table's Ctrl+Z row; both sensitive
+    entries after a read range; a cancelled question, a role lost mid-mode, Ctrl+C.
 
 ## Next step
 
-`finish-slice`: the checks, CI on the head commit, the independent review, the close.
+Fix findings 1 to 11 in the design files and mockups (1 needs the owner's answer on
+what a selection above the cap does), strike each here, push, read CI, then close.

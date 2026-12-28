@@ -163,7 +163,11 @@ Closing (`finish-slice`), 2026-12-28:
 - Step 2: 9e83963f is pushed; its run is not read yet.
 - Steps 3 and 4: every changed file is in the plan; the design files match.
 - Step 5: the review ran on 9e83963f (Fable): no way past the guards found. Its findings:
-  - 1 to 5: fixed in one round, below. The fixes are not reviewed again.
+  - 1 to 5: fixed in one commit, and not reviewed again. 1, 2 and 4: `tooling.md` (what
+    waits for the owner's steps 2 and 3, the pointer to step 3, reruns of an old signing or
+    publishing run). 3: decisions 0103 and 0107 and the index. 5: the `apk` test tries each
+    number wrong alone with a stand-in `aapt2`; it fails with the `versionCode` comparison
+    taken out.
   - Dropped: a quote inside `versionName` that `aapt2` might not escape (only a commit merged
     to `main` could hold one); the job `sign` not checking that the tag still names the run's
     commit (the tag rule prevents the move, and `attach` checks it).
@@ -175,26 +179,4 @@ Closing (`finish-slice`), 2026-12-28:
 
 ## Next step
 
-The implementer fixes the review's findings, in one commit:
-
-1. `docs/design/tooling.md`, "The repository": the paragraph "A tag `v*` stays where it was
-   pushed" states as present what holds only once the owner has done steps 2 and 3. Say so in
-   the paragraph, as the sentence on `main`'s protection does for step 1.
-2. `docs/design/tooling.md`, "The Flatpak remote", the owner's steps: "A rule set that keeps
-   `v*` tags from being moved or deleted is theirs to add." is decided now. Point to step 3
-   of "The owner's steps for the repository's rules".
-3. Decision 0103 says a tag on an older tip "would still ship 0.0.0". Add to decision 0107's
-   consequences that the signing and publishing workflows now refuse such a tag, with a link
-   to `tooling.md`, "What a release must pass"; and widen 0103's status line, and its line in
-   the index, to name both superseded consequences.
-4. `docs/design/tooling.md`, "What a release must pass": the refusal holds for a signing or
-   publishing run that a CI run starts. Rerunning an old run of either workflow itself uses
-   that run's own copy of the workflow, without the checks, for the 30 days GitHub allows; it
-   can only handle the same build again (GitHub's documented behaviour, not tried).
-5. `.github/scripts/test-release-guard.sh`: no case fails when the `versionCode` comparison
-   is broken. Add, with a stand-in `aapt2` in a made-up `ANDROID_HOME`, that needs no APK and
-   so can run with `tip` in the `changes` job or inside the `apk` test: right name and code
-   passes; right name with a wrong code, right code with a wrong name, and empty output are
-   refused. Show that the test fails with the comparison of the code taken out.
-
-Then the orchestrator pushes and reads CI's run.
+The orchestrator pushes, once the run on the earlier head has ended, and reads CI's run.

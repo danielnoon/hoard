@@ -31,6 +31,9 @@ Each choice below is the owner's, 2026-12-28.
   replaces the last consequence of
   [decision 0103](0103-the-version-shown-comes-from-the-release-tag.md), "deleted and pushed
   again".
+- The signing and publishing workflows now refuse a tag whose build does not carry its
+  version ([tooling.md](../design/tooling.md#what-a-release-must-pass)). This replaces the
+  consequence of decision 0103 that a tag on an old tip of `main` "would still ship 0.0.0".
 - In an emergency the owner has to lift a rule first, which an administrator still can.
 - A workflow change merged to `main` can still read the Android key with no further step.
   The review of a pull request that touches `.github/` is what stands before it.

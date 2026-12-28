@@ -82,6 +82,12 @@ test_tip() {
   refuses "no main" tip "$last"
 }
 
+# says <versionCode> <versionName>: makes a file that the stand-in aapt2 of test_apk prints.
+says() {
+  echo "package: name='dev.beaw.Hoard' versionCode='$1' versionName='$2' compileSdkVersion='37'" \
+    >"$work/badging"
+}
+
 test_apk() {
   local version=$1 apk=$2
   passes "the APK of $version" apk "$version" "$apk"
@@ -90,6 +96,21 @@ test_apk() {
   echo "not an APK" >"$work/text.apk"
   refuses "a file that is not an APK" apk "$version" "$work/text.apk"
   refuses "an APK that is not there" apk "$version" "$work/none.apk"
+
+  # Each of the two numbers wrong alone, which no real APK is: a stand-in for aapt2 prints
+  # the file it is given as the APK.
+  export ANDROID_HOME=$work/sdk
+  mkdir -p "$ANDROID_HOME/build-tools/1.0.0"
+  printf '#!/bin/sh\ncat "$3"\n' >"$ANDROID_HOME/build-tools/1.0.0/aapt2"
+  chmod +x "$ANDROID_HOME/build-tools/1.0.0/aapt2"
+  says 1002003 1.2.3
+  passes "the right name and code" apk 1.2.3 "$work/badging"
+  says 1 1.2.3
+  refuses "the right name with a wrong code" apk 1.2.3 "$work/badging"
+  says 1002003 0.0.0
+  refuses "the right code with a wrong name" apk 1.2.3 "$work/badging"
+  : >"$work/badging"
+  refuses "an APK of which aapt2 says nothing" apk 1.2.3 "$work/badging"
 }
 
 # Makes a build of Hoard, as `flatpak-remote.sh import` leaves one, from the files put

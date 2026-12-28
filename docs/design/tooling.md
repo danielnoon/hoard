@@ -563,6 +563,12 @@ by both workflows, and `v0.2.0` by the publishing one, because its bundle was bu
 the Flatpak held the file; both were published before these checks. What `main` publishes
 to the branch `main` is no release, and its version is not checked.
 
+This holds for a signing or publishing run that a CI run starts, a rerun of an old CI run
+included. Rerunning an old run of either workflow itself uses that run's own copy of the
+workflow, which for a run from before these checks has none of the version. GitHub allows
+it for 30 days, and it can only handle the same build again (GitHub's documented behaviour,
+not tried).
+
 `.github/scripts/test-release-guard.sh` tests it: `tip` on a repository it makes, `apk` and
 `flatpak` on the builds of the CI run, each with the run's version and with another. The
 two workflows run only from `main`, so CI does not run them. **Not yet seen refusing a
@@ -737,7 +743,8 @@ environment's and not the repository's. The key's fingerprint is
    The last line prints the fingerprint, which is public. Move
    `~/hoard-flatpak-key.asc` to offline storage and delete it and the temporary home.
 
-A rule set that keeps `v*` tags from being moved or deleted is theirs to add.
+The rule set that keeps `v*` tags from being moved or deleted is step 3 of
+[the owner's steps for the repository's rules](#the-owners-steps-for-the-repositorys-rules).
 
 #### Starting the remote again
 
@@ -1130,10 +1137,11 @@ step 1 [below](#the-owners-steps-for-the-repositorys-rules):
 Pull requests land as **merge commits**; squash and rebase merging are disabled
 ([decision 0007](../decisions/0007-merge-commits.md)). The branch is deleted on merge.
 
-A tag `v*` stays where it was pushed: a rule set lets nobody move or delete one. A mistyped
-tag stays, and the release takes the next number. The environments that hold the signing
-keys, `android-release` and `github-pages`, give administrators no way past their rules, and
-ask for no approval: a pushed tag is what asks for a signature
+Once the owner has done step 3 [below](#the-owners-steps-for-the-repositorys-rules), a tag
+`v*` stays where it was pushed: a rule set lets nobody move or delete one. A mistyped tag
+stays, and the release takes the next number. Once step 2 is done, the environments that
+hold the signing keys, `android-release` and `github-pages`, give administrators no way past
+their rules. They ask for no approval: a pushed tag is what asks for a signature
 ([decision 0107](../decisions/0107-the-repositorys-rules-bind-the-owner-too.md)).
 
 #### The owner's steps for the repository's rules

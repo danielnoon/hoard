@@ -1061,7 +1061,16 @@ that ask first.
   each change, to a temporary file renamed over the old one; a file that does not parse
   or is of another version is moved aside to `kept.json.damaged` and nothing is kept.
   Forgetting a library removes its entry; a failure to do so is not an error. Both
-  files use one private helper for the load and the write.
+  files use one private helper for the load and the write. A change is made to a copy,
+  saved, and only then kept; changes wait for one another, and reading what is kept
+  waits for no save.
+- **Neither store holds up the core.** Work on the core's threads that waits for a save,
+  for the secret store, or for another change that waits for either, runs through
+  `runtime::blocking` (tokio's `block_in_place`): the thread's other tasks go on on
+  another one. The two steps of a pairing, the token and the entry, stay one piece of
+  synchronous work, so a cancelled call cannot stop between them, which is why it is not
+  `spawn_blocking`. A call the app makes itself (`switch`, `keep_order`) runs on the
+  app's own thread and holds that.
 - <a id="addresses"></a>**A library's addresses.** A paired library has one or more
   addresses, and the core chooses which to use: when the library is first needed, when
   a request cannot connect or runs out of time, when one is answered 401 over plain HTTP
@@ -1079,7 +1088,8 @@ that ask first.
   chosen address. One choice is made at a time, and all who need an address wait for it; one under way
   when the network changes is thrown away and made again. When the choice changes while connected, requests in flight end as
   they will, the event stream is opened again at the new address, as after any
-  reconnect (the same address chosen again leaves it alone), and what the apps were given to load files from
+  reconnect (the same address chosen again leaves it alone; none passing closes it,
+  [Listeners](#listeners)), and what the apps were given to load files from
   ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)) is given
   again with the new address, through the listeners that gave it. A request for a file
   made while no address is chosen names the last one and carries no token, and one
@@ -1257,7 +1267,9 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   `make_tags` (`create_tags_and_collections`), `triage` (`triage`) and
   `delete_for_good` (`empty_trash`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
   { next_attempt_in_ms, held_back }` (the addresses the platform's [gate](#addresses) held back at the last choice) or `Ended { reason }`, the reason `DeviceRevoked` (a 401) or
-  `Refused { status, detail }`: an end reaches Kotlin as a state, not as an error.
+  `Refused { status, detail }`: an end reaches Kotlin as a state, not as an error. Through
+  `Refused` the core goes on trying, and `Connected` follows, with no `Retrying` between,
+  once the server takes the stream ([Listeners](#listeners)).
   `watch(listener)` and `unwatch(id)` take a `ShellListener`; while at least one
   listener watches, one task holds a share of the active library's event stream, the
   one its grids share ([Listeners](#listeners)), reads the
@@ -1281,11 +1293,13 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   entry's names, the rest unknown, `Connecting`, or `NoLibrary` with none; a library with
   no token kept is `Ended { DeviceRevoked }` and subscribes to no stream) and the new
   library's stream is subscribed to; what an older library's request answers later is
-  dropped. An `Ended` stays so until the library changes, and the last `unwatch` leaves
+  dropped. An `Ended { DeviceRevoked }` stays so until the library changes or, for a paired
+  one, the network does, and the last `unwatch` leaves
   the connection as it was. The last listener to go drops the share.
   `retry_now()` ends the wait before the active library's stream's next attempt, for its
-  grids too, so that the attempt is made at once (the Can't reach page's Try again); while connected, connecting,
-  ended or not watched it does nothing and leaves nothing behind to cut a later wait
+  grids too, so that the attempt is made at once (the Can't reach page's Try again), after
+  a refusal as after a failure; while connected, connecting,
+  revoked or not watched it does nothing and leaves nothing behind to cut a later wait
   short.
   `make_collection(name, parent)` checks the name as the server does (trimmed; not
   empty; at most 128 characters; no control character; no `/`: `InvalidName` with a
@@ -1709,10 +1723,11 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   any event (a `job` included) or connection change, since the server tells a refusal
   once and no `items_changed` follows a refused item. An `existing` after a lost commit (shown as
   `Added`) waits the same way. A stream that ends (`Connection::Ended`, the server
-  refusing it with a 4xx) fails each row waiting on it
+  refusing it with a 401) fails each row waiting on it
   as `Failed { DeviceRevoked, can_retry: false }` (owner's choice, 2026-12-11, with
   `upload-waits-ready`); through a paired library's `Connection::Unpaired`, which is
-  [not for good](#addresses), the rows wait on, and settle when the stream is back. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
+  [not for good](#addresses), and through any other refusal, which is `Retrying`, the rows
+  wait on, and settle when the stream is back. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
   or a commit's answer was lost), `Interrupted` (the library no longer has the upload),
   `TooLarge` (413), `NotAllowed` (403), `DeviceRevoked` (401), `NotMedia` and
   `NotConvertible` (the library refused the file after its commit because it is not
@@ -1975,7 +1990,8 @@ and cancellation on 2026-12-08
 - **`ReqwestHttpClient`**, behind the cargo feature `reqwest`, is the desktop's. It is
   built with redirects and retries off, the 10-second connect limit and no proxy (a
   proxy from the environment would not reach a server on the local network or the
-  tailnet), applies the call's limits itself with tokio's timers, and must be polled on
+  tailnet), keeps an idle connection 20 seconds, under the server's 30, so that a request
+  rarely meets one the server is closing, applies the call's limits itself with tokio's timers, and must be polled on
   a tokio runtime, the core's own. It speaks plain HTTP/1.1 only: TLS, and HTTP/2 with
   it, come with the first slice that needs HTTPS (issue #31). `unix_socket(path)`
   builds the same client bound to the bundled server's local socket
@@ -2197,7 +2213,9 @@ open stream is closed at once and is `Retrying`, for the reason none passed (own
 choice, 2026-12-28, with `core-streams`). A 401, or that the library no longer knows
 the device, is `Connection::Unpaired`, which the shell shows as `Ended { DeviceRevoked }`:
 the stream's task and its subscribers stay, and `HoardCore::network_changed()` has it
-tried again. While the stream waits to retry, `network_changed()` ends the wait.
+tried again. While the stream waits to retry, `network_changed()` ends the wait. A change
+of network starts the backoff over, whatever the stream was at: the next failure is
+followed by the first wait.
 
 **An answer to any other request says that the server is reachable** (owner's choice,
 2026-12-22). A client of a listed library tells its stream (`events::shared::Answers`)
@@ -2222,6 +2240,11 @@ address chosen again, but only when that one passed more than 10 seconds ago: th
 have sent the request without the token, while an address was being chosen, and the
 library itself answers that with a 401.
 
+While the stream waits after a refusal (a 4xx other than 401, 408 and 429), an answer
+means nothing: the server was answering when it refused. It neither changes the state nor
+shortens the wait, whether it came during the refused attempt or after it. `retry_now` and a change of network
+still end that wait.
+
 An event whose `data` is not a `ServerEvent` is skipped; its `id` still counts for
 resuming. An `id` whose value holds a byte outside printable ASCII (0x20 to 0x7E) is
 ignored, so the last ID stays what it was: the ID goes back in a header, and the HTML
@@ -2237,7 +2260,7 @@ again, until the server's buffer has moved past it and it sends `reset`.
 `ServerEvent`, or a `Connection` state, which is the shell's one connection fact
 ([interaction.md](interaction.md#the-shell)): `Connecting` (the first attempt, or reachable
 with the stream not open yet), `Connected`, `Retrying`
-(with the error and the wait), `Unpaired` (with the error, [above](#listeners)), `Ended`
+(with the error, a refusal's included, and the wait), `Unpaired` (with the error, [above](#listeners)), `Ended`
 (with the error). The first update is the
 state when subscribing, and `next()` gives `None` once `Ended` was read, or once the
 `EventStream` was dropped or its task stopped and every update was read. Updates travel

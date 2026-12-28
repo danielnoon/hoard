@@ -558,10 +558,11 @@ and the navigation stay.
   because the phone was removed from the library's devices (owner, 2026-12-09). Pair
   again opens the scanner; pairing with the same library replaces the old pairing.
   Forget this library asks as [Settings](#settings) does.
-- **Couldn’t open** is shown when the library ends the connection with a refusal
-  other than refusing this device's token. It stays until another library is shown,
-  so it has no button; the avatar leads to the other libraries, and the refusal is
-  written to the log (owner, 2026-12-10).
+- **Couldn’t open** is shown when the library refuses the connection for another reason
+  than this device's token. It has no button; the avatar leads to the other libraries, and
+  the refusal is written to the log (owner, 2026-12-10). The core goes on trying behind it,
+  which the page does not say, and the page leaves by itself once the library takes the
+  connection (owner, 2026-12-28).
 
 ## Search
 

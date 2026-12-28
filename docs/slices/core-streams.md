@@ -21,7 +21,7 @@ A library's event stream comes back by itself from everything but a device the l
 - [x] #337: a change of network starts the backoff over: after several failures, a failed attempt made because the network changed is followed by the first wait. (test in `route/tests.rs` or `events/tests.rs`)
 - [x] #232: the desktop's client opens a new connection for a request made more than 20 seconds after the last one, and uses the kept one before that. (test over `ScriptedServer`)
 - [x] #245: the shell's waits between tries of a failed read are those of `EventSettings::clamped()`, and doubling cannot overflow. (unit test)
-- [ ] #293: with a core of one worker thread, other work on the core runs while a `SecretStore` call made by `pair` does not return, and while a save of a store file does not. `HoardCore::state()` answers during such a save. (tests in `libraries`)
+- [x] #293: with a core of one worker thread, other work on the core runs while a `SecretStore` call made by `pair` does not return, and while a save of a store file does not. `HoardCore::state()` answers during such a save. (tests in `libraries`)
 - [ ] `cargo test -p hoard-core` for the files touched, `cargo clippy -p hoard-core --all-targets --all-features` and `cargo fmt --all --check` pass; CI passes on the pushed head.
 
 ## Out of scope
@@ -67,8 +67,8 @@ Test first, one issue after another, a commit each.
 
 Approved by the owner, 2026-12-28.
 
-Built: steps 1 (#245), 2 (#232), 3 (#199) and 4 (#337).
+Built: every step.
 
 ## Next step
 
-Implement step 5 of the plan.
+The orchestrator checks and reviews the slice, and pushes for CI.

@@ -144,11 +144,14 @@ The shared rules are in `interaction.md` ("Collections"), the screens in
 `server-collections`, `core-collections`, `gnome-collections`). `m3-collections` is
 deleted. Plan steps 1 to 4 and 6 to 8 are done.
 
-In progress: step 5, the eight `collections-*` mockups, drawn by a subagent from the
-text and not yet checked or committed.
+Step 5 is done too: the eight `collections-*` mockups are checked against the text and
+committed (`94c66d2d`), and step 9's gallery is on the owner's review page, merged with
+the mockups of `design-gnome-items` (the page's index is that branch's with this
+branch's changes patched in; see `mockups-gallery-shared.md` in the shared notes).
+Liberties the pictures take: the drag picture rings three targets at once, the reorder
+picture shows a menu during a drag, the details popover is drawn below the chips.
 
 ## Next step
 
-Check each `collections-*.png` against `gnome-screens.md`, commit them with the
-regenerated `index.html`, publish the gallery to the owner's review page (step 9) and
-ask for the design's approval; then `finish-slice`.
+Ask the owner to approve the design; record the date here and in
+`docs/design/README.md`; then `finish-slice`.

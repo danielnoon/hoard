@@ -88,6 +88,8 @@ jobs:
           persist-credentials: false
       - name: Test the version script
         run: .github/scripts/test-version.sh
+      - name: Test the check that a commit was a tip of main
+        run: .github/scripts/test-release-guard.sh tip
       # A tag that is not a release fails here, and every job that builds needs this one.
       - name: Check this run's version
         run: .github/scripts/version.sh name
@@ -252,20 +254,11 @@ jobs:
           done
           exit 1
       - run: cargo xtask android
-      - name: Check the release APK's version
+      # The script is the one sign-android.yml runs before it reads the key.
+      - name: Check the release APK's version, and test the check
         run: |
-          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -printf '%f\n' \
-            | grep -xE '[0-9.]+' | sort -V | tail -n 1)
-          badging=$("$ANDROID_HOME/build-tools/$build_tools/aapt2" dump badging \
-            android/app/build/outputs/apk/release/app-release-unsigned.apk)
-          found=$(sed -n "s/^package: .* versionCode='\([^']*\)' versionName='\([^']*\)'.*/\2 \1/p" <<<"$badging")
-          name=$(<VERSION)
-          code=$(.github/scripts/version.sh code "$name")
-          echo "the APK says: $found"
-          if [ "$found" != "$name $code" ]; then
-            echo "::error::the release APK's versionName and versionCode are not $name $code"
-            exit 1
-          fi
+          .github/scripts/test-release-guard.sh apk "$(<VERSION)" \
+            android/app/build/outputs/apk/release/app-release-unsigned.apk
       # With a throwaway key: the script is the one sign-android.yml gives the real key.
       - name: Test signing the release APK
         run: .github/scripts/test-sign-apk.sh android/app/build/outputs/apk/release/app-release-unsigned.apk
@@ -401,7 +394,7 @@ jobs:
             exit 1
           fi
 
-  # Tests the script that publish-flatpak.yml runs, on the runner that workflow uses, with
+  # Tests the scripts that publish-flatpak.yml runs, on the runner that workflow uses, with
   # the bundle built above, a web server in place of GitHub Pages, and a key made for the
   # run (docs/design/tooling.md#the-flatpak-remote).
   flatpak-remote:
@@ -421,6 +414,11 @@ jobs:
           name: hoard-x86_64.flatpak
           path: ${{ runner.temp }}/bundle
       - run: .github/scripts/test-flatpak-remote.sh "$RUNNER_TEMP"/bundle/*.flatpak
+      # The script is the one publish-flatpak.yml runs before it reads the key.
+      - name: Check the bundle's version, and test the check
+        run: |
+          version=$(.github/scripts/version.sh name)
+          .github/scripts/test-release-guard.sh flatpak "$version" "$RUNNER_TEMP"/bundle/*.flatpak
 
   ci:
     if: always()

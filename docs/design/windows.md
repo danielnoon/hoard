@@ -447,8 +447,9 @@ built with the first screen.
 
 ## Building and checking
 
-Nothing Windows is built on the owner's machine: WinUI builds only on Windows, and the
-full check is CI's anyway. One `windows` job, on GitHub's Windows runner, run when a
+Windows code is built on Windows: WinUI builds nowhere else. CI is the check; the
+owner's virtual machine is where a session iterates before it pushes, and is never
+evidence ([tooling.md](tooling.md#the-windows-virtual-machine)). One `windows` job, on GitHub's Windows runner, run when a
 change can affect it
 ([decision 0085](../decisions/0085-the-windows-client-is-winui-3-in-c-sharp.md);
 [tooling.md](tooling.md#windows) has its paths). What it runs grows with the slices:
@@ -470,11 +471,14 @@ on a real machine. The server builds `image` with its `nasm` feature, and the ru
 lists no `nasm` (read 2026-12-28), so the job fetches the release's zip, pinned by hash
 (owner, 2026-12-28).
 
-**Before a push**, a session may type-check one crate at a time in the dev container, with
-`cargo check --target x86_64-pc-windows-gnu` and Ubuntu's mingw-w64 (owner, 2026-12-28). It
-saves CI runs and is never evidence: it links and runs nothing, and the target that ships
-is `x86_64-pc-windows-msvc`. Not asked yet: keeping the app's C# logic in a plain .NET
-library whose tests run on Linux.
+**Before a push**, a session builds and tests the crates it changed in the owner's
+Windows virtual machine, once the `windows-vm` slice has built it
+([decision 0107](../decisions/0107-a-windows-virtual-machine-for-iterating.md)). It may
+also type-check one crate at a time in the dev container, with
+`cargo check --target x86_64-pc-windows-gnu` and Ubuntu's mingw-w64 (owner, 2026-12-28).
+That links and runs nothing, and the target that ships is `x86_64-pc-windows-msvc`. Both
+save CI runs and neither is evidence. Not asked yet: keeping the app's C# logic in a plain
+.NET library whose tests run on Linux.
 
 **Proposed**, for when there are screens: a smoke test that drives the app with FlaUI
 (5.0.0 seen, MIT) and uploads screenshots; whether a runner has a desktop to capture is

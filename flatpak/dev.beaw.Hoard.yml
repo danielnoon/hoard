@@ -30,6 +30,9 @@ modules:
       - cargo build --offline --release --locked -p hoard-gnome -p hoard-server
       - install -Dm755 target/release/hoard-gnome /app/bin/hoard-gnome
       - install -Dm755 target/release/hoard-server /app/bin/hoard-server
+      # The version the programs above were compiled with, for release-guard.sh to read
+      # without running them.
+      - install -Dm644 VERSION /app/share/hoard/VERSION
       - install -Dm644 dev.beaw.Hoard.desktop /app/share/applications/dev.beaw.Hoard.desktop
       - install -Dm644 dev.beaw.Hoard.svg /app/share/icons/hicolor/scalable/apps/dev.beaw.Hoard.svg
     sources:

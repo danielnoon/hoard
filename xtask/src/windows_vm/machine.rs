@@ -367,7 +367,9 @@ mod tests {
 
     #[test]
     fn a_closed_port_has_no_banner() {
-        let address = TcpListener::bind("127.0.0.1:0")
+        // An address no other test listens on, so that none is given this port once it
+        // is closed.
+        let address = TcpListener::bind("127.0.0.77:0")
             .unwrap()
             .local_addr()
             .unwrap();

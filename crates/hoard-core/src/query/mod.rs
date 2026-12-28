@@ -20,7 +20,7 @@ use crate::api::ApiClient;
 use crate::events::shared::Key;
 use crate::events::{Connection, EventStream, Subscription, Update};
 use crate::libraries::Shared;
-use crate::runtime::{Core, Task};
+use crate::runtime::{Core, Task, blocking};
 
 mod records;
 
@@ -101,6 +101,8 @@ impl Kept {
     }
 }
 
+/// The lock is held while the active library is asked for, which may wait for the secret
+/// store or a save: on the core's threads it is taken inside [`blocking`].
 type FieldsKept = Mutex<Kept>;
 
 /// The fields list kept for the library `key`, after catching up with its stream;
@@ -113,43 +115,47 @@ fn kept_fields(
     key: &Key,
     client: &ApiClient,
 ) -> (Option<Vec<Field>>, Option<u64>) {
-    let mut held = kept.lock().expect("fields lock");
-    if held.cache.as_ref().is_none_or(|cache| &cache.key != key) {
-        // A library that is no longer the active one gets no cache: nothing would
-        // release it.
-        if shared.active().is_none_or(|a| (a.id, a.device_id) != *key) {
-            held.cache = None;
-            return (None, None);
+    blocking(|| {
+        let mut held = kept.lock().expect("fields lock");
+        if held.cache.as_ref().is_none_or(|cache| &cache.key != key) {
+            // A library that is no longer the active one gets no cache: nothing would
+            // release it.
+            if shared.active().is_none_or(|a| (a.id, a.device_id) != *key) {
+                held.cache = None;
+                return (None, None);
+            }
+            let (stream, updates) = shared.streams.subscribe(core, key.clone(), client.clone());
+            let generation = held.generation();
+            held.cache = Some(FieldsCache {
+                key: key.clone(),
+                _stream: stream,
+                updates,
+                connected: false,
+                fields: None,
+                generation,
+            });
         }
-        let (stream, updates) = shared.streams.subscribe(core, key.clone(), client.clone());
-        let generation = held.generation();
-        held.cache = Some(FieldsCache {
-            key: key.clone(),
-            _stream: stream,
-            updates,
-            connected: false,
-            fields: None,
-            generation,
-        });
-    }
-    held.catch_up();
-    let cache = held.cache.as_ref().expect("the cache was just made");
-    (
-        cache.fields.clone(),
-        cache.connected.then_some(cache.generation),
-    )
+        held.catch_up();
+        let cache = held.cache.as_ref().expect("the cache was just made");
+        (
+            cache.fields.clone(),
+            cache.connected.then_some(cache.generation),
+        )
+    })
 }
 
 /// Keeps a list read for `key` under `generation`, if the cache is still at it.
 fn keep_fields(kept: &FieldsKept, key: &Key, generation: u64, fields: &[Field]) {
-    let mut held = kept.lock().expect("fields lock");
-    if let Some(cache) = held
-        .cache
-        .as_mut()
-        .filter(|cache| &cache.key == key && cache.generation == generation)
-    {
-        cache.fields = Some(fields.to_vec());
-    }
+    blocking(|| {
+        let mut held = kept.lock().expect("fields lock");
+        if let Some(cache) = held
+            .cache
+            .as_mut()
+            .filter(|cache| &cache.key == key && cache.generation == generation)
+        {
+            cache.fields = Some(fields.to_vec());
+        }
+    });
 }
 
 impl QueryEditor {
@@ -161,7 +167,7 @@ impl QueryEditor {
         let release = fields.clone();
         let follower = core.spawn(async move {
             while changes.changed().await.is_ok() {
-                release.lock().expect("fields lock").cache = None;
+                blocking(|| release.lock().expect("fields lock").cache = None);
             }
         });
         Arc::new(QueryEditor {

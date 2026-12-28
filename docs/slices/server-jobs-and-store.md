@@ -118,9 +118,11 @@ f4870f8c is run 52406369153. The review is running on that commit.
 Not verified: `convert` hashing before the pin has no test; no timing with a large file;
 the production grace of 3 s is not exercised.
 
+The review's six points are fixed in the commit that wrote this line.
+
 ## Next step
 
-One round of fixes from the review (all low), then the orchestrator closes:
+The round of fixes from the review below is built; the orchestrator checks it and closes:
 
 1. The grace is counted from the stop's deadline, not from when the last job was written
    down: `timeout_at(deadline + grace)` in `drain`. Test it if it can be shown without a

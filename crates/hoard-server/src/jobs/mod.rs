@@ -68,8 +68,10 @@ pub trait Job: Serialize + DeserializeOwned + Send + 'static {
     /// success and on failing for good alike, which `outcome` tells; never on a retry or
     /// a requeue. What it answers is published on the event hub once that transaction
     /// has committed. If the write fails it is tried again without running the job again,
-    /// so this may be called several times for one ending; when every try fails, the job is
-    /// left as a crash would leave it, and runs again after the next start.
+    /// so this may be called several times for one ending. When every try fails, the job
+    /// runs again after the next stop or start, unless the server crashes first while the
+    /// job was at its last attempt: recovery then fails it, without calling this, and the
+    /// ready sweep refuses its item (or makes it ready, for a `thumbnails` job).
     fn ended(&self, tx: &Transaction<'_>, outcome: Outcome) -> Result<Option<Notice>, db::Error> {
         let _ = (tx, outcome);
         Ok(None)

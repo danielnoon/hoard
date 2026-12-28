@@ -567,7 +567,7 @@ async fn not_stored(
     id: &UploadId,
     error: crate::blobs::Error,
 ) -> ApiFailure {
-    tracing::error!("an upload could not be moved into the blob store: {error}");
+    tracing::error!("an upload could not be hashed or moved into the blob store: {error}");
     if !state.uploads.path(id).exists() {
         forget(state, user, std::slice::from_ref(id)).await;
     }

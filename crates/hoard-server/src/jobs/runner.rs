@@ -98,9 +98,11 @@ impl Jobs {
     /// Stops taking jobs and lets those running finish until `deadline` has passed;
     /// [`Context::stopping`] tells them. Those still running then are dropped, and they,
     /// and those that gave up with [`Failure::stopped`], go back to the queue with the
-    /// attempt refunded. A step one of them began ([`Context::step`]) has [`STEP_GRACE`]
-    /// more to finish and is then cut off, so nothing of a job is running when this
-    /// returns, except one database write or file operation already begun.
+    /// attempt refunded. A step one of them began ([`Context::step`]) has until
+    /// [`STEP_GRACE`] past the deadline to finish and is then cut off, so no step is running
+    /// when this returns, except one database write or one call already on a blocking
+    /// thread, which may be removing the thumbnails of a whole batch. A blocking call that a
+    /// dropped job made outside a step is not waited for either.
     pub async fn stop(mut self, deadline: Duration) -> Result<(), db::Error> {
         self.stop.send_replace(Some(Instant::now() + deadline));
         let scheduler = self.scheduler.take().expect("taken only here or on drop");
@@ -359,7 +361,8 @@ impl Scheduler {
 
     /// Waits for the running jobs until `deadline`, then drops those still running,
     /// which go back to the queue with the attempt refunded, as do jobs claimed as the
-    /// stop came. The steps they began have the grace to finish and are then cut off.
+    /// stop came. The steps they began have the grace, counted from `deadline`, to finish
+    /// and are then cut off.
     async fn drain(mut self, deadline: Instant) -> Result<(), db::Error> {
         #[allow(clippy::disallowed_methods, reason = "the drain deadline")]
         let timeout = tokio::time::sleep_until(deadline.into());
@@ -381,7 +384,8 @@ impl Scheduler {
             }
         }
         // Every job has ended or been dropped, so no step begins any more.
-        if tokio::time::timeout(self.grace, self.steps.none_running())
+        let grace_ends = tokio::time::Instant::from(deadline + self.grace);
+        if tokio::time::timeout_at(grace_ends, self.steps.none_running())
             .await
             .is_err()
         {
@@ -442,7 +446,6 @@ async fn finish(
         attempt,
         payload,
     } = attempt;
-    let now = clock.now();
     let stopping = stop.borrow().is_some();
     let happened = match outcome {
         Ok(()) => Happened::Succeeded,
@@ -453,7 +456,7 @@ async fn finish(
             }
         }
         Err(failure) => Happened::Retrying {
-            at: after(now, retry_delay(kind.first_retry, attempt)),
+            at: after(clock.now(), retry_delay(kind.first_retry, attempt)),
             error: failure.message,
         },
     };
@@ -468,6 +471,7 @@ async fn finish(
         let written = database
             .write({
                 let (happened, payload) = (happened.clone(), payload.clone());
+                let now = clock.now();
                 move |tx| {
                     record(tx, id, &happened, now)?;
                     match ends {

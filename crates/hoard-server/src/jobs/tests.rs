@@ -40,6 +40,8 @@ enum Step {
     /// Runs [`Context::step`], which waits for the script's gate and notes in the script's
     /// `apart` how far it got.
     Apart,
+    /// Runs a [`Context::step`] that panics.
+    PanicApart(&'static str),
 }
 
 /// How far the step of a [`Step::Apart`] got.
@@ -189,6 +191,7 @@ async fn run_script(number: u64, label: String, context: Context) -> Result<(), 
             Err(Failure::stopped())
         }
         Step::StoppedAnyway => Err(Failure::stopped()),
+        Step::PanicApart(message) => context.step(async move { panic!("{message}") }).await,
         Step::Apart => {
             let script = script.clone();
             context
@@ -1103,6 +1106,97 @@ fn endings_left(script: &Scripted) -> usize {
     ENDS.lock().unwrap()[&script.number].len()
 }
 
+/// Waits until a failed finishing write waits on `clock` for its next try. The scheduler
+/// waits on it only for a queued job that is not due, and the tests here have none.
+async fn next_try_waits(clock: &Clock) {
+    let deadline = Instant::now() + HANG;
+    while clock.waiters() == 0 {
+        assert!(Instant::now() < deadline, "no finishing write waits");
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces a failed finishing write; the deadline above bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finishing_write_is_not_tried_again_before_its_delay() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
+    let mut events = jobs.subscribe();
+    let script = Scripted::new([Step::Permanent("broken")]);
+    fail_endings(&script, 1);
+    let id = enqueue(&database, script.job::<Ending>("late")).await;
+    next_try_waits(&clock).await;
+    let due = clock.now() + Ending::FIRST_RETRY.as_millis() as i64;
+    // A moment before it is due, another job runs and ends, and this one has not.
+    clock.advance(Ending::FIRST_RETRY - Duration::from_millis(1));
+    let sentinel = Scripted::new([Step::Succeed]);
+    let sentinel_id = enqueue(&database, sentinel.job::<Plain>("sentinel")).await;
+    events_until(&mut events, sentinel_id, succeeded).await;
+    assert_eq!(rows_of(&database, "ending", "running").await, 1);
+    clock.advance(Duration::from_millis(1));
+    events_until(&mut events, id, failed).await;
+    // It failed when that was written down, not at the first try.
+    let failed_at: i64 = database
+        .read(move |connection| {
+            connection.query_row("SELECT failed_at FROM jobs WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(failed_at, due);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_retry_whose_own_write_fails_is_written_down_by_a_later_try() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    // Fails the first write that notes a job's failure "busy".
+    let tried = Arc::new(AtomicUsize::new(0));
+    database
+        .write({
+            let tried = tried.clone();
+            move |tx| {
+                let flags = rusqlite::functions::FunctionFlags::SQLITE_UTF8;
+                tx.create_scalar_function("fail_once", 0, flags, move |_| {
+                    match tried.fetch_add(1, Ordering::SeqCst) {
+                        0 => Err(db::Error::UserFunctionError("not yet".into())),
+                        _ => Ok(0),
+                    }
+                })?;
+                tx.execute_batch(
+                    "CREATE TEMP TRIGGER fails_once BEFORE UPDATE ON main.jobs \
+                     WHEN OLD.state = 'running' AND NEW.last_error = 'busy' BEGIN SELECT fail_once(); END",
+                )
+            }
+        })
+        .await
+        .unwrap();
+    let jobs = start(&scratch, &database).await;
+    let mut events = jobs.subscribe();
+    let script = Scripted::new([Step::Retry("busy"), Step::Succeed]);
+    let id = enqueue(&database, script.job::<Plain>("flaky")).await;
+    let seen = events_until(&mut events, id, succeeded).await;
+    assert!(
+        matches!(
+            &seen[..],
+            [
+                Happened::Started { attempt: 1 },
+                Happened::Retrying { error, .. },
+                Happened::Started { attempt: 2 },
+                Happened::Succeeded,
+            ] if error == "busy"
+        ),
+        "{seen:?}"
+    );
+    assert_eq!(tried.load(Ordering::SeqCst), 2);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_finishing_write_that_fails_is_retried_without_running_the_job_again() {
     let scratch = Scratch::new();
@@ -1197,15 +1291,7 @@ async fn a_stop_does_not_wait_for_a_finishing_write_to_be_due_again() {
     let script = Scripted::new([Step::Succeed]);
     fail_endings(&script, 1);
     enqueue(&database, script.job::<Ending>("waiting")).await;
-    let deadline = Instant::now() + HANG;
-    while endings_left(&script) > 0 {
-        assert!(Instant::now() < deadline, "no finishing write was tried");
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "a poll: nothing announces a failed finishing write; the deadline above bounds it"
-        )]
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    next_try_waits(&clock).await;
     tokio::time::timeout(HANG, jobs.stop(Duration::from_secs(3600)))
         .await
         .expect("the stop did not wait for the next try")
@@ -1270,4 +1356,58 @@ async fn a_step_still_running_after_the_grace_is_cut_before_the_stop_returns() {
     assert_eq!(*script.script.apart.borrow(), Apart::Cut);
     assert!(started.elapsed() >= grace);
     assert_eq!(rows_of(&database, "plain", "queued").await, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_grace_is_counted_from_the_deadline() {
+    // Blocking work holds the paused clock still, so that it moves only as said here.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let holding = tokio::task::spawn_blocking(move || held.recv());
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let grace = Duration::from_secs(3600);
+    let jobs = start_with_grace(&scratch, &database, grace).await;
+    let script = Scripted::new([Step::Apart]);
+    enqueue(&database, script.job::<Plain>("endless")).await;
+    step_waits(&script).await;
+    // The stop's deadline is on the real clock, less than `HANG` past the paused clock's
+    // start. The runner only gets to dropping the job when the grace is over too.
+    tokio::time::advance(HANG + grace).await;
+    drop(release);
+    let _ = holding.await;
+    let began = tokio::time::Instant::now();
+    jobs.stop(Duration::ZERO).await.unwrap();
+    assert_eq!(*script.script.apart.borrow(), Apart::Cut);
+    assert!(began.elapsed() < grace, "the step had the grace over again");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_in_a_step_is_its_jobs() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&scratch, &database).await;
+    let mut events = jobs.subscribe();
+    let script = Scripted::new([Step::PanicApart("a bug in a step"), Step::Succeed]);
+    let id = enqueue(&database, script.job::<Plain>("buggy")).await;
+    let seen = events_until(&mut events, id, succeeded).await;
+    assert!(
+        seen.iter().any(|happened| matches!(
+            happened,
+            Happened::Retrying { error, .. } if error.contains("a bug in a step")
+        )),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_step_begun_after_a_cut_is_stopped() {
+    let scratch = Scratch::new();
+    let (blobs, thumbnails, hub) = services(&scratch);
+    let (context, _events, _stop) = Context::for_test(open(&scratch), blobs, thumbnails, hub);
+    context.steps.cut();
+    let failure = context
+        .step::<(), _>(async { panic!("the step ran") })
+        .await
+        .unwrap_err();
+    assert_eq!(failure.reason, Reason::Stopped);
 }

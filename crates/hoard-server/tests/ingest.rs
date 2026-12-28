@@ -1196,6 +1196,30 @@ async fn a_commit_hashes_its_uploads_before_it_pins_the_store() {
 }
 
 #[tokio::test]
+async fn an_upload_whose_file_vanishes_once_hashed_is_forgotten() {
+    let server = TestServer::start().await;
+    let owner = Client::owner(&server);
+    let upload = owner
+        .upload(&media(b"vanishing"), &[("filename", "gone.png")])
+        .await;
+    // The commit has hashed the file once it waits for its pin.
+    let removal = server.state().blobs.removal().await;
+    let mut waiting = server.state().blobs.waiting();
+    let commit = tokio::spawn({
+        let (owner, upload) = (owner.clone(), upload.clone());
+        async move { owner.commit(json!({"uploads": [upload]})).await }
+    });
+    tokio::time::timeout(HANG, waiting.wait_for(|waiting| waiting.pins == 1))
+        .await
+        .expect("the commit asked for its pin")
+        .unwrap();
+    std::fs::remove_file(server.upload_file(&upload)).unwrap();
+    drop(removal);
+    error(&commit.await.unwrap(), 500, "internal");
+    assert_eq!(count(&server, "uploads").await, 0);
+}
+
+#[tokio::test]
 async fn a_post_rename_adopt_failure_forgets_only_that_upload_and_keeps_earlier_ones() {
     let server = TestServer::start().await;
     let owner = Client::owner(&server);

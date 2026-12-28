@@ -61,6 +61,14 @@ impl Clock {
         Clock::Manual(Arc::new(watch::Sender::new(now_ms() + hour)))
     }
 
+    /// How many wait for a time on a manual clock.
+    pub(crate) fn waiters(&self) -> usize {
+        match self {
+            Clock::Manual(now) => now.receiver_count(),
+            Clock::System => panic!("the system clock's waiters are not counted"),
+        }
+    }
+
     /// Moves a manual clock forward, waking whoever waits for a time it reaches.
     pub(crate) fn advance(&self, by: Duration) {
         match self {

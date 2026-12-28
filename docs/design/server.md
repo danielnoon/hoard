@@ -532,6 +532,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   row stays `running`, the job's slot is free again, nothing is published, and the job
   is queued again when the server stops or next starts (owner's choice, 2026-12-28, over
   failing the job, whose item the ready sweep would refuse though its file was read).
+  If the server crashes first, and the job was at its last attempt, recovery fails it
+  and the ready sweep does refuse the item of a `probe` or a `convert` (issue #395).
   A job requeued
   by a stop or a crash has not ended. A job the runner fails itself (an unknown kind,
   or at recovery after its attempts) runs no such write; the ready sweep ends its
@@ -572,12 +574,13 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   deadline are dropped, and the runner waits until they are before it writes them down.
   Either way the job is queued again and the attempt does not count (owner's choice,
   2026-12-08). Work a job hands to a blocking thread is not
-  interrupted by the drop, so a kind that blocks for long checks whether it is stopping
+  interrupted by the drop, nor waited for by the stop, so a kind that blocks for long checks whether it is stopping
   between steps. Nor is a step a job runs in a task of its own (`Context::step`):
   `purge` finishes the batch, `reconcile` the folder, and `probe` the refusal or the
   write it began. The stop waits for such a step up to three seconds past the deadline
-  (`jobs::STEP_GRACE`), then cuts it at its next await, before the database closes: a
-  database write already begun still commits, and one file operation finishes (owner's
+  (`jobs::STEP_GRACE`), then cuts it at its next await, before the database closes. A cut
+  leaves running at most one database write, which still commits, or one call already on
+  a blocking thread, which may be removing the thumbnails of a whole batch (owner's
   choice, 2026-12-28; the GNOME app kills a server 15 seconds after telling it to stop).
   The step may land after the job is written down as requeued. That is safe because running any of them
   again does the same (a purged batch is not found again, and a probe run again finds

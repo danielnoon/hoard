@@ -59,4 +59,12 @@ powercfg.exe /hibernate off
 powercfg.exe /change standby-timeout-ac 0
 powercfg.exe /change standby-timeout-dc 0
 
+# Windows encrypts the disk by itself. The owner turned that off on 2026-12-28
+# (docs/design/tooling.md): it slows builds, and losing the TPM's state would lock it.
+New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\BitLocker' `
+    -Name PreventDeviceEncryption -PropertyType DWord -Value 1 -Force | Out-Null
+if ((Get-BitLockerVolume -MountPoint 'C:').VolumeStatus -ne 'FullyDecrypted') {
+    Disable-BitLocker -MountPoint 'C:' | Out-Null
+}
+
 Write-Host 'Done. Shut Windows down from the Start menu.'

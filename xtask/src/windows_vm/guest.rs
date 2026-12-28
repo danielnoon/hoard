@@ -64,6 +64,8 @@ fn options(dir: &Path) -> Vec<String> {
         format!("UserKnownHostsFile={}", dir.join("known_hosts").display()),
         "StrictHostKeyChecking=accept-new".to_owned(),
         "ConnectTimeout=10".to_owned(),
+        // Without it every command warns of the server's key exchange.
+        "LogLevel=ERROR".to_owned(),
     ] {
         args.extend(["-o".to_owned(), option]);
     }

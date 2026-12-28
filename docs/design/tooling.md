@@ -312,12 +312,22 @@ Windows is shown by CI's `windows` job, and "Done means evidence" in `AGENTS.md`
 unchanged.
 
 `cargo xtask windows-vm` (`xtask/src/windows_vm/`, its PowerShell in `xtask/windows-vm/`)
-runs it. As of 2026-12-28 no Windows has been installed in it: what needs Windows
-(`setup.ps1`, `provision.ps1`, the SSH connection, the push, ending a run) has not run.
-Seen on 2026-12-28 against a machine with an empty disk: `create`, `status` (absent, off,
-starting, in use), the refusal of a second command, `stop` giving up after 10 minutes on a
-machine that takes no notice of its power button, `reset` to a snapshot taken by hand, and
-the port listening on 127.0.0.1 alone.
+runs it. Seen on 2026-12-28, on Windows 11 Pro (build 26300) as the owner installed it:
+
+- `start` had SSH answering in about 15 seconds, and `stop` took 7. `provision` took 4
+  minutes. The disk file was 21 GiB with the toolchain and its snapshot.
+- `run -- cargo test -p hoard-query` built and tested an unpushed commit with an
+  uncommitted change, from a machine that was off, in 53 seconds with nothing built
+  before, and a failing test failed the command.
+- A second `run`, a `stop` and a `reset` were refused while one held the lock. A run
+  ended at its limit left none of its processes; one interrupted on this side
+  (Ctrl-C) leaves them until the next `run`, which ends them first.
+- `reset` took the disk back to the toolchain with no build output.
+- A connection without the key was refused, and offered no password. The port listened
+  on 127.0.0.1 alone.
+- With an empty disk, `stop` gave up after 10 minutes on a machine that takes no notice
+  of its power button.
+
 
 - **It runs in the session container**, under the container's QEMU with KVM, as the
   development copy runs there; nothing is installed on the host and it needs no
@@ -335,11 +345,15 @@ the port listening on 127.0.0.1 alone.
   that drive is not mounted, `status` says absent): the disk, the
   firmware's variables, the TPM's state, the key pair, the lock and QEMU's sockets.
 - **Its devices** (owner's choices, 2026-12-28): Secure Boot firmware with Microsoft's
-  keys (OVMF's `ms` variant), an NVMe disk and an e1000e network card, whose drivers are
-  expected to come with Windows, so no driver is downloaded.
+  keys (OVMF's `ms` variant), an NVMe disk and an e1000e network card, whose drivers come
+  with Windows (seen 2026-12-28), so no driver is downloaded.
 - **Its account** is one local administrator, `vm` (owner's choice, 2026-12-28: the
   machine may serve the owner for other things too), so
-  that a session can provision it over SSH; the runner's account is an administrator too.
+  that a session can provision it over SSH. A session signed in with the key has an
+  administrator's full rights (seen 2026-12-28).
+- **Its disk is not encrypted** (owner's choice, 2026-12-28). Windows 11 had begun
+  encrypting it by itself; `setup.ps1` turns that off, because it slows builds and a lost
+  TPM state would lock the disk. Nothing private is kept in the machine.
 - **What is the owner's**: the Windows image and its licence (Microsoft's Windows 11
   ISO, owner's choice, 2026-12-28), installing Windows, the account and its password,
   and putting the machine's public key among the account's authorized keys. A session
@@ -352,8 +366,8 @@ the port listening on 127.0.0.1 alone.
   for this machine alone and the commands pass it themselves, so the owner's `~/.ssh` is
   not changed. The guest reaches the internet, which rustup and cargo need.
 - **Code reaches it by `git push`** over that connection (owner's choice, 2026-12-28),
-  into a repository on the machine's own disk, followed by the uncommitted changes to
-  tracked files. Untracked and ignored files are never sent. Unpushed work can be tried, the machine holds no GitHub credentials, and
+  into a repository on the machine's own disk, with the uncommitted changes to
+  tracked files, in one commit made for the push. Untracked and ignored files are never sent. Unpushed work can be tried, the machine holds no GitHub credentials, and
   Windows' build output never lands in a worktree.
 - **Its toolchain follows the `windows` job's**: Visual Studio Build Tools 2022 with the
   C++ workload and the Windows 11 SDK (the runner has Visual Studio Enterprise 2022
@@ -397,7 +411,8 @@ The rules:
   session pushes and reads the `windows` job as before. It does not create the machine:
   that begins with the owner's steps.
 - **`reset` when it misbehaves.** The snapshot holds the provisioned toolchain and no
-  build output, so the next build is a full one.
+  build output, so the next build is a full one. A session may reset it without asking
+  (owner's choice, 2026-12-28), so nothing is kept in the machine that would be missed.
 - **A look at the app** in it is the owner's eyes. This is the virtual machine
   [windows.md](windows.md#who-it-is-for) says the owner tests in: its window shows on
   the owner's desktop with the owner's leave, as the development copy's does, it draws in software,

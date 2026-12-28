@@ -18,15 +18,15 @@ machine with one command.
 
 Seen on the real machine, by the orchestrator:
 
-- [ ] From a worktree with an unpushed commit and an uncommitted change to a tracked
+- [x] From a worktree with an unpushed commit and an uncommitted change to a tracked
   file, `cargo xtask windows-vm run -- cargo test -p hoard-query` runs that code in the
   machine and prints its result; a failing test makes the command fail.
-- [ ] `status` tells absent, off, starting, ready and in use (with the worktree) apart.
-- [ ] A second `run` is refused while one holds the lock, and names its worktree.
-- [ ] A `run` past its limit ends, and leaves no process of it in the machine.
-- [ ] `stop` shuts Windows down and QEMU and swtpm exit; it is refused during a `run`.
-- [ ] `reset` returns the disk to the provisioned snapshot.
-- [ ] A connection with a password is refused; port 2222 listens on 127.0.0.1 only.
+- [x] `status` tells absent, off, starting, ready and in use (with the worktree) apart.
+- [x] A second `run` is refused while one holds the lock, and names its worktree.
+- [x] A `run` past its limit ends, and leaves no process of it in the machine.
+- [x] `stop` shuts Windows down and QEMU and swtpm exit; it is refused during a `run`.
+- [x] `reset` returns the disk to the provisioned snapshot.
+- [x] A connection with a password is refused; port 2222 listens on 127.0.0.1 only.
 
 By the implementer:
 
@@ -172,16 +172,22 @@ The owner's, 2026-12-28, all written into
   toolchain, Git, nasm and ffmpeg at pull request 378's pins.
 - The window may show for the installation and one short check.
 - The files live on the drive at `/var/mnt/games`, through a link at the usual path.
+- Windows' own disk encryption is turned off in the machine.
+- A session may `reset` without asking, though the owner may use the machine for other things.
 - Two commands more than the design had: `create` and `provision`.
 
 ## State
 
 Approved by the owner, 2026-12-28.
 
-Implemented, 2026-12-28: every step of the plan. The unit tests and clippy pass, and the
-commands were run against a machine with an empty disk. Nothing that needs Windows has
-run: neither script has been parsed by a PowerShell.
+Built, and every acceptance check shown on 2026-12-28 against the owner's Windows 11 Pro
+(build 26300); what was seen is in tooling.md's section. Open: CI on the head commit, the
+independent review.
+
+For "Not verified": `setup.ps1` as it now stands has not been run whole (the owner ran it
+before the account's name and the disk encryption changed; it parses, and the new part ran
+over SSH); `provision` over an existing snapshot.
 
 ## Next step
 
-The orchestrator: review, then the owner's steps and the checks on the real machine.
+Review, by `finish-slice` step 5.

@@ -361,7 +361,8 @@ Designed by `design-gnome-selection` and not built. The rules the apps share are
 [interaction.md](interaction.md), the GNOME app's screens in
 [gnome-screens.md](gnome-screens.md), what the library is asked in
 [server.md](server.md) and the core's state in [core.md](core.md). Tags and field
-values over a selection are `design-gnome-selection-edits`'; collections, combining and
+values over a selection are designed too
+([interaction.md](interaction.md#edits-over-a-selection)); collections, combining and
 slideshows belong to the design slices of those areas ([roadmap](../ROADMAP.md)).
 
 ## Tagging ergonomics

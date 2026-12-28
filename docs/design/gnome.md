@@ -399,6 +399,7 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 | `background` | `run-in-background` | Run in Background, on in a new install |
 | `background` | `start-at-login` | Start at Login, off in a new install. Turned off when it is switched on and the portal does not grant autostart, and when Run in Background is turned off; a later refusal leaves it as stored |
 | `view` | `tile-size` | The tile size of every grid: `small`, `medium`, `large` or `extra-large`; a missing or unknown value is `medium`. Written at each change, read at start |
+| `selection` | `details` | Designed by `design-gnome-selection-edits`, not built: whether the details of a selection are shown while items are selected, as the pane or the sheet; off in a new install |
 | `viewer` | `details` | Whether the viewer's details are open, as the pane or the sheet: off in a new install; written at each change (the header's button, F9, the sheet dragged down, Escape, Alt+Enter on a tile), read when the app starts |
 | `viewer` | `scroll-wheel` | What the scroll wheel does in the viewer, Preferences' Scroll Wheel: `items` (Previous and Next) or `zoom`; a missing or unknown value is `items`. Written at each change, read when the app starts |
 | `playback` | `repeat` | The playback menu's Repeat: off in a new install; written at each change, read when the app starts |

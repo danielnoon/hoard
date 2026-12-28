@@ -1817,9 +1817,9 @@ The content header shows these and nothing else
   out of the grid (moved to the Trash, say) is out of the selection too.
 - **Typing does not start a search**, and Ctrl+F and Shift+Ctrl+F do nothing: a new
   search would end the selection. Escape first.
-- F9 with items selected is left for the details of a selection
-  (`design-gnome-selection-edits`). Until that is designed it does what it does
-  without a selection.
+- F9 shows and hides [the details of the selection](#the-details-of-a-selection)
+  while the mode lasts, at every width, and Ctrl+T puts the focus in their tag entry.
+  In a narrow window the sidebar is then opened by its header button alone.
 - Delete and Ctrl+M do not repeat while held, as for one item, and do nothing with
   nothing selected.
 - Ctrl+C copies the focused tile's item, as out of the mode, whatever is selected: a
@@ -1845,9 +1845,13 @@ nothing is selected.
 - Mark as Triaged is offered where a tile offers it, for the reason a tile gives
   ([Where the actions are](#where-the-actions-are)): the grid does not say which items
   are in the Inbox.
+- **Details**, for someone who may edit items and not in the Trash: a
+  `GtkToggleButton` at the end, before More Actions, `sidebar-show-right-symbolic`,
+  labelled "Details" at 500 sp and wider, tooltip "Details (F9)". It shows and hides
+  [the details of the selection](#the-details-of-a-selection), and unlike the bar's
+  other buttons it is available with nothing selected.
 - The bar is where the later designs put their actions: filing into a collection,
-  combining, playing, and what `design-gnome-selection-edits` adds. They are not drawn
-  here.
+  combining and playing. They are not drawn here.
 - The bar takes the grid's lowest 46 sp. The grid scrolls a focused tile clear of it,
   and a toast shows above it.
 
@@ -1950,6 +1954,143 @@ toast drawn elsewhere, with other words.
   bar's buttons and the menu's entries stay available; pressing one changes nothing,
   keeps the mode and the selection, and shows the toast "Too many items are selected.
   Use Select All, or select fewer than 100000.", with the library's number.
+
+### The details of a selection
+
+([selection-details](mockups/gnome/selection-details.png),
+[selection-details-narrow](mockups/gnome/selection-details-narrow.png)) Designed by
+`design-gnome-selection-edits` on 2026-12-28 and not built
+([interaction.md](interaction.md#edits-over-a-selection), decisions
+[0120](../decisions/0120-a-selection-is-edited-in-a-details-pane-beside-the-grid.md) to
+[0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)).
+For someone who may edit items, in every grid but the Trash's.
+
+**The pane.** While items are being selected, the content has an end pane 320 sp
+wide, beside the grid and the action bar (1): an `AdwOverlaySplitView` whose sidebar
+is at the end. The Details button of the action bar and F9 show and hide it. Whether
+it is shown is kept from one selecting to the next and from one session to the next
+(the settings file's `selection` / `details`, off in a new install), and it goes with
+the mode. Its header reads "Details" and holds the window controls while the pane is
+shown, as the viewer's does. It is the grid that narrows: the tiles lay out again in
+the width that is left.
+
+**What it holds,** scrolling as one, in the widgets of
+[one item's form](#editing-the-details):
+
+| Section | Holds |
+|---|---|
+| (no heading) | One line, dimmed: "12 items selected", "1 item selected" (2) |
+| Tags | The tag entry, with a chip for each tag every selected item carries (3), and under it the entry "Remove a tag" (4) |
+| Fields | An `AdwPreferencesGroup` with a row for every field a person sets, in the order of one item's form: Rating, Artist, Album, Source, Created, then each custom field (5 to 7) |
+
+- There is no Title and no Description, no Collections, no Added or Changed and no
+  File section: the first two are one item's
+  ([decision 0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)),
+  filing is `design-gnome-collections`', and the rest describe one item.
+- **Only what every item has in common shows**
+  ([decision 0121](../decisions/0121-the-details-of-a-selection-show-only-what-every-item-has-in-common.md)).
+  With one item selected that is everything it has, and the pane is still this one.
+- **It follows the selection.** Each tile selected or taken out reads the summary
+  again (`GridModel::summarise_selection`, [core.md](core.md#a-selection)). While it
+  is read the chips are away and the rows are empty and take no change, without
+  losing the focus; after a second an `AdwSpinner` shows beside the count's line. A
+  read after an edit, or after another device's change, keeps what is shown until it
+  answers.
+- **With nothing selected** the sections are away and an `AdwStatusPage` in the
+  `compact` style says "No Items Selected", "Select items to edit their tags and
+  fields" (8).
+- **When the summary cannot be read:** "Couldn't load the details" with "Try Again",
+  as in the viewer.
+- **More hand-picked items than a request can name**
+  ([above](#more-items-than-have-an-undo)): the sections are away and the page says
+  "Too Many Items Selected", "Use Select All, or select fewer than 100000".
+
+**Tags** ([Tags in the details](#tags-in-the-details) describes the entry, its
+suggestions, its keys and a new tag):
+
+- **A tag entered is added to every selected item** at once. Its chip shows when the
+  summary has been read again, since every item then carries it.
+- **A chip's × removes the tag from every selected item.** The chip goes at once and
+  comes back if the library refuses.
+- **"Remove a tag"** is a second entry, of one line with `list-remove-symbolic` at its
+  start and no chips, for a tag that only some of the selected items carry, which the
+  pane does not list. It suggests the library's tags as the first entry does, without
+  the offer of a new one, and takes only a suggestion: Enter with text that is no tag
+  does nothing, and the text stays. Entering a tag removes it from every selected item
+  that carries it and empties the entry.
+- Suggestions of the first entry leave out the tags shown as chips. A tag that only
+  some carry is suggested, and adding it gives it to the rest.
+- Backspace in the empty first entry moves to the last chip, and the chips' keys are
+  one item's.
+
+**Fields** ([A row for each type of field](#a-row-for-each-type-of-field) has the
+widgets):
+
+| The selected items hold | A typed row (text, web address, number) | Rating | A date | Yes or no; a choice |
+|---|---|---|---|---|
+| The same value | The value | The stars | The day | The choice |
+| No value | The title alone | Five empty stars | "Not Set", dimmed | Not Set |
+| Different values, or some none | The title alone, and "Mixed", dimmed, at the row's end (6) | Five empty stars and "Mixed" | "Mixed", dimmed | "Mixed" shown as the row's value; the list offers Not Set and the choices, and no Mixed |
+
+- **A pick is saved when it is made**, for every selected item: a star, a day, a
+  choice, Not Set. On a Rating that is Mixed, 0, Delete and Backspace clear it for
+  all; a click on the star that is the common rating clears it, as for one item.
+- **Typed text is saved on Enter, and only then.** When the focus leaves the row by
+  Tab, by a click or by F9, the row goes back to what the selection holds, as Escape
+  puts it back, and nothing is saved: a click on a tile leaves the row, and what was
+  half typed must not reach every selected item that way. This is where the pane
+  differs from one item's, which saves when the focus leaves.
+- **A typed row nobody typed in saves nothing.** Enter in a row that shows "Mixed"
+  and was not typed in does nothing. Typed in and emptied, Enter clears the field for
+  every selected item.
+- Source's link button shows only while every selected item holds the same address.
+- **What is not valid** (not a number, not a web address) stays in its row, marked,
+  with the reason under it, and nothing is sent
+  ([An edit that is not saved](#an-edit-that-is-not-saved)).
+
+**What follows an edit.** The mode and the selection stay, and so does the focus.
+The grid reloads in place when the library has answered, and an item the edit took
+out of this grid (a tag removed in that tag's own place, a search that no longer
+matches) leaves it then. A toast says what was done, with the number the library
+changed, and has Undo; it stays as [a selection's toast](#what-follows-a-selections-action)
+does, and the next edit's toast takes its place (9).
+
+| Edit | Toast |
+|---|---|
+| A tag added | "“sketch” added to 12 items"; "“sketch” added to 1 item" |
+| A tag removed | "“sketch” removed from 7 items" |
+| A field set | "Artist set on 12 items" |
+| A field cleared | "Artist cleared on 9 items" |
+| Any of these, when the library changed nothing | "No items were changed", for five seconds, with no button |
+
+- **Undo** takes the tag off, or gives it back to, exactly the items the edit
+  changed, and puts back on each item the value its field held before
+  ([decision 0122](../decisions/0122-an-edit-over-a-selection-has-an-undo.md)). The
+  pane reads the summary again. Ctrl+Z presses it, with the focus anywhere but in a
+  text entry, where it is the entry's own.
+- **More items than have an Undo**: the edit asks first, as
+  [above](#more-items-than-have-an-undo), with the headings "Add “sketch” to 250000
+  Items?", "Remove “sketch” From 250000 Items?", "Set Artist on 250000 Items?" and
+  "Clear Artist on 250000 Items?", and its toast has no Undo. Cancel puts a pick or
+  a typed row back.
+- **A failure** changes nothing. A pick goes back and a toast says "Couldn't add
+  “sketch” to the selected items", "Couldn't remove “sketch” from the selected
+  items" or "Couldn't change “Artist” for the selected items", with Try Again where
+  that can help. Typed text stays in its row, marked, with "Not saved: the library did
+  not answer" and "Try Again" under it. A role that no longer allows it gets "You can
+  no longer edit items in this library", and the pane goes.
+
+**In a narrow window**
+([selection-details-narrow](mockups/gnome/selection-details-narrow.png)): under
+1000 sp the grid is too narrow to give up 320 sp, and the details are an
+`AdwBottomSheet` over the lower part of the content, 45% of its height at most,
+above the action bar's place, with the same contents (1). It is not modal: the tiles
+above it are selected and taken out as before, and the pane follows (2). The grid has
+a bottom margin as tall as the sheet, so its last rows scroll clear of it. The sheet
+is dragged down or closed with F9 or the Details button; Escape in it puts back a
+typed row, and with nothing typed leaves the mode. A row that takes the focus is
+scrolled into view, and a popover may reach over the grid, as in
+[the viewer's sheet](#editing-in-the-narrow-sheet).
 
 ### Marking sensitive
 
@@ -2572,7 +2713,7 @@ one page, without search.
   (Ctrl+M); they are not listed for anyone else. For an admin, "Move to Trash" has
   "In the Trash, Delete Permanently" under it. M3 adds, for someone who may act on a
   selection, a section Selection: "Select" (Space), "Select a Range" (Shift with an
-  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape) and "Undo" (Ctrl+Z). `AdwShortcutLabel` draws a key by
+  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9). `AdwShortcutLabel` draws a key by
   its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
   accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,
   libadwaita 1.10), and an item with no accelerator shows "No Shortcut".
@@ -2681,6 +2822,15 @@ desktop.
   that a toast shown while the viewer's header is faded is still seen (it is the
   window's, not the page's); and a button with a label in the viewer's header beside its
   icon buttons, at 360 px.
+
+- For [the details of a selection](#the-details-of-a-selection), none of which is
+  built or seen: an `AdwOverlaySplitView` with its pane at the end, inside the content
+  of the window's own split view; an `AdwBottomSheet` over a grid with a
+  `GtkActionBar` beneath it, and the grid's bottom margin following the sheet's
+  height; a click on a tile taking the focus from a row of the pane, so that the row
+  can go back before the tile toggles; an `AdwComboRow` showing "Mixed" as its value
+  without offering it in its list; a dimmed label at the end of an `AdwEntryRow`; and
+  two tag entries in one pane, each with its popover.
 
 - For [selecting](#selecting), none of which is built or seen: that a
   `GtkSelectionModel` of the app's own can answer `GtkGridView` for 100,000 positions

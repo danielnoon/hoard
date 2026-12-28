@@ -281,8 +281,9 @@ slices, which start from these. What it asks of the library and of the core is i
   changes: the message afterwards gives the number changed.
 - **It lasts** through a reload, the grid's own or the person's, through a new order,
   a new tile size and a resized window, and under a viewer opened from it.
-- **It ends** when the mode is left, when an action is taken, with a new search (its
-  text or its scope), and with leaving the place. Nothing asks first: a selection is
+- **It ends** when the mode is left, when an action of the table below is taken, with
+  a new search (its text or its scope), and with leaving the place. An
+  [edit](#edits-over-a-selection) does not end it. Nothing asks first: a selection is
   cheap to make again, and nothing was done.
 - **An item this device takes out of the result** (moved to the Trash from the viewer,
   say) leaves the selection. What another device takes out stays picked until the
@@ -301,10 +302,10 @@ slices, which start from these. What it asks of the library and of the core is i
 | Restore | The Trash | May triage |
 | Delete for good | The Trash | An admin |
 
-Adding and removing tags and setting a field's value are designed by
-`design-gnome-selection-edits`; filing into a collection, combining into one item and
-playing as a slideshow by the slices of those areas ([the roadmap](../ROADMAP.md)).
-Each has its place among the actions.
+Adding and removing tags and setting a field's value are
+[edits over a selection](#edits-over-a-selection), below. Filing into a collection,
+combining into one item and playing as a slideshow are designed by the slices of those
+areas ([the roadmap](../ROADMAP.md)). Each has its place among the actions.
 
 - **One action, one change.** The library takes a selection's change of state whole or
   not at all ([decision
@@ -360,11 +361,55 @@ Each has its place among the actions.
 - **One item, outside the mode, is as it was:** a message for a few seconds after Move
   to Trash and Mark as triaged, and none after Restore
   ([above](#acting-on-an-items-state)).
-- **An edit in the details has no undo**: each saves itself and shows what it saved,
-  and the value before is typed or picked again. Whether an edit over a selection has
-  one is `design-gnome-selection-edits`' to settle.
+- **An edit in one item's details has no undo**: each saves itself and shows what it
+  saved, and the value before is typed or picked again. An edit over a selection has
+  one ([below](#edits-over-a-selection)).
 - **What destroys has none**: deleting for good, of one item, of a selection and of
   the whole Trash.
+
+#### Edits over a selection
+
+Designed by `design-gnome-selection-edits` and not built (owner, 2026-12-28, decisions
+[0120](../decisions/0120-a-selection-is-edited-in-a-details-pane-beside-the-grid.md) to
+[0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)).
+GNOME's screen is in [gnome-screens.md](gnome-screens.md#the-details-of-a-selection).
+
+- **Who.** Someone who may edit items. Not in the Trash: an item there is not edited,
+  one or many.
+- **Where.** The details of the selection: the place an app shows one item's details,
+  holding the selection's instead while items are selected. Opening it does not end
+  the mode, and neither does an edit: the selection stays, to be edited again or
+  acted on.
+- **What can be edited.** Tags, and the fields a person sets: the built-in ones
+  (rating, artist, album, source, created) and every custom field. Not the title and
+  not the description, which are one item's
+  ([decision 0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)).
+- **It shows what the selected items have in common, and nothing else**
+  ([decision 0121](../decisions/0121-the-details-of-a-selection-show-only-what-every-item-has-in-common.md)):
+  the tags every one of them carries, and each field's value where they all hold the
+  same. A field they differ in shows no value and says only that they differ. The
+  tags that some carry are not listed, so what is shown stays small however many
+  items are selected. The library works this out; an app loads no item for it.
+- **Four edits.** Add a tag to every selected item. Remove a tag from every selected
+  item that carries it: one shown, by its chip, or any other, by its name. Set a
+  field's value on every selected item. Clear a field on every one.
+- **Each edit is one change, saved when it is made**, as in one item's details, and
+  taken by the library whole or not at all, as a selection's every change is. Text
+  that is typed is saved only when it is entered: leaving it puts back what was there,
+  since a click on a tile leaves it, and a half-typed value must not reach four
+  hundred items by that.
+- **Each edit has an Undo** ([decision
+  0122](../decisions/0122-an-edit-over-a-selection-has-an-undo.md)), by the rules of
+  [Undo](#a-selection) above: the message says what was done to how many items and
+  stays; only the latest has it. Undoing a tag takes it off, or gives it back to,
+  exactly the items the edit changed. Undoing a field puts back on each item the
+  value it held before, which the library answered with the edit.
+- **More items than one request can name** is as for any action of a selection: the
+  edit asks first and has no Undo.
+- **An item that an edit takes out of the result** (a tag removed in that tag's own
+  place; a search that no longer matches) leaves the grid when it reloads. Picked by
+  hand, it stays in the selection until the mode ends, so the next edit and an Undo
+  still reach it; everything in the result is always the result as it stands.
 
 #### Marking sensitive
 

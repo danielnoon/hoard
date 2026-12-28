@@ -69,9 +69,9 @@ in its own session; how many run at once is the owner's call.
 | `design-gnome-organising` | `design-gnome-collections`, `design-gnome-tags`, `design-gnome-search-building` | `design-gnome-selection` |
 | `design-gnome-items` | `design-gnome-pages`, `design-gnome-image-edits`, `design-gnome-slideshows` | `design-gnome-selection` |
 | `design-gnome-library` | `design-gnome-library-settings`, `design-gnome-fields`, `design-gnome-libraries`, `design-gnome-moving-in` | nothing |
-| `server-selection` | `grid-answers`, `change-items`, `delete-items` | `design-gnome-selection`, `backlog-server` |
-| `core-selection` | `vm-selection`, `vm-selection-commands` | `server-selection`, `backlog-core` |
-| `gnome-selection` | `gnome-selection-mode`, `gnome-selection-actions`, `gnome-sensitive` | `core-selection`, `backlog-gnome` |
+| `server-selection` | `grid-answers`, `change-items`, `delete-items`, `edit-items` | `design-gnome-selection`, `backlog-server` |
+| `core-selection` | `vm-selection`, `vm-selection-commands`, `vm-selection-edits` | `server-selection`, `backlog-core` |
+| `gnome-selection` | `gnome-selection-mode`, `gnome-selection-actions`, `gnome-sensitive`, `gnome-selection-details` | `core-selection`, `backlog-gnome` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -153,7 +153,8 @@ Built from `design-gnome-selection`
 - [ ] `vm-selection-commands` (large; after `vm-selection` and `delete-items`): the
   commands over a selection and their undo, in order with one item's commands; marking
   one item sensitive, which can take it out of a run; the device's switch; the Trash's
-  grid reloading when a `purge` job ends; their commands in the developer client. Large for the ordering and the departures.
+  grid reloading when a `purge` job ends; their commands in the developer client. Large
+  for the ordering and the departures.
 - [ ] `gnome-selection-mode` (large; after `vm-selection-commands`): the grid's selection
   model over the core's, every way into the mode and out of it, the header, the tiles'
   marks, the keys and the rubber band. Large because it first confirms what
@@ -166,6 +167,24 @@ Built from `design-gnome-selection`
   selection sensitive, the question for someone who will not see them again, the badge on
   a tile and in the viewer, Show Sensitive Items in Preferences, and the Trash that holds
   what its admin does not see. Takes issue #316.
+
+Built from `design-gnome-selection-edits`
+([interaction.md](design/interaction.md#edits-over-a-selection),
+[gnome-screens.md](design/gnome-screens.md#the-details-of-a-selection)), each the last
+slice of its track above:
+
+- [ ] `edit-items` (large; after `delete-items`): the tag and field changes of `PATCH
+  /api/items` with what each answers, `restore`, and `POST /api/items/summary`
+  ([server.md](design/server.md#many-items-at-once)), each measured at 100,000 items.
+  Large for the values a field's change must answer and put back exactly.
+- [ ] `vm-selection-edits` (large; after `vm-selection-commands` and `edit-items`): the
+  selection's summary in the grid's state, read again as the selection and the library
+  change, and the edits over a selection with their undo
+  ([core.md](design/core.md#a-selection)). Large for a read that must not answer for a
+  selection that has changed since.
+- [ ] `gnome-selection-details` (medium; after `gnome-sensitive` and
+  `vm-selection-edits`): the details of a selection, as the pane beside the grid and as
+  the sheet, on the rows of one item's form, with its toasts and Undo.
 
 What needs no such design:
 

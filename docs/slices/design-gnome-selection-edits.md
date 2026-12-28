@@ -105,6 +105,21 @@ The owner's answers of 2026-12-28, before the plan:
 
 Approved by the owner, 2026-12-28. Drafted from the owner's four answers of that day.
 
+Steps 1 to 4 and 6 are written (2026-12-28): interaction.md "Edits over a selection";
+gnome-screens.md "The details of a selection", the action bar's Details button, F9,
+the shortcuts, "Not confirmed"; server.md's four changes, `restore` and the summary;
+core.md's summary state and `edit_selected`; decisions 0120 to 0123; the roadmap's
+`edit-items`, `vm-selection-edits` and `gnome-selection-details`.
+
+Choices made while writing, to put to the owner at step 7: a field the items differ in
+shows the one word "Mixed"; a tag only some carry is removed by a second entry,
+"Remove a tag"; typed text is saved on Enter alone and leaving the row puts it back;
+under 1000 sp the pane is a bottom sheet; whether the pane is shown is remembered; F9
+is the details while selecting, at every width.
+
+Not done: the mockups (step 5), the owner's review (step 7), `finish-slice` (step 8).
+
 ## Next step
 
-Step 1: the shared rules in `interaction.md`.
+Step 5: draw `gnome/selection-details.html` and `selection-details-narrow.html`, render
+them, regenerate the gallery, and show the owner.

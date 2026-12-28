@@ -1683,16 +1683,57 @@ Its body is `of`, a selection, and exactly one change:
 - **Its notice** is `items_changed` with the caller's device, split by `hidden` as
   every notice is. A notice names at most 500 items; a change of more is announced
   with `many` ([Events](#events)).
-- **Room for more.** Tags and field values over a selection
-  (`design-gnome-selection-edits`), and filing into a collection
-  (`design-gnome-collections`), are further changes of this operation, each with the
-  capability its single operation needs. A caller is checked for the capability of the
-  change it sends and no other.
+- **Room for more.** Filing into a collection (`design-gnome-collections`) is a
+  further change of this operation, with the capability its single operation needs. A
+  caller is checked for the capability of the change it sends and no other.
 - **Budget.** The slice that builds it measures a change of 100,000 items in a library
   of 1,000,000, by `items` and by `all`, with its answer, on the owner's desktop, and
   writes the figures and the budget here. One write of that size holds every other
   write meanwhile; if that proves too long, the question goes back to the owner
   ([decision 0110](../decisions/0110-a-change-over-many-items-is-one-request-and-one-write.md)).
+
+**Edits over a selection** (designed by `design-gnome-selection-edits` on 2026-12-28,
+not built; [interaction.md](interaction.md#edits-over-a-selection)) are four more
+changes of `PATCH /api/items`, one to a request like the others, each needing
+`edit_items`:
+
+| Change | Does | Answers, with `count` and `changed` |
+|---|---|---|
+| `add_tag`, a tag's ID or a name | Gives the tag to every item of the selection that does not carry it. A name is matched as `PATCH /api/items/{id}/tags` matches one, and a name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403 and nothing applied otherwise) | `tag`, the `TagRef` of the tag given |
+| `remove_tag`, a tag's ID | Takes the tag off every item that carries it itself | |
+| `field`, `{"key": …, "value": …}` | Sets the field on every item whose value is another, or clears it where `value` is null. The key and the value are checked as `PATCH /api/items/{id}/fields` checks them, and `title` and `description` are not taken: `invalid_request` | `was`, the values replaced: `[{"value": …, "items": [id, …]}, …]`, one entry for each value that was held, null for none, naming between them exactly the items of `changed` |
+| `restore`, `{"key": …, "was": […]}`, with no `of` | Puts back what a `field` change answered: sets or clears the field on each item named, to the value of its entry, whatever it holds now. The entries together name at most `hoard_api::SELECTION_IDS` items | |
+
+- **One tag or one field to a request**, so that what a request changed can be
+  reversed exactly: an item that already carried one of two tags would lose it to
+  the undo of both ([decision
+  0122](../decisions/0122-an-edit-over-a-selection-has-an-undo.md)).
+- **Undo** of `add_tag` is `remove_tag` with `{"items": changed}`, and the reverse; of
+  `field`, `restore` with what it answered. A tag the first made stays.
+- **More than the limit on IDs** answers `changed: null` and, for `field`, `was:
+  null`, as any change does.
+- Everything the operation says of one write, of what is passed over, of the changed
+  date and of its notice holds. An item passed over for already carrying the tag, or
+  holding the value, is not in `changed` and its changed date stays.
+- **Budget.** The building slice measures each over 100,000 items in a library of
+  1,000,000, `field` with 100,000 different values replaced, and writes the figures
+  here.
+
+**What a selection has in common.** `POST /api/items/summary` (`view`; operation
+`summarise_items`) takes `of`, a selection, and reads; it changes nothing. It answers
+`hoard_api::SelectionSummary`:
+
+- `count`, the items of the selection the caller sees;
+- `tags`, the `TagRef`s of the tags every one of them carries itself, by lowercase
+  name, empty when the selection is;
+- `fields`, one entry for each field a person sets, built-in and custom, in the
+  order `GET /api/fields` gives: `key`, and `held` as `none` (no item has a value),
+  `same` with `value`, or `mixed`.
+
+It names no item and no tag that only some carry, so its size does not grow with the
+selection ([decision
+0121](../decisions/0121-the-details-of-a-selection-show-only-what-every-item-has-in-common.md)).
+The building slice measures it over 100,000 items and sets its budget.
 
 **The IDs of a range.** Every grid and [search](#search) takes `only=ids`: the same
 range, by the same `sort`, `until` and filter, answered as `hoard_api::GridIds` with

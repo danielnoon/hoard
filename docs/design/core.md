@@ -870,7 +870,107 @@ pub enum StateError {
   it in place, another's sets `may_have_changed`, as does this device's own under an
   open viewer. A viewer reads its item again.
 
-**In the developer client:** `hoard-dev items-change` and `trash-delete`, each taking
+**Edits over a selection** (designed by `design-gnome-selection-edits` on 2026-12-28,
+not built; [interaction.md](interaction.md#edits-over-a-selection),
+[server.md](server.md#many-items-at-once)).
+
+```rust
+#[uniffi::export]
+impl GridModel {
+    /// Keeps `SelectionState::summary` current while `keep` is true: an app asks
+    /// while it shows the details of the selection.
+    pub fn summarise_selection(&self, keep: bool);
+}
+
+pub struct SelectionState {
+    // …
+    pub summary: SelectionSummaryState,
+}
+
+pub enum SelectionSummaryState {
+    /// Nobody asked, or nothing is selected.
+    None,
+    /// Being read for the first time, or again after the selection changed: what is
+    /// in common is not known.
+    Reading,
+    Ready { summary: SelectionSummary },
+    Failed { can_retry: bool },
+}
+
+pub struct SelectionSummary {
+    pub count: u64,
+    /// The tags every selected item carries, by name.
+    pub tags: Vec<DetailsTag>,
+    /// A row for each field a person sets, in the order of one item's details, without
+    /// the title and the description.
+    pub fields: Vec<SummaryField>,
+}
+
+pub struct SummaryField {
+    pub key: String,
+    pub name: String,
+    pub kind: FieldKind,
+    pub choices: Vec<String>,
+    pub held: Held,
+}
+
+pub enum Held { None, Same { value: DetailsValue }, Mixed }
+
+pub enum SelectionEdit {
+    AddTag { tag: TagToAdd },
+    RemoveTag { tag: i64 },
+    SetField { key: String, value: DetailsValue },
+    ClearField { key: String },
+}
+
+#[uniffi::export]
+impl ShellModel {
+    /// One request for the whole selection.
+    pub async fn edit_selected(
+        &self, of: Arc<Selected>, edit: SelectionEdit,
+    ) -> Result<Arc<Edited>, EditError>;
+    /// Reverses exactly what `edited` changed. Answers how many items it put back.
+    pub async fn undo_edit(&self, edited: Arc<Edited>) -> Result<u64, EditError>;
+}
+
+/// What an edit over a selection changed, with what it takes to reverse it.
+#[derive(uniffi::Object)]
+pub struct Edited { /* … */ }
+
+#[uniffi::export]
+impl Edited {
+    pub fn count(&self) -> u64;
+    /// The tag added or removed, as the library has it; `None` for a field.
+    pub fn tag(&self) -> Option<DetailsTag>;
+    pub fn can_undo(&self) -> bool;
+}
+```
+
+- **The summary** is `POST /api/items/summary` for `selected()`. It is read when it
+  is first asked for, and again when the selection changes, when an edit of this
+  device over a selection is answered, and at a notice that may have changed an item
+  (`items_changed` for the grid's place, `tags_changed`, a change of the library's
+  fields). One read is out at a time: a reason that comes while it is out starts one
+  more when it answers, and the answer of a read begun before the selection last
+  changed is dropped. It waits for the ranges still being read (rule 3). While the
+  selection is `TooMany` it is `None`.
+- **`Reading` after `Ready`** only when the selection changed: a read for any other
+  reason keeps showing the summary it has until the new one answers, so the rows do
+  not empty under a person who is editing.
+- **`edit_selected`** is `PATCH /api/items` with the edit's change; `undo_edit` is the
+  opposite tag change for the items answered, or `restore` with the values answered.
+  They follow the rules of the commands above: in order with every other command,
+  nothing shown before the answer, nothing tried again. `EditError` is one item's
+  ([Editing an item](#editing-an-item)), with `TooMany` and `ResultChanged` added to
+  it as to `StateError`.
+- **An edit does not end the selection** and takes nothing out of it. The grid
+  reloads in place at the answer, as for any change of this device; an item picked by
+  hand that the edit took out of the result stays in the set, by rule 5.
+- **`Edited`** is the app's to keep while it offers Undo. Above the limit on IDs
+  `can_undo` is false, as `Changed`'s is.
+
+**In the developer client:** `hoard-dev items-summary` and `items-edit` beside the
+others below. `hoard-dev items-change` and `trash-delete`, each taking
 IDs or a place with `--all` and `--except`, and `--ids` on its grid command.
 
 **What stays in the app:** the mode's look and its keys; which tile is the end of a

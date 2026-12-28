@@ -59,8 +59,8 @@ view-models and in every app.
   and Empty, each on one item at a time
   ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)):
   [Acting on an item's state](#acting-on-an-items-state), and on GNOME
-  [gnome-screens.md](gnome-screens.md#an-items-state). The same over a selection is
-  M3's. On Android all of it arrives in M4. The basic Windows app does what the GNOME
+  [gnome-screens.md](gnome-screens.md#an-items-state). The same over
+  [a selection](#a-selection) is M3's. On Android all of it arrives in M4. The basic Windows app does what the GNOME
   app of M2 does.
 
 ### Grids
@@ -156,8 +156,8 @@ slice, which starts from these.
 - **Each edit saves itself.** Something picked (a rating, a date, a choice, a yes or
   no, a tag added or removed) is saved when it is picked. Text that is typed is saved
   when it is confirmed or left, never half typed. Nothing says that a save worked, and
-  there is no undo in M2: it comes with M3's selection
-  ([data-model.md](data-model.md#attribution)).
+  an edit has no undo: the value before is typed or picked again ([decision
+  0112](../decisions/0112-every-action-of-a-selection-that-destroys-nothing-has-an-undo.md)).
 - **The details show what the library holds,** and an edit from the moment it is
   made. The exception is text that was typed and is not saved, which stays where it was typed, marked, until it is saved or put
   back, so that typing is not lost.
@@ -210,10 +210,13 @@ slice, which starts from these.
   - **Empty**, of the Trash: the same for everything in it.
 - **Only what destroys asks first.** Moving to the Trash, marking triaged and restoring
   act at once. Deleting for good and emptying ask, and say that it cannot be undone.
+  The one other thing that asks is [marking sensitive](#marking-sensitive) by someone
+  who will not see the item again.
 - **What a slip could do is followed by a way back.** After Move to Trash and Mark as
   triaged a short message says what was done and offers to undo it, for a few seconds.
   The undo of a mark puts that one item back in the Inbox. Only the latest action has
-  its undo. Restore says nothing: the Trash is its way back.
+  its undo. Restore says nothing: the Trash is its way back. Over
+  [a selection](#a-selection) the message stays, and Restore has its undo too.
 - **It shows at once.** In a grid the item is marked as on its way and is gone when the
   library has answered; the grid keeps its place and shows no pill, since it is the
   user's own doing. In the viewer the next item still in the run shows at once, or
@@ -240,6 +243,140 @@ slice, which starts from these.
 - **A failure** leaves the item where it was and says what could not be done, with a
   way to try again where that can help. **Nothing is tried again by itself**, and
   nothing waits for the library to come back.
+
+### A selection
+
+The rules every app shares for acting on many items (owner, 2026-12-28, decisions
+[0108](../decisions/0108-a-selection-is-made-of-items.md) to
+[0115](../decisions/0115-a-tile-shows-that-its-item-is-sensitive.md)). Designed by
+`design-gnome-selection` and not built. GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#selecting); Android's and Windows' are M4's design
+slices, which start from these. What it asks of the library and of the core is in
+[server.md](server.md#many-items-at-once) and [core.md](core.md#a-selection).
+
+- **Who.** Selecting is offered to someone whose role allows at least one of a
+  selection's actions. As designed here those all need the right to triage, or an
+  admin; the slices that add filing, combining and playing widen it. For anyone else
+  nothing of it shows ([below](#what-a-role-cannot-do-is-not-shown)).
+- **What can be selected.** The items of one grid: a place, or a search's result. A
+  folder tile is not selected, and a selection never spans two grids.
+- **Selecting is a mode** ([decision
+  0113](../decisions/0113-a-plain-click-toggles-a-tile-while-items-are-selected.md)).
+  While it lasts, a plain click or tap on a tile selects it or takes it out again, the
+  screen says how many are selected, and the actions are within reach. A click does not
+  open an item meanwhile; an app keeps another way to look at one. The mode can hold
+  nothing selected, and then offers nothing to do but select.
+- **What it is made of.** Items, not positions: either the items picked, or
+  **everything in the result** less the items taken out again, which is what Select All
+  makes ([decision 0108](../decisions/0108-a-selection-is-made-of-items.md)). So an
+  action reaches what was picked, whatever the grid has become since. Select All over
+  100,000 items is as quick as over ten, and loads none of them.
+- **A range made by hand** (from one tile to another, or swept over) may cover tiles
+  that are not loaded. They show as selected at once; the app learns which items they
+  are in the background, and an action taken meanwhile waits for that.
+- **The count** is the number of items picked, or the result's total less those taken
+  out. It is what the person selected, and can be a little more than the library then
+  changes: the message afterwards gives the number changed.
+- **It lasts** through a reload, the grid's own or the person's, through a new order,
+  a new tile size and a resized window, and under a viewer opened from it.
+- **It ends** when the mode is left, when an action is taken, with a new search (its
+  text or its scope), and with leaving the place. Nothing asks first: a selection is
+  cheap to make again, and nothing was done.
+- **An item this device takes out of the result** (moved to the Trash from the viewer,
+  say) leaves the selection. What another device takes out stays picked until the
+  library is asked, which skips it.
+- **Everything in the result means the result as it was read.** Items added to the
+  library since the grid was last loaded are not acted on, since nobody saw them
+  selected ([server.md](server.md#many-items-at-once)).
+
+**The actions** of a selection, as designed here:
+
+| Action | Where | Who |
+|---|---|---|
+| Move to Trash | Every grid but the Trash's | May triage |
+| Mark as triaged | The Inbox, and a search of it | May triage |
+| Mark as sensitive, and as not sensitive | Every grid but the Trash's | May triage ([Marking sensitive](#marking-sensitive)) |
+| Restore | The Trash | May triage |
+| Delete for good | The Trash | An admin |
+
+Adding and removing tags and setting a field's value are designed by
+`design-gnome-selection-edits`; filing into a collection, combining into one item and
+playing as a slideshow by the slices of those areas ([the roadmap](../ROADMAP.md)).
+Each has its place among the actions.
+
+- **One action, one change.** The library takes a selection's change of state whole or
+  not at all ([decision
+  0110](../decisions/0110-a-change-over-many-items-is-one-request-and-one-write.md)).
+  An item already in the state asked for, and one that is gone or no longer seen, is
+  passed over and is no failure.
+- **It shows at once.** The mode ends and the selected tiles on screen are marked as
+  on their way. When the library has answered the grid reloads in place, without a
+  pill, and a message says what was done to how many: the number the library changed.
+  When it changed nothing, the message says that.
+- **Only what cannot be taken back asks first.** Deleting for good asks, with the
+  count, and says that it cannot be undone. So does marking sensitive by someone who
+  will not see the items afterwards ([Marking sensitive](#marking-sensitive)). Nothing
+  else asks.
+- **Deleting a selection for good is the library's work in the background**, as
+  emptying the Trash is: a batch at a time, with its progress in the Trash on every
+  device that shows it, not to be cancelled, and an item restored before its batch is
+  kept.
+- **A failure** leaves every item where it was and says what could not be done, with a
+  way to try again where that can help, which acts on the same selection though the
+  mode is over.
+
+**Undo** ([decision
+0112](../decisions/0112-every-action-of-a-selection-that-destroys-nothing-has-an-undo.md)):
+
+- **Every action of a selection that destroys nothing can be undone**, Restore
+  included: its message offers Undo, and stays until it is dismissed or another
+  message takes its place. A slip over four hundred items is not given five seconds.
+- **Undo reverses exactly what the action changed** ([decision
+  0111](../decisions/0111-the-library-answers-what-it-changed-and-undo-reverses-exactly-that.md)):
+  the library says which items it changed, and Undo puts those back and no others. An
+  item that was already triaged before Mark as triaged is not returned to the Inbox.
+- **Only the latest action has its undo**, for one item and for many alike. It is not
+  a history, and nothing is redone. It is the app's, held in memory: it does not
+  outlive the window it was offered in.
+- **The undo's key** (Ctrl+Z on a desktop) does what the message's Undo does, while
+  the message shows, for one item's message too.
+- **One item, outside the mode, is as it was:** a message for a few seconds after Move
+  to Trash and Mark as triaged, and none after Restore
+  ([above](#acting-on-an-items-state)).
+- **An edit in the details has no undo**: each saves itself and shows what it saved,
+  and the value before is typed or picked again. Whether an edit over a selection has
+  one is `design-gnome-selection-edits`' to settle.
+- **What destroys has none**: deleting for good, of one item, of a selection and of
+  the whole Trash.
+
+#### Marking sensitive
+
+Sensitive keeps an item out of sight of everyone who has not been granted it and
+turned it on for the device in hand ([auth.md](auth.md#sensitive-items)). The grant is
+an admin's, in Library settings; the device's switch is in App settings.
+
+- **Who marks.** Anyone who may triage, whether or not they see sensitive items
+  ([decision 0114](../decisions/0114-anyone-who-may-triage-marks-items-sensitive.md)).
+  One item from its place in a grid and from the viewer, or a selection.
+- **Someone who sees sensitive items** marks and unmarks freely. The items stay where
+  they are, a message says what was done and offers Undo, and each sensitive item's
+  tile carries a small mark, so the grid shows what is marked
+  ([decision 0115](../decisions/0115-a-tile-shows-that-its-item-is-sensitive.md)).
+  What is offered follows what is selected: marking unless every item is already
+  marked, unmarking unless none is, and both for a selection whose items the app does
+  not all know.
+- **Someone who does not see them** is asked first, and told that the items will no
+  longer be shown on this device. Then they leave every grid, as items moved to the
+  Trash do, and there is no Undo: the app can no longer name them. Unmarking is not
+  offered to them.
+- **In the Trash** neither is offered: an item is restored first.
+- **The device's switch** shows only to someone who has been granted sensitive items.
+  Turning it on or off reloads what is shown.
+- **A Trash that holds what its admin does not see** says so, and can still be emptied
+  ([decision
+  0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md)):
+  the library tells someone who may empty the Trash whether it holds anything hidden
+  from them, never which or how many.
 
 ### A library that changes
 
@@ -314,7 +451,7 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Viewer | Looking at or playing one item | Image, video, sound: M2. Pages, versions, attachments, rotate and crop: M3 | Image, video, sound: M2. The rest: M4 | Image, video, sound: M3. The rest: M4 |
 | Details | Reading and editing what an item carries | Read, and editing tags, the title, the description and field values: M2. Filing into collections: M3 | Read: M2. Edit: M4 | Read, and editing tags, the title, the description and field values: M3. Filing into collections: M4 |
 | Adding | Getting files into the library | Choosers for files and folders, drop, paste, options, the upload list: M2. By address, several files as one item: M3 | Share to Hoard, pick files, by address, the upload list: M4 | Pickers for files and folders, drop, paste, options, the upload list: M3. By address, several files as one item: M4 |
-| Selection | Acting on many items | A mode with an action bar: M3 | Long press starts it: M4 | M4 |
+| Selection | Acting on many items ([A selection](#a-selection)) | A mode with an action bar: M3 ([gnome-screens.md](gnome-screens.md#selecting)) | Long press starts it: M4 | M4 |
 | Reshaping | Combining items into one, splitting one, attaching a file, adding a version | From a selection and from details: M3 | M4 | M4 |
 | Triage | Emptying the Inbox | Marking one item triaged, from the viewer and the grid: M2. Over a selection: M3 | M4 | Marking one item triaged: M3. Over a selection: M4 |
 | Trash | Moving to it; restoring; deleting for good, one item or all of it (admin) | One item at a time, and Empty: M2. Over a selection: M3 | M4 | One item at a time, and Empty: M3. Over a selection: M4 |
@@ -409,9 +546,11 @@ Purpose: look through a place and open something.
   then items (4), with a count of each at the end of the path bar's row.
 - Back and forward walk the places and searches visited, each restored at its scroll
   position. The viewer is not one of them: going back from the viewer closes it.
-- **A click opens the item.** Selecting is a mode that M3 adds (Ctrl+click, Shift+click,
-  a rubber band); the gaps between tiles are wide enough to start a rubber band in. M2
-  has nothing to do with a selection and draws none.
+- **A click opens the item.** Selecting is a mode that M3 adds
+  ([A selection](#a-selection); Ctrl+click, Shift+click, a rubber band, and more in
+  [gnome-screens.md](gnome-screens.md#selecting)); the gaps between tiles are wide
+  enough to start a rubber band in. M2 has nothing to do with a selection and draws
+  none.
 - **A tile's menu** has Open, Details, Copy, Open in Another App, Open Original in Another
   App where there is one, and what acts on the item's state; a folder's has Open.
 - View options ([gnome/view-options](mockups/gnome/view-options.png)): the sort field,
@@ -823,7 +962,6 @@ The keys are GNOME's, in every table above, with these changes:
 |---|---|
 | Search here | Ctrl+E as well as Ctrl+F and typing |
 | Details | Alt+Enter or Ctrl+I, in the grid and in the viewer; not F9 |
-| Undo a move to the Trash or a mark, while its message shows | Ctrl+Z |
 | Move between the title bar, the pane, the content and the details | F6, Shift+F6 |
 | Keyboard shortcuts | F1 as well as Ctrl+? |
 | The main menu, and the sidebar in a narrow window | None: there is neither |
@@ -939,8 +1077,8 @@ kept when the app asks, newest first, offered with their place and scope (Androi
 store is a platform seam beside secure
 storage ([core.md](core.md#platform-seams)).
 
-Selection is not here in M2. It is added in M3, with the
-[open questions](README.md#open-questions) that belong to it.
+Selection is not here in M2. M3 adds it to the grid: what the grid then holds and
+takes is in [core.md](core.md#a-selection).
 
 ### The viewer
 

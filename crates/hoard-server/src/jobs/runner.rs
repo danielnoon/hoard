@@ -27,6 +27,10 @@ const INTERRUPTED: &str = "interrupted: the server stopped while the job ran";
 /// How long the scheduler waits before trying again when the database fails it.
 const AFTER_A_DATABASE_ERROR: Duration = Duration::from_secs(1);
 
+/// How many times the write that ends an attempt is tried before the job is left marked
+/// running, for the stop or the next start to queue again.
+const ENDING_TRIES: u32 = 5;
+
 /// The jobs, recovered from the last run and ready to start.
 #[derive(Debug)]
 pub struct Runner {
@@ -305,7 +309,6 @@ impl Scheduler {
                 Err(error) if error.is_cancelled() => Err(Failure::stopped()),
                 Err(error) => Err(Failure::retry(panic_message(error))),
             };
-            let stopping = stop.borrow().is_some();
             finish(
                 &database,
                 &clock,
@@ -318,7 +321,7 @@ impl Scheduler {
                     payload,
                 },
                 outcome,
-                stopping,
+                stop,
             )
             .await;
             kind.name
@@ -389,8 +392,12 @@ struct Attempt {
 
 /// Writes down how an attempt ended and publishes it. A job that succeeded or failed for
 /// good has ended: its kind's [`Job::ended`](super::Job::ended) writes in the same
-/// transaction, and what that answers is published on `hub` once it has committed. If
-/// that write fails, the job has not ended and is written down as to be retried.
+/// transaction, and what that answers is published on `hub` once it has committed.
+///
+/// If that write fails it alone is tried again, [`ENDING_TRIES`] times in all, waiting
+/// between them as between attempts. A stop ends the wait and leaves one more try. When
+/// none succeeds the row stays running and nothing is published: the stop or the next
+/// start queues the job again.
 async fn finish(
     database: &Database,
     clock: &Clock,
@@ -398,7 +405,7 @@ async fn finish(
     hub: &Events,
     attempt: Attempt,
     outcome: Result<(), Failure>,
-    stopping: bool,
+    mut stop: watch::Receiver<Option<Instant>>,
 ) {
     let Attempt {
         kind,
@@ -407,11 +414,7 @@ async fn finish(
         payload,
     } = attempt;
     let now = clock.now();
-    let retry_at = || {
-        now.saturating_add(
-            i64::try_from(retry_delay(kind.first_retry, attempt).as_millis()).unwrap_or(i64::MAX),
-        )
-    };
+    let stopping = stop.borrow().is_some();
     let happened = match outcome {
         Ok(()) => Happened::Succeeded,
         Err(failure) if failure.reason == Reason::Stopped && stopping => Happened::Requeued,
@@ -421,7 +424,7 @@ async fn finish(
             }
         }
         Err(failure) => Happened::Retrying {
-            at: retry_at(),
+            at: after(now, retry_delay(kind.first_retry, attempt)),
             error: failure.message,
         },
     };
@@ -430,52 +433,44 @@ async fn finish(
         Happened::Failed { .. } => Some(Outcome::Failed),
         _ => None,
     };
-    let written = database
-        .write({
-            let happened = happened.clone();
-            move |tx| {
-                record(tx, id, &happened, now)?;
-                match ends {
-                    Some(outcome) => (kind.ended)(&payload, tx, outcome),
-                    None => Ok(None),
+    let mut tried = 0;
+    let mut last = false;
+    let notice = loop {
+        let written = database
+            .write({
+                let (happened, payload) = (happened.clone(), payload.clone());
+                move |tx| {
+                    record(tx, id, &happened, now)?;
+                    match ends {
+                        Some(outcome) => (kind.ended)(&payload, tx, outcome),
+                        None => Ok(None),
+                    }
                 }
-            }
-        })
-        .await;
-    let (happened, notice) = match written {
-        Ok(notice) => (happened, notice),
-        Err(error) if ends.is_some() => {
-            // Nothing of that write is left, so the job is still running: it has not
-            // ended, whatever its attempts, and goes back to the queue.
-            let happened = Happened::Retrying {
-                at: retry_at(),
-                error: format!("its ending could not be written down: {error}"),
-            };
-            let written = database
-                .write({
-                    let happened = happened.clone();
-                    move |tx| record(tx, id, &happened, now)
-                })
-                .await;
-            if let Err(error) = written {
-                // The row stays running, and the next start finds it.
-                tracing::error!(
-                    job = id,
-                    kind = kind.name,
-                    "how the job ended could not be written down: {error}"
-                );
-                return;
-            }
-            (happened, None)
-        }
-        Err(error) => {
-            // The row stays running, and the next start finds it.
+            })
+            .await;
+        let error = match written {
+            Ok(notice) => break notice,
+            Err(error) => error,
+        };
+        tried += 1;
+        if last || tried == ENDING_TRIES {
+            // The row stays running, and the stop or the next start finds it.
             tracing::error!(
                 job = id,
                 kind = kind.name,
                 "how the job ended could not be written down: {error}"
             );
             return;
+        }
+        tracing::warn!(
+            job = id,
+            kind = kind.name,
+            "how the job ended could not be written down, to be tried again: {error}"
+        );
+        let due = after(clock.now(), retry_delay(kind.first_retry, tried));
+        tokio::select! {
+            () = clock.until(due) => {}
+            () = stopped(&mut stop) => last = true,
         }
     };
     match &happened {
@@ -500,6 +495,19 @@ async fn finish(
         kind: kind.name,
         happened,
     });
+}
+
+/// The time `delay` after `now`.
+fn after(now: i64, delay: Duration) -> i64 {
+    now.saturating_add(i64::try_from(delay.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// Returns once the server is stopping.
+async fn stopped(stop: &mut watch::Receiver<Option<Instant>>) {
+    // An error means `Jobs` is gone, which aborts the caller.
+    if stop.wait_for(Option::is_some).await.is_err() {
+        std::future::pending::<()>().await;
+    }
 }
 
 /// A task that is aborted when this is dropped.

@@ -1030,46 +1030,126 @@ async fn a_requeue_is_no_ending() {
     assert_eq!(endings(&database).await, []);
 }
 
+/// Has the next endings of `script`'s [`Ending`] jobs fail their write, `times` times.
+fn fail_endings(script: &Scripted, times: usize) {
+    ENDS.lock()
+        .unwrap()
+        .insert(script.number, vec![End::Fail; times].into());
+}
+
+/// How many of the endings set for `script` have not been taken.
+fn endings_left(script: &Scripted) -> usize {
+    ENDS.lock().unwrap()[&script.number].len()
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn an_ending_whose_write_fails_leaves_the_job_to_be_retried_whatever_its_attempts() {
+async fn a_finishing_write_that_fails_is_retried_without_running_the_job_again() {
     let scratch = Scratch::new();
     let database = open(&scratch);
     let (jobs, hub) = start_with_hub(&scratch, &database).await;
     let mut events = jobs.subscribe();
     let mut changes = hub.subscribe(None);
-    let script = Scripted::new([Step::Succeed, Step::Permanent("broken"), Step::Succeed]);
-    // Its kind has two attempts: the second fails for good, and its ending fails too.
-    ENDS.lock()
-        .unwrap()
-        .insert(script.number, VecDeque::from([End::Fail, End::Fail]));
+    let script = Scripted::new([Step::Succeed]);
+    fail_endings(&script, 2);
     let id = enqueue(&database, script.job::<Ending>("unlucky")).await;
-    let seen = events_until(&mut events, id, succeeded).await;
-    let retried: Vec<_> = seen
-        .iter()
-        .filter_map(|happened| match happened {
-            Happened::Retrying { error, .. } => Some(error.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(retried.len(), 2, "{seen:?}");
-    assert!(
-        retried.iter().all(|error| error.contains("no_such_table")),
-        "{seen:?}"
-    );
-    assert!(
-        !seen
-            .iter()
-            .any(|happened| matches!(happened, Happened::Failed { .. })),
-        "{seen:?}"
-    );
+    // One attempt began, and it is the one that succeeded.
     assert_eq!(
-        seen.iter()
-            .filter(|happened| matches!(happened, Happened::Started { .. }))
-            .count(),
-        3
+        events_until(&mut events, id, succeeded).await,
+        [Happened::Started { attempt: 1 }, Happened::Succeeded]
     );
-    // Only the third attempt's ending was written, and only it was published.
+    assert_eq!(endings_left(&script), 0);
     assert_eq!(endings(&database).await, [("unlucky".into(), None)]);
     assert_eq!(next_change(&mut changes).await, ended_change());
+    assert_eq!(rows(&database).await, []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failure_whose_finishing_write_fails_is_written_down_by_a_later_try() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let (jobs, hub) = start_with_hub(&scratch, &database).await;
+    let mut events = jobs.subscribe();
+    let mut changes = hub.subscribe(None);
+    let script = Scripted::new([Step::Permanent("broken")]);
+    fail_endings(&script, 1);
+    let id = enqueue(&database, script.job::<Ending>("broken")).await;
+    let error = "broken".to_owned();
+    assert_eq!(
+        events_until(&mut events, id, failed).await,
+        [Happened::Started { attempt: 1 }, Happened::Failed { error }]
+    );
+    assert_eq!(
+        endings(&database).await,
+        [("broken".into(), Some("failed".into()))]
+    );
+    assert_eq!(next_change(&mut changes).await, ended_refusal());
+    // The job's own error, and none of the write's.
+    assert_eq!(
+        rows(&database).await[0].last_error.as_deref(),
+        Some("broken")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_whose_finishing_write_keeps_failing_frees_its_slot_and_is_requeued_by_a_stop() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&scratch, &database).await;
+    let mut events = jobs.subscribe();
+    let mut script = Scripted::new([Step::Succeed]);
+    fail_endings(&script, 5);
+    let id = enqueue(&database, script.job::<Ending>("hopeless")).await;
+    script.next_run().await;
+    // Its kind runs one job at a time, so the next one ends only once the slot is free.
+    let next = Scripted::new([Step::Succeed]);
+    let next_id = enqueue(&database, next.job::<Ending>("next")).await;
+    events_until(&mut events, next_id, succeeded).await;
+    // Every failure was taken: a sixth try would have written the ending.
+    assert_eq!(endings_left(&script), 0);
+    assert_eq!(endings(&database).await, [("next".into(), None)]);
+    let row = |state: &str, attempts| Row {
+        id,
+        kind: "ending".into(),
+        state: state.into(),
+        attempts,
+        last_error: None,
+        failed: false,
+    };
+    assert_eq!(rows(&database).await, [row("running", 1)]);
+    script.nothing_more_ran();
+
+    jobs.stop(HANG).await.unwrap();
+    assert_eq!(
+        events_until(&mut events, id, |h| matches!(h, Happened::Requeued)).await,
+        [Happened::Requeued]
+    );
+    assert_eq!(rows(&database).await, [row("queued", 0)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_does_not_wait_for_a_finishing_write_to_be_due_again() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    // It never moves, so the wait after the failed write would never end by itself.
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
+    let script = Scripted::new([Step::Succeed]);
+    fail_endings(&script, 1);
+    enqueue(&database, script.job::<Ending>("waiting")).await;
+    let deadline = Instant::now() + HANG;
+    while endings_left(&script) > 0 {
+        assert!(Instant::now() < deadline, "no finishing write was tried");
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces a failed finishing write; the deadline above bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    tokio::time::timeout(HANG, jobs.stop(Duration::from_secs(3600)))
+        .await
+        .expect("the stop did not wait for the next try")
+        .unwrap();
+    // The stop has the write tried once more, at once.
+    assert_eq!(endings(&database).await, [("waiting".into(), None)]);
     assert_eq!(rows(&database).await, []);
 }

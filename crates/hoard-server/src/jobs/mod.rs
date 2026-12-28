@@ -61,7 +61,9 @@ pub trait Job: Serialize + DeserializeOwned + Send + 'static {
     /// Writes in the transaction that ends this job, after its own row is written, on
     /// success and on failing for good alike, which `outcome` tells; never on a retry or
     /// a requeue. What it answers is published on the event hub once that transaction
-    /// has committed. If the write fails, the job has not ended: it is retried.
+    /// has committed. If the write fails it is tried again without running the job again,
+    /// so this may be called several times for one ending; when every try fails, the job is
+    /// left as a crash would leave it, and runs again after the next start.
     fn ended(&self, tx: &Transaction<'_>, outcome: Outcome) -> Result<Option<Notice>, db::Error> {
         let _ = (tx, outcome);
         Ok(None)

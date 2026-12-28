@@ -14,13 +14,13 @@ database closes.
 
 ## Acceptance checks
 
-- [ ] #197: a job whose work succeeded and whose finishing write fails is not run again
+- [x] #197: a job whose work succeeded and whose finishing write fails is not run again
   while the write is retried; when a later try succeeds, its row, its ending and its
   notice are as if the first had (a test in `jobs::tests`).
-- [ ] #197: a job whose finishing write fails five times is left marked running, its
+- [x] #197: a job whose finishing write fails five times is left marked running, its
   slot is free for the next job of its kind, and a stop queues it again with the attempt
   refunded (a test in `jobs::tests`).
-- [ ] #197: a stop while a finishing write waits for its next try returns without that
+- [x] #197: a stop while a finishing write waits for its next try returns without that
   wait (a test in `jobs::tests`, on a manual clock that never moves).
 - [ ] #264: with a `Removal` held, a commit of an upload that cannot be hashed is
   answered, so the hashing comes before the pin (a test in `tests/ingest.rs`: a second
@@ -110,8 +110,8 @@ Owner, 2026-12-28, written into server.md, "Jobs":
 
 ## State
 
-Approved by the owner, 2026-12-28.
+Approved by the owner, 2026-12-28. Step 1 is built.
 
 ## Next step
 
-Step 1 of the plan.
+Step 2 of the plan.

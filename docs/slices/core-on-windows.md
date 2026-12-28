@@ -1,14 +1,14 @@
 # Slice: core-on-windows
 
-> **Draft, 2026-12-28. Not approved.** Cut from the first draft of `server-on-windows` when
-> the owner chose two slices. `start-slice` plans it after `server-on-windows` is closed,
-> against what that slice built.
-
 - Track: server-on-windows, milestone M3
-- Design areas: [windows.md](../design/windows.md) (The local pipe),
-  [core.md](../design/core.md) (Implementations), [tooling.md](../design/tooling.md)
+- Design areas: [windows.md](../design/windows.md) (The parts, The local pipe, The server on
+  Windows, Building and checking), [core.md](../design/core.md) (Implementations, The
+  contract, The contract suite), [tooling.md](../design/tooling.md) (Windows, CI, Path
+  filters), [dependencies.md](../design/dependencies.md) (Windows)
 - Issues taken: none
-- Model: large (proposed)
+- Model: large. The hardest decision left is how the client ends a connection: a release,
+  a cancel or a drop at any await must close it, over a pipe the implementer can run only
+  in CI.
 
 ## Goal
 
@@ -17,63 +17,145 @@ and passes its tests on Windows in CI.
 
 ## Acceptance checks
 
-- [ ] The `windows` job runs clippy and the tests of `hoard-core` too, and runs when
-      `hoard-core` or `strings/` changes.
-- [ ] The HTTP contract suite passes against `LocalHttpClient`, on Linux and on Windows.
+- [ ] The `windows` job runs clippy (`--all-targets -- -D warnings`) and the tests of
+      `hoard-core` too, and `changed-areas.sh` says `windows=true` for a path in
+      `crates/hoard-core/` or `strings/`.
+- [ ] Every HTTP contract case passes against `LocalHttpClient` over TCP, on Linux and on
+      Windows.
+- [ ] Every case but `unresolvable_name_is_connect` passes against `LocalHttpClient` over a
+      named pipe, on Windows. That one has no meaning there: the client goes to its pipe
+      whatever the URL's host.
+- [ ] A client made for another process's pipe gets `HttpError::Connect`, and the server
+      reads nothing. One made for the server's own process, and one for the same user, are
+      answered.
+- [ ] A pipe that stays busy past the connect limit is `HttpError::Timeout`; one that is not
+      there is `HttpError::Connect`.
+- [ ] The core's integration tests that go over the local endpoint do so over the pipe on
+      Windows, against the real server.
+- [ ] No test is removed from Linux, and `ReqwestHttpClient` passes the same tests as before.
+- [ ] The Android library and `hoard-gnome` are built without the new feature: `cargo tree`
+      for each shows no new crate.
 
 ## Out of scope
 
-- #232 (idle pooled connections of the TCP client): the core's backlog.
+| Left alone | Where it goes |
+|---|---|
+| The supervisor that holds the server's process handle, and making a new client when the server is started again | The first app slices (`hoard-windows`) |
+| Exporting the client through the bindings | `spike-windows-bindings` |
+| `hoard-dev` on Windows | Not built there, by windows.md |
+| More than one waiting instance of the pipe | See the decision below |
+| #232 (idle pooled connections of the TCP client), #363, #203 | The core's backlog |
 
 ## Plan
 
-### 1. The core's client
+### 1. The body, shared
 
-`crates/hoard-core/src/http/local_client.rs`, behind a new feature `local-pipe`
-(`dep:hyper`, `dep:hyper-util`, `dep:http-body-util`, and `hoard-pipe` on Windows), which
-the crate's own tests turn on.
+`crates/hoard-core/src/http/body.rs`: today's `ReqwestBody`, `Read` and `DropIfReleased`,
+moved out of `reqwest_client.rs` and made generic over what gives the next chunk:
 
 ```rust
-pub struct LocalHttpClient<C>;                  // over hyper-util's legacy Client<C, _>
-impl LocalHttpClient<Pipe> {                    // cfg(windows)
+pub(super) trait Chunks: Send + 'static {
+    /// `None` at the end.
+    fn next(&mut self) -> impl Future<Output = Result<Option<Vec<u8>>, HttpError>> + Send;
+}
+pub(super) struct StreamedBody<C>;              // ResponseBody
+impl<C: Chunks> StreamedBody<C> { pub(super) fn new(chunks: C, idle: Duration) -> Self; }
+```
+
+`timed_out` and `chain` move with it. Behaviour does not change; `reqwest_release.rs` and
+the contract suite prove it. Built when either client's feature is on.
+
+### 2. `LocalHttpClient`
+
+`crates/hoard-core/src/http/local_client.rs`, behind a new feature `local-pipe`: `dep:hyper`
+(`client`, `http1`), `dep:hyper-util` (`client-legacy`, `http1`, `tokio`),
+`dep:http-body-util`, `dep:tower-service` if the connector's trait is not re-exported (it is
+in `Cargo.lock`; say so in the report), and `hoard-pipe` under `cfg(windows)`. At the
+versions `hoard-server` uses. The crate's own tests turn the feature on.
+
+```rust
+pub struct LocalHttpClient<C>;                  // over hyper-util's legacy Client<C, Full<Bytes>>
+#[cfg(windows)]
+impl LocalHttpClient<Pipe> {
     pub fn named_pipe(name: impl Into<OsString>, server: PipeServer) -> Self;
 }
 ```
 
-It is generic over its connector so that **the contract suite runs it on Linux**, over
-hyper-util's `HttpConnector`: everything but the pipe itself is proved before a Windows
-run. Its `Pipe` connector calls `hoard_pipe::open` for every connection, with
-`CONNECT_TIMEOUT`. Limits, error classes and release behave as `ReqwestHttpClient`'s; the
-body's reading and releasing (`ReqwestBody`, `DropIfReleased`) move to a shared module,
-generic over what gives the next chunk, rather than being written twice. No redirects, no
-retries beyond hyper-util's own, `pool_idle_timeout` 20 seconds, under the server's 30.
+- `Pipe` is a `Service<Uri>` that calls `hoard_pipe::open(name, server, CONNECT_TIMEOUT)` for
+  every connection, whatever the URI, and gives a stream implementing hyper-util's
+  `Connection`. `PipeServer` is held in an `Arc`. `hoard_pipe::PipeServer` is re-exported
+  from `http`.
+- `send` and `open` follow `ReqwestHttpClient`'s, limits applied with tokio's timers. No
+  redirects, and no retry but hyper-util's own of a request it never wrote.
+  `pool_idle_timeout` is 20 seconds with a `TokioTimer`, under the server's 30.
+- Errors, in one function: a URL that does not parse, or is not an absolute `http` one, or a
+  bad header, `Unexpected`; a connect that failed because the pipe stayed busy
+  (`ERROR_PIPE_BUSY` in the error's sources), `Timeout`; any other failed connect, a refused
+  check included, `Connect`; anything after that, `ConnectionLost`.
+- A response dropped before its end closes its connection, as reqwest's does: hyper's
+  `Incoming` does this. The contract's cases of release and cancel are the proof.
 
-`ReqwestHttpClient` keeps `new()` for libraries over TCP, and `unix_socket`.
+### 3. The contract suite over it
 
-### 2. The core's tests on Windows
+- `http/testing/server.rs`: a scripted connection holds a boxed stream in place of a
+  `TcpStream`. On Windows `ScriptedServer` also listens on
+  `\\.\pipe\hoard-scripted-<process id>-<port>` with `hoard_pipe::Listener`, and plays the
+  same scripts there. `drop_connection` drops the stream, as now.
+- `http/testing/local.rs`, for tests: `pub fn local_over_tcp() -> Arc<dyn HttpClient>`, over
+  hyper-util's `HttpConnector` with `CONNECT_TIMEOUT`; and, on Windows,
+  `pub fn local_over_pipe() -> Arc<dyn HttpClient>`, whose connector takes the port from
+  the URI and opens that server's pipe with `PipeServer::SameUser`. Everything past the
+  pipe's name is `LocalHttpClient`'s own code.
+- `tests/http_contract.rs` gains the modules `local_tcp` and, `cfg(windows)`, `local_pipe`,
+  which leaves out the one case with its reason. `every_case_has_a_test` still holds.
 
-A `local(socket: &Path) -> Arc<dyn HttpClient>` in `tests/support/mod.rs` stands in for
-the direct uses of `unix_socket` (`support`, `uploads`, `api_client`, `query`,
-`upload_queue`, `sharing`, `libraries`). `upload_queue/walk.rs`'s symlink tests get
-`symlink_dir` and `symlink_file`. `reqwest_release.rs`'s socket test gets a pipe
-counterpart.
+The bindings' surface does not change: neither function is exported, and the Kotlin tests
+build without `local-pipe`.
 
-### To settle when this is planned
+### 4. The core's tests on Windows
 
-From the review of `server-on-windows` (2026-12-28): one instance waits at a time and
-`hoard_pipe::open` tries a busy pipe again every 10 ms, so N connections opened at once take
-about N x 10 ms. A grid's thumbnails open several. Decide whether more instances wait, or the
-first tries come sooner.
+- `tests/support/mod.rs` gains `local(endpoint: &Path) -> Arc<dyn HttpClient>`:
+  `ReqwestHttpClient::unix_socket` on Unix, `LocalHttpClient::named_pipe` with `SameUser` on
+  Windows. It replaces the direct uses in `support`, `uploads`, `api_client`, `query`,
+  `upload_queue`, `sharing` and `libraries`.
+- `tests/local_pipe.rs`, `cfg(windows)`: the acceptance checks of whose pipe it is, of a busy
+  one and of one that is not there. The busy one runs on the paused clock.
+- `reqwest_release.rs`'s dropped-read case runs for `local_over_tcp()` as well, and over the
+  pipe on Windows. Its Unix socket test stays `cfg(unix)`.
+- `upload_queue/walk.rs`: the symlink tests use `symlink_dir` and `symlink_file` on Windows,
+  and as now show nothing where the system refuses to make one.
+- What else fails on Windows is fixed in the test when the test assumed Unix, and in the core
+  when the core did; each is named in the report. `cfg(unix)` only for what is Unix's own,
+  with its reason.
+
+### 5. CI and documents
+
+- `ci.yml`: `-p hoard-core` in the `windows` job's clippy and tests. `changed-areas.sh`:
+  `crates/hoard-core/*` and `strings/*` in its `windows` list.
+- windows.md, core.md (Implementations; the contract suite, with the pipe and the case left
+  out), tooling.md, dependencies.md brought to what was built.
+
+## Working on Windows code
+
+As in the slice before: the implementer may push to `track/server-on-windows`, and only
+there, and read the `windows` job itself. Before a push it may type-check one crate for
+`x86_64-pc-windows-gnu`, which the dev container has.
 
 ## Decisions made here
 
-The core's own connector, on hyper 1.13.1, hyper-util 0.1.22 and http-body-util 0.1.5
-(owner, 2026-12-28; windows.md, dependencies.md).
+- The core's own connector, on hyper 1.13.1, hyper-util 0.1.22 and http-body-util 0.1.5
+  (owner, 2026-12-28;
+  [decision 0124](../decisions/0124-a-client-checks-whose-pipe-it-reached.md),
+  dependencies.md).
+- **Open, planned on the first option**: how clients that connect at once are let in. One
+  instance of the pipe waits at a time, and a client that finds it taken tries again every
+  10 ms, so many connections opened together wait a few tries each. (1) Leave it, and have
+  `spike-windows-grid` measure it with a real grid. (2) Keep several instances waiting, now.
 
 ## State
 
-Draft.
+Planned, 2026-12-28. Nothing is built.
 
 ## Next step
 
-Close `server-on-windows`, then plan this slice with `start-slice`.
+The owner approves this plan. Then the implementer begins at step 1.

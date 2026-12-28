@@ -58,6 +58,9 @@ const ICONS = {
   'zoom-in': '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14M5 7h4M7 5v4"/>',
   share: '<circle cx="4" cy="8" r="1.7"/><circle cx="12" cy="4" r="1.7"/><circle cx="12" cy="12" r="1.7"/><path d="m5.5 7.2 5-2.5M5.5 8.8l5 2.5"/>',
   rotate: '<rect x="5" y="2.5" width="6" height="11" rx="1.3" transform="rotate(-45 8 8)"/><path d="M11 1.3a5.5 5.5 0 0 1 3.7 3.7M5 14.7A5.5 5.5 0 0 1 1.3 11"/>',
+  'select-mode': '<rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/><path d="m5.2 8.3 2 2 3.6-4.3"/>',
+  'select-all': '<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>',
+  'eye-off': '<path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4z"/><circle cx="8" cy="8" r="1.8"/><path d="m3 13 10-10"/>',
   star: '<path d="m8 2 1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5z"/>',
   // Added for the Windows mockups.
   more: '<circle cx="3.5" cy="8" r=".8" fill="currentColor"/><circle cx="8" cy="8" r=".8" fill="currentColor"/><circle cx="12.5" cy="8" r=".8" fill="currentColor"/>',

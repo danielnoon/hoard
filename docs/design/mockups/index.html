@@ -294,6 +294,57 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>The viewer's header keeps its buttons at every width, and the title is cut. A toast is as wide as the window allows.</li>
   <li>Delete Permanently and Empty Trash ask in a dialog that stays centred, as an alert does at every width; its buttons sit one above the other, the destructive one on top.</li></ol>
 </section>
+<section><h3>GNOME: A selection&#x27;s menus, actions and toasts<small>gnome/selection-actions.html</small></h3>
+<div class="pic"><img src="gnome/selection-actions.png" alt="GNOME: A selection&#x27;s menus, actions and toasts" loading="lazy"></div>
+<ol><li>Select Items, in the header at 500 px and wider, for someone who may act on a selection. It begins selecting with nothing selected.</li>
+  <li>Select, the last entry of a tile's menu, begins selecting with that tile selected. The menu also gains Mark as Sensitive. Ctrl+click, Shift+click, a rubber band, Space and Ctrl+A begin selecting too.</li>
+  <li>Opened on a selected tile, the tile's menu acts on the whole selection and holds only what does: Open, Details and Copy are one item's.</li>
+  <li>More Actions, in the action bar, opens upwards. After Select All the app does not know every item, so it offers both marks.</li>
+  <li>When an action is taken the mode ends at once, and the selected tiles on screen dim and take no input until the library has answered; then the grid reloads in place without them.</li>
+  <li>The toast gives the number the library changed, with Undo, and stays until it is closed or another toast takes its place. Ctrl+Z does what Undo does. Undo puts back exactly those items.</li>
+  <li>A failure changes nothing, since the library takes the change whole or not at all. Try Again sends it again for the same items, though the mode is over.</li>
+  <li>After Select All the title gives the grid's count; tiles clicked afterwards are taken out and the count goes down.</li></ol>
+</section>
+<section><h3>GNOME: Selecting in a narrow window<small>gnome/selection-narrow.html</small></h3>
+<div class="pic"><img src="gnome/selection-narrow.png" alt="GNOME: Selecting in a narrow window" loading="lazy"></div>
+<ol><li>The header keeps the sidebar button, Select All as an icon, the title and Cancel.</li>
+  <li>The action bar holds icons under 500 px: Mark as Triaged at the start, Move to Trash and More Actions at the end.</li>
+  <li>Under 500 px the header has no Select Items button. A long press opens the tile's menu, whose last entry, Select, begins selecting with that tile. With a keyboard, Space and Ctrl+A work at any width.</li>
+  <li>The toast is as wide as the window allows; its title is cut before its buttons.</li>
+  <li>In the Trash the bar's two actions keep their labels, since no icon says Restore.</li></ol>
+</section>
+<section><h3>GNOME: Marking items sensitive, and showing them<small>gnome/selection-sensitive.html</small></h3>
+<div class="pic"><img src="gnome/selection-sensitive.png" alt="GNOME: Marking items sensitive, and showing them" loading="lazy"></div>
+<ol><li>A sensitive item's tile carries a badge at its top end, for someone who sees sensitive items on this computer. Nobody else is ever shown such a tile.</li>
+  <li>The tile's menu has Mark as Sensitive, or on a sensitive item Mark as Not Sensitive, for someone who may triage. A selection has them in More Actions and in the menu of a selected tile.</li>
+  <li>The viewer's header marks a sensitive item beside Back, and the item menu has the same entry as the tile's.</li>
+  <li>Someone who does not see sensitive items is asked first, since the items will disappear from their view and they cannot undo it. Cancel is the default. The body differs for someone who has not been granted sensitive items: "Someone who sees sensitive items can show them again."</li>
+  <li>Someone who sees them is asked nothing: the items stay, the badges show, and a toast offers Undo.</li>
+  <li>Show Sensitive Items, in Preferences, in a group that shows only once an admin has granted this user sensitive items. Turning it on or off reloads every grid.</li></ol>
+</section>
+<section><h3>GNOME: A selection in the Trash, and a Trash with hidden items<small>gnome/selection-trash.html</small></h3>
+<div class="pic"><img src="gnome/selection-trash.png" alt="GNOME: A selection in the Trash, and a Trash with hidden items" loading="lazy"></div>
+<ol><li>In the Trash the action bar has Restore and, for an admin, Delete Permanently…. Both keep their labels at every width.</li>
+  <li>Delete Permanently… asks first, with the count, Cancel as the default. After Select All the count is the grid's.</li>
+  <li>The library deletes a selection in the background, a batch at a time, as it empties the Trash. The row shows "Deleting… 500 of 2140" where Empty Trash… is, for a selection and for an emptying alike.</li>
+  <li>Restore over a selection acts at once and its toast offers Undo, which moves those items back to the Trash. One item's Restore, outside the mode, still says nothing.</li>
+  <li>The library tells an admin whether the Trash holds items hidden from them: sensitive ones, on a computer that does not show them. The count then says so. It never says which or how many.</li>
+  <li>When the admin sees nothing in such a Trash, the row keeps Empty Trash… and the page says why nothing shows, where "Trash Is Empty" would be.</li>
+  <li>The question before emptying then has one more sentence.</li></ol>
+</section>
+<section><h3>GNOME: Selecting items in a grid<small>gnome/selection.html</small></h3>
+<div class="pic"><img src="gnome/selection.png" alt="GNOME: Selecting items in a grid" loading="lazy"></div>
+<ol><li>Select All, at the start of the header while items are being selected. It selects everything in the grid, loaded or not.</li>
+  <li>The title counts what is selected: "6 Selected", "1 Selected", and "Select Items" with nothing selected yet.</li>
+  <li>Cancel leaves the mode, as Escape does. Add, search and View Options are away until then.</li>
+  <li>A selected tile: its mark is filled with the accent colour and holds a check, and the well has an accent ring. A click, a tap or Space takes it out again.</li>
+  <li>A tile that is not selected shows an empty ring while the mode lasts. A click selects it and does not open it; Enter and a middle click still open the item.</li>
+  <li>A rubber band, begun between the tiles or beside them, adds every tile it touches. A drag that begins on a tile does not start one.</li>
+  <li>The action bar, at the foot of the grid while the mode lasts. Mark as Triaged shows in the Inbox and in a search of it, as on a tile.</li>
+  <li>Move to Trash, in every grid but the Trash's. Delete does the same.</li>
+  <li>More Actions: Mark as Sensitive and Mark as Not Sensitive.</li>
+  <li>The sidebar stays. Going to another place leaves the mode and the selection, asking nothing.</li></ol>
+</section>
 <section><h3>GNOME: the Trash when empty, while it is emptied, and what is asked<small>gnome/trash-states.html</small></h3>
 <div class="pic"><img src="gnome/trash-states.png" alt="GNOME: the Trash when empty, while it is emptied, and what is asked" loading="lazy"></div>
 <ol><li>An empty Trash. The row above the grid stays, with nothing in it.</li>

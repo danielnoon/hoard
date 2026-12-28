@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: Selecting items in a grid</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.going { opacity: .45; }
+.toast span.t { overflow: hidden; text-overflow: ellipsis; }
+.toast .x { width: 30px; height: 30px; display: grid; place-items: center; opacity: .8; }
+.toast .x i[data-i] { width: 12px; height: 12px; }
+.mark { position: absolute; left: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 2px rgba(255,255,255,.92); display: grid; place-items: center; color: #fff; }
+.mark.on { background: var(--accent-bg); box-shadow: 0 0 0 2px #fff; }
+.mark i[data-i] { width: 14px; height: 14px; }
+.tile.sel { outline: 2px solid var(--accent-bg); outline-offset: -2px; }
+.sens { position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 99px; background: rgba(0,0,0,.62); color: #fff; display: grid; place-items: center; }
+.sens i[data-i] { width: 13px; height: 13px; }
+.actionbar { flex: none; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--headerbar-bg); box-shadow: 0 -1px var(--border); z-index: 2; }
+.actionbar .btn { background: var(--fill); }
+.actionbar .btn.destructive { background: var(--destructive); }
+.band { position: absolute; border: 1px solid var(--accent-bg); background: color-mix(in srgb, var(--accent-bg) 22%, transparent); border-radius: 3px; z-index: 5; }
+.body.above .toast { bottom: 12px; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="48">
+<div class="stage">
+<div class="mock win" style="width:1200px;height:720px"><div class="sidebar"><div class="headerbar"><span class="title">Hoard</span><span class="btn"><i data-i="menu"></i></span></div><div class="side-list"><div class="srow"><i data-i="library"></i><span class="label">All</span></div><div class="srow selected"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div><div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div><div class="srow"><i data-i="trash"></i><span class="label">Trash</span></div><h6>Collections<span class="spacer"></span><i data-i="plus" style="width:14px;height:14px;margin-right:-6px"></i></h6><div class="srow"><i data-i="collection"></i><span class="label">Reference</span></div><div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div><div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div><div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div><div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div></div></div><div class="content"><div class="headerbar"><span class="btn raised text">Select All</span><span class="title">6 Selected</span><span class="btn raised text">Cancel</span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:18px"><div class="grid" style="--cols:5;--gap:12px"><div class="tile"><div class="ph" style="--h:106;--l:60%;width:100%;aspect-ratio:1"></div><span class="mark"></span></div><div class="tile sel"><div class="ph" style="--h:159;--l:66%;width:100%;aspect-ratio:16/9"></div><span class="mark on"><i data-i="check"></i></span></div><div class="tile sel"><div class="ph" style="--h:212;--l:72%;width:100%;aspect-ratio:5/4"></div><span class="mark on"><i data-i="check"></i></span></div><div class="tile"><div class="ph" style="--h:265;--l:60%;width:100%;aspect-ratio:4/3"></div><span class="mark"></span><span class="badge"><i data-i="play"></i>2:14</span></div><div class="tile"><div class="ph" style="--h:318;--l:66%;width:100%;aspect-ratio:3/2"></div><span class="mark"></span></div><div class="tile sel"><div class="ph" style="--h:11;--l:72%;width:100%;aspect-ratio:2/1"></div><span class="mark on"><i data-i="check"></i></span></div><div class="tile sel"><div class="ph" style="--h:64;--l:60%;width:100%;aspect-ratio:1"></div><span class="mark on"><i data-i="check"></i></span></div><div class="tile sel focus"><div class="ph" style="--h:117;--l:66%;width:100%;aspect-ratio:4/3"></div><span class="mark on"><i data-i="check"></i></span></div><div class="tile"><div class="ph" style="--h:170;--l:72%;width:100%;aspect-ratio:16/9"></div><span class="mark"></span></div><div class="tile"><div class="ph" style="--h:223;--l:60%;width:100%;aspect-ratio:3/2"></div><span class="mark"></span><span class="badge"><i data-i="pages"></i>6</span></div><div class="tile"><div class="ph" style="--h:276;--l:66%;width:100%;aspect-ratio:4/3"></div><span class="mark"></span></div><div class="tile sel"><div class="ph" style="--h:329;--l:72%;width:100%;aspect-ratio:3/2"></div><span class="mark on"><i data-i="check"></i></span></div><div class="tile"><div class="ph" style="--h:22;--l:60%;width:100%;aspect-ratio:1"></div><span class="mark"></span></div><div class="tile"><div class="ph" style="--h:75;--l:66%;width:100%;aspect-ratio:16/9"></div><span class="mark"></span></div><div class="tile"><div class="ph" style="--h:128;--l:72%;width:100%;aspect-ratio:5/4"></div><span class="mark"></span></div></div><div class="band" style="left:560px;top:228px;width:260px;height:150px"></div></div><div class="actionbar"><span class="btn text ">Mark as Triaged</span><span style="flex:1"></span><span class="btn text ">Move to Trash</span><span class="btn"><i data-i="more-v"></i></span></div></div><b class="co" style="left:300px;top:30px">1</b><b class="co" style="left:760px;top:30px">2</b><b class="co" style="left:1085px;top:30px">3</b><b class="co" style="left:520px;top:96px">4</b><b class="co" style="left:300px;top:96px">5</b><b class="co" style="left:1090px;top:290px">6</b><b class="co" style="left:330px;top:664px">7</b><b class="co" style="left:1050px;top:664px">8</b><b class="co" style="left:1178px;top:664px">9</b><b class="co" style="left:236px;top:168px">10</b></div>
+</div>
+<ol class="notes">
+  <li>Select All, at the start of the header while items are being selected. It selects everything in the grid, loaded or not.</li>
+  <li>The title counts what is selected: "6 Selected", "1 Selected", and "Select Items" with nothing selected yet.</li>
+  <li>Cancel leaves the mode, as Escape does. Add, search and View Options are away until then.</li>
+  <li>A selected tile: its mark is filled with the accent colour and holds a check, and the well has an accent ring. A click, a tap or Space takes it out again.</li>
+  <li>A tile that is not selected shows an empty ring while the mode lasts. A click selects it and does not open it; Enter and a middle click still open the item.</li>
+  <li>A rubber band, begun between the tiles or beside them, adds every tile it touches. A drag that begins on a tile does not start one.</li>
+  <li>The action bar, at the foot of the grid while the mode lasts. Mark as Triaged shows in the Inbox and in a search of it, as on a tile.</li>
+  <li>Move to Trash, in every grid but the Trash's. Delete does the same.</li>
+  <li>More Actions: Mark as Sensitive and Mark as Not Sensitive.</li>
+  <li>The sidebar stays. Going to another place leaves the mode and the selection, asking nothing.</li>
+</ol>
+</body>
+</html>

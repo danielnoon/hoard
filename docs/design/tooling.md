@@ -316,41 +316,70 @@ development copy it is for iteration, **never evidence**: what a slice claims wo
 Windows is shown by CI's `windows` job, and "Done means evidence" in `AGENTS.md` is
 unchanged.
 
-**Designed on 2026-12-28 and not built.** The `windows-vm` slice builds it; until then a
-session works through CI. Only what is marked seen below has run.
+`cargo xtask windows-vm` (`xtask/src/windows_vm/`, its PowerShell in `xtask/windows-vm/`)
+runs it. Seen on 2026-12-28, on Windows 11 Pro (build 26300) as the owner installed it:
+
+- `start` had SSH answering in about 15 seconds, and `stop` took 7. `provision` took 4
+  minutes. The disk file was 21 GiB with the toolchain and its snapshot.
+- `run -- cargo test -p hoard-query` built and tested an unpushed commit with an
+  uncommitted change, from a machine that was off, in 53 seconds with nothing built
+  before, and a failing test failed the command. The first push after a `reset` sends the
+  whole history: `run -- cargo --version` then took 40 seconds.
+- A second `run`, a `stop` and a `reset` were refused while one held the lock. A run
+  ended at its limit left none of its processes; one interrupted on this side
+  (Ctrl-C) leaves them until the next `run`, which ends them first.
+- `reset` took the disk back to the toolchain with no build output.
+- A connection without the key was refused, and offered no password. The port listened
+  on 127.0.0.1 alone.
+- With an empty disk, `stop` gave up after 10 minutes on a machine that takes no notice
+  of its power button.
 
 - **It runs in the session container**, under the container's QEMU with KVM, as the
   development copy runs there; nothing is installed on the host and it needs no
   `distrobox-host-exec`. Seen on 2026-12-28: the container has QEMU 11.0.3, OVMF 2026.05
   and `/dev/kvm`, and a machine with UEFI firmware started there with KVM on, listened
-  on a port forwarded from 127.0.0.1 and answered QMP. The container has no `swtpm`,
-  which Windows 11's TPM 2.0 needs; installing it there is asked of the owner in the
-  slice's plan. GNOME Boxes, a Flatpak on the host, is not used.
+  on a port forwarded from 127.0.0.1 and answered QMP. Windows 11's TPM 2.0 is
+  `swtpm` (0.10.1, installed with the owner's leave on 2026-12-28; `sudo apt-get install
+  -y --no-install-recommends swtpm` in a new container). GNOME Boxes, a Flatpak on the host, is not used.
 - **Its size**: 4 of the computer's 12 cores, 8 of its 31 GB of memory, and a 64 GB
   disk, Windows 11's minimum, in an image that grows as it fills and gives freed blocks
   back. The snapshot is kept in the same file, which can therefore pass 64 GB; `status`
-  prints its size. Its files are in `~/.local/share/hoard-windows-vm/`, outside every worktree: the disk, the
+  prints its size. Its files are in `~/.local/share/hoard-windows-vm/`, outside every worktree, which on
+  the owner's computer is a link to `/var/mnt/games/hoard-windows-vm`, a folder on the
+  larger drive with btrfs's copy-on-write turned off (owner's request, 2026-12-28; if
+  that drive is not mounted, `status` says absent): the disk, the
   firmware's variables, the TPM's state, the key pair, the lock and QEMU's sockets.
+- **Its devices** (owner's choices, 2026-12-28): Secure Boot firmware with Microsoft's
+  keys (OVMF's `ms` variant), an NVMe disk and an e1000e network card, whose drivers come
+  with Windows (seen 2026-12-28), so no driver is downloaded.
+- **Its account** is one local administrator, `vm` (owner's choice, 2026-12-28: the
+  machine may serve the owner for other things too), so
+  that a session can provision it over SSH. A session signed in with the key has an
+  administrator's full rights (seen 2026-12-28).
+- **Its disk is not encrypted** (owner's choice, 2026-12-28). Windows 11 had begun
+  encrypting it by itself; `setup.ps1` turns that off, because it slows builds and a lost
+  TPM state would lock the disk. Nothing private is kept in the machine.
 - **What is the owner's**: the Windows image and its licence (Microsoft's Windows 11
   ISO, owner's choice, 2026-12-28), installing Windows, the account and its password,
   and putting the machine's public key among the account's authorized keys. A session
   does none of them. The key pair is made by the command, during the owner's steps. No password and no private key is written into the repository, a
-  log or a message. The slice writes the owner's steps.
+  log or a message. The owner's steps end with `setup.ps1`, which turns the SSH server on.
 - **A session reaches it over SSH**: Windows' own OpenSSH server, its port 22 forwarded
   from `127.0.0.1:2222` and from no other address, by QEMU's user networking. The
   container shares the computer's network (seen 2026-12-28), so any program on the
   computer can reach that port, and needs the key. Password sign-in is turned off; the key pair is
   for this machine alone and the commands pass it themselves, so the owner's `~/.ssh` is
-  not changed. The guest reaches the internet, which rustup and cargo need.
+  not changed. The guest reaches the internet, which rustup and cargo need, and by the
+  same network it reaches whatever listens on the computer's 127.0.0.1, through 10.0.2.2.
 - **Code reaches it by `git push`** over that connection (owner's choice, 2026-12-28),
-  into a repository on the machine's own disk, followed by the uncommitted changes to
-  tracked files. Untracked and ignored files are never sent. Unpushed work can be tried, the machine holds no GitHub credentials, and
+  into a repository on the machine's own disk, with the uncommitted changes to
+  tracked files, in one commit made for the push. Untracked and ignored files are never sent. Unpushed work can be tried, the machine holds no GitHub credentials, and
   Windows' build output never lands in a worktree.
 - **Its toolchain follows the `windows` job's**: Visual Studio Build Tools 2022 with the
   C++ workload and the Windows 11 SDK (the runner has Visual Studio Enterprise 2022
   17.14, read 2026-12-28), rustup with the toolchain `rust-toolchain.toml` pins, Git, and
   the nasm and ffmpeg the job pins. A PowerShell script in the repository installs
-  them unattended; each download is named to the owner in the slice's plan. Microsoft's
+  them unattended; the owner allowed each download on 2026-12-28 and accepted Build Tools' terms. Microsoft's
   download page (read 2026-12-28) asks for a Visual Studio licence for Build Tools
   except to build open-source dependencies: accepting its terms is the owner's. It
   differs from the runner all the same: Windows 11 where the runner is Windows Server
@@ -360,16 +389,35 @@ session works through CI. Only what is marked seen below has run.
 
 | Command | Does |
 |---|---|
+| `create --iso <path>` | Makes the disk, the TPM's state and the key pair, opens Windows' installer in a window and prints the owner's steps (`xtask/windows-vm/owner-steps.txt`). Refused when a disk is there. Run for the owner's steps only |
+| `provision` | Installs the toolchain over SSH, in at most 90 minutes, shuts Windows down and takes the snapshot `reset` returns to. Where there is one already, the machine must be off and it starts from that; the old one is replaced only when the script succeeded, and the new one is taken before the old is deleted |
 | `status` | Says which holds: absent (no disk image), off, starting, ready, or in use and by which worktree |
-| `start` | Starts the machine without a window and returns once its SSH server answers. With `--window`, and the owner's leave, its screen shows on the owner's desktop |
-| `run -- <command>` | Takes the lock, starts the machine if it is off, sends the worktree, and runs the command in it, with a time limit |
-| `stop` | Asks Windows to shut down, and waits for QEMU to exit. Refused while a `run` holds the lock |
+| `start` | Starts the machine without a window and returns once its SSH server answers, within 5 minutes. With `--window`, and the owner's leave, its screen shows on the owner's desktop; refused while the machine is running |
+| `run [--limit <minutes>] -- <command>` | Takes the lock, starts the machine if it is off, ends what an earlier run left, sends the worktree, and runs the command in it, for at most 30 minutes unless `--limit` says otherwise. It fails when the command does, naming its status, and leaves the machine on |
+| `stop` | Asks Windows to shut down (over SSH, or by the power button where SSH does not answer or the request fails), asks again every 30 seconds, and waits 10 minutes for QEMU to exit. It never kills it: it says its process id and gives up. Refused while a `run` holds the lock |
 | `reset` | With the machine off and the lock free, returns its disk to the snapshot taken after provisioning |
 
 The rules:
 
-- **One session at a time.** `run` holds a lock for as long as its command runs; a second
-  `run` is refused and told which worktree holds it.
+- **One session at a time.** Every command but `status` holds a lock while it works, so
+  `run` holds it for as long as its command runs; a second one is refused and told which
+  command and worktree hold it.
+- **The command** is one program and its arguments, run by Windows PowerShell in the
+  machine's repository, each argument taken literally. Refused are an argument that holds
+  a double quote, an empty one, and one that holds white space and ends in a backslash:
+  Windows PowerShell 5.1 passes each on wrongly. The commit sent and the number of
+  untracked files left behind are printed first. A file added with `git add -N` alone
+  stops the sending: add it or unstage it.
+- **Permissions stop it**, as they do on CI's runner. A sign-in over SSH has an
+  administrator's privileges to back up, restore and take over files turned on, which
+  write past any access list; `run` turns them off for its command
+  (`xtask/windows-vm/drop-privileges.ps1`). Without that, on 2026-12-28,
+  `hoard-server`'s test of a library that cannot be written failed in the machine alone.
+- **Its status** reaches the session as it is from 0 to 254. SSH carries no more, and 255
+  is its own, reported as the connection having failed; a status outside that is printed
+  in full on the error stream and becomes 1.
+- **Ending a run** (at its limit, or as the next `run` or `provision` begins) reaches the
+  processes still in its tree; one whose parent has already exited is not among them.
 - **It is one build.** A run in the machine counts as the session's one build at a time,
   never beside a build of the same session in the container, and the machine counts
   among the sessions building at once.
@@ -377,11 +425,12 @@ The rules:
   Windows ([above](#windows)).
 - **Off when unused.** The session that started it stops it when it is done, which gives
   its memory back.
-- **Absent means CI.** When `status` says absent, or the command does not exist yet, the
+- **Absent means CI.** When `status` says absent, the
   session pushes and reads the `windows` job as before. It does not create the machine:
   that begins with the owner's steps.
 - **`reset` when it misbehaves.** The snapshot holds the provisioned toolchain and no
-  build output, so the next build is a full one.
+  build output, so the next build is a full one. A session may reset it without asking
+  (owner's choice, 2026-12-28), so nothing is kept in the machine that would be missed.
 - **A look at the app** in it is the owner's eyes. This is the virtual machine
   [windows.md](windows.md#who-it-is-for) says the owner tests in: its window shows on
   the owner's desktop with the owner's leave, as the development copy's does, it draws in software,

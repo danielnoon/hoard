@@ -1,0 +1,20 @@
+The machine is starting in a window. These steps are the owner's.
+
+1. Click the window and press a key when it says "Press any key to boot from CD or DVD".
+   If it has given up and shows the firmware's screen, close the window and run `create`
+   again after deleting disk.qcow2.
+2. Install Windows 11. With no product key, choose "I don't have a product key" and then
+   the Pro edition. Install to the unallocated space of 64 GB, and leave the small
+   "QEMU VVFAT" partition alone: it is the drive of step 4.
+3. Make one local account named vm, with a password. In the Pro edition's first-run
+   questions: "Set up for work or school", "Sign-in options", "Domain join instead".
+   When that is not offered, press Shift+F10 and run: start ms-cxh:localonly
+4. At the desktop, open File Explorer and find the drive "QEMU VVFAT" and its letter.
+5. Right-click Start, choose "Terminal (Admin)", and run, with that letter for E:
+       powershell -ExecutionPolicy Bypass -File E:\setup.ps1
+6. When it says it is done, shut Windows down from the Start menu.
+
+The drive of step 4 is there only in this window: do not close it before step 6. If it
+is closed early, delete disk.qcow2 and run `create` again.
+
+A session then runs: cargo xtask windows-vm provision

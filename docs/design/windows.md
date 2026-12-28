@@ -472,7 +472,7 @@ lists no `nasm` (read 2026-12-28), so the job fetches the release's zip, pinned 
 (owner, 2026-12-28).
 
 **Before a push**, a session builds and tests the crates it changed in the owner's
-Windows virtual machine, once the `windows-vm` slice has built it
+Windows virtual machine, with `cargo xtask windows-vm`
 ([decision 0107](../decisions/0107-a-windows-virtual-machine-for-iterating.md)). It may
 also type-check one crate at a time in the dev container, with
 `cargo check --target x86_64-pc-windows-gnu` and Ubuntu's mingw-w64 (owner, 2026-12-28).

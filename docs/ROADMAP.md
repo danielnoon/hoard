@@ -240,7 +240,7 @@ screens' design, was approved on 2026-12-24.
 - [ ] `spike-windows-grid` (large; after `spike-windows-bindings`): 100,000 tiles in
   `ItemsView` with pictures decoded in Rust, measured on the owner's Windows machine, with
   what [opening many connections at once](design/windows.md#grid) costs over the pipe.
-- [ ] `windows-vm` (medium): `cargo xtask windows-vm` and the script that provisions
+- [x] `windows-vm` (medium): `cargo xtask windows-vm` and the script that provisions
   [the Windows virtual machine](design/tooling.md#the-windows-virtual-machine), tried
   against a machine the owner installs at the slice's start, to the steps the slice
   writes; a crate's tests run in it from a worktree with unpushed work

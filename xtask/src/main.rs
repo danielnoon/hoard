@@ -12,6 +12,7 @@ mod page_size;
 mod scratch;
 mod slices;
 mod strings;
+mod windows_vm;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -72,6 +73,12 @@ enum Task {
     /// the checksums from static.rust-lang.org. Needs curl and network
     /// (docs/design/tooling.md)
     FlatpakToolchain,
+    /// Build and test this worktree's code in the owner's Windows virtual machine
+    /// (docs/design/tooling.md, The Windows virtual machine)
+    WindowsVm {
+        #[command(subcommand)]
+        task: windows_vm::VmTask,
+    },
 }
 
 fn main() -> ExitCode {
@@ -88,6 +95,7 @@ fn main() -> ExitCode {
             flatpak::write_sources(&check::workspace_root(), output.as_deref())
         }
         Task::FlatpakToolchain => flatpak::write_toolchain(&check::workspace_root()),
+        Task::WindowsVm { task } => windows_vm::run(&check::workspace_root(), task),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

@@ -65,8 +65,10 @@ Test first, one issue after another, a commit each.
 
 ## State
 
-Planned; waiting for the owner's approval.
+Approved by the owner, 2026-12-28.
+
+Nothing built yet.
 
 ## Next step
 
-The owner approves the plan.
+Implement step 1 of the plan.

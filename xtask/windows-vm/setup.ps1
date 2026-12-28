@@ -9,8 +9,8 @@ $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Run this in an elevated PowerShell ("Terminal (Admin)").'
 }
-if ($env:USERNAME -ne 'hoard') {
-    throw "Run this signed in as the account hoard, not $env:USERNAME."
+if ($env:USERNAME -ne 'vm') {
+    throw "Run this signed in as the account vm, not $env:USERNAME."
 }
 
 Write-Host 'Adding the OpenSSH server (this can take some minutes)...'

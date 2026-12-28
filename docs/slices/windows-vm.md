@@ -110,7 +110,7 @@ process, waits and their clippy `allow`: `xtask/src/gnome_dev.rs`.
    - `reset`: machine off, snapshot there; `qemu-img snapshot -a provisioned`.
    - **SSH options**, all passed by the command: `-F none -p 2222 -i D/key -o
      IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=D/known_hosts -o
-     StrictHostKeyChecking=accept-new -o ConnectTimeout=10`, user `hoard`, `-n` for
+     StrictHostKeyChecking=accept-new -o ConnectTimeout=10`, user `vm`, `-n` for
      commands.
    - **A command in the guest** is `powershell -NoProfile -NonInteractive -OutputFormat
      Text -EncodedCommand <base64 of UTF-16LE>` (a base64 encoder of a few lines). The
@@ -122,7 +122,7 @@ process, waits and their clippy `allow`: `xtask/src/gnome_dev.rs`.
    - **Sending the worktree**: `git stash create` gives a commit of the tracked changes
      without touching the worktree or the stash list; empty output means clean, use
      `HEAD`. `git push --force --receive-pack="git receive-pack"
-     hoard@127.0.0.1:C:/hoard <sha>:refs/heads/incoming` with `GIT_SSH_COMMAND`, then in
+     vm@127.0.0.1:C:/hoard <sha>:refs/heads/incoming` with `GIT_SSH_COMMAND`, then in
      the guest `git checkout --force --detach <sha>` and `git clean -fd` (not `-x`: the
      guest's `target` stays). Print the commit and how many untracked files were not sent.
 6. **Trying it without Windows**: point `XDG_DATA_HOME` at a scratch folder and use an
@@ -130,7 +130,7 @@ process, waits and their clippy `allow`: `xtask/src/gnome_dev.rs`.
    close the machine at once by QMP `quit`. Headless otherwise. Stop everything started.
 7. **`xtask/windows-vm/setup.ps1`** (the owner runs it once, elevated, from the setup
    drive; ASCII, Windows PowerShell 5.1, safe to run twice): stops unless elevated and
-   the user is `hoard`; adds `OpenSSH.Server~~~~0.0.1.0`; writes `key.pub` to
+   the user is `vm`; adds `OpenSSH.Server~~~~0.0.1.0`; writes `key.pub` to
    `C:\ProgramData\ssh\administrators_authorized_keys` with `icacls /inheritance:r
    /grant Administrators:F /grant SYSTEM:F`; puts `PasswordAuthentication no` and
    `KbdInteractiveAuthentication no` in `sshd_config` ahead of any `Match`; sets
@@ -167,7 +167,7 @@ The owner's, 2026-12-28, all written into
 - `swtpm` 0.10.1 installed in the session container.
 - Secure Boot firmware (OVMF's `ms` variant).
 - NVMe disk and e1000e network, over virtio; SATA if setup cannot see the disk.
-- One administrator account, `hoard`; a session provisions over SSH.
+- One administrator account, `vm` (planned as `hoard`; the owner renamed it while installing); a session provisions over SSH.
 - Downloads: Build Tools 2022 (its terms accepted by the owner), rustup and the pinned
   toolchain, Git, nasm and ffmpeg at pull request 378's pins.
 - The window may show for the installation and one short check.

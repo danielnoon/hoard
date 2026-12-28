@@ -337,7 +337,8 @@ the port listening on 127.0.0.1 alone.
 - **Its devices** (owner's choices, 2026-12-28): Secure Boot firmware with Microsoft's
   keys (OVMF's `ms` variant), an NVMe disk and an e1000e network card, whose drivers are
   expected to come with Windows, so no driver is downloaded.
-- **Its account** is one local administrator, `hoard` (owner's choice, 2026-12-28), so
+- **Its account** is one local administrator, `vm` (owner's choice, 2026-12-28: the
+  machine may serve the owner for other things too), so
   that a session can provision it over SSH; the runner's account is an administrator too.
 - **What is the owner's**: the Windows image and its licence (Microsoft's Windows 11
   ISO, owner's choice, 2026-12-28), installing Windows, the account and its password,

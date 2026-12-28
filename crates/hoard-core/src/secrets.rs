@@ -3,7 +3,9 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use crate::runtime::blocking;
 
 /// The platform's secure storage, by string key. Implemented in Kotlin on Android and
 /// in Rust elsewhere.
@@ -38,6 +40,24 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for SecretStoreError {
         SecretStoreError::Failed {
             detail: error.reason,
         }
+    }
+}
+
+/// The platform's store as the core calls it: a call that is slow to return, such as one
+/// that waits for a keyring to be unlocked, holds up none of the core's other work.
+pub(crate) struct OffWorkers(pub Arc<dyn SecretStore>);
+
+impl SecretStore for OffWorkers {
+    fn get(&self, key: String) -> Result<Option<String>, SecretStoreError> {
+        blocking(|| self.0.get(key))
+    }
+
+    fn set(&self, key: String, secret: String) -> Result<(), SecretStoreError> {
+        blocking(|| self.0.set(key, secret))
+    }
+
+    fn remove(&self, key: String) -> Result<(), SecretStoreError> {
+        blocking(|| self.0.remove(key))
     }
 }
 

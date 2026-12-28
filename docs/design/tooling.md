@@ -753,8 +753,10 @@ differ in version is [open](README.md#open-questions).
 
 A pushed tag `v*` leaves the release APK, signed with the owner's key, as a run artifact
 ([decision 0102](../decisions/0102-ci-signs-the-android-release-on-a-tag.md)). A release
-is two commands, on a commit that is or was `main`'s tip: `git tag v<X.Y.Z> <commit>` and
-`git push origin v<X.Y.Z>`. CI fails a tag of any other shape, and the number becomes
+is a tag on a commit that is or was `main`'s tip. The owner makes it with a GitHub
+release, whose form creates the tag and writes the notes, and whose page then gets
+[the release's files](#the-releases-files); `git tag v<X.Y.Z> <commit>` and
+`git push origin v<X.Y.Z>` do the same without a page. CI fails a tag of any other shape, and the number becomes
 [the version the apps and the server show](#the-version-a-build-shows). The commit must hold
 `.github/scripts/version.sh`: a tag's run uses the workflow of the commit it names, so a tag
 on an older tip is not checked, and would be signed and published showing 0.0.0.
@@ -787,13 +789,16 @@ paired again.
   runs that whenever the `android` job runs.
 - **What it leaves**: the artifact `hoard-android-signed` on the run of `sign-android`, with
   `hoard-<tag>-arm64-v8a.apk` and the `mapping.txt` that reads that build's stack traces.
-  Downloading it needs a GitHub login, and it expires (after 90 days by default).
+  Downloading it needs a GitHub login, and it expires (after 90 days by default). The
+  copy on [the release](#the-releases-files) needs neither.
 - **Who can reach the key.** It is two secrets of the environment `android-release`, whose
   rule admits only the branch `main`. A secret of an environment reaches only a job that
   names the environment, in a run on a ref the rule admits. Only the signing job names it,
   and in it only the step that signs is given the secrets; the key's file is removed before
   the APK is uploaded, whether signing passed or not. The job checks out `main`'s copy
-  alone, and its token can read the repository and its runs and write nothing. CI's
+  alone, and its token can read the repository and its runs and write nothing. The job
+  that attaches the release's files can write, and for that reason is another job, which
+  names no environment. CI's
   `android` job, which runs the build, has no key, and a fork's run gets no secret.
 - **What the other steps of the signing job could do.** Giving the secrets to one step is no
   wall between steps: GitHub's documentation says that secrets a workflow refers to can be
@@ -809,6 +814,36 @@ paired again.
   rust-cache's step is skipped, setup-gradle has `cache-disabled` and flatpak-builder has
   `cache: false`. That is every job, because the jobs of a run share its artifacts, the
   unsigned APK among them. A step that brings a new cache needs the same condition.
+
+#### The release's files
+
+When the tag has a GitHub release, the workflow's second job, `attach`, puts two files on
+it once the signing job has passed (owner's choice, 2026-12-28):
+
+| File | Is |
+|---|---|
+| `hoard-<tag>-arm64-v8a.apk` | The signed APK |
+| `hoard-<tag>-x86_64.flatpak` | The Flatpak bundle the tag's CI run built, which is the build `stable` gets |
+
+- **The release is found by its tag**, whatever its title. The owner makes it on GitHub's
+  "Draft a new release" page, choosing a new tag `v<X.Y.Z>` on `main`; publishing it
+  creates the tag, which starts CI as a pushed tag does. The files arrive when that run
+  and the signing have passed, about three quarters of an hour later. A tag with no
+  release is signed and published as before, and the job says that it attached nothing.
+- **A file the release already holds is left as it is**, so rerunning a tag's run does
+  not swap a file somebody may have downloaded. To replace one, delete it from the
+  release first.
+- **The bundle is not the way to stay current.** An install from it follows no remote and
+  is not signed; [gnome.md](gnome.md#installing-and-updating) installs from the remote.
+  It is there to try or keep one release's build.
+- **What the job may do.** Its token can write to the repository's contents, which a
+  release's files need, and it is given no secret: it names no environment. It checks
+  nothing out, runs two of GitHub's own actions, pinned, and `gh`, and treats both files as
+  data. It runs only after the signing job, so only for a tag whose commit was a tip of
+  `main`, and it checks again that the tag still names the run's commit.
+- **Not yet seen working** (2026-12-28): no tag has been pushed since the job was added.
+  If the repository turns on immutable releases, a published release takes no more
+  files, and the job would have to make the release itself.
 
 #### The owner's steps for the Android key
 

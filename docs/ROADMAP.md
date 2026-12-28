@@ -156,7 +156,7 @@ screens' design, was approved on 2026-12-24.
   tests on Windows: the named pipe and [who may open it](design/windows.md#the-local-pipe),
   stopping, file permissions, ffmpeg's place. It brings the `windows` job to CI and the
   Windows target to cargo-deny. It needs no C#. Takes issue #33.
-- [ ] `core-on-windows` (large; after `server-on-windows`): `hoard-core` reaches a server
+- [x] `core-on-windows` (large; after `server-on-windows`): `hoard-core` reaches a server
   over the pipe and checks whose it is before it sends anything, and passes its tests on
   Windows.
 - [ ] `spike-windows-package` (large; after `server-on-windows`): an MSIX holding the

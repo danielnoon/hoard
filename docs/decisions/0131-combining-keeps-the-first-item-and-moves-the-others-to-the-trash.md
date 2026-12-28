@@ -28,5 +28,8 @@ with no Undo, a split being the only way back.
 - The Trash fills with items whose files also show in a combined item, until an
   admin empties it. Restoring one puts the same files in two items.
 - The item that stays keeps its own title and fields; nothing merges them.
+- In the GNOME app Combine is an entry of More Actions with a key, Ctrl+J, and no
+  button of its own (the owner, 2026-12-28; over a button in the action bar, and
+  over no key). Attachments stay with the items they belong to.
 - The library must copy pages and answer what it added, so that Undo takes out
   exactly that.

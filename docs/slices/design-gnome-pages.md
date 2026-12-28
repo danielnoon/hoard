@@ -146,26 +146,24 @@ After the plan, on 2026-12-28:
    and the designed one, and decision 0135 records it. No code was written, so the
    `pivot` skill's code steps did not apply.
 
-The orchestrator's own choices while writing, put to the owner at the review of
-step 7: Ctrl+Left and Ctrl+Right turn a page on every kind of file; Ctrl+G opens All
-Pages; the pages grid is dark like the viewer; a reorder has no toast and no Undo;
+The owner's review of 2026-12-28 approved the design and answered three of the
+orchestrator's choices: a reorder has no toast and no Undo; Combine is in More
+Actions with a key, Ctrl+J, and no button; attachments stay with the items they
+belong to when items are combined. The orchestrator's other choices were listed to
+the owner with the approval and stand: Ctrl+Left and Ctrl+Right turn a page on every
+kind of file; Ctrl+G opens All Pages; the pages grid is dark like the viewer;
 splitting and Move Page to Trash have Undo; a new item made by a split also takes
 the Inbox state, the added date and who added it, and is filed straight after its
 source in each collection; the item kept by a combine becomes sensitive when any of
-the combined is, and attachments are not copied; Combine lives in More Actions,
-with no button and no key; an item holds at most `ITEM_PAGES` pages; Add as One
-Item is a switch, off by default, with a list of the files that can be dragged and
-sorted by name.
+the combined is; an item holds at most `ITEM_PAGES` pages; Add as One Item is a
+switch, off by default, with a list of the files that can be dragged and sorted by
+name.
 
 ## State
 
-Plan approved by the owner, 2026-12-28. Steps 1 to 5 and the decision records of
-step 6 are written and pushed; the mockups are rendered and published to the owner's
-mockups page. The design itself is not yet approved, and the roadmap's build slices
-are not yet cut.
+Design approved by the owner, 2026-12-28, date written into `docs/design/README.md`.
+Steps 1 to 7 done; the build slices are on the roadmap.
 
 ## Next step
 
-Step 7: the owner's review of the documents, the mockups and the choices listed
-above. Then the approval's date into `docs/design/README.md`, the build slices into
-the roadmap (step 6), and `finish-slice`.
+Step 8: `finish-slice` (CI on the pushed head, the independent review, close-out).

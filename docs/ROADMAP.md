@@ -72,6 +72,10 @@ in its own session; how many run at once is the owner's call.
 | `server-selection` | `grid-answers`, `change-items`, `delete-items`, `edit-items` | `design-gnome-selection`, `backlog-server` |
 | `core-selection` | `vm-selection`, `vm-selection-commands`, `vm-selection-edits` | `server-selection`, `backlog-core` |
 | `gnome-selection` | `gnome-selection-mode`, `gnome-selection-actions`, `gnome-sensitive`, `gnome-selection-details` | `core-selection`, `backlog-gnome` |
+| `server-pages` | `page-thumbnails`, `item-of-good-files`, `add-pages` | `design-gnome-items`, `server-selection` |
+| `server-reshaping` | `reshape-pages`, `combine-items` | `server-pages` |
+| `core-pages` | `vm-pages`, `vm-upload-pages`, `vm-reshape` | `server-reshaping`, `core-selection` |
+| `gnome-pages` | `gnome-paged-viewer`, `gnome-pages-grid`, `gnome-add-as-one`, `gnome-combine` | `core-pages`, `gnome-selection` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -190,6 +194,62 @@ slice of its track above:
 - [ ] `gnome-selection-details` (medium; after `gnome-sensitive` and
   `vm-selection-edits`): the details of a selection, as the pane beside the grid and as
   the sheet, on the rows of one item's form, with its toasts and Undo.
+
+Built from `design-gnome-pages`
+([interaction.md](design/interaction.md#an-item-of-several-pages),
+[gnome-screens.md](design/gnome-screens.md#pages) and its
+[An item's pages](design/gnome-screens.md#an-items-pages)), approved on 2026-12-28:
+
+- [ ] `page-thumbnails` (medium): the server makes and serves a thumbnail for every
+  page of an item, not the first alone, and holds an item to `hoard_api::ITEM_PAGES`
+  pages, answering `too_many_pages` beyond it
+  ([server.md](design/server.md#pages)).
+- [ ] `item-of-good-files` (large; after `page-thumbnails`): a new item of several
+  files is made of the files that are fine; a refused file is refused by itself, with
+  its notice and the page's own state to read
+  ([decision 0135](decisions/0135-a-new-item-is-made-of-the-files-that-are-fine.md)).
+  Large because it changes what the built commit refuses together, in the ingest
+  jobs' state.
+- [ ] `add-pages` (large; after `item-of-good-files`): `POST /api/items/{id}/pages`,
+  pages added to an item that is ready, pending until each is read, converted and
+  thumbnailed, then joining at the item's end
+  ([decision 0134](decisions/0134-a-page-joins-its-item-once-it-is-ready.md)). Large
+  for a ready item that changes under its readers, and for the two capabilities it
+  checks.
+- [ ] `reshape-pages` (large; after `add-pages`): `PUT /api/items/{id}/pages/order`,
+  `POST /api/items/{id}/pages/split` as separate items, as one item and to the Trash,
+  and `rejoin`, which undoes a split exactly. Large for an order written against the
+  pages a caller last saw, and for an undo that must put back what it took.
+- [ ] `combine-items` (large; after `reshape-pages`): `POST /api/items/combine` and
+  `uncombine`: the first item gains the others' pages, tags and collections, the others
+  move to the Trash, and the answer holds what was added so that it can be taken out.
+  Large for one write over many items with the sensitive filter and an exact undo.
+- [ ] `vm-pages` (medium; after `combine-items`): the viewer's pages in the core
+  ([core.md](design/core.md#an-items-pages)): `ViewerItem`'s pages and the page shown,
+  `turn` and `show_page`, turning on into the next item, and the state of an item's
+  pages for their grid, kept current by the library's notices; their commands in the
+  developer client.
+- [ ] `vm-upload-pages` (medium; after `vm-pages`): the upload list adds files as one
+  item, in the order of their names with numbers as numbers, and adds pages to an item
+  that exists; a file added as a page says which item and page it became.
+- [ ] `vm-reshape` (large; after `vm-upload-pages`): ordering, splitting and combining
+  as commands of the shell with their undo, in order with the selection's commands.
+  Large for the ordering with other commands and for what departs from a grid.
+- [ ] `gnome-paged-viewer` (medium; after `vm-reshape`): the page count, turning by
+  keys, wheel and side buttons, the details' Page row and what follows the page
+  shown, All Pages and Add Pages… in the item menu.
+- [ ] `gnome-pages-grid` (large; after `gnome-paged-viewer`): the grid of an item's
+  pages over the viewer: its tiles, reordering by drag, keys and menu, selecting
+  pages, its action bar, splitting, Move Page to Trash, the toasts with Undo, the
+  narrow window. Large because it first confirms what
+  [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of dragging within a
+  `GtkGridView`, and comes back to the owner where the design does not hold.
+- [ ] `gnome-add-as-one` (medium; after `gnome-pages-grid`): Add as One Item in Add
+  With Options with its list of files in order, Add Pages from the pages grid, and
+  "Added as a page" in the upload progress.
+- [ ] `gnome-combine` (medium; after `gnome-add-as-one`): Combine Into One Item in
+  More Actions and a selected tile's menu, Ctrl+J, its toast with Undo and its
+  failures.
 
 What needs no such design:
 

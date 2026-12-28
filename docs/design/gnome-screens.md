@@ -1933,7 +1933,7 @@ nothing is selected.
   upwards ([selection-actions](mockups/gnome/selection-actions.png) (5)): Mark as
   Sensitive and Mark as Not Sensitive, each present as
   [Marking sensitive](#marking-sensitive) says; and, in a section of its own above
-  them, for someone who may reshape, Combine Into One Item
+  them, for someone who may reshape, Combine Into One Item (Ctrl+J)
   ([Combining](#combining)).
 - Mark as Triaged is offered where a tile offers it, for the reason a tile gives
   ([Where the actions are](#where-the-actions-are)): the grid does not say which items
@@ -2258,7 +2258,9 @@ For someone who may reshape, in every grid but the Trash's.
 
 **Where:** Combine Into One Item, the first entry of More Actions (1) and of the menu
 of a selected tile, in a section of its own. It is unavailable with fewer than two
-items selected. It has no key and no button of its own in the bar.
+items selected. Its key is Ctrl+J, shown beside the entry, which acts wherever the
+selection's other keys do and does nothing with fewer than two items selected or for
+someone who may not reshape. It has no button of its own in the bar.
 
 **What it does**, at once and without asking:
 
@@ -3121,7 +3123,7 @@ one page, without search.
   (Ctrl+M); they are not listed for anyone else. For an admin, "Move to Trash" has
   "In the Trash, Delete Permanently" under it. M3 adds, for someone who may act on a
   selection, a section Selection: "Select" (Space), "Select a Range" (Shift with an
-  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). `AdwShortcutLabel` draws a key by
+  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T), and for someone who may reshape, "Combine Into One Item" (Ctrl+J). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). `AdwShortcutLabel` draws a key by
   its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
   accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,
   libadwaita 1.10), and an item with no accelerator shows "No Shortcut".

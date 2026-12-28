@@ -103,8 +103,8 @@ jobs:
     permissions:
       actions: read # this run's signed APK, and the finished run's bundle
       contents: write # a release's files
+    # The token is given to the steps that call GitHub, one by one.
     env:
-      GH_TOKEN: ${{ github.token }}
       HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
       TAG: ${{ github.event.workflow_run.head_branch }}
     steps:
@@ -113,6 +113,8 @@ jobs:
         run: '[[ $TAG =~ ^v[A-Za-z0-9._-]+$ ]]'
       # A tag moved since its run started names another build than these files are of.
       - name: Check that the tag is still at the run's commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # The commit the tag names, for an annotated tag too.
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
@@ -120,16 +122,19 @@ jobs:
             echo "::error::the tag $TAG is at $commit, not at $HEAD_SHA"
             exit 1
           fi
-      # A release is found by its tag, whatever its title. A draft has no tag yet, and a
-      # tag pushed with no release is signed and published all the same.
+      # A release is found by its tag, whatever its title, and only once it is published:
+      # a draft is not found. A tag with no release is signed and published all the same.
       - name: Find the tag's release
         id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           status=0
-          found=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name' 2>"$RUNNER_TEMP/error") || status=$?
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .assets \
+            >"$RUNNER_TEMP/assets.json" 2>"$RUNNER_TEMP/error" || status=$?
           if [ "$status" != 0 ]; then
             if grep -q 'HTTP 404' "$RUNNER_TEMP/error"; then
-              echo "::notice::The tag $TAG has no release: nothing attached"
+              echo "::notice::The tag $TAG has no published release: nothing attached"
               echo "exists=false" >>"$GITHUB_OUTPUT"
               exit 0
             fi
@@ -137,7 +142,6 @@ jobs:
             exit 1
           fi
           echo "exists=true" >>"$GITHUB_OUTPUT"
-          printf '%s\n' "$found" >"$RUNNER_TEMP/attached"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.release.outputs.exists == 'true'
         with:
@@ -150,10 +154,14 @@ jobs:
           path: ${{ runner.temp }}/bundle
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
-      # A file the release already holds is left as it is: a rerun does not swap a file
-      # somebody may have downloaded.
+      # A file the release holds already is never swapped: somebody may have downloaded
+      # it. The same file again is passed over; another file of that name fails the job,
+      # as after a tag was moved, or a rerun built anew. What an upload that broke left
+      # behind (GitHub: an asset whose state is not `uploaded`) is removed first.
       - name: Attach the signed APK and the Flatpak bundle
         if: steps.release.outputs.exists == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir "$RUNNER_TEMP/files"
           mv "$RUNNER_TEMP/signed/hoard-$TAG-arm64-v8a.apk" "$RUNNER_TEMP/files/"
@@ -163,11 +171,26 @@ jobs:
             exit 1
           fi
           mv "${bundles[0]}" "$RUNNER_TEMP/files/hoard-$TAG-x86_64.flatpak"
+          failed=false
           for file in "$RUNNER_TEMP"/files/*; do
             name=${file##*/}
-            if grep -qxF "$name" "$RUNNER_TEMP/attached"; then
-              echo "::notice::The release $TAG already holds $name: left as it is"
-            else
-              gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY"
+            held=$(jq -r --arg name "$name" \
+              '.[] | select(.name == $name) | "\(.id) \(.state) \(.digest // "none")"' \
+              "$RUNNER_TEMP/assets.json")
+            if [ -n "$held" ]; then
+              read -r id state digest <<<"$held"
+              if [ "$state" != uploaded ]; then
+                echo "removing what a broken upload of $name left"
+                gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"
+              elif [ "$digest" = "sha256:$(sha256sum "$file" | cut -d' ' -f1)" ]; then
+                echo "::notice::The release $TAG already holds this $name"
+                continue
+              else
+                echo "::error::The release $TAG holds another $name ($digest). Delete it from the release and rerun this job to attach this run's"
+                failed=true
+                continue
+              fi
             fi
+            gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY"
           done
+          [ "$failed" = false ]

@@ -465,7 +465,8 @@ drafts included, on every push to `main` and on every push of a tag `v*`. The ot
 start from a passed run of it: `.github/workflows/publish-flatpak.yml` publishes what a run
 on `main` or of a tag built ([the Flatpak remote](#the-flatpak-remote)), and
 `.github/workflows/sign-android.yml` signs what a tag's run built
-([the Android release](#signing-the-android-release)). CI runs when a pull request is opened or reopened, at each
+([the Android release](#signing-the-android-release)) and attaches it to the tag's release
+([the release's files](#the-releases-files)). CI runs when a pull request is opened or reopened, at each
 push to it, and when a draft is marked ready. Third-party actions are pinned by commit hash. A new push to a pull request
 cancels the run still in progress for it; a run on `main` or on a tag is never cancelled
 by a newer push. A tag's run restores and saves no cache, so it is slower
@@ -823,16 +824,20 @@ it once the signing job has passed (owner's choice, 2026-12-28):
 | File | Is |
 |---|---|
 | `hoard-<tag>-arm64-v8a.apk` | The signed APK |
-| `hoard-<tag>-x86_64.flatpak` | The Flatpak bundle the tag's CI run built, which is the build `stable` gets |
+| `hoard-<tag>-x86_64.flatpak` | The Flatpak bundle the tag's CI run built: the build `stable` gets, when the tag is newer than what `stable` holds |
 
 - **The release is found by its tag**, whatever its title. The owner makes it on GitHub's
   "Draft a new release" page, choosing a new tag `v<X.Y.Z>` on `main`; publishing it
   creates the tag, which starts CI as a pushed tag does. The files arrive when that run
-  and the signing have passed, about three quarters of an hour later. A tag with no
-  release is signed and published as before, and the job says that it attached nothing.
-- **A file the release already holds is left as it is**, so rerunning a tag's run does
-  not swap a file somebody may have downloaded. To replace one, delete it from the
-  release first.
+  and the signing have passed; `v0.1.0`'s took fourteen minutes together. A tag with no
+  published release is signed and published as before, and the job says that it attached
+  nothing: a draft is not found. A release published after the job has looked starts
+  nothing; rerun the `attach` job of the tag's signing run (not tried).
+- **A file the release already holds is never swapped**: somebody may have downloaded
+  it. The same file again is passed over. Another file of the same name fails the job,
+  which is what a moved tag gives, and a rerun of the tag's CI run, whose build is new: to
+  replace the file, delete it from the release and rerun the job. What a broken upload
+  left is removed and uploaded again.
 - **The bundle is not the way to stay current.** An install from it follows no remote and
   is not signed; [gnome.md](gnome.md#installing-and-updating) installs from the remote.
   It is there to try or keep one release's build.

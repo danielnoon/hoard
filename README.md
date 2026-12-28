@@ -63,9 +63,9 @@ flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/fl
 
 ## Installing on a phone
 
-Each tagged version's [release](https://github.com/danielnoon/hoard/releases) holds the
-signed Android app, `hoard-<version>-arm64-v8a.apk`, for a 64-bit ARM phone on Android 12
-or newer. Download it on the phone and open it; a newer one installs over an older one.
+A version's [release](https://github.com/danielnoon/hoard/releases) holds the signed
+Android app, `hoard-v<version>-arm64-v8a.apk`, for a 64-bit ARM phone on Android 12 or
+newer. Download it on the phone and open it; a newer one installs over an older one.
 The release also holds that version's Flatpak as one file, which follows no updates.
 
 ## Checking a change

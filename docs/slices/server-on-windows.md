@@ -351,6 +351,9 @@ Dropped from the review, with why:
 - Clients that connect at once are let in about 10 ms apart: for `core-on-windows`, in whose
   draft it is written.
 
+Fixes of the review, in progress: 1 to 3 and 5 to 7 are written; 4's tests are pushed first,
+with `poll_shutdown` unchanged, to see on Windows whether they fail.
+
 ## Next step
 
 The implementer fixes these, one round, then CI again. None is reviewed again.

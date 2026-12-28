@@ -41,7 +41,7 @@ pub fn default_path(library: &Path) -> io::Result<PathBuf> {
 /// What is wrong with a `path` that no pipe can have.
 pub(super) fn not_a_pipe(path: &Path) -> String {
     format!(
-        "{} is not the name of a pipe, which begins {}; give another with --socket",
+        "{} is not the name of a pipe, which begins {} and has no other \\ or /; give another with --socket",
         path.display(),
         hoard_pipe::PREFIX
     )
@@ -132,8 +132,12 @@ impl axum::serve::Listener for LocalListener {
 
 #[cfg(test)]
 mod tests {
+    use std::os::windows::io::AsRawHandle;
+    use std::ptr::null_mut;
+
     use axum::serve::Listener as _;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use windows_sys::Win32::System::Pipes::GetNamedPipeHandleStateW;
 
     use super::*;
     use crate::scratch::{HANG, Scratch};
@@ -177,19 +181,56 @@ mod tests {
         assert!(!path.exists());
     }
 
+    /// How many instances there are of the pipe `client` is connected to.
+    fn instances(client: &LocalStream) -> u32 {
+        let mut instances = 0;
+        // SAFETY: the handle is open while `client` is borrowed, `instances` is a place to
+        // write a number, and what is not asked for may be null.
+        let told = unsafe {
+            GetNamedPipeHandleStateW(
+                client.as_raw_handle(),
+                null_mut(),
+                &mut instances,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                0,
+            )
+        };
+        assert_ne!(told, 0, "{}", io::Error::last_os_error());
+        instances
+    }
+
     #[tokio::test]
     async fn a_name_is_waited_for_while_a_client_lets_go_of_it() {
         let scratch = Scratch::new();
         let path = a_name(&scratch);
         let mut first = LocalListener::bind(&path).await.unwrap();
-        let client = connect(&path).await.unwrap();
+        let mut client = connect(&path).await.unwrap();
         let (mut server, ()) = first.accept().await;
-        // More than the pipe holds, not read, and the connection then ended as an answer's
-        // is: the client keeps it, and with it the name.
-        server.write_all(&[7; 1 << 20]).await.unwrap();
+        // Ended as an answer's connection is, which leaves the client its end.
+        server.write_all(b"an answer").await.unwrap();
         server.shutdown().await.unwrap();
         drop(server);
         drop(first);
+        // The client reads an end once the server's side is closed. The listener's own
+        // instance is closed once the client's is the only one left.
+        let mut read = Vec::new();
+        let ended = tokio::time::timeout(HANG, client.read_to_end(&mut read)).await;
+        ended.unwrap().unwrap();
+        assert_eq!(read, b"an answer");
+        let alone = async {
+            while instances(&client) > 1 {
+                #[allow(
+                    clippy::disallowed_methods,
+                    reason = "a poll: nothing announces that an instance is closed; HANG bounds it"
+                )]
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(HANG, alone).await.unwrap();
+        let taken = Listener::first(path.as_os_str()).unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::PermissionDenied, "{taken}");
         let mut second = std::pin::pin!(LocalListener::bind(&path));
         tokio::select! {
             biased;

@@ -24,8 +24,9 @@
 #   windows=true   the change can affect the server on Windows: the crates the Windows job
 #                  tests (the server, the local pipe, and the API and query crates they
 #                  build on), the app's folder once it is there, the workspace manifests,
-#                  the VERSION file, the toolchain pin, the line endings git writes
-#                  (.gitattributes), or CI itself.
+#                  the VERSION file, the toolchain pin, the lints'
+#                  settings (clippy.toml), the line endings git writes (.gitattributes),
+#                  or CI itself.
 #
 # Try it:  printf 'crates/hoard-server/src/main.rs\n' | .github/scripts/changed-areas.sh
 set -euo pipefail
@@ -60,7 +61,7 @@ else
     case "$path" in
       windows/* | crates/hoard-pipe/* | crates/hoard-server/* | crates/hoard-api/* | \
       crates/hoard-query/* | Cargo.toml | Cargo.lock | VERSION | rust-toolchain.toml | \
-      .cargo/* | .gitattributes | .github/*)
+      clippy.toml | .cargo/* | .gitattributes | .github/*)
         windows=true
         ;;
     esac

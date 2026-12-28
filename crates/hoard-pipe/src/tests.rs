@@ -2,13 +2,15 @@
 //! They run in CI's `windows` job alone.
 
 use std::os::windows::io::{AsRawHandle, BorrowedHandle, OwnedHandle};
+use std::pin::Pin;
 use std::process::{Command, Stdio};
 use std::ptr::null_mut;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::task::Poll;
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions};
 use windows_sys::Win32::Foundation::{ERROR_PIPE_BUSY, ERROR_SUCCESS};
 use windows_sys::Win32::Security::Authorization::{
@@ -101,6 +103,10 @@ fn only_a_local_pipes_name_is_one() {
         r"\\.\pipe\",
         r"\\.\pipe",
         r"\\server\pipe\x",
+        // Windows makes a file's path of the first two.
+        r"\\.\pipe\..\C:\file",
+        r"\\.\pipe\../C:/file",
+        r"\\.\pipe\a\b",
         r"C:\x",
         "x",
         "",
@@ -238,6 +244,47 @@ async fn a_client_that_came_and_went_does_not_stop_the_listening() {
     tokio::time::timeout(HANG, listener.accept()).await.unwrap();
 }
 
+/// Counts what is logged.
+struct Logged(Arc<AtomicU32>);
+
+impl tracing::Subscriber for Logged {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        metadata.target().starts_with("hoard_pipe")
+    }
+    fn event(&self, _: &tracing::Event<'_>) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_run_of_refusals_is_logged_once() {
+    let logged = Arc::new(AtomicU32::new(0));
+    let _logging = tracing::subscriber::set_default(Logged(logged.clone()));
+    let name = a_name();
+    let mut listener = Listener::first(&name).unwrap();
+    for run in 1..=2 {
+        let _client = open_own(&name).await;
+        // No instance can be made of a name that is no pipe's. Many tries, on the paused
+        // clock, over two waits as the server's loop makes them.
+        listener.name = "not a pipe".into();
+        for _ in 0..2 {
+            tokio::time::timeout(Duration::from_secs(5), listener.accept())
+                .await
+                .unwrap_err();
+        }
+        assert_eq!(logged.load(Ordering::Relaxed), run);
+        listener.name.clone_from(&name);
+        listener.accept().await;
+    }
+}
+
 #[tokio::test]
 async fn a_busy_pipe_is_tried_again_up_to_the_limit() {
     let name = a_name();
@@ -289,8 +336,8 @@ async fn a_connection_dropped_after_its_end_leaves_the_rest_to_read() {
     let mut listener = Listener::first(&name).unwrap();
     let mut client = open_own(&name).await;
     let mut server = listener.accept().await;
-    let sent = vec![7; 1 << 20];
-    server.write_all(&sent).await.unwrap();
+    // As much as the pipe holds, so that the end waits for nobody.
+    server.write_all(b"the rest").await.unwrap();
     server.shutdown().await.unwrap();
     drop(server);
     let mut read = Vec::new();
@@ -298,6 +345,31 @@ async fn a_connection_dropped_after_its_end_leaves_the_rest_to_read() {
         .await
         .unwrap()
         .unwrap();
+    assert_eq!(read, b"the rest");
+}
+
+/// Else the process could exit with the write in progress, which would lose what is left.
+#[tokio::test]
+async fn an_end_waits_until_the_pipe_has_taken_every_byte() {
+    let name = a_name();
+    let mut listener = Listener::first(&name).unwrap();
+    let mut client = open_own(&name).await;
+    let mut server = listener.accept().await;
+    // More than the pipe holds.
+    let sent = vec![7; 1 << 20];
+    server.write_all(&sent).await.unwrap();
+    std::future::poll_fn(|cx| {
+        assert!(Pin::new(&mut server).poll_shutdown(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    let end = async {
+        server.shutdown().await.unwrap();
+        drop(server);
+    };
+    let mut read = Vec::new();
+    let both = async { tokio::join!(end, client.read_to_end(&mut read)) };
+    tokio::time::timeout(HANG, both).await.unwrap().1.unwrap();
     assert!(read == sent, "{} bytes of {}", read.len(), sent.len());
 }
 

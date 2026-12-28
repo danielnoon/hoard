@@ -17,11 +17,14 @@ const RETRY: Duration = Duration::from_millis(100);
 
 /// Listens on a pipe that only the current user can open, and nobody from another machine.
 pub struct Listener {
-    name: OsString,
+    pub(crate) name: OsString,
     security: OnlyThisUser,
     /// The instance the next client connects to. There is always one, so that the name is
     /// never free for another program to take.
     waiting: NamedPipeServer,
+    /// Whether Windows refused the last try at a connection, which is logged once and not at
+    /// every try.
+    refused: bool,
 }
 
 impl Listener {
@@ -36,6 +39,7 @@ impl Listener {
             name: name.to_owned(),
             security,
             waiting,
+            refused: false,
         })
     }
 
@@ -57,12 +61,17 @@ impl Listener {
             };
             match next {
                 Ok(next) => {
+                    self.refused = false;
                     return Server {
                         pipe: std::mem::replace(&mut self.waiting, next),
                         shut_down: false,
                     };
                 }
-                Err(error) => tracing::error!("could not accept on the local pipe: {error}"),
+                Err(error) => {
+                    if !std::mem::replace(&mut self.refused, true) {
+                        tracing::error!("could not accept on the local pipe: {error}");
+                    }
+                }
             }
             #[allow(
                 clippy::disallowed_methods,

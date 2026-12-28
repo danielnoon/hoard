@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use hoard_server::local_endpoint::default_path;
 use support::{HANG, Scratch, TestServer, endpoint_answers, endpoint_is_gone};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use hoard_server::scratch::Unwritable;
 
@@ -197,6 +198,51 @@ async fn it_stops_cleanly_when_its_input_closes_if_told_to() {
     assert!(log.contains("stopped"), "{log}");
     assert!(endpoint_is_gone(&socket));
     assert!(!library.join("hoard.db-wal").exists());
+}
+
+/// The end of the process must not cut off an answer that the client is still to read.
+#[tokio::test]
+async fn an_answer_not_read_yet_outlives_the_server_or_is_waited_for() {
+    let scratch = Scratch::new();
+    let library = scratch.path().join("library");
+    let mut child = serve(&["--library".as_ref(), library.as_ref(), LOCAL_ONLY.as_ref()]);
+    let socket = wait_until_serving(&mut child, &library);
+    // Tags of the longest names, for an answer of over 200 KiB. A pipe holds 64 KiB, and the
+    // client's end reads as much ahead.
+    for n in 100..500 {
+        let name = format!("{n}{}", "\u{10000}".repeat(125));
+        let tag = serde_json::json!({ "name": name });
+        let made = support::request(&socket, hyper::Method::POST, "/api/tags", Some(tag)).await;
+        assert_eq!(made.status, 201, "{made:?}");
+    }
+    let tags = "/api/tags?offset=0&limit=500";
+    let whole = support::request(&socket, hyper::Method::GET, tags, None).await;
+    assert_eq!(whole.status, 200);
+    assert!(whole.body.len() > 200 * 1024, "{}", whole.body.len());
+
+    let mut client = hoard_server::local_endpoint::connect(&socket)
+        .await
+        .unwrap();
+    let request = format!("GET {tags} HTTP/1.1\r\nhost: localhost\r\n\r\n");
+    client.write_all(request.as_bytes()).await.unwrap();
+    // The answer is on its way. Nothing more is read before the process has ended.
+    let mut answer = vec![0; 12];
+    client.read_exact(&mut answer).await.unwrap();
+    assert_eq!(answer, b"HTTP/1.1 200");
+    let output = terminate(child);
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{}: {log}", output.status);
+
+    // An error where the server threw the rest away.
+    let _ = client.read_to_end(&mut answer).await;
+    let arrived = answer.ends_with(&whole.body);
+    let waited_for = log.contains("connections still open");
+    assert!(
+        arrived || waited_for,
+        "{} bytes arrived of an answer of {}: {log}",
+        answer.len(),
+        whole.body.len()
+    );
 }
 
 #[tokio::test]

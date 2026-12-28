@@ -483,7 +483,7 @@ not cancel each other: the concurrency group of a push is its ref and its commit
 | `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest and pulled through `mirror.gcr.io`, with the GTK, libadwaita, GStreamer and glycin development packages ([Flatpak](#flatpak)) and `dbus-daemon` ([Build environment](#build-environment)) |
 | `deny` | Always | The `deny` step's command, run by cargo-deny's release binary at the version `CARGO_DENY_VERSION` names, against the same `deny.toml` |
 | `android` | When `changes` says so | `cargo xtask android`: builds the debug and release APKs, checks each for 16 KB page size, and runs the HTTP contract suite on the JVM. Fails unless the release APK's `versionName` and `versionCode`, read with `aapt2`, are [the run's](#the-version-a-build-shows). Then tests [the signing script](#signing-the-android-release) on the release APK with a throwaway key, and uploads the unsigned APK and its `mapping.txt` as the run artifact `hoard-android-unsigned`. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
-| `windows` | When `changes` says so | On `windows-2025`, with the build cached: `cargo clippy --all-targets -- -D warnings` and `cargo test` for `hoard-pipe`, `hoard-api`, `hoard-query` and `hoard-server`, named one by one ([Windows](#windows)) |
+| `windows` | When `changes` says so | On `windows-2025`, with the build cached: `cargo clippy --all-targets -- -D warnings` and `cargo test` for `hoard-pipe`, `hoard-api`, `hoard-query` and `hoard-server`, named one by one ([Windows](#windows)). It is stopped after 45 minutes, since a hung test would hold it for hours |
 | `flatpak-sources` | When `changes` says `gnome` | `cargo xtask flatpak-sources`, uploaded as a run artifact |
 | `flatpak` | When `changes` says `gnome` | Builds `flatpak/dev.beaw.Hoard.yml` offline in the pinned GNOME 51 image, fails unless `hoard-gnome` and `hoard-server` are in `/app/bin`, fails unless `hoard-server --version` inside the build shows [the run's version](#the-version-a-build-shows), and uploads the bundle as a run artifact |
 | `flatpak-remote` | When `changes` says `gnome` | Runs `.github/scripts/test-flatpak-remote.sh` with that bundle, on the plain runner: publishes to a web server on the runner with a key made for the run, and installs and updates from it ([the Flatpak remote](#the-flatpak-remote)) |
@@ -954,7 +954,7 @@ publish.
 
 A change triggers the `windows` job when it touches `windows/`, `hoard-pipe`,
 `hoard-server`, `hoard-api`, `hoard-query`, the root Cargo files, `VERSION`, the toolchain
-pin, `.cargo/`, `.gitattributes` or `.github/`.
+pin, `clippy.toml`, `.cargo/`, `.gitattributes` or `.github/`.
 
 A new optional job gets a new output in `changed-areas.sh`, a matching output on the
 `changes` job, an `if:` on the new job that skips it only when the output is `false`,

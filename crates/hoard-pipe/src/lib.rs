@@ -21,10 +21,11 @@ pub use open::{Client, PipeServer, open};
 pub const PREFIX: &str = r"\\.\pipe\";
 
 /// Whether `name` can be a pipe's on this machine: anything else would be opened as a file.
+/// So would a name with a separator after [`PREFIX`], since Windows resolves a `..` in it.
 pub fn is_pipe(name: &OsStr) -> bool {
     name.as_encoded_bytes()
         .strip_prefix(PREFIX.as_bytes())
-        .is_some_and(|rest| !rest.is_empty())
+        .is_some_and(|rest| !rest.is_empty() && !rest.iter().any(|c| matches!(c, b'\\' | b'/')))
 }
 
 /// The name of the pipe of the library at `library`, which must be there: `\\.\pipe\hoard-`

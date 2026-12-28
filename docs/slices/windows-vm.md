@@ -56,6 +56,8 @@ process, waits and their clippy `allow`: `xtask/src/gnome_dev.rs`.
    - Split the module by part: `machine.rs` (paths, QEMU and swtpm, QMP, state),
      `lock.rs`, `guest.rs` (ssh, scp, quoting, git push).
    - Folder: `$XDG_DATA_HOME` or `~/.local/share`, then `hoard-windows-vm/`, mode 0700.
+     It may be a link to a folder elsewhere (on this computer it is, to
+     `/var/mnt/games/hoard-windows-vm`): use it as found, never replace it.
      Files: `disk.qcow2`, `vars.fd`, `tpm/`, `tpm.sock`, `key`, `key.pub`,
      `known_hosts`, `lock`, `qmp.sock`, `qemu.log`, `setup/`.
 2. **The machine.** swtpm, then QEMU, exactly as smoke-tested on 2026-12-28:
@@ -169,6 +171,7 @@ The owner's, 2026-12-28, all written into
 - Downloads: Build Tools 2022 (its terms accepted by the owner), rustup and the pinned
   toolchain, Git, nasm and ffmpeg at pull request 378's pins.
 - The window may show for the installation and one short check.
+- The files live on the drive at `/var/mnt/games`, through a link at the usual path.
 - Two commands more than the design had: `create` and `provision`.
 
 ## State

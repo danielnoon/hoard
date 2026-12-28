@@ -324,7 +324,10 @@ session works through CI. Only what is marked seen below has run.
 - **Its size**: 4 of the computer's 12 cores, 8 of its 31 GB of memory, and a 64 GB
   disk, Windows 11's minimum, in an image that grows as it fills and gives freed blocks
   back. The snapshot is kept in the same file, which can therefore pass 64 GB; `status`
-  prints its size. Its files are in `~/.local/share/hoard-windows-vm/`, outside every worktree: the disk, the
+  prints its size. Its files are in `~/.local/share/hoard-windows-vm/`, outside every worktree, which on
+  the owner's computer is a link to `/var/mnt/games/hoard-windows-vm`, a folder on the
+  larger drive with btrfs's copy-on-write turned off (owner's request, 2026-12-28; if
+  that drive is not mounted, `status` says absent): the disk, the
   firmware's variables, the TPM's state, the key pair, the lock and QEMU's sockets.
 - **Its devices** (owner's choices, 2026-12-28): Secure Boot firmware with Microsoft's
   keys (OVMF's `ms` variant), an NVMe disk and an e1000e network card, whose drivers are

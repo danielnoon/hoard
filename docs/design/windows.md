@@ -271,6 +271,9 @@ other. It calls Windows through `windows-sys` and is empty on other systems (own
   after the server had stopped. A connection that the server drops before it shut it down is
   disconnected: what the client has not read is lost, and it reads an error, not an end.
   One shut down first, as after every whole answer, is left for the client to read out.
+  Shutting down waits until the pipe has taken every byte, since a write in progress ends
+  with the process: a server told to stop waits so for a client that is still reading, up to
+  its drain deadline.
 
 **A client's side**, `hoard_pipe::open`, used by the `invite` command, and by `hoard-core`'s
 client from `core-on-windows`:

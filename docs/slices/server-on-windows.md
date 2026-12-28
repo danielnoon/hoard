@@ -351,12 +351,19 @@ Dropped from the review, with why:
 - Clients that connect at once are let in about 10 ms apart: for `core-on-windows`, in whose
   draft it is written.
 
-Fixes of the review, in progress: 1 to 3 and 5 to 7 are written; 4's tests are pushed first,
-with `poll_shutdown` unchanged, to see on Windows whether they fail.
+Fixes of the review: all seven are written.
+
+- 4 was a defect. CI's run 52275602291 on dad84d9a, with `poll_shutdown` unchanged, failed
+  both of its tests: 4096 bytes arrived of an answer of 220737. `poll_shutdown` now
+  completes once the pipe has taken every byte, found out by a write of no bytes, which mio
+  refuses while another is in progress.
+- 1, made strict, showed in the same run that a client which has read everything no longer
+  holds the name; only one with something left to read does. The documents say so.
 
 ## Next step
 
-The implementer fixes these, one round, then CI again. None is reviewed again.
+Read CI's run on the last commit, then close the slice (`finish-slice`). The review's seven
+fixes, all written, not to be reviewed again:
 
 1. `local_endpoint/windows.rs`, `a_name_is_waited_for_while_a_client_lets_go_of_it`: its
    negative half passes whatever the client holds, since the listener's own handles are not

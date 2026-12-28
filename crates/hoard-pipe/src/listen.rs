@@ -4,7 +4,7 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io::{self, IoSlice};
 use std::pin::Pin;
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -117,6 +117,9 @@ fn instance(name: &OsStr, security: &OnlyThisUser, first: bool) -> io::Result<Na
 /// keep the connection, and with it the pipe's name, for as long as it liked. Dropped before
 /// it was shut down, this therefore throws away what the client has not read. Dropped after,
 /// it leaves the client to read the rest.
+///
+/// Shutting down completes once the pipe has taken every byte written. The process may exit
+/// after that, which ends a write in progress but leaves what the pipe holds.
 #[derive(Debug)]
 pub struct Server {
     pub(crate) pipe: NamedPipeServer,
@@ -169,10 +172,18 @@ impl AsyncWrite for Server {
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let shut_down = Pin::new(&mut self.pipe).poll_shutdown(cx);
-        if let Poll::Ready(Ok(())) = shut_down {
-            self.shut_down = true;
+        // tokio's own does nothing for a pipe. A write returns before Windows has done it, and
+        // the next one is refused until then. One of no bytes asks just that; a client that
+        // reads it reads an end, as it is about to.
+        while !self.shut_down {
+            ready!(self.pipe.poll_write_ready(cx))?;
+            match self.pipe.try_write(&[]) {
+                Ok(_) => self.shut_down = true,
+                // No longer ready, so the next turn waits.
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) => return Poll::Ready(Err(error)),
+            }
         }
-        shut_down
+        Poll::Ready(Ok(()))
     }
 }

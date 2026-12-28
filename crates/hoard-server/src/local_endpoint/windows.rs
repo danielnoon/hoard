@@ -11,8 +11,8 @@ use tokio::time::Instant;
 use super::EndpointError;
 
 /// How long [`LocalListener::bind`] waits for a name that is taken. A pipe's name lives until
-/// both ends of its last connection have closed, so a server started again at once can meet
-/// the one before it while a client is still letting go.
+/// the client of its last connection has read what was left or closed its end, so a server
+/// started again at once can meet the one before it.
 const NAME_FREED_WITHIN: Duration = Duration::from_secs(5);
 
 /// How long [`connect`] waits while other clients take every instance of the pipe.
@@ -208,22 +208,18 @@ mod tests {
         let mut first = LocalListener::bind(&path).await.unwrap();
         let mut client = connect(&path).await.unwrap();
         let (mut server, ()) = first.accept().await;
-        // Ended as an answer's connection is, which leaves the client its end.
+        // Ended as an answer's connection is, which leaves the client the answer to read.
         server.write_all(b"an answer").await.unwrap();
         server.shutdown().await.unwrap();
         drop(server);
         drop(first);
-        // The client reads an end once the server's side is closed. The listener's own
+        // The client can write until the server's end is closed, and the listener's own
         // instance is closed once the client's is the only one left.
-        let mut read = Vec::new();
-        let ended = tokio::time::timeout(HANG, client.read_to_end(&mut read)).await;
-        ended.unwrap().unwrap();
-        assert_eq!(read, b"an answer");
         let alone = async {
-            while instances(&client) > 1 {
+            while client.write_all(b"x").await.is_ok() || instances(&client) > 1 {
                 #[allow(
                     clippy::disallowed_methods,
-                    reason = "a poll: nothing announces that an instance is closed; HANG bounds it"
+                    reason = "a poll: nothing announces that a handle is closed; HANG bounds it"
                 )]
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }

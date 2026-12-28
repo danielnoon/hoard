@@ -72,6 +72,9 @@ in its own session; how many run at once is the owner's call.
 | `server-selection` | `grid-answers`, `change-items`, `delete-items`, `edit-items` | `design-gnome-selection`, `backlog-server` |
 | `core-selection` | `vm-selection`, `vm-selection-commands`, `vm-selection-edits` | `server-selection`, `backlog-core` |
 | `gnome-selection` | `gnome-selection-mode`, `gnome-selection-actions`, `gnome-sensitive`, `gnome-selection-details` | `core-selection`, `backlog-gnome` |
+| `server-collections` | `file-items`, `arrange-collections` | `design-gnome-organising`, `server-selection` |
+| `core-collections` | `vm-filing`, `vm-collections`, `vm-select-collections` | `server-collections`, `core-selection` |
+| `gnome-collections` | `gnome-collections-page`, `gnome-filing`, `gnome-collections-drag`, `gnome-select-collections` | `core-collections`, `gnome-selection` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -186,6 +189,48 @@ slice of its track above:
 - [ ] `gnome-selection-details` (medium; after `gnome-sensitive` and
   `vm-selection-edits`): the details of a selection, as the pane beside the grid and as
   the sheet, on the rows of one item's form, with its toasts and Undo.
+
+Built from `design-gnome-collections`
+([interaction.md](design/interaction.md#collections),
+[gnome-screens.md](design/gnome-screens.md#collections)):
+
+- [ ] `file-items` (large; after `edit-items`): the changes `file`, `unfile` and
+  `refile` of `PATCH /api/items`, and what `PATCH /api/collections/{id}/items` now
+  answers ([server.md](design/server.md#arranging-and-filing-many)), each measured at
+  100,000 items. Large for positions that an undo must put back exactly, and a move
+  between two collections in one write.
+- [ ] `arrange-collections` (medium; after `file-items`): `PATCH /api/collections`
+  with its `restore`, `POST /api/collections/delete`, and a collection's
+  `collection_count`.
+- [ ] `vm-filing` (large; after `file-items` and `vm-selection-edits`): filing a
+  selection and one item with its undo, the viewer's `file` and `unfile`, and an
+  order changed by hand in a grid, shown at once
+  ([core.md](design/core.md#collections)); their commands in the developer client.
+  Large for tiles that move before the library answers and go back when it refuses.
+- [ ] `vm-collections` (medium; after `arrange-collections`): a collection's commands
+  (`collection`, `rename_collection`, `move_collections` with its undo,
+  `delete_collections`) and the children's order changed by hand.
+- [ ] `vm-select-collections` (large; after `vm-collections` and `vm-filing`): the
+  selection that holds collections in the core's grid. Large for the state it shares
+  with the selection of items.
+- [ ] `gnome-collections-page` (large; after `vm-collections` and
+  `gnome-selection-actions`): the Collections page and the way to it, a collection's
+  menu in its three places, Rename, Delete and Move To with the chooser. Large because
+  it first confirms what [gnome-screens.md](design/gnome-screens.md#not-confirmed)
+  lists of `AdwSidebar`, the heading above all, and comes back to the owner where the
+  design does not hold.
+- [ ] `gnome-filing` (medium; after `gnome-collections-page`, `vm-filing` and
+  `gnome-selection-details`): Add to Collection… and Remove From Collection in the
+  action bar and the tile's menu, the Collections section of the details' editing
+  form, and their toasts with Undo.
+- [ ] `gnome-collections-drag` (large; after `gnome-filing`): dragging items and
+  collections, every target, resting to open, the Trash's row, files from outside
+  onto a collection, and reordering by drop and by key. Large because it first
+  confirms the drag source beside the rubber band, the drop between tiles and the
+  nested targets, and comes back to the owner where the design does not hold.
+- [ ] `gnome-select-collections` (medium; after `gnome-collections-drag` and
+  `vm-select-collections`): selecting folder tiles, their action bar, and dragging
+  several collections.
 
 What needs no such design:
 

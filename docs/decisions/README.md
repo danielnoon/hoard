@@ -126,7 +126,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0082](0082-one-trashed-item-can-be-deleted-for-good.md) | One trashed item can be deleted for good, by an admin, in the request itself | Accepted |
 | [0083](0083-how-the-gnome-app-acts-on-one-items-state.md) | How the GNOME app acts on one item's Inbox and Trash state | Accepted |
 | [0084](0084-hoard-gets-a-windows-client.md) | Hoard gets a Windows client, and more platforms stay possible | Accepted |
-| [0085](0085-the-windows-client-is-winui-3-in-c-sharp.md) | The Windows client is WinUI 3 in C#, over generated bindings, built only in CI | Accepted |
+| [0085](0085-the-windows-client-is-winui-3-in-c-sharp.md) | The Windows client is WinUI 3 in C#, over generated bindings, built only in CI | Accepted; a virtual machine for iterating is added by 0107 |
 | [0086](0086-the-windows-app-comes-from-the-microsoft-store.md) | The Windows app is an MSIX from the Microsoft Store, stays in the tray, and ships an LGPL ffmpeg | Accepted |
 | [0087](0087-how-the-windows-app-shows-media.md) | The Windows app decodes pictures in Rust and plays through FFmpegInteropX | Accepted |
 | [0088](0088-uniffi-upgrades-wait-for-both-generators.md) | UniFFI's version moves only when the Kotlin and C# generators both support it | Accepted |
@@ -144,10 +144,11 @@ What this makes easy, what it makes hard, what must be watched.
 | [0100](0100-the-server-copies-the-database-before-it-migrates.md) | The server copies the database before it migrates | Accepted |
 | [0101](0101-the-flatpak-remote-is-restored-against-a-record.md) | The Flatpak remote is restored from its address, against a record in the deployment | Accepted |
 | [0102](0102-ci-signs-the-android-release-on-a-tag.md) | CI signs the Android release when a `v*` tag is pushed, and it ships for `arm64-v8a` alone | Accepted |
-| [0103](0103-the-version-shown-comes-from-the-release-tag.md) | The version Hoard shows comes from its release tag, and any other build says `dev` | Accepted |
+| [0103](0103-the-version-shown-comes-from-the-release-tag.md) | The version Hoard shows comes from its release tag, and any other build says `dev` | Accepted; what it says of a mistyped tag and of a tag on an old tip is superseded by 0126 |
 | [0104](0104-android-repeats-a-read-on-a-dead-connection.md) | Android's HTTP client repeats a read once when its kept connection was dead; an exception to 0021 | Accepted |
 | [0105](0105-no-list-uses-a-cursor.md) | No list uses a cursor; changes what 0014 says of lists that are not grids | Accepted |
 | [0106](0106-a-scheduled-agent-merges-routine-dependabot-updates.md) | A scheduled agent merges Dependabot's routine `crates` and `gradle` groups; every other merge stays the owner's | Accepted |
+| [0107](0107-a-windows-virtual-machine-for-iterating.md) | A Windows virtual machine on the owner's computer, for iterating over SSH; CI's `windows` job stays the check | Accepted |
 | [0108](0108-a-selection-is-made-of-items.md) | A selection is made of items, not of positions | Accepted |
 | [0109](0109-the-cores-grid-holds-the-selection.md) | The core's grid holds the selection; changes 0015 | Accepted |
 | [0110](0110-a-change-over-many-items-is-one-request-and-one-write.md) | A change over many items is one request and one write | Accepted |
@@ -166,3 +167,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0123](0123-title-and-description-are-not-edited-over-a-selection.md) | Title and Description are not edited over a selection | Accepted |
 | [0124](0124-typed-text-over-a-selection-is-saved-by-a-button-on-its-row.md) | Typed text over a selection is saved by a button on its row | Accepted |
 | [0125](0125-edits-over-a-selection-are-designed-in-a-slice-of-their-own.md) | Tags and field values over a selection are designed in a slice of their own | Accepted |
+| [0126](0126-the-repositorys-rules-bind-the-owner-too.md) | The repository's rules bind the owner too, and a release tag stays | Accepted |

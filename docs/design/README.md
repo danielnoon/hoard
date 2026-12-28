@@ -71,6 +71,5 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 | How the server on Windows is told to stop, and its pipe; which networks the Windows firewall rules cover | `server-on-windows` and `spike-windows-package`, M3 ([windows.md](windows.md#open)) |
 | What happens when an app and a library are of different versions, now that the Store updates a friend's app by itself and the Flatpak remote updates a desktop's library ahead of the phone's app | Not scheduled; before the first release to friends ([windows.md](windows.md#open), [tooling.md](tooling.md#the-flatpak-remote)) |
 | Whether a library should outlive the desktop app that hosts it | Not scheduled (issue #322) |
-| How a session checks Windows code before it pushes | The owner, with `server-on-windows` ([windows.md](windows.md#building-and-checking)) |
 | What the Windows app's grid and player look like, beyond the intended look that is drawn | `spike-windows-grid` and `spike-windows-playback`, M3 ([windows-screens.md](windows-screens.md#what-the-spikes-may-change)) |
 | Other languages: a file per locale, plural rules, how a translator works | Not scheduled ([strings.md](strings.md#open), issue #22) |

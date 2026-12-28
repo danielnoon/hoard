@@ -63,34 +63,26 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends flatpak ostree
-      # github.sha is main's tip. Pull requests merge by merge commit, so main's own past
-      # tips are its first parents. A commit of a merged branch is behind main too, but
-      # main never was it, and it may hold what the branch took back before it merged.
+      # github.sha is main's tip.
       - name: Check that the commit was a tip of main
-        run: |
-          tips=$(git rev-list --first-parent "$GITHUB_SHA")
-          if ! grep -qxF "$HEAD_SHA" <<<"$tips"; then
-            echo "::error::$HEAD_SHA was never a tip of main"
-            exit 1
-          fi
-      # Anything but main must be a tag that is at the run's commit now. The name comes
-      # through the environment, never written into the script.
+        run: .github/scripts/release-guard.sh tip "$HEAD_SHA" "$GITHUB_SHA"
+      # Anything but main must be a release's tag that is at the run's commit now. The
+      # name comes through the environment, never written into the script. The two
+      # variables are set on the command, because `env:` cannot override GitHub's own.
       - name: Decide which branch this publishes
         id: target
         env:
-          NAME: ${{ github.event.workflow_run.head_branch }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
         run: |
-          if [ "$NAME" = main ]; then
+          if [ "$TAG" = main ]; then
             branch=main
           else
-            if ! [[ $NAME =~ ^v[A-Za-z0-9._-]+$ ]]; then
-              echo "::error::neither main nor a tag this publishes"
-              exit 1
-            fi
+            version=$(GITHUB_REF_TYPE=tag GITHUB_REF_NAME="$TAG" .github/scripts/version.sh name)
+            echo "version=$version" | tee -a "$GITHUB_OUTPUT"
             # The commit the tag names, for an annotated tag too.
-            commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$NAME" --jq .sha)
+            commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
             if [ "$commit" != "$HEAD_SHA" ]; then
-              echo "::error::the tag $NAME is at $commit, not at $HEAD_SHA"
+              echo "::error::the tag $TAG is at $commit, not at $HEAD_SHA"
               exit 1
             fi
             branch=stable
@@ -105,6 +97,14 @@ jobs:
       # Before the key is there: this reads what the build made.
       - name: Import the bundle
         run: .github/scripts/flatpak-remote.sh import "$RUNNER_TEMP"/bundle/*.flatpak "$RUNNER_TEMP/build"
+      # Also before the key. A tag's run uses the workflow of the commit it names, so an
+      # old commit's run may not have given its build the tag's version. What `main`
+      # publishes is no release.
+      - name: Check that the bundle carries the tag's version
+        if: steps.target.outputs.branch != 'main'
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
+        run: .github/scripts/release-guard.sh flatpak "$VERSION" "$RUNNER_TEMP/build"
       - name: Read the address of the site
         id: address
         run: |

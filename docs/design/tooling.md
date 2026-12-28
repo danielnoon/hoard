@@ -210,7 +210,8 @@ Designed on 2026-12-23 and not built ([windows.md](windows.md#building-and-check
 which says what the job runs and from which slice). What the first Windows slice,
 `server-on-windows`, puts in place, and the slices after it add to:
 
-- **Nothing Windows is built on the owner's machine.** WinUI 3 builds only on Windows
+- **Windows code is built on Windows**: in CI's `windows` job, which is the check, and
+  for iteration in [the virtual machine](#the-windows-virtual-machine). WinUI 3 builds only on Windows
   and does not run under Wine or Proton, and the Rust parts are not cross-compiled from
   Linux with cargo-xwin. The `windows` job builds, tests and packages
   ([below](#ci)); a session reads its run, as it reads the check's. Whether a session
@@ -300,6 +301,86 @@ unchanged. A pull request's screenshots and "Not verified" are written as before
 - Seen on 2026-12-17 (`dev-seed`), with the debug server: `hoard-dev seed` commits its
   42 items in about 16 s, and the server makes them ready (thumbnails) over about 100 s
   more; `seed --reset` waits for that before it empties the library.
+
+#### The Windows virtual machine
+
+A Windows 11 virtual machine on the owner's computer lets a session build and test
+Windows code in minutes, without a CI run for each try
+([decision 0107](../decisions/0107-a-windows-virtual-machine-for-iterating.md)). Like the
+development copy it is for iteration, **never evidence**: what a slice claims works on
+Windows is shown by CI's `windows` job, and "Done means evidence" in `AGENTS.md` is
+unchanged.
+
+**Designed on 2026-12-28 and not built.** The `windows-vm` slice builds it; until then a
+session works through CI. Only what is marked seen below has run.
+
+- **It runs in the session container**, under the container's QEMU with KVM, as the
+  development copy runs there; nothing is installed on the host and it needs no
+  `distrobox-host-exec`. Seen on 2026-12-28: the container has QEMU 11.0.3, OVMF 2026.05
+  and `/dev/kvm`, and a machine with UEFI firmware started there with KVM on, listened
+  on a port forwarded from 127.0.0.1 and answered QMP. The container has no `swtpm`,
+  which Windows 11's TPM 2.0 needs; installing it there is asked of the owner in the
+  slice's plan. GNOME Boxes, a Flatpak on the host, is not used.
+- **Its size**: 4 of the computer's 12 cores, 8 of its 31 GB of memory, and a 64 GB
+  disk, Windows 11's minimum, in an image that grows as it fills and gives freed blocks
+  back. The snapshot is kept in the same file, which can therefore pass 64 GB; `status`
+  prints its size. Its files are in `~/.local/share/hoard-windows-vm/`, outside every worktree: the disk, the
+  firmware's variables, the TPM's state, the key pair, the lock and QEMU's sockets.
+- **What is the owner's**: the Windows image and its licence (Microsoft's Windows 11
+  ISO, owner's choice, 2026-12-28), installing Windows, the account and its password,
+  and putting the machine's public key among the account's authorized keys. A session
+  does none of them. The key pair is made by the command, during the owner's steps. No password and no private key is written into the repository, a
+  log or a message. The slice writes the owner's steps.
+- **A session reaches it over SSH**: Windows' own OpenSSH server, its port 22 forwarded
+  from `127.0.0.1:2222` and from no other address, by QEMU's user networking. The
+  container shares the computer's network (seen 2026-12-28), so any program on the
+  computer can reach that port, and needs the key. Password sign-in is turned off; the key pair is
+  for this machine alone and the commands pass it themselves, so the owner's `~/.ssh` is
+  not changed. The guest reaches the internet, which rustup and cargo need.
+- **Code reaches it by `git push`** over that connection (owner's choice, 2026-12-28),
+  into a repository on the machine's own disk, followed by the uncommitted changes to
+  tracked files. Untracked and ignored files are never sent. Unpushed work can be tried, the machine holds no GitHub credentials, and
+  Windows' build output never lands in a worktree.
+- **Its toolchain follows the `windows` job's**: Visual Studio Build Tools 2022 with the
+  C++ workload and the Windows 11 SDK (the runner has Visual Studio Enterprise 2022
+  17.14, read 2026-12-28), rustup with the toolchain `rust-toolchain.toml` pins, Git, and
+  the nasm and ffmpeg the job pins once `server-on-windows` has brought the job. A PowerShell script in the repository installs
+  them unattended; each download is named to the owner in the slice's plan. Microsoft's
+  download page (read 2026-12-28) asks for a Visual Studio licence for Build Tools
+  except to build open-source dependencies: accepting its terms is the owner's. It
+  differs from the runner all the same: Windows 11 where the runner is Windows Server
+  2025, and Build Tools where the runner has Enterprise.
+
+`cargo xtask windows-vm` is how a session uses it:
+
+| Command | Does |
+|---|---|
+| `status` | Says which holds: absent (no disk image), off, starting, ready, or in use and by which worktree |
+| `start` | Starts the machine without a window and returns once its SSH server answers. With `--window`, and the owner's leave, its screen shows on the owner's desktop |
+| `run -- <command>` | Takes the lock, starts the machine if it is off, sends the worktree, and runs the command in it, with a time limit |
+| `stop` | Asks Windows to shut down, and waits for QEMU to exit. Refused while a `run` holds the lock |
+| `reset` | With the machine off and the lock free, returns its disk to the snapshot taken after provisioning |
+
+The rules:
+
+- **One session at a time.** `run` holds a lock for as long as its command runs; a second
+  `run` is refused and told which worktree holds it.
+- **It is one build.** A run in the machine counts as the session's one build at a time,
+  never beside a build of the same session in the container, and the machine counts
+  among the sessions building at once.
+- **Runs are aimed**: named crates, never `--workspace`, which does not build on
+  Windows ([above](#windows)).
+- **Off when unused.** The session that started it stops it when it is done, which gives
+  its memory back.
+- **Absent means CI.** When `status` says absent, or the command does not exist yet, the
+  session pushes and reads the `windows` job as before. It does not create the machine:
+  that begins with the owner's steps.
+- **`reset` when it misbehaves.** The snapshot holds the provisioned toolchain and no
+  build output, so the next build is a full one.
+- **A look at the app** in it is the owner's eyes. This is the virtual machine
+  [windows.md](windows.md#who-it-is-for) says the owner tests in: its window shows on
+  the owner's desktop with the owner's leave, as the development copy's does, it draws in software,
+  and playback is judged on the real machine ([windows.md](windows.md#who-it-is-for)).
 
 ## The check command
 
@@ -475,13 +556,13 @@ not cancel each other: the concurrency group of a push is its ref and its commit
 
 | Job | Runs | Does |
 |---|---|---|
-| `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main`. Tests [the version script](#the-version-a-build-shows) and fails the run for a tag that is not a release |
+| `changes` | Always | Feeds the changed paths to `.github/scripts/changed-areas.sh`, which decides which optional jobs are needed, and decides whether the run is given `--for-main`. Tests [the version script](#the-version-a-build-shows) and [the check that a commit was a tip of `main`](#what-a-release-must-pass), and fails the run for a tag that is not a release |
 | `check` | Always | `cargo xtask check --for-main --skip deny --skip android` (without `--for-main` on a draft pull request), with the build cached, in an `ubuntu:26.10` container pinned by digest and pulled through `mirror.gcr.io`, with the GTK, libadwaita, GStreamer and glycin development packages ([Flatpak](#flatpak)) and `dbus-daemon` ([Build environment](#build-environment)) |
 | `deny` | Always | The `deny` step's command, run by cargo-deny's release binary at the version `CARGO_DENY_VERSION` names, against the same `deny.toml` |
-| `android` | When `changes` says so | `cargo xtask android`: builds the debug and release APKs, checks each for 16 KB page size, and runs the HTTP contract suite on the JVM. Fails unless the release APK's `versionName` and `versionCode`, read with `aapt2`, are [the run's](#the-version-a-build-shows). Then tests [the signing script](#signing-the-android-release) on the release APK with a throwaway key, and uploads the unsigned APK and its `mapping.txt` as the run artifact `hoard-android-unsigned`. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
+| `android` | When `changes` says so | `cargo xtask android`: builds the debug and release APKs, checks each for 16 KB page size, and runs the HTTP contract suite on the JVM. Fails unless the release APK carries [the run's version](#the-version-a-build-shows), and tests [the check that says so](#what-a-release-must-pass). Then tests [the signing script](#signing-the-android-release) on the release APK with a throwaway key, and uploads the unsigned APK and its `mapping.txt` as the run artifact `hoard-android-unsigned`. Gradle and its plugins are fetched in a step before, tried three times; nothing that builds or tests is retried |
 | `flatpak-sources` | When `changes` says `gnome` | `cargo xtask flatpak-sources`, uploaded as a run artifact |
 | `flatpak` | When `changes` says `gnome` | Builds `flatpak/dev.beaw.Hoard.yml` offline in the pinned GNOME 51 image, fails unless `hoard-gnome` and `hoard-server` are in `/app/bin`, fails unless `hoard-server --version` inside the build shows [the run's version](#the-version-a-build-shows), and uploads the bundle as a run artifact |
-| `flatpak-remote` | When `changes` says `gnome` | Runs `.github/scripts/test-flatpak-remote.sh` with that bundle, on the plain runner: publishes to a web server on the runner with a key made for the run, and installs and updates from it ([the Flatpak remote](#the-flatpak-remote)) |
+| `flatpak-remote` | When `changes` says `gnome` | Runs `.github/scripts/test-flatpak-remote.sh` with that bundle, on the plain runner: publishes to a web server on the runner with a key made for the run, and installs and updates from it ([the Flatpak remote](#the-flatpak-remote)). Fails unless the bundle carries [the run's version](#the-version-a-build-shows), and tests [the check that says so](#what-a-release-must-pass) |
 | `ci` | Always, last | Fails if any job above failed or was cancelled; a skipped job counts as passing |
 
 `check`, `deny` and `android` together are exactly `cargo xtask check --for-main`, on
@@ -527,7 +608,9 @@ jobs write over it in their checkouts before they build; the `check` job does no
 nothing it makes is shipped. All three builds read the file, the Flatpak's included, whose
 sandbox gets the source tree but no environment: the crates through `hoard_api::VERSION`,
 and the Android app's Gradle build ([android.md](android.md#building-the-core-in)). The
-crates' own version in `Cargo.toml` is not shown anywhere.
+crates' own version in `Cargo.toml` is not shown anywhere. The Flatpak also installs the
+file, as `/app/share/hoard/VERSION`, so that its version can be read without running it
+(owner's choice, 2026-12-28); the APK states its own.
 
 `.github/scripts/version.sh` holds the rule, and `test-version.sh` tests it:
 
@@ -541,6 +624,36 @@ crates' own version in `Cargo.toml` is not shown anywhere.
 There are no pre-release tags. Nothing refuses a tag lower than the last release's: a
 phone refuses to install such an APK over a newer one by itself. The tag's name reaches
 the script through `GITHUB_REF_NAME` alone, never through an expression in a script.
+
+#### What a release must pass
+
+A tag's CI run uses the workflow of the commit it names, so an old commit's run may check
+no version. The two workflows that hold a signing key therefore check for themselves,
+with `main`'s copy of the scripts and before the step that is given the key. Each check
+that does not pass fails the job:
+
+| Check | [Signing the APK](#signing-the-android-release) | [Publishing `stable`](#the-flatpak-remote) |
+|---|---|---|
+| The tag is a release's, by `version.sh` | Yes | Yes |
+| The commit is or was the tip of `main`: `release-guard.sh tip` | Yes | Yes, and for `main` too |
+| The build carries the tag's version | `release-guard.sh apk`: `versionName` and `versionCode`, read with `aapt2` | `release-guard.sh flatpak`: the version file, read with `ostree` |
+
+`.github/scripts/release-guard.sh` reads the builds as data and runs nothing of them. What
+is missing, empty or unreadable is refused. So `v0.1.0`, whose APK says 0.0.0, is refused
+by both workflows, and `v0.2.0` by the publishing one, because its bundle was built before
+the Flatpak held the file; both were published before these checks. What `main` publishes
+to the branch `main` is no release, and its version is not checked.
+
+This holds for a signing or publishing run that a CI run starts, a rerun of an old CI run
+included. Rerunning an old run of either workflow itself uses that run's own copy of the
+workflow, which for a run from before these checks has none of the version. GitHub allows
+it for 30 days, and it can only handle the same build again (GitHub's documented behaviour,
+not tried).
+
+`.github/scripts/test-release-guard.sh` tests it: `tip` on a repository it makes, `apk` and
+`flatpak` on the builds of the CI run, each with the run's version and with another. The
+two workflows run only from `main`, so CI does not run them. **Not yet seen refusing a
+tag** (2026-12-28).
 
 ### The Flatpak remote
 
@@ -588,11 +701,11 @@ both branches verify, and Flatpak finds `stable` through `hoard.flatpakrepo`.
   workflow from the copy of its file on `main`, with `main` as its ref, whatever commit
   the finished run was of. It goes on only when that run passed, was of a push in this
   repository, and was named `main` or `v...`. The name alone proves nothing, since a tag
-  can be called `main` and a branch `v1`. So two checks come before the key is read:
+  can be called `main` and a branch `v1`. So these checks come before the key is read:
   the run's commit must have been a tip of `main`: `main` as it is or as an earlier pull
   request's merge left it (`git rev-list --first-parent`); and a run not named `main` must
-  be named `v` followed by letters, digits and `._-`, the names the
-  [Android release](#signing-the-android-release) admits, and GitHub must give the run's
+  be named like a release's tag, its bundle must carry that version
+  ([what a release must pass](#what-a-release-must-pass)), and GitHub must give the run's
   commit for the tag of that name (`commits/refs/tags/<tag>`, which gives the commit for an
   annotated tag too; tried on 2026-12-24). A run named `main` publishes `main`, one that
   passes the tag's check publishes `stable`. So a commit of a merged branch, although
@@ -711,7 +824,8 @@ environment's and not the repository's. The key's fingerprint is
    The last line prints the fingerprint, which is public. Move
    `~/hoard-flatpak-key.asc` to offline storage and delete it and the temporary home.
 
-A rule set that keeps `v*` tags from being moved or deleted is theirs to add.
+The rule set that keeps `v*` tags from being moved or deleted is step 3 of
+[the owner's steps for the repository's rules](#the-owners-steps-for-the-repositorys-rules).
 
 #### Starting the remote again
 
@@ -758,9 +872,9 @@ is a tag on a commit that is or was `main`'s tip. The owner makes it with a GitH
 release, whose form creates the tag and writes the notes, and whose page then gets
 [the release's files](#the-releases-files); `git tag v<X.Y.Z> <commit>` and
 `git push origin v<X.Y.Z>` do the same without a page. CI fails a tag of any other shape, and the number becomes
-[the version the apps and the server show](#the-version-a-build-shows). The commit must hold
-`.github/scripts/version.sh`: a tag's run uses the workflow of the commit it names, so a tag
-on an older tip is not checked, and would be signed and published showing 0.0.0.
+[the version the apps and the server show](#the-version-a-build-shows). A tag on a tip of
+`main` too old to build that version is refused
+([what a release must pass](#what-a-release-must-pass)).
 
 **Seen on 2026-12-25:** the first signing run, for `v0.1.0` at 4a3ddd1f (run 51753877503).
 It started from the tag's CI run, read the environment's secrets, signed with the
@@ -777,9 +891,10 @@ paired again.
   the job fails before the key is read. A commit of a merged branch is refused, although
   `main` holds it as an ancestor: the branch may have taken back what that commit did before
   it merged. Rerunning a tag's CI run, once it passes, signs again.
-- **The tag's name** is in the APK's file name, so it may hold letters, digits, `.`, `_`
-  and `-` only. Any other fails the job, also before the key is read. More than three tags
-  pushed at once start nothing: GitHub makes no event for them.
+- **The tag and the APK.** The tag must be a release's, `vX.Y.Z`, and the APK must carry that
+  version ([what a release must pass](#what-a-release-must-pass)). Otherwise the job fails,
+  also before the key is read. The tag's name is in the signed APK's file name. More than
+  three tags pushed at once start nothing: GitHub makes no event for them.
 - **What is signed** is the APK the tag's own CI run uploaded. The job treats it as data and
   runs no code of the build.
 - **The script**, `.github/scripts/sign-apk.sh`, signs with the newest released `apksigner`
@@ -808,7 +923,7 @@ paired again.
   own and pinned to a full commit hash, which GitHub's documentation advises.
 - **What this rests on.** `main`'s protection: whoever can merge a changed signing workflow
   can read the key, and an administrator can lift the rules. And push access: whoever can
-  push a tag can have any past tip of `main` signed.
+  push a tag can have any past tip of `main` signed whose build carries the tag's version.
 - **No cache on a tag.** GitHub keeps a cache under the tag's name. A tag pushed on another
   commit and then moved to `main` would restore what the first run saved, and code that was
   never on `main` could be signed. So no job of CI restores or saves a cache on a tag:
@@ -850,9 +965,10 @@ it once the signing job has passed (owner's choices, 2026-12-28):
   names no environment. It checks nothing out, runs two of GitHub's own actions, pinned,
   `gh` and `curl`, and treats the files it fetches as data. It runs only after the signing job, so only for a tag whose commit was a tip of
   `main`, and it checks again that the tag still names the run's commit.
-- **Not yet seen working** (2026-12-28): no tag has been pushed since the job was added.
-  If the repository turns on immutable releases, a published release takes no more
-  files, and the job would have to make the release itself.
+- **Seen on 2026-12-28:** the signing run of `v0.2.0` (run 52251446193) attached all three
+  files to its release.
+- **Immutable releases.** If the repository turns them on, a published release takes no
+  more files, and the job would have to make the release itself.
 
 #### The owner's steps for the Android key
 
@@ -978,8 +1094,9 @@ toolchain is one dependency, so a new compiler always arrives on its own, as
 left for the next run (Dependabot's default cooldown). Security updates arrive as soon
 as an advisory has a fix, outside the schedule; the groups apply to version updates only
 (`applies-to` is left at its default), so each security update is a pull request of its
-own. UniFFI is left out of the crates' group, so even its patch updates arrive alone
-(see [below](#pull-requests-that-need-more-than-a-merge)).
+own. The first run, on 2026-12-26, opened six pull requests, #368 to #373. UniFFI is left
+out of the crates' group, so even its patch updates arrive alone (see
+[below](#pull-requests-that-need-more-than-a-merge)).
 
 **A refused file stops everything.** One value Dependabot does not accept in
 `dependabot.yml` stops every ecosystem. Dependabot checks the file on a pull request that
@@ -994,13 +1111,15 @@ rewrites `distributionUrl` and `distributionSha256Sum` in `gradle-wrapper.proper
 taking the checksum Gradle publishes for the new distribution; every other line of the
 file is kept. Read in dependabot-core's source on 2026-12-08 (its Gradle
 `requirements_updater.rb` and `wrapper/properties_reconciler.rb`); the documentation
-says only that the wrapper files are updated. Not yet seen working: the `wrapper` task
+says only that the wrapper files are updated. Seen on 2026-12-26: #373
+took the wrapper to 9.9.4 with its new checksum. It changed neither the scripts nor the
+jar, so it does not show whether the `wrapper` task ran. That task
 configures the Android build in Dependabot's copy of `android/`, which has no Android SDK
 and no Rust workspace beside it, and when it fails Dependabot leaves the files as they
-were. If the first wrapper update arrives without the new checksum, or does not arrive,
-bump it by hand: `./gradlew wrapper --gradle-version <version>
+were. If a wrapper update arrives without the new checksum, bump
+it by hand: `./gradlew wrapper --gradle-version <version>
 --gradle-distribution-sha256-sum <checksum>` in `android/`, with the checksum Gradle
-publishes beside the distribution, and record here that Dependabot does not.
+publishes beside the distribution.
 
 Its pull requests go through the protected `main` like any other: CI runs on them (with a
 read-only token and no Actions secrets, which CI does not need). The owner merges them,
@@ -1086,7 +1205,8 @@ checked. A Dependabot pull request does not update them; the hygiene pass does.
 
 `github.com/danielnoon/hoard`, public.
 
-`main` is protected, and the rules apply to administrators too:
+`main` is protected, and the rules apply to administrators too, once the owner has done
+step 1 [below](#the-owners-steps-for-the-repositorys-rules):
 
 - Changes arrive only through pull requests.
 - The `ci` check must pass, on a branch that is up to date with `main` (owner's choice,
@@ -1097,3 +1217,54 @@ checked. A Dependabot pull request does not update them; the hygiene pass does.
 
 Pull requests land as **merge commits**; squash and rebase merging are disabled
 ([decision 0007](../decisions/0007-merge-commits.md)). The branch is deleted on merge.
+
+Once the owner has done step 3 [below](#the-owners-steps-for-the-repositorys-rules), a tag
+`v*` stays where it was pushed: a rule set lets nobody move or delete one. A mistyped tag
+stays, and the release takes the next number. Once step 2 is done, the environments that
+hold the signing keys, `android-release` and `github-pages`, give administrators no way past
+their rules. They ask for no approval: a pushed tag is what asks for a signature
+([decision 0126](../decisions/0126-the-repositorys-rules-bind-the-owner-too.md)).
+
+#### The owner's steps for the repository's rules
+
+Once, by the owner. No session changes these settings. **Not yet done** (2026-12-28): until
+then an administrator can push to `main` past its rules, both environments let an
+administrator bypass theirs, and a tag can be moved and deleted.
+
+1. Bind administrators to `main`'s protection:
+
+   ```sh
+   gh api --method POST repos/danielnoon/hoard/branches/main/protection/enforce_admins
+   ```
+
+2. On GitHub, under Settings, Environments, open `android-release`, clear "Allow
+   administrators to bypass configured protection rules" and press "Save protection rules".
+   Do the same for `github-pages`. GitHub's documentation names no API for this
+   (2026-12-28).
+3. Last, because no tag can be deleted afterwards, keep the release tags where they are:
+
+   ```sh
+   gh api --method POST repos/danielnoon/hoard/rulesets --input - <<'JSON'
+   {
+     "name": "Release tags stay",
+     "target": "tag",
+     "enforcement": "active",
+     "bypass_actors": [],
+     "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+     "rules": [{"type": "update"}, {"type": "deletion"}, {"type": "non_fast_forward"}]
+   }
+   JSON
+   ```
+
+4. See what is set. The first prints `true`, the second `false` for both environments, the
+   third the rule set as `active`:
+
+   ```sh
+   gh api repos/danielnoon/hoard/branches/main/protection --jq .enforce_admins.enabled
+   gh api repos/danielnoon/hoard/environments \
+     --jq '.environments[] | "\(.name) \(.can_admins_bypass)"'
+   gh api repos/danielnoon/hoard/rulesets --jq '.[] | "\(.name) \(.enforcement)"'
+   ```
+
+An administrator can still take any of these rules away again: they stop a slip and a
+session that does not set out to lift them.

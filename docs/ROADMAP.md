@@ -83,6 +83,7 @@ in its own session; how many run at once is the owner's call.
 | `backlog-gnome` | `gnome-viewer-points`, `gnome-grid-points`, `gnome-uploads-points` | `backlog-core` |
 | `backlog-android` | `android-connection`, `android-viewer-points`, `android-frame-points`, `android-tests` | `backlog-core` |
 | `backlog-tooling` | `release-guards` | nothing |
+| `windows-vm` | `windows-vm` | nothing |
 | `backlog-catalog` | `catalog-wording` | `backlog-gnome`, `backlog-android` |
 
 ### GNOME complete
@@ -235,6 +236,11 @@ screens' design, was approved on 2026-12-24.
   ([windows.md](design/windows.md#building-the-core-in)).
 - [ ] `spike-windows-grid` (large; after `spike-windows-bindings`): 100,000 tiles in
   `ItemsView` with pictures decoded in Rust, measured on the owner's Windows machine.
+- [ ] `windows-vm` (medium): `cargo xtask windows-vm` and the script that provisions
+  [the Windows virtual machine](design/tooling.md#the-windows-virtual-machine), tried
+  against a machine the owner installs at the slice's start, to the steps the slice
+  writes; a crate's tests run in it from a worktree with unpushed work
+  ([decision 0107](decisions/0107-a-windows-virtual-machine-for-iterating.md)).
 
 A spike's programs are thrown away; the CI job, the cargo-deny target and what each
 spike writes into [windows.md](design/windows.md) are kept.
@@ -291,7 +297,7 @@ plan. Its plan settles the design questions those issues raise with the owner fi
   #216, #261, #291, #352 and #365.
 - [ ] `android-tests` (medium; after `android-frame-points`): host tests of the view models,
   and the viewer test that fails now and then. Takes issues #287 and #355.
-- [ ] `release-guards` (large): signing and publishing refuse a tag whose build does not
+- [x] `release-guards` (large): signing and publishing refuse a tag whose build does not
   carry its version, and the owner sees Dependabot run. Large for who can reach the signing
   keys, which is a security check. Takes issues #361 and #366.
 - [ ] `catalog-wording` (medium): digits grouped in counts, one

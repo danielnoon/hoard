@@ -110,8 +110,14 @@ Owner, 2026-12-28, written into server.md, "Jobs":
 
 ## State
 
-Approved by the owner, 2026-12-28. All four steps are built.
+Approved by the owner, 2026-12-28. Built: 49c1c197, 573c7aa3, f4870f8c.
+Orchestrator: acceptance checks read against the tests and code, scope and documents
+compared (steps 1, 3 and 4 of finish-slice done; no decision record needed). CI on
+f4870f8c is run 52406369153. The review is running on that commit.
+
+Not verified: `convert` hashing before the pin has no test; no timing with a large file;
+the production grace of 3 s is not exercised.
 
 ## Next step
 
-The orchestrator checks and reviews the slice.
+Take the review's findings, then close.

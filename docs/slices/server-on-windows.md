@@ -311,10 +311,17 @@ first check; one that is not allowed comes back as a question.
 
 Approved by the owner, 2026-12-28.
 
-Planned, 2026-12-28. Nothing is built. No Windows behaviour above has been observed: it is
-from Hoard's code, the sources of tokio 1.55.0, mio 1.2.5 and Rust 1.101.0's standard
-library, and knowledge of Windows.
+Steps 1 to 4 are written (2026-12-28): the endpoint's seam, stopping by closed input, the
+system's calls in `platform`, and the crate `hoard-pipe`. On Linux the server's tests pass
+with them. `hoard-pipe` and `local_endpoint/windows.rs` are type-checked at most; no Windows
+behaviour has been observed.
+
+Differs from the plan:
+
+- The tests that wait for a listener to close wait for its `accepted` count to end, not for
+  a failed attempt to open: a pipe that is busy and one closed under a client look alike.
+- `hoard-pipe` also depends on `tracing`, already in the workspace, for what `accept` logs.
 
 ## Next step
 
-The implementer begins at step 1.
+Port the unit tests (step 7), then ffmpeg (6), CI (8), and the first push.

@@ -1333,6 +1333,16 @@ name = "hoard-import-wtag"
 version = "0.0.0"
 
 [[package]]
+name = "hoard-pipe"
+version = "0.0.0"
+dependencies = [
+ "blake3",
+ "tokio",
+ "tracing",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "hoard-query"
 version = "0.0.0"
 dependencies = [
@@ -1350,6 +1360,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "hoard-api",
+ "hoard-pipe",
  "hoard-query",
  "http-body-util",
  "hyper",
@@ -1372,6 +1383,7 @@ dependencies = [
  "utoipa",
  "utoipa-axum",
  "uuid",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

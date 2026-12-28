@@ -10,6 +10,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use hoard_server::blobs::BlobId;
+use hoard_server::local_endpoint;
 use hoard_server::thumbnails::Size;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
@@ -17,7 +18,6 @@ use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
 use support::{Reply, Scratch, TestServer};
-use tokio::net::UnixStream;
 
 const OFFSET_TYPE: &str = "application/offset+octet-stream";
 
@@ -69,7 +69,7 @@ async fn raw(
     headers: &[(&str, &str)],
     body: Vec<u8>,
 ) -> Reply {
-    let stream = UnixStream::connect(server.socket()).await.unwrap();
+    let stream = local_endpoint::connect(server.socket()).await.unwrap();
     let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
         .unwrap();

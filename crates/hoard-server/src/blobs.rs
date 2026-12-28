@@ -13,10 +13,9 @@
 //! and moved back or deleted later (decision 0074).
 
 use std::fmt;
-use std::fs::{self, DirBuilder, File, Permissions};
+use std::fs::{self, File};
 use std::io::{self, Read, SeekFrom, Write as _};
 use std::ops::Range;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
@@ -26,6 +25,8 @@ use std::time::{Duration, SystemTime};
 
 use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, watch};
+
+use crate::platform::{self, sync_dir};
 
 /// The directory of blobs inside the library directory.
 const BLOBS_DIR: &str = "blobs";
@@ -40,10 +41,6 @@ const TMP_DIR: &str = "tmp";
 const HELD: &str = "held";
 /// How long a held blob is kept, from the moment it was moved to `held/`.
 pub const HELD_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
-/// A stored blob is never written again.
-const BLOB_MODE: u32 = 0o400;
-/// Folders are for this user only, like the library directory.
-const DIR_MODE: u32 = 0o700;
 /// What the copy that adopting falls back on reads at a time.
 const COPY_BUFFER: usize = 256 * 1024;
 
@@ -280,9 +277,8 @@ impl Inner {
         let stored = self.blob_path(id);
         // Stamped, durably, while still in its folder, so that no file is ever in `held/`
         // with the old time a failure between moving and stamping would leave, which the
-        // expiry would take at once. Its owner may set the time of a read-only file
-        // through a read-only handle.
-        let file = match File::open(&stored) {
+        // expiry would take at once.
+        let file = match platform::open_to_sync(&stored) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(error) => return Err(error),
@@ -365,8 +361,9 @@ impl Inner {
     /// `source` must be on the same filesystem as the store; otherwise this fails with
     /// [`io::ErrorKind::CrossesDevices`], the one error [`Inner::adopt`] falls back on.
     fn place(&self, source: &Path, id: &BlobId) -> io::Result<()> {
-        let file = File::open(source)?;
-        file.set_permissions(Permissions::from_mode(BLOB_MODE))?;
+        let file = platform::open_to_sync(source)?;
+        // A stored blob is never written again.
+        platform::make_read_only(&file)?;
         file.sync_all()?;
         drop(file);
         let destination = self.blob_path(id);
@@ -396,7 +393,7 @@ impl Inner {
     /// mode included, unless the blob was already moved in.
     fn adopt(&self, source: &Path) -> io::Result<Stored> {
         let metadata = fs::symlink_metadata(source)?;
-        if !metadata.is_file() || metadata.nlink() != 1 {
+        if !metadata.is_file() || !platform::has_one_name(source, &metadata)? {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
@@ -472,11 +469,6 @@ impl Inner {
     }
 }
 
-/// Makes what was created, renamed or removed in `dir` durable.
-fn sync_dir(dir: &Path) -> io::Result<()> {
-    File::open(dir)?.sync_all()
-}
-
 /// Runs blocking file work off the async threads. A panic in it resumes in the caller.
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> io::Result<T> + Send + 'static,
@@ -513,11 +505,8 @@ impl BlobStore {
         // One system call, made here and not on a blocking thread, so that a future dropped
         // mid-way cannot leave a staging file that no writer owns.
         let temp = self.inner.new_temp();
-        let file = File::options()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temp)?;
+        let file =
+            platform::private_file(File::options().write(true).create_new(true)).open(&temp)?;
         Ok(BlobWriter {
             store: self.clone(),
             temp: Some(temp),
@@ -723,15 +712,7 @@ fn open_folders(library: &Path, inner: &Inner) -> Result<(), (PathBuf, io::Error
     fn at<T>(path: &Path, result: io::Result<T>) -> Result<T, (PathBuf, io::Error)> {
         result.map_err(|error| (path.to_owned(), error))
     }
-    let make = |path: &Path| {
-        at(
-            path,
-            DirBuilder::new()
-                .recursive(true)
-                .mode(DIR_MODE)
-                .create(path),
-        )
-    };
+    let make = |path: &Path| at(path, platform::private_dir(path));
     let temp = inner.temp_dir();
     let algorithm = inner.root.join(ALGORITHM);
     let held = inner.held_dir();
@@ -910,6 +891,7 @@ impl AsyncRead for BlobRange {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::Permissions;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::sync::Arc;
 

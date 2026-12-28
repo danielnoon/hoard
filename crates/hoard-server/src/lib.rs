@@ -21,6 +21,7 @@ pub mod library;
 pub mod local_endpoint;
 pub mod names;
 pub mod network;
+mod platform;
 pub mod probe;
 pub mod purge;
 pub mod reconcile;
@@ -162,9 +163,16 @@ impl Server {
         sweep_and_prune(&uploads, &database, accounts::now()).await;
         let socket = match &options.socket {
             Some(socket) => socket.clone(),
-            None => library.default_socket(),
+            None => local_endpoint::default_path(library.root()).map_err(|source| {
+                StartError::Endpoint(EndpointError::Io {
+                    path: library.root().to_owned(),
+                    source,
+                })
+            })?,
         };
-        let listener = LocalListener::bind(&socket).map_err(StartError::Endpoint)?;
+        let listener = LocalListener::bind(&socket)
+            .await
+            .map_err(StartError::Endpoint)?;
         let sharing = Sharing::new(options.port);
         if let Some(addresses) = &options.fixed_addresses {
             sharing.fix_addresses(addresses.clone());
@@ -517,20 +525,14 @@ fn sqlite_cannot_write(
 }
 
 /// Whether the permissions of the database's directory, or of one of the files SQLite
-/// keeps for the database at `path`, stop it being written. Asking opens no file.
+/// keeps for the database at `path`, stop it being written.
 fn database_cannot_be_written(path: &Path) -> bool {
-    use rustix::fs::{Access, access};
-    // What is not there is not what stops the writing.
-    let refused = |path: &Path, wanted| {
-        access(path, wanted).is_err_and(|error| error != rustix::io::Errno::NOENT)
-    };
-    path.parent()
-        .is_some_and(|directory| refused(directory, Access::WRITE_OK | Access::EXEC_OK))
-        || ["", "-wal", "-shm"].into_iter().any(|suffix| {
-            let mut file = path.as_os_str().to_owned();
-            file.push(suffix);
-            refused(Path::new(&file), Access::READ_OK | Access::WRITE_OK)
-        })
+    let files = ["", "-wal", "-shm"].map(|suffix| {
+        let mut file = path.as_os_str().to_owned();
+        file.push(suffix);
+        PathBuf::from(file)
+    });
+    platform::cannot_write(path.parent(), &files)
 }
 
 impl fmt::Display for StartError {

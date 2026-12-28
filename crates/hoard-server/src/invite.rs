@@ -11,7 +11,8 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
-use tokio::net::UnixStream;
+
+use crate::local_endpoint;
 
 /// How long [`make`] waits for the server to answer before giving up.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
@@ -63,7 +64,7 @@ pub async fn make_with_timeout(
 }
 
 async fn exchange(socket: &Path, name: &str, role: Role) -> Result<CodeMade, InviteError> {
-    let stream = UnixStream::connect(socket)
+    let stream = local_endpoint::connect(socket)
         .await
         .map_err(|error| match error.kind() {
             io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => InviteError::NotRunning,

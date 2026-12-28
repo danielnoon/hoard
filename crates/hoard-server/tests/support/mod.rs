@@ -23,7 +23,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 use axum::extract::ConnectInfo;
 use hoard_api::{
@@ -39,12 +38,12 @@ use hyper::body::Bytes;
 use hyper::{Method, Request};
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
-use tokio::net::{TcpStream, UnixStream};
+use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
 
-use hoard_server::{ServeOptions, Server};
+use hoard_server::{ServeOptions, Server, local_endpoint};
 
 #[path = "../../src/scratch.rs"]
 mod scratch;
@@ -54,6 +53,8 @@ pub use scratch::{HANG, Scratch};
 /// dropped.
 pub struct TestServer {
     socket: PathBuf,
+    /// Closed once the listener on the socket is ([`Server::accepted`]).
+    accepted: tokio::sync::watch::Receiver<u64>,
     state: AppState,
     stop: Option<oneshot::Sender<()>>,
     task: Option<JoinHandle<std::io::Result<()>>>,
@@ -141,6 +142,7 @@ impl TestServer {
             server = server.with_events(events);
         }
         let socket = server.socket().to_owned();
+        let accepted = server.accepted();
         let state = server.state();
         // Before the server runs, since the job runner starts only then.
         let hub = state.events.subscribe(None);
@@ -150,6 +152,7 @@ impl TestServer {
         }));
         let server = TestServer {
             socket,
+            accepted,
             state,
             stop: Some(stop),
             task: Some(task),
@@ -195,14 +198,14 @@ impl TestServer {
         path: &str,
         headers: &[(&str, &str)],
     ) -> Reply {
-        let stream = UnixStream::connect(&self.socket).await.unwrap();
+        let stream = local_endpoint::connect(&self.socket).await.unwrap();
         exchange_with(stream, method, path, None, headers, None).await
     }
 
     /// Opens the event stream over the socket, as the owner, sending `last` as
     /// `Last-Event-ID` if given.
     pub async fn events(&self, last: Option<&str>) -> EventStream {
-        let stream = UnixStream::connect(&self.socket).await.unwrap();
+        let stream = local_endpoint::connect(&self.socket).await.unwrap();
         let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
             .await
             .unwrap();
@@ -565,18 +568,14 @@ impl TestServer {
         self.task.take().unwrap().await.unwrap().unwrap();
     }
 
-    /// Waits until the socket is gone, which the server removes as it stops accepting,
-    /// just before it asks its connections to finish.
-    pub async fn socket_closed(&self) {
-        let started = std::time::Instant::now();
-        while UnixStream::connect(&self.socket).await.is_ok() {
-            assert!(started.elapsed() < HANG, "the socket stayed open");
-            #[allow(
-                clippy::disallowed_methods,
-                reason = "a poll: nothing announces that the socket closed; HANG bounds it"
-            )]
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+    /// Waits until the socket is closed, which it is as the server stops accepting, just
+    /// before it asks its connections to finish.
+    pub async fn socket_closed(&mut self) {
+        // What counts the connections accepted goes with the listener.
+        let closed = async { while self.accepted.changed().await.is_ok() {} };
+        tokio::time::timeout(HANG, closed)
+            .await
+            .expect("the socket closed");
     }
 }
 
@@ -1055,14 +1054,48 @@ impl Tcp {
     }
 }
 
-/// Sends one request over the Unix socket at `socket`, with `body` as JSON if given.
+/// Somewhere for a local endpoint that is not a library's own place for it.
+pub fn an_endpoint(scratch: &Scratch) -> PathBuf {
+    if cfg!(windows) {
+        // The scratch directory's name is this test's alone.
+        let name = scratch.path().file_name().unwrap().display();
+        PathBuf::from(format!(r"\\.\pipe\{name}"))
+    } else {
+        scratch.path().join("elsewhere.sock")
+    }
+}
+
+/// Whether one attempt to open the local endpoint at `socket` works. Not
+/// [`local_endpoint::connect`], which on Windows waits while the pipe is busy.
+pub fn endpoint_answers(socket: &Path) -> bool {
+    #[cfg(unix)]
+    return std::os::unix::net::UnixStream::connect(socket).is_ok();
+    #[cfg(windows)]
+    return std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open(socket)
+        .is_ok();
+}
+
+/// Whether nothing is left of the local endpoint at `socket`: no socket file, or on
+/// Windows no pipe that can be opened, since looking at a pipe's path opens it.
+pub fn endpoint_is_gone(socket: &Path) -> bool {
+    if cfg!(windows) {
+        !endpoint_answers(socket)
+    } else {
+        !socket.exists()
+    }
+}
+
+/// Sends one request over the local socket at `socket`, with `body` as JSON if given.
 pub async fn request(
     socket: &Path,
     method: Method,
     path: &str,
     body: Option<serde_json::Value>,
 ) -> Reply {
-    let stream = UnixStream::connect(socket)
+    let stream = local_endpoint::connect(socket)
         .await
         .unwrap_or_else(|error| panic!("could not connect to {}: {error}", socket.display()));
     exchange(stream, method, path, None, body).await

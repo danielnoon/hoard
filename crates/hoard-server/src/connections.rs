@@ -281,13 +281,13 @@ mod tests {
 
     use axum::Extension;
     use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
-    use tokio::net::{TcpListener, TcpStream, UnixStream};
+    use tokio::net::{TcpListener, TcpStream};
     use tokio::sync::{mpsc, oneshot};
     use tokio::task::JoinHandle;
     use tokio::time::Instant;
 
     use super::*;
-    use crate::local_endpoint::LocalListener;
+    use crate::local_endpoint::{self, LocalListener};
     use crate::scratch::Scratch;
 
     /// Far past every limit here: a bound that turns a hang into a failure.
@@ -308,7 +308,8 @@ mod tests {
 
     enum Address {
         Tcp(u16),
-        Socket(PathBuf),
+        /// Its path, and what closes with the listener ([`LocalListener::accepted`]).
+        Socket(PathBuf, watch::Receiver<u64>),
         Memory(mpsc::UnboundedSender<DuplexStream>),
     }
 
@@ -388,8 +389,9 @@ mod tests {
                     (Address::Tcp(port), task)
                 }
                 Transport::Socket => {
-                    let path = scratch.path().join("server.sock");
-                    let listener = LocalListener::bind(&path).unwrap();
+                    let path = local_endpoint::default_path(scratch.path()).unwrap();
+                    let listener = LocalListener::bind(&path).await.unwrap();
+                    let accepted = listener.accepted();
                     let task = tokio::spawn(serve(
                         listener,
                         router,
@@ -399,7 +401,7 @@ mod tests {
                         deadline,
                         count,
                     ));
-                    (Address::Socket(path), task)
+                    (Address::Socket(path, accepted), task)
                 }
                 Transport::Memory => {
                     let (dial, dialled) = mpsc::unbounded_channel();
@@ -431,7 +433,7 @@ mod tests {
                 Address::Tcp(port) => {
                     Box::new(TcpStream::connect(("127.0.0.1", *port)).await.unwrap())
                 }
-                Address::Socket(path) => Box::new(UnixStream::connect(path).await.unwrap()),
+                Address::Socket(path, _) => Box::new(local_endpoint::connect(path).await.unwrap()),
                 Address::Memory(dial) => {
                     let (ours, servers) = tokio::io::duplex(1024);
                     dial.send(servers).unwrap();
@@ -467,7 +469,7 @@ mod tests {
             loop {
                 let refused = match &self.address {
                     Address::Tcp(port) => TcpStream::connect(("127.0.0.1", *port)).await.is_err(),
-                    Address::Socket(path) => UnixStream::connect(path).await.is_err(),
+                    Address::Socket(_, accepted) => accepted.has_changed().is_err(),
                     Address::Memory(dial) => dial.is_closed(),
                 };
                 if refused {

@@ -6,9 +6,8 @@
 mod decode;
 mod make;
 
-use std::fs::{self, DirBuilder};
+use std::fs;
 use std::io::{self, Write};
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,6 +20,7 @@ use crate::blobs::BlobId;
 use crate::events::Notice;
 use crate::items;
 use crate::jobs::{Context, Failure, Job, Outcome};
+use crate::platform;
 use crate::probe::SEES_ALL;
 
 /// The derivatives directory inside the library directory.
@@ -29,8 +29,6 @@ const THUMBNAILS_DIR: &str = "thumbnails";
 /// Where writes are staged, beside `thumbnails/` so a move into place stays on one
 /// filesystem.
 const TMP_DIR: &str = "tmp";
-/// Folders are for this user only, like the library directory.
-const DIR_MODE: u32 = 0o700;
 
 /// A thumbnail's size: the length of its long edge, at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,17 +68,11 @@ impl Thumbnails {
     /// which is what makes the second safe.
     pub fn open(library: &Path) -> io::Result<Thumbnails> {
         let root = library.join(DERIVATIVES_DIR);
-        let make = |path: &Path| {
-            DirBuilder::new()
-                .recursive(true)
-                .mode(DIR_MODE)
-                .create(path)
-        };
         let temp = root.join(TMP_DIR);
-        make(&temp)?;
+        platform::private_dir(&temp)?;
         let thumbnails = root.join(THUMBNAILS_DIR);
         for shard in 0..=255u8 {
-            make(&thumbnails.join(format!("{shard:02x}")))?;
+            platform::private_dir(&thumbnails.join(format!("{shard:02x}")))?;
         }
         for entry in fs::read_dir(&temp)? {
             let path = entry?.path();

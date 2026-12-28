@@ -1,15 +1,33 @@
-//! Runs every HTTP contract case against the in-memory client and the reqwest client,
-//! through the function the bindings export (docs/design/core.md, "The contract suite").
+//! Runs every HTTP contract case against the in-memory client, the reqwest client and the
+//! local endpoint's client, over TCP and on Windows over a pipe, through the function the bindings export (docs/design/core.md, "The contract suite").
 
 use std::sync::Arc;
 
-use hoard_core::http::testing::{MemoryHttpClient, http_contract_cases, run_http_contract_case};
+#[cfg(windows)]
+use hoard_core::http::testing::local_over_pipe;
+use hoard_core::http::testing::{
+    MemoryHttpClient, http_contract_cases, local_over_tcp, run_http_contract_case,
+};
 use hoard_core::http::{HttpClient, ReqwestHttpClient};
 
 async fn run(case: &str, client: Arc<dyn HttpClient>) {
     if let Err(failure) = run_http_contract_case(case.to_owned(), client).await {
         panic!("{case}: {failure}");
     }
+}
+
+/// A case's test over a pipe.
+#[cfg(windows)]
+macro_rules! pipe_test {
+    // It has no meaning there: the client goes to its pipe whatever the URL's host is, so no
+    // name is resolved.
+    (unresolvable_name_is_connect) => {};
+    ($case:ident) => {
+        #[tokio::test]
+        async fn $case() {
+            super::run(stringify!($case), super::local_over_pipe()).await;
+        }
+    };
 }
 
 macro_rules! contract_tests {
@@ -30,6 +48,20 @@ macro_rules! contract_tests {
                     super::run(stringify!($case), std::sync::Arc::new(super::ReqwestHttpClient::new())).await;
                 }
             )*
+        }
+
+        mod local_tcp {
+            $(
+                #[tokio::test]
+                async fn $case() {
+                    super::run(stringify!($case), super::local_over_tcp()).await;
+                }
+            )*
+        }
+
+        #[cfg(windows)]
+        mod local_pipe {
+            $( pipe_test!($case); )*
         }
 
         #[test]

@@ -8,7 +8,24 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-#[cfg(any(feature = "reqwest", feature = "http-testing"))]
+#[cfg(any(feature = "reqwest", feature = "local-pipe"))]
+mod body;
+#[cfg(feature = "local-pipe")]
+#[cfg_attr(
+    not(any(windows, feature = "http-testing")),
+    allow(
+        dead_code,
+        reason = "off Windows only the testing module has a connector for it"
+    )
+)]
+mod local_client;
+#[cfg(feature = "local-pipe")]
+pub use local_client::LocalHttpClient;
+#[cfg(all(windows, feature = "local-pipe"))]
+mod pipe;
+#[cfg(all(windows, feature = "local-pipe"))]
+pub use pipe::{Pipe, PipeServer, PipeStream};
+#[cfg(any(feature = "reqwest", feature = "local-pipe", feature = "http-testing"))]
 mod release;
 #[cfg(feature = "reqwest")]
 mod reqwest_client;

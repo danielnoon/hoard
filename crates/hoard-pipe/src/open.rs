@@ -3,7 +3,7 @@
 use std::ffi::OsStr;
 use std::io;
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 use std::time::Duration;
 
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
@@ -12,6 +12,7 @@ use windows_sys::Win32::Foundation::{ERROR_PIPE_BUSY, ERROR_SUCCESS};
 use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
 use windows_sys::Win32::Security::{OWNER_SECURITY_INFORMATION, PSID};
 use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
+use windows_sys::Win32::System::IO::CancelIoEx;
 use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
 use windows_sys::Win32::System::Threading::GetProcessId;
 
@@ -39,7 +40,8 @@ pub enum PipeServer {
 /// Must be called inside a tokio runtime.
 ///
 /// While every instance of the pipe is taken this tries again, for up to `within`. A pipe
-/// that is another's is [`io::ErrorKind::PermissionDenied`].
+/// that is another's is [`io::ErrorKind::PermissionDenied`], and one that stayed busy is told
+/// by [`is_busy`].
 pub async fn open(name: &OsStr, server: &PipeServer, within: Duration) -> io::Result<Client> {
     let deadline = Instant::now() + within;
     loop {
@@ -52,9 +54,7 @@ pub async fn open(name: &OsStr, server: &PipeServer, within: Duration) -> io::Re
                 server.check(&client)?;
                 return Ok(client);
             }
-            Err(error)
-                if error.raw_os_error() == Some(ERROR_PIPE_BUSY as i32)
-                    && Instant::now() < deadline => {}
+            Err(error) if is_busy(&error) && Instant::now() < deadline => {}
             Err(error) => return Err(error),
         }
         #[allow(
@@ -63,6 +63,24 @@ pub async fn open(name: &OsStr, server: &PipeServer, within: Duration) -> io::Re
         )]
         tokio::time::sleep(RETRY).await;
     }
+}
+
+/// Whether `error` says that every instance of the pipe is taken.
+pub fn is_busy(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(ERROR_PIPE_BUSY as i32)
+}
+
+/// Cancels the write in progress on `client`, and any read, for a client that is about to be
+/// dropped before its exchange is over.
+///
+/// Closing a pipe does not cancel a write in progress: until the server had read the whole
+/// of it, the connection would stay, and the server would read to the end a request that was
+/// given up on.
+pub fn cancel(client: &Client) {
+    // SAFETY: the client's handle is open while it is borrowed, and null means everything in
+    // progress on it. What is cancelled still completes, and its memory is kept until then.
+    // Fails only when nothing is in progress.
+    unsafe { CancelIoEx(client.as_raw_handle(), null()) };
 }
 
 impl PipeServer {

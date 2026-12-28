@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use reqwest::header::{HeaderName, HeaderValue};
 
-use super::release::ReleaseSignal;
+use super::body::{Chunks, StreamedBody, chain, timed_out};
 use super::{
     CONNECT_TIMEOUT, HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse,
-    HttpResponseHead, OpenResponse, ResponseBody, StreamTimeouts,
+    HttpResponseHead, OpenResponse, StreamTimeouts,
 };
 
 // With no TLS backend and no system proxy lookup, nothing here can fail.
@@ -113,103 +113,18 @@ impl HttpClient for ReqwestHttpClient {
             .map_err(|_| timed_out("the response head", timeouts.head))?
             .map_err(classify)?;
         let head = head(&response);
-        let body = ReqwestBody {
-            response: tokio::sync::Mutex::new(Some(response)),
-            released: ReleaseSignal::new(),
-            idle: timeouts.idle,
-        };
         Ok(OpenResponse {
             head,
-            body: Arc::new(body),
+            body: Arc::new(StreamedBody::new(response, timeouts.idle)),
         })
     }
 }
 
-/// A streamed body. Dropping the response before its end closes the connection.
-struct ReqwestBody {
-    /// `None` once the body has ended, failed or been released.
-    response: tokio::sync::Mutex<Option<reqwest::Response>>,
-    released: ReleaseSignal,
-    idle: Duration,
-}
-
-enum Read {
-    Released,
-    TimedOut,
-    Done(Result<Option<Vec<u8>>, reqwest::Error>),
-}
-
-#[async_trait::async_trait]
-impl ResponseBody for ReqwestBody {
-    async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
-        let response = tokio::select! {
-            response = self.response.lock() => response,
-            _ = self.released.raised() => return Err(HttpError::Cancelled),
-        };
-        let mut response = DropIfReleased {
-            response,
-            released: &self.released,
-        };
-        let response = &mut *response.response;
-        loop {
-            let read = {
-                let Some(reading) = response.as_mut() else {
-                    return Err(HttpError::Cancelled);
-                };
-                tokio::select! {
-                    biased;
-                    _ = self.released.raised() => Read::Released,
-                    read = tokio::time::timeout(self.idle, reading.chunk()) => match read {
-                        Ok(read) => Read::Done(read.map(|chunk| chunk.map(|c| c.to_vec()))),
-                        Err(_) => Read::TimedOut,
-                    },
-                }
-            };
-            return match read {
-                Read::Done(Ok(Some(chunk))) if chunk.is_empty() => continue,
-                Read::Done(Ok(Some(chunk))) => Ok(Some(chunk)),
-                Read::Done(Ok(None)) => {
-                    *response = None;
-                    Ok(None)
-                }
-                Read::Done(Err(error)) => {
-                    *response = None;
-                    Err(classify(error))
-                }
-                Read::TimedOut => {
-                    *response = None;
-                    Err(timed_out("a read of the body", self.idle))
-                }
-                Read::Released => {
-                    *response = None;
-                    Err(HttpError::Cancelled)
-                }
-            };
-        }
-    }
-
-    fn release(&self) {
-        self.released.raise();
-        // A read in progress holds the lock; its guard drops the response once the read
-        // ends, however it ends, its future being dropped included.
-        if let Ok(mut response) = self.response.try_lock() {
-            *response = None;
-        }
-    }
-}
-
-/// Held by a read: drops the response when the read ends if the body was released
-/// meanwhile, so a release never depends on the read being polled again.
-struct DropIfReleased<'a> {
-    response: tokio::sync::MutexGuard<'a, Option<reqwest::Response>>,
-    released: &'a ReleaseSignal,
-}
-
-impl Drop for DropIfReleased<'_> {
-    fn drop(&mut self) {
-        if self.released.is_raised() {
-            *self.response = None;
-        }
+/// Dropping the response before its end closes the connection.
+impl Chunks for reqwest::Response {
+    async fn next(&mut self) -> Result<Option<Vec<u8>>, HttpError> {
+        let chunk = self.chunk().await.map_err(classify)?;
+        Ok(chunk.map(|chunk| chunk.to_vec()))
     }
 }
 
@@ -242,12 +157,6 @@ fn head(response: &reqwest::Response) -> HttpResponseHead {
     }
 }
 
-fn timed_out(what: &str, limit: Duration) -> HttpError {
-    HttpError::Timeout {
-        detail: format!("{what} took longer than {limit:?}"),
-    }
-}
-
 /// Which `HttpError` a reqwest error is (docs/design/core.md, "Errors").
 fn classify(error: reqwest::Error) -> HttpError {
     let detail = chain(&error);
@@ -265,16 +174,4 @@ fn classify(error: reqwest::Error) -> HttpError {
     } else {
         HttpError::Unexpected { detail }
     }
-}
-
-/// The error and its sources, as one line.
-fn chain(error: &dyn std::error::Error) -> String {
-    let mut detail = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        detail.push_str(": ");
-        detail.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    detail
 }

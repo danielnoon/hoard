@@ -1284,15 +1284,21 @@ dependencies = [
  "getrandom 0.4.4",
  "hoard-api",
  "hoard-core",
+ "hoard-pipe",
  "hoard-query",
  "hoard-server",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "image",
  "reqwest",
  "serde",
  "serde_json",
  "serde_urlencoded",
  "tokio",
+ "tower-service",
  "uniffi",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

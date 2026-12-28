@@ -15,7 +15,7 @@ mod open;
 mod user;
 
 pub use listen::{Listener, Server};
-pub use open::{Client, PipeServer, open};
+pub use open::{Client, PipeServer, cancel, is_busy, open};
 
 /// What every pipe's name on this machine starts with.
 pub const PREFIX: &str = r"\\.\pipe\";

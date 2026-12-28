@@ -151,7 +151,11 @@ branch's changes patched in; see `mockups-gallery-shared.md` in the shared notes
 Liberties the pictures take: the drag picture rings three targets at once, the reorder
 picture shows a menu during a drag, the details popover is drawn below the chips.
 
+The owner approved the design on 2026-12-28 (written into `docs/design/README.md`).
+`finish-slice`: `mockups/options/` is absent; the review has not run yet.
+
 ## Next step
 
-Ask the owner to approve the design; record the date here and in
-`docs/design/README.md`; then `finish-slice`.
+`finish-slice` from step 1: tick the checks, read CI on the head, run the review on the
+extra-large model with the diff from `35f51773~1` and this file, sort its findings,
+close.

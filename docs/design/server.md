@@ -521,8 +521,12 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   written and the `jobs::Outcome`, `Succeeded` or `Failed`, answering an
   `events::Notice` to publish: `Items(ItemsChange)` or `Refused(Refusal)`, which the
   runner hands to `Events::notice`).
-  If that write fails, the job has not ended: it is written down as to be retried after
-  its attempt's delay, whatever attempts it has left, with that write's error. A job requeued
+  If that write fails, it alone is tried again, not the job's work: five tries in all,
+  waiting between them as between attempts and cut short by a stop. When all fail, the
+  row stays `running`, the job's slot is free again, nothing is published, and the job
+  is queued again when the server stops or next starts (owner's choice, 2026-12-28, over
+  failing the job, whose item the ready sweep would refuse though its file was read).
+  A job requeued
   by a stop or a crash has not ended. A job the runner fails itself (an unknown kind,
   or at recovery after its attempts) runs no such write; the ready sweep ends its
   item. A job may run more than once (below), so a kind's effects are the same when it
@@ -563,9 +567,12 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   Either way the job is queued again and the attempt does not count (owner's choice,
   2026-12-08). Work a job hands to a blocking thread is not
   interrupted by the drop, so a kind that blocks for long checks whether it is stopping
-  between steps. Nor is a task a job spawns: `purge` finishes the batch, `reconcile`
-  the folder, and `probe` the refusal it began in a task of its own, which may land
-  after the job is written down as requeued. That is safe because running any of them
+  between steps. Nor is a step a job runs in a task of its own (`Context::step`):
+  `purge` finishes the batch, `reconcile` the folder, and `probe` the refusal or the
+  write it began. The stop waits for such a step up to three seconds past the deadline
+  (`STEP_GRACE`), then cuts it at its next await, before the database closes (owner's
+  choice, 2026-12-28; the GNOME app kills a server 15 seconds after telling it to stop).
+  The step may land after the job is written down as requeued. That is safe because running any of them
   again does the same (a purged batch is not found again, and a probe run again finds
   its refused item gone) and reconcile holds, and later deletes, whatever a cut-off
   batch left.

@@ -367,6 +367,17 @@ async fn the_stream_resumes_after_the_body_ends_and_after_it_is_lost() {
     }
 }
 
+/// Waits until an attempt has reached `platform`, whose gate holds it.
+async fn attempt_reached(platform: &Platform) {
+    tokio::time::timeout(HANG, async {
+        while platform.gate.receiver_count() == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the attempt began");
+}
+
 /// An answer that refuses the stream with `status`.
 fn refusing(status: u16) -> Open {
     let code = match status {
@@ -594,6 +605,7 @@ async fn an_answer_to_another_request_changes_nothing_after_a_refusal() {
     });
     let mut updates = events.subscribe();
     // Nor does one that comes while the attempt is made.
+    attempt_reached(&platform).await;
     events.answered(true);
     platform.open_gate();
     let seen = states_until(&mut updates, |c| *c == Connection::Connected).await;
@@ -1282,13 +1294,7 @@ async fn an_attempt_that_fails_after_an_answer_came_during_it_is_made_again_at_o
     let core = Core::new().unwrap();
     let events = EventStream::start_with(&core, client(&platform), HOUR);
     let mut updates = events.subscribe();
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while platform.gate.receiver_count() == 0 {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("the attempt began");
+    attempt_reached(&platform).await;
     events.answered(true);
     platform.open_gate();
     assert_eq!(

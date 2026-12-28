@@ -318,14 +318,19 @@ session works through CI. Only what is marked seen below has run.
   development copy runs there; nothing is installed on the host and it needs no
   `distrobox-host-exec`. Seen on 2026-12-28: the container has QEMU 11.0.3, OVMF 2026.05
   and `/dev/kvm`, and a machine with UEFI firmware started there with KVM on, listened
-  on a port forwarded from 127.0.0.1 and answered QMP. The container has no `swtpm`,
-  which Windows 11's TPM 2.0 needs; installing it there is asked of the owner in the
-  slice's plan. GNOME Boxes, a Flatpak on the host, is not used.
+  on a port forwarded from 127.0.0.1 and answered QMP. Windows 11's TPM 2.0 is
+  `swtpm` (0.10.1, installed with the owner's leave on 2026-12-28; `sudo apt-get install
+  -y --no-install-recommends swtpm` in a new container). GNOME Boxes, a Flatpak on the host, is not used.
 - **Its size**: 4 of the computer's 12 cores, 8 of its 31 GB of memory, and a 64 GB
   disk, Windows 11's minimum, in an image that grows as it fills and gives freed blocks
   back. The snapshot is kept in the same file, which can therefore pass 64 GB; `status`
   prints its size. Its files are in `~/.local/share/hoard-windows-vm/`, outside every worktree: the disk, the
   firmware's variables, the TPM's state, the key pair, the lock and QEMU's sockets.
+- **Its devices** (owner's choices, 2026-12-28): Secure Boot firmware with Microsoft's
+  keys (OVMF's `ms` variant), an NVMe disk and an e1000e network card, whose drivers are
+  expected to come with Windows, so no driver is downloaded.
+- **Its account** is one local administrator, `hoard` (owner's choice, 2026-12-28), so
+  that a session can provision it over SSH; the runner's account is an administrator too.
 - **What is the owner's**: the Windows image and its licence (Microsoft's Windows 11
   ISO, owner's choice, 2026-12-28), installing Windows, the account and its password,
   and putting the machine's public key among the account's authorized keys. A session
@@ -344,8 +349,8 @@ session works through CI. Only what is marked seen below has run.
 - **Its toolchain follows the `windows` job's**: Visual Studio Build Tools 2022 with the
   C++ workload and the Windows 11 SDK (the runner has Visual Studio Enterprise 2022
   17.14, read 2026-12-28), rustup with the toolchain `rust-toolchain.toml` pins, Git, and
-  the nasm and ffmpeg the job pins once `server-on-windows` has brought the job. A PowerShell script in the repository installs
-  them unattended; each download is named to the owner in the slice's plan. Microsoft's
+  the nasm and ffmpeg the job pins. A PowerShell script in the repository installs
+  them unattended; the owner allowed each download on 2026-12-28 and accepted Build Tools' terms. Microsoft's
   download page (read 2026-12-28) asks for a Visual Studio licence for Build Tools
   except to build open-source dependencies: accepting its terms is the owner's. It
   differs from the runner all the same: Windows 11 where the runner is Windows Server
@@ -355,6 +360,8 @@ session works through CI. Only what is marked seen below has run.
 
 | Command | Does |
 |---|---|
+| `create --iso <path>` | Makes the disk, the TPM's state and the key pair, and opens Windows' installer in a window. Run for the owner's steps only |
+| `provision` | Installs the toolchain over SSH, shuts Windows down and takes the snapshot `reset` returns to |
 | `status` | Says which holds: absent (no disk image), off, starting, ready, or in use and by which worktree |
 | `start` | Starts the machine without a window and returns once its SSH server answers. With `--window`, and the owner's leave, its screen shows on the owner's desktop |
 | `run -- <command>` | Takes the lock, starts the machine if it is off, sends the worktree, and runs the command in it, with a time limit |

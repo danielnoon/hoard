@@ -111,15 +111,16 @@ the shortcuts, "Not confirmed"; server.md's four changes, `restore` and the summ
 core.md's summary state and `edit_selected`; decisions 0120 to 0123; the roadmap's
 `edit-items`, `vm-selection-edits` and `gnome-selection-details`.
 
-Choices made while writing, to put to the owner at step 7: a field the items differ in
-shows the one word "Mixed"; a tag only some carry is removed by a second entry,
-"Remove a tag"; typed text is saved on Enter alone and leaving the row puts it back;
-under 1000 sp the pane is a bottom sheet; whether the pane is shown is remembered; F9
-is the details while selecting, at every width.
+Steps 5 and 7 are done: the mockups are drawn, and the owner approved the design and
+the roadmap's three build slices on 2026-12-28, keeping "Mixed", the second entry
+"Remove a tag", the sheet under 1000 sp, the remembered pane, F9 and an edit that does
+not end the mode. One answer changed the design: typed text is saved by a Save button
+on its row (or Enter), never by leaving the row; the owner chose the button for typed
+rows over every field and over one Save for the pane (decision 0122).
 
-Not done: the mockups (step 5), the owner's review (step 7), `finish-slice` (step 8).
+Not done: `finish-slice` (step 8).
 
 ## Next step
 
-Step 5: draw `gnome/selection-details.html` and `selection-details-narrow.html`, render
-them, regenerate the gallery, and show the owner.
+`finish-slice`: the checks, CI on the head commit, the independent review on the
+extra-large model with the diff from 802fdcd5 and this file, the close.

@@ -32,5 +32,8 @@ undo, as in one item's details.
   does.
 - Above the limit on IDs an edit asks first and has no Undo
   ([decision 0119](0119-a-change-of-more-items-than-a-request-can-name-asks-first-and-has-no-undo.md)).
-- Typed text over a selection is saved on Enter alone: the Undo does not excuse saving
-  what was half typed when a tile is clicked.
+- Typed text over a selection is saved by a Save button on its row, or Enter, and
+  never by leaving the row (the owner asked for the button on 2026-12-28, "to avoid
+  mistakes", and chose it for typed rows over every field and over one Save for the
+  whole pane): the Undo does not excuse saving what was half typed when a tile is
+  clicked.

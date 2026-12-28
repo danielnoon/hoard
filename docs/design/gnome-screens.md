@@ -1847,7 +1847,7 @@ nothing is selected.
   are in the Inbox.
 - **Details**, for someone who may edit items and not in the Trash: a
   `GtkToggleButton` at the end, before More Actions, `sidebar-show-right-symbolic`,
-  labelled "Details" at 500 sp and wider, tooltip "Details (F9)". It shows and hides
+  labelled "Details" at 500 sp and wider, tooltip "Details (F9)" ([selection-details](mockups/gnome/selection-details.png) (10)). It shows and hides
   [the details of the selection](#the-details-of-a-selection), and unlike the bar's
   other buttons it is available with nothing selected.
 - The bar is where the later designs put their actions: filing into a collection,
@@ -2035,11 +2035,15 @@ widgets):
 - **A pick is saved when it is made**, for every selected item: a star, a day, a
   choice, Not Set. On a Rating that is Mixed, 0, Delete and Backspace clear it for
   all; a click on the star that is the common rating clears it, as for one item.
-- **Typed text is saved on Enter, and only then.** When the focus leaves the row by
-  Tab, by a click or by F9, the row goes back to what the selection holds, as Escape
-  puts it back, and nothing is saved: a click on a tile leaves the row, and what was
-  half typed must not reach every selected item that way. This is where the pane
-  differs from one item's, which saves when the focus leaves.
+- **Typed text is saved by its row's Save button** (11; owner, 2026-12-28): once a
+  row is typed in, it shows the entry row's own apply button at its end
+  (`AdwEntryRow`'s `show-apply-button`), in the `suggested-action` style, with the
+  tooltip "Save for All Selected Items". Pressing it, or Enter, saves the value for
+  every selected item, and the button goes. When the focus leaves the row another
+  way, by Tab, by a click or by F9, the row goes back to what the selection holds, as
+  Escape puts it back, and nothing is saved: a click on a tile leaves the row, and
+  what was half typed must not reach every selected item that way. This is where the
+  pane differs from one item's, which has no button and saves when the focus leaves.
 - **A typed row nobody typed in saves nothing.** Enter in a row that shows "Mixed"
   and was not typed in does nothing. Typed in and emptied, Enter clears the field for
   every selected item.
@@ -2828,7 +2832,9 @@ desktop.
   of the window's own split view; an `AdwBottomSheet` over a grid with a
   `GtkActionBar` beneath it, and the grid's bottom margin following the sheet's
   height; a click on a tile taking the focus from a row of the pane, so that the row
-  can go back before the tile toggles; an `AdwComboRow` showing "Mixed" as its value
+  can go back before the tile toggles; the apply button of an `AdwEntryRow` given a tooltip of the app's own, and the row
+  going back when the focus leaves it without the button pressed; an `AdwComboRow`
+  showing "Mixed" as its value
   without offering it in its list; a dimmed label at the end of an `AdwEntryRow`; and
   two tag entries in one pane, each with its popover.
 

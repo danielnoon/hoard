@@ -395,9 +395,10 @@ GNOME's screen is in [gnome-screens.md](gnome-screens.md#the-details-of-a-select
   field's value on every selected item. Clear a field on every one.
 - **Each edit is one change, saved when it is made**, as in one item's details, and
   taken by the library whole or not at all, as a selection's every change is. Text
-  that is typed is saved only when it is entered: leaving it puts back what was there,
-  since a click on a tile leaves it, and a half-typed value must not reach four
-  hundred items by that.
+  that is typed is the exception: it is saved by a Save button that its row shows
+  once it is typed in, or by the key that enters it, and never by leaving the row,
+  which puts back what was there (owner, 2026-12-28). A click on a tile leaves the
+  row, and a half-typed value must not reach four hundred items by that.
 - **Each edit has an Undo** ([decision
   0122](../decisions/0122-an-edit-over-a-selection-has-an-undo.md)), by the rules of
   [Undo](#a-selection) above: the message says what was done to how many items and

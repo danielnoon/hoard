@@ -265,9 +265,11 @@ plan. Its plan settles the design questions those issues raise with the owner fi
   #197, #264 and #265.
 - [x] `server-tests` (medium): job tests on the manual clock, a seam for ffprobe, and the
   idle-connection test that fails now and then. Takes issues #219, #273 and #304.
-- [ ] `probe-and-convert` (medium): the metadata and the formats the probe and the
-  conversion do not handle yet, and a bound on what a file may fill. Takes issues #274,
-  #276, #277, #331, #332, #333, #334 and #335.
+- [ ] `probe-gaps` (medium): the metadata and media types the probe does not read yet, a
+  HEIF's own turn, and a bound on the text an item holds. Takes issues #331, #332, #333,
+  #334 and #335.
+- [ ] `convert-gaps` (medium): the formats and cases the conversion does not handle yet,
+  its cancelling and its load. Takes issues #274, #276 and #277.
 - [ ] `names-and-queries` (medium): saved queries follow renames, and tag suggestions
   ignore accents. Its plan looks at #282 (`core-small-points`), which may share the name
   rules it changes. Takes issues #212 and #215.

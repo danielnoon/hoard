@@ -94,8 +94,8 @@ in its own session; how many run at once is the owner's call.
 
 ### GNOME complete
 
-Selection and bulk operations, collections and smart collections, the tag manager, the
-chips builder, multi-file items, slideshows, rotate and crop, custom fields, users and
+Selection and bulk operations, collections and smart collections, the tag manager,
+suggested values and saved searches, multi-file items, slideshows, rotate and crop, custom fields, users and
 devices, invites and pairing with other libraries, add by URL, export and import, wtag
 import, polish. The server sides of reshaping items, rotate and crop and add by URL are
 built here too; each is cut with the screen that needs it.
@@ -117,9 +117,11 @@ Approving it cuts the slices that build it.
   details.
 - [x] `design-gnome-tags` (after `design-gnome-collections`): the tag manager, and whether
   two tags can be merged. Takes issue #67.
-- [ ] `design-gnome-search-building` (after `design-gnome-tags`): the chips builder,
-  suggested values, saving a search as a collection, searching inside a smart collection,
-  and whether the Trash can be searched. Takes issues #84 and #101.
+- [ ] `design-gnome-search-building` (after `design-gnome-tags`): suggested values,
+  saving a search as a collection and changing it, searching inside a smart
+  collection, and searching the Trash. Takes issues #84 and #101. The chips builder
+  its name comes from is not scheduled
+  ([decision 0154](decisions/0154-the-chips-builder-is-not-scheduled.md), issue #400).
 - [ ] `design-gnome-pages` (after `design-gnome-selection`): items of several files: adding
   as one, combining, splitting, attaching, versions, and the paged viewer.
 - [ ] `design-gnome-image-edits` (after `design-gnome-pages`): rotate and crop.

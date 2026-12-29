@@ -2,7 +2,7 @@
 
 ## Query language
 
-One language with one grammar is used everywhere: the search bar, the chips builder,
+One language with one grammar is used everywhere: the search bar,
 smart collections and the API. Its lexer, parser and syntax tree live in the
 `hoard-query` crate, used by the server (to run queries) and by the core (to edit them).
 
@@ -23,7 +23,7 @@ cat -dog (rating:>=4 or kind:video) added:>2026-01
 
 The parser is hand-written. For any input, including half-typed queries, it returns a
 tolerant syntax tree with source spans, precise error positions, and the set of things
-expected at the cursor. Autocomplete and the chips view are built on that. An error
+expected at the cursor. Autocomplete is built on that. An error
 carries a typed reason, and an unfinished query (a quote not closed, a key with no value
 yet) is told apart from a wrong one, because an app waits for the first and marks the
 second ([interaction.md](interaction.md#search); the rule is under [Errors](#errors)).
@@ -193,7 +193,7 @@ operator precedes it, which keeps the rule independent of the operator). Inside 
 every `"` and `\` is escaped. A key is never quoted, so a field's key must be one the
 language can write ([data-model.md](data-model.md#fields)).
 
-A tree built in code, by the chips builder or a smart collection, reads back from its
+A tree built in code, by a smart collection or a builder if one is made, reads back from its
 canonical text as the same tree when it has no missing parts, only valid keys, at least
 two terms in every list, and nests no deeper than the limit.
 
@@ -281,8 +281,10 @@ The owner's choices of 2026-12-09:
 
 ### Text and chips
 
-The text form is canonical. The chips builder produces the same query and re-renders the
-canonical text. A view of a query can be switched between the two at any time.
+The text form is canonical, and it is the only form the apps have. A chips builder,
+a second view of the same query, is not scheduled
+([decision 0154](../decisions/0154-the-chips-builder-is-not-scheduled.md), issue
+#400); it would produce the same query and re-render the canonical text.
 
 ### Addressable
 

@@ -195,3 +195,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0151](0151-a-double-click-on-a-tags-row-opens-edit-tag.md) | A double-click on a tag's row opens Edit Tag | Accepted |
 | [0152](0152-a-tags-name-and-other-names-are-one-dialog.md) | A tag's name and its other names are edited in one dialog | Accepted |
 | [0153](0153-a-tag-is-not-merged-into-a-tag-beneath-it.md) | A tag is not merged into a tag beneath it | Accepted |
+| [0154](0154-the-chips-builder-is-not-scheduled.md) | The chips builder is not scheduled | Accepted |
+| [0155](0155-a-search-is-saved-from-the-row-above-its-results.md) | A search is saved from the row above its results | Accepted |
+| [0156](0156-the-trash-is-searched-as-a-place.md) | The Trash is searched as a place | Accepted |
+| [0157](0157-in-names-regular-collections-only.md) | in: names regular collections only | Accepted |

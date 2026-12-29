@@ -36,6 +36,7 @@ use crate::blobs::{Pin, Stored};
 use crate::convert;
 use crate::embedded::{self, Embedded};
 use crate::events::{ItemsChange, Notice, Refusal};
+use crate::fields;
 use crate::formats::{self, Judgement};
 use crate::items::refuse::RefusalReason;
 use crate::items::{self, Actor};
@@ -203,11 +204,15 @@ impl Job for Probe {
                     if judged && kind == Kind::Audio && !has_cover {
                         covered = read.cover.map(|stream| (path, stream));
                     }
+                    let line = |text| cut(text, fields::MAX_LINE_CHARS);
                     meta = Meta {
-                        title: read.embedded.title.or(read.tags.title),
-                        description: read.embedded.description.or(read.tags.description),
-                        artist: read.embedded.artist.or(read.tags.artist),
-                        album: read.tags.album.filter(|_| kind == Kind::Audio),
+                        title: line(read.embedded.title.or(read.tags.title)),
+                        description: cut(
+                            read.embedded.description.or(read.tags.description),
+                            fields::MAX_TEXT_CHARS,
+                        ),
+                        artist: line(read.embedded.artist.or(read.tags.artist)),
+                        album: line(read.tags.album.filter(|_| kind == Kind::Audio)),
                         rating: read.embedded.rating,
                         // A video's container dates it better than its XMP does.
                         content_at: if kind == Kind::Video {
@@ -327,6 +332,17 @@ struct Read {
     turned: bool,
     /// The stream that is a sound's cover.
     cover: Option<usize>,
+}
+
+/// The first `max` characters of `text`, trimmed; `None` when nothing is left.
+fn cut(text: Option<String>, max: usize) -> Option<String> {
+    let text = text?;
+    let end = text
+        .char_indices()
+        .nth(max)
+        .map_or(text.len(), |(at, _)| at);
+    let left = text[..end].trim();
+    (!left.is_empty()).then(|| left.to_owned())
 }
 
 /// Reads one file; `None` when `ffprobe` says it is not media.

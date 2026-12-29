@@ -582,6 +582,37 @@ async fn the_built_in_fields_are_set_and_cleared_through_the_same_operation() {
 }
 
 #[tokio::test]
+async fn a_text_longer_than_its_bound_is_refused_and_the_bound_itself_is_taken() {
+    let server = TestServer::start().await;
+    define(&server, "note", "text", &[]).await;
+    let x = server.add_item(ItemSpec::titled("x")).await;
+    for (key, bound) in [
+        ("title", 1000),
+        ("artist", 1000),
+        ("album", 1000),
+        ("description", 10_000),
+        ("source", 10_000),
+        ("note", 10_000),
+    ] {
+        // Characters, not bytes.
+        let longest = "é".repeat(bound);
+        assert_eq!(
+            set(&server, x, key, json!(longest)).await.status,
+            204,
+            "{key}"
+        );
+        let before = item(&server, x).await;
+        let body = json!({"set": [
+            {"key": "rating", "value": 3},
+            {"key": key, "value": format!("{longest}é")},
+        ]});
+        let reply = server.send(Method::PATCH, &item_fields_path(x), body).await;
+        assert_error(&reply, 400, "invalid_request");
+        assert_eq!(item(&server, x).await, before, "{key}");
+    }
+}
+
+#[tokio::test]
 async fn a_blank_text_value_clears_a_built_in_or_custom_field() {
     let server = TestServer::start().await;
     define(&server, "note", "text", &[]).await;

@@ -1204,6 +1204,39 @@ async fn a_videos_and_an_animations_xmp_fill_the_item_and_tag_it() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_files_long_texts_are_cut_at_their_bound() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let line = "é".repeat(999);
+    // The bound ends in the spaces, which are trimmed off.
+    let title = format!("title={line} é");
+    let artist = format!("artist={}", "a".repeat(1001));
+    let album = format!("album={}", "b".repeat(1001));
+    let description = format!("description={}", "d".repeat(10_001));
+    let bytes = sound(
+        &dir,
+        "long.mp3",
+        "libmp3lame",
+        &[
+            "-metadata",
+            &title,
+            "-metadata",
+            &artist,
+            "-metadata",
+            &album,
+            "-metadata",
+            &description,
+        ],
+    );
+    let id = commit(&server, &bytes, None).await;
+    let found = item(&server, &id).await;
+    assert_eq!(found["title"], line);
+    assert_eq!(found["artist"], "a".repeat(1000));
+    assert_eq!(found["album"], "b".repeat(1000));
+    assert_eq!(found["description"], "d".repeat(10_000));
+}
+
 /// A second of sound `name` with `codec`, and `tags` as ffmpeg's options.
 fn sound(dir: &Scratch, name: &str, codec: &str, tags: &[&str]) -> Vec<u8> {
     let mut args = vec!["-f", "lavfi", "-i", "sine=d=1", "-c:a", codec];

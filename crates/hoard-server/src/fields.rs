@@ -24,6 +24,12 @@ pub const MAX_KEY_CHARS: usize = 64;
 /// The longest absolute URL, in characters.
 pub const MAX_URL_CHARS: usize = 2048;
 
+/// The longest title, artist or album, in characters.
+pub const MAX_LINE_CHARS: usize = 1000;
+
+/// The longest description, source or value of a text field, in characters.
+pub const MAX_TEXT_CHARS: usize = 10_000;
+
 /// Why a change to fields was refused, or failed.
 #[derive(Debug)]
 pub enum Error {
@@ -537,15 +543,29 @@ fn wrong_type(key: &str, wants: &str) -> Error {
     Error::Invalid(format!("the value of `{key}` must be {wants}"))
 }
 
+/// Refuses a value of `key` of more than `max` characters.
+fn bounded(key: &str, text: &str, max: usize) -> Result<(), Error> {
+    if text.chars().count() > max {
+        return Err(Error::Invalid(format!(
+            "the value of `{key}` is at most {max} characters"
+        )));
+    }
+    Ok(())
+}
+
 /// The value to put in the column of a built-in key; null clears.
 fn built_in_value(key: &str, value: &FieldValue) -> Result<Value, Error> {
     match (key, value) {
         ("title" | "description" | "artist" | "album" | "source", FieldValue::Text(text)) => {
-            Ok(if text.trim().is_empty() {
-                Value::Null
-            } else {
-                Value::Text(text.clone())
-            })
+            if text.trim().is_empty() {
+                return Ok(Value::Null);
+            }
+            let max = match key {
+                "description" | "source" => MAX_TEXT_CHARS,
+                _ => MAX_LINE_CHARS,
+            };
+            bounded(key, text, max)?;
+            Ok(Value::Text(text.clone()))
         }
         ("title" | "description" | "artist" | "album" | "source", _) => {
             Err(wrong_type(key, "a string"))
@@ -581,10 +601,13 @@ fn custom_value(
 ) -> Result<Option<Stored>, Error> {
     let key = &field.key;
     match (field.r#type, value) {
-        (FieldType::Text, FieldValue::Text(text)) => Ok(match text.trim().is_empty() {
-            true => None,
-            false => Some(Stored::Text(text.clone())),
-        }),
+        (FieldType::Text, FieldValue::Text(text)) => {
+            if text.trim().is_empty() {
+                return Ok(None);
+            }
+            bounded(key, text, MAX_TEXT_CHARS)?;
+            Ok(Some(Stored::Text(text.clone())))
+        }
         (FieldType::Text, _) => Err(wrong_type(key, "a string")),
         (FieldType::Url, FieldValue::Text(text)) if is_absolute_url(text) => {
             Ok(Some(Stored::Text(text.clone())))

@@ -498,7 +498,7 @@ impl Drop for Staged {
 struct Run<'a> {
     /// The program to run.
     ffmpeg: &'a str,
-    /// Whether the server is stopping.
+    /// Whether to give up: the server is stopping, or the item is gone.
     stopping: &'a (dyn Fn() -> bool + Sync),
     /// Where a video's or a sound's conversion is written.
     staged: &'a Path,
@@ -507,9 +507,9 @@ struct Run<'a> {
     progress: &'a (dyn Fn(u64) + Sync),
 }
 
-/// Converts the file at `path`, giving up when the server is stopping: before a
-/// picture's decode and before its encode, and between the progress reports of a video
-/// or a sound.
+/// Converts the file at `path`, giving up when `run` says to: before a picture's decode
+/// and before its encode, during an animation's `ffmpeg`, and between the progress
+/// reports of a video or a sound.
 async fn convert_file(path: &Path, run: &Run<'_>) -> Result<Encoded, Failure> {
     let Some(report) = probe::ffprobe(path).await? else {
         return Err(Failure::permanent("ffprobe cannot read the file"));

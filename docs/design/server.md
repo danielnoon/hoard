@@ -1858,6 +1858,42 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   compared before and after; only then are the item's changed date and changed by set
   and `items_changed` published, with the device.
 
+#### Managing tags
+
+Designed by `design-gnome-tags` on 2026-12-28 for [interaction.md](interaction.md#tags),
+and **not built**: the slices that build it write the exact schemas here and measure
+it. Everything above this heading under Tags is built, and changes only where this
+says so.
+
+| Operation | Requires | Answers |
+|---|---|---|
+| `GET /api/tags?text=` | `view` | A range, by `offset` and `limit` as the list of children, of the tags anywhere in the tree with a name or alias that matches the text as [suggestions](#tags) match it, in name order, each as a tag of a list with its `path` and, when an alias matched and the name did not, that `alias`. `text` and `parent` together, and a text over 128 characters, are `invalid_request`; blank text is an empty range |
+| `PATCH /api/tags` (`move_tags`) | `manage_tags` | Body `{"tags": [id, …], "parent": id or null}`: moves them under `parent`, or to the root, all or none. 200 with `was`: `[{"id": …, "parent": …}, …]`, the tags whose parent changed, each with the one it had. Or body `{"restore": was}`, which puts each back. A parent that is one of them, beneath one of them or no tag is `invalid_request`; a tag named that is none, for `restore` too, and a parent of a `restore` that is gone, are `not_found` with nothing applied |
+| `POST /api/tags/merge` (`merge_tags`) | `manage_tags` | Body `{"tags": [id, …], "into": id}`: merges each into `into` as [data-model.md](data-model.md#tags) says, in one write. 200 with the `Tag` merged into. `into` among `tags`, or beneath one of them, is `invalid_request`; a tag that is none is `not_found` with nothing applied |
+| `POST /api/tags/delete` (`delete_tags`) | `manage_tags` | Body `{"tags": [id, …]}`: deletes each as `DELETE /api/tags/{id}` deletes one, in one write; the children of a deleted tag move to its nearest ancestor that is not deleted, or the root. 204. An ID that is no tag is passed over |
+
+- **At most `hoard_api::SELECTION_IDS` tags** to a request, and more is
+  `invalid_request`.
+- **A `Tag` also answers** `own_item_count`, the untrashed, ready items the caller
+  sees that carry the tag itself; `in_use`, whether any item at all carries it,
+  trashed, processing and hidden ones included; and `child_count`, the tags directly
+  beneath it. A tag of a list answers `child_count` too, for a tree's expander.
+- **`name_taken` says who has the name**, from `POST /api/tags` and `PATCH
+  /api/tags/{id}`: `taken_by`, `{"id": …, "name": …, "alias": …}`, the tag, and the
+  alias when the name is one of its aliases and not its name; with `field`, `name` or
+  the alias refused.
+- **A merge's pairs.** An item that carries both tags keeps the pair of `into` as it
+  is. Any other pair moves to `into` with who added it and when. Every item whose
+  pairs changed has its changed date and changed by set.
+- **A merge's names.** The merged tag's name and aliases become aliases of `into`;
+  the one namespace has no clash to refuse, since they were the merged tag's.
+- **Announced.** Each publishes `tags_changed` once when its write commits; a merge
+  and a deletion that took a tag off items publish `items_changed` too, `many` above
+  500, with the tags among its places.
+- **Budget.** The building slice measures a merge and a deletion of a tag that
+  100,000 items carry, in a library of 1,000,000, and a `?text=` range over 10,000
+  tags, and writes the figures here.
+
 ### Collections
 
 Built by `collections`. A collection's name is unique among its siblings, compared as tag

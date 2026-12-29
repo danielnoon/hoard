@@ -534,6 +534,48 @@ of the library and of the core is in [server.md](server.md#collections) and
   does](#a-library-that-changes): the list of places follows at once, and a grid it
   touches shows its pill.
 
+### Tags
+
+The rules every app shares for managing tags (owner, 2026-12-28, decisions
+[0144](../decisions/0144-a-tags-actions-are-in-the-manager-and-on-its-tile.md) to
+[0153](../decisions/0153-a-tag-is-not-merged-into-a-tag-beneath-it.md)). Designed by
+`design-gnome-tags` and not built. GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#tags); Android's and Windows' are M4's design
+slices, which start from these. What it asks of the library and of the core is in
+[server.md](server.md#managing-tags) and [core.md](core.md#tags). Putting tags on
+items is [the details'](#editing-in-the-details).
+
+- **Who.** Someone who may create tags makes one, anywhere in the tree. Someone who
+  may manage tags renames them, gives them other names, moves, merges and deletes
+  them. Today the first is an editor's and an admin's and the second an admin's
+  ([auth.md](auth.md#users-and-roles)); for anyone else none of it shows
+  ([below](#what-a-role-cannot-do-is-not-shown)).
+- **The tag manager** shows the whole tree and no items: each tag with its other
+  names and how many items carry it or a tag beneath it. A tag nobody uses is found
+  there. It can be searched by name and other name. It is a screen of its own, and
+  leaves the Tags place what it was: the way to items by their tags.
+- **A tag's own actions** are a new tag inside it, Rename, Other Names, Move To,
+  Merge Into and Delete, wherever the tag shows: in the manager, on its folder tile,
+  and for the one being shown, beside its name.
+- **A name and the other names are edited together** and saved as one change. A name
+  that another tag has, as its name or as another name, is refused, saying which tag
+  has it, with an offer to merge the two where that is what was meant.
+- **Moving** puts a tag, with everything beneath it, inside another tag or at the top
+  level, by a drag on a platform with a pointer and by a chooser everywhere. It has
+  an Undo that puts it back. Tags are in name order: nothing reorders them. A tag
+  implies the tags above it, so a move changes what a search for either parent finds.
+- **Merging** puts one tag, or several, into another: every item that carried a
+  merged tag carries the tag it went into, the merged tag's name and other names
+  become other names of that tag, the tags inside it move inside that tag, and the
+  merged tag is gone. A tag is not merged into a tag beneath it. It asks first,
+  saying how many items, and has no undo.
+- **Deleting** takes the tag off every item and moves the tags inside it up. It asks
+  first, saying how many items carry it, and has no undo. A tag that no item carries
+  and that holds no tags is deleted without the question.
+- **Several at once.** In the manager several tags can be chosen and moved, merged
+  or deleted together, each as one change. A tag's folder tile is never selected.
+- **Items are not tagged by a drop** on a tag (issue #398).
+
 ### A library that changes
 
 A grid can be open while another device adds files or an upload finishes.
@@ -612,7 +654,7 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Triage | Emptying the Inbox | Marking one item triaged, from the viewer and the grid: M2. Over a selection: M3 | M4 | Marking one item triaged: M3. Over a selection: M4 |
 | Trash | Moving to it; restoring; deleting for good, one item or all of it (admin) | One item at a time, and Empty: M2. Over a selection: M3 | M4 | One item at a time, and Empty: M3. Over a selection: M4 |
 | Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Filing, renaming, moving, ordering, deleting, drag and drop: M3 ([Collections](#collections), [gnome-screens.md](gnome-screens.md#collections)). Smart collections: M3 | M4 | New collection: M3. The rest: M4 |
-| Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A screen from the main menu: M3 ([below](#collections-and-the-tag-manager)) | From the account list: M4 | M4 |
+| Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A page from the main menu, and a tag's own menu: M3 ([Tags](#tags)) | From the account list: M4 | M4 |
 | Slideshow | Playing a collection, a search or a selection | M3 | M4 | M4 |
 | Sharing | Opening the library to the network; adding a device | A switch and a code: M2. Invites: M3 | Add a Device: M4 | A switch and a code, for the library on this PC: M3. Invites: M4 |
 | Libraries | Pairing with more than one library and switching | M3 | The account list: M2 | The list at the head of the navigation pane, and Settings: M3 |
@@ -621,9 +663,8 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 
 ### Collections and the tag manager
 
-Making a collection is M2's. Filling and arranging are designed
-([Collections](#collections)); the tag manager is coarse here until its design slice
-details it.
+Making a collection is M2's. Filling and arranging, and the tag manager, are designed
+([Collections](#collections), [Tags](#tags)).
 
 **Making a collection** is in the GNOME app from M2, so that M2 has collections to
 show ([decision 0031](../decisions/0031-gnome-design-changes-three-points.md),
@@ -641,26 +682,8 @@ show ([decision 0031](../decisions/0031-gnome-design-changes-three-points.md),
 **Filling and arranging** are detailed: the rules are [Collections](#collections)
 above, and GNOME's screens are in [gnome-screens.md](gnome-screens.md#collections).
 
-**The tag manager** ([gnome/m3-tags](mockups/gnome/m3-tags.png)): Manage Tags, in the
-main menu, shows the tag tree and no items (1).
-
-The owner's answers of 2026-12-28 change this list (decisions
-[0144](../decisions/0144-a-tags-actions-are-in-the-manager-and-on-its-tile.md) to
-[0150](../decisions/0150-a-rename-to-a-taken-name-offers-to-merge.md)): the actions are
-on a tag's tile too, the manager is a page of the window, tags are merged with their
-names kept as other names, a deletion asks first, and several rows are selected in the
-tree. `design-gnome-tags` rewrites it.
-
-- Each row is a tag with its other names and how many items carry it (3). A tag nobody
-  uses is found here and nowhere else. Search narrows the tree by name or alias (2).
-- A new tag is added at the top level or under the tag selected (2).
-- An admin can rename, add another name, merge into another tag and delete, from a
-  row's menu (4), and move a tag with everything beneath it by dragging it onto another
-  (5). Show Items goes to the tag as a place.
-- It follows the roles in [auth.md](auth.md): creating a tag is an editor's; renaming,
-  moving, merging and deleting are an admin's. Someone who can do none of it does not
-  see the menu item.
-- The Tags place stays what it is in M2: a way to browse items by tag.
+**The tag manager** is detailed: the rules are [Tags](#tags) above, and GNOME's
+screens are in [gnome-screens.md](gnome-screens.md#tags).
 
 ## GNOME: the M2 flows
 
@@ -1254,6 +1277,23 @@ For [Collections](#collections); designed, not built
   a platform's list needs to draw it.
 - What a drag carries is a selection the core has named, which outlives the grid it
   was made in: an app hands it back with where it was dropped.
+
+### Tags (M3)
+
+For [Tags](#tags); designed, not built ([core.md](core.md#tags)).
+
+- A tag's children, and the top level, as a list read whole, each tag with its other
+  names, its count and whether it holds tags; and the tags a typed text finds
+  anywhere in the tree, each with its path and the name that matched.
+- For a tag: its name, other names and path, how many items carry it itself as the
+  person sees them, whether any item at all does, and how many tags are directly
+  inside it, for the questions before a merge and a deletion.
+- Commands that belong to the library, each answering once the library has and
+  saying why when it failed: make a tag; change a tag's name and other names
+  together, a refusal naming the tag that has the name; move tags into another or
+  to the top level, with what an undo needs, and that undo; merge tags into
+  another; delete tags.
+- The tag manager as a place of the shell, for Back and for the visit it is.
 
 ### The viewer
 

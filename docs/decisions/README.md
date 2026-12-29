@@ -192,3 +192,6 @@ What this makes easy, what it makes hard, what must be watched.
 | [0148](0148-several-tags-are-selected-in-the-managers-tree.md) | Several tags are selected in the tag manager's tree | Accepted |
 | [0149](0149-a-tag-is-moved-by-a-drag-and-by-move-to.md) | A tag is moved by a drag and by Move To… | Accepted |
 | [0150](0150-a-rename-to-a-taken-name-offers-to-merge.md) | A rename to a name another tag has offers to merge | Accepted |
+| [0151](0151-a-double-click-on-a-tags-row-opens-edit-tag.md) | A double-click on a tag's row opens Edit Tag | Accepted |
+| [0152](0152-a-tags-name-and-other-names-are-one-dialog.md) | A tag's name and its other names are edited in one dialog | Accepted |
+| [0153](0153-a-tag-is-not-merged-into-a-tag-beneath-it.md) | A tag is not merged into a tag beneath it | Accepted |

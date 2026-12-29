@@ -64,7 +64,6 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 |---|---|
 | What of the GNOME screens nobody has seen with the real widgets, and the grid measurements of issue #204 | Not scheduled ([gnome-screens.md](gnome-screens.md#not-confirmed)) |
 | What an item shows while a page or version added to it later is converted, and what a refusal of that file does | `design-gnome-pages`, M3 ([data-model.md](data-model.md#state)) |
-| What merging two tags does, and whether it is built (issue #67) | `design-gnome-tags`, M3 ([data-model.md](data-model.md#tags)) |
 | Add-by-URL fetch limits (size, private addresses) | `design-gnome-moving-in`, M3 ([server.md](server.md#ingest)) |
 | A tailnet subnet router in front of a LAN address, and Android 16, observed on a phone | Not scheduled ([not observed](android.md#observed-on-the-owners-phone), issue #14) |
 | Whether the Trash can be searched, and by which query key | `design-gnome-search-building`, M3 ([interaction.md](interaction.md#search)) |

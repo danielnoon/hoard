@@ -101,8 +101,17 @@ The owner's answers of 2026-12-28:
 
 Approved by the owner, 2026-12-28.
 
-Nothing of steps 2 to 8 is written yet.
+Three more answers (0151 to 0153): a double-click on a row opens Edit Tag; one
+dialog for the name and the other names; a tag is not merged into a tag beneath it.
+
+Done: steps 2, 3, 4 and 6. `interaction.md` ("Tags", "Tags (M3)"), `gnome-screens.md`
+("Tags", the main menu, the keyboard table, "Not confirmed"), `data-model.md`
+(merging), `server.md` ("Managing tags"), `core.md` ("Tags"), the README's open
+question removed, the roadmap's tracks `server-tags`, `core-tags`, `gnome-tags`.
+
+Not done: step 5 (the mockups; `m3-tags` still there), 7 and 8.
 
 ## Next step
 
-Step 2.
+Draw the five mockups from `gnome-screens.md`, "Tags" (their callouts are cited
+there), delete `m3-tags`, regenerate the index; then step 7.

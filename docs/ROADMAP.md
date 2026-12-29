@@ -75,6 +75,9 @@ in its own session; how many run at once is the owner's call.
 | `server-collections` | `file-items`, `arrange-collections` | `design-gnome-organising`, `server-selection` |
 | `core-collections` | `vm-filing`, `vm-collections`, `vm-select-collections` | `server-collections`, `core-selection` |
 | `gnome-collections` | `gnome-collections-page`, `gnome-filing`, `gnome-collections-drag`, `gnome-select-collections` | `core-collections`, `gnome-selection` |
+| `server-tags` | `manage-tags`, `merge-tags` | `design-gnome-organising`, `server-selection` |
+| `core-tags` | `vm-tags` | `server-tags`, `core-selection` |
+| `gnome-tags` | `gnome-tag-manager`, `gnome-tag-actions`, `gnome-tags-drag` | `core-tags`, `gnome-collections` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -233,6 +236,34 @@ Built from `design-gnome-collections`
   `vm-select-collections`): selecting folder tiles, their action bar, and
   dragging collections, one or several, onto their targets and between tiles: a
   drag from a folder tile selects it, so it stands on this selection.
+
+Built from `design-gnome-tags`
+([interaction.md](design/interaction.md#tags),
+[gnome-screens.md](design/gnome-screens.md#tags)):
+
+- [ ] `manage-tags` (medium; after `change-items`): `GET /api/tags?text=`, `PATCH
+  /api/tags` with its `restore`, `POST /api/tags/delete`, what a `Tag` now answers
+  (`own_item_count`, `in_use`, `child_count`) and `taken_by` in `name_taken`
+  ([server.md](design/server.md#managing-tags)); the text range measured over 10,000
+  tags.
+- [ ] `merge-tags` (large; after `manage-tags`): `POST /api/tags/merge`, measured for
+  a tag 100,000 items carry. Large for one write that moves pairs, names and children
+  and keeps the one namespace of names whole. Closes what issue #67 asked to have
+  built.
+- [ ] `vm-tags` (medium; after `merge-tags`): the lists of tags, a tag's commands
+  and the tag manager as a place ([core.md](design/core.md#tags)); their commands in
+  the developer client.
+- [ ] `gnome-tag-manager` (large; after `vm-tags` and `gnome-collections-page`): the
+  tag manager's page and the ways to it, its tree, search and selection of rows, and
+  Show Items. Large because it first confirms what
+  [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of a tree list with
+  several rows selected, and comes back to the owner where the design does not hold.
+- [ ] `gnome-tag-actions` (medium; after `gnome-tag-manager`): a tag's menu in its
+  three places, New Tag, Edit Tag with its offer to merge, Move To… and Merge Into…
+  with the chooser of tags, Delete…, and their toasts and questions.
+- [ ] `gnome-tags-drag` (medium; after `gnome-tag-actions` and
+  `gnome-collections-drag`): dragging a tag's row and its folder tile onto a tag, the
+  path bar and the strip for the top level, and resting to open.
 
 What needs no such design:
 

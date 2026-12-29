@@ -1225,6 +1225,138 @@ or the collection IDs it carries; the half-second a drag rests; where between tw
 tiles a drop lands, as a position; the chooser and its tree; the toasts with the
 `Filed` or `Moved` they keep; the questions.
 
+### Tags
+
+Designed for every app by `design-gnome-tags` on 2026-12-28
+([interaction.md](interaction.md#tags), decisions
+[0144](../decisions/0144-a-tags-actions-are-in-the-manager-and-on-its-tile.md) to
+[0153](../decisions/0153-a-tag-is-not-merged-into-a-tag-beneath-it.md)), and **not
+built**: the signatures below are the design, and the slices that build them may
+change their spelling, not what they hold. GNOME is the first user
+([gnome-screens.md](gnome-screens.md#tags)). What it asks of the library is in
+[server.md](server.md#managing-tags). Putting tags on items is
+[an edit](#editing-an-item), and is built.
+
+**The lists** a tree and a chooser are drawn from are the `ShellModel`'s.
+
+```rust
+pub struct TagRow {
+    pub id: i64,
+    pub name: String,
+    pub aliases: Vec<String>,
+    /// Items carrying it or a tag beneath it.
+    pub item_count: u64,
+    pub has_children: bool,
+    /// From the top level, for a search's results; empty in a list of children.
+    pub path: Vec<PathStep>,
+    /// The alias a search matched, when the name did not.
+    pub matched_alias: Option<String>,
+}
+
+pub enum TagListState { Reading, Ready, Failed { reason: LoadFailure } }
+
+#[uniffi::export]
+impl ShellModel {
+    /// The children of a tag, or the top level: read whole, in pages, and read
+    /// again when the library's tags change. Held by the app while it shows it.
+    pub fn tag_list(&self, parent: Option<i64>, observer: Arc<dyn TagListObserver>)
+        -> Arc<TagList>;
+    /// The tags a text finds anywhere in the tree, read whole in the same way.
+    pub fn tag_search(&self, text: String, observer: Arc<dyn TagListObserver>)
+        -> Arc<TagList>;
+}
+
+#[uniffi::export]
+impl TagList {
+    pub fn state(&self) -> TagListState;
+    pub fn rows(&self) -> Vec<TagRow>;
+    pub fn reload(&self);
+}
+```
+
+- A list is `GET /api/tags`, by `parent` or by `text`, a page after another until it
+  is whole; the observer is told when its state or its rows change. A tree holds one
+  for the top level and one for each tag it has opened.
+- A search's text is sent as typed, once typing has paused as
+  [a search's](#search) does; a list for a text that was replaced is dropped.
+
+**A tag's commands** are the `ShellModel`'s.
+
+```rust
+pub struct TagInfo {
+    pub id: i64,
+    pub name: String,
+    pub aliases: Vec<String>,
+    pub path: Vec<PathStep>,
+    /// Items carrying the tag itself, as this person sees them.
+    pub own_items: u64,
+    /// Whether any item at all carries it.
+    pub in_use: bool,
+    /// Tags directly inside it.
+    pub children: u64,
+}
+
+pub struct TakenBy {
+    pub tag: i64,
+    pub name: String,
+    /// The alias that has the name, when it is not the tag's name.
+    pub alias: Option<String>,
+}
+
+#[uniffi::export]
+impl ShellModel {
+    pub async fn tag(&self, id: i64) -> Result<TagInfo, TagError>;
+    pub async fn make_tag(&self, name: String, parent: Option<i64>)
+        -> Result<i64, TagError>;
+    /// The name and the aliases together, as one change.
+    pub async fn edit_tag(
+        &self, id: i64, name: Option<String>,
+        add_aliases: Vec<String>, remove_aliases: Vec<String>,
+    ) -> Result<(), TagError>;
+    /// Under a tag, or to the top level with `None`.
+    pub async fn move_tags(&self, tags: Vec<i64>, into: Option<i64>)
+        -> Result<Arc<MovedTags>, TagError>;
+    pub async fn undo_move_tags(&self, moved: Arc<MovedTags>) -> Result<(), TagError>;
+    pub async fn merge_tags(&self, tags: Vec<i64>, into: i64) -> Result<(), TagError>;
+    pub async fn delete_tags(&self, tags: Vec<i64>) -> Result<(), TagError>;
+}
+
+/// The parent each moved tag had, to put it back.
+#[derive(uniffi::Object)]
+pub struct MovedTags { /* … */ }
+
+pub enum TagError {
+    NoLibrary, NoAnswer, NotAllowed,
+    /// Found before anything is sent, as a collection's name is.
+    InvalidName { problem: NameProblem },
+    /// `refused` is the name or alias the library would not take.
+    NameTaken { refused: String, by: TakenBy },
+    /// A tag named is no more.
+    Gone,
+    /// Under or into itself or a tag beneath it; more tags than a request names.
+    Refused,
+    Failed,
+}
+```
+
+- They are `POST /api/tags`, `GET` and `PATCH /api/tags/{id}`, `PATCH /api/tags`,
+  `POST /api/tags/merge` and `POST /api/tags/delete`. Each answers once the library
+  has; every `TagList`, every grid of tags and the items' details follow the
+  `tags_changed` and `items_changed` the library then sends, as they do today.
+- `make_tag` is beside `make_tags`, which an edit uses for names typed on an item.
+- A grid whose place was a tag that is merged or deleted fails as a place that is
+  not found does; an app that did it shows another place first.
+
+**The place.** `Place::TagManager` is a place of the shell with no grid, so that the
+manager is a visit, in Back and in what the shell restores. What the manager shows
+(the rows open, the selection, the scroll) is the app's.
+
+**In the developer client:** `hoard-dev tags` with `--text`, `tag-make`, `tag-edit`,
+`tags-move`, `tags-merge` and `tags-delete`, beside the tag commands it has.
+
+**What stays in the app:** the tree and its selection; the drag and its targets; the
+choosers; the dialogs and the questions; the toast that keeps a `MovedTags`.
+
 ## What stays out
 
 - **Rendering and navigation.** Each UI owns its screens, routes and lifecycle.

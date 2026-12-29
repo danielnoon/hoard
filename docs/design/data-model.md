@@ -136,9 +136,15 @@ Owner's choices, 2026-12-09
   held when first read (the snapshot of a tag's children) cannot take in a tag that a
   deletion freed an ID for.
 
-**Not built:** merging two tags (owner, 2026-12-09, issue #67); M3's design slice decides
-whether it is and what it does with the merged tag's aliases and children
-([auth.md](auth.md#users-and-roles) makes merging an admin's operation).
+- **Merging** one tag into another (owner, 2026-12-28,
+  [decision 0146](../decisions/0146-a-merged-tags-names-become-other-names.md);
+  designed, not built): every item that carries the merged tag carries the tag it
+  goes into, a pair the item has already being left as it is, and any other keeping
+  who added the merged tag and when; the merged tag's name and aliases become aliases
+  of the tag it goes into; its children become that tag's children; the merged tag
+  is deleted. A tag is not merged into itself or a tag beneath it
+  ([decision 0153](../decisions/0153-a-tag-is-not-merged-into-a-tag-beneath-it.md)).
+  It is one write, and an admin's ([auth.md](auth.md#users-and-roles)).
 
 ## Collections
 

@@ -112,7 +112,10 @@ question removed, the roadmap's tracks `server-tags`, `core-tags`, `gnome-tags`.
 Step 5 is done: five `tags-*` mockups, drawn by a subagent and checked against the
 text; `m3-tags` is deleted. The review page is updated.
 
+The owner approved the design on 2026-12-28 (written into `docs/design/README.md`).
+`finish-slice`: `mockups/options/` is absent; the review has not run yet.
+
 ## Next step
 
-Ask the owner to approve the design; record the date here and in
-`docs/design/README.md`; then `finish-slice`.
+`finish-slice`: the review on the extra-large model with the diff from `3bf38aa9~1`
+and this file; sort its findings; close.

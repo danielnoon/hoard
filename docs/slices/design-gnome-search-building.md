@@ -88,8 +88,10 @@ The pivot's sweep (2026-12-28): no code implements chips; open pull requests 389
 
 ## State
 
-Planned 2026-12-28; not yet approved. Steps 1 and 2 are done; nothing of 3 to 8.
+Approved by the owner, 2026-12-28.
+
+Steps 1 and 2 are done; nothing of 3 to 8.
 
 ## Next step
 
-Get the plan approved; then step 3.
+Step 3.

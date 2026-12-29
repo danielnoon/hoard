@@ -53,7 +53,8 @@ is planned.
 - A query language with AND, OR, NOT and grouping, typed as text with suggestions.
 - Selection and bulk operations.
 - Full-screen viewing and slideshows with optional soundtrack.
-- Rotate and crop, saved as an alternate version.
+- Turning, flipping, straightening and cropping a picture, saved as a new default
+  version.
 - Invite-only users with three roles; devices paired by QR or one-time link.
 - Export to a readable folder; import of a wtag library.
 
@@ -103,6 +104,8 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Library** | Everything one server holds: database, stored files, users and devices. |
 | **Item** | The unit you browse, tag and search. One tile in a grid. Holds one or more files. |
 | **Page** | One step in an item's ordered content. Most items have exactly one. |
+| **Pending** | The state of a page added to an item that is ready, until its file is read, converted and thumbnailed: it is not among the item's pages yet. |
+| **Reshape** | To change which pages an item has, or their order: ordering, adding pages, combining items into one, splitting pages out. |
 | **Version** | One rendition of a page. A page has one default version and may have alternates, and an original. |
 | **Format** | What a file is encoded as: its container and what is inside it (codec, profile, bit depth). |
 | **Set** | The formats the server and every client show or play ([server.md](server.md#formats)). A format is **in the set**, **convertible** (the server reads it and converts it into the set), or neither (refused as an item). |
@@ -114,6 +117,8 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Tag** | A named label in a tree. A tag implies all of its ancestors. |
 | **Alias** | An alternate name that resolves to a tag. The apps' text calls it another name of the tag ("Other Names"). |
 | **Collection** | A named, nestable group of items. A **regular** collection is hand-curated and ordered; a **smart** collection is a saved query. |
+| **Slideshow** | Items played one after another by themselves. An unsaved one plays a place, a search or a selection at once; a **saved slideshow** is kept on purpose, in a flat list of its own, with its sources, layout, order, transition and soundtrack. |
+| **Layout** | How a slideshow fills the screen: one view, or tiled views and overlay layers at half opacity, each view playing a source of its own. |
 | **Field** | A typed piece of metadata on an item, built in or user-defined. |
 | **Inbox** | The state of an item nobody has triaged yet. |
 | **Processing** | The state of a newly made item whose metadata, conversion and thumbnails the server has not finished with: it is in no place, search or count. |

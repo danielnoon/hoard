@@ -401,9 +401,90 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>Add With Options opens a dialog that gathers the files and the tags and collections to give them.</li>
   <li>New Collection makes a collection inside the one being shown, or at the top level from anywhere else.</li></ol>
 </section>
+<section><h3>GNOME: Adding files as one item<small>gnome/pages-add.html</small></h3>
+<div class="pic"><img src="gnome/pages-add.png" alt="GNOME: Adding files as one item" loading="lazy"></div>
+<ol><li>Add as One Item: everything gathered, folders read through, becomes the pages of one item. Off each time the dialog opens; unavailable with fewer than two files.</li>
+  <li>While the switch is on, what was gathered is counted as pages, and the tags and collections are the one item's.</li>
+  <li>The second page lists every file in the order its pages will have, a folder's files in the folder's place: by name, with numbers as numbers, so "page 9" is before "page 10".</li>
+  <li>A row is dragged by its handle to another place, or moved with Ctrl+Shift+Up and Ctrl+Shift+Down. Here "page 10.png" is being moved up.</li>
+  <li>Sort by Name puts the list back in the order of the names.</li>
+  <li>The item is made of the files that are fine. A file the library refuses is a failed row with its reason and is not a page; the others turn to Added together when the item is ready, and a click on one shows the item at that page.</li></ol>
+</section>
+<section><h3>GNOME: Combining a selection into one item<small>gnome/pages-combine.html</small></h3>
+<div class="pic"><img src="gnome/pages-combine.png" alt="GNOME: Combining a selection into one item" loading="lazy"></div>
+<ol><li>Combine Into One Item, the first entry of More Actions and of a selected tile's menu, for someone who may reshape, with two items or more selected; its key is Ctrl+J. It asks nothing.</li>
+  <li>The mode ends. The first selected item, in the grid's order, is the one that stays; the others dim as items on their way to the Trash do.</li>
+  <li>The item that stayed now holds the pages of all six, after its own and in the grid's order, with the tags the others carried and a place in their collections. It keeps its own title, description and field values.</li>
+  <li>What was done, with Undo (Ctrl+Z), which stays until it is dismissed or another toast takes its place. Undo takes the gained pages, tags and places out again and restores the others.</li>
+  <li>The others are in the Trash as they were, with their own titles, fields and tags, until it is emptied. Their files are held once, so this costs no room. Restoring one brings it back as an item beside the combined one.</li></ol>
+</section>
+<section><h3>GNOME: The pages of an item<small>gnome/pages-grid.html</small></h3>
+<div class="pic"><img src="gnome/pages-grid.png" alt="GNOME: The pages of an item" loading="lazy"></div>
+<ol><li>Back to the viewer, at the page it showed (Escape). This page is pushed over the viewer by the page count, All Pages or Ctrl+G, and is dark as the viewer is.</li>
+  <li>Add Pages, for someone who may reshape: a file chooser. Files dropped or pasted here become pages too. Each joins at the end of the grid once the library has read it, converted it if need be and made its thumbnail; until then only the upload list shows it.</li>
+  <li>The item's title and how many pages it has.</li>
+  <li>Select Pages begins selecting with nothing selected, as Select Items does in a grid. Ctrl+click, Shift+click, a rubber band, Space and Ctrl+A begin it too.</li>
+  <li>Every tile carries its page's number. A click or Enter shows that page in the viewer.</li>
+  <li>A page dragged to another place: a line stands in the gap where it will land, and it is saved when it is dropped. Ctrl+Shift+Left and Ctrl+Shift+Right move the focused page a place at a time, and the tile's menu has Move to Start, Move Earlier, Move Later and Move to End. A move has no Undo.</li>
+  <li>Selected pages are marked as selected items are, and a drag of one of them moves them all.</li>
+  <li>The action bar while pages are selected. Split Into Separate Items makes an item of each selected page; Move to a New Item makes one item of them together; Move to Trash makes each an item of its own in the Trash (Delete). A new item takes the tags, collections, field values and sensitive mark of the item it left.</li>
+  <li>What was done, with Undo (Ctrl+Z), which stays until it is dismissed or another toast takes its place. Undo puts the pages back where they were and removes the items the split made.</li></ol>
+</section>
+<section><h3>GNOME: Pages in a narrow window<small>gnome/pages-narrow.html</small></h3>
+<div class="pic"><img src="gnome/pages-narrow.png" alt="GNOME: Pages in a narrow window" loading="lazy"></div>
+<ol><li>The page count keeps its place at the bottom start. Over a video's or a sound's control bar, which fills this width, it sits above the bar.</li>
+  <li>Previous and Next turn the pages here too; the wheel and the keys are as in a wide window.</li>
+  <li>The pages' header at this width: Back, Add Pages and the title. Selecting begins from a tile's menu, on a long press, or with Space and Ctrl+A.</li>
+  <li>Three columns, as the library's grid has at this width, each tile with its page's number.</li>
+  <li>While pages are selected the action bar holds Move to Trash and More Actions, whose menu has Split Into Separate Items and Move to a New Item.</li></ol>
+</section>
+<section><h3>GNOME: An item of several pages in the viewer<small>gnome/pages-viewer.html</small></h3>
+<div class="pic"><img src="gnome/pages-viewer.png" alt="GNOME: An item of several pages in the viewer" loading="lazy"></div>
+<ol><li>The page count, shown only for an item of several pages: which page of how many. A click opens the grid of the item's pages, as Ctrl+G does. It fades with the other controls.</li>
+  <li>Next and Previous turn the pages, as Right and Left and the scroll wheel do; from the last page Next goes on to the next item, and Previous from the first page lands on the last page of the item before. Page Down and Page Up go from item to item at once. On a page that is a video, Left and Right seek and Ctrl with them turns the page.</li>
+  <li>All Pages, in the item menu of an item of several pages. Copy and the Open entries above it act on the page shown.</li>
+  <li>The header stays the item's: its title, and its position in the grid it was opened from. The page is said by the page count alone.</li>
+  <li>Add Pages…, for someone who may reshape, on every item outside the Trash: a file chooser, and the files join the item at its end as each is ready.</li></ol>
+</section>
 <section><h3>GNOME: dropping files on the window<small>gnome/add-drop.html</small></h3>
 <div class="pic"><img src="gnome/add-drop.png" alt="GNOME: dropping files on the window" loading="lazy"></div>
 <ol><li>Dragging files or folders over any part of the window shows this; dropping adds them at once: they upload and arrive in the Inbox, and dropped while a regular collection is shown they join it too. Pasting files or a copied picture (Ctrl+V) does the same. Nothing asks first; tags and other choices are made afterwards, or beforehand with Add With Options. Folders are read through to the files inside them. The viewer takes a drop the same way.</li></ol>
+</section>
+<section><h3>GNOME: Adding a version<small>gnome/files-add-version.html</small></h3>
+<div class="pic"><img src="gnome/files-add-version.png" alt="GNOME: Adding a version" loading="lazy"></div>
+<ol><li>The file: one, chosen with the system’s chooser or dropped on the dialog. Add is unavailable until there is one.</li>
+  <li>Use as the Default, off to start. On, the page shows this version everywhere once it has joined.</li>
+  <li>Add closes the dialog; the file is then a file being added like any other.</li>
+  <li>Nothing shows on the page until the library has read the file, converted it if need be and made its thumbnail. Then its row says which item it is a version of, and a click shows it. A file of another kind than the page never joins, and its row says why.</li></ol>
+</section>
+<section><h3>GNOME: Attachments in the details<small>gnome/files-attachments.html</small></h3>
+<div class="pic"><img src="gnome/files-attachments.png" alt="GNOME: Attachments in the details" loading="lazy"></div>
+<ol><li>Attachments, the last section of the details. Someone who may edit items always has it, with Add Attachment at the end of its heading: a file chooser that offers every file.</li>
+  <li>A row for each attachment: the icon of its kind, its name, and its kind, language and size. Activating it hands the file to another app.</li>
+  <li>A row’s menu: Open in Another App… and Save a Copy… for everyone; Rename…, Kind (Subtitles, Cover, Lyrics, Notes, Other) and Remove for someone who may edit items.</li>
+  <li>In an item of several pages the item’s own attachments come first, then those of the page shown, under its number: its subtitles and its cover. The second group follows the page as it turns.</li>
+  <li>Files dropped anywhere on the details are attached. A drop on the media adds items, as everywhere.</li>
+  <li>Remove acts at once. The toast names the file and offers Undo, with no timeout; the library keeps a removed attachment for 30 days.</li>
+  <li>A subtitles file the library cannot read is kept, and says that it cannot be played.</li></ol>
+</section>
+<section><h3>GNOME: Versions and attachments in a narrow window<small>gnome/files-narrow.html</small></h3>
+<div class="pic"><img src="gnome/files-narrow.png" alt="GNOME: Versions and attachments in a narrow window" loading="lazy"></div>
+<ol><li>Under 500 sp the version control keeps its glyph and says only which of how many; it stays on one line with the page count.</li>
+  <li>Versions and Attachments are in the details’ sheet as they are in the pane, and a drop on the sheet attaches.</li></ol>
+</section>
+<section><h3>GNOME: Attached subtitles and a sound’s cover<small>gnome/files-subtitles.html</small></h3>
+<div class="pic"><img src="gnome/files-subtitles.png" alt="GNOME: Attached subtitles and a sound’s cover" loading="lazy"></div>
+<ol><li>Off, then the tracks the file itself carries.</li>
+  <li>The attached subtitles the library can read, each by its language, or by its file’s name when no language is known; two of one language add the name. Choosing one plays it like any track.</li>
+  <li>A sound’s cover takes the place of the tinted square, whether the file carried it or it was attached. A sound with none keeps the placeholder.</li></ol>
+</section>
+<section><h3>GNOME: A page’s versions<small>gnome/files-versions.html</small></h3>
+<div class="pic"><img src="gnome/files-versions.png" alt="GNOME: A page’s versions" loading="lazy"></div>
+<ol><li>The version control, beside the page count, only for a page with more than one version: which of how many is shown.</li>
+  <li>Its menu lists the versions, the default first and marked. Choosing one shows it, for as long as the viewer stays on this page, and changes nothing for anyone else. Use as Default and Add Version… are for someone who may reshape.</li>
+  <li>Versions in the details, after File: a row for each with its thumbnail, what tells it from the others, and a check on the one shown. The File rows above are the shown version’s. Activating a row shows that version.</li>
+  <li>A row’s menu: Show and Open in Another App… for everyone; Use as Default and Move to Trash, absent on the default, for someone who may reshape. A version moved to the Trash becomes an item there.</li>
+  <li>Use as Default acts at once, with Undo and no timeout.</li></ol>
 </section>
 <section><h3>GNOME: adding with options<small>gnome/add-dialog.html</small></h3>
 <div class="pic"><img src="gnome/add-dialog.png" alt="GNOME: adding with options" loading="lazy"></div>
@@ -414,6 +495,30 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>A name no tag has yet is offered as a new tag; Enter takes it. Its chip carries a plus until Add makes the tag, so cancelling makes nothing.</li>
   <li>Collections to file the items into. Opened while a regular collection is shown, that collection is already here.</li>
   <li>The plus opens the collection tree, loaded as it is opened, with a field that narrows it by name. Smart collections are not listed: nothing can be filed into one.</li></ol>
+</section>
+<section><h3>GNOME: Editing a picture, the crop<small>gnome/edit-crop.html</small></h3>
+<div class="pic"><img src="gnome/edit-crop.png" alt="GNOME: Editing a picture, the crop" loading="lazy"></div>
+<ol><li>The header while editing: Cancel, the title with the item’s under it, and Save, which is unavailable until something has been changed.</li>
+  <li>The frame, with a handle at each corner and side. What is outside it is dimmed. Dragging a handle resizes it, dragging inside moves it, and lines divide it in thirds meanwhile. It never leaves the picture.</li>
+  <li>The bar: Rotate Left, Rotate Right, Flip Horizontally, Flip Vertically, the ratio, the straighten scale and Reset.</li>
+  <li>The size in pixels the saved picture will have.</li>
+  <li>The ratio’s menu: Free, the picture’s own, and five fixed ones; Portrait turns the ratio on its side.</li></ol>
+</section>
+<section><h3>GNOME: Editing a picture, leaving and saving<small>gnome/edit-leave.html</small></h3>
+<div class="pic"><img src="gnome/edit-leave.png" alt="GNOME: Editing a picture, leaving and saving" loading="lazy"></div>
+<ol><li>Cancel, Escape, Back and closing the window ask first when something has been changed. Keep Editing is the default.</li>
+  <li>Save closes the editor on the picture as it was. The version control says that the edit is being saved, which takes a minute for a large photograph.</li>
+  <li>When the edit is ready the viewer shows it, the new default. The toast offers Undo, with no timeout; the version control shows that the page now has two versions.</li></ol>
+</section>
+<section><h3>GNOME: Editing a picture in a narrow window<small>gnome/edit-narrow.html</small></h3>
+<div class="pic"><img src="gnome/edit-narrow.png" alt="GNOME: Editing a picture in a narrow window" loading="lazy"></div>
+<ol><li>Under 500 sp the bar is two rows: the four buttons, the ratio and Reset above; the straighten scale, its value and the size below.</li></ol>
+</section>
+<section><h3>GNOME: Editing a picture, straightening<small>gnome/edit-straighten.html</small></h3>
+<div class="pic"><img src="gnome/edit-straighten.png" alt="GNOME: Editing a picture, straightening" loading="lazy"></div>
+<ol><li>The straighten scale, 45 degrees either way in tenths, with its value beside it. It snaps to 0.</li>
+  <li>The picture turns under the frame, which stays upright and shrinks until the turned picture covers all of it: a saved picture never has an empty corner.</li>
+  <li>While the scale is dragged a finer grid lies over the frame, to set a horizon or an edge against.</li></ol>
 </section>
 <section><h3>GNOME: uploads in progress<small>gnome/add-progress.html</small></h3>
 <div class="pic"><img src="gnome/add-progress.png" alt="GNOME: uploads in progress" loading="lazy"></div>

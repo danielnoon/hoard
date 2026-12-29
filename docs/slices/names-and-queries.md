@@ -100,7 +100,7 @@ Owner, 2026-12-28:
 
 ## State
 
-Approved by the owner, 2026-12-28.
+Approved by the owner, 2026-12-28. `origin/main` merged in on 2026-12-29 (documents only).
 
 ## Next step
 

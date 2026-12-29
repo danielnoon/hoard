@@ -774,7 +774,7 @@ mod requests {
                 }
                 _ => {
                     let panics = &self.reads_panic;
-                    let left = panics.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    let left = panics.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
                         left.checked_sub(1)
                     });
                     assert!(left.is_err(), "a read");

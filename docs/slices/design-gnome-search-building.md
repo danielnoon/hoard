@@ -104,6 +104,21 @@ subagent and checked; the review page is updated.
 The owner approved the design on 2026-12-28 (written into `docs/design/README.md`).
 The review has not run yet.
 
+The review ran on 2026-12-28 (extra-large model, one pass). Findings, all open:
+1 core.md's saving and editing stand on a `SearchState` and a shell history the core
+has not (the search is the grid's, history the app's); 2 Delete Permanently over a
+Trash search is refused by `POST /api/trash/delete`'s rule, and its progress has no
+row; 3 a completed value with `,`, `..` or quotes in a list writes a wrong query,
+`to_save` too; 4 data-model.md still offers "Regular Collection" on saving (owner's
+choice); 5 emptying the entry while editing answered two ways; 6 core.md names
+`users_changed`, fields the shell holds, a user field type, `SuggestionKind` as
+built, none of which exist, and auth.md lacks the users' names; 7 the kept order of
+a place against a saved order, and seedless random named only in server.md (owner's
+choice); 8 pivot leftovers: overview.md:53, core.md:99, decisions 0024 and 0052 not
+marked; 9 copy and placement contradictions in gnome-screens.md; 10 stale lines in
+search-and-viewing.md and interaction.md; 11 Save Search's states; 12 an edit's open
+sequences; 13 narrow widths; 14 ranking: exact match first, `in:` after a slash.
+
 ## Next step
 
 `finish-slice`: the review on the extra-large model with the diff from the pivot's

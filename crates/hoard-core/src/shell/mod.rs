@@ -80,6 +80,9 @@ struct Inner {
     /// session's own waits are these too; a test sets a long one. A stream already live
     /// keeps its own.
     events: EventSettings,
+    /// Counts the times the follower has done what it woke to do.
+    #[cfg(test)]
+    handled: watch::Sender<usize>,
 }
 
 /// Holds the session's retry handle in `Inner` for as long as the session lives, and
@@ -497,6 +500,8 @@ async fn follow(
             library = Some(key.clone());
         }
         let client = active.and_then(|a| a.client).filter(|_| watched);
+        #[cfg(test)]
+        inner.handled.send_modify(|handled| *handled += 1);
         let woke = {
             let mut changed = pin!(active_changes.changed());
             let mut toggled = pin!(watching.changed());
@@ -569,6 +574,8 @@ impl ShellModel {
             wake: Notify::new(),
             retry: Mutex::new(None),
             events: events.clamped(),
+            #[cfg(test)]
+            handled: watch::channel(0).0,
         });
         let (watching, watched) = watch::channel(false);
         let announcer = core.spawn(inner.clone().announce());
@@ -988,6 +995,87 @@ mod tests {
         assert_eq!(server.opens.lock().unwrap().len(), 2);
     }
 
+    /// Waits until the follower has done what it woke to do `n` times in all.
+    async fn handled(shell: &ShellModel, n: usize) {
+        let mut handled = shell.inner.handled.subscribe();
+        tokio::time::timeout(HANG, handled.wait_for(|handled| *handled >= n))
+            .await
+            .expect("the follower did not wake")
+            .unwrap();
+    }
+
+    /// Does `toggle`, which the follower wakes to, and waits until it has handled it.
+    async fn toggled<T>(shell: &ShellModel, toggle: impl FnOnce() -> T) -> T {
+        let before = *shell.inner.handled.borrow();
+        let done = toggle();
+        handled(shell, before + 1).await;
+        done
+    }
+
+    #[tokio::test]
+    async fn the_last_unwatch_leaves_an_end_as_it_is() {
+        let server = Arc::new(Server::default());
+        server.forbids.store(true, Ordering::SeqCst);
+        let core = core_over(server.clone(), "end-unwatched").await;
+        let shell = core.shell();
+        handled(&shell, 1).await;
+        let (tx, mut states) = tokio::sync::mpsc::unbounded_channel();
+        let id = toggled(&shell, || shell.watch(Arc::new(Watcher(tx)))).await;
+        until(&mut states, |s| {
+            matches!(s.connection, ShellConnection::Ended { .. })
+        })
+        .await;
+        let ended = shell.state().connection;
+        toggled(&shell, || shell.unwatch(id)).await;
+        assert_eq!(shell.state().connection, ended);
+    }
+
+    #[tokio::test]
+    async fn a_library_with_no_token_kept_shows_an_end_however_often_it_is_watched() {
+        let dir = dir("no-token");
+        std::fs::create_dir_all(&dir).unwrap();
+        let id = "ab".repeat(16);
+        let file = serde_json::json!({"version": 2, "active": id, "libraries": [{
+            "library_id": id, "addresses": ["http://a.test"], "name": "lounge",
+            "user_name": "ann", "device_name": "Phone", "device_id": 2, "role": "admin"
+        }]});
+        std::fs::write(dir.join("libraries.json"), file.to_string()).unwrap();
+        let store = dir.to_string_lossy().into_owned();
+        let core = tokio::task::spawn_blocking(move || {
+            HoardCore::new(
+                Arc::new(Server::default()),
+                Arc::new(MemorySecretStore::new()),
+                store,
+                None,
+                None,
+            )
+            .unwrap()
+        })
+        .await
+        .unwrap();
+        let shell = core.shell();
+        let ended = ShellConnection::Ended {
+            reason: ConnectionEnd::DeviceRevoked,
+        };
+        handled(&shell, 1).await;
+        let watcher = || {
+            let (tx, states) = tokio::sync::mpsc::unbounded_channel();
+            (Arc::new(Watcher(tx)), states)
+        };
+        // Something known of the library: a start over would lose it, though it would
+        // show the same end.
+        shell.inner.update(|view| view.inbox_count = Some(3));
+        let kept = shell.state();
+        assert_eq!(kept.connection, ended);
+        for _ in 0..2 {
+            let (first, _states) = watcher();
+            let id = toggled(&shell, || shell.watch(first)).await;
+            assert_eq!(shell.state(), kept);
+            toggled(&shell, || shell.unwatch(id)).await;
+            assert_eq!(shell.state(), kept);
+        }
+    }
+
     #[tokio::test]
     async fn any_answer_from_the_library_ends_retrying_though_the_backoff_is_an_hour() {
         let server = Arc::new(Server::default());
@@ -1294,6 +1382,7 @@ mod tests {
             wake: Notify::new(),
             retry: Mutex::new(None),
             events: settings,
+            handled: watch::channel(0).0,
         });
         let (tx, states) = tokio::sync::mpsc::unbounded_channel();
         inner.listeners.add(Arc::new(Watcher(tx)));

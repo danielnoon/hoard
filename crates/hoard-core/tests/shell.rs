@@ -699,7 +699,7 @@ async fn a_revoked_device_ends_with_its_reason() {
         owner.revoke_device(ada.id, device.id).await.unwrap();
     }
     let recorder = Arc::new(Recorder::default());
-    let id = desktop.shell.watch(recorder.clone());
+    desktop.shell.watch(recorder.clone());
     let state = recorder
         .until("the end", SOON, |s| {
             matches!(s.connection, ShellConnection::Ended { .. })
@@ -711,20 +711,11 @@ async fn a_revoked_device_ends_with_its_reason() {
             reason: ConnectionEnd::DeviceRevoked
         }
     );
-    // The last unwatch leaves an end as it is. This check has no sentinel: nothing
-    // observable orders after the follower's handling of the toggle (it drops the session
-    // and loops; a change of library would reset the state, which is not the case under
-    // test, and a toggle back makes it end again, which looks the same). So it holds by
-    // the code, not by waiting: `follow` (`shell/mod.rs`) starts the state over only for
-    // another active library, and none is here. A follower that reset on a toggle would
-    // go unseen here (an issue to file).
-    desktop.shell.unwatch(id);
-    assert_eq!(desktop.shell.state().connection, state.connection);
     harness.stop().await;
 }
 
 #[tokio::test]
-async fn a_library_with_no_token_kept_shows_an_end_however_often_it_is_watched() {
+async fn a_library_with_no_token_kept_shows_an_end() {
     let harness = Harness::start().await;
     let (desktop, id) = paired(&harness, "Ada", Role::Viewer).await;
     let (dir, secrets) = (desktop.dir, desktop.secrets);
@@ -737,18 +728,10 @@ async fn a_library_with_no_token_kept_shows_an_end_however_often_it_is_watched()
         reason: ConnectionEnd::DeviceRevoked,
     };
     let recorder = Arc::new(Recorder::default());
-    let first = shell.watch(recorder.clone());
+    shell.watch(recorder.clone());
     recorder
         .until("the end", SOON, |s| s.connection == ended)
         .await;
-    let second = shell.watch(Arc::new(Recorder::default()));
-    shell.unwatch(first);
-    shell.unwatch(second);
-    shell.watch(Arc::new(Recorder::default()));
-    // As above, no sentinel, and a follower that reset on a toggle would go unseen: with
-    // no token kept the follower runs no session, whatever the toggles, and starts the
-    // state over only for another active library.
-    assert_eq!(shell.state().connection, ended);
     harness.stop().await;
 }
 

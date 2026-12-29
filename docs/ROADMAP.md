@@ -209,7 +209,8 @@ Built from `design-gnome-collections`
   Large for tiles that move before the library answers and go back when it refuses.
 - [ ] `vm-collections` (medium; after `arrange-collections`): a collection's commands
   (`collection`, `rename_collection`, `move_collections` with its undo,
-  `delete_collections`) and the children's order changed by hand.
+  `delete_collections`) and the children's order changed by hand; their commands in
+  the developer client.
 - [ ] `vm-select-collections` (large; after `vm-collections` and `vm-filing`): the
   selection that holds collections in the core's grid. Large for the state it shares
   with the selection of items.
@@ -223,14 +224,15 @@ Built from `design-gnome-collections`
   `gnome-selection-details`): Add to Collection… and Remove From Collection in the
   action bar and the tile's menu, the Collections section of the details' editing
   form, and their toasts with Undo.
-- [ ] `gnome-collections-drag` (large; after `gnome-filing`): dragging items and
-  collections, every target, resting to open, the Trash's row, files from outside
+- [ ] `gnome-collections-drag` (large; after `gnome-filing`): dragging items, every
+  target of theirs, resting to open, the Trash's row, files from outside
   onto a collection, and reordering by drop and by key. Large because it first
   confirms the drag source beside the rubber band, the drop between tiles and the
   nested targets, and comes back to the owner where the design does not hold.
 - [ ] `gnome-select-collections` (medium; after `gnome-collections-drag` and
-  `vm-select-collections`): selecting folder tiles, their action bar, and dragging
-  several collections.
+  `vm-select-collections`): selecting folder tiles, their action bar, and
+  dragging collections, one or several, onto their targets and between tiles: a
+  drag from a folder tile selects it, so it stands on this selection.
 
 What needs no such design:
 

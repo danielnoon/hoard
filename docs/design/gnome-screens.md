@@ -121,8 +121,9 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   at that top level it does nothing, and the grid, its scroll and its tiles stay
   (owner, 2026-12-11).
 - When the collections change, the chosen collection stays chosen under its present
-  name. When it is gone, or the collections are not known after the active library
-  changes, All is chosen. The Trash's row goes when the user's role no longer lets
+  name. When another device deletes it, or the collections are not known after the
+  active library changes, All is chosen; deleted in this window, the app goes where
+  [Delete…](#rename-move-to-and-delete) says. The Trash's row goes when the user's role no longer lets
   them see it, and All is chosen if the Trash was.
 - `drag-motion-activate` is off: a drag held over a row does not change place, because
   in M2 the whole window is one drop target. M3 turns it on
@@ -273,8 +274,8 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
 
 ### The row above the grid
 
-A row 44 sp high between the header and the grid, in a collection or a tag, at the top
-level of Tags and in the Trash. All and the Inbox have none. The Trash has no path: its
+A row 44 sp high between the header and the grid, in a collection or a tag, on
+[the Collections page](#the-collections-page), at the top level of Tags and in the Trash. All and the Inbox have none. The Trash has no path: its
 count is at the row's start ([The Trash](#its-grid)).
 
 - **Path bar**, at its start ([collection](mockups/gnome/collection.png) (2)): custom,
@@ -1791,8 +1792,9 @@ The content header shows these and nothing else
   holding `object-select-symbolic`, when it is (4). A selected tile's well also has a
   2 sp ring in the accent colour. Out of the mode no tile shows a mark.
 - The kind's badge stays at the bottom start and the sensitive badge at the top end.
-- Folder tiles show no mark and are dimmed to half their opacity while the mode lasts:
-  they take no click then.
+- Folder tiles show no mark and are dimmed to half their opacity while items are
+  selected: they take no click then. From M3 a collection's folder tile can be
+  selected itself, in place of items ([Selecting collections](#selecting-collections)).
 - The mark is part of the tile, not a button of its own: the whole tile is the target.
 - A tile's accessible description says "Selected" or "Not selected" while the mode
   lasts.
@@ -1886,7 +1888,8 @@ nothing is selected.
 - **Opened on a selected tile, the menu acts on the selection**
   ([selection-actions](mockups/gnome/selection-actions.png) (3)) and holds what the
   action bar and More Actions hold, with their keys: Mark as Triaged (Ctrl+M) where it
-  is offered, Add to Collection… and Remove From Collection where they are, Mark as
+  is offered, Add to Collection… and Remove From Collection where they are, Move to Start and
+  Move to End where [the order can be changed](#reordering), Mark as
   Sensitive, Mark as Not Sensitive, Move to Trash (Delete); in the
   Trash, Restore and, for an admin, Delete Permanently… (Delete). Open, Details, Copy
   and the two Open in Another App entries are not there: they are one item's.
@@ -2720,7 +2723,8 @@ path bar ([collections-dialogs](mockups/gnome/collections-dialogs.png) (3)).
   "Collection Menu", whose menu has Rename…, Move To…, New Collection Inside… and
   Delete…. A right-click on any other part that is a collection opens the same menu
   for that one. For someone who may neither arrange nor make collections the last part
-  is the plain label it was.
+  is the plain label it was, and so it is for everyone while selecting: the mode's
+  actions are the selection's.
 - **The keys** act on the focused folder tile or the focused sidebar row. F2 and
   Delete on an item's tile are not these: Delete there moves the item to the Trash.
 
@@ -2843,7 +2847,8 @@ Neither has a key.
   or for one item "Couldn't add “hands-ref-07.png” to “Wallpapers”", each with Try
   Again where that can help. "This collection no longer exists" when the collection
   was deleted meanwhile, and "You can no longer edit items in this library" for a role
-  that no longer allows it.
+  that no longer allows it. An Undo whose collection was deleted since changes
+  nothing and says "Couldn't undo that", with no button.
 - A name in a toast is shown as text, never read as markup (issue #328).
 
 ### Filing from the details
@@ -2902,7 +2907,9 @@ tile's menu.
   than one ("12"); for collections, `collection-symbolic` on a card with the name, or
   the count.
 - **For someone who may not edit items** an item's tile begins no drag, and for
-  someone who may not arrange collections a folder tile begins none.
+  someone who may not arrange collections a folder tile begins none. A tile in the
+  Trash's grid begins none for anyone ([decision 0143](../decisions/0143-what-takes-no-drop.md)): an
+  item there is not edited, and Restore is the way out.
 - **The drag is the app's own.** It carries what the core named
   (`Selected`, [core.md](core.md#collections)), in a form no other app takes: nothing
   can be dragged out of Hoard.
@@ -2918,10 +2925,10 @@ tile's menu.
 |---|---|
 | A regular collection: its sidebar row (2), its folder tile (3), its part of the path bar | Adds the items to it, at its end |
 | The same, with Shift held, when the items were dragged out of a regular collection's own grid | Moves them: adds them to it and takes them out of the collection they came from ([decision 0130](../decisions/0130-a-drop-on-a-collection-adds-and-with-shift-moves.md)) |
-| The Trash's sidebar row (4) | Moves them to the Trash ([decision 0141](../decisions/0141-the-trash-takes-dropped-items.md)), with [its toast](#what-follows-a-selections-action). Not for items dragged in the Trash |
-| Between the tiles of the regular collection shown, in its own order | [Reorders them](#reordering), or, when they came from another place, adds them at that position |
+| The Trash's sidebar row (4) | Moves them to the Trash ([decision 0141](../decisions/0141-the-trash-takes-dropped-items.md)), with [its toast](#what-follows-a-selections-action) |
+| Between the tiles of the regular collection shown, in its own order | [Reorders them](#reordering), or, when they came from another place, adds them at that position, those already in the collection staying where they are; with Shift, out of a regular collection's own grid, moves them there |
 | The tiles of a regular collection shown in another order, when the items came from another place | Adds them to it, at its end |
-| Anything else: All, the Inbox, Tags, a tag's tile, a smart collection, the grid the items came from in any order but a collection's own | Nothing: no target shows, and the drop is refused |
+| Anything else: the collection whose grid the items were dragged out of (its sidebar row and its part of the path bar, with Shift or without; [decision 0143](../decisions/0143-what-takes-no-drop.md)), All, the Inbox, Tags, a tag's tile, a smart collection, the grid the items came from in any order but a collection's own | Nothing: no target shows, and the drop is refused |
 
 - **A target shows it would take the drop**: the sidebar row, folder tile or part of
   the path bar under the pointer is drawn with the accent ring GTK gives a drop
@@ -2953,6 +2960,9 @@ tile's menu.
 | Moved, with Shift | The tiles dim and leave the grid; the mode ends | "12 items moved to “Wallpapers”" (6). Its Undo takes them out of the one and puts them back in the other, each where it was |
 | On the Trash | As Move to Trash | "12 items moved to Trash" |
 
+- **One item dragged is a selection of one** ([decision 0143](../decisions/0143-what-takes-no-drop.md)):
+  the mode began with the drag, the item stays selected after an add, and the toast,
+  "1 item added to “Wallpapers”", has Undo and stays.
 - A drop that the library changed nothing for says "No items were changed".
 - More items than have an Undo asks first, when the items are dropped: "Add 250000
   Items to “Wallpapers”?", "Move 250000 Items to “Wallpapers”?".
@@ -2966,7 +2976,7 @@ tile's menu.
 | A regular collection: its folder tile, its sidebar row, its part of the path bar | Nests them in it, at the end of what it holds |
 | "Collections" in the path bar | Moves them to the top level, at its end |
 | Between the folder tiles of the place shown | [Reorders them](#reordering) among their siblings; from another place, moves them here at that position |
-| Themselves, a collection inside one of them, a smart collection, a tag, anything else | Nothing |
+| Themselves, a collection inside one of them, the collection they are directly inside already (and "Collections" for top-level ones; [decision 0143](../decisions/0143-what-takes-no-drop.md)), a smart collection, a tag, anything else | Nothing: no target shows |
 
 - A toast follows a nesting, with Undo, staying: "“Hands” moved to “Reference”", "3
   collections moved to “Reference”", "3 collections moved to the top level". Undo puts
@@ -3010,10 +3020,13 @@ siblings.
 - **Where a drop lands.** Over the first half of a tile's width the place is before
   that tile, over the second half after it; in a gap, between the two tiles beside
   it; beneath the last row, at the end. Items land among items and collections among
-  collections: an item dragged over the folder tiles lands before the first item.
+  collections: an item dragged over the folder tiles lands before the first item. A
+  place inside a run of the tiles being dragged is the place after that run.
 - **Several move together.** Dropped or stepped, the selected tiles end up side by
-  side, in the order they had among themselves. A step moves them past one tile that
-  is not selected.
+  side, in the order they had among themselves, wherever in the collection they
+  were. A step earlier gathers them before the tile that precedes the first of them,
+  and a step later after the tile that follows the last of them; at the start or the
+  end it only gathers them.
 - **The focus follows** a tile moved by a key, and the grid scrolls to keep it in
   view. The keys repeat while held. The selection and the mode stay.
 - **A drop is followed by a toast with Undo** ([decision
@@ -3047,8 +3060,8 @@ It is [the selecting mode](#selecting), holding collections where it holds items
   holds, and with nothing selected yet the items they cover, or the collections when
   they cover no item.
 - **Select All and Ctrl+A** select everything of the kind selected: every collection
-  shown, when collections are; otherwise every item, and on the Collections page,
-  which has none, every collection.
+  shown, when collections are; otherwise every item, and in a place that has no items, as
+  the Collections page has none, every collection.
 - **A selected folder tile** shows the mark and the ring an item's tile does (1).
 - **The header's title** counts them (2): "3 Collections Selected", "1 Collection
   Selected". The Select Items button is on the Collections page too.
@@ -3056,9 +3069,16 @@ It is [the selecting mode](#selecting), holding collections where it holds items
   its end, in the `destructive-action` style; both keep their labels at every width.
   The menu of a selected folder tile has the same two.
 - **Move To…** opens [the chooser](#the-chooser), "Move 3 Collections". **Delete…**
-  asks, "Delete 3 Collections?", with the body "Collections inside them will be
-  deleted too. Their items stay in the library. This can't be undone." Both end the
-  mode; the move's toast has Undo and the deletion has none.
+  asks, "Delete 3 Collections?", with the body "The 7 collections inside them will be
+  deleted too. Their items stay in the library. This can't be undone.", the number
+  being what the selected ones hold between them, or, when they hold none, "Their
+  items stay in the library. This can't be undone." Both end the mode; the move's
+  toast has Undo and the deletion has none. Their failures are
+  [one collection's](#rename-move-to-and-delete), worded "Couldn't move the selected
+  collections" and "Couldn't delete the selected collections".
+- **The number is read before the question shows**, for one collection and for
+  several. When it cannot be read nothing is asked, and the toast is the deletion's
+  failure.
 - **The keys** act on the selection while collections are selected: Delete opens the
   question, and Ctrl+Shift with a movement key reorders.
 - **There are no details** of a selection of collections: F9 and Ctrl+T do what they
@@ -3066,7 +3086,8 @@ It is [the selecting mode](#selecting), holding collections where it holds items
 - A tag's folder tile is not selected.
 - A library has few collections beside its items, so everything selected is always a
   set of collections the app holds by name: none of what a selection of items does
-  for a size beyond one request applies.
+  for a size beyond one request applies. The set stops at the number of IDs a request
+  can name ([core.md](core.md#collections)), which no library's collections reach.
 
 ### Collections in a narrow window
 
@@ -3265,8 +3286,9 @@ From the system's theme, adwaita-icon-theme 51: `open-menu`, `list-add`,
 and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-in`,
 `zoom-out`, `edit-copy`, `dialog-warning`, `emblem-system`, `phone`, `starred`,
 `non-starred`, for M3's selection `selection-mode`, `edit-select-all` and
-`view-conceal`, and for M3's collections `folder-new`, `list-remove` and `pan-down`;
-each with `-symbolic`. From libadwaita's own icons:
+`view-conceal`, and for M3's collections `list-remove`; each with `-symbolic`. M3's
+collections also use `folder-new-symbolic` and `pan-down-symbolic`, which are
+expected of the theme and [not confirmed](#not-confirmed). From libadwaita's own icons:
 `adw-external-link-symbolic`.
 
 Bundled with the app, from GNOME's Icon Development Kit (CC0-1.0), because the theme

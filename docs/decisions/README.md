@@ -184,3 +184,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0140](0140-the-collection-shown-has-its-menu-on-the-path-bar.md) | The collection shown has its menu on the path bar | Accepted |
 | [0141](0141-the-trash-takes-dropped-items.md) | The Trash's sidebar row takes dropped items | Accepted |
 | [0142](0142-the-chooser-of-collections-can-make-one.md) | The chooser of collections can make a new one | Accepted |
+| [0143](0143-what-takes-no-drop.md) | What takes no drop shows no target | Accepted |

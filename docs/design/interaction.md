@@ -28,7 +28,7 @@ It does not fix spacing, wording or icons: those are each app's design file's to
 
 | Word | Meaning |
 |---|---|
-| **Place** | Somewhere in a library that has a grid of its own: All, the Inbox, the Trash, a collection, a tag. |
+| **Place** | Somewhere in a library that has a grid of its own: All, the Inbox, the Trash, a collection, a tag, and the top level of collections. |
 | **Search** | A query run in a **scope**: one place and everything beneath it, or the whole library. |
 | **Grid** | The items of one place or one search, as tiles, in one order. |
 | **Viewer** | One item filling the window or screen, reached from a grid and stepping through that grid's items. |
@@ -52,7 +52,9 @@ view-models and in every app.
   each child, then the items directly in it. Opening a folder tile goes one level
   deeper. A smart collection has no children and its grid is its query's result.
 - The top level of collections and the top level of tags are lists of folder tiles with
-  no items of their own. They are not places: a search started there looks everywhere.
+  no items of their own, and a search started there looks everywhere. The top level
+  of tags is not a place; the top level of collections is one
+  ([Collections](#collections)), to arrange them in.
 - The number on a folder tile counts what is in it and beneath it.
 - The Inbox is a place from M2. On GNOME, M2 also marks an item triaged, moves one to
   the Trash, and shows the Trash as a place, with Restore, deleting one item for good
@@ -453,7 +455,7 @@ an admin's, in Library settings; the device's switch is in App settings.
 
 The rules every app shares for filling and arranging collections (owner, 2026-12-28,
 decisions [0129](../decisions/0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md)
-to [0142](../decisions/0142-the-chooser-of-collections-can-make-one.md)). Designed by
+to [0143](../decisions/0143-what-takes-no-drop.md)). Designed by
 `design-gnome-collections` and not built, but for making a collection, which GNOME
 has from M2. GNOME's screens are in [gnome-screens.md](gnome-screens.md#collections);
 Android's and Windows' are M4's design slices, which start from these. What it asks
@@ -487,9 +489,14 @@ of the library and of the core is in [server.md](server.md#collections) and
   the selection. Dropped on a regular collection, the items are added to it; with the
   platform's key for a move (Shift on a desktop), and dragged out of a regular
   collection's own grid, they are also taken out of that one, as one change with one
-  Undo. Dropped on the Trash they are moved to it. A drag that rests on a collection
+  Undo. Dropped on the Trash they are moved to it. One item dragged is a selection
+  of one, with everything that follows for a selection. A drag that rests on a collection
   for half a second opens it, so that a collection inside it can be dropped on.
   Nothing is dragged out of the app.
+- **What takes no drop shows none.** The collection whose grid the items were
+  dragged out of, the collection a dragged collection is directly inside already, a
+  collection dragged onto itself or into what it holds, and a smart collection, are
+  no targets. Nothing is dragged out of the Trash.
 - **Everything a drag does has another way**: the chooser, the keys and the menus.
 - **Files dragged in from outside** and dropped on a regular collection are added to
   the library and filed there; dropped anywhere else they go to the place shown, as

@@ -1060,7 +1060,7 @@ pub enum FilingError {
 - `file_selected` is `PATCH /api/items` with `file` or `unfile`; `file_item` is
   `PATCH /api/collections/{id}/items`, and for a `Move` `PATCH /api/items` with
   `file`, `out_of` and the one item, so that a move is one change whatever it holds
-  ([decision 0130](../decisions/0130-a-drop-on-a-collection-adds-and-shift-moves.md));
+  ([decision 0130](../decisions/0130-a-drop-on-a-collection-adds-and-with-shift-moves.md));
   `undo_filing` is `refile` with what was answered.
 - **The order items are filed in** is the library's to find: `file` is sent with
   `order`, the grid the `Selected` was made in, so a selection stays a set of IDs

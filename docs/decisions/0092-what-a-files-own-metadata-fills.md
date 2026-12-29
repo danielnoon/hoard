@@ -1,7 +1,7 @@
 # 0092: What a file's own metadata fills
 
 - Date: 2026-12-23
-- Status: Accepted; what it says of an Ogg's or FLAC's description is superseded by 0129
+- Status: Accepted; what it says of an Ogg's or FLAC's description is superseded by 0161
 
 ## Context
 

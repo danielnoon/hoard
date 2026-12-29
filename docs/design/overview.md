@@ -50,7 +50,7 @@ is planned.
 - Adding media graphically: desktop file picker, drag and drop, paste; Android share
   target and picker; add by direct URL.
 - Tags in a tree, nestable ordered collections, smart collections, typed fields.
-- A query language with AND, OR, NOT and grouping, usable as text or as chips.
+- A query language with AND, OR, NOT and grouping, typed as text with suggestions.
 - Selection and bulk operations.
 - Full-screen viewing and slideshows with optional soundtrack.
 - Rotate and crop, saved as an alternate version.
@@ -112,13 +112,13 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Blob** | Stored bytes, identified by their hash. Versions and attachments point at blobs. |
 | **Kind** | What an item fundamentally is: image, animation, video or audio. The apps' text calls audio a sound; the API and the query language say `audio`. |
 | **Tag** | A named label in a tree. A tag implies all of its ancestors. |
-| **Alias** | An alternate name that resolves to a tag. |
+| **Alias** | An alternate name that resolves to a tag. The apps' text calls it another name of the tag ("Other Names"). |
 | **Collection** | A named, nestable group of items. A **regular** collection is hand-curated and ordered; a **smart** collection is a saved query. |
 | **Field** | A typed piece of metadata on an item, built in or user-defined. |
 | **Inbox** | The state of an item nobody has triaged yet. |
 | **Processing** | The state of a newly made item whose metadata, conversion and thumbnails the server has not finished with: it is in no place, search or count. |
 | **Ready** | The state of every item that is not processing: it is in every place it belongs to. |
-| **Place** | Somewhere in a library that has a grid of its own: All, the Inbox, the Trash, a collection, a tag. |
+| **Place** | Somewhere in a library that has a grid of its own: All, the Inbox, the Trash, a collection, a tag, and the top level of collections. |
 | **Scope** | Where a search looks: one place and everything beneath it, or the whole library. |
 | **Grid** | The items of one place or one search, as tiles, in one order. |
 | **Viewer** | One item filling the window or screen, reached from a grid and stepping through that grid's items. |

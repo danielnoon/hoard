@@ -1,4 +1,4 @@
-# 0129: More files speak for themselves, within a bound
+# 0161: More files speak for themselves, within a bound
 
 - Date: 2026-12-28
 - Status: Accepted

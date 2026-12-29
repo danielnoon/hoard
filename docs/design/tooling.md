@@ -1025,7 +1025,9 @@ it once the signing job has passed (owner's choices, 2026-12-28):
   `gh` and `curl`, and treats the files it fetches as data. It runs only after the signing job, so only for a tag whose commit was a tip of
   `main`, and it checks again that the tag still names the run's commit.
 - **Seen on 2026-12-28:** the signing run of `v0.2.0` (run 52251446193) attached all three
-  files to its release.
+  files to its release. The owner installed the desktop app from that release's
+  `hoard.flatpakref` and the phone app from its APK. Not seen: an install from the bundle,
+  and a later release reaching an install made from the `.flatpakref`.
 - **Immutable releases.** If the repository turns them on, a published release takes no
   more files, and the job would have to make the release itself.
 

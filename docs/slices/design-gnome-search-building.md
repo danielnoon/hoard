@@ -90,8 +90,17 @@ The pivot's sweep (2026-12-28): no code implements chips; open pull requests 389
 
 Approved by the owner, 2026-12-28.
 
-Steps 1 and 2 are done; nothing of 3 to 8.
+Steps 1 to 4 and 6 are done: `interaction.md` ("Search", "Search (M3)"),
+`search-and-viewing.md` ("Values that are suggested"), `gnome-screens.md` ("Suggested
+values", "Saving a search", "Changing a saved search", "Searching the Trash", the
+Trash's grid, a collection's menu, "Not confirmed"), `server.md` ("The Trash's
+search, and what M3's search asks"), `core.md` ("Search (M3)"), the README's open
+question removed, the roadmap's tracks `search-saving` and `gnome-search-saving`.
+Step 4 turned up no further choice of the owner's.
+
+Not done: step 5 (three mockups), 7 and 8.
 
 ## Next step
 
-Step 3.
+Draw `search-values`, `search-save` and `search-trash` from the callouts the text
+cites; then step 7.

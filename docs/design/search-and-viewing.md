@@ -48,7 +48,8 @@ Sorting, the owner's choices of 2026-12-09 ([decision 0042](../decisions/0042-on
 - **Every place offers every sort**: every field, built-in or custom, and random, in
   All, the Inbox, a tag, a collection, the Trash and every search. A regular collection
   adds `collection`, its own order; the Trash adds `trashed`, when an item was trashed,
-  which is its default. A search offers neither, and the Trash is not searched.
+  which is its default. A search offers neither, but a search in the Trash, which
+  offers `trashed` and starts with it (M3, designed).
 - **Text sorts ignoring case, with numbers as numbers**: "Part 2" before "Part 10",
   "apple" beside "Apple".
 - **A single choice sorts in the order its choices were given**, not by name.
@@ -179,6 +180,33 @@ key that starts with what is typed, after the tags; a key's replacement ends in 
 colon. It suggests no value, operator, `or`, `-` or parenthesis yet, and nothing where
 nothing is typed. Its spans and cursors are in the text unit the app
 chose ([core.md](core.md#bindings)).
+
+#### Values that are suggested
+
+Designed by `design-gnome-search-building` on 2026-12-28 (issue #101), and **not
+built**. A value of key *k* is suggested where the library knows every value *k*
+takes:
+
+| Key | Its values | From |
+|---|---|---|
+| `is` | `inbox`, `sensitive`, `untagged` | The language |
+| `kind` | The kinds | The language |
+| A yes/no field | `yes`, `no` | The language |
+| A single-choice field | Its choices, in the order given | The fields the core holds |
+| `added_by`, `changed_by`, a field holding a user | The users' names | The library ([server.md](server.md#search)) |
+| `in` | The regular collections, each by its path | The tree of collections the core holds |
+
+- A value is suggested when it, or a word in it, starts with what is typed, ignoring
+  case, as a tag is; for `in`, when any level of the path does. With nothing typed
+  yet every value is, up to the limit.
+- The order is the order above gives (the language's, the choices', by name for
+  users, by path for collections), a start of the value before a start of a later
+  word.
+- A replacement is the value, quoted by the canonical rules, and replaces the token
+  at the cursor; in a list (`a,b`) it replaces the one element at the cursor, and
+  values the list holds already are not suggested.
+- Nothing is suggested for dates, numbers, sizes, durations and text, nor after a
+  comparison: those values are not a set.
 
 ### Canonical text
 

@@ -2158,6 +2158,33 @@ a `GridRange` of its matches:
 - **A smart collection's** items and count come from the same code with the scope `all`
   ([Collections](#collections)): `search::search` and `search::count`.
 
+#### The Trash's search, and what M3's search asks
+
+Designed by `design-gnome-search-building` on 2026-12-28 for
+[interaction.md](interaction.md#search), and **not built**: the slice that builds it
+writes the exact schemas here and measures it. Everything above this heading under
+Search is built.
+
+- **The Trash is a scope.** `GET /api/search?scope=trash` needs `triage` and answers
+  the trashed, ready items the query matches, through the sensitive filter, in any
+  field sort, random, or `trashed:asc` and `trashed:desc`, by default `trashed:desc`.
+  No other scope answers a trashed item, as today. `forbidden` without `triage`. Its
+  snapshot is the Trash's ([Grids](#grids)): the most recent trashing among its
+  results at the first read.
+- **A selection** names it as any search: `{"search": {"q": …, "scope": "trash",
+  "utc_offset": …}}` ([Many items at once](#many-items-at-once)), for Restore and
+  Delete Permanently over the results.
+- **A smart collection is never of the Trash**: `POST /api/collections` and `PATCH
+  /api/collections/{id}` take a query and no scope, as built.
+- **A saved `random` sort has no seed**: `random` alone is taken where a smart
+  collection's `sort` is given, and its grid then draws a seed for each first read,
+  answering it in the `sort` of the range as any random grid does.
+- **Users' names.** `GET /api/users/names` (`view`): the names of the library's
+  users, by name, for a query's suggestions. It answers names alone, to anyone who
+  can already read them on an item's details.
+- **Budget.** A search of a Trash of 100,000 items in a library of 1,000,000 answers
+  within what a search of the library does; the slice writes the figure here.
+
 ### Trash
 
 Built by `trash-purge` and `delete-one-item`, in `api::trash` ([decision

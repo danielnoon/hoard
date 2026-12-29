@@ -1375,6 +1375,98 @@ app's.
 **What stays in the app:** the tree and its selection; the drag and its targets; the
 choosers; the dialogs and the questions; the toast that keeps a `MovedTags`.
 
+### Search (M3)
+
+Designed for every app by `design-gnome-search-building` on 2026-12-28
+([interaction.md](interaction.md#search), decisions
+[0154](../decisions/0154-the-chips-builder-is-not-scheduled.md) to
+[0158](../decisions/0158-a-saved-search-is-changed-in-the-search-entry.md)), and **not
+built**: the signatures below are the design, and the slices that build them may
+change their spelling, not what they hold. GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#suggested-values); what it asks of the library is
+in [server.md](server.md#search).
+
+**Suggested values** are the query editor's, which answers tags and keys today
+([search-and-viewing.md](search-and-viewing.md#values-that-are-suggested), issue
+#101).
+
+```rust
+pub enum SuggestionKind { Tag, Key, Value }
+
+pub struct Suggestion {
+    // … as built: what it replaces, what it writes, the matched run.
+    pub kind: SuggestionKind,
+    /// For a value: the key it is a value of, as the library spells it.
+    pub key: Option<String>,
+    /// A second part to show: a collection's parents, or nothing.
+    pub detail: Option<String>,
+}
+```
+
+- `QueryEditor::suggest` answers values where `hoard_query::expected_at` says a value
+  of a key is expected and the key's values are a set: from the language (`is`,
+  `kind`, yes and no), from the fields the shell holds (a choice's choices), from the
+  tree of collections (`in`), and from `GET /api/users/names`, read once for a
+  library and again when `users_changed` says so.
+- What an app shows for `inbox`, `sensitive` and `untagged`, and a kind's icon, are
+  the app's strings: the core answers the word.
+
+**Saving and changing a search** are the `ShellModel`'s, over the search in force.
+
+```rust
+pub struct SearchState {
+    // … as built.
+    /// The query as it would be saved, its scope written in; `None` while it has
+    /// a mistake, is unfinished or empty, and in the Trash.
+    pub to_save: Option<String>,
+    /// The collection whose saved search this search is changing.
+    pub editing: Option<EditingSaved>,
+}
+
+pub struct EditingSaved {
+    pub collection: i64,
+    pub name: String,
+    /// Whether the query or the order differs from what is saved.
+    pub changed: bool,
+}
+
+#[uniffi::export]
+impl ShellModel {
+    /// Makes a smart collection of the search in force, with the order in force.
+    pub async fn save_search(&self, name: String, parent: Option<i64>)
+        -> Result<i64, CollectionError>;
+    /// Starts a search of the whole library with the collection's saved query and
+    /// order, as a visit.
+    pub async fn edit_saved_search(&self, collection: i64)
+        -> Result<(), CollectionError>;
+    /// Saves the query and the order to the collection, and shows it in the
+    /// edit's place in the history.
+    pub async fn save_edit(&self) -> Result<(), CollectionError>;
+    /// Ends the edit and shows the collection. `restore_edit` brings back the
+    /// edit last ended, as it was.
+    pub fn end_edit(&self);
+    pub fn restore_edit(&self);
+}
+```
+
+- `to_save` is the canonical text: `in:` with the path for a regular collection, the
+  tag's name for a tag, `is:inbox` for the Inbox, the saved query for a smart
+  collection, each joined to the typed query with parentheses where either needs
+  them.
+- `save_search` is `POST /api/collections` with `smart`; `save_edit` is `PATCH
+  /api/collections/{id}` with `query` and `sort`. A random order is saved without
+  its seed.
+- `CollectionError::Refused` covers a query the library will not save; the mistake
+  it names is shown as any mistake of the search.
+
+**A search in the Trash.** `Place::Trash` takes a search, for someone with
+`see_trash`: its scope is the Trash and cannot be chosen, its default sort is
+`trashed:desc`, and `to_save` is `None`. A selection made in it names the search
+with that scope.
+
+**In the developer client:** `hoard-dev search --scope trash`, `suggest` answering
+values, `search-save` and `collection-set-search`.
+
 ## What stays out
 
 - **Rendering and navigation.** Each UI owns its screens, routes and lifecycle.

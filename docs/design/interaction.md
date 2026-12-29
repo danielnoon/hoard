@@ -77,7 +77,8 @@ view-models and in every app.
 - **Order** is chosen outside the query text, per place, and remembered per place on
   that device. All, the Inbox, tags and searches start newest added first. A regular
   collection starts in its own order; a smart collection in its saved sort; the Trash
-  most recently trashed first. Every search starts newest added first, and an order
+  most recently trashed first. Every search starts newest added first, but one in the
+  Trash, which starts most recently trashed first, and an order
   chosen while searching lasts for that search and is not kept (owner, 2026-12-10,
   with `vm-library`). Tile size is stepped, each app choosing its own steps
   (each has four), and belongs to the window or app, not to the place
@@ -96,9 +97,14 @@ view-models and in every app.
 - A search scoped to a smart collection runs as its saved query and the typed one
   together, `(saved) (typed)`, since the server has no scope for one (issue #84); a
   mistake is marked in the typed text, and one in the saved part is the collection's
-  own. The Trash offers no search until it has a query key, in M2 too; whether it gets
-  one is for M3's design slices (owner, 2026-12-10, with `vm-library`;
-  [decision 0052](../decisions/0052-a-smart-collections-search-combines-its-query.md)).
+  own ([decision 0052](../decisions/0052-a-smart-collections-search-combines-its-query.md)).
+  `in:` names regular collections only
+  ([decision 0157](../decisions/0157-in-names-regular-collections-only.md)).
+- **The Trash is searched as a place** (M3, designed;
+  [decision 0156](../decisions/0156-the-trash-is-searched-as-a-place.md)): a search
+  started there looks in the Trash alone and cannot be widened, and no other search
+  finds a trashed item. The query language has no word for it. Its results are the
+  Trash's items, with the Trash's actions. In M2 the Trash offers no search.
 - The grid follows the query as it is typed (GNOME) or when it is submitted (Android).
   While a query is incomplete or wrong, the last good result stays on screen, and the
   mistake is marked in the entry with its reason close by, where each app's design
@@ -106,10 +112,24 @@ view-models and in every app.
   query (a quote not closed, a key with no value yet) is waited for, not complained
   about.
 - Suggestions complete the word at the cursor: tags by name or alias, and field names
-  where one fits.
+  where one fits. From M3 (designed) they complete a value too, after a key whose
+  values the library knows all of: what an item is, its kind, yes or no, a choice, a
+  user, a collection's path.
 - Leaving a search returns to the place it started from, as it was.
-- Saving a search as a smart collection (M3) writes the scope into the saved query, so
-  a smart collection needs no scope of its own.
+- Saving a search as a smart collection (M3, designed;
+  [decision 0155](../decisions/0155-a-search-is-saved-from-the-row-above-its-results.md))
+  writes the scope into the saved query, so a smart collection needs no scope of its
+  own. It is offered beside the results to someone who may make collections; it asks
+  a name and where, shows what will be saved, and saves the order the results are in.
+  The app then shows the new collection.
+- A saved search is changed as a search (M3, designed;
+  [decision 0158](../decisions/0158-a-saved-search-is-changed-in-the-search-entry.md)):
+  its query goes into the search, the results follow as it is edited, and the screen
+  says which collection is being changed, with a way to save and a way out. The
+  order chosen meanwhile is saved with it. It is for someone who may arrange
+  collections.
+- A chips builder is not scheduled
+  ([decision 0154](../decisions/0154-the-chips-builder-is-not-scheduled.md)).
 
 ### Viewer and details
 
@@ -234,7 +254,8 @@ slice, which starts from these.
   later in the run is skipped or shown twice for it.
 - **Back in the grid**, the grid has caught up without a pill: what left is not in it,
   and it is shown at the item last viewed.
-- **The Trash** is a flat grid, most recently trashed first, that cannot be searched.
+- **The Trash** is a flat grid, most recently trashed first, searched as a place from
+  M3 ([Search](#search)).
   Its viewer is the same viewer; what is offered follows the item, so an item in the
   Trash offers Restore and deleting, and no other does. Its details only show, for
   everyone: an item is restored before it is edited.
@@ -1190,7 +1211,7 @@ Given by the app:
   top level of tags.
 - A search, if there is one: the query text and the scope (this place, or everywhere).
   Only the Inbox, a collection and a tag have a scope to choose; elsewhere a search is
-  of the whole library. The Trash cannot be searched.
+  of the whole library, and in the Trash, from M3, of the Trash.
 - The order: field, direction, and for a random order the seed. The core remembers the
   order per place on this device. Every place offers every field sort and random, a
   regular collection also its own order, the Trash also when trashed: the sortable
@@ -1296,6 +1317,21 @@ For [Tags](#tags); designed, not built ([core.md](core.md#tags)).
   another; delete tags.
 - The tag manager as a stop in the shell's history, for Back, though it is no place;
   and whether this person may manage tags, and may arrange collections.
+
+### Search (M3)
+
+For [Search](#search); designed, not built ([core.md](core.md#search-m3)).
+
+- Suggestions that complete a value after a key: each with what it writes, what it
+  shows, and a second part where it has one.
+- For the search in force: the query as it would be saved, with its scope written
+  in, and whether it can be saved; and the command that saves it under a name, in a
+  collection or at the top level, answering the collection made.
+- Changing a saved search: a command that starts it for a collection; in the
+  search's state, which collection is being changed and whether anything differs;
+  commands that save it and that end it, and one that brings back an edit just ended.
+- A search in the Trash, for those who see it: no scope to choose, and the Trash's
+  default order.
 
 ### The viewer
 

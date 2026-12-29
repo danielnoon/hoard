@@ -78,6 +78,8 @@ in its own session; how many run at once is the owner's call.
 | `server-tags` | `manage-tags`, `merge-tags` | `design-gnome-organising`, `server-selection` |
 | `core-tags` | `vm-tag-lists`, `vm-tag-commands` | `server-tags`, `core-selection` |
 | `gnome-tags` | `gnome-tag-manager`, `gnome-tag-actions`, `gnome-tags-drag` | `core-tags`, `gnome-collections` |
+| `search-saving` | `trash-scope`, `vm-suggest-values`, `vm-saved-searches` | `design-gnome-organising`, `server-selection`, `core-collections` |
+| `gnome-search-saving` | `gnome-suggest-values`, `gnome-saved-searches`, `gnome-trash-search` | `search-saving`, `gnome-collections` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -270,6 +272,28 @@ Built from `design-gnome-tags`
 - [ ] `gnome-tags-drag` (medium; after `gnome-tag-actions` and
   `gnome-collections-drag`): dragging a tag's row and its folder tile onto a tag, the
   path bar and the strip for the top level, and resting to open.
+
+Built from `design-gnome-search-building`
+([interaction.md](design/interaction.md#search),
+[gnome-screens.md](design/gnome-screens.md#suggested-values)):
+
+- [ ] `trash-scope` (medium; after `change-items`): the Trash as a search's scope and
+  in a selection, a saved `random` sort without a seed, and `GET /api/users/names`
+  ([server.md](design/server.md#search)); measured for a Trash of 100,000 items.
+- [ ] `vm-suggest-values` (medium; after `trash-scope`): values in the query editor's
+  suggestions ([core.md](design/core.md#search-m3)); `hoard-dev suggest`. Closes
+  what issue #101 asked to have built.
+- [ ] `vm-saved-searches` (medium; after `vm-suggest-values` and `vm-collections`):
+  the query as it would be saved, saving a search, changing a saved one, and a
+  search in the Trash; their commands in the developer client.
+- [ ] `gnome-suggest-values` (medium; after `vm-suggest-values`): values in the
+  suggestions popover.
+- [ ] `gnome-saved-searches` (medium; after `vm-saved-searches` and
+  `gnome-collections-page`): Save as Collection… and its dialog, Edit Search… and the
+  editing state of the line above the results.
+- [ ] `gnome-trash-search` (medium; after `vm-saved-searches` and
+  `gnome-selection-actions`): the search entry in the Trash, its results and their
+  actions.
 
 What needs no such design:
 

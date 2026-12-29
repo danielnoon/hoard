@@ -66,7 +66,6 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 | What an item shows while a page or version added to it later is converted, and what a refusal of that file does | `design-gnome-pages`, M3 ([data-model.md](data-model.md#state)) |
 | Add-by-URL fetch limits (size, private addresses) | `design-gnome-moving-in`, M3 ([server.md](server.md#ingest)) |
 | A tailnet subnet router in front of a LAN address, and Android 16, observed on a phone | Not scheduled ([not observed](android.md#observed-on-the-owners-phone), issue #14) |
-| Whether the Trash can be searched, and by which query key | `design-gnome-search-building`, M3 ([interaction.md](interaction.md#search)) |
 | Whether the C# bindings, a grid of 100k items, playback of the whole set and the Store's certification hold on Windows | The four Windows spikes, M3 ([windows.md](windows.md#open)) |
 | Which networks the Windows firewall rules cover | `spike-windows-package`, M3 ([windows.md](windows.md#open)) |
 | What happens when an app and a library are of different versions, now that the Store updates a friend's app by itself and the Flatpak remote updates a desktop's library ahead of the phone's app | Not scheduled; before the first release to friends ([windows.md](windows.md#open), [tooling.md](tooling.md#the-flatpak-remote)) |

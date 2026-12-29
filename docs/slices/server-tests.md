@@ -81,6 +81,23 @@ fail with `close` taking the writer by `try_lock`. Every paused-clock test in
 `connections.rs` uses `Transport::Memory`. `a_retry_whose_own_write_fails_...` retries an
 attempt and stays on the 40 ms delays, as a finishing-write test ("Out of scope").
 
+Reviewed on the large model, 2026-12-28: four small points, listed below, no defect in
+the server's behaviour.
+
 ## Next step
 
-The orchestrator's check and review.
+The implementer fixes these, then the slice closes. The fixes are not reviewed again.
+
+1. `tests/purge.rs`, `until_done` and the "purge started" loop: panic when the hub ends
+   (`None`), as `notices` in the same file does. #219's later comment asks for it and the
+   plan missed it.
+2. `jobs/tests.rs`, `a_retry_whose_own_write_fails_is_written_down_by_a_later_try`: put it
+   on the manual clock (`start_with_clock`, `next_try_waits`, advance by
+   `Plain::FIRST_RETRY`, then `events_until_retried`), so that the check's "every test"
+   holds.
+3. `with_programs` and `programs()` promise more than they do: only `probe` reads them.
+   Say so in the comments of `lib.rs`, `jobs/runner.rs`, `jobs/mod.rs` and
+   `tests/support/mod.rs`, and in server.md's "Adding a job kind" step 5 (a kind has to
+   take its names from `Context::programs()`, which only `probe` does so far).
+4. `without_ffprobe_a_new_item_is_refused_as_not_convertible`: also assert the one `probe`
+   job is `failed` after one attempt.

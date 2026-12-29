@@ -2118,11 +2118,6 @@ shipped app never enables.
     `unrequested_encoding_is_passed_through` runs for all.
   - Every case that cancels or releases keeps the body alive until the server has seen
     the connection close: dropping a Kotlin object tells it nothing.
-  - A read or call blocked at the moment of a release, cancel or drop is reliably
-    reached only with the Rust clients: their first poll takes the read to its wait.
-    OkHttp's first poll launches a coroutine, and the release, cancel or drop may come
-    before it blocks, so for OkHttp those cases may check the earlier state instead
-    (issue #203, for a hook that would show the read is blocked).
 - A case shows that **no further request came**, such as a retry, with a sentinel:
   every case's server answers `/sentinel`, and once the requests it expects have
   arrived the case sends a sentinel request through the same client and fails unless
@@ -2142,9 +2137,16 @@ shipped app never enables.
 
   ```rust
   pub fn http_contract_cases() -> Vec<String>;
-  pub async fn run_http_contract_case(name: String, client: Arc<dyn HttpClient>)
+  pub async fn run_http_contract_case(name: String, client: Arc<dyn HttpClient>,
+      probe: Option<Arc<ReadProbe>>)
       -> Result<(), HttpContractFailure>; // Failed { detail } or UnknownCase { name }
   ```
+
+  Three cases release, cancel or drop while the client is blocked in a read. A Rust
+  client's first poll takes the read to its wait. A client that reads on a thread the
+  case cannot see into, as OkHttp does, is given a `ReadProbe`, one for each case, and its
+  test build calls `reading()` as it begins to block in a read; those cases wait for
+  that before they go on.
 
   A case starts its own scripted server, drives the client it was given, and reports
   what broke the contract. It runs on a tokio runtime of the testing module's own; the
@@ -2157,18 +2159,18 @@ shipped app never enables.
   Windows, over the scripted server's pipe (`local_over_pipe`). Over the pipe
   `unresolvable_name_is_connect` is left out: the client resolves no name.
   `tests/local_pipe.rs` has what only a pipe can show: whose it is, one that is busy or not
-  there, and a request given up on while it is written. The crate enables all three
+  there, a request given up on while it is written, and a request made at once after an
+  early answer to a large `PATCH`. The crate enables all three
   features for its own tests through a dev-dependency on itself.
   `tests/http_contract_breakers.rs` shows that the suite fails clients that each break one
   rule, for that reason.
 - **From Kotlin**, the app's `httpTesting` build type builds `hoard-core` with
   `--features http-testing` and generates its bindings from that build, and a JUnit
-  test calls `runHttpContractCase(name, client)` with the OkHttp client for each name in
+  test calls `runHttpContractCase(name, client, probe)` with the OkHttp client for each name in
   `httpContractCases()`, failing on an `HttpContractFailure`
   ([android.md](android.md#the-contract-suite-from-kotlin)). Each call crosses the real
   binding layer, so cancelling goes the way it goes in the app: the Rust case drops
-  the call and UniFFI cancels the Kotlin coroutine, though not always while the
-  coroutine is blocked in a read (see the limits above). It runs on the host's JVM in
+  the call and UniFFI cancels the Kotlin coroutine. It runs on the host's JVM in
   `cargo xtask check` and whenever CI's `android` job runs, and ran once on the owner's
   phone; every case passed in both,
   with the timing margins (two seconds for a connection to close, half a second for

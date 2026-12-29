@@ -49,6 +49,12 @@ A commit for each issue, the small ones first.
 
 Approved by the owner, 2026-12-28, from the draft shown before the slice began.
 
+Steps 1 to 8 are built. The Linux tests and clippy of `hoard-core` and the Kotlin contract
+suite on the host's JVM pass. #386's test compiles for `x86_64-pc-windows-gnu` and has not
+run: what it shows is read from CI's `windows` job, and then written where it belongs.
+
 ## Next step
 
-Steps 1 to 6 are done. Implement step 7.
+Push, and read the `windows` job for
+`a_request_made_at_once_after_an_early_answer_to_a_large_patch_is_answered`. A request lost
+there goes back to the orchestrator as a question.

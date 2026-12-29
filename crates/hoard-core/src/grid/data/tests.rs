@@ -791,14 +791,16 @@ fn a_search_whose_first_read_is_out_takes_a_notice_itself_and_the_place_reacts_a
 #[test]
 fn this_devices_change_under_an_open_viewer_is_another_devices() {
     let mut open = learned(3);
+    open.store(ListKind::Items, 0, page(0, 3));
     open.viewers.insert(1);
+    let id = |n: u128| ItemId::from_bytes(n.to_be_bytes());
     // Every item named is loaded: their pages are read again in place.
-    open.apply(Reaction::ReloadNow, Some([0].into()));
+    open.items_changed(&[id(1)], &[ApiPlace::All], Some(1), 1);
     assert!(open.refresh.contains(&0));
     assert!(!open.state.may_have_changed);
     assert!(open.items.learned, "nothing moved under the viewer");
     // One is not loaded: it may have changed.
-    open.apply(Reaction::ReloadNow, None);
+    open.items_changed(&[id(9)], &[ApiPlace::All], Some(1), 1);
     assert!(open.state.may_have_changed);
     // A tag made by typing is left alone while a viewer is open, not while none is.
     let mut tags = Data::new(Place::Tags, None);

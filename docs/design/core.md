@@ -337,9 +337,9 @@ pub enum ValueProblem {
 once, which would move the tiles under an open viewer, and setting `may_have_changed`
 instead would show the pill after every tag. So with a viewer open, a notice from this
 device is met as another device's is. The pages of
-the items it names are read again in place when they are all loaded, and
-`may_have_changed` is set only when an item moved or left, or one of them is not
-loaded. A `tags_changed` of this device's own, which a tag made by typing sends and
+the loaded items it names are read again in place, an item found gone keeps its place
+([A grid under an open viewer](#an-items-state)), and `may_have_changed` is set only when
+an item moved or one named is not loaded. A `tags_changed` of this device's own, which a tag made by typing sends and
 which names no item, is left alone while a viewer is open: a new tag at the root
 changes no item but the one whose own notice says so.
 
@@ -499,6 +499,25 @@ start one item late for each item that left before it. So:
   change, keeps it as **departed**. An item leaves: every grid but the Trash's when it
   is moved to the Trash; the Trash's grid when it is restored or deleted; the Inbox's
   grid, and a search of the Inbox in the scope of the Inbox, when it is marked triaged.
+- **Any other change is found out from the page.** A notice under an open viewer, of
+  another device's change or of one of this device's whose effect on the place the core
+  cannot tell (a tag removed, an item marked triaged in a search for `is:inbox`), has the
+  pages of the loaded items it names read again, one at a time and the lowest first, so
+  that each is asked for at an offset that counts what was found before it. The items
+  the page lacks have left, and are departed too, when a notice named each of them, the
+  others are there in their order, followed only by items the page did not hold, and the
+  total is lower than the expected by as many or more. When something is lacking, moved
+  or added in any other way, or the read fails, the page stays as it was and
+  `may_have_changed` is set, as it is at once for an item named that is not loaded.
+- **An item found gone** differs from one a command took out in one thing: which change
+  brings it back is not known. A notice that names it, or a command on it answered well,
+  has its page read again, and it is departed no more when the page holds it. While a
+  command on it is out it may be back.
+- **Pages read before the notice** of a change came may be laid off their places. A page
+  that answers with an unexpected total while others are to be read again is not kept, and
+  is asked for once those are. One kept with an unexpected total, which sets
+  `may_have_changed`, or whose total a command out or a return not found yet may have hidden
+  a change in, is read again at the next departure or return.
 - **A departed item keeps its position and its tile**, and the grid's count stays. The
   viewer steps onto it as onto any position and reads it: an item in the Trash is
   `Trashed`, one deleted `Gone`, one triaged or restored `Ready`.
@@ -507,7 +526,8 @@ start one item late for each item that left before it. So:
   total the library answers is held against the count less the departed. A page that
   holds departed items and is read again (a change from elsewhere, or after the cache
   dropped it) keeps them where they are. A page with an item whose command is not
-  answered is not dropped from the cache.
+  answered, or that a notice named and that is not read again yet, is not dropped from
+  the cache.
 - **A range that may hold a change not answered yet is dropped**, and asked for again
   after the next answer to any command: the library may have made the change, and the
   items would be laid one place off. It is one whose total is not the expected one
@@ -578,19 +598,19 @@ start one item late for each item that left before it. So:
   one item, and until the counts are known. An app that leaves the viewer scrolls to
   it and puts its
   focus there.
-- **What the core cannot tell has left** is not departed: an item marked triaged while
-  viewed in a search or a smart collection whose query asks for the Inbox, an edit
-  that takes an item out of the tag or the search it is viewed in, and any change from
-  another device. Nor does it follow an item that moves or arrives: in a grid ordered
+- **What is not followed.** A change to an item the grid has not loaded, whose place it
+  does not know. An item that moves or arrives: in a grid ordered
   by Changed every change of state, an undo included, takes the item to an end of the
   order ([data-model.md](data-model.md#state)); an undo may put an item back into
   a grid that does not hold it as departed, its viewer having been opened since; an item
   trashed again comes first in the Trash's grid once that is reloaded, which moves those
   before its old place down by one; and a command still out when the last viewer closes,
   or the grid reloads without one, closes up the run of a viewer opened before the grid
-  has caught up. The
-  grid `may_have_changed`, as today, and ranges read afterwards under the viewer are
-  shifted (issue #315).
+  has caught up. Two changes that hide each other in the total, such as an item brought
+  back and another taken out before the notice of either is met. The
+  grid `may_have_changed`, where it can tell, and ranges read afterwards under the viewer
+  may be shifted. Until the notice of a change comes and its page has answered, a step
+  onto a page read meanwhile may show the item after.
 
 **Emptying.** `ShellState::emptying` is made from the `job` events of kind `purge` on
 the shell's stream, whichever device asked for the emptying:
@@ -620,7 +640,8 @@ the shell's stream, whichever device asked for the emptying:
 - The Trash's grid needs nothing for it: each batch's notice carries the device that
   asked, whose grid reloads in place, and others' grids read `may_have_changed`.
   Under an open viewer the asking device's grid meets it as another's too, as it
-  meets any notice it has not accounted for: nothing is departed by an emptying.
+  meets any notice it has not accounted for: the loaded items it names are found gone
+  and keep their places, and for the others it reads `may_have_changed`.
 - A library stopped while it empties takes the job up again when it next starts
   ([server.md](server.md#jobs)), and says so with `started`.
 
@@ -848,12 +869,12 @@ pub enum StateError {
   and one item's command never overtakes a change that names it.
 - **The grids, with no viewer open,** reload at the notice, which carries this device,
   and at a well answer, as for one item's command.
-- **A grid under an open viewer** keeps nothing departed for a change over a
-  selection: it meets it as another device's, sets `may_have_changed`, and catches up
-  when its viewer closes. The mode cannot be acted in while a viewer covers the grid,
-  so this is met only by an Undo or a Try Again pressed from the viewer, and by
-  another grid's selection. Ranges read under that viewer afterwards are shifted, as
-  for any change the core cannot place (issue #315).
+- **A grid under an open viewer** meets a change over a selection as another device's:
+  the loaded items its notice names that left keep their places, and for the others, or
+  a notice of many, it sets `may_have_changed` and catches up when its viewer closes. The
+  mode cannot be acted in while a viewer covers the grid, so this is met only by an Undo
+  or a Try Again pressed from the viewer, and by another grid's selection. Ranges read
+  under that viewer afterwards may be shifted by the items not loaded.
 - **`set_sensitive`** follows one item's rules whole. An item marked sensitive by a
   device that does not see sensitive items leaves every grid, and departs under an
   open viewer as one moved to the Trash does; its viewer then reads `Gone`. For a
@@ -1483,11 +1504,13 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     still out count toward the two in
     flight until they answer. A
     later page whose answer has another count than the list's, less the departed, sets
-    `may_have_changed` (or is dropped while a command of this device may explain it),
+    `may_have_changed` (or is dropped while a command of this device may explain it, or
+    under a viewer while pages are to be read again),
     and an empty later page is asked for again only at the next `show`. The cache holds
     40 pages of items, and past that drops the page farthest from the first shown tile,
     never one that the last `show` would read again (the shown pages and the one either
-    side) nor one with an item whose command is not answered, so a `show` wider than
+    side) nor one with an item whose command, or the read a notice asked for, is not
+    answered, so a `show` wider than
     the bound holds what it shows.
   - **What may have changed.** The grid holds a `Subscription` to the library's shared
     stream for its life. An `items_changed` that names `all` or a place this build does
@@ -1507,7 +1530,9 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     generation, makes the pages holding them be read again with the same snapshot; the
     page is applied in place (`tiles_version` rises) only if its count and its items,
     in order, are the stored page's, so a title or a badge changes in place and an item
-    that left or moved sets `may_have_changed` instead, as does such a read that fails. A
+    that left or moved sets `may_have_changed` instead, as does such a read that fails.
+    With a viewer open the loaded items are read again whether or not all are, and one
+    that left keeps its place ([A grid under an open viewer](#an-items-state)). A
     page dropped from the cache while its read was out is kept as any page read. A
     change to a page whose refresh
     read is already out reads that page once more after the read answers, since the read
@@ -1606,12 +1631,13 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     The item shown is fixed by the tile found, not by the position: while a viewer is
     open **nothing moves**, so a notice made by this device does not reload the grid but
     is met as another device's is, but for the items this device's commands took out,
-    which keep their places (the loaded pages of the items it names read again in
-    place, `may_have_changed` when one moved or left or is not loaded; this device's
+    which keep their places (the pages of the loaded items it names read again in
+    place, those found gone keeping their places too, `may_have_changed` when one moved
+    or is not loaded; this device's
     `tags_changed` is left alone), and only `count` and `has_next` follow the grid. A new order, a
     search, or a reload of a place another device changed may still move the grid under
-    the viewer, which keeps its position and the item it shows until it steps; what this
-    device took out keeps its place over a reload. `count` is `None` until
+    the viewer, which keeps its position and the item it shows until it steps; what
+    departed keeps its place over a reload. `count` is `None` until
     the grid's count is known (and for one item); `tile`, `tile_after`, `has_previous` and
     `has_next` follow the position. When the last viewer is dropped, a grid with items
     departed takes them out and reloads. A position past the last item, as a tile

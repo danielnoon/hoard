@@ -135,8 +135,7 @@ pub(super) struct Data {
     pub failure: Option<GridFailure>,
     /// Pages of items to read again with the same snapshot.
     pub refresh: BTreeSet<u32>,
-    /// Pages of `refresh` whose read was out when another change to them came: read
-    /// again once it answers.
+    /// Pages whose read was out when a change to them came: read again once it answers.
     pub refresh_again: BTreeSet<u32>,
     /// Pages of children whose read was out when a change of items came, whose counts it
     /// may not have: read again once it answers.
@@ -176,8 +175,8 @@ pub(super) struct Data {
     pub search_refused: bool,
     /// What notices that came while it was out ask of the generation it installs.
     pub after_install: AfterInstall,
-    /// The items this device took out of the grid under an open viewer, by their
-    /// position among the items, which they keep.
+    /// The items that left the grid under an open viewer, by their position among the
+    /// items, which they keep.
     pub departed: BTreeMap<u64, Departed>,
     /// Counts the departures, the returns and the moves of the departed: a read of items
     /// asked for before the latest was asked for at the wrong offset.
@@ -189,6 +188,20 @@ pub(super) struct Data {
     pub accounted: HashSet<ItemId>,
     /// Pages of items not to ask for until a command is answered.
     pub held: BTreeSet<u32>,
+    /// The loaded items a notice named under an open viewer, until their page has been
+    /// read again: one its page then lacks has left.
+    pub named: HashSet<ItemId>,
+    /// Pages read again under an open viewer whose answer could not be told apart: they
+    /// stay as they are, their items named, and are read once more at the next departure
+    /// or return.
+    pub unclear: BTreeSet<u32>,
+    /// Pages whose tiles came with a total not expected, or while a command out could
+    /// hide a change in it: their tiles may be off their places, and at the next departure
+    /// or return are read over.
+    pub misread: BTreeSet<u32>,
+    /// Pages dropped for a total not expected while others were to be read again: asked
+    /// for once those are.
+    pub put_off: BTreeSet<u32>,
 }
 
 /// What the notices that touched a search while its first read was out ask for.
@@ -274,6 +287,10 @@ impl Data {
             commands: HashMap::new(),
             accounted: HashSet::new(),
             held: BTreeSet::new(),
+            named: HashSet::new(),
+            unclear: BTreeSet::new(),
+            misread: BTreeSet::new(),
+            put_off: BTreeSet::new(),
         };
         data.derive();
         data
@@ -492,11 +509,25 @@ impl Data {
         );
         let (children_first, children_near) = self.wanted(ListKind::Children);
         let (items_first, items_near) = self.wanted(ListKind::Items);
-        let refresh: Vec<u32> = if self.items.learned {
-            self.refresh.iter().copied().collect()
-        } else {
+        let watched = !self.viewers.is_empty();
+        let refresh: Vec<u32> = if !self.items.learned {
             vec![]
+        } else if watched {
+            self.next_reread().into_iter().collect()
+        } else {
+            self.refresh.iter().copied().collect()
         };
+        if !self.rereading() {
+            self.put_off.clear();
+        }
+        // Not to be read now as a page shown.
+        let waiting: BTreeSet<u32> = (self.refresh.iter())
+            .filter(|_| watched && self.items.learned)
+            .chain(&self.put_off)
+            .filter(|page| !refresh.contains(page))
+            .chain(&self.held)
+            .copied()
+            .collect();
         let order = [
             (ListKind::Items, refresh),
             (ListKind::Children, children_first),
@@ -514,7 +545,7 @@ impl Data {
                 if list.in_flight.contains(&page)
                     || (!list.learned && !list.in_flight.is_empty())
                     || list.failed.contains_key(&page)
-                    || (kind == ListKind::Items && self.held.contains(&page))
+                    || (kind == ListKind::Items && waiting.contains(&page))
                     || (list.fresh(page) && !refreshing)
                 {
                     continue;
@@ -658,7 +689,8 @@ impl Data {
     }
 
     /// Drops the pages of the earlier generation that are not where the shown tiles
-    /// are, nor hold an item a command is out for. Returns whether any was loaded.
+    /// are, nor hold an item a command or a read is awaited for. Returns whether any was
+    /// loaded.
     pub(super) fn drop_stale(&mut self, kind: ListKind) -> bool {
         let keep: BTreeSet<u32> = self
             .foci()
@@ -666,7 +698,7 @@ impl Data {
             .flat_map(|focus| {
                 pages_wanted(self.span_of(kind, focus), self.list(kind).total, false).0
             })
-            .chain((self.pages_with_commands()).filter(|_| kind == ListKind::Items))
+            .chain((self.pages_awaited()).filter(|_| kind == ListKind::Items))
             .collect();
         let list = self.list_mut(kind);
         let before = list.pages.len();
@@ -677,8 +709,8 @@ impl Data {
 
     /// Drops pages of items past [`MAX_ITEM_PAGES`], the farthest from the shown ones
     /// first, never one that a read would ask for again at the last `show` (the shown
-    /// pages and those beside), nor one with an item a command is out for. Returns whether
-    /// any went.
+    /// pages and those beside), nor one with an item a command or a read is awaited for.
+    /// Returns whether any went.
     pub(super) fn evict(&mut self) -> bool {
         let span = self.span(ListKind::Items);
         let center = span.map_or(0, |(lo, _)| (lo / PAGE) as u32);
@@ -686,7 +718,7 @@ impl Data {
         let wanted: BTreeSet<u32> = covering
             .into_iter()
             .chain(near)
-            .chain(self.pages_with_commands())
+            .chain(self.pages_awaited())
             .collect();
         let mut dropped = false;
         while self.items.pages.len() > MAX_ITEM_PAGES {

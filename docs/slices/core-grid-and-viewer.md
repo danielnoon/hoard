@@ -11,11 +11,11 @@ Stepping through a grid in the viewer neither skips nor repeats an item because 
 
 ## Acceptance checks
 
-- [ ] #315: in a tag's grid of more than 200 items with a viewer open, removing the tag from items while stepping forward shows every item of the run once, in order. (test in `tests/viewer.rs`, against the server)
-- [ ] #315: the same when another device takes loaded items out of the grid's place (moved to the Trash, the tag removed, marked triaged in the Inbox), and when an item is marked triaged in a search for `is:inbox`. (tests in `grid/departed/tests.rs`)
-- [ ] #315: an item found gone so is back at its place when a change brings it back (the tag added again). (test in `grid/departed/tests.rs`)
-- [ ] #315: a notice naming loaded and unloaded items keeps the loaded ones that left, and sets `may_have_changed` for the rest. An item that only moved (a grid ordered by Changed) departs from nothing and sets `may_have_changed`. (tests in `grid/departed/tests.rs`)
-- [ ] #315: the randomized test takes changes from another device to loaded items, and keeps every item of the run once and in order.
+- [x] #315: in a tag's grid of more than 200 items with a viewer open, removing the tag from items while stepping forward shows every item of the run once, in order. (test in `tests/viewer.rs`, against the server)
+- [x] #315: the same when another device takes loaded items out of the grid's place (moved to the Trash, the tag removed, marked triaged in the Inbox), and when an item is marked triaged in a search for `is:inbox`. (tests in `grid/departed/tests.rs`)
+- [x] #315: an item found gone so is back at its place when a change brings it back (the tag added again). (test in `grid/departed/tests.rs`)
+- [x] #315: a notice naming loaded and unloaded items keeps the loaded ones that left, and sets `may_have_changed` for the rest. An item that only moved (a grid ordered by Changed) departs from nothing and sets `may_have_changed`. (tests in `grid/departed/tests.rs`)
+- [x] #315: the randomized test takes changes from another device to loaded items, and keeps every item of the run once and in order.
 - [x] #192: an `items_changed` that touches a grid with children has the children's shown pages read again in place: the counts change, `tiles_version` rises, `may_have_changed` stays false, in a collection, a tag and the two top levels. A burst of 30 notices costs one read in flight and one after it for each shown page. A child added, gone or moved sets `may_have_changed` and leaves the tiles. (tests in `grid/data/tests.rs` and `tests/grid.rs`)
 - [x] #238: a `collections_changed` from another device sets `may_have_changed` on a grid that shows a search, and on one whose search's first read is out once it is installed. (tests in `grid/data/tests.rs`)
 - [x] #319: when the send of an edit panics, its command and those queued after it for the item answer `Failed`, what they showed is put back, and a later edit of the item is sent. (test in `viewer/tests.rs`)
@@ -66,7 +66,10 @@ Approved by the owner, 2026-12-28, from the draft shown before the slice began.
 - Step 3 (#321): done.
 - Step 4 (#238): done.
 - Step 5 (#192): done.
+- Step 6 (#315): done, with its documents.
+- Step 7 (documents): done, each with its issue.
 
 ## Next step
 
-Implement step 6 of the plan (#315).
+The orchestrator checks and reviews the slice. The last acceptance check waits for CI on
+the pushed head.

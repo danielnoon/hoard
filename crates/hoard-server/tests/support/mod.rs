@@ -89,7 +89,8 @@ impl TestServer {
         TestServer::open(true, 0, |server| server.with_events(events)).await
     }
 
-    /// The same, whose jobs run `programs`.
+    /// The same, whose jobs are given `programs`, which only `probe` reads: `convert`
+    /// and `thumbnails` still run the programs on the `PATH`.
     pub async fn with_programs(programs: Programs) -> TestServer {
         TestServer::open(true, 0, |server| server.with_programs(programs)).await
     }

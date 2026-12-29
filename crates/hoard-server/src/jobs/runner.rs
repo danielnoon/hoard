@@ -134,7 +134,8 @@ impl Runner {
         }
     }
 
-    /// The same runner whose jobs run `programs`.
+    /// The same runner whose jobs are given `programs`. Only a kind that reads them
+    /// from [`Context::programs`] runs them, which only `probe` does so far.
     pub fn with_programs(self, programs: Programs) -> Runner {
         Runner { programs, ..self }
     }

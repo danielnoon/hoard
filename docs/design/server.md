@@ -2937,5 +2937,6 @@ state.database.write(move |tx| {
 ```
 
 5. Test the kind's `run` directly, and its enqueuing through the change that does it.
-   The runner's own behaviour is tested in `jobs::tests`, with scripted kinds. A test
-   of a kind without its programs names them with `Server::with_programs`.
+   The runner's own behaviour is tested in `jobs::tests`, with scripted kinds. To be
+   tested without its programs (`Server::with_programs`), a kind has to take their names
+   from `Context::programs()`, which only `probe` does so far.

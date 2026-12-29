@@ -226,7 +226,9 @@ impl Server {
         }
     }
 
-    /// Names the programs the server's jobs run. For tests.
+    /// Names the programs the server's jobs are given. Only `probe` takes its names from
+    /// them; `convert` and `thumbnails` run those on the `PATH` whatever is named. For
+    /// tests.
     #[doc(hidden)]
     pub fn with_programs(self, programs: probe::Programs) -> Server {
         Server {

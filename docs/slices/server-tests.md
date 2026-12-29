@@ -75,29 +75,17 @@ None beyond the plan.
 
 ## State
 
-Approved by the owner, 2026-12-28. Every step of the plan is built and `cargo test -p
-hoard-server`, its clippy and `cargo fmt` pass (2026-12-28). The close test was seen to
-fail with `close` taking the writer by `try_lock`. Every paused-clock test in
-`connections.rs` uses `Transport::Memory`. `a_retry_whose_own_write_fails_...` retries an
-attempt and stays on the 40 ms delays, as a finishing-write test ("Out of scope").
+Approved by the owner, 2026-12-28. Every step of the plan is built. The close test was
+seen to fail with `close` taking the writer by `try_lock`. Every paused-clock test in
+`connections.rs` uses `Transport::Memory`.
 
-Reviewed on the large model, 2026-12-28: four small points, listed below, no defect in
-the server's behaviour.
+Reviewed on the large model, 2026-12-28: four small points, no defect in the server's
+behaviour. All four are fixed: the hub loops in `tests/purge.rs` panic when the hub ends,
+the finishing-write retry test runs on the manual clock, the comments and server.md say
+that only `probe` reads the programs' names, and the no-`ffprobe` test reads the failed
+job's one attempt. After the fixes, `--test purge`, `--lib jobs::tests`, `--test probe`,
+the crate's clippy and `cargo fmt --all --check` pass (2026-12-28).
 
 ## Next step
 
-The implementer fixes these, then the slice closes. The fixes are not reviewed again.
-
-1. `tests/purge.rs`, `until_done` and the "purge started" loop: panic when the hub ends
-   (`None`), as `notices` in the same file does. #219's later comment asks for it and the
-   plan missed it.
-2. `jobs/tests.rs`, `a_retry_whose_own_write_fails_is_written_down_by_a_later_try`: put it
-   on the manual clock (`start_with_clock`, `next_try_waits`, advance by
-   `Plain::FIRST_RETRY`, then `events_until_retried`), so that the check's "every test"
-   holds.
-3. `with_programs` and `programs()` promise more than they do: only `probe` reads them.
-   Say so in the comments of `lib.rs`, `jobs/runner.rs`, `jobs/mod.rs` and
-   `tests/support/mod.rs`, and in server.md's "Adding a job kind" step 5 (a kind has to
-   take its names from `Context::programs()`, which only `probe` does so far).
-4. `without_ffprobe_a_new_item_is_refused_as_not_convertible`: also assert the one `probe`
-   job is `failed` after one attempt.
+The slice closes. The fixes are not reviewed again.

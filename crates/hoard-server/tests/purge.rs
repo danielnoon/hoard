@@ -63,8 +63,10 @@ async fn until_done(
     let mut notices = Vec::new();
     let reading = async {
         loop {
-            let Some(Next::Event(published)) = events.next().await else {
-                continue;
+            let published = match events.next().await {
+                Some(Next::Event(published)) => published,
+                Some(Next::AccountsChanged) => continue,
+                None => panic!("the hub ended before the purge succeeded"),
             };
             let event = serde_json::to_value(&published.event).unwrap();
             match event["type"].as_str().unwrap() {
@@ -258,14 +260,17 @@ async fn a_blob_a_commit_adopts_again_is_not_removed_under_it() {
     // The purge has started, and is waiting at the gate.
     let started = async {
         loop {
-            if let Some(Next::Event(published)) = hub.next().await {
-                let event = serde_json::to_value(&published.event).unwrap();
-                if event["type"] == "job"
-                    && event["job"] == job
-                    && event["happened"]["state"] == "started"
-                {
-                    return;
-                }
+            let published = match hub.next().await {
+                Some(Next::Event(published)) => published,
+                Some(Next::AccountsChanged) => continue,
+                None => panic!("the hub ended before the purge started"),
+            };
+            let event = serde_json::to_value(&published.event).unwrap();
+            if event["type"] == "job"
+                && event["job"] == job
+                && event["happened"]["state"] == "started"
+            {
+                return;
             }
         }
     };

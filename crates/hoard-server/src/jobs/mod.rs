@@ -232,7 +232,8 @@ impl Context {
         &self.thumbnails
     }
 
-    /// The names of the programs the job runs.
+    /// The names of the programs a job is to run. Only `probe` takes them from here so
+    /// far; `convert` and `thumbnails` find theirs on the `PATH`.
     pub fn programs(&self) -> Programs {
         self.programs
     }

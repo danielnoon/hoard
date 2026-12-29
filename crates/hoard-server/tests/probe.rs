@@ -1398,6 +1398,22 @@ async fn without_ffprobe_a_new_item_is_refused_as_not_convertible() {
         refusal,
         json!({"type": "item_refused", "item": id, "reason": "not_convertible", "device": device})
     );
+    // Failed for good at once, not after its attempts: the refusal's write fails the job.
+    assert_eq!(
+        server
+            .sql_integer("SELECT count(*) FROM jobs WHERE kind = 'probe'")
+            .await,
+        1
+    );
+    assert_eq!(
+        server
+            .sql_integer(
+                "SELECT count(*) FROM jobs \
+                 WHERE kind = 'probe' AND state = 'failed' AND attempts = 1"
+            )
+            .await,
+        1
+    );
     let reply = server.get(&format!("/api/items/{id}")).await;
     assert_eq!(reply.status, 410, "{reply:?}");
     assert_eq!(reply.json()["code"], "not_convertible", "{reply:?}");

@@ -1203,11 +1203,14 @@ async fn a_retry_whose_own_write_fails_is_written_down_by_a_later_try() {
         })
         .await
         .unwrap();
-    let jobs = start(&scratch, &database).await;
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
     let mut events = jobs.subscribe();
     let script = Scripted::new([Step::Retry("busy"), Step::Succeed]);
     let id = enqueue(&database, script.job::<Plain>("flaky")).await;
-    let seen = events_until(&mut events, id, succeeded).await;
+    next_try_waits(&clock).await;
+    clock.advance(Plain::FIRST_RETRY);
+    let seen = events_until_retried(&mut events, &clock, id, succeeded).await;
     assert!(
         matches!(
             &seen[..],

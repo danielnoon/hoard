@@ -228,3 +228,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0184](0184-undoing-an-edit-deletes-the-version-it-made.md) | Undoing an edit deletes the version it made | Accepted |
 | [0185](0185-a-saved-edit-is-made-as-a-pending-version.md) | A saved edit is made as a pending version | Accepted |
 | [0186](0186-a-slideshow-is-a-thing-of-its-own.md) | A slideshow is a thing of its own, saved on purpose | Accepted |
+| [0187](0187-a-saved-query-is-rewritten-when-a-name-in-it-changes.md) | A saved query is rewritten when a name in it changes | Accepted |

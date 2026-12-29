@@ -272,7 +272,10 @@ Owner's choices, 2026-12-09
   is in. A regular collection keeps who filed each item and when
   (`collection_items.added_by`, `added_at`). A smart collection's query is
   stored as the text given; it is checked against the library when it is given and run
-  for the collection's items and count. Its sort is checked when it is given (it parses,
+  for the collection's items and count. When a tag, collection, field key or choice it
+  names is renamed or moved, or an alias it uses is removed, that name in the text is
+  rewritten, so that the query finds what it found (owner's choice, 2026-12-28, issue
+  #212); a deleted one stays, and is a mistake. Its sort is checked when it is given (it parses,
   its key names a field, and it is neither `collection` nor `trashed`), stored in the
   library's spelling, and is the default of the collection's items. Renaming the key of
   the field it names rewrites it (owner's choice, 2026-12-11, issue #91); the field may

@@ -324,6 +324,8 @@ fn configure(connection: &Connection, query_only: bool) -> Result<(), Error> {
 /// - `hoard_blank(text)`, 1 when the text trims to nothing;
 /// - `hoard_sort_key(text)`, the blob a text sorts by
 ///   ([`crate::items::order::sort_key`]), and null for null;
+/// - `hoard_base(text)`, a folded name without its accents, a final sigma read as `σ`
+///   ([`crate::names::base`]), for a tag suggestion;
 /// - `hoard_shuffle(seed, id)`, a random sort's key for an item
 ///   ([`crate::items::order::shuffle`]).
 pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
@@ -371,6 +373,11 @@ pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
         Ok(context
             .get::<Option<String>>(0)?
             .map(|text| sort_key(&text)))
+    })?;
+    connection.create_scalar_function("hoard_base", 1, flags, |context| {
+        Ok(context
+            .get::<Option<String>>(0)?
+            .map(|text| crate::names::base(&text.replace('ς', "σ")).into_owned()))
     })?;
     connection.create_scalar_function("hoard_shuffle", 2, flags, |context| {
         Ok(shuffle(context.get(0)?, &context.get::<Vec<u8>>(1)?))

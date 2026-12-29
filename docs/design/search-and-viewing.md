@@ -161,10 +161,12 @@ add one. Turning "a tag" or "a value of `rating`" into suggestions needs the sch
 the library, and is the core's.
 
 A tag is suggested when its name or an alias, or any word in it, starts with what is
-typed, ignoring case as names are compared: `pand` finds `panda` and `red_panda`, not
+typed, ignoring case as names are compared, and ignoring accents (owner's choice,
+2026-12-28, issue #215): `pand` finds `panda` and `red_panda`, not
 `spandex`. A word starts at the beginning or after a character that is not a letter or
 digit. An exact name comes first, a name's start before a later word's, a name before
-an alias, then the tags that more items carry themselves (whatever is beneath a tag and
+an alias, a match with the accents as typed before one without, then the tags that more
+items carry themselves (whatever is beneath a tag and
 whatever state the items are in, so the order need not follow the counts shown), then by
 name (owner's choice, 2026-12-09). The server does the lookup (`GET
 /api/tags/suggestions`,

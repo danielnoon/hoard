@@ -17,7 +17,8 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::api::ApiFailure;
 use crate::items::{self, Actor};
-use crate::names::{Invalid as InvalidName, MAX_NAME_CHARS, fold, valid_name};
+use crate::names::{Invalid as InvalidName, MAX_NAME_CHARS, base, fold, is_mark, valid_name};
+use crate::search::names;
 
 /// The greatest `limit` of a range of tags.
 pub const MAX_LIMIT: u32 = 500;
@@ -409,28 +410,33 @@ pub fn children(
 
 /// How well a name or alias matches the typed text; the lesser is the better. Compared as
 /// a tuple: an exact name first, then a start of the name or alias before the start of a
-/// later word, then a name before an alias.
-type Rank = (bool, bool, bool);
+/// later word, then a name before an alias, then a match that holds with its accents.
+type Rank = (bool, bool, bool, bool);
 
 /// Whether `c` is part of a word: alphanumeric, or a combining mark (general category M),
 /// which folding can leave on its own, as the dot of "İ" lowercased.
 fn in_word(c: char) -> bool {
-    c.is_alphanumeric() || crate::names::is_mark(c)
+    c.is_alphanumeric() || is_mark(c)
 }
 
-/// Whether `folded` starts with `text` at its beginning, or at the start of a word: after
-/// a character that is not part of a word ([`in_word`]). Answers the rank's second part: `Some(false)` for
-/// the beginning, `Some(true)` for a later word.
-fn word_match(folded: &str, text: &str) -> Option<bool> {
+/// Whether `folded` starts, accents aside, with `base_text` at its beginning, or at the
+/// start of a word: after a character that is not part of a word ([`in_word`]). `typed`
+/// is the text with its accents. Answers the rank's second part, whether it is a later
+/// word, and whether the match fails with the accents, of the best such start.
+fn word_match(folded: &str, base_text: &str, typed: &str) -> Option<(bool, bool)> {
     let mut previous: Option<char> = None;
+    let mut best: Option<(bool, bool)> = None;
     for (at, c) in folded.char_indices() {
         let starts_word = previous.is_none_or(|p| !in_word(p));
-        if starts_word && folded[at..].starts_with(text) {
-            return Some(previous.is_some());
+        if starts_word && base(&folded[at..]).starts_with(base_text) {
+            let found = (previous.is_some(), !folded[at..].starts_with(typed));
+            if best.is_none_or(|best| found < best) {
+                best = Some(found);
+            }
         }
         previous = Some(c);
     }
-    None
+    best
 }
 
 /// A name as it is folded, but not trimmed: what a run of a shown name is compared as.
@@ -444,15 +450,16 @@ fn loose(folded: &str) -> String {
     folded.replace('ς', "σ")
 }
 
-/// The run of `shown` that the folded `text` matched, in bytes: from the start of a word,
-/// the shortest run that folds to the text, or when none does (folding changed the length,
-/// as "ß" and "ss") the rest of the word.
+/// The run of `shown` that the folded `text`, without accents, matched, in bytes: from the
+/// start of a word, the shortest run that folds to the text accents aside, with the marks
+/// that follow it, or when none does (folding changed the length, as "ß" and "ss") the
+/// rest of the word.
 fn matched_run(shown: &str, text: &str) -> MatchedRun {
     let mut previous: Option<char> = None;
     for (start, c) in shown.char_indices() {
         let starts_word = previous.is_none_or(|p| !in_word(p));
         previous = Some(c);
-        if !starts_word || !fold_run(&shown[start..]).starts_with(text) {
+        if !starts_word || !base(&fold_run(&shown[start..])).starts_with(text) {
             continue;
         }
         let rest = &shown[start..];
@@ -463,7 +470,11 @@ fn matched_run(shown: &str, text: &str) -> MatchedRun {
         let end = ends
             .iter()
             .copied()
-            .find(|&end| fold_run(&rest[..end]) == text)
+            .find(|&end| base(&fold_run(&rest[..end])) == text)
+            .map(|end| {
+                let marks = rest[end..].find(|c| !is_mark(c));
+                marks.map_or(rest.len(), |marks| end + marks)
+            })
             .unwrap_or_else(|| {
                 rest.char_indices()
                     .find(|&(at, c)| at > 0 && !in_word(c))
@@ -481,11 +492,12 @@ fn run(start: usize, end: usize) -> MatchedRun {
     }
 }
 
-/// The tags whose name or an alias, or any word in one, starts with `text`, ignoring
-/// case, best first: an exact name, then a name or alias starting with the text, then one
-/// with a later word that does, a name before an alias at each; then by the pairs the tag
+/// The tags whose name or an alias, or any word in one, starts with `text`, ignoring case
+/// and accents, best first: an exact name, then a name or alias starting with the text,
+/// then one with a later word that does, a name before an alias at each, and at each of
+/// those a match that holds with the accents typed before one that does not; then by the pairs the tag
 /// has itself (`item_tags`, whatever its items' state), descending, and the folded name. One entry per tag, by its best match; at most `limit`.
-/// Blank text answers nothing.
+/// Blank text, and marks alone, answer nothing.
 pub fn suggestions(
     connection: &Connection,
     text: &str,
@@ -503,7 +515,8 @@ pub fn suggestions(
         )));
     }
     let folded_text = loose(&fold(text));
-    if folded_text.is_empty() {
+    let base_text = base(&folded_text).into_owned();
+    if base_text.is_empty() {
         return Ok(Vec::new());
     }
     // Per tag, its folded name and its best row: rank, the name or alias, and whether it
@@ -514,9 +527,9 @@ pub fn suggestions(
         "SELECT names.tag_id, names.folded, names.name, names.alias, canonical.folded \
          FROM tag_names AS names \
          JOIN tag_names AS canonical ON canonical.tag_id = names.tag_id AND canonical.alias = 0 \
-         WHERE instr(replace(names.folded, 'ς', 'σ'), ?1) > 0",
+         WHERE instr(hoard_base(names.folded), ?1) > 0",
     )?;
-    let rows = statement.query_map([&folded_text], |row| {
+    let rows = statement.query_map([&base_text], |row| {
         Ok((
             row.get::<_, i64>(0)?,
             row.get::<_, String>(1)?,
@@ -528,10 +541,11 @@ pub fn suggestions(
     for row in rows {
         let (id, folded, name, alias, canonical) = row?;
         let folded = loose(&folded);
-        let Some(later) = word_match(&folded, &folded_text) else {
+        let Some((later, unaccented)) = word_match(&folded, &base_text, &folded_text) else {
             continue;
         };
-        let rank = (!(!alias && folded == folded_text), later, alias);
+        let exact = !alias && base(&folded) == base_text;
+        let rank = (!exact, later, alias, unaccented);
         match best.get(&id) {
             Some((_, current, _, _)) if *current <= rank => {}
             _ => {
@@ -550,7 +564,7 @@ pub fn suggestions(
     let cut = ranked
         .get(limit as usize - 1)
         .map(|last| last.2)
-        .unwrap_or((true, true, true));
+        .unwrap_or((true, true, true, true));
     ranked.retain(|candidate| candidate.2 <= cut);
     let own = own_pair_counts(
         connection,
@@ -609,18 +623,25 @@ pub fn suggestions(
             alias: alias.then(|| shown.clone()),
             parent,
             item_count,
-            matched: matched_run(&shown, &folded_text),
+            matched: matched_run(&shown, &base_text),
         });
     }
     Ok(answer)
 }
 
 /// Applies `change` to the tag: aliases removed, then the name, then aliases added, then
-/// the move. The caller's transaction makes it all or none.
-pub fn change(tx: &Transaction<'_>, id: TagId, change: &TagChange) -> Result<(), Error> {
+/// the move. Smart collections' queries follow a changed name or a removed alias; answers
+/// whether any was rewritten. The caller's transaction makes it all or none.
+pub fn change(tx: &Transaction<'_>, id: TagId, change: &TagChange) -> Result<bool, Error> {
     if !exists(tx, id)? {
         return Err(Error::NotFound);
     }
+    let renames = change.name.is_some() || !change.remove_aliases.is_empty();
+    let named = if renames {
+        names::named(tx)?
+    } else {
+        Vec::new()
+    };
     for alias in &change.remove_aliases {
         tx.execute(
             "DELETE FROM tag_names WHERE folded = ?1 AND tag_id = ?2 AND alias = 1",
@@ -663,7 +684,7 @@ pub fn change(tx: &Transaction<'_>, id: TagId, change: &TagChange) -> Result<(),
             params![id.0, parent.map(|tag| tag.0)],
         )?;
     }
-    Ok(())
+    Ok(names::follow(tx, named)?)
 }
 
 fn rename(tx: &Transaction<'_>, id: TagId, new_name: &str) -> Result<(), Error> {
@@ -865,13 +886,19 @@ mod tests {
     #[test]
     fn a_combining_mark_is_part_of_the_word_it_follows() {
         let dotted = fold("\u{130}stanbul");
-        assert_eq!(word_match(&dotted, "stanbul"), None);
-        assert_eq!(word_match(&dotted, &fold("\u{130}st")), Some(false));
+        assert_eq!(word_match(&dotted, "stanbul", "stanbul"), None);
+        assert_eq!(
+            word_match(&dotted, "ist", &fold("\u{130}st")),
+            Some((false, false))
+        );
+        assert_eq!(word_match(&dotted, "ist", "ist"), Some((false, true)));
         let decomposed = "poke\u{301}mon";
-        assert_eq!(word_match(decomposed, "mon"), None);
-        assert_eq!(word_match("a-b", "b"), Some(true));
-        // The run of "İst" on "İstanbul" is the İ and "st".
-        assert_eq!(matched_run("\u{130}stanbul", &fold("\u{130}st")), run(0, 4));
+        assert_eq!(word_match(decomposed, "mon", "mon"), None);
+        assert_eq!(word_match("a-b", "b", "b"), Some((true, false)));
+        // The run of "ist" on "İstanbul" is the İ and "st".
+        assert_eq!(matched_run("\u{130}stanbul", "ist"), run(0, 4));
+        // A mark that follows the last letter is part of its run.
+        assert_eq!(matched_run("q\u{301}a", "q"), run(0, 3));
     }
 
     fn tag(connection: &mut Connection, name: &str, parent: Option<TagId>) -> TagId {

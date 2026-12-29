@@ -83,13 +83,19 @@ pub async fn change(
     Body(change): Body<FieldChange>,
 ) -> Result<Json<Field>, ApiFailure> {
     let device = Some(principal.device.id);
-    let field = state
+    let (field, _) = state
         .write_and_publish(
             move |tx| {
-                fields::change(tx, id, &change)?;
-                fields::find(tx, id)?.ok_or(Error::NotFound)
+                let rewrote = fields::change(tx, id, &change)?;
+                let field = fields::find(tx, id)?.ok_or(Error::NotFound)?;
+                Ok::<_, Error>((field, rewrote))
             },
-            move |events, _| events.fields_changed(device),
+            move |events, (_, rewrote)| {
+                events.fields_changed(device);
+                if *rewrote {
+                    events.collections_changed(device);
+                }
+            },
         )
         .await?;
     Ok(Json(field))

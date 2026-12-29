@@ -64,7 +64,8 @@ code in `hoard_server::db`
 - Every connection is in WAL mode with `synchronous` FULL, so a committed write survives
   a power cut and not only a crash (owner's choice, 2026-12-08), foreign keys on, and a
   busy timeout of five seconds, and has Hoard's SQL functions `hoard_fold`,
-  `hoard_fold_value`, `hoard_sort_key` and `hoard_shuffle` ([Search](#search)), and
+  `hoard_fold_value`, `hoard_sort_key` and `hoard_shuffle` ([Search](#search)),
+  `hoard_base` ([Tags](#tags)), and
   `hoard_name`, `hoard_key` and `hoard_blank`, which migration `0013-names-normalized` calls: the
   migration runner adds them before it migrates, so a bare connection can be migrated.
 - `Database::write(f)` runs `f` with an immediate transaction on the one writer,
@@ -2268,7 +2269,7 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
 |---|---|---|
 | `GET /api/fields` | `view` | Every custom field, by lowercase name: `id`, `key`, `name`, `type` (`text`, `number`, `date`, `url`, `choice`, `yes_no`) and `choices` (`id` and `name`, in order; empty unless a choice field), as a JSON array |
 | `POST /api/fields` | `define_fields` | 201 with the `Field` made from `key`, `name`, `type` and, for `choice`, `choices` (names, at least one). `invalid_request` for a key the query language cannot write or that holds a control character, a built-in key, a query keyword or a sort word (`random`, `trashed`), one over 64 characters, an empty, over-long or control-character name, `choices` on another type or none on a choice, an unknown type; `name_taken` for a key or name another field has, or two choices the same ignoring case |
-| `PATCH /api/fields/{id}` | `define_fields` | Renames (`name`), changes the key (`key`) and the type (`type`), and adds (`add_choices`, names), renames (`rename_choices`, `id` and `name`) and removes (`remove_choices`, IDs) choices, all or none, applied in the order choices removed, renamed, added, then name, key, type; the `Field`. A changed key rewrites the smart collections' saved sorts that name the field ([Collections](#collections)). A type that differs while any item has a value for the field, and removing a choice an item uses, are `in_use`; a choice that is not the field's, choices added to a field that is not a choice after the change, and a change that would leave a choice field with no choice are `invalid_request`; a key or name another field has is `name_taken` |
+| `PATCH /api/fields/{id}` | `define_fields` | Renames (`name`), changes the key (`key`) and the type (`type`), and adds (`add_choices`, names), renames (`rename_choices`, `id` and `name`) and removes (`remove_choices`, IDs) choices, all or none, applied in the order choices removed, renamed, added, then name, key, type; the `Field`. A changed key rewrites the smart collections' saved sorts that name the field, and a changed key or renamed choice their queries ([Collections](#collections)). A type that differs while any item has a value for the field, and removing a choice an item uses, are `in_use`; a choice that is not the field's, choices added to a field that is not a choice after the change, and a change that would leave a choice field with no choice are `invalid_request`; a key or name another field has is `name_taken` |
 | `DELETE /api/fields/{id}` | `define_fields` | 204; the field, its choices and every item's value for it are deleted |
 | `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request. Keys are matched by `names::fold`, ignoring case and surrounding whitespace (owner's choice, 2026-12-11). A value is checked against the field's type: a string for text (one that is blank once trimmed clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist`, `album` and `source` (strings; a blank one clears; `source` takes any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). A title, artist or album is at most 1,000 characters, and a description, a source or a text field's value at most 10,000. An unknown key, a built-in key that cannot be edited, a key given twice, a value of the wrong type and a text over its bound are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
 
@@ -2283,7 +2284,8 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
   a field.
 - `POST /api/fields`, `PATCH /api/fields/{id}` and `DELETE /api/fields/{id}` publish
   `fields_changed` with the device once their write commits; a refused one publishes
-  nothing. Searching and filtering by a field are under [Search](#search), sorting by one
+  nothing. A `PATCH` that rewrote a smart collection's query publishes
+  `collections_changed` after it. Searching and filtering by a field are under [Search](#search), sorting by one
   under [Grids](#grids).
 
 ### Tags
@@ -2297,7 +2299,7 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 | `GET /api/tags/suggestions` | `view` | The tags that complete `?text=`, as an array of `TagSuggestion` (`id`, `name`, `alias` when an alias matched, `parent` as `{id, name}` or null, `item_count`, `matched`: the run's start and end in bytes in the alias or name matched), at most `limit` (1 to 50, default 8). Blank text is an empty list; `invalid_request` for a `limit` outside 1 to 50, no `text` or one over 128 characters |
 | `POST /api/tags` | `create_tags_and_collections` | 201 with the `Tag` made at the root, or under `parent`; `name_taken` for a name or alias any tag has; `invalid_request` for an empty, over-long or control-character name, or a parent that is no tag |
 | `GET /api/tags/{id}` | `view` | The `Tag`: name, aliases (by lowercase), parent, path from the root (ancestors, nearest last) and item count |
-| `PATCH /api/tags/{id}` | `manage_tags` | Renames (`name`), moves (`parent`: an ID, or null for the root) and adds and removes aliases, all or none, applied in the order aliases removed, name, aliases added, parent; the `Tag`. A parent that is the tag itself, beneath it, or no tag is `invalid_request`; a name or alias another tag has is `name_taken` |
+| `PATCH /api/tags/{id}` | `manage_tags` | Renames (`name`), moves (`parent`: an ID, or null for the root) and adds and removes aliases, all or none, applied in the order aliases removed, name, aliases added, parent; the `Tag`. Smart collections' queries follow a new name and a removed alias ([Collections](#collections)). A parent that is the tag itself, beneath it, or no tag is `invalid_request`; a name or alias another tag has is `name_taken` |
 | `DELETE /api/tags/{id}` | `manage_tags` | 204; the tag is removed from every item and its children move to its parent, or the root |
 | `GET /api/tags/{id}/items` | `view` | A grid of the untrashed, ready items carrying that tag itself, not its descendants, as `GridRange`, in any field sort or random, `added:desc` by default; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such tag |
 | `PATCH /api/items/{id}/tags` | `edit_items` | `add` (tag IDs, or names matched against names and aliases) then `remove` (tag IDs), all or none; the item's tags (`TagRef`, by lowercase name). A name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403, nothing applied, otherwise). An item the caller does not see is `not_found` |
@@ -2305,7 +2307,8 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 - **Announced.** `POST /api/tags`, `PATCH /api/tags/{id}` and `DELETE /api/tags/{id}`
   publish `tags_changed` with the device once their write commits; a refused one
   (`name_taken`, `not_found`, `invalid_request`) publishes nothing
-  ([Events](#events)).
+  ([Events](#events)). A `PATCH` that rewrote a smart collection's query publishes
+  `collections_changed` after `tags_changed`.
 - **Item counts** (`item_count`, on a tag and on every tile of a list) are the number of
   distinct untrashed, [ready](#items) items the caller sees that carry the tag or any tag beneath it, so
   a count never betrays a sensitive item. The counts of a range of tags are read in one
@@ -2313,28 +2316,35 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   distinct items counted per tag asked about. A range of 100 with counts takes 87 ms at
   100k items ([Measured](#measured-at-10k-and-100k-items)).
 - **Suggestions** (`tags::suggestions`, owner's choice, 2026-12-09). The text is folded
-  as names are (`names::fold`, trimmed). A name or alias matches when its folded form
-  starts with the text at its start or at the start of a word: after a character that is
-  not part of a word, a part being alphanumeric (`char::is_alphanumeric`) or a combining
-  mark (Unicode category M, through `icu_properties`: folding "İ" leaves a lone dot
-  above, so "stanbul" is not a later word of "İstanbul", and "mon" is none of "Pokémon"
-  in any spelling; owner's choice, 2026-12-11, issue #103). A tag is answered once, by its best
-  match, ranked by an exact name, then a start of the name or alias before a start of
-  a later word, a name before an alias at each; ties go to the tag carrying more items itself, then to
-  the folded name. The order uses each tag's own pairs in `item_tags`, counted by key
-  for the candidates of the ranks that fit in `limit`, and not filtered for the Trash,
-  readiness or sensitivity, so it may differ from the `item_count` shown (read, as the
-  tiles' are, for the tags answered only), and a hidden item can nudge it: sensitive is
-  a viewing preference, not a secret ([auth.md](auth.md)), and the order leaks no more
-  than a tag's presence.
+  as names are (`names::fold`, trimmed), and then, like each name it is compared with,
+  loses its accents: in NFD, without its combining marks (`names::base`, as a text sort
+  compares; owner's choice, 2026-12-28, issue #215), so "pokemon" suggests "Pokémon" and
+  "pokémon" suggests "Pokemon". Text of marks alone suggests nothing. Accents still tell
+  two tag names apart. A name or alias matches when its folded form, so stripped, starts
+  with the text at its start or at the start of a word: after a character that is not
+  part of a word, a part being alphanumeric (`char::is_alphanumeric`) or a combining
+  mark (Unicode category M, through `icu_properties`). Words are told on the folded form
+  with its marks, which folding "İ" leaves alone as a dot above, so "stanbul" is not a
+  later word of "İstanbul", and "mon" is none of "Pokémon" in any spelling (owner's
+  choice, 2026-12-11, issue #103). A tag is answered once, by its best match, ranked by
+  an exact name (equal to the text, accents aside), then a start of the name or alias
+  before a start of a later word, a name before an alias at each, and at each of those a
+  match that holds with the accents typed before one that does not; ties go to the tag
+  carrying more items itself, then to the folded name. The order uses each tag's own
+  pairs in `item_tags`, counted by key for the candidates of the ranks that fit in
+  `limit`, and not filtered for the Trash, readiness or sensitivity, so it may differ
+  from the `item_count` shown (read, as the tiles' are, for the tags answered only), and
+  a hidden item can nudge it: sensitive is a viewing preference, not a secret
+  ([auth.md](auth.md)), and the order leaks no more than a tag's presence.
   Matching reads a final sigma `ς` as `σ` on both sides, so that a typed prefix ending in
   a sigma matches (folding gives `ς` only at the end of a word); the stored folded names are
   unchanged. The text's length (at most 128 characters) is counted after trimming.
   The matched run is found on the name or alias as shown: from the start of the word,
-  the shortest run whose fold equals the folded text, or the rest of the word where
-  folding changes length (`ß` and `ss`). The read is every `tag_names` row that contains
-  the folded text (`instr`), ranked in Rust; its time is under
-  [Measured](#measured-at-10k-and-100k-items).
+  the shortest run whose fold without accents equals the text's, with the marks that
+  follow its last letter, or the rest of the word where folding changes length (`ß` and
+  `ss`). The read is every `tag_names` row whose folded name without accents
+  (`hoard_base`, a SQL function) contains the text (`instr`), ranked in Rust; its time is
+  under [Measured](#measured-at-10k-and-100k-items).
 - **Children's snapshot.** `until` is the greatest tag ID among the children when the list
   was first read; a later range sends it back and tags with a greater ID are left out of
   the range and the total. IDs are never given again (`AUTOINCREMENT`), so a deleted
@@ -2422,7 +2432,7 @@ levels of a path in a query's `in:`; a smart collection has no children
 | `GET /api/collections` | `view` | A range of the top-level collections, or with `?parent={id}` of that collection's children, in their manual order, by `offset` and `limit` (1 to 500, default 100): `total`, `offset`, `until` and the `collections`, each with its kind and item count. `not_found` for a parent that is no collection; a smart one has no children, so an empty range |
 | `POST /api/collections` | `create_tags_and_collections` | 201 with the `Collection` made at the end of those at the top level, or in `parent`; with `smart` (`query`, and `sort`, default when left out) a smart one. `name_taken` for a name a sibling has; `invalid_request` for an empty, over-long or control-character name, a parent that is no collection or is smart, a `sort` that does not parse, names a key no field has, or is `collection` or `trashed`, and a body that does not parse |
 | `GET /api/collections/{id}` | `view` | The `Collection`: name, kind, parent, path from the top level (ancestors, nearest last), item count, and a smart one's query and sort |
-| `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), a `sort` refused as when made, and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
+| `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. Smart collections' queries follow a new name and a move, a `query` given with them included. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), a `sort` refused as when made, and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
 | `DELETE /api/collections/{id}` | `arrange_collections` | 204; the collection and every collection beneath it are deleted (explicitly, deepest first, as a cascade would nest past SQLite's trigger depth in a deep tree), with their pairs; the items stay, and so do their changed dates |
 | `GET /api/collections/{id}/items` | `view` | A grid as `GridRange`: of a regular collection, the untrashed, ready items in it itself, not the collections beneath it, in `collection` (default), any field sort or random; of a smart one, its stored query's matches as [a search](#search) with the scope `all` answers them, in any field sort or random, by default its saved sort, or `added:desc` when it has none or its key no longer names a field, its dates read at the request's `utc_offset` (minutes, default 0, read only for a smart one). The snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_query` for a smart one whose query has mistakes now (a tag it names was deleted, say) |
 | `PATCH /api/collections/{id}/items` | `edit_items` | 204. `remove`, then `add` (at the end, in the order given), then `move` (`items`, in the order given, before the item `before`, or at the end when it is null), all or none. Adding an item that is there and removing one that is not change nothing; IDs repeated count once; an item the caller does not see (a trashed one without `triage`), or that is no item, is `invalid_request`, as is an item to move or a `before` that is not in the collection, a `before` that is among the items moved, and a smart collection. `not_found` for no such collection |
@@ -2458,9 +2468,19 @@ levels of a path in a query's `in:`; a smart collection has no children
   Changing a field's key rewrites, in the same write, every saved sort whose key folds
   to the old one (`collections::rename_sort_key`; owner's choice, 2026-12-11, issue
   #91); a sort stored before this rule keeps its text until then. A field it names may
-  be deleted afterwards, and the grid then falls back to `added:desc`. A stored query is
-  not rewritten: one naming a renamed key, tag or collection has mistakes until it is
-  changed.
+  be deleted afterwards, and the grid then falls back to `added:desc`.
+- **A stored query follows what it names** (`search::names`; owner's choice, 2026-12-28,
+  issue #212): a tag's rename and an alias's removal, a collection's rename and move (and
+  those of one above it), a field's changed key and a choice's rename. In the same write,
+  each name in the text that no longer finds what it found is replaced by the thing's
+  present name (a tag's name, a field's key, a choice's name, a collection's path from
+  the top level), quoted where the printer's rules ask, or where it holds `,` or `..`.
+  The rest of the text stays byte for byte, as does a name that still finds the same
+  thing (an alias, another case). A list holding a name that needs quotes is written as
+  alternatives, `(mood:"very, calm" or mood:happy)`. A name whose thing was deleted
+  stays, a mistake. A query that would then pass 4096 bytes, or would not find what it
+  found, is left as it was and a warning logged. A user's rename is not followed:
+  `added_by:` and `changed_by:` naming them have mistakes (issue #410).
 - **Children's snapshot.** `until` is the greatest collection ID among the children when
   the list was first read; a later range sends it back and collections with a greater ID
   are left out of the range and the total. IDs are never given again (`AUTOINCREMENT`).
@@ -2910,7 +2930,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
   | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, a deleted tag leaving its items); a client reads again what it shows of tags |
-  | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, or deleted with their subtrees) |
+  | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, a query rewritten after a rename among them, or deleted with their subtrees) |
   | `fields_changed` | `device`: field definitions changed (defined, renamed, given another key, type or choices, or deleted with every item's value) |
   | `me_changed` | `device`: the receiving user's own account changed: their role, name or sensitive access, or one of their devices' `shows_sensitive`; the client reads `GET /api/me` again |
   | `sharing_changed` | `device`: the network listener was opened or closed (`PUT /api/sharing`); a client showing it reads `GET /api/sharing` again. It goes to every stream, since it says only that the switch changed (owner's choice, 2026-12-15, with `core-streams`) |
@@ -3020,7 +3040,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   places and not its tags. `PATCH /api/collections/{id}/items` does
   so for the items it files, unfiles or moves ([Collections](#collections)); a
   collection's own changes publish `collections_changed` (`POST`, `PATCH` and `DELETE
-  /api/collections/{id}`), and a field definition's `fields_changed`, each with the
+  /api/collections/{id}`), as does a `PATCH` of a tag or field that rewrote a smart
+  collection's query, after its own notice, and a field definition's `fields_changed`, each with the
   device and each only once its write commits (a refused write publishes nothing, a
   `PATCH` that changes nothing may). `PATCH /api/users/{id}` publishes `me_changed` for
   the changed user, and `PATCH /api/me/device` for the device's user, beside
@@ -3412,7 +3433,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs and enqueuing `reconcile`), its blob store, its thumbnails, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
 | `hoard_server::library` | The library directory and its lock; the `library` row; the library's name (`library::name`) |
 | `hoard_server::blobs` | The [blob store](#blob-store) and its [seam](#the-seam): `BlobId`, `BlobStore`, `BlobWriter`, `BlobReader`, and the gate's guards `Pin` and `Removal` |
-| `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, `db::add_functions` (the SQL functions every connection has: `hoard_fold`, `hoard_fold_value`, `hoard_sort_key`, `hoard_shuffle`, `hoard_name`, `hoard_key`, `hoard_blank`), `db::migrations` with the runner and the list, and `db::copies`, the [copy made before migrating](#migrations) |
+| `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, `db::add_functions` (the SQL functions every connection has: `hoard_fold`, `hoard_fold_value`, `hoard_sort_key`, `hoard_base`, `hoard_shuffle`, `hoard_name`, `hoard_key`, `hoard_blank`), `db::migrations` with the runner and the list, and `db::copies`, the [copy made before migrating](#migrations) |
 | `crates/hoard-server/migrations/` | The numbered migrations |
 | `hoard_server::thumbnails` | The [thumbnails](#derivatives): `Thumbnails` (the files in `derivatives/`: `open`, `path`, `write`, `remove`, `list`; `AppState` and the jobs' `Context` hold one), `Size`, and the `MakeThumbnails` job with its pipeline in `thumbnails::make` and its sources in `thumbnails::decode` |
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `enqueue_unless_pending`, `kinds()` (every kind the server works) and the runner, `Jobs` |

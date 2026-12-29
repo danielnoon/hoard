@@ -101,7 +101,11 @@ Owner, 2026-12-28:
 ## State
 
 Approved by the owner, 2026-12-28. `origin/main` merged in on 2026-12-29 (documents only).
+Built on 2026-12-29: all steps of the plan, with tests and documents. The server's lib,
+`query_names`, `tags`, `collections`, `fields`, `search` and `sorting` tests and clippy
+pass locally. Tag suggestions at 10k items, median, before and after: "a" 1.42 ms and
+1.38 ms, "ani" 1.32 ms and 1.30 ms.
 
 ## Next step
 
-Step 1 of the plan.
+The orchestrator's check and review (`finish-slice`).

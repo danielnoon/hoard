@@ -22,7 +22,7 @@ use rusqlite::{Connection, OptionalExtension, ToSql, Transaction, params};
 use crate::api::ApiFailure;
 use crate::items::{self, Actor, State};
 use crate::names::{Invalid as InvalidName, fold};
-use crate::search;
+use crate::search::{self, names};
 
 /// The distance between neighbouring positions when they are made or renumbered.
 pub const GAP: i64 = 1024;
@@ -593,7 +593,7 @@ pub fn change(
     tx: &Transaction<'_>,
     id: CollectionId,
     change: &CollectionChange,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     let Some((smart, parent)) = row(tx, id)? else {
         return Err(Error::NotFound);
     };
@@ -659,6 +659,20 @@ pub fn change(
         refuse_taken(tx, new_parent, &fold(name), Some(id))?;
     }
 
+    // Before the name and the move, so that a query given with them is followed too.
+    if let Some(query) = &change.query {
+        tx.execute(
+            "UPDATE collections SET query = ?2 WHERE id = ?1",
+            params![id.0, query],
+        )?;
+    }
+    // Smart collections' queries follow a changed name and a move.
+    let named = if name.is_some() || moved {
+        names::named(tx)?
+    } else {
+        Vec::new()
+    };
+
     let scope = new_parent.map(|parent| parent.0);
     // The name and the move are one statement, so that the one-name-per-parent index is
     // checked once, on the result, and not between the two.
@@ -686,19 +700,13 @@ pub fn change(
         }
         None => {}
     }
-    if let Some(query) = &change.query {
-        tx.execute(
-            "UPDATE collections SET query = ?2 WHERE id = ?1",
-            params![id.0, query],
-        )?;
-    }
     if let Some(sort) = &sort {
         tx.execute(
             "UPDATE collections SET sort = ?2 WHERE id = ?1",
             params![id.0, sort],
         )?;
     }
-    Ok(())
+    Ok(names::follow(tx, named)?)
 }
 
 /// Deletes the collection and every collection beneath it, and their pairs with items.
@@ -730,7 +738,10 @@ pub fn delete(tx: &Transaction<'_>, id: CollectionId) -> Result<(), Error> {
 }
 
 /// The collection's ancestors from the top level, nearest last; empty at the top level.
-fn path_of(connection: &Connection, id: CollectionId) -> rusqlite::Result<Vec<CollectionRef>> {
+pub(crate) fn path_of(
+    connection: &Connection,
+    id: CollectionId,
+) -> rusqlite::Result<Vec<CollectionRef>> {
     connection
         .prepare(
             "WITH RECURSIVE up(id, parent_id, depth) AS ( \

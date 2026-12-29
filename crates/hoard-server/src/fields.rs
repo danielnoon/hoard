@@ -341,8 +341,15 @@ fn has_values(connection: &Connection, field: FieldId) -> rusqlite::Result<bool>
 
 /// Changes a field: choices are removed, renamed, then added, then the name, the key and
 /// the type change. The caller's transaction makes it all or none.
-pub fn change(tx: &Transaction<'_>, id: FieldId, change: &FieldChange) -> Result<(), Error> {
+pub fn change(tx: &Transaction<'_>, id: FieldId, change: &FieldChange) -> Result<bool, Error> {
     let field = find(tx, id)?.ok_or(Error::NotFound)?;
+    // Smart collections' queries follow a changed key and renamed choices.
+    let renames = change.key.is_some() || !change.rename_choices.is_empty();
+    let named = if renames {
+        crate::search::names::named(tx)?
+    } else {
+        Vec::new()
+    };
 
     // The field's choices as they will be, checked before anything is written.
     let mut choices = field.choices.clone();
@@ -466,7 +473,7 @@ pub fn change(tx: &Transaction<'_>, id: FieldId, change: &FieldChange) -> Result
             params![id.0, type_column(new_type)?],
         )?;
     }
-    Ok(())
+    Ok(crate::search::names::follow(tx, named)?)
 }
 
 /// Deletes a field and every item's value for it. The values go first, so that the

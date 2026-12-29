@@ -164,13 +164,19 @@ pub async fn change(
 ) -> Result<Json<Tag>, ApiFailure> {
     let actor = Actor::from(&principal);
     let device = Some(principal.device.id);
-    let tag = state
+    let (tag, _) = state
         .write_and_publish(
             move |tx| {
-                tags::change(tx, id, &change)?;
-                tags::find(tx, id, actor)?.ok_or(Error::NotFound)
+                let rewrote = tags::change(tx, id, &change)?;
+                let tag = tags::find(tx, id, actor)?.ok_or(Error::NotFound)?;
+                Ok::<_, Error>((tag, rewrote))
             },
-            move |events, _| events.tags_changed(device),
+            move |events, (_, rewrote)| {
+                events.tags_changed(device);
+                if *rewrote {
+                    events.collections_changed(device);
+                }
+            },
         )
         .await?;
     Ok(Json(tag))

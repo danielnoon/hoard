@@ -937,7 +937,9 @@ measured, and a 10-bit encode's speed is not known.
     it ([Ingest](#ingest)), another user's included, and fails with it. The core's
     upload list shows that file as failed with the reason ([core.md](core.md)).
   - Files added as the pages of one item are refused together. A commit that matched a
-    ready item made no item and is not affected.
+    ready item made no item and is not affected. As designed on 2026-12-28 and not
+    built, only the refused page goes and the item is made of the rest
+    ([Pages](#pages)).
   - **The notice** (owner's choice, 2026-12-17, over a field on `items_changed`): an
     `item_refused` event ([Events](#events)) with the item, the reason and the device
     that committed it, published once the refusing write commits, to the streams a
@@ -999,7 +1001,8 @@ measured, and a 10-bit encode's speed is not known.
   [decision 0046](../decisions/0046-ffmpeg-decodes-what-image-cannot-and-no-video-previews.md)).
 - A video's thumbnail is a poster frame; an audio file's is its embedded cover art, and
   one without has none. Only the first page's default version gets thumbnails (owner's
-  choice, 2026-12-09), which for a converted file is the conversion; when the conversion
+  choice, 2026-12-09; every page's, as designed on 2026-12-28 and not built:
+  [Pages](#pages)), which for a converted file is the conversion; when the conversion
   carries no picture (an Opus made from a sound with cover art) and the page has an
   original, the thumbnails are made from the original's (owner's choice, 2026-12-17).
   They are named by the default version's blob either way.
@@ -1747,6 +1750,429 @@ covers when it has not loaded them ([core.md](core.md#a-selection)).
 
 **Deleting a selection for good** is [Trash](#trash)'s `POST /api/trash/delete`.
 
+### Pages
+
+Designed by `design-gnome-pages` on 2026-12-28 for
+[an item of several pages](interaction.md#an-item-of-several-pages)
+([data-model.md](data-model.md#adding-and-reshaping), decisions
+[0164](../decisions/0164-an-items-pages-are-a-grid-of-their-own.md) to
+[0170](../decisions/0170-a-page-leaves-its-item-by-the-trash.md)), and **not built**:
+nothing in this section exists yet, and where it changes something built that is
+said. The slices that build it write the exact schemas here and measure it.
+
+**A thumbnail for every page.** The `thumbnails` job makes both sizes from the
+default version of every page of an item, not of the first alone, and an item is
+ready when every page's are made or found impossible
+([Derivatives](#derivatives), which today says the first page only: owner's choice of
+2026-12-09, changed by [decision
+0164](../decisions/0164-an-items-pages-are-a-grid-of-their-own.md)). They are
+addressed as any thumbnail is, by the item and the version's blob ([Media](#media)),
+so the address needs nothing new. The building slice makes them for the pages of the
+items a library already holds, in the background, and measures what a page costs.
+
+**How many pages.** An item holds at most `hoard_api::ITEM_PAGES` pages, pending
+ones counted, a constant the building slice sets, not under 1,000. A request that
+would take an item past it changes nothing and answers `too_many_pages` (409), a new
+code. A client knows the constant.
+
+**A new item of several files** ([decision
+0169](../decisions/0169-a-new-item-is-made-of-the-files-that-are-fine.md), which
+changes what [From a file to a ready item](#from-a-file-to-a-ready-item) says is
+built, that such files are refused together):
+
+- `POST /api/items` with several uploads answers, beside `outcome` and `item`,
+  `pages`: the IDs of the pages made, in the order of the uploads, so that a client
+  knows which page each file became.
+- The item's `probe` judges every page as it does now. A page whose file is neither
+  in the set nor convertible, or whose `convert` fails for good, is **refused by
+  itself**: it is deleted from the processing item with its blobs, as a refused
+  item's are, and the others close up. The item is refused, as now, only when no
+  page is left.
+- A refused page is announced by `page_refused`, a new event: `item`, `page`,
+  `reason` (`not_media` or `not_convertible`) and `device`, to the streams
+  `item_refused` reaches. It is kept as a refused item is, for 30 days: `GET
+  /api/items/{id}/pages/{page}` (`view`; operation `page_state`) answers
+  `{"state": "pending"}` for a page that has not joined or whose item is processing,
+  `{"state": "joined"}` for one of the item's pages, and 410 with the reason as its
+  code for a refused one, by the rules of a refused item's read. That is how a client
+  that missed the notice learns what became of a file.
+
+**Adding pages to an item.** `POST /api/items/{id}/pages` (`edit_items` and
+`reshape`; operation `add_pages`) takes `{"uploads": […], "time_zone": …}`, as
+[the commit](#the-commit) takes them, and goes through its steps: look, claim, pin,
+adopt, one write.
+
+- It makes a **pending** page for each upload, in the order given, after the item's
+  last page and any already pending, and answers 201 with `{"pages": [id, …]}`. No
+  match is looked for.
+- A pending page is not the item's yet: `GET /api/items/{id}` leaves it out of
+  `pages` and of the page count, and no grid's badge counts it. Its file and
+  thumbnails are served as the item's are, to whoever may see the item.
+- Each pending page is judged as a new item's page is: a `probe`, a `convert` when
+  its format is outside the set, `thumbnails`. A page **joins**, at the item's end,
+  when the last of its jobs has ended and no page pending before it is still being
+  judged, so that pages join in the order they were given whichever is ready first.
+  The write that joins it sets the item's changed date and changed by (the user who
+  added it) and publishes `items_changed` with the device that added it. A later
+  page's probe fills none of the item's fields.
+- A refused page is deleted and announced by `page_refused`, as above; the item is
+  not touched.
+- `converting` carries `page` beside `item`, for an item's own pages and pending
+  ones alike.
+- A processing item takes pages the same way: they are judged with its own. An item
+  in the Trash takes none (`invalid_request`), and one that would pass `ITEM_PAGES`,
+  its pending pages counted, takes none (`too_many_pages`): the uploads stay claimed
+  by nothing, as after any commit that failed. An item purged meanwhile takes its
+  pending pages with it.
+
+**The order of an item's pages.** `PUT /api/items/{id}/pages/order` (`reshape`;
+operation `order_pages`) takes `{"pages": [id, …]}`: every page of the item, once
+each, in the order wanted, and answers 204. A list that is not exactly the item's
+pages answers `pages_changed` (409), a new code, with nothing changed: the client
+reads the item again. Pending pages keep their places after the last. It sets the
+changed date and publishes `items_changed`; the item's kind and what a grid answers
+of its first page ([Grids](#grids)) follow the page now first.
+
+**Splitting pages out.** `POST /api/items/{id}/pages/split` (`reshape`; operation
+`split_pages`) takes `{"pages": [id, …], "into": "separate" | "one", "trashed":
+bool}`:
+
+- `separate` makes an item for each page named, in their order in the item; `one`
+  makes one item of them all, in that order. With `trashed` the items are made in the
+  Trash, which is how a page is [moved to the Trash](interaction.md#an-item-of-several-pages).
+- Each new item is as [data-model.md](data-model.md#adding-and-reshaping) says: a new
+  ID, ready, the pages moved into it with their versions, and the item's tags,
+  collections (straight after the item in each), field values, sensitive and Inbox
+  state, added date and added by.
+- A page that is not the item's answers `pages_changed`; a list that would leave the
+  item no page, an empty one, and an item in the Trash are `invalid_request`.
+- One write, all or none. It answers 200 with `hoard_api::PagesSplit`: `items`, the
+  new items' IDs in order, and `order`, the IDs of the item's pages as they stood
+  before.
+- `items_changed` names the item and the new ones, with the caller's device.
+
+**Its undo.** `POST /api/items/{id}/pages/rejoin` (`reshape`; operation
+`rejoin_pages`) takes `{"items": [id, …], "order": [id, …]}`, what a split answered.
+For each item named that a split of this item made and that still holds exactly the
+pages it was made with, in the Trash or out of it, it moves those pages back and
+deletes the item with everything that was its own. An item that is gone, reshaped
+since or no split's is passed over.
+
+- **Where they land.** When `order` names exactly the item's pages and the pages
+  that never left still stand in the order `order` gives them, the item takes that
+  order: each page is back at the place it had. Otherwise the item's order since is
+  kept and the pages that came back go to its end.
+- An item in the Trash takes nothing back (`invalid_request`), and one that is gone
+  is 404; pages that would take the item past `ITEM_PAGES` are `too_many_pages`. In
+  each case nothing is changed.
+- One write. It answers `{"pages": n}`, how many came back, sets the item's changed
+  date, and publishes `items_changed` naming the item and the items it deleted, with
+  the caller's device.
+- What records that a split made an item, and with which pages, is the building
+  slice's.
+
+**Combining.** `POST /api/items/combine` (`reshape`; operation `combine_items`) takes
+`of`, a [selection](#many-items-at-once), and for the `items` form `by`: `{"in": …,
+"sort": …}`, the grid the items were selected in, as `all` names one.
+
+- **The order** is the items' order in that grid by that sort; an item of `items`
+  that the grid does not hold comes after the others, by ID. The first is the item
+  that **stays**.
+- **Passed over:** what a change over a selection passes over, and an item in the
+  Trash. A processing item named by `items` is passed over too.
+- **In one write** the item that stays gains, for each of the others in order, a
+  copy of each of its pages with every version, referring to the same blobs; the
+  tags the others carry that it does not; and a place at the end of each regular
+  collection the others are in and it is not. It becomes sensitive when one of the
+  others is. Then the others are moved to the Trash, as `PATCH /api/items` moves
+  them. A copied page's subtitles and cover are copied with it; the items' own
+  attachments are not ([Attachments and versions](#attachments-and-versions)).
+- **With fewer than two items left** nothing is changed, and the answer says so
+  with `count` 0. With more pages than `ITEM_PAGES` nothing is changed: `too_many_pages`.
+- It answers 200 with `hoard_api::Combined`: `item`, the one that stayed; `count`,
+  how many items were combined, that one included; `pages`, `tags` and `collections`,
+  the IDs of what it gained; `sensitive`, whether combining made it so; and
+  `trashed`, the IDs of the items moved to the Trash.
+- The move to the Trash is part of combining and asks no `triage` of the caller.
+- `items_changed` names the item and the others, with the places they were in and
+  the Trash; more than 500 are announced with `many`.
+- **Its undo** is `POST /api/items/{id}/uncombine` (`reshape`; operation
+  `uncombine_item`) with `pages`, `tags`, `collections`, `sensitive` and `trashed` as
+  answered, in one write:
+  - Each item of `trashed` that is still in the Trash is restored, and the pages the
+    item gained from it, those of `pages` it still has, are deleted from the item.
+    The library records which item each copied page came from; how is the building
+    slice's.
+  - **A page is taken out only as its source comes back.** The pages gained from an
+    item that is no longer in the Trash, restored by someone or deleted for good,
+    stay: the first already has its pages again, and for the second the item may be
+    the last holder of those files.
+  - **The item keeps a page.** When taking the pages out would leave the item none,
+    because its own have since been split out or moved to the Trash, the pages of
+    the last source restored stay as well, and that source is restored all the same.
+  - It takes off those of the tags and places the item still has, and makes it not
+    sensitive when `sensitive` is true.
+  - It answers `{"count": n}`, the items restored, sets the item's changed date, and
+    publishes `items_changed` as combining does.
+- **Budget.** The building slice measures combining `ITEM_PAGES` items in a library
+  of 1,000,000 and writes the figure here.
+
+### Attachments and versions
+
+Designed by `design-gnome-files` on 2026-12-28 for
+[attachments](interaction.md#attachments) and
+[a page's versions](interaction.md#a-pages-versions)
+([data-model.md](data-model.md#adding-and-reshaping), decisions
+[0171](../decisions/0171-attachments-are-managed-in-the-details.md) to
+[0178](../decisions/0178-a-version-leaves-its-page-by-the-trash.md)), and **not
+built**: nothing in this section exists yet but the `cover` the probe saves and the
+attachments `GET /api/items/{id}` lists. The slices that build it write the exact
+schemas here.
+
+**What an item's read says of an attachment:** `id`, `kind` (`subtitles`, `cover`,
+`lyrics`, `notes`, `other`), `page`, the page it is for or null, `name`, `media_type`,
+`size`, `blob`, and for subtitles `playable`, whether the library can read it, and
+`language`, a BCP 47 tag or null. Its bytes are served as any of the item's files
+are ([Media](#media)). Removed attachments are not listed.
+
+**Attaching.** `POST /api/items/{id}/attachments` (`edit_items`; operation
+`attach_files`) takes `{"uploads": [{"upload": id, "kind": …, "page": …}, …]}`, the
+kind and the page optional, and goes through [the commit](#the-commit)'s steps for
+its uploads: look, claim, pin, adopt, one write. No match is looked for, and no job
+judges the file.
+
+- **The kind**, when none is given, is guessed from the upload's name and first
+  bytes: SubRip, WebVTT and ASS (with SSA, its older form) given with a `page` that
+  is a video or a sound are `subtitles`; a PNG, JPEG or WebP given with a `page` that
+  is a sound is `cover`; LRC is `lyrics`; `text/plain` and Markdown are `notes`; the
+  rest is `other`. A guess never refuses a file: subtitles or a picture given with no
+  such page are `other`.
+- **The page.** A kind that is given as `subtitles` or `cover` needs `page`, a page
+  of the item, a video or a sound for subtitles and a sound for a cover, else
+  `invalid_request`. The other kinds take none, and one given is dropped.
+- A processing item takes attachments as a ready one does, and no `items_changed`
+  names it.
+- **Subtitles are read once**, in the request: a file of at most
+  `hoard_api::SUBTITLES_BYTES` (not under 4 MiB) that parses as SubRip, WebVTT, ASS
+  or SSA is `playable`. `language` is the tag before the name's ending when it is a
+  language's ("film.en.srt", "film.pt-BR.vtt"), else null.
+- **A cover** given to a page that has one makes the earlier one `other` with no
+  page, in the same write. An attachment says `embedded`, whether the probe saved it
+  from the page's own file, and keeps the page it came from beside.
+- **A sound's thumbnails follow its cover.** They are made from the page's `cover`
+  attachment and addressed by that attachment's blob, so a new cover has new
+  addresses and the bytes at an address still never change ([Media](#media)). A
+  sound with no cover has none. A page's read says `thumbnail`, the blob its
+  thumbnails are addressed by, and a grid's answer follows the first page's.
+- **What is in a library already:** the building slice gives each `cover` there is
+  the first page that is a sound, marks it `embedded`, and saves the embedded covers
+  of the other sound pages.
+- It answers 201 with the attachments made, as the item's read gives them, sets the
+  item's changed date and changed by, and publishes `items_changed` with the
+  caller's device. An item in the Trash takes none (`invalid_request`); more than
+  `hoard_api::ITEM_ATTACHMENTS` (not under 100) is `too_many_attachments` (409),
+  with nothing changed.
+
+**Changing one.** `PATCH /api/items/{id}/attachments/{attachment}` (`edit_items`;
+operation `change_attachment`) takes any of `name`, `kind` and `page`, by the rules
+above, and answers the attachment as it now is, with `displaced`, the ID of a cover
+it made `other`, or null. A name is 1 to 255 characters with no slash. It sets the
+changed date and publishes `items_changed`.
+
+**Removing one.** `DELETE /api/items/{id}/attachments/{attachment}` (`edit_items`;
+operation `remove_attachment`) answers 204. The attachment is marked removed with
+the time: it is in no read and its bytes are no longer served. When it was a cover,
+or when a `PATCH` makes a cover another kind, the page's `embedded` attachment, if
+it is still the item's, is its cover again, and the page's thumbnails follow.
+
+- `POST /api/items/{id}/attachments/{attachment}/restore` (`edit_items`; operation
+  `restore_attachment`) puts it back as it was and answers it. A cover comes back
+  as `other` when the page has a cover since. One whose page is no longer the
+  item's, split out or moved to the Trash since, comes back as `other`, the item's.
+  One that has been deleted is 404. An item at `ITEM_ATTACHMENTS` answers
+  `too_many_attachments`.
+- A removed attachment stays with its item whatever becomes of its page: no split
+  and no combine moves or copies it.
+- The daily `reconcile` job deletes an attachment removed more than
+  `hoard_api::ATTACHMENT_KEPT` (30 days) ago, as it deletes a refused item's record,
+  and its blob when nothing else refers to it; purging an item deletes its removed
+  attachments with it.
+- Both set the changed date and publish `items_changed`.
+- An item in the Trash takes no change to its attachments: `PATCH`, `DELETE` and
+  `restore` are `invalid_request` there, as attaching is.
+
+**A subtitle track.** `GET /api/items/{id}/attachments/{attachment}/track` (`view`;
+operation `subtitle_track`) answers a `playable` attachment as WebVTT, `text/vtt`,
+converted from what it is: an ASS or SSA file gives its text and times, without its
+styles. Whether the conversion is kept or made at each read is the building
+slice's, which measures it. Any other attachment is 404.
+
+**With reshaping** ([Pages](#pages)): a split moves a page's attachments with the
+page, and `rejoin` moves them back; combining copies a page's attachments with the
+page, referring to the same blobs, and `uncombine` deletes those copies with the
+pages. The item's own attachments are never moved or copied.
+
+- **An undo deletes nothing that was added since.** `rejoin` and `rejoin_version`
+  pass over an item that has gained an attachment or a version since it was made,
+  as they pass over one whose pages changed. `uncombine` leaves in the item a copied
+  page that has gained a version or an attachment since, with the pages it leaves
+  for other reasons.
+- `ITEM_ATTACHMENTS` bounds what is attached by hand. A split, a combine and their
+  undos are not refused by it, and an item past it takes no more by hand.
+
+**What an item's read says of a version** is what it says today, with `added`, when
+the version joined. `hoard_api::PAGE_VERSIONS` (not under 32) is the most a page
+holds, the original not counted.
+
+**Adding a version.** `POST /api/items/{id}/pages/{page}/versions` (`edit_items` and
+`reshape`; operation `add_version`) takes `{"upload": id, "default": bool}` and goes
+through the commit's steps.
+
+- It makes a **pending** version and answers 201 with `{"version": id}`. A pending
+  version is in no read of the item.
+- It is judged as a new item's file is: a `probe`, a `convert` when its format is
+  outside the set, `thumbnails`. A file outside the set joins as its conversion; its
+  own bytes are released when the conversion is stored.
+- **Its kind must be the page's**: the kind of the page's default version. A file of
+  another kind is refused with `wrong_kind` when the probe has read it.
+- When its last job has ended it **joins** in one write: as the default when
+  `default` was true, with what [setting the default](#attachments-and-versions)
+  does, and as an alternate otherwise. The write sets the item's changed date and
+  changed by and publishes `items_changed` with the device that added it.
+- A refused version is deleted with its blobs and announced by `version_refused`, a
+  new event: `item`, `page`, `version`, `reason` (`not_media`, `not_convertible` or
+  `wrong_kind`) and `device`, to the streams `item_refused` reaches. `GET
+  /api/items/{id}/versions/{version}` (`view`; operation `version_state`) answers
+  `{"state": "pending"}`, `{"state": "joined"}`, or 410 with the reason as its code,
+  kept for 30 days, as [a page's state](#pages) is.
+- `converting` carries `version` beside `item` and `page`.
+- An item in the Trash, a processing item, a page that is pending and a page at
+  `PAGE_VERSIONS`, pending versions counted, take none: `invalid_request` for the
+  first three and `too_many_versions` (409). No match is looked for.
+- **A pending version stays with its page.** When the page is split out or moved to
+  the Trash before the version is ready, the version joins it there, and the write
+  sets that item's changed date; `version_state` then answers `{"state": "joined",
+  "item": id, "page": id}`, naming where, as it does for every joined version. A
+  combine copies no pending version. An item moved to the Trash meanwhile still
+  takes its pending versions when they are ready; one purged takes them with it.
+- A page's read says `pending_versions`, how many, so that a client can tell a page
+  that is full.
+
+**Setting the default.** `PUT /api/items/{id}/pages/{page}/default` (`reshape`;
+operation `set_default_version`) takes `{"version": id}`, a version of the page that
+is not its original and not pending, and answers 200 with `{"previous": id}`, the
+default it replaced, which is what an undo sends back. When the page is the item's
+first, the item's kind, its duration and what a grid answers of it follow, and its
+measures are the new default's. It sets the changed date and publishes
+`items_changed`. A version that is not the page's is 404; the original, and an item
+in the Trash, are `invalid_request`.
+
+**A version to the Trash.** `POST
+/api/items/{id}/pages/{page}/versions/{version}/trash` (`reshape`; operation
+`trash_version`) moves the version into a new item made in the Trash: one page
+holding that version as its default, and otherwise what [a split](#pages) gives a
+new item. The page's default, its original, a pending version and an item in the
+Trash are `invalid_request`: a default never leaves its page, so every page keeps
+one, and a page's only version leaves as [the page](#pages). It
+answers 200 with `{"item": id}` and publishes `items_changed` for both items.
+
+- **Its undo** is `POST /api/items/{id}/pages/{page}/versions/rejoin` (`reshape`;
+  operation `rejoin_version`) with `{"item": id}`: when that item was made by this
+  request's kind from this page and still holds exactly that version, in the Trash
+  or out of it, the version moves back as an alternate and the item is deleted.
+  Otherwise nothing is changed and it answers `{"versions": 0}`; it answers
+  `{"versions": 1}` when it came back. A page at `PAGE_VERSIONS` answers
+  `too_many_versions`.
+
+### Editing a picture
+
+Designed by `design-gnome-image-edits` on 2026-12-28 for
+[editing a picture](interaction.md#editing-a-picture) (decisions
+[0179](../decisions/0179-a-picture-is-edited-in-a-mode-of-the-viewer.md) to
+[0185](../decisions/0185-a-saved-edit-is-made-as-a-pending-version.md)), and **not built**. It
+stands on [Attachments and versions](#attachments-and-versions).
+
+`POST /api/items/{id}/pages/{page}/versions/edit` (`reshape`; operation
+`edit_version`) takes:
+
+```json
+{"key": "<id>", "from": "<version>", "flip": false, "turns": 1, "angle": -25,
+ "crop": {"x": 1210.0, "y": 905.5, "width": 2140, "height": 1605}}
+```
+
+- **`from`** is a version of the page that is a still picture and is not its
+  original nor pending. Another kind is `wrong_kind`; one that is not the page's is
+  404; a picture of more than `hoard_api::EDIT_PIXELS` (not under 100 million) is
+  `too_large` (413).
+- **The edit is applied in this order** to the picture as it is shown, its EXIF
+  orientation applied: `flip`, a mirror side to side; `turns`, 0 to 3 quarter turns
+  clockwise; then the angle and the crop. A flip top to bottom is a flip and two
+  turns.
+- **`crop`** is a rectangle in the pixels of the picture after the flip and the
+  turns: `x` and `y` its centre, each a multiple of 0.5; `width` and `height` its
+  size, whole numbers of at least 1. `angle`, a whole number of tenths of a degree
+  from -450 to 450, turns the picture clockwise about that centre before the
+  rectangle is cut; the result is `width` by `height` pixels.
+  - With `angle` 0 the rectangle's edges must lie on whole pixels (`x` is a whole
+    number exactly when `width` is even, and `y` with `height`), and the pixels are
+    copied, not resampled.
+  - Every corner of the rectangle, turned back by the angle, must lie inside the
+    picture, within half a pixel.
+  - Anything else is `invalid_request`, as is a value out of its range, a number
+    that is not whole where it must be, and an edit that changes nothing (no flip,
+    no turn, no angle, the whole picture).
+- **It makes a pending version** ([decision
+  0185](../decisions/0185-a-saved-edit-is-made-as-a-pending-version.md)) and answers
+  201 with `{"version": id}`, as [adding a version](#attachments-and-versions) does,
+  and what is said there of a pending version holds: it is in no read, it is
+  counted by `pending_versions` and towards `PAGE_VERSIONS`, it stays with its page
+  through a split and the Trash, and `version_state` answers for it.
+- **`key`** is an ID the client makes. A request whose key is that of a version
+  this device's earlier request made, pending or joined, makes nothing and answers
+  200 with that version: a Save that had no answer is sent again without making the
+  edit twice.
+- **An `edit` job**, a new kind, makes the file: by [a conversion's](#the-set) rules
+  ([decision
+  0183](../decisions/0183-an-edited-picture-is-written-as-a-conversion-writes.md)),
+  a PNG from a picture stored without loss (a PNG, a lossless WebP, a GIF of one
+  frame), with its ICC profile; an AVIF of that quality from any other, its pixels
+  converted to sRGB. It is upright and carries no EXIF or XMP: the item's fields
+  were read when it was added. An edit of an edit is made from the pixels of that
+  edit. `thumbnails` follows it. `converting` reports its progress with `version`.
+- **When its last job has ended it joins as the page's default** in one write, with
+  `edited_from`, the ID of `from`, `edited_by`, the user, and what
+  [setting the default](#attachments-and-versions) does; the write sets the item's
+  changed date and changed by and publishes `items_changed` with the device that
+  asked. It joins so whatever has become of `from` or of the default meanwhile.
+- **An edit whose job fails** is deleted and announced by `version_refused` with the
+  reason `edit_failed`, a new one.
+- An item in the Trash, a processing item and a page that is pending are
+  `invalid_request`; a page at `PAGE_VERSIONS`, pending versions counted, is
+  `too_many_versions`.
+
+**Its undo.** `POST /api/items/{id}/pages/{page}/versions/{version}/unedit`
+(`reshape`; operation `unedit_version`) takes `{"previous": id}` and answers 204
+when all of this holds:
+
+- the version is an edit, is the page's and is its default;
+- the caller is the user who made it, and it joined less than
+  `hoard_api::EDIT_UNDO` (24 hours) ago;
+- no version, pending ones included, is `edited_from` it;
+- `previous` is a version of the page that is neither pending nor its original;
+- the item is not in the Trash.
+
+Then, in one write, `previous` becomes the page's default, with what
+[setting the default](#attachments-and-versions) does, and the version is deleted,
+with each of its blobs and thumbnails that nothing else refers to: a blob is one
+file a hash, so another version of the same bytes, here or in an item a combine
+made, keeps it. The write sets the item's changed date and changed by and publishes
+`items_changed` with the caller's device. When anything does not hold, nothing is
+changed and it is `invalid_request`: such an edit is a version like any other, and
+leaves [by the Trash](#attachments-and-versions).
+
+A version's read gains `edited_from`, the ID or null, which stays when the version
+it names has left the page.
+
 ### Fields
 
 Built by `fields`. Keys and names are unique among custom fields by `names::fold`; the
@@ -2394,6 +2820,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `items_changed` | `items`, the IDs, 500 at most; `many`, designed and not built: true, with `items` empty, when the change is of more ([Many items at once](#many-items-at-once)), and a client then takes every grid of the places named as maybe changed and reads again any item it shows; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
   | `item_refused` | `item`, the ID; `reason`, `not_media` or `not_convertible`; `device`, the device that committed the item: a processing item was [refused](#from-a-file-to-a-ready-item) and deleted, and will never be ready |
   | `converting` | `item`, the ID; `done`, the milliseconds converted; `total`, the item's whole length in milliseconds: a processing item's video or sound is being [converted](#from-a-file-to-a-ready-item), published at most once a second while it converts, live only (below) |
+  | `page_refused` (designed, not built: [Pages](#pages)) | `item`, `page`, the IDs; `reason`, `not_media` or `not_convertible`; `device`, the device that added the file: one page of an item was refused by itself, sent to the streams `item_refused` would reach. With it `converting` gains `page`, the page being converted. `version_refused` is the same for a version added to a page, with `version` and the reason `wrong_kind` beside ([Attachments and versions](#attachments-and-versions)) |
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
   | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, a deleted tag leaving its items); a client reads again what it shows of tags |

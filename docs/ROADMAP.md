@@ -67,7 +67,8 @@ in its own session; how many run at once is the owner's call.
 |---|---|---|
 | `design-gnome-selection` | `design-gnome-selection`, `design-gnome-selection-edits` | nothing |
 | `design-gnome-organising` | `design-gnome-collections`, `design-gnome-tags`, `design-gnome-search-building` | `design-gnome-selection` |
-| `design-gnome-items` | `design-gnome-pages`, `design-gnome-image-edits`, `design-gnome-slideshows` | `design-gnome-selection` |
+| `design-gnome-items` | `design-gnome-pages`, `design-gnome-files`, `design-gnome-image-edits` | `design-gnome-selection` |
+| `design-gnome-slideshows` | `design-gnome-slideshow-playing`, `design-gnome-saved-slideshows`, `design-gnome-slideshow-layouts` | `design-gnome-items` |
 | `design-gnome-library` | `design-gnome-library-settings`, `design-gnome-fields`, `design-gnome-libraries`, `design-gnome-moving-in` | nothing |
 | `server-selection` | `grid-answers`, `change-items`, `delete-items`, `edit-items` | `design-gnome-selection`, `backlog-server` |
 | `core-selection` | `vm-selection`, `vm-selection-commands`, `vm-selection-edits` | `server-selection`, `backlog-core` |
@@ -80,6 +81,17 @@ in its own session; how many run at once is the owner's call.
 | `gnome-tags` | `gnome-tag-manager`, `gnome-tag-actions`, `gnome-tags-drag` | `core-tags`, `gnome-collections` |
 | `search-saving` | `trash-scope`, `vm-suggest-values`, `vm-saved-searches` | `design-gnome-organising`, `server-selection`, `core-collections` |
 | `gnome-search-saving` | `gnome-suggest-values`, `gnome-saved-searches`, `gnome-trash-search` | `search-saving`, `gnome-collections` |
+| `server-pages` | `page-thumbnails`, `item-of-good-files`, `add-pages` | `design-gnome-items`, `server-selection` |
+| `server-reshaping` | `reshape-pages`, `combine-items` | `server-pages` |
+| `core-pages` | `vm-pages`, `vm-upload-pages`, `vm-reshape` | `server-reshaping`, `core-selection` |
+| `gnome-pages` | `gnome-paged-viewer`, `gnome-pages-grid`, `gnome-add-as-one`, `gnome-combine` | `core-pages`, `gnome-selection` |
+| `server-attachments` | `attach-files`, `remove-attachments`, `subtitle-tracks`, `page-attachments` | `server-reshaping` |
+| `server-versions` | `add-version`, `default-and-trash-version` | `server-attachments` |
+| `core-files` | `vm-attachments`, `vm-versions`, `vm-upload-files` | `server-versions`, `core-pages` |
+| `gnome-files` | `gnome-attachments`, `gnome-subtitles`, `gnome-versions`, `gnome-add-version` | `core-files`, `gnome-pages` |
+| `server-edits` | `edit-geometry`, `edit-picture`, `unedit-picture` | `server-versions` |
+| `core-edits` | `vm-edit` | `server-edits`, `core-files` |
+| `gnome-edits` | `gnome-editor-frame`, `gnome-editor-tools`, `gnome-editor-save` | `core-edits`, `gnome-files` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -124,11 +136,30 @@ Approving it cuts the slices that build it.
   collection, and searching the Trash. Takes issues #84 and #101. The chips builder
   its name comes from is not scheduled
   ([decision 0154](decisions/0154-the-chips-builder-is-not-scheduled.md), issue #400).
-- [ ] `design-gnome-pages` (after `design-gnome-selection`): items of several files: adding
-  as one, combining, splitting, attaching, versions, and the paged viewer.
-- [ ] `design-gnome-image-edits` (after `design-gnome-pages`): rotate and crop.
-- [ ] `design-gnome-slideshows` (after `design-gnome-selection`): playing a place, a search
-  or a selection, and what a collection remembers of it.
+- [x] `design-gnome-pages` (after `design-gnome-selection`): items of several pages: adding
+  files as one item, the paged viewer, the grid of an item's pages, ordering, combining
+  and splitting.
+- [x] `design-gnome-files` (after `design-gnome-pages`): attaching files to an item, a
+  page's versions and their switcher, and a version added to an item that is ready. Split
+  from `design-gnome-pages` on 2026-12-28.
+- [x] `design-gnome-image-edits` (after `design-gnome-files`): rotate and crop.
+- [ ] `design-gnome-slideshow-playing` (after `design-gnome-image-edits`): playing a place,
+  a search or a selection at once, unsaved: where it is started, whether it is a mode of
+  the viewer or a page of its own, its controls and keys, its settings (interval, order,
+  transition, whether an item's sound plays), how videos, sounds, animations and items
+  of several pages are timed, and the soundtrack. A slideshow is a thing of its own
+  ([decision 0186](decisions/0186-a-slideshow-is-a-thing-of-its-own.md)); the owner
+  asked for Play Slideshow in the content header, in the action bar while selecting and
+  in the viewer, and for the soundtrack in M3 (2026-12-29).
+- [ ] `design-gnome-saved-slideshows` (after `design-gnome-slideshow-playing`): saving a
+  slideshow on purpose, the flat list of slideshows in the sidebar, what a saved one
+  holds, changing, renaming and deleting it, whether it is the library's or each
+  person's own and who may do what, and what it asks of the server and the core.
+- [ ] `design-gnome-slideshow-layouts` (after `design-gnome-saved-slideshows`): a layout of
+  several views: tiled views and overlay layers at half opacity, freely combined in one
+  slideshow, each view with a source of its own; how a layout is made and changed, how
+  free it is, and what plays sound. Built after slideshows of one view, and may move to
+  a later milestone.
 - [ ] `design-gnome-library-settings`: the library's name, users, roles, invites, devices,
   who may see sensitive items, and failed jobs. Takes issue #41.
 - [ ] `design-gnome-fields` (after `design-gnome-library-settings`): defining custom fields,
@@ -297,6 +328,160 @@ Built from `design-gnome-search-building`
 - [ ] `gnome-trash-search` (medium; after `vm-saved-searches` and
   `gnome-selection-actions`): the search entry in the Trash, its results and their
   actions.
+
+Built from `design-gnome-pages`
+([interaction.md](design/interaction.md#an-item-of-several-pages),
+[gnome-screens.md](design/gnome-screens.md#pages) and its
+[An item's pages](design/gnome-screens.md#an-items-pages)), approved on 2026-12-28:
+
+- [ ] `page-thumbnails` (medium): the server makes and serves a thumbnail for every
+  page of an item, not the first alone, and holds an item to `hoard_api::ITEM_PAGES`
+  pages, answering `too_many_pages` beyond it
+  ([server.md](design/server.md#pages)). It makes them, in the background, for the
+  items a library already holds.
+- [ ] `item-of-good-files` (large; after `page-thumbnails`): a new item of several
+  files is made of the files that are fine; a refused file is refused by itself, with
+  its notice and the page's own state to read
+  ([decision 0169](decisions/0169-a-new-item-is-made-of-the-files-that-are-fine.md)).
+  Large because it changes what the built commit refuses together, in the ingest
+  jobs' state.
+- [ ] `add-pages` (large; after `item-of-good-files`): `POST /api/items/{id}/pages`,
+  pages added to an item that is ready, pending until each is read, converted and
+  thumbnailed, then joining at the item's end
+  ([decision 0168](decisions/0168-a-page-joins-its-item-once-it-is-ready.md)). Large
+  for a ready item that changes under its readers, and for the two capabilities it
+  checks.
+- [ ] `reshape-pages` (large; after `add-pages`): `PUT /api/items/{id}/pages/order`,
+  `POST /api/items/{id}/pages/split` as separate items, as one item and to the Trash,
+  and `rejoin`, which undoes a split exactly. Large for an order written against the
+  pages a caller last saw, and for an undo that must put back what it took.
+- [ ] `combine-items` (large; after `reshape-pages`): `POST /api/items/combine` and
+  `uncombine`: the first item gains the others' pages, tags and collections, the others
+  move to the Trash, and the answer holds what was added so that it can be taken out.
+  Large for one write over many items with the sensitive filter and an exact undo.
+- [ ] `vm-pages` (medium; after `combine-items`): the viewer's pages in the core
+  ([core.md](design/core.md#an-items-pages)): `ViewerItem`'s pages and the page shown,
+  `turn` and `show_page`, turning on into the next item, and the state of an item's
+  pages for their grid, kept current by the library's notices; their commands in the
+  developer client.
+- [ ] `vm-upload-pages` (medium; after `vm-pages`): the upload list adds files as one
+  item, in the order of their names with numbers as numbers, and adds pages to an item
+  that exists; a file added as a page says which item and page it became.
+- [ ] `vm-reshape` (large; after `vm-upload-pages`): ordering, splitting and combining
+  as commands of the shell with their undo, in order with the selection's commands.
+  Large for the ordering with other commands and for what departs from a grid.
+- [ ] `gnome-paged-viewer` (medium; after `vm-reshape`): the page count, turning by
+  keys, wheel and side buttons, the details' Page row and what follows the page
+  shown. The page count opens nothing until the next slice.
+- [ ] `gnome-pages-grid` (large; after `gnome-paged-viewer`): the grid of an item's
+  pages over the viewer: its tiles, reordering by drag, keys and menu, selecting
+  pages, its action bar, splitting, moving a page to the Trash, the toasts with Undo, the
+  narrow window; with it the page count, All Pages and Ctrl+G opening it. Large because it first confirms what
+  [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of dragging within a
+  `GtkGridView`, and comes back to the owner where the design does not hold.
+- [ ] `gnome-add-as-one` (medium; after `gnome-pages-grid`): Add as One Item in Add
+  With Options with its list of files in order, Add Pages in the pages grid's header
+  and the item menu, a drop and a paste on the pages grid, and "Added as a page" in
+  the upload progress.
+- [ ] `gnome-combine` (medium; after `gnome-add-as-one`): Combine Into One Item in
+  More Actions and a selected tile's menu, Ctrl+J, its toast with Undo and its
+  failures.
+
+Built from `design-gnome-files`
+([interaction.md](design/interaction.md#attachments) and its
+[A page's versions](design/interaction.md#a-pages-versions),
+[gnome-screens.md](design/gnome-screens.md#versions) and its
+[Attachments](design/gnome-screens.md#attachments)), approved on 2026-12-28:
+
+- [ ] `attach-files` (medium): `POST /api/items/{id}/attachments` and `PATCH` of one
+  ([server.md](design/server.md#attachments-and-versions)): the kind guessed and
+  changed, an attachment that names its page, one cover a page with the thumbnails
+  made from it, an embedded cover saved for every page that is a sound, and the limit
+  on an item's attachments.
+- [ ] `remove-attachments` (medium; after `attach-files`): removing an attachment,
+  putting it back, and the daily `reconcile` job deleting one removed 30 days ago
+  ([decision 0173](decisions/0173-a-removed-attachment-is-kept-thirty-days.md)).
+- [ ] `subtitle-tracks` (medium; after `remove-attachments`): the library reads
+  SubRip, WebVTT and ASS, marks an attachment playable with its language, and serves
+  it as WebVTT. Whatever reads the formats is asked of the owner as a dependency.
+- [ ] `page-attachments` (medium; after `subtitle-tracks`): a page's subtitles and
+  cover go with it through a split, a rejoin, a combine and its undo, and no undo
+  deletes what was attached or added since.
+- [ ] `add-version` (large; after `page-attachments`): `POST
+  /api/items/{id}/pages/{page}/versions`, a version pending until it is read,
+  converted and thumbnailed, joining as an alternate or as the default, refused by
+  itself with `version_refused`, `wrong_kind` included. Large for a ready item that
+  changes under its readers.
+- [ ] `default-and-trash-version` (medium; after `add-version`): setting a page's
+  default with what follows it in the item's kind and a grid's answer, a version
+  moved to the Trash as an item, and its `rejoin`.
+- [ ] `vm-attachments` (medium; after `default-and-trash-version`): the item's and
+  the shown page's attachments, subtitles and cover in the viewer's state, and the
+  commands that rename, change the kind, remove and put back
+  ([core.md](design/core.md#attachments-and-versions)); their commands in the
+  developer client.
+- [ ] `vm-versions` (medium; after `vm-attachments`): a page's versions, the one
+  shown and `show_version`, the default's change and a version to the Trash, each
+  with its undo.
+- [ ] `vm-upload-files` (medium; after `vm-versions`): the upload list attaches files
+  and adds a version, with a version's wait until it joins and its refusals, the
+  batch's counts of both, and `ItemViewer::open_at` for Show on their rows.
+- [ ] `gnome-attachments` (medium; after `vm-upload-files`): Attachments in the
+  details, in the pane and the sheet: rows, the row's menu, Add Attachment, the drop
+  on the details, the two groups of an item of several pages, Remove with its toast
+  and Undo, "Attached to" in the upload progress and the batch's toast; and a
+  sound's cover in the viewer. Takes issue #336.
+- [ ] `gnome-subtitles` (large; after `gnome-attachments`): attached subtitles in the
+  player's Subtitles menu. Large because it first finds how the player takes a
+  track from a second address while it plays
+  ([gnome-screens.md](design/gnome-screens.md#not-confirmed)), and comes back to the
+  owner where it cannot.
+- [ ] `gnome-versions` (medium; after `gnome-subtitles`): the version control and
+  its menu, Versions in the details, showing a version, Use as Default and Move to
+  Trash with their toasts and Undo.
+- [ ] `gnome-add-version` (medium; after `gnome-versions`): Add Version's dialog,
+  the item menu's entry, and "Added as a version" in the upload progress.
+
+Built from `design-gnome-image-edits`
+([interaction.md](design/interaction.md#editing-a-picture),
+[gnome-screens.md](design/gnome-screens.md#editing-a-picture)), approved on
+2026-12-28:
+
+- [ ] `edit-geometry` (large; after `default-and-trash-version`): the arithmetic of
+  an edit in `hoard-api`, which the server checks by and the core gives the apps
+  ([core.md](design/core.md#editing-a-picture)): the size after turns, the frame
+  fitted to a turned picture and a ratio, a frame dragged by a handle, an edit
+  turned and flipped, whether an edit is inside its picture. Large because the
+  server and every app must agree to the pixel, with no pattern to follow.
+- [ ] `edit-picture` (medium; after `edit-geometry`): `POST
+  /api/items/{id}/pages/{page}/versions/edit`
+  ([server.md](design/server.md#editing-a-picture)): a pending version made by the
+  new `edit` job, the flip, the turns, the angle and the crop applied, the result
+  written by a conversion's rules with its thumbnails, joining as the default with
+  `edited_from`, the request's key, `edit_failed`, and `EDIT_PIXELS` with the time
+  and memory a picture of that size takes, measured. Whatever resamples a turned
+  picture is asked of the owner as a dependency.
+- [ ] `unedit-picture` (medium; after `edit-picture`): an edit's undo, which deletes
+  the version it made and restores the default, for the person who made it and
+  within `EDIT_UNDO`, keeping a blob something else refers to, and refusing what
+  has been built on or moved since.
+- [ ] `vm-edit` (medium; after `unedit-picture` and `vm-versions`): whether a version
+  can be edited and why not, the arithmetic exported, `save_edit` with its key,
+  `SavedEdit::joined`, `saving_edit` and `undo_edit`; their commands in the
+  developer client.
+- [ ] `gnome-editor-frame` (large; after `vm-edit` and `gnome-versions`): Rotate and
+  Crop… in the item menu, the editor's page with Cancel, and its widget: the
+  picture drawn flipped, turned and straightened by a value the slice sets for the
+  trial, the frame with its handles and dimmed surround, drags and keys. Large
+  because it first finds how GTK draws a turned texture smoothly under a drag
+  ([gnome-screens.md](design/gnome-screens.md#not-confirmed)), and comes back to the
+  owner where it cannot.
+- [ ] `gnome-editor-tools` (medium; after `gnome-editor-frame`): the bar: the turns
+  and flips, the ratio's menu, the straighten scale with its grid, Reset and the
+  size.
+- [ ] `gnome-editor-save` (medium; after `gnome-editor-tools`): Save, "Saving the
+  edit…" in the viewer, the toast and Undo, the question on leaving, the refusals,
+  the narrow window and Keyboard Shortcuts.
 
 What needs no such design:
 

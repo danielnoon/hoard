@@ -45,7 +45,7 @@ A commit for each issue, the small ones first.
 
 - 2026-12-28: this slice takes #386 and #387. (ROADMAP.md)
 
-- 2026-12-28, #386: CI's `windows` job showed the request after an early answer lost. The pipe is given at most 64 KiB at a time, so that hyper knows a body is unfinished and does not use the connection again, much as over TCP. Over repeating a GET or HEAD once on a dead connection, and over leaving it to the uploader's retries. (core.md, the local endpoint's client)
+- 2026-12-28, #386: CI's `windows` job showed the request after an early answer lost. hyper copies a body of one frame whole into its own buffer and holds it as sent, whatever the connection takes. The clients give it a request's body in frames of 64 KiB instead, so that it knows a large body is unfinished and does not use the connection again: both desktop clients, the second once a test has shown the same loss there. Over pieces at the pipe, which change nothing, over repeating a GET or HEAD once, and over leaving it to the uploader's retries. (core.md, "Implementations" of the HTTP trait)
 
 ## State
 
@@ -63,6 +63,9 @@ Returned with a question, 2026-12-28: step 1 of "Next step" would not mend #386,
 
 ## Next step
 
-1. **#386** (`http/pipe.rs`). `PipeStream::poll_write` hands the pipe at most 64 KiB of what it is given (a constant with its reason), and `is_write_vectored` answers false, so that hyper sends its body through it. mio has one write out at a time and answers `WouldBlock` until Windows has taken it, so hyper holds the body as unfinished while more than the last piece is left, and does not keep the connection. `poll_write_vectored` obeys the same limit. The failing test in `tests/local_pipe.rs` is the one that shows it; correct its comment to the present. Check the Windows code with clippy for `x86_64-pc-windows-gnu`; CI runs it.
-2. core.md, the local endpoint's client: that a write is given in pieces and why (dated finding of 2026-12-28), and what stays: a last piece that nobody read still counts as sent, as a small body in a TCP socket's buffer does.
-3. **#294** (`tests/operations_cover_the_api.rs`): compare the segments of the path that fill a template's parameters with the ids the call was given, so that two ids in each other's place fail the test.
+1. **#386, the body** (`http/body.rs` or beside it). One small `http_body::Body` over the request's bytes that hands out frames of at most 64 KiB, without copying, with an exact size hint, so that `content-length` stays, and the end known at the last frame. An empty body goes out as it does now.
+2. **`LocalHttpClient`** sends it. Test over TCP beside the other tests of the client, seen failing first: a server that answers a `PATCH` of 8 MiB with a 409 after the head, reads nothing more and keeps the first socket open sees the next request on a second connection. The pipe's test in `tests/local_pipe.rs` stays as it is, but for its comment. `http/pipe.rs` is unchanged.
+3. **`ReqwestHttpClient`**: the same test first, with the client as it is. If the request is lost, it sends the same body, with no new feature of reqwest and no new dependency; if one is needed, return with that. If the request is not lost, leave the client and say what the test showed.
+4. The contract suite passes for every Rust client (`tests/http_contract.rs`).
+5. core.md, "Implementations" of the HTTP trait: how a body is given to hyper and why (found 2026-12-28), and what stays: a body under about 1 MiB that nobody read still counts as sent, and the request after it may be lost; the uploader tries again.
+6. **#294** (`tests/operations_cover_the_api.rs`): compare the segments of the path that fill a template's parameters with the ids the call was given, so that two ids in each other's place fail the test.

@@ -1069,7 +1069,8 @@ measured, and a 10-bit encode's speed is not known.
     Matroska, codecs: `video/webm` when all are VP8, VP9, AV1, Opus or Vorbis; for Ogg,
     `video/ogg` when it has a picture stream; for the MP4 family, `audio/mp4` with sound
     only, else by `major_brand` `video/quicktime` (`qt`), `video/3gpp2` (`3g2…`),
-    `video/3gpp` (`3g…`) or `video/mp4`; for ASF, `audio/x-ms-wma` or
+    `video/3gpp` (`3g…`) or `video/mp4` (a QuickTime file without an `ftyp` box, which gives
+    no brand, is `video/mp4` too); for ASF, `audio/x-ms-wma` or
     `video/x-ms-wmv` by the kind), which holds the convertible formats too; for a
     format not in the table the committed one stays.
   - What a picture, an animation or a video of the MP4 family says of itself
@@ -1130,7 +1131,8 @@ measured, and a 10-bit encode's speed is not known.
     `DESCRIPTION` of an Ogg or a FLAC `comment`, as it does a comment, so the probe reads
     it itself where the tags give no description (`embedded::vorbis`): the first
     non-blank `DESCRIPTION`, its name in any case, of a FLAC's comment block or of the
-    second packet of an Ogg's first Vorbis, Opus or FLAC stream. A comment block of over
+    second packet of an Ogg's first Vorbis, Opus or FLAC stream; an ID3v2 tag before either
+    is read past. A comment block of over
     4 MiB is none, but its `METADATA_BLOCK_PICTURE`s are read past and do not count, up
     to 64 MiB in all. A `comment` is not a description.
   - A sound's cover ([decision
@@ -2793,7 +2795,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::reconcile` | The `Reconcile` job, which holds stored files and deletes thumbnails no row names, puts back held files a row names, folder by folder, and deletes files held for 30 days ([Jobs](#jobs)) |
 | `hoard_server::formats` | Which files the library takes, and how each is judged ([Formats](#formats)) |
 | `hoard_server::probe`, `hoard_server::convert` | The `probe` and `convert` jobs ([Jobs](#jobs)) |
-| `hoard_server::embedded` | What a picture's file says of itself ([Derivatives](#derivatives)): `of_picture`, called by the `probe` job, with its parts `container` (finding the packets), `xmp` and `iptc` |
+| `hoard_server::embedded` | What a file says of itself ([Derivatives](#derivatives)), each called by the `probe` job: `of_file` (a picture, an animation or a video), `quarter_turned` (a HEIF's or AVIF's turn) and `vorbis::description` (a FLAC's or an Ogg's), with its parts `container` (finding the packets and the turn), `xmp`, `iptc` and `vorbis` |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, or on Windows the pipe, the [seam](#listening) |
 | `hoard_server::platform` | What is asked of the operating system, one file per system ([On Windows](#on-windows)) |

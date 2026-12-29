@@ -27,11 +27,27 @@ pub fn description(path: &Path) -> Option<String> {
 }
 
 fn read(mut file: impl Read + Seek) -> Option<String> {
+    let start = after_id3(&mut file)?;
+    file.seek(SeekFrom::Start(start)).ok()?;
     match &array(&mut file)? {
         b"fLaC" => flac(&mut file),
         b"OggS" => ogg(&mut file),
         _ => None,
     }
+}
+
+/// Where the file starts: past an ID3v2 tag, when it has one.
+fn after_id3(file: &mut impl Read) -> Option<u64> {
+    let head: [u8; 10] = array(file)?;
+    if !head.starts_with(b"ID3") {
+        return Some(0);
+    }
+    // Four bytes of 7 bits each, and a footer of the header's length with its flag.
+    let size = head[6..]
+        .iter()
+        .fold(0, |size, byte| size << 7 | u64::from(byte & 0x7F));
+    let footer = if head[5] & 0x10 == 0 { 0 } else { 10 };
+    Some(10 + size + footer)
 }
 
 fn array<const N: usize>(from: &mut impl Read) -> Option<[u8; N]> {
@@ -47,7 +63,12 @@ fn skip(from: &mut impl Read, count: u64) -> Option<()> {
 
 /// The description in the comment block that starts `block`, which ends at its end.
 fn comments(block: impl Read) -> Option<String> {
-    let mut block = block.take(MAX_COMMENTS);
+    comments_within(block, MAX_COMMENTS)
+}
+
+/// [`comments`] of a block of at most `most` bytes.
+fn comments_within(block: impl Read, most: u64) -> Option<String> {
+    let mut block = block.take(most);
     let length = |block: &mut io::Take<_>| Some(u64::from(u32::from_le_bytes(array(block)?)));
     let vendor = length(&mut block)?;
     skip(&mut block, vendor)?;
@@ -107,7 +128,8 @@ fn flac(file: &mut (impl Read + Seek)) -> Option<String> {
 /// The comments of an Ogg are the second packet of its first stream that is Vorbis, Opus
 /// or FLAC.
 fn ogg(file: &mut (impl Read + Seek)) -> Option<String> {
-    file.seek(SeekFrom::Start(0)).ok()?;
+    // Back to before the capture pattern that told the format.
+    file.seek(SeekFrom::Current(-4)).ok()?;
     let mut packet = Packet {
         file,
         pages: 0,
@@ -369,6 +391,45 @@ mod tests {
     fn vorbis_in_large_pages(comments: &[&[u8]]) -> Vec<u8> {
         let tags = [b"\x03vorbis".to_vec(), block(comments)].concat();
         an_ogg(b"\x01vorbis", &tags, 255)
+    }
+
+    /// An ID3v2 tag of `size` bytes, with a footer or not, then `file`.
+    fn tagged(size: usize, footer: bool, file: &[u8]) -> Vec<u8> {
+        let size_bytes = [21, 14, 7, 0].map(|shift| (size >> shift) as u8 & 0x7F);
+        let mut tagged = b"ID3\x04\0".to_vec();
+        tagged.push(if footer { 0x10 } else { 0 });
+        tagged.extend(size_bytes);
+        tagged.extend(vec![0xAA; size]);
+        if footer {
+            tagged.extend([0; 10]);
+        }
+        tagged.extend(file);
+        tagged
+    }
+
+    #[test]
+    fn a_file_that_starts_with_an_id3_tag_is_read_past_it() {
+        for make in [a_flac as File, vorbis] {
+            let file = make(&[b"DESCRIPTION=Seen"]);
+            for (size, footer) in [(0, false), (5, false), (300, false), (300, true)] {
+                let tagged = tagged(size, footer, &file);
+                assert_eq!(found(&tagged).as_deref(), Some("Seen"), "{size} {footer}");
+                for end in 0..tagged.len() {
+                    let cut = found(&tagged[..end]);
+                    assert!(cut.is_none() || cut.as_deref() == Some("Seen"), "{end}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_block_of_more_than_its_bound_is_none_pictures_and_all() {
+        let picture = [PICTURE, &[b'A'; 100]].concat();
+        let block = block(&[&picture, b"DESCRIPTION=Seen"]);
+        let length = block.len() as u64;
+        let within = |most| comments_within(&block[..], most);
+        assert_eq!(within(length).as_deref(), Some("Seen"));
+        assert_eq!(within(length - 1), None);
     }
 
     #[test]

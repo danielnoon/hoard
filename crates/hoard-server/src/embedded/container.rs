@@ -1,9 +1,9 @@
-//! Finds a picture's XMP and IPTC in its file: a JPEG's segments, a PNG's and a WebP's
-//! chunks, a HEIF's or an AVIF's items. The file is anyone's: every length it gives is
-//! checked before it is used, only what is wanted is read, and what does not parse is
-//! not there.
+//! Finds XMP and IPTC in a file: a JPEG's segments, a PNG's and a WebP's chunks, a
+//! HEIF's or an AVIF's items, a GIF's application extension, a video's boxes; and how a
+//! HEIF or an AVIF is turned. The file is anyone's: every length it gives is checked
+//! before it is used, only what is wanted is read, and what does not parse is not there.
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 
 /// The most bytes one packet may have: a larger one is none.
 pub(super) const MAX_PACKET: u64 = 4 << 20;
@@ -31,7 +31,7 @@ const XMP_UUID: [u8; 16] = [
 
 /// What starts a GIF's application extension that holds XMP, and the length of the magic
 /// trailer that ends it.
-const GIF_XMP: &[u8] = b"\x0BXMP DataXMP";
+const GIF_XMP: &[u8] = b"XMP DataXMP";
 const GIF_TRAILER: u64 = 258;
 
 /// How many sub-blocks of a GIF are walked through: each is a byte at least, and a
@@ -54,7 +54,9 @@ struct ExtensionPart {
     /// The length of the whole packet, and where this part goes in it.
     whole: u32,
     offset: u32,
-    bytes: Vec<u8>,
+    /// Where its bytes are in the file, and how many.
+    at: u64,
+    length: u64,
 }
 
 impl Packets {
@@ -66,24 +68,36 @@ impl Packets {
         }
     }
 
-    /// The extended XMP packet of the GUID `guid`; `None` when a part of it is missing,
-    /// or it is more than a packet may have.
-    pub(super) fn extended(&self, guid: &str) -> Option<Vec<u8>> {
+    /// The extended XMP packet of the GUID `guid`, read from the `file` whose packets
+    /// these are; `None` when a part of it is missing, or it is more than a packet may
+    /// have.
+    pub(super) fn extended(&self, file: &mut (impl Read + Seek), guid: &str) -> Option<Vec<u8>> {
         let mut parts: Vec<_> = self
             .parts
             .iter()
             .filter(|part| part.guid == guid.as_bytes())
             .collect();
         parts.sort_by_key(|part| part.offset);
-        let whole = parts.first()?.whole;
-        let mut packet = Vec::new();
-        for part in parts {
-            if part.whole != whole || part.offset as usize != packet.len() {
+        let whole = u64::from(parts.first()?.whole);
+        if whole > MAX_PACKET {
+            return None;
+        }
+        // All there, each in its place, before any is read.
+        let mut length = 0;
+        for part in &parts {
+            if u64::from(part.whole) != whole || u64::from(part.offset) != length {
                 return None;
             }
-            packet.extend(&part.bytes);
+            length += part.length;
         }
-        (packet.len() == whole as usize).then_some(packet)
+        if length != whole {
+            return None;
+        }
+        let mut packet = Vec::new();
+        for part in parts {
+            packet.extend(bytes_at(file, part.at, part.length)?);
+        }
+        Some(packet)
     }
 }
 
@@ -134,7 +148,6 @@ fn bytes_at(file: &mut (impl Read + Seek), at: u64, length: u64) -> Option<Vec<u
 fn jpeg(file: &mut (impl Read + Seek)) -> Packets {
     let mut xmp = None;
     let mut parts = Vec::new();
-    let mut extended = 0;
     // A resource may go on from one APP13 segment to the next.
     let mut resources = Vec::new();
     let mut at = 2;
@@ -164,12 +177,9 @@ fn jpeg(file: &mut (impl Read + Seek)) -> Packets {
                 break;
             };
             if marker == 0xE1 {
-                if let Some(part) = data.strip_prefix(JPEG_EXTENSION).and_then(extension_part) {
-                    // No more than one packet's parts are kept.
-                    extended += part.bytes.len() as u64;
-                    if extended <= MAX_PACKET {
-                        parts.push(part);
-                    }
+                if let Some(part) = data.strip_prefix(JPEG_EXTENSION) {
+                    // It ends where its segment does.
+                    parts.extend(extension_part(part, at + 2 + length));
                 } else if xmp.is_none() {
                     xmp = data.strip_prefix(JPEG_XMP).map(<[u8]>::to_vec);
                 }
@@ -188,14 +198,20 @@ fn jpeg(file: &mut (impl Read + Seek)) -> Packets {
     }
 }
 
-/// The part of extended XMP in the data of its segment, after what starts it.
-fn extension_part(data: &[u8]) -> Option<ExtensionPart> {
+/// The part of extended XMP in the data of its segment, after what starts it; the segment
+/// ends at `end`.
+fn extension_part(data: &[u8], end: u64) -> Option<ExtensionPart> {
     let mut bytes = Bytes(data);
+    let guid = bytes.take(32)?.try_into().ok()?;
+    let whole = u32::try_from(bytes.uint(4)?).ok()?;
+    let offset = u32::try_from(bytes.uint(4)?).ok()?;
+    let length = bytes.0.len() as u64;
     Some(ExtensionPart {
-        guid: bytes.take(32)?.try_into().ok()?,
-        whole: u32::try_from(bytes.uint(4)?).ok()?,
-        offset: u32::try_from(bytes.uint(4)?).ok()?,
-        bytes: bytes.0.to_vec(),
+        guid,
+        whole,
+        offset,
+        at: end - length,
+        length,
     })
 }
 
@@ -209,43 +225,50 @@ fn gif(file: &mut (impl Read + Seek)) -> Option<Vec<u8>> {
     } else {
         3 << ((flags & 7) + 1)
     };
-    let mut at = 13 + palette;
+    file.seek(SeekFrom::Start(13 + palette)).ok()?;
+    // The sub-blocks are small and many.
+    let mut file = BufReader::new(file);
     let mut left = MAX_SUB_BLOCKS;
     for _ in 0..MAX_PARTS {
+        let mut head = [0; 3];
+        file.read_exact(&mut head).ok()?;
         // Anything but an extension, an image among it, ends the search.
-        let [0x21, label] = array_at::<2>(file, at)? else {
+        let [0x21, label, size] = head else {
             return None;
         };
-        at += 2;
-        let application = label == 0xFF && array_at::<12>(file, at)? == GIF_XMP;
-        if application {
-            let start = at + 12;
-            let end = sub_blocks(file, start, start + MAX_PACKET + GIF_TRAILER, &mut left)?;
-            return bytes_at(file, start, (end - start).checked_sub(GIF_TRAILER)?);
+        if size == 0 {
+            continue;
         }
-        at = sub_blocks(file, at, u64::MAX, &mut left)?;
+        let mut first = vec![0; usize::from(size)];
+        file.read_exact(&mut first).ok()?;
+        if label == 0xFF && first == GIF_XMP {
+            let start = file.stream_position().ok()?;
+            let walked = sub_blocks(&mut file, MAX_PACKET + GIF_TRAILER, &mut left)?;
+            return bytes_at(&mut file, start, walked.checked_sub(GIF_TRAILER)?);
+        }
+        sub_blocks(&mut file, u64::MAX, &mut left)?;
     }
     None
 }
 
-/// Where the sub-blocks of a GIF that start at `at` end, after their empty one; `None`
-/// when that is past `limit`, or more than `left` of them.
-fn sub_blocks(
-    file: &mut (impl Read + Seek),
-    mut at: u64,
-    limit: u64,
-    left: &mut u32,
-) -> Option<u64> {
+/// Walks the sub-blocks of a GIF from here past their empty one, and answers how many
+/// bytes that is; `None` when more than `limit` of them, or more than `left` sub-blocks.
+fn sub_blocks(file: &mut BufReader<impl Read + Seek>, limit: u64, left: &mut u32) -> Option<u64> {
+    let mut walked = 0;
     loop {
         *left = left.checked_sub(1)?;
-        let [size] = array_at::<1>(file, at)?;
-        at += 1 + u64::from(size);
-        if at > limit {
+        let mut size = [0];
+        file.read_exact(&mut size).ok()?;
+        let [size] = size;
+        walked += 1 + u64::from(size);
+        if walked > limit {
             return None;
         }
         if size == 0 {
-            return Some(at);
+            return Some(walked);
         }
+        // Within the buffer, when it can be.
+        file.seek_relative(size.into()).ok()?;
     }
 }
 
@@ -780,6 +803,86 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn stale_parts_of_another_guid_do_not_count_against_the_named_packet() {
+        let mut file = vec![0xFF, 0xD8];
+        let stale = b"FEDCBA9876543210FEDCBA9876543210";
+        for number in 0..100 {
+            file.extend(extension(stale, 6_000_000, number * 60_000, &[7; 60_000]));
+        }
+        file.extend(extension(GUID.as_bytes(), 4, 0, b"real"));
+        assert_eq!(reassembled(&file, GUID), Some(b"real".to_vec()));
+    }
+
+    /// A file that counts how often it is read and sought.
+    struct Counted<'a>(Cursor<&'a [u8]>, u32);
+
+    impl Read for Counted<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            self.1 += 1;
+            self.0.read(buffer)
+        }
+    }
+
+    impl Seek for Counted<'_> {
+        fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+            self.1 += 1;
+            self.0.seek(to)
+        }
+    }
+
+    /// A GIF whose comment of `count` sub-blocks of one byte comes before its XMP.
+    fn a_gif_after_sub_blocks(count: u32, xmp: &[u8]) -> Vec<u8> {
+        let mut file = a_gif(xmp);
+        let comment = file.windows(2).position(|w| w == b"\x21\xFE").unwrap();
+        let blocks = b"\x01x".repeat(count as usize);
+        file.splice(comment + 2..comment + 2, blocks);
+        file
+    }
+
+    #[test]
+    fn a_gifs_sub_blocks_cost_reads_by_their_size_not_their_number() {
+        let file = a_gif_after_sub_blocks(100_000, XMP);
+        let mut counted = Counted(Cursor::new(&file), 0);
+        assert_eq!(packets(&mut counted), only_xmp(XMP));
+        assert!(counted.1 < 100, "{}", counted.1);
+    }
+
+    #[test]
+    fn a_gifs_packet_and_its_sub_blocks_are_bounded() {
+        let limit = MAX_PACKET as usize;
+        let size = |file: &[u8]| found(file).xmp.map(|xmp| xmp.len());
+        assert_eq!(size(&a_gif(&vec![b' '; limit])), Some(limit));
+        assert_eq!(size(&a_gif(&vec![b' '; limit + 1])), None);
+        assert_eq!(
+            found(&a_gif_after_sub_blocks(MAX_SUB_BLOCKS, XMP)),
+            Packets::default()
+        );
+    }
+
+    #[test]
+    fn the_associations_may_be_in_several_boxes_and_there_may_be_no_properties() {
+        let ipma = |id: u16, index: u8| {
+            let data = [
+                &[0, 0, 0, 0, 0, 0, 0, 1][..],
+                &id.to_be_bytes(),
+                &[1, index],
+            ]
+            .concat();
+            boxed(b"ipma", &[&data])
+        };
+        let heif = |boxes: &[&[u8]]| {
+            let pitm = boxed(b"pitm", &[&[0, 0, 0, 0, 0, 1]]);
+            let meta = boxed(b"meta", &[&[0; 4], &pitm, &boxes.concat()]);
+            [FTYP, &meta].concat()
+        };
+        let turned = |file: &[u8]| quarter_turned(Cursor::new(file));
+        let ipco = boxed(b"ipco", &[&boxed(b"irot", &[&[1]])]);
+        let second = boxed(b"iprp", &[&ipco, &ipma(9, 1), &ipma(1, 1)]);
+        assert_eq!(turned(&heif(&[&second])), Some(true));
+        assert_eq!(turned(&heif(&[])), Some(false));
+    }
+
+    #[test]
     fn a_gifs_and_an_animated_webps_xmp_is_found() {
         assert_eq!(found(&a_gif(XMP)), only_xmp(XMP));
         assert_eq!(found(&an_animated_webp(XMP)), only_xmp(XMP));
@@ -805,26 +908,32 @@ pub(super) mod tests {
         assert_eq!(video(&a_heif(XMP, false)), None);
     }
 
+    /// The extended packet of `guid` in `file`.
+    fn reassembled(file: &[u8], guid: &str) -> Option<Vec<u8>> {
+        let mut file = Cursor::new(file);
+        packets(&mut file).extended(&mut file, guid)
+    }
+
     #[test]
     fn extended_xmp_is_the_named_guids_parts_all_of_them_or_none() {
         let extended = b"the whole extended packet";
         let file = a_jpeg_extended(XMP, extended);
-        assert_eq!(found(&file).extended(GUID), Some(extended.to_vec()));
+        assert_eq!(reassembled(&file, GUID), Some(extended.to_vec()));
         assert_eq!(
-            found(&file).extended("FEDCBA9876543210FEDCBA9876543210"),
+            reassembled(&file, "FEDCBA9876543210FEDCBA9876543210"),
             Some(b"old".to_vec())
         );
-        assert_eq!(found(&file).extended("0123"), None);
+        assert_eq!(reassembled(&file, "0123"), None);
         // A part missing, one twice, and a length that is not the parts'.
         let part = |whole, offset, bytes: &[u8]| {
             let guid = GUID.as_bytes();
             [vec![0xFF, 0xD8], extension(guid, whole, offset, bytes)].concat()
         };
         for file in [part(4, 0, b"ab"), part(4, 2, b"cd"), part(1, 0, b"ab")] {
-            assert_eq!(found(&file).extended(GUID), None);
+            assert_eq!(reassembled(&file, GUID), None);
         }
         let twice = [part(4, 0, b"ab"), extension(GUID.as_bytes(), 4, 0, b"ab")].concat();
-        assert_eq!(found(&twice).extended(GUID), None);
+        assert_eq!(reassembled(&twice, GUID), None);
         // Over a packet's size.
         let limit = MAX_PACKET as usize;
         let chunks = vec![7u8; limit + 1];
@@ -837,7 +946,7 @@ pub(super) mod tests {
                 chunk,
             ));
         }
-        assert_eq!(found(&big).extended(GUID), None);
+        assert_eq!(reassembled(&big, GUID), None);
     }
 
     fn boxed(kind: &[u8; 4], parts: &[&[u8]]) -> Vec<u8> {
@@ -977,11 +1086,8 @@ pub(super) mod tests {
                 let cut = found(&file[..end]);
                 assert!(cut.xmp.is_none() || cut.xmp == whole.xmp, "{end}");
                 assert!(cut.iptc.is_none() || cut.iptc == whole.iptc, "{end}");
-                let extended = cut.extended(GUID);
-                assert!(
-                    extended.is_none() || extended == whole.extended(GUID),
-                    "{end}"
-                );
+                let part = reassembled(&file[..end], GUID);
+                assert!(part.is_none() || part == reassembled(&file, GUID), "{end}");
             }
         }
         for file in [an_mp4(XMP), a_mov(XMP)] {
@@ -1011,7 +1117,7 @@ pub(super) mod tests {
                     let mut changed = file.clone();
                     changed[at] = byte;
                     let packets = found(&changed);
-                    packets.extended(GUID);
+                    reassembled(&changed, GUID);
                     let size = packets.xmp.map_or(0, |xmp| xmp.len());
                     assert!(size <= file.len());
                     let video = video_xmp(Cursor::new(&changed));

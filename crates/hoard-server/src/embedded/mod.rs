@@ -66,15 +66,12 @@ pub struct Embedded {
 /// and the keywords, which are every one of XMP's and IPTC's. A date without an offset
 /// is read in `zone`. Reads the file on this thread.
 pub fn of_file(path: &Path, video: bool, exif: Option<&Exif>, zone: &TimeZone) -> Embedded {
-    let mut found = File::open(path)
-        .map(|file| {
-            if video {
-                Packets::of_xmp(container::video_xmp(file))
-            } else {
-                container::packets(file)
-            }
-        })
-        .unwrap_or_default();
+    let mut file = File::open(path).ok();
+    let mut found = match &mut file {
+        Some(file) if video => Packets::of_xmp(container::video_xmp(file)),
+        Some(file) => container::packets(file),
+        None => Packets::default(),
+    };
     let in_exif = |tag| exif.and_then(|exif| tag_bytes(exif, tag));
     let mut xmp = found
         .xmp
@@ -82,11 +79,14 @@ pub fn of_file(path: &Path, video: bool, exif: Option<&Exif>, zone: &TimeZone) -
         .or_else(|| in_exif(TIFF_XMP))
         .and_then(|packet| xmp::parse(&packet))
         .unwrap_or_default();
-    if let Some(more) = xmp
-        .extended
-        .as_deref()
-        .and_then(|guid| xmp::parse(&found.extended(guid)?))
+    if let Some(guid) = xmp.extended.take()
+        && let Some(more) = file
+            .as_mut()
+            .and_then(|file| found.extended(file, &guid))
+            .and_then(|packet| xmp::parse(&packet))
     {
+        // What is of no use in the standard packet is what it lacks.
+        drop_unusable(&mut xmp, zone);
         xmp = xmp.filled_by(more);
     }
     let iptc = found
@@ -120,6 +120,17 @@ pub fn of_file(path: &Path, video: bool, exif: Option<&Exif>, zone: &TimeZone) -
             .or_else(|| iptc.date(zone))
             .or_else(|| xmp_date(&xmp.created)),
         keywords: each_once(xmp.keywords.into_iter().chain(iptc.keywords)),
+    }
+}
+
+/// Takes out of `xmp` a description a camera writes, and each date that does not parse.
+fn drop_unusable(xmp: &mut xmp::Xmp, zone: &TimeZone) {
+    xmp.description = xmp
+        .description
+        .take()
+        .filter(|text| !is_written_by_cameras(text));
+    for date in xmp.taken.iter_mut().chain([&mut xmp.created]) {
+        *date = date.take().filter(|text| xmp::date(text, zone).is_some());
     }
 }
 
@@ -473,6 +484,25 @@ mod tests {
         assert_eq!(found.keywords, ["Heron", "Harbour"]);
         // Named by no standard packet, it is not read.
         assert_eq!(read_of(&packet("", "")), Embedded::default());
+    }
+
+    #[test]
+    fn what_the_standard_packet_cannot_give_the_extended_one_does() {
+        let note = format!("xmlns:n='http://ns.adobe.com/xmp/note/' n:HasExtendedXMP='{GUID}'");
+        let standard = packet(
+            &format!("{note} exif:DateTimeOriginal='soon' xmp:CreateDate='never'"),
+            "<dc:description>SONY DSC</dc:description>",
+        );
+        let extended = packet(
+            "exif:DateTimeOriginal='2001' xmp:CreateDate='2004'",
+            "<dc:description>By the sea</dc:description>",
+        );
+        let found = read(
+            &a_jpeg_extended(standard.as_bytes(), extended.as_bytes()),
+            vec![],
+        );
+        assert_eq!(found.description, some("By the sea"));
+        assert_eq!(found.date, at("2001-01-01T00:00:00Z"));
     }
 
     #[test]

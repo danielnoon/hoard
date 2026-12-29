@@ -78,7 +78,7 @@ in its own session; how many run at once is the owner's call.
 | `spike-windows-package` | `spike-windows-package` | `server-on-windows` |
 | `spike-windows-playback` | `spike-windows-playback` | nothing |
 | `spike-windows-core` | `spike-windows-bindings`, `spike-windows-grid` | `server-on-windows`, and the release its line names |
-| `backlog-server` | `server-jobs-and-store`, `server-tests`, `probe-and-convert`, `names-and-queries` | `server-on-windows` |
+| `backlog-server` | `server-jobs-and-store`, `server-tests`, `probe-gaps`, `convert-gaps`, `names-and-queries` | `server-on-windows` |
 | `backlog-core` | `core-streams`, `core-grid-and-viewer`, `core-tests`, `core-small-points` | `server-on-windows` |
 | `backlog-gnome` | `gnome-viewer-points`, `gnome-grid-points`, `gnome-uploads-points` | `backlog-core` |
 | `backlog-android` | `android-connection`, `android-viewer-points`, `android-frame-points`, `android-tests` | `backlog-core` |

@@ -131,4 +131,4 @@ Open for the orchestrator:
 
 ## Next step
 
-Run the ignored HEIC test once, then the review.
+The review. The ignored HEIC test passed on 2026-12-28 (ffmpeg 8.1.2, 638 s).

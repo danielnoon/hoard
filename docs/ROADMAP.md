@@ -131,7 +131,7 @@ Approving it cuts the slices that build it.
 - [x] `design-gnome-files` (after `design-gnome-pages`): attaching files to an item, a
   page's versions and their switcher, and a version added to an item that is ready. Split
   from `design-gnome-pages` on 2026-12-28.
-- [ ] `design-gnome-image-edits` (after `design-gnome-files`): rotate and crop.
+- [x] `design-gnome-image-edits` (after `design-gnome-files`): rotate and crop.
 - [ ] `design-gnome-slideshows` (after `design-gnome-selection`): playing a place, a search
   or a selection, and what a collection remembers of it.
 - [ ] `design-gnome-library-settings`: the library's name, users, roles, invites, devices,

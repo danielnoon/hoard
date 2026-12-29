@@ -101,6 +101,10 @@ Step 4 turned up no further choice of the owner's.
 Step 5 is done: `search-values`, `search-save` and `search-trash`, drawn by a
 subagent and checked; the review page is updated.
 
+The owner approved the design on 2026-12-28 (written into `docs/design/README.md`).
+The review has not run yet.
+
 ## Next step
 
-Ask the owner to approve the design; record the date; then `finish-slice`.
+`finish-slice`: the review on the extra-large model with the diff from the pivot's
+commit's parent and this file; sort its findings; close.

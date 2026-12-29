@@ -109,9 +109,10 @@ Done: steps 2, 3, 4 and 6. `interaction.md` ("Tags", "Tags (M3)"), `gnome-screen
 (merging), `server.md` ("Managing tags"), `core.md` ("Tags"), the README's open
 question removed, the roadmap's tracks `server-tags`, `core-tags`, `gnome-tags`.
 
-Not done: step 5 (the mockups; `m3-tags` still there), 7 and 8.
+Step 5 is done: five `tags-*` mockups, drawn by a subagent and checked against the
+text; `m3-tags` is deleted. The review page is updated.
 
 ## Next step
 
-Draw the five mockups from `gnome-screens.md`, "Tags" (their callouts are cited
-there), delete `m3-tags`, regenerate the index; then step 7.
+Ask the owner to approve the design; record the date here and in
+`docs/design/README.md`; then `finish-slice`.

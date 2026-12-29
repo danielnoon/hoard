@@ -15,9 +15,9 @@ keyboard, focus, every state, the icons and the starting copy.
   specification: the widgets named here are.
 - M3's areas arrive here as their design slices are approved. The first is
   [Selecting](#selecting), with marking items sensitive, and the second
-  [Collections](#collections): designed, and not built. For
+  [Collections](#collections), the third [Tags](#tags): designed, and not built. For
   the others the screens leave room as
-  [interaction.md](interaction.md#every-area-of-v1) lays them out, and the picture `m3-tags` in `mockups/gnome/` belongs to that file.
+  [interaction.md](interaction.md#every-area-of-v1) lays them out.
 
 ## Reading this file
 
@@ -3149,8 +3149,8 @@ several are tidied at once.
   where they go from the top level of Tags.
 - **The tree** (2) is a `GtkListView` over a `GtkTreeListModel` with a
   `GtkMultiSelection`, in an `AdwClamp` of 800 sp. A row, 44 sp high, holds a
-  `GtkTreeExpander`, the tag's name, its other names dimmed after it ("drawing,
-  doodle", ellipsized at the end, whole in the tooltip) (3), at the end the number of
+  `GtkTreeExpander`, the tag's name, its other names dimmed after it, in name order
+  ("doodle, drawing", ellipsized at the end, whole in the tooltip) (3), at the end the number of
   items carrying it or a tag beneath it, dimmed, with the accessible label "214
   items", and a flat `GtkMenuButton` with `view-more-symbolic`, tooltip "Tag Menu".
 - **In the library's order**, which is by name; nothing here is reordered by hand.
@@ -3178,8 +3178,8 @@ tags" (4).
 - The tree is replaced by the tags whose name or other name matches what is typed, as
   [a typed tag is completed](#tags-in-the-details): at the start of the name or of a
   word in it. They are shown flat, in name order, each with its path dimmed beneath
-  its name ("anatomy › hand") and, when another name matched, that name in place of
-  the list of them all.
+  its name ("anatomy › hand"; nothing beneath a top-level tag's) and, when another
+  name matched, that name alone after the tag's name, where a row lists them all.
 - Every action of a row works on a result. Escape, or emptying the entry, brings the
   tree back as it was.
 - With no match: an `AdwStatusPage`, `system-search-symbolic`, "No Tags Found", "Try
@@ -3227,6 +3227,7 @@ same menu for that tag.
 | Merge Into… | All three | Manage | [The chooser, then the question](#merging) |
 | Delete… (Delete) | All three, in a section of its own | Manage | [Its question](#deleting-a-tag) |
 
+- The path bar's menu has neither Open nor Show Items: the tag is the place shown.
 - **With several rows selected** the menu holds Move To…, Merge Into… and Delete…
   alone, and each acts on them all.
 - An item that the role does not allow is absent, not unavailable. The path bar's

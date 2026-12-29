@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: tags in a narrow window</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.clamp { max-width: 800px; margin: 0 auto; }
+.trow { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; white-space: nowrap; }
+.trow + .trow { border-top: 1px solid var(--border); }
+.trow .e { width: 12px; height: 12px; flex: none; opacity: .6; }
+.trow .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.trow .n small { margin-left: 10px; font-size: 13px; color: var(--dim); }
+.trow .n .under { display: block; margin: 0; font-size: 12.5px; }
+.trow .v { color: var(--dim); font-variant-numeric: tabular-nums; }
+.trow .mb { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; flex: none; }
+.trow .mb i[data-i] { opacity: .65; }
+.trow .mb.on { background: var(--fill-hover); }
+.trow.sel { background: color-mix(in srgb, var(--accent-bg) 22%, transparent); }
+.trow.drop { box-shadow: inset 0 0 0 2px var(--accent-bg); border-radius: 6px; background: color-mix(in srgb, var(--accent-bg) 10%, transparent); }
+.trow.tall { height: 56px; }
+.tree { flex: 1; padding: 0 10px; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: hidden; }
+.tree .menu-item { flex: none; height: 34px; gap: 8px; }
+.tree .menu-item .e { width: 12px; height: 12px; flex: none; opacity: .6; }
+.tree .menu-item.pick { background: color-mix(in srgb, var(--accent-bg) 26%, transparent); }
+.tree .menu-item.no { opacity: .4; }
+.alert { width: 380px; padding: 26px 24px 20px; gap: 10px; text-align: center; }
+.alert h4 { margin: 0; font-size: 19px; font-weight: 800; }
+.alert .resp { display: flex; gap: 10px; margin-top: 14px; }
+.alert .resp .btn { flex: 1; height: 38px; }
+.hl { background: color-mix(in srgb, var(--accent-bg) 40%, transparent); }
+.pathbar .mbtn { display: inline-flex; align-items: center; gap: 6px; background: var(--fill); color: var(--fg); }
+.pathbar .mbtn i[data-i] { opacity: .75; }
+.scrim.bottom { align-items: end; }
+.win.sm .headerbar .btn { flex: none; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="84">
+<div class="stage">
+<div class="mock" style="display:flex;gap:26px;padding:6px;overflow:visible;align-items:flex-start"><div class="panel"><p class="cap">The manager</p><div class="win sm" style="width:360px;height:720px"><div class="content"><div class="headerbar"><span class="btn "><i data-i="sidebar"></i></span><span class="btn "><i data-i="plus"></i></span><span class="title">Manage Tags</span><span class="btn "><i data-i="search"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:12px"><div class="boxed"><div class="trow tall" style="padding-left:12px"><i data-i="down" class="e"></i><i data-i="tag"></i><span class="n">anatomy</span><span class="v">1,320</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:36px"><i data-i="right" class="e"></i><i data-i="tag"></i><span class="n">hand</span><span class="v">214</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:36px"><span class="e"></span><i data-i="tag"></i><span class="n">head</span><span class="v">310</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:36px"><span class="e"></span><i data-i="tag"></i><span class="n">sketch<small class="under">doodle, drawing</small></span><span class="v">412</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:36px"><i data-i="right" class="e"></i><i data-i="tag"></i><span class="n">sketchs</span><span class="v">214</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:36px"><i data-i="right" class="e"></i><i data-i="tag"></i><span class="n">torso</span><span class="v">96</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:12px"><i data-i="right" class="e"></i><i data-i="tag"></i><span class="n">animal</span><span class="v">2,140</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:12px"><i data-i="right" class="e"></i><i data-i="tag"></i><span class="n">colour<small class="under">color</small></span><span class="v">1,209</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:12px"><span class="e"></span><i data-i="tag"></i><span class="n">ink</span><span class="v">0</span><span class="mb"><i data-i="more-v"></i></span></div></div></div></div></div><b class="co" style="left:334px;top:88px">1</b></div><div class="panel"><p class="cap">Move To…, for hand</p><div class="win sm" style="width:360px;height:720px"><div class="content"><div class="headerbar"><span class="btn "><i data-i="sidebar"></i></span><span class="btn "><i data-i="plus"></i></span><span class="title">Manage Tags</span><span class="btn "><i data-i="search"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:12px"><div class="boxed"><div class="trow tall" style="padding-left:12px"><i data-i="down" class="e"></i><i data-i="tag"></i><span class="n">anatomy</span><span class="v">1,320</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:36px"><i data-i="right" class="e"></i><i data-i="tag"></i><span class="n">hand</span><span class="v">214</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:36px"><span class="e"></span><i data-i="tag"></i><span class="n">head</span><span class="v">310</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:36px"><span class="e"></span><i data-i="tag"></i><span class="n">sketch<small class="under">drawing, doodle</small></span><span class="v">412</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:36px"><i data-i="right" class="e"></i><i data-i="tag"></i><span class="n">sketchs</span><span class="v">214</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:36px"><i data-i="right" class="e"></i><i data-i="tag"></i><span class="n">torso</span><span class="v">96</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:12px"><i data-i="right" class="e"></i><i data-i="tag"></i><span class="n">animal</span><span class="v">2,140</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:12px"><i data-i="right" class="e"></i><i data-i="tag"></i><span class="n">colour<small class="under">color</small></span><span class="v">1,209</span><span class="mb"><i data-i="more-v"></i></span></div><div class="trow tall" style="padding-left:12px"><span class="e"></span><i data-i="tag"></i><span class="n">ink</span><span class="v">0</span><span class="mb"><i data-i="more-v"></i></span></div></div></div></div><div class="scrim bottom"><div class="dialog" style="width:360px;height:520px;border-radius:15px 15px 0 0"><div class="headerbar"><span class="btn text" style="font-weight:400">Cancel</span><span class="title">Move “hand”</span><span class="btn suggested">Move</span></div><div style="padding:4px 12px 10px"><div class="entry focus"><i data-i="search"></i><span class="placeholder">Search tags</span></div></div><div class="tree"><div class="menu-item " style="padding-left:10px"><span class="e"></span>Top Level</div><div class="menu-item no" style="padding-left:10px"><i data-i="down" class="e"></i><i data-i="tag"></i>anatomy</div><div class="menu-item " style="padding-left:32px"><span class="e"></span><i data-i="tag"></i>head</div><div class="menu-item " style="padding-left:32px"><span class="e"></span><i data-i="tag"></i>sketch</div><div class="menu-item " style="padding-left:32px"><i data-i="right" class="e"></i><i data-i="tag"></i>sketchs</div><div class="menu-item pick" style="padding-left:32px"><i data-i="right" class="e"></i><i data-i="tag"></i>torso</div><div class="menu-item " style="padding-left:10px"><i data-i="right" class="e"></i><i data-i="tag"></i>animal</div><div class="menu-item " style="padding-left:10px"><i data-i="right" class="e"></i><i data-i="tag"></i>colour</div><div class="menu-item " style="padding-left:10px"><span class="e"></span><i data-i="tag"></i>ink</div></div></div></div></div><b class="co" style="left:244px;top:237px">2</b></div></div>
+</div>
+<ol class="notes">
+  <li>At 360 px the manager fills the window. A row is 56 px high, with the other names on a second line; the count and the menu button stay at its end. A long press on a row opens its menu; one tag is acted on at a time.</li>
+  <li>The chooser, like the dialogs, is a sheet from the bottom.</li>
+</ol>
+</body>
+</html>

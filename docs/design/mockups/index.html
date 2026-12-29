@@ -488,14 +488,6 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>Whether the library is shared and at which address; the row opens Share With Other Devices.</li>
   <li>When the system refuses background running, both switches are off and unavailable and a note says where that is decided and what it means.</li></ol>
 </section>
-<section><h3>GNOME, M3 (coarse): the tag manager<small>gnome/m3-tags.html</small></h3>
-<div class="pic"><img src="gnome/m3-tags.png" alt="GNOME, M3 (coarse): the tag manager" loading="lazy"></div>
-<ol><li>Manage Tags, from the main menu. It shows the tag tree and nothing else: no items. Shown to those who can create tags.</li>
-  <li>A new tag, at the top level or under the tag selected. Search narrows the tree by name or alias.</li>
-  <li>A tag, its other names, and how many items carry it. A tag nobody uses is seen here and nowhere else.</li>
-  <li>For an admin: Rename, Add Another Name, Merge Into, Delete. Show Items goes to the tag as a place.</li>
-  <li>For an admin: a tag dragged onto another moves under it, with everything beneath it.</li></ol>
-</section>
 <section><h3>GNOME: the Collections page<small>gnome/collections-page.html</small></h3>
 <div class="pic"><img src="gnome/collections-page.png" alt="GNOME: the Collections page" loading="lazy"></div>
 <ol><li>The sidebar's “Collections” heading leads to this page. While the page is shown no sidebar row is selected and the heading is drawn as a selected row is. The plus beside it is as before.</li>
@@ -559,6 +551,39 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <ol><li>At 360 px the Collections page has two folder tiles to a row, under a header with the place's name. The sidebar button slides the sidebar in, and its heading leads here.</li>
   <li>Over items the action bar holds icons: Add to Collection…, Remove From Collection, then Move to Trash, Details and More Actions.</li>
   <li>The chooser is a sheet from the bottom.</li></ol>
+</section>
+<section><h3>GNOME: the tag manager<small>gnome/tags-manager.html</small></h3>
+<div class="pic"><img src="gnome/tags-manager.png" alt="GNOME: the tag manager" loading="lazy"></div>
+<ol><li>The header: the title “Manage Tags”, New Tag (Ctrl+N) at its start and the Search Tags toggle (Ctrl+F) at its end. There is no add button, Select Items or View Options: the page has no items.</li>
+  <li>The whole tag tree, in name order. A row with tags inside it has an expander; Right opens it and Left closes it.</li>
+  <li>A tag's other names, dimmed after its name. At the row's end, the number of items carrying it or a tag beneath it, and the Tag Menu button.</li>
+  <li>Ctrl+F, the header's button or typing in the tree shows the search bar, “Search tags”. The tree becomes the matching tags, flat, each with its path dimmed beneath its name; a matched other name stands in place of the list of them all.</li>
+  <li>A menu opened on a selected row acts on every selected row; with several it holds Move To…, Merge Into… and Delete… alone. Drawn beside it: the menu of one row, for someone who may manage tags.</li></ol>
+</section>
+<section><h3>GNOME: making, editing, merging and deleting a tag<small>gnome/tags-dialogs.html</small></h3>
+<div class="pic"><img src="gnome/tags-dialogs.png" alt="GNOME: making, editing, merging and deleting a tag" loading="lazy"></div>
+<ol><li>New Tag says where the tag will be: here inside “hand”, in “anatomy”. Create is unavailable while the name is empty or only spaces.</li>
+  <li>Edit Tag holds the name and the other names, each with Remove; the last row adds one, with Enter or its apply button. Nothing is saved until Save, which is unavailable while nothing differs.</li>
+  <li>A name another tag has is refused when Save is pressed: the row takes the error style, the reason is under it, and a flat button offers the merge.</li>
+  <li>The merge asks first. Cancel is the default and Escape's answer; there is no Undo.</li>
+  <li>Delete… asks first, saying what happens to the items and to the tags inside. A tag that no item carries and that holds no tags is deleted without the question.</li></ol>
+</section>
+<section><h3>GNOME: moving a tag<small>gnome/tags-move.html</small></h3>
+<div class="pic"><img src="gnome/tags-move.png" alt="GNOME: moving a tag" loading="lazy"></div>
+<ol><li>Move To… opens the chooser of tags: Cancel, the title and a suggested Move, a search entry, “Search tags”, where the focus starts, and the tree under a first row, Top Level. The tag being moved and every tag beneath it are left out.</li>
+  <li>The present parent is dimmed and cannot be picked.</li>
+  <li>A dragged row is a tag icon and the name on a card. The tag it would move inside is ringed. The tag itself, the tags beneath it and its parent are no targets.</li>
+  <li>While a tag is dragged, the strip “Move to Top Level” shows above the tree.</li></ol>
+</section>
+<section><h3>GNOME: a tag&#x27;s menu on its tile and on the path bar<small>gnome/tags-place.html</small></h3>
+<div class="pic"><img src="gnome/tags-place.png" alt="GNOME: a tag&#x27;s menu on its tile and on the path bar" loading="lazy"></div>
+<ol><li>The menu of a tag's folder tile, for someone who may manage tags: Open, New Tag Inside…, Rename…, Other Names…, Move To…, Merge Into…, and Delete… in a section of its own.</li>
+  <li>The path bar's last part is a flat button with the tag's name and a down arrow, tooltip “Tag Menu”. It opens the same menu without Open.</li></ol>
+</section>
+<section><h3>GNOME: tags in a narrow window<small>gnome/tags-narrow.html</small></h3>
+<div class="pic"><img src="gnome/tags-narrow.png" alt="GNOME: tags in a narrow window" loading="lazy"></div>
+<ol><li>At 360 px the manager fills the window. A row is 56 px high, with the other names on a second line; the count and the menu button stay at its end. A long press on a row opens its menu; one tag is acted on at a time.</li>
+  <li>The chooser, like the dialogs, is a sheet from the bottom.</li></ol>
 </section>
 <h2 id="android">Android</h2>
 <section class="phone"><h3>Android: pairing with a library<small>android/pairing.html</small></h3>

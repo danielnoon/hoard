@@ -45,7 +45,7 @@ A commit for each issue, the small ones first.
 
 - 2026-12-28: this slice takes #386 and #387. (ROADMAP.md)
 
-- 2026-12-28, #386: CI's `windows` job showed the request after an early answer lost. For a connection that takes no vectored writes, as the pipe is, hyper copies a body of one frame whole into its own buffer and takes the next request at once. `LocalHttpClient` gives it the body in frames of 64 KiB instead, so that it knows a large body is unfinished and does not use the connection again. `ReqwestHttpClient` stays as it is: over TCP and a Unix socket, which take vectored writes, the same test lost nothing. Over pieces at the pipe, which change nothing, over repeating a GET or HEAD once, and over leaving it to the uploader's retries. (core.md, "Implementations" of the HTTP trait)
+- 2026-12-29, #386: CI's `windows` job showed the request after a refused chunk lost, over the pipe and, for `ReqwestHttpClient`, over Windows's TCP. Both desktop clients send an upload's bytes over connections kept apart from those of every other request, so no other request can follow a refused chunk on its connection. The owner asked for no slowdown on any system. Over frames of 64 KiB, with which hyper keeps a cancelled upload's connection open while nobody reads (seen in CI on 844fdb20) and which miss bodies under about 1 MiB; over `connection: close` on each chunk, which costs a remote library a third to a half more time for each chunk (simulated); and over leaving it to the uploader's retries. (core.md, "Implementations" of the HTTP trait)
 
 ## State
 
@@ -61,8 +61,12 @@ Reviewed once (large model), 2026-12-28. CI on 567e97e6 failed on #386's test al
 
 Dropped from the review: `quiet` in `grid/tests.rs` counts three holders of the grid's `Inner`, and would fail with a misleading message if a later task held one; its comment names them. The mutation for #203 is no permanent test: the case itself is.
 
+CI on 844fdb20, 2026-12-29: every job passed but `windows`, where #386's own test passed and two others failed: `a_request_given_up_on_while_it_is_written_ends_its_connection_though_nobody_reads_it` (the frames' doing: hyper closes a connection only once its buffer is written) and `the_request_after_an_early_answer_to_a_large_patch_goes_on_a_new_connection` (reqwest over Windows's TCP).
+
 ## Next step
 
-Push, and read CI's `windows` job: `tests/local_pipe.rs` and `tests/reqwest_release.rs`.
-The changes since the review (the frames, the connector of the testing module, #294's ids)
-have not been reviewed.
+1. **Take the frames out** of `http/local_client.rs`: the body is `Full<Bytes>` again, and the frames' unit test goes.
+2. **Connections of their own for an upload's bytes**, in `LocalHttpClient` and `ReqwestHttpClient`: each holds a second client, built the same way, with its own pool, and sends through it each request whose `content-type` is `application/offset+octet-stream` (one shared function in `http/`, matching the header's name without regard to case). Every other request goes through the first. No change to the HTTP trait, to Android or to the uploader.
+3. **Tests.** The early-answer tests in `tests/reqwest_release.rs` and `tests/local_pipe.rs` send that `content-type`, as the core does. Add to `reqwest_release.rs`: two chunks answered in turn go on one connection, so uploads keep theirs, and a request between them goes on another. Keep `local_over_tcp_as_over_a_pipe()`: it shows the loss on Linux. See its test fail with the second client taken out.
+4. core.md, "Implementations": what the frames' text said goes; say how an upload's bytes are sent and why, with the findings of 2026-12-28 and 2026-12-29 (a pipe, and Windows's TCP, take a large write whole, so hyper holds a chunk nobody read as sent). What stays: a chunk sent at once after a refused one may be lost; the uploader waits first, and tries again.
+5. Push is the orchestrator's: CI's `windows` job shows all three tests.

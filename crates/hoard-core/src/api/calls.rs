@@ -14,7 +14,9 @@ use serde::Serialize;
 use super::{ApiClient, ClientError, json_body};
 use crate::events::{EVENTS_HEAD_TIMEOUT, EVENTS_IDLE_TIMEOUT};
 use crate::http::HttpMethod::{Delete, Get, Head, Options, Patch, Post, Put};
-use crate::http::{Body, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead, StreamTimeouts};
+use crate::http::{
+    Body, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead, StreamTimeouts, UPLOAD_BYTES,
+};
 use crate::route::Passed;
 use crate::uploads::{TusOptions, UploadId, UploadMetadata, UploadState};
 
@@ -584,7 +586,7 @@ impl ApiClient {
         if request.method == Patch {
             for header in &mut request.headers {
                 if header.name == "content-type" {
-                    header.value = "application/offset+octet-stream".to_owned();
+                    header.value = UPLOAD_BYTES.to_owned();
                 }
             }
         }

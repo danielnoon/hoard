@@ -2572,17 +2572,16 @@ and cancellation on 2026-12-08
   is another's or is not there is `Connect`; one that stays busy for the 10-second connect
   limit is `Timeout`. Only the pipe itself needs Windows: the client is built on every
   system, over TCP for the contract suite. A server that was started again is another
-  process, so its app makes a new client. It gives hyper a request's body in frames of
-  64 KiB (found 2026-12-28, hyper 1.13.1). A connection that takes no vectored writes, as
-  the pipe is, has hyper copy each frame into the buffer its request heads go in, and ask
-  for the next request as soon as it has the response, however much of that buffer is
-  unwritten. A body of one frame is copied whole, so after an answer that came before the
-  body was read, the next request went on a connection nobody read and was lost. In
-  frames, hyper holds a large body as unfinished and does not use the connection again.
-  A body under about 1 MiB that nobody read can still count as sent, and the request
-  after it may be lost; the uploader tries again. A TCP or Unix socket takes vectored
-  writes: hyper queues the body there and asks for no request until the queue is written,
-  so `ReqwestHttpClient` gives its body whole (`tests/reqwest_release.rs` covers both).
+  process, so its app makes a new client.
+- **An upload's bytes have connections of their own**, in both desktop clients: each holds a
+  second client, built the same way, with its own pool, and sends through it each request
+  whose `content-type` is `application/offset+octet-stream`. The server refuses a chunk
+  before it reads it, and closes. A pipe (found 2026-12-28) and Windows's TCP (found
+  2026-12-29, CI) take a large write whole, so hyper holds a chunk that nobody read as sent
+  and gives the connection its next request, which is lost. Kept apart, only another chunk
+  can follow on that connection; one sent at once after a refused one may be lost, and the
+  uploader waits first, and tries again. Uploads still use their connection again, so no
+  system is slowed.
 - **`MemoryHttpClient`**, behind the cargo feature `http-testing`, plays a scripted
   server's routes without a socket. A URL on `127.0.0.1`, `::1` or `localhost` reaches
   the scripted server on its port, nothing listening there is a refused connection,

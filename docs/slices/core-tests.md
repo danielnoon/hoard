@@ -51,11 +51,10 @@ A commit for each issue, the small ones first.
 
 Approved by the owner, 2026-12-28, from the draft shown before the slice began.
 
-Steps 1 to 8 are built, and #386's mending and #294's ids after them. The tests of the files
-touched pass on Linux, as does clippy of `hoard-core` for Linux and `x86_64-pc-windows-gnu`;
-the Kotlin contract suite passed on the host's JVM before the mending, which does not touch
-it. Nothing has run on Windows since: CI's `windows` job shows the pipe's test, and runs
-`tests/reqwest_release.rs` over Windows's TCP, which may take a large write whole.
+Steps 1 to 8 are built, #294's ids, and #386's mending: the upload's own connections, with the
+frames gone. `tests/reqwest_release.rs`, `http_contract.rs`, `uploads.rs`, `upload_queue.rs`
+and the lib tests of `http` pass on Linux, as does clippy of `hoard-core` for Linux and
+`x86_64-pc-windows-gnu`. The mending has not run on Windows.
 
 Reviewed once (large model), 2026-12-28. CI on 567e97e6 failed on #386's test alone: `ConnectionLost` for the `HEAD` after the 409.
 
@@ -65,8 +64,6 @@ CI on 844fdb20, 2026-12-29: every job passed but `windows`, where #386's own tes
 
 ## Next step
 
-1. **Take the frames out** of `http/local_client.rs`: the body is `Full<Bytes>` again, and the frames' unit test goes.
-2. **Connections of their own for an upload's bytes**, in `LocalHttpClient` and `ReqwestHttpClient`: each holds a second client, built the same way, with its own pool, and sends through it each request whose `content-type` is `application/offset+octet-stream` (one shared function in `http/`, matching the header's name without regard to case). Every other request goes through the first. No change to the HTTP trait, to Android or to the uploader.
-3. **Tests.** The early-answer tests in `tests/reqwest_release.rs` and `tests/local_pipe.rs` send that `content-type`, as the core does. Add to `reqwest_release.rs`: two chunks answered in turn go on one connection, so uploads keep theirs, and a request between them goes on another. Keep `local_over_tcp_as_over_a_pipe()`: it shows the loss on Linux. See its test fail with the second client taken out.
-4. core.md, "Implementations": what the frames' text said goes; say how an upload's bytes are sent and why, with the findings of 2026-12-28 and 2026-12-29 (a pipe, and Windows's TCP, take a large write whole, so hyper holds a chunk nobody read as sent). What stays: a chunk sent at once after a refused one may be lost; the uploader waits first, and tries again.
-5. Push is the orchestrator's: CI's `windows` job shows all three tests.
+Push, and read CI's `windows` job: `tests/local_pipe.rs` (both the early answer and the request
+given up on) and `tests/reqwest_release.rs`. The changes since the review (the upload's own
+connections, the connector of the testing module, #294's ids) have not been reviewed.

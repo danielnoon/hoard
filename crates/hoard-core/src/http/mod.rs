@@ -43,6 +43,20 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 #[cfg(any(feature = "reqwest", feature = "local-pipe"))]
 pub(crate) const KEPT_IDLE: Duration = Duration::from_secs(20);
 
+/// The `content-type` of an upload's bytes, as tus names it.
+pub(crate) const UPLOAD_BYTES: &str = "application/offset+octet-stream";
+
+/// Whether `request` sends an upload's bytes. The desktop clients keep those on connections
+/// of their own: the server refuses a chunk before it reads it, and closes, and a connection
+/// that took the chunk whole would give its next request to nobody (docs/design/core.md,
+/// "Implementations").
+#[cfg(any(feature = "reqwest", feature = "local-pipe"))]
+fn sends_upload_bytes(request: &HttpRequest) -> bool {
+    request.headers.iter().any(|header| {
+        header.name.eq_ignore_ascii_case("content-type") && header.value == UPLOAD_BYTES
+    })
+}
+
 /// The platform's HTTP client. Implemented in Rust on the desktop and in Kotlin on
 /// Android.
 #[uniffi::export(rust, foreign)]

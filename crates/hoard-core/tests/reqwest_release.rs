@@ -15,7 +15,9 @@ use hoard_core::http::testing::local_over_pipe;
 use hoard_core::http::testing::{
     HANG, Route, ScriptedServer, local_over_tcp, local_over_tcp_as_over_a_pipe,
 };
-use hoard_core::http::{HttpClient, HttpMethod, HttpRequest, ReqwestHttpClient, StreamTimeouts};
+use hoard_core::http::{
+    HttpClient, HttpHeader, HttpMethod, HttpRequest, ReqwestHttpClient, StreamTimeouts,
+};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -150,6 +152,41 @@ impl Accept for tokio::net::UnixListener {
     }
 }
 
+/// An upload's bytes, sent as the core sends them.
+fn chunk(url: String) -> HttpRequest {
+    HttpRequest {
+        // Header names are matched without regard to case.
+        headers: vec![HttpHeader::new(
+            "Content-Type",
+            "application/offset+octet-stream",
+        )],
+        body: b"chunk".to_vec(),
+        ..HttpRequest::new(HttpMethod::Patch, url)
+    }
+}
+
+/// Uploads keep a connection of their own, on which no other request can follow a chunk that
+/// was refused (#386).
+#[tokio::test]
+async fn an_uploads_bytes_have_a_connection_no_other_request_uses() {
+    let clients: [Arc<dyn HttpClient>; 2] = [Arc::new(ReqwestHttpClient::new()), local_over_tcp()];
+    for client in clients {
+        let server = ScriptedServer::start(vec![
+            Route::new("/u").sized(200, 2).chunk("ok").finish(),
+            Route::new("/s").sized(200, 2).chunk("ok").finish(),
+        ])
+        .await
+        .unwrap();
+        let other = HttpRequest::new(HttpMethod::Get, server.url("/s"));
+        for request in [chunk(server.url("/u")), other, chunk(server.url("/u"))] {
+            client.send(request, HANG).await.unwrap();
+        }
+        let on: Vec<u64> = server.requests().iter().map(|r| r.connection).collect();
+        assert_eq!(on[0], on[2], "the two chunks");
+        assert_ne!(on[0], on[1], "a chunk and another request");
+    }
+}
+
 /// Reads a request's head, and no byte after it.
 async fn read_head(stream: &mut (impl AsyncRead + Unpin)) -> String {
     let mut head = Vec::new();
@@ -183,7 +220,7 @@ async fn early_answer_leaves_the_connection(
     let patch = HttpRequest {
         // Far more than the sockets between them hold.
         body: vec![7; 8 << 20],
-        ..HttpRequest::new(HttpMethod::Patch, url.clone())
+        ..chunk(url.clone())
     };
     let refused = client.send(patch, HANG).await.unwrap();
     assert_eq!(refused.head.status, 409);

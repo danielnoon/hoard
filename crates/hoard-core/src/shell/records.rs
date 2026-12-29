@@ -309,7 +309,8 @@ impl From<ClientError> for MakeCollectionError {
                 code: ErrorCode::NameTaken,
                 ..
             } => MakeCollectionError::NameTaken,
-            // The name was checked before it was sent, so the parent is what is invalid.
+            // The name was checked before it was sent, but for its length, which
+            // `make_collection` tells apart: so the parent is what is invalid.
             ClientError::Refused {
                 code: ErrorCode::InvalidRequest,
                 ..
@@ -367,14 +368,15 @@ impl From<TaskFailed> for ShellError {
     }
 }
 
-/// Checks a collection's name as the server does, and answers it as it is kept: trimmed.
+/// The longest a collection's name is, in characters in NFC, as the server keeps it.
+pub(super) const MAX_NAME_CHARS: usize = 128;
+
+/// Checks a collection's name as the server does, but for its length, and answers it as
+/// it is sent: trimmed.
 pub(super) fn checked_name(text: &str) -> Result<String, NameProblem> {
     let name = text.trim();
     if name.is_empty() {
         return Err(NameProblem::Empty);
-    }
-    if name.chars().count() > 128 {
-        return Err(NameProblem::TooLong);
     }
     if name.chars().any(char::is_control) {
         return Err(NameProblem::ControlCharacter);
@@ -393,8 +395,8 @@ mod tests {
     fn a_name_is_trimmed_and_checked_in_the_servers_order() {
         assert_eq!(checked_name("  Hands "), Ok("Hands".to_owned()));
         assert_eq!(checked_name("   "), Err(NameProblem::Empty));
-        assert_eq!(checked_name(&"é".repeat(128)), Ok("é".repeat(128)));
-        assert_eq!(checked_name(&"x".repeat(129)), Err(NameProblem::TooLong));
+        // A name's length is the server's to refuse.
+        assert_eq!(checked_name(&"x".repeat(129)), Ok("x".repeat(129)));
         assert_eq!(checked_name("a\tb"), Err(NameProblem::ControlCharacter));
         assert_eq!(checked_name("a/b"), Err(NameProblem::Slash));
     }

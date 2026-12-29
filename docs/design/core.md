@@ -211,7 +211,8 @@ pub enum EditError {
 pub enum ValueProblem {
     /// A tag's name that is blank.
     Empty,
-    /// A tag's name over 128 characters, a web address over 2048.
+    /// A web address over 2048 characters. A tag's name too long is the library's to
+    /// refuse: `Refused`.
     TooLong,
     /// In a tag's name.
     ControlCharacter,
@@ -308,7 +309,8 @@ pub enum ValueProblem {
 3. **Checked first.** A value the server would refuse for its form is refused here as
    `NotValid`, by the server's own rules ([data-model.md](data-model.md#fields)), and
    nothing is sent. The type and the choices are those of the custom fields the viewer
-   has read.
+   has read. The length of a tag's name is left to the server, which counts it in NFC:
+   a name too long is sent and answers `Refused`.
 4. **Shown at once.** A field set or cleared and a tag removed change `Details` when
    the edit is taken, where the state shows its item, before anything is sent. A tag
    added does not: it shows with the first read that has it, which may land once the
@@ -1190,7 +1192,8 @@ pub struct Moved { /* … */ }
 
 pub enum CollectionError {
     NoLibrary, NoAnswer, NotAllowed,
-    /// As `make_collection` finds it, before anything is sent.
+    /// As `make_collection` finds it: a name too long is the library's refusal, the
+    /// rest is found before anything is sent.
     InvalidName { problem: NameProblem },
     /// A sibling has the name, where the collection is or would be: `named` is the
     /// collection it was refused for.
@@ -1368,7 +1371,8 @@ pub struct MovedTags { /* … */ }
 
 pub enum TagError {
     NoLibrary, NoAnswer, NotAllowed,
-    /// Found before anything is sent, as a collection's name is.
+    /// As a collection's name: a name too long is the library's refusal, the rest is
+    /// found before anything is sent.
     InvalidName { problem: NameProblem },
     /// `refused` is the name or alias the library would not take.
     NameTaken { refused: String, by: TakenBy },
@@ -2358,8 +2362,10 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   revoked or not watched it does nothing and leaves nothing behind to cut a later wait
   short.
   `make_collection(name, parent)` checks the name as the server does (trimmed; not
-  empty; at most 128 characters; no control character; no `/`: `InvalidName` with a
-  `NameProblem`, sent to no server) and makes a regular collection. It answers the
+  empty; no control character; no `/`: `InvalidName` with a `NameProblem`, sent to no
+  server) and makes a regular collection. Its length, at most 128 characters in NFC, is
+  left to the server: a 400 for a name of more than 128 characters as sent is
+  `InvalidName` with `TooLong`. It answers the
   `ShellCollection`, which a top-level one is already in the state, at the end; the
   state then reads the top-level collections again, after the answer, and drops that
   read, or a reload's, if another collection was made meanwhile or the active library
@@ -2892,6 +2898,8 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   - `suggest_tags(text, limit)` is the tag lookup alone, for a field that takes one
     tag's name (Add With Options): the replacement is the plain name and `replaces` the
     whole text.
+  - Both ask the library for a text however long, and find no tag when it refuses the
+    text (a 400).
   - When the fields cannot be read, `suggest` answers the tag suggestions and the
     built-in keys without the custom ones; the editor keeps the active library's fields
     list while that library's shared event stream is connected, and drops it on

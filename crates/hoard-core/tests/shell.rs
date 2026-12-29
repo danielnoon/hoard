@@ -536,13 +536,33 @@ async fn a_collection_is_made_and_listed_before_the_answer() {
         Err(MakeCollectionError::ParentGone)
     );
 
-    // Names the core refuses, sent to no server, and refused by the server too.
+    // A name's length is the library's to judge, in NFC: 100 characters typed
+    // decomposed are 200, and are kept.
+    let decomposed = desktop
+        .shell
+        .make_collection("e\u{301}".repeat(100), None)
+        .await
+        .unwrap();
+    assert_eq!(decomposed.name, "\u{e9}".repeat(100));
     let posts = count(&desktop.requests, "POST /API/COLLECTIONS");
     let long = "x".repeat(129);
+    assert_eq!(
+        desktop.shell.make_collection(long, None).await,
+        Err(MakeCollectionError::InvalidName {
+            problem: NameProblem::TooLong
+        })
+    );
+    assert_eq!(
+        count(&desktop.requests, "POST /API/COLLECTIONS"),
+        posts + 1,
+        "a long name is sent"
+    );
+
+    // Names the core refuses, sent to no server, and refused by the server too.
+    let posts = count(&desktop.requests, "POST /API/COLLECTIONS");
     for (name, problem) in [
         ("", NameProblem::Empty),
         ("   ", NameProblem::Empty),
-        (long.as_str(), NameProblem::TooLong),
         ("tab\there", NameProblem::ControlCharacter),
         ("a/b", NameProblem::Slash),
     ] {

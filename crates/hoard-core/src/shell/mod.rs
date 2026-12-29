@@ -33,11 +33,11 @@ mod records;
 
 pub use crate::states::StateError;
 use emptying::Emptying;
-use records::checked_name;
 pub use records::{
     Abilities, ConnectionEnd, LastShown, MakeCollectionError, NameProblem, Place, ShellCollection,
     ShellCollectionKind, ShellConnection, ShellError, ShellState, TrashEmptying,
 };
+use records::{MAX_NAME_CHARS, checked_name};
 
 /// The most collections one request asks for.
 const PAGE: u32 = 500;
@@ -646,8 +646,9 @@ impl ShellModel {
     }
 
     /// Makes a regular collection, in `parent` or at the top level. The name is checked
-    /// as the server checks it, before anything is sent. A top-level collection made is
-    /// in the state, at the end, before this answers.
+    /// as the server checks it, before anything is sent, but for its length, which the
+    /// server alone judges. A top-level collection made is in the state, at the end,
+    /// before this answers.
     pub async fn make_collection(
         &self,
         name: String,
@@ -665,13 +666,22 @@ impl ShellModel {
                     .ok_or(MakeCollectionError::NoLibrary)?;
                 let key = (active.id, active.device_id);
                 let client = active.client.ok_or(MakeCollectionError::NoLibrary)?;
+                let long = name.chars().count() > MAX_NAME_CHARS;
                 let made = client
                     .make_collection(NewCollection {
                         name,
                         parent: parent.map(hoard_api::CollectionId),
                         smart: None,
                     })
-                    .await?;
+                    .await
+                    .map_err(|error| match error {
+                        ClientError::Refused { status: 400, .. } if long => {
+                            MakeCollectionError::InvalidName {
+                                problem: NameProblem::TooLong,
+                            }
+                        }
+                        other => other.into(),
+                    })?;
                 let made = ShellCollection {
                     id: made.id.0,
                     name: made.name,

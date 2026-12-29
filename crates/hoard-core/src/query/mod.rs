@@ -16,7 +16,7 @@ use hoard_query::{
     Expectation, Expected, Span, TokenKind, expected_at, lex, needs_quotes_as_tag, parse,
 };
 
-use crate::api::ApiClient;
+use crate::api::{ApiClient, ClientError};
 use crate::events::shared::Key;
 use crate::events::{Connection, EventStream, Subscription, Update};
 use crate::libraries::Shared;
@@ -28,9 +28,6 @@ pub use records::{
     Mistake, MistakeKind, QueryCheck, QueryEditingError, QueryState, Suggestion, SuggestionKind,
     TextSpan, TextUnits,
 };
-
-/// The longest a tag's name is, in characters: a longer text matches no tag.
-const MAX_NAME_CHARS: usize = 128;
 
 /// The most tags the server answers at once.
 const MOST_TAGS: u32 = 50;
@@ -254,15 +251,8 @@ impl QueryEditor {
                     tokio::spawn(async move { client.fields().await })
                 });
                 let mut found = Vec::new();
-                // No tag has a name that long, and the server refuses the text.
-                let too_long = expected.typed.trim().chars().count() > MAX_NAME_CHARS;
-                if wants_tags && !too_long {
-                    let tags = client
-                        .tag_suggestions(TagSuggestionsQuery {
-                            text: expected.typed.clone(),
-                            limit: limit.clamp(1, MOST_TAGS),
-                        })
-                        .await?;
+                if wants_tags {
+                    let tags = tags_for(&client, expected.typed.clone(), limit).await?;
                     let quoted = text[expected.editing.start..].starts_with('"');
                     let replaces = replaced(&text, &expected, cursor);
                     for tag in tags {
@@ -318,18 +308,10 @@ impl QueryEditor {
                     .active()
                     .and_then(|active| active.client)
                     .ok_or(QueryEditingError::NoLibrary)?;
-                if text.trim().is_empty()
-                    || limit == 0
-                    || text.trim().chars().count() > MAX_NAME_CHARS
-                {
+                if text.trim().is_empty() || limit == 0 {
                     return Ok(Vec::new());
                 }
-                let tags = client
-                    .tag_suggestions(TagSuggestionsQuery {
-                        text: text.clone(),
-                        limit: limit.clamp(1, MOST_TAGS),
-                    })
-                    .await?;
+                let tags = tags_for(&client, text.clone(), limit).await?;
                 let whole = units.span(&text, Span::new(0, text.len()));
                 let mut found: Vec<Suggestion> = tags
                     .into_iter()
@@ -342,6 +324,23 @@ impl QueryEditor {
                 Ok(found)
             })
             .await?
+    }
+}
+
+/// The tags `text` completes; none when the library refuses the text, as it does one
+/// too long.
+async fn tags_for(
+    client: &ApiClient,
+    text: String,
+    limit: u32,
+) -> Result<Vec<TagSuggestion>, ClientError> {
+    let query = TagSuggestionsQuery {
+        text,
+        limit: limit.clamp(1, MOST_TAGS),
+    };
+    match client.tag_suggestions(query).await {
+        Err(ClientError::Refused { status: 400, .. }) => Ok(Vec::new()),
+        answer => answer,
     }
 }
 

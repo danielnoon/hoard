@@ -532,8 +532,8 @@ mod check {
     fn a_tag_name_is_trimmed_and_checked() {
         assert_eq!(check_tag_name("  ink "), Ok("ink".to_owned()));
         assert_eq!(check_tag_name("   "), Err(ValueProblem::Empty));
-        assert_eq!(check_tag_name(&"é".repeat(128)), Ok("é".repeat(128)));
-        assert_eq!(check_tag_name(&"x".repeat(129)), Err(ValueProblem::TooLong));
+        // A name's length is the server's to refuse.
+        assert_eq!(check_tag_name(&"x".repeat(129)), Ok("x".repeat(129)));
         assert_eq!(
             check_tag_name("a\u{7}b"),
             Err(ValueProblem::ControlCharacter)

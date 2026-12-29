@@ -1169,6 +1169,25 @@ async fn nothing_is_sent_for_a_value_the_check_refuses() {
 }
 
 #[tokio::test]
+async fn a_tag_name_too_long_is_sent_and_refused_and_one_short_in_nfc_is_kept() {
+    let harness = Harness::local_only(0).await;
+    let id = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    let add = |name: String| viewer.add_tag(id.to_string(), TagToAdd::New { name });
+    let refused = add("x".repeat(129)).await;
+    assert!(
+        matches!(refused, Err(EditError::Refused { .. })),
+        "{refused:?}"
+    );
+    // 100 characters typed decomposed are 200, and 100 in NFC.
+    assert_eq!(add("e\u{301}".repeat(100)).await, Ok(()));
+    let kept = "\u{e9}".repeat(100);
+    until(&viewer, "the tag", |s| tag_names(s) == [kept.clone()]).await;
+}
+
+#[tokio::test]
 async fn edits_of_one_item_go_in_order_and_another_items_do_not_wait_for_them() {
     let harness = Harness::local_only(0).await;
     let owner = harness.owner();

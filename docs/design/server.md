@@ -1110,7 +1110,7 @@ measured, and a 10-bit encode's speed is not known.
     own. XMP in any other video or in a sound, sidecar files, and the properties for
     copyright, places and people, are not read. These files are anyone's: the reader seeks
     to what it wants and checks every length against the file, a packet over 4 MiB is
-    none, a file is walked through 100,000 segments, chunks or boxes at most, and XMP
+    none, a file is walked through 100,000 segments, chunks or boxes at most (a GIF's sub-blocks, a packet's text among them, through 4,194,304), and XMP
     with a DTD, over 100,000 nodes, over 1000 namespace declarations or over 5000 `=`
     between one `<` and the next is none (roxmltree copies the list of namespaces in scope
     for each element that declares one, which could take gigabytes, and compares an

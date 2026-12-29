@@ -22,6 +22,8 @@ The independent review of the design then bounded it: the library takes this und
 from the person who saved the edit, for 24 hours, while the edit is still the page's
 default, nothing has been edited from it and the earlier default is still the page's.
 A blob another version refers to is kept.
+The owner kept that bound on 2026-12-29, over an undo taken only while the toast
+shows and over one with no bound of time or person.
 
 ## Consequences
 

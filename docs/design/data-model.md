@@ -285,7 +285,9 @@ Owner's choices, 2026-12-09
   ([decision 0159](../decisions/0159-a-search-is-saved-as-either-kind-of-collection.md)).
   A random order is not saved with a smart one
   ([decision 0160](../decisions/0160-a-random-order-is-not-saved.md)).
-- A collection can remember slideshow settings.
+- A collection remembers nothing of a slideshow: a slideshow that is kept is a
+  [saved slideshow](search-and-viewing.md#slideshows), a thing of its own
+  ([decision 0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md)).
 
 ## Fields
 

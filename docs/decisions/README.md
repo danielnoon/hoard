@@ -225,3 +225,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0183](0183-an-edited-picture-is-written-as-a-conversion-writes.md) | An edited picture is written as a conversion writes | Accepted |
 | [0184](0184-undoing-an-edit-deletes-the-version-it-made.md) | Undoing an edit deletes the version it made | Accepted |
 | [0185](0185-a-saved-edit-is-made-as-a-pending-version.md) | A saved edit is made as a pending version | Accepted |
+| [0186](0186-a-slideshow-is-a-thing-of-its-own.md) | A slideshow is a thing of its own, saved on purpose | Accepted |

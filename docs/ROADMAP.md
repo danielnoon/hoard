@@ -67,7 +67,8 @@ in its own session; how many run at once is the owner's call.
 |---|---|---|
 | `design-gnome-selection` | `design-gnome-selection`, `design-gnome-selection-edits` | nothing |
 | `design-gnome-organising` | `design-gnome-collections`, `design-gnome-tags`, `design-gnome-search-building` | `design-gnome-selection` |
-| `design-gnome-items` | `design-gnome-pages`, `design-gnome-files`, `design-gnome-image-edits`, `design-gnome-slideshows` | `design-gnome-selection` |
+| `design-gnome-items` | `design-gnome-pages`, `design-gnome-files`, `design-gnome-image-edits` | `design-gnome-selection` |
+| `design-gnome-slideshows` | `design-gnome-slideshow-playing`, `design-gnome-saved-slideshows`, `design-gnome-slideshow-layouts` | `design-gnome-items` |
 | `design-gnome-library` | `design-gnome-library-settings`, `design-gnome-fields`, `design-gnome-libraries`, `design-gnome-moving-in` | nothing |
 | `server-selection` | `grid-answers`, `change-items`, `delete-items`, `edit-items` | `design-gnome-selection`, `backlog-server` |
 | `core-selection` | `vm-selection`, `vm-selection-commands`, `vm-selection-edits` | `server-selection`, `backlog-core` |
@@ -142,8 +143,23 @@ Approving it cuts the slices that build it.
   page's versions and their switcher, and a version added to an item that is ready. Split
   from `design-gnome-pages` on 2026-12-28.
 - [x] `design-gnome-image-edits` (after `design-gnome-files`): rotate and crop.
-- [ ] `design-gnome-slideshows` (after `design-gnome-selection`): playing a place, a search
-  or a selection, and what a collection remembers of it.
+- [ ] `design-gnome-slideshow-playing` (after `design-gnome-image-edits`): playing a place,
+  a search or a selection at once, unsaved: where it is started, whether it is a mode of
+  the viewer or a page of its own, its controls and keys, its settings (interval, order,
+  transition, whether an item's sound plays), how videos, sounds, animations and items
+  of several pages are timed, and the soundtrack. A slideshow is a thing of its own
+  ([decision 0186](decisions/0186-a-slideshow-is-a-thing-of-its-own.md)); the owner
+  asked for Play Slideshow in the content header, in the action bar while selecting and
+  in the viewer, and for the soundtrack in M3 (2026-12-29).
+- [ ] `design-gnome-saved-slideshows` (after `design-gnome-slideshow-playing`): saving a
+  slideshow on purpose, the flat list of slideshows in the sidebar, what a saved one
+  holds, changing, renaming and deleting it, whether it is the library's or each
+  person's own and who may do what, and what it asks of the server and the core.
+- [ ] `design-gnome-slideshow-layouts` (after `design-gnome-saved-slideshows`): a layout of
+  several views: tiled views and overlay layers at half opacity, freely combined in one
+  slideshow, each view with a source of its own; how a layout is made and changed, how
+  free it is, and what plays sound. Built after slideshows of one view, and may move to
+  a later milestone.
 - [ ] `design-gnome-library-settings`: the library's name, users, roles, invites, devices,
   who may see sensitive items, and failed jobs. Takes issue #41.
 - [ ] `design-gnome-fields` (after `design-gnome-library-settings`): defining custom fields,

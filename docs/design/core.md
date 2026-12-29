@@ -1058,8 +1058,14 @@ pub enum FilingError {
 ```
 
 - `file_selected` is `PATCH /api/items` with `file` or `unfile`; `file_item` is
-  `PATCH /api/collections/{id}/items`, twice in order for a `Move`; `undo_filing` is
-  `refile` with what was answered. They follow the rules of
+  `PATCH /api/collections/{id}/items`, and for a `Move` `PATCH /api/items` with
+  `file`, `out_of` and the one item, so that a move is one change whatever it holds
+  ([decision 0130](../decisions/0130-a-drop-on-a-collection-adds-and-shift-moves.md));
+  `undo_filing` is `refile` with what was answered.
+- **The order items are filed in** is the library's to find: `file` is sent with
+  `order`, the grid the `Selected` was made in, so a selection stays a set of IDs
+  (rule 1 of [a selection](#a-selection)) and still lands in the order its grid
+  showed. They follow the rules of
   [a selection's commands](#a-selection): in order with every other command, nothing
   shown before the answer, nothing tried again, waiting for ranges still being read.
 - **`Filing::Add` does not end the selection** and takes nothing out of it, as an
@@ -1078,12 +1084,15 @@ pub enum Step { Earlier, Later, ToStart, ToEnd }
 
 #[uniffi::export]
 impl GridModel {
-    /// In a regular collection's grid, in its own order and with no search: puts
-    /// the items of `of` side by side before the item at `before`, or at the end,
-    /// filing those that are not in the collection. `Refused` anywhere else, and
-    /// for "everything".
-    pub async fn place_items(&self, of: Arc<Selected>, before: Option<u64>)
-        -> Result<Arc<Filed>, FilingError>;
+    /// In a regular collection's grid, in its own order and with no search, for
+    /// the items of `of` and the item at `before`, or the end. A selection of this
+    /// grid is moved there, side by side, in the order it has. One made elsewhere
+    /// is filed there, with `out_of` taken out of that collection too; those of
+    /// its items already in this collection stay where they are. `Refused`
+    /// anywhere else, and for "everything".
+    pub async fn place_items(
+        &self, of: Arc<Selected>, before: Option<u64>, out_of: Option<i64>,
+    ) -> Result<Arc<Filed>, FilingError>;
     /// The selected items, or with none selected the item at `position`, one step.
     pub async fn step_items(&self, position: u64, step: Step)
         -> Result<(), FilingError>;
@@ -1097,14 +1106,18 @@ impl GridModel {
 
 - **Shown at once.** The loaded tiles take their new places at the call; the grid
   reloads in place at the answer, and at a refusal, which puts them back.
-- A step moves the block past one neighbour that is not in it; `Earlier` at the start
-  and `Later` at the end change nothing and ask nothing. The neighbour is a loaded
-  tile, since the focus is beside it; `ToStart` reads the first item when it is not
-  loaded.
-- `place_items` is `PATCH /api/collections/{id}/items` with `move` for a selection of
-  this grid, and `PATCH /api/items` with `file` and `before` for one made elsewhere.
+- A step is the library's to place, since the selected items need not be loaded or
+  side by side: `move` with `keep` and `to`. `Earlier` gathers them before the item
+  that precedes the first of them, `Later` after the item that follows the last of
+  them; a step with nowhere to go changes nothing.
+- `place_items` is `PATCH /api/collections/{id}/items` with `move` and `keep` for a
+  selection of this grid, whose `before` may be one of the items moved, and `PATCH
+  /api/items` with `file`, `before`, `order` and `out_of` for one made elsewhere.
   `place_children` moves collections that are this place's children among
-  themselves, and brings in those that are not.
+  themselves, and brings in those that are not; `step_children` is `PATCH
+  /api/collections` with `keep` and `to`.
+- A reorder's `Filed` and a move's `Moved` hold every position the library says it
+  changed, not only the moved rows', so an undo restores the order exactly.
 
 **A collection's commands** are the `ShellModel`'s, beside `make_collection`.
 
@@ -1187,7 +1200,8 @@ impl GridModel {
 }
 ```
 
-- It is a set of collection IDs. `holds` goes back to `Nothing` when the last thing
+- It is a set of collection IDs, of at most `hoard_api::SELECTION_IDS`: a range or
+  `select_all` that would pass it stops there. `holds` goes back to `Nothing` when the last thing
   is taken out. `select_all` selects every collection among the children while
   `holds` is `Collections`, or while it is `Nothing` in a place with no items; every
   item otherwise.

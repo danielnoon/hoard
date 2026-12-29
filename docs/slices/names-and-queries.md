@@ -100,12 +100,27 @@ Owner, 2026-12-28:
 
 ## State
 
-Approved by the owner, 2026-12-28. `origin/main` merged in on 2026-12-29 (documents only).
-Built on 2026-12-29: all steps of the plan, with tests and documents. The server's lib,
-`query_names`, `tags`, `collections`, `fields`, `search` and `sorting` tests and clippy
-pass locally. Tag suggestions at 10k items, median, before and after: "a" 1.42 ms and
-1.38 ms, "ani" 1.32 ms and 1.30 ms.
+Built in 692e4ead, pushed. The orchestrator read the diff against the plan: every check has a
+test, scope and documents match. Reviewed once on the large model, 2026-12-29 (not to be
+repeated); its findings are below, open.
 
 ## Next step
 
-The orchestrator's check and review (`finish-slice`).
+Fix the review's findings, test-first, in the slice's own files:
+
+1. `search/names.rs`, `alternatives`: a part that was not renamed is written bare, though
+   alone after the colon it may need quotes. Choices `calm`, `>x`; `mood:calm,>x`; `calm`
+   renamed `very calm` must give `(mood:"very calm" or mood:">x")`; the same for `in:a,<b`.
+2. `search/names.rs`, `follow`: the check before storing ignores syntax errors. 32 `(` round
+   `mood:calm,wild` with `calm` renamed `very calm` stores a text that is `too_deep`. A
+   rewrite with a syntax error the old text did not have is not stored: the old text stays
+   and the warning is logged.
+3. `tags.rs`, `word_match`: a match holds with its accents only when what follows the prefix
+   in the folded name is not a mark. Tags `x` and `x` + U+0304, or `i` and `İ`, the accented
+   one with an item: typing `x` or `i` must answer the plain one first.
+4. Tests: the run of `Pokemon` for `pokémon`; a tag renamed to one of its own aliases is
+   followed; a choice removed, and a type changed, in the request that renames.
+5. `a_query_given_with_a_rename_is_stored_and_then_followed` shows only that the query is
+   stored (the collection renamed is smart, so no query names it): give it a true name, and
+   take "a `query` given with them included" out of server.md's `PATCH` row and the comment
+   in `collections::change`.

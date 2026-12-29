@@ -274,7 +274,7 @@ plan. Its plan settles the design questions those issues raise with the owner fi
 - [x] `core-streams` (large): the event stream after a 4xx, its state at a choice with no
   address, its settings, idle connections, and storage calls off the runtime's threads.
   Takes issues #199, #232, #245, #293 and #337.
-- [ ] `core-grid-and-viewer` (large; after `core-streams`): grids and the viewer stay right
+- [x] `core-grid-and-viewer` (large; after `core-streams`): grids and the viewer stay right
   when tiles' counts change, items leave, edits fail and a person steps fast. Takes issues
   #192, #238, #241, #315, #319 and #321.
 - [ ] `core-tests` (medium; after `core-grid-and-viewer`): the core's missing tests, and

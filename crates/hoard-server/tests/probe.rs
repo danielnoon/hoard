@@ -1288,6 +1288,56 @@ async fn a_videos_and_a_sounds_description_tag_fills_the_description() {
     }
 }
 
+/// Renames the comment `XOMMENT` to `COMMENT` in a FLAC or an Ogg, since ffmpeg writes
+/// its own `comment` as `DESCRIPTION`. An Ogg's page checksums are made right again.
+fn with_a_comment(mut bytes: Vec<u8>) -> Vec<u8> {
+    let at = bytes.windows(8).position(|w| w == b"XOMMENT=").unwrap();
+    bytes[at] = b'C';
+    let mut page = 0;
+    while bytes.get(page..page + 4) == Some(b"OggS") {
+        let segments = usize::from(bytes[page + 26]);
+        let data: usize = bytes[page + 27..page + 27 + segments]
+            .iter()
+            .map(|size| usize::from(*size))
+            .sum();
+        let end = page + 27 + segments + data;
+        bytes[page + 22..page + 26].fill(0);
+        let mut crc = 0u32;
+        for byte in &bytes[page..end] {
+            crc ^= u32::from(*byte) << 24;
+            for _ in 0..8 {
+                crc = (crc << 1) ^ ((crc >> 31) * 0x04C1_1DB7);
+            }
+        }
+        bytes[page + 22..page + 26].copy_from_slice(&crc.to_le_bytes());
+        page = end;
+    }
+    bytes
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_oggs_and_a_flacs_description_fills_the_description_and_a_comment_does_not() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    // ffmpeg writes `comment` as `DESCRIPTION`.
+    let described = ["-metadata", "comment=By the sea"];
+    let commented = ["-metadata", "XOMMENT=A remark"];
+    for (name, codec) in [("a.flac", "flac"), ("a.ogg", "libvorbis"), ("a.opus", "libopus")] {
+        for (tags, description) in [
+            (
+                [described, commented].concat(),
+                Value::String("By the sea".into()),
+            ),
+            (commented.to_vec(), Value::Null),
+        ] {
+            let bytes = with_a_comment(sound(&dir, name, codec, &tags));
+            let id = commit(&server, &bytes, None).await;
+            let found = item(&server, &id).await;
+            assert_eq!(found["description"], description, "{name}");
+        }
+    }
+}
+
 /// Asserts that the item is ready and its one attachment is a cover of these bytes.
 async fn has_cover(server: &TestServer, id: &str, bytes: &[u8], media_type: &str, name: &str) {
     let found = item(server, id).await;

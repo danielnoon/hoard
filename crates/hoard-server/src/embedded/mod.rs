@@ -7,6 +7,7 @@
 
 mod container;
 mod iptc;
+pub mod vorbis;
 mod xmp;
 
 use std::collections::HashSet;

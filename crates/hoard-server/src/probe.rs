@@ -367,8 +367,16 @@ async fn read_file(program: &str, path: &Path, zone: &TimeZone) -> Result<Option
         .await
         .expect("reading a picture's metadata does not panic");
     }
+    let mut tags = tags(&report, zone);
+    if tags.description.is_none() && matches!(report.format_name(), Some("flac" | "ogg")) {
+        let path = path.to_owned();
+        // Blocking file work, off the async threads.
+        tags.description = tokio::task::spawn_blocking(move || embedded::vorbis::description(&path))
+            .await
+            .expect("reading a sound's comments does not panic");
+    }
     Ok(Some(Read {
-        tags: tags(&report, zone),
+        tags,
         cover: report.cover(),
         facts,
         judgement,

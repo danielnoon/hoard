@@ -48,4 +48,4 @@ How this machine is worked on: one cargo or Gradle command at a time, `CARGO_BUI
 
 ## Next step
 
-Implement step 1 of the plan.
+Step 1 is built and committed. Implement step 2 of the plan.

@@ -6,6 +6,7 @@ mod store;
 
 use std::future::Future;
 use std::io::Write;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::process::ExitCode;
@@ -309,6 +310,9 @@ enum Command {
     /// 100. The first failure stops it.
     Fill {
         count: u32,
+        /// The first picture's number, so that a filled library can be grown.
+        #[arg(long, default_value_t = 0)]
+        start: u32,
     },
     /// Fills a library inside a hoard-devel folder with generated pictures, videos, tags
     /// and collections; --reset empties it first. Takes --socket only.
@@ -885,8 +889,8 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             }
             Ok(Value::Null)
         }
-        Command::Fill { count } => {
-            fill(client, count).await?;
+        Command::Fill { count, start } => {
+            fill(client, count, start).await?;
             Ok(json!({"added": count}))
         }
         Command::Collections {
@@ -1168,12 +1172,21 @@ async fn send_file(
     Ok(id)
 }
 
-/// Uploads and commits `count` generated pictures, one at a time, each through a
-/// temporary file.
-async fn fill(client: &ApiClient, count: u32) -> Result<(), Failure> {
+/// The numbers of the `count` pictures a fill makes, from `start`.
+fn fill_numbers(count: u32, start: u32) -> Result<Range<u32>, Failure> {
+    let end = start
+        .checked_add(count)
+        .ok_or_else(|| Failure::Usage("--start and the count pass 4294967295".into()))?;
+    Ok(start..end)
+}
+
+/// Uploads and commits `count` generated pictures, numbered from `start`, one at a
+/// time, each through a temporary file.
+async fn fill(client: &ApiClient, count: u32, start: u32) -> Result<(), Failure> {
+    let numbers = fill_numbers(count, start)?;
     let directory = std::env::temp_dir();
     let uploader = Uploader::new(client.clone());
-    for index in 0..count {
+    for index in numbers {
         let name = format!("fill-{index:06}.bmp");
         let path = directory.join(format!("hoard-dev-{}-{name}", std::process::id()));
         std::fs::write(&path, picture(index))
@@ -1199,7 +1212,7 @@ async fn fill(client: &ApiClient, count: u32) -> Result<(), Failure> {
                 time_zone: None,
             })
             .await?;
-        let done = index + 1;
+        let done = index - start + 1;
         if done % 100 == 0 || done == count {
             eprintln!("{done}/{count}");
         }
@@ -1638,8 +1651,32 @@ mod tests {
     fn fill_takes_a_count_and_the_socket() {
         let cli = Cli::try_parse_from(["hoard-dev", "fill", "10000", "--socket", "/l/server.sock"])
             .unwrap();
-        assert!(matches!(cli.command, Command::Fill { count: 10_000 }));
+        assert!(matches!(
+            cli.command,
+            Command::Fill {
+                count: 10_000,
+                start: 0
+            }
+        ));
         assert_eq!(cli.socket, Some(PathBuf::from("/l/server.sock")));
+        let cli = Cli::try_parse_from(["hoard-dev", "fill", "10", "--start", "10"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Fill {
+                count: 10,
+                start: 10
+            }
+        ));
+    }
+
+    #[test]
+    fn a_fill_numbers_its_pictures_from_its_start() {
+        assert_eq!(fill_numbers(10, 0).ok(), Some(0..10));
+        assert_eq!(fill_numbers(10, 10).ok(), Some(10..20));
+        assert!(matches!(
+            fill_numbers(2, u32::MAX - 1),
+            Err(Failure::Usage(_))
+        ));
     }
 
     #[test]

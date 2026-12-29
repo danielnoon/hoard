@@ -58,9 +58,10 @@ platform, and leaves rendering and navigation to each toolkit.
   request's optional `time_zone` is the client's IANA zone, in which the server reads a
   photo's zoneless date. `hoard-dev add <file>... [--tag <id>]... [--tag-name <name>]... [--collection <id>]...
   [--time-zone <name>]` uploads each file and commits it as an item of its own, and
-  `hoard-dev fill <n>` does the same with `n` generated pictures, each different (a
-  512 × 384 BMP written by hand, its colours and the number drawn on it from its index),
-  printing `i/n` to stderr every 100, to fill a library for measuring a grid;
+  `hoard-dev fill <n> [--start <s>]` does the same with `n` generated pictures, each
+  different (a 512 × 384 BMP written by hand, its colours and the number drawn on it
+  from its index, which runs from `s`, 0 by default), printing `i/n` to stderr every
+  100, to fill a library for measuring a grid and grow it in steps;
   `upload <file> [--resume <id>]`, `upload-options`, `upload-state <id>` and
   `upload-cancel <id>` are the tus calls and the uploader. `hoard-dev seed [--reset]`
   fills a development copy's library with generated media, tags and collections through

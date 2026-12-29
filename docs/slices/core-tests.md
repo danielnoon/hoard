@@ -45,6 +45,8 @@ A commit for each issue, the small ones first.
 
 - 2026-12-28: this slice takes #386 and #387. (ROADMAP.md)
 
+- 2026-12-28, #386: CI's `windows` job showed the request after an early answer lost. The pipe is given at most 64 KiB at a time, so that hyper knows a body is unfinished and does not use the connection again, much as over TCP. Over repeating a GET or HEAD once on a dead connection, and over leaving it to the uploader's retries. (core.md, the local endpoint's client)
+
 ## State
 
 Approved by the owner, 2026-12-28, from the draft shown before the slice began.
@@ -53,8 +55,12 @@ Steps 1 to 8 are built. The Linux tests and clippy of `hoard-core` and the Kotli
 suite on the host's JVM pass. #386's test compiles for `x86_64-pc-windows-gnu` and has not
 run: what it shows is read from CI's `windows` job, and then written where it belongs.
 
+Reviewed once (large model), 2026-12-28. CI on 567e97e6 failed on #386's test alone: `ConnectionLost` for the `HEAD` after the 409.
+
+Dropped from the review: `quiet` in `grid/tests.rs` counts three holders of the grid's `Inner`, and would fail with a misleading message if a later task held one; its comment names them. The mutation for #203 is no permanent test: the case itself is.
+
 ## Next step
 
-Push, and read the `windows` job for
-`a_request_made_at_once_after_an_early_answer_to_a_large_patch_is_answered`. A request lost
-there goes back to the orchestrator as a question.
+1. **#386** (`http/pipe.rs`). `PipeStream::poll_write` hands the pipe at most 64 KiB of what it is given (a constant with its reason), and `is_write_vectored` answers false, so that hyper sends its body through it. mio has one write out at a time and answers `WouldBlock` until Windows has taken it, so hyper holds the body as unfinished while more than the last piece is left, and does not keep the connection. `poll_write_vectored` obeys the same limit. The failing test in `tests/local_pipe.rs` is the one that shows it; correct its comment to the present. Check the Windows code with clippy for `x86_64-pc-windows-gnu`; CI runs it.
+2. core.md, the local endpoint's client: that a write is given in pieces and why (dated finding of 2026-12-28), and what stays: a last piece that nobody read still counts as sent, as a small body in a TCP socket's buffer does.
+3. **#294** (`tests/operations_cover_the_api.rs`): compare the segments of the path that fill a template's parameters with the ids the call was given, so that two ids in each other's place fail the test.

@@ -167,11 +167,11 @@ fn refused() -> HttpError {
     }
 }
 
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a machine that takes its time, or a step between, on the paused clock"
-)]
 async fn after(wait: Duration) {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a machine that takes its time, or a step between, on the paused clock"
+    )]
     tokio::time::sleep(wait).await;
 }
 
@@ -466,7 +466,13 @@ async fn a_choice_under_way_when_the_network_changes_is_made_again() {
     let s = setup(&[(A, OursSlow), (B, Nobody)]);
     let (net, route) = (s.net.clone(), s.route.clone());
     let changed = s.core.run(async move {
-        after(Duration::from_millis(200)).await;
+        // Once the first address has been asked. A task that yields keeps the paused
+        // clock from moving on, so the address has not answered yet.
+        let deadline = std::time::Instant::now() + HANG;
+        while net.challenges.lock().unwrap().is_empty() {
+            assert!(std::time::Instant::now() < deadline, "no address was asked");
+            tokio::task::yield_now().await;
+        }
         // The address asked is another machine's on this network.
         net.put(A, Other);
         net.put(B, Ours);

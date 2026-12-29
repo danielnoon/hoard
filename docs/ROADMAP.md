@@ -125,7 +125,7 @@ Approving it cuts the slices that build it.
 - [x] `design-gnome-pages` (after `design-gnome-selection`): items of several pages: adding
   files as one item, the paged viewer, the grid of an item's pages, ordering, combining
   and splitting.
-- [ ] `design-gnome-files` (after `design-gnome-pages`): attaching files to an item, a
+- [x] `design-gnome-files` (after `design-gnome-pages`): attaching files to an item, a
   page's versions and their switcher, and a version added to an item that is ready. Split
   from `design-gnome-pages` on 2026-12-28.
 - [ ] `design-gnome-image-edits` (after `design-gnome-files`): rotate and crop.

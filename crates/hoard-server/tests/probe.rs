@@ -342,6 +342,30 @@ async fn each_file_is_read_for_its_kind_media_type_size_and_duration() {
     );
     assert_eq!(v["duration_ms"], Value::Null);
 
+    let mov = make(
+        &dir,
+        "a.mov",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x48:rate=5:duration=1",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+        ],
+    );
+    let mov = item(&server, &commit(&server, &mov, None).await).await;
+    assert_eq!(mov["kind"], "video");
+    // A MOV is outside the set, so it is converted; the original keeps its type.
+    let original = mov["pages"][0]["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|version| version["media_type"] == "video/quicktime");
+    assert!(original.is_some(), "{mov}");
+
     // ffprobe reports an animated WebP as 0 by 0 with no frame count; its header says more.
     let webp = make(
         &dir,

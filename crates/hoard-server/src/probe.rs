@@ -1050,8 +1050,15 @@ fn media_type(report: &Report, kind: Kind) -> Option<&'static str> {
         return Some("image/vnd.microsoft.icon");
     }
     if has("mov") || has("mp4") {
+        let brand = report.major_brand().unwrap_or_default();
         return Some(if kind == Kind::Audio {
             "audio/mp4"
+        } else if brand == "qt" {
+            "video/quicktime"
+        } else if brand.starts_with("3g2") {
+            "video/3gpp2"
+        } else if brand.starts_with("3g") {
+            "video/3gpp"
         } else {
             "video/mp4"
         });
@@ -1618,6 +1625,29 @@ mod tests {
             (ico.kind, ico.media_type, ico.duration_ms),
             (Some(Kind::Image), Some("image/vnd.microsoft.icon"), None)
         );
+    }
+
+    #[test]
+    fn a_mov_and_a_3gp_have_types_of_their_own_and_sound_in_them_is_audio_mp4() {
+        let of = |brand: &str, codec_type: &str| {
+            facts(&report(json!({
+                "streams": [{"codec_type": codec_type, "codec_name": "h264",
+                             "width": 64, "height": 48}],
+                "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+                           "tags": {"major_brand": brand}},
+            })))
+            .media_type
+        };
+        for (brand, media_type) in [
+            ("qt  ", "video/quicktime"),
+            ("3gp4", "video/3gpp"),
+            ("3gp5", "video/3gpp"),
+            ("3g2a", "video/3gpp2"),
+            ("isom", "video/mp4"),
+        ] {
+            assert_eq!(of(brand, "video"), Some(media_type), "{brand}");
+            assert_eq!(of(brand, "audio"), Some("audio/mp4"), "{brand}");
+        }
     }
 
     #[test]

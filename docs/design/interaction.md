@@ -720,7 +720,9 @@ of the library and the core is in [server.md](server.md#editing-a-picture) and
   as the angle grows. Straightening without cropping is therefore a crop too.
 - **Nothing changes before Save.** Every tool shows its result at once, in the
   editor alone; Reset puts the picture back as it was when the editor opened.
-- **Save** makes one version from everything done, however many steps it took, and
+- **Save** makes one version from everything done, however many steps it took,
+  written as the library writes a picture it converts
+  ([0149](../decisions/0149-an-edited-picture-is-written-as-a-conversion-writes.md)), and
   makes it the default ([0146](../decisions/0146-a-saved-edit-is-a-new-default-version.md)). The version it started from stays among the page's
   versions. The editor waits for the library, then closes on the new default, and a
   message says the edit was saved and offers Undo, by the rules of

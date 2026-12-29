@@ -2114,7 +2114,8 @@ stands on [Attachments and versions](#attachments-and-versions).
   inside the picture, within half a pixel: else `invalid_request`, as for any value
   out of its range. An edit that changes nothing (no flip, no turn, no angle, the
   whole picture) is `invalid_request`.
-- **The result** is a new version written by [a conversion's](#the-set) rules: a PNG
+- **The result** is a new version written by [a conversion's](#the-set) rules
+  ([decision 0149](../decisions/0149-an-edited-picture-is-written-as-a-conversion-writes.md)): a PNG
   from a picture stored without loss (a PNG, a lossless WebP, a GIF of one frame),
   with its ICC profile; an AVIF of that quality from any other, its pixels converted
   to sRGB. It is upright and carries no EXIF or XMP: the item's fields were read

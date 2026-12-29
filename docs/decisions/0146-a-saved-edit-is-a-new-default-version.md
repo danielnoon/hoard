@@ -19,6 +19,10 @@ the new version out again.
 Over an edit replacing the edit before it, which keeps one edited version a page and
 moves the earlier to the Trash.
 
+With the design's approval the same day, the owner chose that this Undo deletes the
+version the edit made (recommended), over moving it to the Trash as an item, where
+undone edits would collect.
+
 ## Consequences
 
 - Editing never loses the picture as it was: it is a version of the page.

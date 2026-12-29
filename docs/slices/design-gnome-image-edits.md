@@ -99,22 +99,24 @@ The owner's answers of 2026-12-29, before the plan:
    alone, with flip and straighten left as an issue).
 4. Only still pictures are edited (recommended; over turning videos too).
 
+At the design's review, 2026-12-29:
+
+5. An edited picture is written as a conversion writes: a PNG or an AVIF, no EXIF
+   (recommended; over the format it had).
+6. Undo on the toast deletes the version the edit made (recommended; over moving it
+   to the Trash).
+
 ## State
 
 Approved by the owner, 2026-12-29. Drafted from the owner's four answers of that day.
 
-Plan steps 1 to 6 are written (2026-12-29): the documents, decisions 0145 to 0148,
-the four `edit-*` mockups and the roadmap's tracks `server-edits`, `core-edits` and
-`gnome-edits`. The roadmap and the documents carry the approval's date ahead of the
-owner's review; `docs/design/README.md` does not yet.
-
-Choices made while writing, for the owner at the review: an edit is written by a
-conversion's rules (PNG from a lossless picture, AVIF from another) and carries no
-EXIF; Undo deletes the version the edit made; the keys (Ctrl+E, Ctrl+R,
-Ctrl+Shift+R, H, V, Ctrl+S); the frame shrinks under straightening and does not
-grow back; the request is answered within itself, with no job.
+The design was approved by the owner on 2026-12-29, with the keys, the frame under
+straightening and the request without a job listed to them, and two more answers: an
+edit is written as a conversion writes (0149, recommended), and Undo deletes the
+version the edit made (recommended; in 0146). The date is in
+`docs/design/README.md`.
 
 ## Next step
 
-Step 7: the owner's review of the documents and mockups; then the approval's date
-into `docs/design/README.md`, and `finish-slice`.
+`finish-slice`: the acceptance checks, CI on the pushed head, the independent
+review on the extra-large model, the close-out.

@@ -190,3 +190,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0146](0146-a-saved-edit-is-a-new-default-version.md) | A saved edit is a new default version | Accepted |
 | [0147](0147-the-editor-turns-flips-straightens-and-crops.md) | The editor turns, flips, straightens and crops | Accepted |
 | [0148](0148-only-still-pictures-are-edited.md) | Only still pictures are edited | Accepted |
+| [0149](0149-an-edited-picture-is-written-as-a-conversion-writes.md) | An edited picture is written as a conversion writes | Accepted |

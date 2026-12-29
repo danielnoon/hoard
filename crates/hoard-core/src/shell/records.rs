@@ -309,8 +309,10 @@ impl From<ClientError> for MakeCollectionError {
                 code: ErrorCode::NameTaken,
                 ..
             } => MakeCollectionError::NameTaken,
-            // The name was checked before it was sent, but for its length, which
-            // `make_collection` tells apart: so the parent is what is invalid.
+            // The name was checked before it was sent, but for its length, so this is
+            // taken for the parent. `make_collection` tells apart a name over 128
+            // characters as sent; one that only grows past 128 in NFC (U+0958, 100
+            // times) is refused for its length and lands here all the same.
             ClientError::Refused {
                 code: ErrorCode::InvalidRequest,
                 ..

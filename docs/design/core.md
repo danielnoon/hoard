@@ -2365,7 +2365,8 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   empty; no control character; no `/`: `InvalidName` with a `NameProblem`, sent to no
   server) and makes a regular collection. Its length, at most 128 characters in NFC, is
   left to the server: a 400 for a name of more than 128 characters as sent is
-  `InvalidName` with `TooLong`. It answers the
+  `InvalidName` with `TooLong` (one that only grows past 128 in NFC reads as
+  `ParentGone`). It answers the
   `ShellCollection`, which a top-level one is already in the state, at the end; the
   state then reads the top-level collections again, after the answer, and drops that
   read, or a reload's, if another collection was made meanwhile or the active library
@@ -2899,7 +2900,8 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     tag's name (Add With Options): the replacement is the plain name and `replaces` the
     whole text.
   - Both ask the library for a text however long, and find no tag when it refuses the
-    text (a 400).
+    text (a 400). A text too long for a request's address (about 64 KB) gets no such
+    refusal: the call answers `Failed`.
   - When the fields cannot be read, `suggest` answers the tag suggestions and the
     built-in keys without the custom ones; the editor keeps the active library's fields
     list while that library's shared event stream is connected, and drops it on

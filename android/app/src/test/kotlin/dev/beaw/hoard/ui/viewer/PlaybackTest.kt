@@ -576,6 +576,8 @@ class PlaybackTest {
         assertEquals(SeekTimes(0, 20_000, 20_000), seekTimes(0, 20_000, C.TIME_UNSET))
         // With none from the library, the player's.
         assertEquals(SeekTimes(5_000, 19_980, 19_980), seekTimes(5_000, null, 19_980))
+        // A length of 0 from the library is none.
+        assertEquals(SeekTimes(5_000, 19_980, 19_980), seekTimes(5_000, 0, 19_980))
         // With neither, the time played is all there is.
         assertEquals(SeekTimes(5_000, 0, 0), seekTimes(5_000, null, C.TIME_UNSET))
     }

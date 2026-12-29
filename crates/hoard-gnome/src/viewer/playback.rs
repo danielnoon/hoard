@@ -31,13 +31,14 @@ pub fn time_text(time: Duration) -> String {
 
 /// The time played and the total the control bar shows. The total is the library's
 /// measured length, so that a file has one length wherever it is shown, else the
-/// player's; the time played is held to it. With neither, the total is 0.
+/// player's; the time played is held to it. A library length of 0 counts as none. With
+/// neither, the total is 0.
 pub fn shown_times(
     position: Duration,
     library: Option<Duration>,
     player: Option<Duration>,
 ) -> (Duration, Duration) {
-    match library.or(player) {
+    match library.filter(|length| !length.is_zero()).or(player) {
         Some(total) => (position.min(total), total),
         None => (position, Duration::ZERO),
     }
@@ -343,6 +344,11 @@ mod tests {
         // With none from the library, the player's.
         assert_eq!(
             shown_times(ms(5_000), None, player),
+            (ms(5_000), ms(19_980))
+        );
+        // A length of 0 from the library is none.
+        assert_eq!(
+            shown_times(ms(5_000), Some(ms(0)), player),
             (ms(5_000), ms(19_980))
         );
         // With neither, the time played is all there is.

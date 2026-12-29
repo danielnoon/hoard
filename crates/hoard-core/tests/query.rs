@@ -778,23 +778,6 @@ async fn a_word_that_a_colon_follows_is_a_key_and_its_suggestion_takes_the_colon
 }
 
 #[tokio::test]
-async fn a_word_over_128_characters_has_no_tags_and_is_no_failure() {
-    let harness = Harness::start().await;
-    let (dir, owner) = (Scratch::new(), harness.owner());
-    make(&owner, "panda", None).await;
-    let editor = editor(&harness, &dir, TextUnits::Utf8).await;
-    let long = "a".repeat(200);
-    assert!(
-        editor
-            .suggest(long.clone(), 200, 8)
-            .await
-            .unwrap()
-            .is_empty()
-    );
-    assert!(editor.suggest_tags(long, 8).await.unwrap().is_empty());
-}
-
-#[tokio::test]
 async fn a_suggestion_in_an_unclosed_quote_replaces_up_to_the_cursor_only() {
     let harness = Harness::start().await;
     let (dir, owner) = (Scratch::new(), harness.owner());

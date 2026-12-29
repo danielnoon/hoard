@@ -501,12 +501,12 @@ data class SeekTimes(val played: Long, val total: Long, val range: Long)
 /**
  * The seek row at [positionMs]. The total is the library's measured length, [libraryMs], so that a
  * file has one length wherever it is shown, else the player's, [playerMs] ([C.TIME_UNSET] while it
- * has none); the time played is held to it. The slider ends where the player does, or at the
+ * has none); the time played is held to it. A library length of 0 counts as none. The slider ends where the player does, or at the
  * library's length until the player has one.
  */
 fun seekTimes(positionMs: Long, libraryMs: Long?, playerMs: Long): SeekTimes {
     val player = playerMs.takeIf { it != C.TIME_UNSET && it > 0 }
-    val total = libraryMs ?: player ?: 0L
+    val total = libraryMs?.takeIf { it > 0 } ?: player ?: 0L
     val played = if (total > 0) positionMs.coerceAtMost(total) else positionMs
     return SeekTimes(played, total, player ?: total)
 }

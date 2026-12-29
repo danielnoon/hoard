@@ -51,6 +51,9 @@ pub trait ViewerListener: Send + Sync {
     fn on_change(&self, state: ViewerState) -> Result<(), ListenerError>;
 }
 
+/// The most reads of the item in flight at once.
+const READS_OUT: usize = 2;
+
 /// Which item the viewer is on.
 #[derive(Debug, Clone, Copy)]
 enum Target {
@@ -85,8 +88,13 @@ struct Data {
     version: u64,
     /// Counts the items moved to; an answer made for an earlier one is dropped.
     step: u64,
-    /// Counts the reads of the current item; only the last one's answer is taken.
+    /// Counts the reads of the current item wanted; only the last one's answer is taken,
+    /// whether that one has started yet or waits.
     reads: u64,
+    /// The last read wanted has not started: [`READS_OUT`] others were out.
+    waiting: bool,
+    /// The reads started, of any step, that have not ended.
+    reads_out: usize,
     target: Target,
     read: ReadStep,
     /// The item changed: read it again, leaving what is shown until it answers.
@@ -234,9 +242,11 @@ impl Inner {
             job
         };
         if let Some(job) = job {
-            let inner = self.clone();
-            self.core
-                .spawn_detached(async move { inner.run(job).await });
+            let out = ReadOut(self.clone());
+            self.core.spawn_detached(async move {
+                let out = out;
+                out.0.run(job).await;
+            });
         }
     }
 
@@ -301,13 +311,21 @@ impl Inner {
                 grid_failure = counts.failure.or(tile_failure);
             }
         }
-        let job = match data.shown() {
-            Some(id) if data.reread || (data.absent.is_none() && data.read == ReadStep::Needed) => {
-                if data.read == ReadStep::Needed {
-                    data.read = ReadStep::Out;
-                }
-                data.reread = false;
-                data.reads += 1;
+        let shown = data.shown();
+        if shown.is_some()
+            && (data.reread || (data.absent.is_none() && data.read == ReadStep::Needed))
+        {
+            if data.read == ReadStep::Needed {
+                data.read = ReadStep::Out;
+            }
+            data.reread = false;
+            data.reads += 1;
+            data.waiting = true;
+        }
+        let job = match shown {
+            Some(id) if data.waiting && data.reads_out < READS_OUT => {
+                data.waiting = false;
+                data.reads_out += 1;
                 Some(Job {
                     step: data.step,
                     read: data.reads,
@@ -335,7 +353,7 @@ impl Inner {
         job
     }
 
-    async fn run(self: Arc<Self>, job: Job) {
+    async fn run(self: &Arc<Self>, job: Job) {
         let answer = self.read_item(job.id, job.fields).await;
         let trash_ok = self
             .grid
@@ -451,6 +469,7 @@ impl Inner {
             data.state.details = None;
             data.read = ReadStep::Needed;
             data.reread = false;
+            data.waiting = false;
             data.read_failure = None;
             data.absent = None;
         });
@@ -573,6 +592,22 @@ impl states::Observer for Inner {
         if *library == self.key {
             self.items_changed(&[item]);
         }
+    }
+}
+
+/// A read of the item that is out. Its end, by a panic too, gives its place to the read
+/// that waits for one.
+struct ReadOut(Arc<Inner>);
+
+impl Drop for ReadOut {
+    fn drop(&mut self) {
+        // A poisoned lock is left: a panic that leaves this drop would end the app.
+        if self.0.data.is_poisoned() {
+            return;
+        }
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            self.0.update(|data| data.reads_out -= 1);
+        }));
     }
 }
 
@@ -777,6 +812,8 @@ impl ItemViewer {
                 version: 1,
                 step: 1,
                 reads: 0,
+                waiting: false,
+                reads_out: 0,
                 target,
                 read: ReadStep::Needed,
                 reread: false,

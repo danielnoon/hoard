@@ -1614,6 +1614,11 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     for one item) begin a step: the item is the new tile's at once and its read starts.
     Each step counts, an answer to an earlier step is dropped, and so is one to an
     earlier read of the same step.
+    A viewer has at most two reads of its item out (`READS_OUT`), so that fast stepping
+    does not open more connections than the library takes: a read wanted while two are out
+    waits for the end of one, and is then of the item shown at that moment, so items
+    stepped over are not read. A read counts from when it is wanted: the answer to one
+    begun before an edit's answer is dropped while the read after it still waits.
   - **What may have changed.** The viewer holds its own `Subscription` to the library's
     shared stream. An `items_changed` naming the current item, `reset`, and a
     `tags_changed`, `collections_changed`, `fields_changed` or `me_changed` read it again

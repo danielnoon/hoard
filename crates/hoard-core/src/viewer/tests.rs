@@ -717,11 +717,11 @@ fn the_thumbnail_is_of_the_default_version_that_is_not_the_first() {
 /// A viewer of one item over a library of the test's own, which holds its requests, takes
 /// its edits and panics when told to.
 mod requests {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use tokio::sync::mpsc;
+    use tokio::sync::{mpsc, oneshot};
 
     use super::{id, item};
     use crate::http::testing::{At, GatedClient, HANG};
@@ -742,9 +742,13 @@ mod requests {
     /// Holds one item, whose title an edit sets.
     struct Library {
         title: Mutex<String>,
-        /// The next edit, or the next read of the item, panics.
+        /// The next edit panics.
         edit_panics: AtomicBool,
-        read_panics: AtomicBool,
+        /// So many of the next reads of the item panic.
+        reads_panic: AtomicUsize,
+        /// Given what lets each read of the item go, which it waits for with its answer
+        /// made.
+        reads: Mutex<Option<mpsc::UnboundedSender<oneshot::Sender<()>>>>,
     }
 
     #[async_trait::async_trait]
@@ -769,9 +773,21 @@ mod requests {
                     (204, String::new())
                 }
                 _ => {
-                    assert!(!self.read_panics.swap(false, Ordering::SeqCst), "a read");
+                    let panics = &self.reads_panic;
+                    let left = panics.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                        left.checked_sub(1)
+                    });
+                    assert!(left.is_err(), "a read");
                     let mut item = item();
                     item.title = Some(self.title.lock().unwrap().clone());
+                    let (go, wait) = oneshot::channel();
+                    let held = match &*self.reads.lock().unwrap() {
+                        Some(reads) => reads.send(go).is_ok(),
+                        None => false,
+                    };
+                    if held {
+                        let _ = wait.await;
+                    }
                     (200, serde_json::to_string(&item).unwrap())
                 }
             };
@@ -810,7 +826,8 @@ mod requests {
             let library = Arc::new(Library {
                 title: Mutex::new("Before".into()),
                 edit_panics: AtomicBool::new(false),
-                read_panics: AtomicBool::new(false),
+                reads_panic: AtomicUsize::new(0),
+                reads: Mutex::new(None),
             });
             let gate = GatedClient::new(library.clone());
             let dir = format!("hoard-core-viewer-{}-{name}", std::process::id());
@@ -916,5 +933,45 @@ mod requests {
         assert_eq!(*library.library.title.lock().unwrap(), "Later");
         assert_eq!(title(&viewer.state()), Some("Later"));
         assert!(library.reads() > 1, "read again");
+    }
+
+    #[tokio::test]
+    async fn a_read_begun_before_an_edits_answer_is_dropped_though_the_one_after_it_waits() {
+        let library = Fixture::new("waits").await;
+        let (reads, mut held) = mpsc::unbounded_channel();
+        *library.library.reads.lock().unwrap() = Some(reads);
+        let mut held = async || {
+            let next = tokio::time::timeout(HANG, held.recv()).await;
+            next.expect("a read is made").expect("the library lives")
+        };
+        let (viewer, mut seen) = library.viewer();
+        let first = held().await;
+        viewer.retry();
+        let second = held().await;
+        // Both have the title of before the edit, and the read after it waits for one.
+        assert_eq!(edit(&viewer, "Mine").await, Ok(()));
+        second.send(()).unwrap();
+        let third = held().await;
+        assert_eq!(library.reads(), 3);
+        third.send(()).unwrap();
+        let ready = until(&mut seen, |s| {
+            assert_ne!(title(s), Some("Before"), "an earlier read's title");
+            s.status == ViewerStatus::Ready
+        })
+        .await;
+        assert_eq!(title(&ready), Some("Mine"));
+        first.send(()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_read_that_panics_gives_its_place_to_the_next() {
+        let library = Fixture::new("place").await;
+        library.library.reads_panic.store(2, Ordering::SeqCst);
+        let (viewer, mut seen) = library.viewer();
+        for _ in 0..2 {
+            viewer.retry();
+        }
+        until(&mut seen, |s| s.status == ViewerStatus::Ready).await;
+        assert_eq!(library.reads(), 3);
     }
 }

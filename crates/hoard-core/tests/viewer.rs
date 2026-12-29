@@ -2332,8 +2332,7 @@ async fn until_holds(grid: &GridModel, ids: &[String]) {
 }
 
 /// Steps to `position` and waits for its item, which must be `id`, and for the item's
-/// read: hundreds of reads out at once are more connections than the server's socket
-/// queues, and one refused fails the grid's page.
+/// read.
 async fn step_to(viewer: &ItemViewer, position: u64, id: &str) -> ViewerState {
     viewer.go(position);
     let state = until(viewer, "the item at the position", |s| {
@@ -2674,4 +2673,34 @@ async fn a_reload_under_an_open_viewer_skips_nothing_after_items_were_taken_out(
     }
     notices_met(&run.harness.owner(), grid, 249).await;
     states.assert_no_pill();
+}
+
+#[tokio::test]
+async fn stepping_without_waiting_has_two_reads_out_at_most_and_ends_on_the_last_item() {
+    let run = run_of(Place::All, GridPlace::All).await;
+    let (viewer, ids) = (&run.viewer, &run.ids);
+    run.grid.show(0, 250);
+    loaded(&run.grid, 0, 250).await;
+    let made = || {
+        let requests = run.desktop.requests.lock().unwrap();
+        let of_an_item = |r: &&String| r.starts_with("GET /API/ITEMS/");
+        requests.iter().filter(of_an_item).count()
+    };
+    let before = made();
+    // Every read of an item from now on is held.
+    let reads = run.desktop.gate.hold(HttpMethod::Get, "", At::Send);
+    for _ in 1..250 {
+        viewer.next();
+    }
+    assert_eq!(viewer.state().position, Some(249));
+    assert_eq!(current(&viewer.state()), ids[249]);
+    reads.reached(2).await;
+    // Only the end of one lets another start, and that is for the item now shown.
+    reads.release();
+    reads.reached(3).await;
+    assert_eq!(made() - before, 3);
+    reads.open();
+    let state = ready(viewer).await;
+    assert_eq!(current(&state), ids[249]);
+    assert_eq!(made() - before, 3, "the items stepped over are not read");
 }

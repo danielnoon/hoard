@@ -426,6 +426,13 @@ impl Data {
         };
         let holding = self.pages_holding(items);
         let reaction = react(place, places, device, mine, holding.is_some());
+        let reloads = reaction == Reaction::ReloadNow && self.viewers.is_empty();
+        if reaction != Reaction::Ignore && !reloads {
+            self.recount_children();
+            if !self.has_items {
+                return;
+            }
+        }
         if reaction != Reaction::ReloadNow || self.viewers.is_empty() {
             self.apply(reaction, holding);
             return;

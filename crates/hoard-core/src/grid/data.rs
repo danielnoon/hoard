@@ -38,10 +38,11 @@ pub(super) enum Step {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Loaded {
     pub tiles: Vec<Tile>,
-    /// Read in this generation; a page that is not is shown until its new one answers.
+    /// Read in this generation, and for children since the last change of items; a page
+    /// that is not is shown until its new one answers.
     pub fresh: bool,
     /// Its tiles are at their positions of the run: read in this generation, or before
-    /// one that kept the run under an open viewer.
+    /// one that kept the run under an open viewer. For children, read in this generation.
     pub placed: bool,
 }
 
@@ -137,6 +138,9 @@ pub(super) struct Data {
     /// Pages of `refresh` whose read was out when another change to them came: read
     /// again once it answers.
     pub refresh_again: BTreeSet<u32>,
+    /// Pages of children whose read was out when a change of items came, whose counts it
+    /// may not have: read again once it answers.
+    pub children_again: BTreeSet<u32>,
     /// A reload of this device's own change is wanted once this generation's first
     /// reads have answered.
     pub reload_pending: bool,
@@ -248,6 +252,7 @@ impl Data {
             failure: None,
             refresh: BTreeSet::new(),
             refresh_again: BTreeSet::new(),
+            children_again: BTreeSet::new(),
             reload_pending: false,
             answered: false,
             connects: 0,
@@ -316,6 +321,10 @@ impl Data {
         if !keep_tiles {
             self.state.tiles_version += 1;
         }
+        for loaded in self.children.pages.values_mut() {
+            loaded.placed = false;
+        }
+        self.children_again.clear();
         self.refresh.clear();
         self.refresh_again.clear();
         if matches!(self.place(), Place::Collection { .. } | Place::Tag { .. }) {
@@ -638,6 +647,16 @@ impl Data {
         changed
     }
 
+    /// Items changed, and what the children count of them may have: their pages are read
+    /// again as they are shown, those now shown at once.
+    pub(super) fn recount_children(&mut self) {
+        for loaded in self.children.pages.values_mut() {
+            loaded.fresh = false;
+        }
+        self.children_again
+            .extend(self.children.in_flight.iter().copied());
+    }
+
     /// Drops the pages of the earlier generation that are not where the shown tiles
     /// are, nor hold an item a command is out for. Returns whether any was loaded.
     pub(super) fn drop_stale(&mut self, kind: ListKind) -> bool {
@@ -868,12 +887,13 @@ pub(super) fn react_to_reset() -> Reaction {
     Reaction::MayHaveChanged
 }
 
-/// Whether `new` holds the same items as `old`, in the same order: what a refreshed
-/// page must do for the tiles on screen to stay where they are.
-pub(super) fn same_items(old: &[Tile], new: &[Tile]) -> bool {
+/// Whether `new` holds the same items, or children, as `old`, in the same order: what a
+/// refreshed page must do for the tiles on screen to stay where they are.
+pub(super) fn same_tiles(old: &[Tile], new: &[Tile]) -> bool {
     old.len() == new.len()
         && old.iter().zip(new).all(|pair| match pair {
             (Tile::Item { item: a }, Tile::Item { item: b }) => a.id == b.id,
+            (Tile::Child { child: a }, Tile::Child { child: b }) => a.id == b.id,
             _ => false,
         })
 }

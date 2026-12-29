@@ -1511,8 +1511,14 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     page dropped from the cache while its read was out is kept as any page read. A
     change to a page whose refresh
     read is already out reads that page once more after the read answers, since the read
-    may have begun before the change. Any other that touches the place,
-    and `reset` (`react_to_reset`), set `may_have_changed`, which
+    may have begun before the change. The children count items, those beneath them too, so
+    an `items_changed` that touches a place with children and starts no reload has their
+    pages read again in place, by whoever it was made and whether or not its items are
+    loaded: those shown and beside them now, the others when next shown, and one whose
+    read is out once more after it. A new count changes its tile; a child added, gone or
+    moved, or a read that fails, leaves the tiles and sets `may_have_changed`. The two top
+    levels, which hold no items, do nothing else for it. Any other that touches the place's
+    items, and `reset` (`react_to_reset`), set `may_have_changed`, which
     `reload()` clears; counts and tiles stay as they were until then. The notices that
     name no items are met as an `items_changed` that touches the grid, by
     `Data::react_to_notice`: from this device a reload now (`may_have_changed` while a

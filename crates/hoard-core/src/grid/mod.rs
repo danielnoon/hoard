@@ -33,7 +33,7 @@ mod departed;
 mod records;
 mod search;
 
-use data::{Data, Forget, Job, ListKind, Notice, PAGE, Reaction, Step, react_to_reset, same_items};
+use data::{Data, Forget, Job, ListKind, Notice, PAGE, Reaction, Step, react_to_reset, same_tiles};
 pub use records::{
     ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridSearch,
     GridState, GridStatus, ItemKind, PathStep, RecentSearch, SearchAnswer, SearchView, SortField,
@@ -855,6 +855,14 @@ impl Data {
             return None;
         }
         self.list_mut(kind).in_flight.remove(&page);
+        // A page of children of this generation is read again for its counts alone. With
+        // its answer, whatever that is, it has been, unless items changed meanwhile.
+        let again = kind == ListKind::Children && self.children_again.remove(&page);
+        let recounting = kind == ListKind::Children
+            && self.children.pages.get_mut(&page).is_some_and(|held| {
+                held.fresh = held.placed && !again;
+                held.placed
+            });
         // A page to read again that was evicted meanwhile is read as any other.
         let refreshing = kind == ListKind::Items
             && self.refresh.remove(&page)
@@ -876,7 +884,7 @@ impl Data {
                 // The read that learns the count fails the grid; a later one leaves its
                 // tiles waiting.
                 if self.list_mut(kind).learned {
-                    if refreshing {
+                    if refreshing || recounting {
                         // The change it was to read is not shown.
                         self.state.may_have_changed = true;
                     } else {
@@ -939,10 +947,10 @@ impl Data {
             ListKind::Children => answer.tiles,
             ListKind::Items => self.lay(page, answer.tiles),
         };
-        if refreshing && !first_read {
+        if (refreshing || recounting) && !first_read {
             // A refreshed page changes in place only if nothing moved.
-            let same = self.items.pages.get(&page).is_some_and(|old| {
-                same_items(&old.tiles, &tiles) && expected == Some(answer.total)
+            let same = self.list_mut(kind).pages.get(&page).is_some_and(|old| {
+                same_tiles(&old.tiles, &tiles) && expected == Some(answer.total)
             });
             if same {
                 changed |= self.store(kind, page, tiles);
@@ -962,6 +970,9 @@ impl Data {
         }
         if kind == ListKind::Items {
             changed |= self.evict();
+        }
+        if again && let Some(loaded) = self.children.pages.get_mut(&page) {
+            loaded.fresh = false;
         }
         if changed {
             self.state.tiles_version += 1;

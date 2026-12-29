@@ -878,6 +878,65 @@ async fn a_collection_another_device_made_may_have_changed_the_collection_grids_
 }
 
 #[tokio::test]
+async fn the_counts_of_folder_tiles_follow_what_another_device_files_and_tags() {
+    let harness = Harness::start().await;
+    let owner = harness.owner();
+    let item = harness.add_item().await;
+    // A collection and a tag, each with a child; the item is in the outer ones.
+    let outer = make(&owner, "Outer", None).await;
+    let inner = make(&owner, "Inner", Some(outer)).await;
+    add_to(&owner, outer, vec![item]).await;
+    let tag = async |name: &str, parent| {
+        let new = NewTag {
+            name: name.into(),
+            parent,
+        };
+        owner.make_tag(new).await.unwrap().id
+    };
+    let wide = tag("wide", None).await;
+    let narrow = tag("narrow", Some(wide)).await;
+    tag_item(&owner, item, wide).await;
+    let desktop = desktop(&harness).await;
+    let (_ada, admin) = paired(&harness, "Ada", Role::Admin).await;
+    let grids = [
+        (Place::Collections, 1),
+        (Place::Collection { id: outer }, 0),
+        (Place::Tags, 1),
+        (Place::Tag { id: wide.0 }, 0),
+    ]
+    .map(|(place, before)| {
+        let grid = desktop.core.grid(place, 0, TextUnits::Utf8).unwrap();
+        (place, before, grid)
+    });
+    let child_count = |grid: &GridModel| match &grid.tiles(0, 1)[..] {
+        [Tile::Child { child }] => child.item_count,
+        _ => None,
+    };
+    for (place, before, grid) in &grids {
+        ready(grid).await;
+        grid.show(0, 2);
+        loaded(grid, 0, 1).await;
+        assert_eq!(child_count(grid), Some(*before), "{place:?}");
+    }
+    wait_for_stream(&desktop).await;
+
+    // Into the children, and a second item into the outer ones.
+    let second = harness.add_item().await;
+    add_to(&admin, inner, vec![item]).await;
+    tag_item(&admin, item, narrow).await;
+    let counts = async |of: [usize; 2], count: u64| {
+        for (place, _, grid) in of.map(|at| &grids[at]) {
+            until(grid, "the count", |_| child_count(grid) == Some(count)).await;
+            assert!(!grid.state().may_have_changed, "{place:?}");
+        }
+    };
+    counts([1, 3], 1).await;
+    add_to(&admin, outer, vec![second]).await;
+    tag_item(&admin, second, wide).await;
+    counts([0, 2], 2).await;
+}
+
+#[tokio::test]
 async fn a_field_another_device_defined_may_have_changed_every_grid_and_this_devices_reloads_them()
 {
     let notices = notices(Place::Inbox).await;

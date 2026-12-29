@@ -978,3 +978,165 @@ fn one_that_failed_for_another_reason_is_not_read_again() {
     assert_eq!(data.generation, 1);
     assert!(matches!(data.state.status, GridStatus::Failed { .. }));
 }
+
+fn counted(id: i64, item_count: u64) -> Tile {
+    let Tile::Child { mut child } = child(id) else {
+        unreachable!()
+    };
+    child.item_count = Some(item_count);
+    Tile::Child { child }
+}
+
+/// The places that have children.
+const WITH_CHILDREN: [Place; 4] = [
+    Place::Collections,
+    Place::Tags,
+    Place::Collection { id: 1 },
+    Place::Tag { id: 1 },
+];
+
+/// A grid of `place` with `count` children, the pages they are in loaded, and in a place
+/// with items the item 0.
+fn with_children(place: Place, count: i64) -> Data {
+    let mut data = Data::new(place, None);
+    data.info = Step::Done;
+    data.fields = Step::Done;
+    data.children.learned = true;
+    data.children.total = Some(count as u64);
+    let ids: Vec<i64> = (0..count).collect();
+    for (at, ids) in ids.chunks(PAGE as usize).enumerate() {
+        let tiles = ids.iter().map(|id| counted(*id, 5)).collect();
+        data.store(ListKind::Children, at as u32, tiles);
+    }
+    if data.has_items {
+        data.items.learned = true;
+        data.items.total = Some(1);
+        data.store(ListKind::Items, 0, page(0, 1));
+    }
+    data.shown = Some((0, 20));
+    data.derive();
+    assert!(data.plan().is_empty());
+    data
+}
+
+/// Another device's change of the item 0.
+fn item_changed(data: &mut Data) {
+    let item = ItemId::from_bytes(0u128.to_be_bytes());
+    data.items_changed(&[item], &[ApiPlace::All], Some(2), 1);
+    data.follow_up();
+}
+
+/// Has the reads `jobs` of items answered as the library has them.
+fn items_as_they_are(data: &mut Data, jobs: &[(ListKind, u32)]) {
+    for (kind, at) in jobs {
+        if *kind == ListKind::Items {
+            data.answered((1, 0), ListKind::Items, *at, answer(1, page(0, 1)));
+        }
+    }
+}
+
+#[test]
+fn a_change_of_items_has_the_childrens_counts_read_again_in_place() {
+    for place in WITH_CHILDREN {
+        let mut data = with_children(place, 3);
+        let version = data.state.tiles_version;
+        item_changed(&mut data);
+        assert_eq!(data.tile_at(0), counted(0, 5), "what is shown stays");
+        let jobs = pages(&data.plan());
+        assert!(jobs.contains(&(ListKind::Children, 0)), "{place:?}");
+        items_as_they_are(&mut data, &jobs);
+        let tiles = [(0, 6), (1, 5), (2, 4)].map(|(id, count)| counted(id, count));
+        data.answered(
+            (1, 0),
+            ListKind::Children,
+            0,
+            answer(3, tiles.clone().into()),
+        );
+        data.follow_up();
+        assert_eq!(data.tiles(0, 3), tiles, "{place:?}");
+        assert!(data.state.tiles_version > version);
+        assert!(!data.state.may_have_changed, "{place:?}");
+        assert!(data.plan().is_empty(), "read once");
+    }
+}
+
+#[test]
+fn a_burst_of_changes_costs_one_read_of_the_children_out_and_one_after_it() {
+    for place in WITH_CHILDREN {
+        let mut data = with_children(place, 3);
+        let mut reads = 0;
+        let mut read = |data: &mut Data| {
+            let jobs = pages(&data.plan());
+            reads += jobs.iter().filter(|j| j.0 == ListKind::Children).count();
+            items_as_they_are(data, &jobs);
+        };
+        for _ in 0..30 {
+            item_changed(&mut data);
+            read(&mut data);
+        }
+        let tiles: Vec<Tile> = (0..3).map(|id| counted(id, 5)).collect();
+        for _ in 0..2 {
+            data.answered((1, 0), ListKind::Children, 0, answer(3, tiles.clone()));
+            read(&mut data);
+        }
+        assert_eq!(reads, 2, "{place:?}");
+        assert!(data.children.in_flight.is_empty());
+    }
+}
+
+#[test]
+fn a_child_added_gone_or_moved_or_a_failed_read_leaves_the_tiles_and_may_have_changed() {
+    let counted = |ids: &[i64]| ids.iter().map(|id| counted(*id, 6)).collect::<Vec<_>>();
+    for answered in [
+        answer(4, counted(&[0, 1, 2, 3])),
+        answer(2, counted(&[0, 2])),
+        answer(3, counted(&[1, 0, 2])),
+        no_answer(),
+    ] {
+        let mut data = with_children(Place::Tags, 3);
+        let before = data.tiles(0, 3);
+        item_changed(&mut data);
+        assert_eq!(pages(&data.plan()), [(ListKind::Children, 0)]);
+        data.answered((1, 0), ListKind::Children, 0, answered);
+        assert!(data.state.may_have_changed);
+        assert_eq!(data.tiles(0, 3), before);
+        assert!(data.plan().is_empty(), "not asked for in a loop");
+    }
+}
+
+#[test]
+fn the_children_shown_and_beside_are_read_again_and_the_others_when_they_are_shown() {
+    let mut data = with_children(Place::Collections, 500);
+    item_changed(&mut data);
+    let both = [(ListKind::Children, 0), (ListKind::Children, 1)];
+    assert_eq!(pages(&data.plan()), both);
+    for at in [0, 1] {
+        let tiles = data.children.pages[&at].tiles.clone();
+        data.answered((1, 0), ListKind::Children, at, answer(500, tiles));
+    }
+    assert!(data.plan().is_empty());
+    data.shown = Some((400, 20));
+    assert_eq!(
+        pages(&data.plan()),
+        [(ListKind::Children, 4), (ListKind::Children, 3)]
+    );
+}
+
+#[test]
+fn a_reload_takes_the_children_as_they_are() {
+    let mut data = with_children(Place::Collections, 150);
+    data.shown = Some((0, 120));
+    item_changed(&mut data);
+    data.begin_generation(true);
+    data.fields = Step::Done;
+    // Two are new, at the front.
+    let read = |from: i64, to: i64| answer(152, (from..to).map(|id| counted(id - 2, 5)).collect());
+    assert_eq!(pages(&data.plan()), [(ListKind::Children, 0)]);
+    data.answered((2, 0), ListKind::Children, 0, read(0, 100));
+    assert_eq!(pages(&data.plan()), [(ListKind::Children, 1)]);
+    data.answered((2, 0), ListKind::Children, 1, read(100, 152));
+    data.follow_up();
+    assert!(!data.state.may_have_changed);
+    assert_eq!(data.tile_at(101), counted(99, 5));
+    assert!(data.plan().is_empty());
+}

@@ -11,12 +11,12 @@ A filled library can be grown in steps, a file has one length wherever it is sho
 
 ## Acceptance checks
 
-- [ ] #207: `hoard-dev fill 10 --start 10` after `fill 10` leaves 20 items; without `--start` it begins at 0. (test of the arguments, and of the pictures' numbers)
-- [ ] #248: with a file whose length by the library is 20,000 ms and by the player 19,980 ms, the total reads 0:20 in both apps, as on its tile, and seeking still ends at the player's length; the time played never reads more than the total. With no length from the library the total is the player's. (unit tests in both apps)
-- [ ] #282: a tag's name or a collection's of more than 128 characters is sent, and a refusal comes back: `Refused` for a tag, `InvalidName { TooLong }` for a collection. A decomposed name over 128 that is 128 or fewer in NFC is kept. (tests against the server)
-- [ ] #282: suggestions ask the library for a long text too, and answer none when it refuses the text.
+- [x] #207: `hoard-dev fill 10 --start 10` after `fill 10` leaves 20 items; without `--start` it begins at 0. (test of the arguments, and of the pictures' numbers)
+- [x] #248: with a file whose length by the library is 20,000 ms and by the player 19,980 ms, the total reads 0:20 in both apps, as on its tile, and seeking still ends at the player's length; the time played never reads more than the total. With no length from the library the total is the player's. (unit tests in both apps)
+- [x] #282: a tag's name or a collection's of more than 128 characters is sent, and a refusal comes back: `Refused` for a tag, `InvalidName { TooLong }` for a collection. A decomposed name over 128 that is 128 or fewer in NFC is kept. (tests against the server)
+- [x] #282: suggestions ask the library for a long text too, and answer none when it refuses the text.
 - [ ] The tests of the files touched, clippy for the crates touched and `cargo fmt --all --check` pass; CI passes on the pushed head.
-- [ ] A screenshot of each app's player with such a file, for the pull request.
+- [x] A screenshot of each app's player with such a file, for the pull request.
 
 ## Out of scope
 
@@ -47,6 +47,8 @@ Resumed 2026-12-29 in a fresh session, with `main` at dc3dbafc merged in: nothin
 How this machine is worked on: one cargo or Gradle command at a time, `CARGO_BUILD_JOBS=4` and a `timeout` on each; every process started is stopped. Gradle needs `RUSTUP_TOOLCHAIN=1.100.1-x86_64-unknown-linux-gnu`, the pinned toolchain having no Android targets here. The owner's installed app (`dev.beaw.Hoard`) and library are never touched, and `git stash` is not used. The two screenshots are the orchestrator's to take, once the rest is built.
 
 Checked by the orchestrator at 73fd3fdd: the diff is within the plan. The review (large model, one pass) has run. Of its findings, five were fixed after it. To be filed as issues: a 400 to `make_collection` does not say whether the name or the parent is refused, so a name over 128 as sent but not in NFC, into a parent that is gone, reads as too long (the plan's rule stands); GNOME's tag entry stops at 128 characters as typed. To be said in the pull request: a file whose player is a little short of the library's length ends reading 0:19 of 0:20.
+
+Shown on 2026-12-29 from a build of eef68767: 20 items after `fill 10` and `fill 10 --start 10`; both players reading 0:20 with a file the player finds 19,980 ms long, on headless Weston and on the emulator (AV1; its H.264 decoder fails). At the end GNOME reads 0:19 of 0:20 and Android 0:20. Screenshots taken. CI on eef68767 is run 52618572194, awaited.
 
 Decision record 0187 written; issues #413 and #414 filed.
 

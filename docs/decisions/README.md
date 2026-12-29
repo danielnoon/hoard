@@ -199,3 +199,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0155](0155-a-search-is-saved-from-the-row-above-its-results.md) | A search is saved from the row above its results | Accepted |
 | [0156](0156-the-trash-is-searched-as-a-place.md) | The Trash is searched as a place | Accepted |
 | [0157](0157-in-names-regular-collections-only.md) | in: names regular collections only | Accepted |
+| [0158](0158-a-saved-search-is-changed-in-the-search-entry.md) | A saved search is changed in the search entry | Accepted |

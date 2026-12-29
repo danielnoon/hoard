@@ -1221,7 +1221,7 @@ async fn a_phones_heic_is_decoded_whole_for_an_avif_and_turned_as_its_irot_says(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "encodes 12 MP twice, about five minutes each unoptimised: run by name"]
+#[ignore = "encodes 12 MP twice, a minute and a half each unoptimised on 6 threads: run by name"]
 async fn a_phones_heic_becomes_an_avif_of_its_size() {
     let scratch = Scratch::new();
     for (path, size) in [

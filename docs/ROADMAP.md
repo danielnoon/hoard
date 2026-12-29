@@ -379,7 +379,7 @@ plan. Its plan settles the design questions those issues raise with the owner fi
 - [x] `probe-gaps` (medium): the metadata and media types the probe does not read yet, a
   HEIF's own turn, and a bound on the text an item holds. Takes issues #331, #332, #333,
   #334 and #335.
-- [ ] `convert-gaps` (medium): the formats and cases the conversion does not handle yet,
+- [x] `convert-gaps` (medium): the formats and cases the conversion does not handle yet,
   its cancelling and its load. Takes issues #274, #276 and #277.
 - [ ] `names-and-queries` (medium): saved queries follow renames, and tag suggestions
   ignore accents. Its plan looks at #282 (`core-small-points`), which may share the name

@@ -118,7 +118,7 @@ Approving it cuts the slices that build it.
 - [ ] `design-gnome-search-building` (after `design-gnome-tags`): the chips builder,
   suggested values, saving a search as a collection, searching inside a smart collection,
   and whether the Trash can be searched. Takes issues #84 and #101.
-- [ ] `design-gnome-pages` (after `design-gnome-selection`): items of several pages: adding
+- [x] `design-gnome-pages` (after `design-gnome-selection`): items of several pages: adding
   files as one item, the paged viewer, the grid of an item's pages, ordering, combining
   and splitting.
 - [ ] `design-gnome-files` (after `design-gnome-pages`): attaching files to an item, a

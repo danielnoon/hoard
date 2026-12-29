@@ -1479,7 +1479,8 @@ version, its original not counted, shows none of this but Add Version….
 at the bottom start of the media, or in its place for an item of one page: a
 `GtkMenuButton` holding `versions-symbolic` and "Version 2 of 3" in tabular figures,
 tooltip "Versions". It fades with the other controls and holds them shown as they
-do, and sits above a video's or a sound's control bar with the page count.
+do. It is wherever the page count is, above a video's or a sound's control bar
+when the page count is, and on an item of one page where the page count would be.
 
 - **Its menu** (2) opens upwards: a section of the page's versions as radio items,
   the default first and then in the order they were added, each reading what tells
@@ -1487,7 +1488,8 @@ do, and sits above a video's or a sound's control bar with the page count.
   12:04 · MP4 · 310 MB" for a video, a sound by its length, format and size, and the
   default with "Default" after it in dim text. Choosing one shows it.
 - For someone who may reshape, outside the Trash, a second section: **Use as
-  Default**, unavailable while the default is shown, and **Add Version…**.
+  Default**, unavailable while the default is shown, and **Add Version…**, the last
+  only for someone who may also edit items.
 - **The version shown** takes the place of the default in the media: a picture at
   the fit the page had, a video or a sound from its start, paused. It lasts while
   the viewer stays on the page ([decision
@@ -1537,11 +1539,14 @@ each, in the menu's order.
   library refuses fails as any refused file does; one of another kind fails with
   "Couldn't be added: a version of a picture must be a picture" (a video, a sound,
   an animation alike).
-- A page that holds as many versions as it can has Add Version… unavailable, with
-  the tooltip "This page holds as many versions as it can".
+- A page that holds as many versions as it can, those still being read counted, has
+  Add Version… unavailable, with the tooltip "This page holds as many versions as it
+  can"; when the library is the one to find it full, the row fails with those words.
 
-**What follows.** Each acts at once, with a toast, Undo (Ctrl+Z) and no timeout, as
-[an item's action](#what-follows) has:
+**What follows.** Each acts at once, with a toast, Undo and no timeout, as
+[a selection's toast](#what-follows-a-selections-action) is. Ctrl+Z is that Undo
+with the focus on the media, the header or anywhere in the details but a text
+field, here and for [an attachment removed](#attachments):
 
 | Action | Toast | Undo |
 |---|---|---|
@@ -1597,9 +1602,9 @@ only when the item has attachments, without the button. It is an
   with neither, "Attachments" stands alone with its button. An item of one page has
   one group.
 - **Changing the kind** acts at once and shows no toast. To Subtitles or Cover makes
-  the file the shown page's; to another kind, the item's. Cover is offered only
-  while the page shown is a sound, and making a file the cover of a sound that has
-  one makes the earlier cover Other.
+  the file the shown page's; to another kind, the item's. Subtitles is offered only
+  while the page shown is a video or a sound and Cover only while it is a sound;
+  making a file the cover of a sound that has one makes the earlier cover Other.
 - A subtitles file the library cannot read (7) keeps its row, with
   `dialog-warning-symbolic` at its end and the subtitle "Subtitles · Can't be
   played"; it is still opened, saved, renamed and removed.
@@ -1613,8 +1618,11 @@ every file is offered).
   adds items, as everywhere.
 - They are files being added, in the upload list: a row reads "Attached to
   “Night Drive”" when it is the item's, and its click shows the item with the
-  details open. The section gains the row when the file is sent; nothing waits to be
-  read.
+  details open. The section gains the rows when the files chosen together are sent
+  and the library has taken them; nothing waits to be read.
+- When the batch has finished its toast is "2 files attached" or "1 version added",
+  beside what else it added ("10 items added, 2 files attached"), by the rules of
+  [When a batch has finished](#when-a-batch-has-finished).
 - The kind is the one [interaction.md](interaction.md#attachments) guesses. A
   folder is not attached: one chosen or dropped is passed over, and a toast says
   "Folders can't be attached".
@@ -1628,14 +1636,16 @@ every file is offered).
 Undo puts the row back as it was. Nothing says that the library keeps the file for
 30 days: once the toast is gone there is no way back in the app. When removing
 fails the row returns and the toast is "Couldn't remove “film.en.srt”" for five
-seconds; when an Undo comes after the 30 days, "“film.en.srt” is gone".
+seconds; when an Undo comes after the 30 days, "“film.en.srt” is gone". Removing a
+sound's cover brings back the one its file carried, when the item still has it.
 
 **Subtitles** ([files-subtitles](mockups/gnome/files-subtitles.png)). The player's
 Subtitles button shows when the page has a track of its own or an attached one the
 library can read ([decision 0138](../decisions/0138-attached-subtitles-play.md)).
-Its menu is Off, the file's own tracks (1), then a section of the attached ones (2),
-each by its language, "English", or by the file's name without its ending when no
-language is known; two of one language add the name, "English (film.en)". The
+Its menu is Off, the file's own tracks (1), then a section headed "Attached" with
+the attached ones (2), each by its language, "English", or by the file's name
+without its ending when no language is known; one whose language another entry of
+the menu has, the file's own tracks included, adds the name, "English (film.en)". The
 choice is `player.subtitles` as before and starts Off on each page. One attached
 while the page plays joins the menu without stopping it; removing the one that
 shows turns subtitles Off.
@@ -2959,7 +2969,9 @@ makes nothing in the library.
 
 ### Drop and paste
 
-- **Drop:** one `GtkDropTarget` over the whole window, the viewer included, for files
+- **Drop:** one `GtkDropTarget` over the whole window, the viewer included (but, as
+  designed and not built, the viewer's details, where a drop
+  [attaches](#attachments)), for files
   and folders dragged in from outside the app. While such a drag is over the window an
   overlay covers it ([add-drop](mockups/gnome/add-drop.png)): `upload-symbolic` and
   "Drop to Add 12 Files", or "Drop to Add" when the count is not known. Dropping adds
@@ -2969,7 +2981,8 @@ makes nothing in the library.
   GNOME's Screenshot names its files, "Pasted Image 2026-12-16 14-03-22.png" (owner,
   2026-12-16). Text on the clipboard does nothing in M2.
 - An open dialog takes neither, except Add With Options, which gathers what is dropped
-  or pasted onto it.
+  or pasted onto it, and, as designed, [Add Version](#versions), which takes one
+  dropped file as its file.
 
 ### Where they go
 

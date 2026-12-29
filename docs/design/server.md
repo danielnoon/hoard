@@ -1941,19 +1941,31 @@ its uploads: look, claim, pin, adopt, one write. No match is looked for, and no 
 judges the file.
 
 - **The kind**, when none is given, is guessed from the upload's name and first
-  bytes: SubRip, WebVTT, ASS and SSA are `subtitles`; a PNG, JPEG or WebP given with a
-  `page` that is a sound is `cover`; LRC is `lyrics`; `text/plain` and Markdown are
-  `notes`; the rest is `other`.
-- **The page.** `subtitles` and `cover` need `page`, a page of the item, a video or a
-  sound for subtitles and a sound for a cover, else `invalid_request`. The other kinds
-  take none, and one given is dropped.
+  bytes: SubRip, WebVTT and ASS (with SSA, its older form) given with a `page` that
+  is a video or a sound are `subtitles`; a PNG, JPEG or WebP given with a `page` that
+  is a sound is `cover`; LRC is `lyrics`; `text/plain` and Markdown are `notes`; the
+  rest is `other`. A guess never refuses a file: subtitles or a picture given with no
+  such page are `other`.
+- **The page.** A kind that is given as `subtitles` or `cover` needs `page`, a page
+  of the item, a video or a sound for subtitles and a sound for a cover, else
+  `invalid_request`. The other kinds take none, and one given is dropped.
+- A processing item takes attachments as a ready one does, and no `items_changed`
+  names it.
 - **Subtitles are read once**, in the request: a file of at most
   `hoard_api::SUBTITLES_BYTES` (not under 4 MiB) that parses as SubRip, WebVTT, ASS
   or SSA is `playable`. `language` is the tag before the name's ending when it is a
   language's ("film.en.srt", "film.pt-BR.vtt"), else null.
 - **A cover** given to a page that has one makes the earlier one `other` with no
-  page, in the same write, and the `thumbnails` job makes the page's thumbnails from
-  the new cover.
+  page, in the same write. An attachment says `embedded`, whether the probe saved it
+  from the page's own file, and keeps the page it came from beside.
+- **A sound's thumbnails follow its cover.** They are made from the page's `cover`
+  attachment and addressed by that attachment's blob, so a new cover has new
+  addresses and the bytes at an address still never change ([Media](#media)). A
+  sound with no cover has none. A page's read says `thumbnail`, the blob its
+  thumbnails are addressed by, and a grid's answer follows the first page's.
+- **What is in a library already:** the building slice gives each `cover` there is
+  the first page that is a sound, marks it `embedded`, and saves the embedded covers
+  of the other sound pages.
 - It answers 201 with the attachments made, as the item's read gives them, sets the
   item's changed date and changed by, and publishes `items_changed` with the
   caller's device. An item in the Trash takes none (`invalid_request`); more than
@@ -1968,17 +1980,25 @@ changed date and publishes `items_changed`.
 
 **Removing one.** `DELETE /api/items/{id}/attachments/{attachment}` (`edit_items`;
 operation `remove_attachment`) answers 204. The attachment is marked removed with
-the time: it is in no read, its bytes are no longer served, and when it was a cover
-the page's thumbnails are made again from what the file carries, or dropped.
+the time: it is in no read and its bytes are no longer served. When it was a cover,
+or when a `PATCH` makes a cover another kind, the page's `embedded` attachment, if
+it is still the item's, is its cover again, and the page's thumbnails follow.
 
 - `POST /api/items/{id}/attachments/{attachment}/restore` (`edit_items`; operation
   `restore_attachment`) puts it back as it was and answers it. A cover comes back
-  as `other` when the page has a cover since. One that has been purged is 410,
-  `gone`.
-- The `purge` job deletes an attachment removed more than
-  `hoard_api::ATTACHMENT_KEPT` (30 days) ago, and its blob when nothing else refers
-  to it; purging an item deletes its removed attachments with it.
+  as `other` when the page has a cover since. One whose page is no longer the
+  item's, split out or moved to the Trash since, comes back as `other`, the item's.
+  One that has been deleted is 404. An item at `ITEM_ATTACHMENTS` answers
+  `too_many_attachments`.
+- A removed attachment stays with its item whatever becomes of its page: no split
+  and no combine moves or copies it.
+- The daily `reconcile` job deletes an attachment removed more than
+  `hoard_api::ATTACHMENT_KEPT` (30 days) ago, as it deletes a refused item's record,
+  and its blob when nothing else refers to it; purging an item deletes its removed
+  attachments with it.
 - Both set the changed date and publish `items_changed`.
+- An item in the Trash takes no change to its attachments: `PATCH`, `DELETE` and
+  `restore` are `invalid_request` there, as attaching is.
 
 **A subtitle track.** `GET /api/items/{id}/attachments/{attachment}/track` (`view`;
 operation `subtitle_track`) answers a `playable` attachment as WebVTT, `text/vtt`,
@@ -1990,6 +2010,14 @@ slice's, which measures it. Any other attachment is 404.
 page, and `rejoin` moves them back; combining copies a page's attachments with the
 page, referring to the same blobs, and `uncombine` deletes those copies with the
 pages. The item's own attachments are never moved or copied.
+
+- **An undo deletes nothing that was added since.** `rejoin` and `rejoin_version`
+  pass over an item that has gained an attachment or a version since it was made,
+  as they pass over one whose pages changed. `uncombine` leaves in the item a copied
+  page that has gained a version or an attachment since, with the pages it leaves
+  for other reasons.
+- `ITEM_ATTACHMENTS` bounds what is attached by hand. A split, a combine and their
+  undos are not refused by it, and an item past it takes no more by hand.
 
 **What an item's read says of a version** is what it says today, with `added`, when
 the version joined. `hoard_api::PAGE_VERSIONS` (not under 32) is the most a page
@@ -2017,9 +2045,17 @@ through the commit's steps.
   `{"state": "pending"}`, `{"state": "joined"}`, or 410 with the reason as its code,
   kept for 30 days, as [a page's state](#pages) is.
 - `converting` carries `version` beside `item` and `page`.
-- An item in the Trash, a page that is pending and a page at `PAGE_VERSIONS`,
-  pending versions counted, take none: `invalid_request`, `invalid_request` and
-  `too_many_versions` (409).
+- An item in the Trash, a processing item, a page that is pending and a page at
+  `PAGE_VERSIONS`, pending versions counted, take none: `invalid_request` for the
+  first three and `too_many_versions` (409). No match is looked for.
+- **A pending version stays with its page.** When the page is split out or moved to
+  the Trash before the version is ready, the version joins it there, and the write
+  sets that item's changed date; `version_state` then answers `{"state": "joined",
+  "item": id, "page": id}`, naming where, as it does for every joined version. A
+  combine copies no pending version. An item moved to the Trash meanwhile still
+  takes its pending versions when they are ready; one purged takes them with it.
+- A page's read says `pending_versions`, how many, so that a client can tell a page
+  that is full.
 
 **Setting the default.** `PUT /api/items/{id}/pages/{page}/default` (`reshape`;
 operation `set_default_version`) takes `{"version": id}`, a version of the page that
@@ -2027,15 +2063,16 @@ is not its original and not pending, and answers 200 with `{"previous": id}`, th
 default it replaced, which is what an undo sends back. When the page is the item's
 first, the item's kind, its duration and what a grid answers of it follow, and its
 measures are the new default's. It sets the changed date and publishes
-`items_changed`. A version that is not the page's is 404; the original is
-`invalid_request`.
+`items_changed`. A version that is not the page's is 404; the original, and an item
+in the Trash, are `invalid_request`.
 
 **A version to the Trash.** `POST
 /api/items/{id}/pages/{page}/versions/{version}/trash` (`reshape`; operation
 `trash_version`) moves the version into a new item made in the Trash: one page
 holding that version as its default, and otherwise what [a split](#pages) gives a
-new item. The default while the page has another version that is not the original,
-the original, a pending version and an item in the Trash are `invalid_request`. It
+new item. The page's default, its original, a pending version and an item in the
+Trash are `invalid_request`: a default never leaves its page, so every page keeps
+one, and a page's only version leaves as [the page](#pages). It
 answers 200 with `{"item": id}` and publishes `items_changed` for both items.
 
 - **Its undo** is `POST /api/items/{id}/pages/{page}/versions/rejoin` (`reshape`;

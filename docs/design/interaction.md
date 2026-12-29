@@ -613,12 +613,13 @@ the core is in [server.md](server.md#attachments-and-versions) and
   ([decision 0137](../decisions/0137-attachments-are-managed-in-the-details.md)):
   each with its kind, its name and its size.
 - **Attaching** is choosing files, or dropping them on that section. They are files
-  being added and show in the upload list; each is the item's as soon as it is sent,
-  with no waiting to be read. Nothing is refused for what it is, and no match with
-  a file the library holds is looked for.
+  being added and show in the upload list; they are the item's once the files given
+  together are sent and the library has taken them, with no waiting to be read.
+  Nothing is refused for what it is, and no match with a file the library holds is
+  looked for.
 - **The kind is guessed** from the file and can be changed afterwards: a SubRip,
-  WebVTT or ASS file is subtitles; a picture attached while a sound is shown is that
-  sound's cover; an LRC file is lyrics; plain text and Markdown are notes; the rest is
+  WebVTT or ASS file attached while a video or a sound is shown is that page's
+  subtitles; a picture attached while a sound is shown is that sound's cover; an LRC file is lyrics; plain text and Markdown are notes; the rest is
   other.
 - **Whose.** In an item of several pages, subtitles and a cover are for the page
   shown when they are attached, and the list shows that page's with the item's
@@ -634,12 +635,13 @@ the core is in [server.md](server.md#attachments-and-versions) and
 - **A cover** is drawn for its sound wherever the sound's picture is: in the
   viewer, on its tile, in the grid of pages. A sound has one: attaching another
   makes the earlier one an other file of the item, and removing it brings back the
-  one the file carries, when it carries one.
+  one the file carried, when the item still has it.
 - **Removing acts at once and can be undone**
   ([decision 0139](../decisions/0139-a-removed-attachment-is-kept-thirty-days.md)):
   the row goes, a message names the file and offers Undo, by the rules of
   [Undo](#a-selection). The library keeps a removed attachment for 30 days, in which
-  only that Undo reaches it, and then deletes it.
+  only that Undo reaches it, and then deletes it. An attachment whose page has left
+  the item meanwhile comes back as the item's.
 - **Changes elsewhere** show in place, as any change to an item does.
 
 ### A page's versions
@@ -685,8 +687,9 @@ The rules every app shares for a page that has more than one
 - **A version leaves by the Trash**
   ([decision 0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)): it
   becomes an item of its own in the Trash, as [a page does](#an-item-of-several-pages),
-  with Undo. The default cannot be moved there while the page has another version:
-  another is made the default first. The original goes only with its page.
+  with Undo. The default is never moved there: another version is made the default
+  first, and a page's only version leaves as the page. The original goes only with
+  its page.
 - **Rotate and crop** make a version and make it the default
   (`design-gnome-image-edits`).
 
@@ -764,7 +767,7 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Details | Reading and editing what an item carries | Read, and editing tags, the title, the description and field values: M2. Filing into collections: M3 | Read: M2. Edit: M4 | Read, and editing tags, the title, the description and field values: M3. Filing into collections: M4 |
 | Adding | Getting files into the library | Choosers for files and folders, drop, paste, options, the upload list: M2. By address, several files as one item: M3 | Share to Hoard, pick files, by address, the upload list: M4 | Pickers for files and folders, drop, paste, options, the upload list: M3. By address, several files as one item: M4 |
 | Selection | Acting on many items ([A selection](#a-selection)) | A mode with an action bar: M3 ([gnome-screens.md](gnome-screens.md#selecting)) | Long press starts it: M4 | M4 |
-| Reshaping | Combining items into one, ordering and splitting an item's pages, adding pages, attaching a file, adding a version | Combining from a selection; pages from the grid of an item's pages ([An item of several pages](#an-item-of-several-pages)); [attachments](#attachments) from the details, [versions](#a-pages-versions) from the viewer and the details: M3 | M4 | M4 |
+| Reshaping | Combining items into one, ordering and splitting an item's pages, adding pages, adding a version; with it, attaching a file, which needs only the right to edit items | Combining from a selection; pages from the grid of an item's pages ([An item of several pages](#an-item-of-several-pages)); [attachments](#attachments) from the details, [versions](#a-pages-versions) from the viewer and the details: M3 | M4 | M4 |
 | Triage | Emptying the Inbox | Marking one item triaged, from the viewer and the grid: M2. Over a selection: M3 | M4 | Marking one item triaged: M3. Over a selection: M4 |
 | Trash | Moving to it; restoring; deleting for good, one item or all of it (admin) | One item at a time, and Empty: M2. Over a selection: M3 | M4 | One item at a time, and Empty: M3. Over a selection: M4 |
 | Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Renaming, moving, ordering, deleting, drag and drop, smart collections: M3 ([below](#collections-and-the-tag-manager)) | M4 | New collection: M3. The rest: M4 |

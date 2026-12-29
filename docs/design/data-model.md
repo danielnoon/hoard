@@ -17,7 +17,7 @@ Item
 │           └── Version ──▶ Blob
 └── attachments
     └── Attachment (subtitles | cover | lyrics | notes | other) ──▶ Blob
-        (subtitles and a cover name the page they are for)
+        (designed, not built: subtitles and a cover name the page they are for)
 ```
 
 - A typical item has one page with one version.
@@ -79,12 +79,15 @@ built, except a sound's embedded cover, which the probe saves today as the item'
   attachment of either kind names the page it is for, a video's or a sound's
   subtitles and a sound's cover. Lyrics, notes and other files are the item's and
   name no page. A page has at most one cover: a second makes the first an `other`
-  attachment of the item. An embedded cover is saved for each page that is a sound,
+  attachment of the item, and when a cover is removed the one the page's file
+  carried, if the item still has it, is the cover again. A sound's thumbnail is its
+  cover's. An embedded cover is saved for each page that is a sound,
   not for the first alone.
 - **A page's attachments go where the page goes.** Split out or moved to the Trash,
   a page takes its subtitles and its cover into the new item; a page copied by a
   combine has them copied with it, referring to the same blobs. The item's own
-  attachments stay with the item, a combined one's with the item in the Trash.
+  attachments stay with the item, a combined one's with the item in the Trash. An
+  undo of a split or a combine deletes nothing attached or added since.
 - **A removed attachment is kept for 30 days**
   ([decision 0139](../decisions/0139-a-removed-attachment-is-kept-thirty-days.md)):
   it is no longer the item's, nothing lists it, and it can be put back; then it is
@@ -105,8 +108,9 @@ built, except a sound's embedded cover, which the probe saves today as the item'
 - **A version leaves its page through the Trash**
   ([decision 0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)): it
   is moved into a new item made in the Trash, as [a page](#adding-and-reshaping) is,
-  with what a split gives a new item. The default does not leave while the page has
-  another version that is not the original; the original leaves only with its page.
+  with what a split gives a new item. The default never leaves its page, so a page
+  always has one: another version is made the default first, and a page's only
+  version leaves as the page. The original leaves only with its page.
 - A page holds at most a number of versions the library sets, not under 32, and an
   item at most a number of attachments, not under 100.
 

@@ -12,10 +12,10 @@ of capabilities; operations check capabilities, never role names. A capability i
 | Capability | Covers | Viewer | Editor | Admin |
 |---|---|---|---|---|
 | `view` | Browse, search, view, play slideshows | yes | yes | yes |
-| `edit_items` | Add items; tag; file into collections; edit fields | | yes | yes |
+| `edit_items` | Add items; tag; file into collections; edit fields; attach files to an item, rename and remove them | | yes | yes |
 | `create_tags_and_collections` | Create tags and collections | | yes | yes |
 | `triage` | Mark triaged; mark sensitive; move to Trash; restore, and so see the Trash | | yes | yes |
-| `reshape` | Combine and split items; put an item's pages in order, add pages to it (with `edit_items`, as adding any file) and move a page to the Trash; rotate and crop | | yes | yes |
+| `reshape` | Combine and split items; put an item's pages in order, add pages to it (with `edit_items`, as adding any file) and move a page to the Trash; add a version to a page (with `edit_items`), change its default and move a version to the Trash; rotate and crop | | yes | yes |
 | `arrange_collections` | Rename, move, reorder and delete collections; change a smart collection's query (owner's choice, 2026-12-09) | | yes | yes |
 | `manage_tags` | Rename, move, merge or delete tags | | | yes |
 | `define_fields` | Define custom fields | | | yes |

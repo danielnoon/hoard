@@ -1209,6 +1209,10 @@ library is in [server.md](server.md#attachments-and-versions).
 ```rust
 pub enum AttachmentKind { Subtitles, Cover, Lyrics, Notes, Other }
 
+/// `hoard_api::PAGE_VERSIONS` and `ITEM_ATTACHMENTS`, as `item_pages()` is.
+pub fn page_versions() -> u32;
+pub fn item_attachments() -> u32;
+
 pub struct ViewerAttachment {
     pub id: String,
     pub kind: AttachmentKind,
@@ -1226,9 +1230,12 @@ pub struct ViewerAttachment {
 
 pub struct ViewerSubtitle {
     pub attachment: String,
-    /// The language, the file's name without its ending when none is known, and the
-    /// name beside the language when two of the page's share one.
-    pub label: String,
+    /// The language's name in the app's language, when one is known.
+    pub language: Option<String>,
+    /// The file's name without its ending. The app's label is the language, this
+    /// name when there is none, and both when another entry of its menu, one of the
+    /// file's own tracks included, has the language.
+    pub name: String,
     /// The track as WebVTT.
     pub request: HttpRequest,
 }
@@ -1254,8 +1261,10 @@ pub struct ViewerPage {
     pub versions: Vec<ViewerVersion>,
     /// The position in `versions` of the one shown; 0 unless `show_version` chose.
     pub version: u32,
-    /// Attached subtitles the library can read, after which the app lists the
-    /// tracks the file carries first.
+    /// Versions added and not yet joined, which count towards `page_versions()`.
+    pub pending_versions: u32,
+    /// Attached subtitles the library can read. The app lists them after the
+    /// tracks the file itself carries.
     pub subtitles: Vec<ViewerSubtitle>,
     pub cover: Option<ViewerAttachment>,
 }
@@ -1316,10 +1325,12 @@ pub enum FileError {
     NoAnswer,
     NotAllowed,
     /// The item, the page, the version or the attachment is gone, or the item is
-    /// in the Trash. For an undo of a removal: the 30 days have passed.
+    /// in the Trash. For an undo of a removal: the 30 days have passed. For
+    /// `trash_version`: the version is the page's default.
     Gone,
     /// A name that is empty, too long or holds a slash; a cover for a page that is
-    /// not a sound. Found before anything is sent.
+    /// not a sound; subtitles for a page that is a picture. Found before anything
+    /// is sent.
     NotValid,
     TooMany,
     Failed,
@@ -1346,7 +1357,10 @@ pub enum UploadState {
 ```
 
 - Files attached are committed together by `POST /api/items/{id}/attachments` when
-  the last is sent, and are attached when it answers.
+  the last is sent, and are attached when it answers. The list gives no kind: the
+  library guesses, and never refuses a file for it.
+- The batch's event carries how many files were attached and how many versions
+  added, beside its items and pages.
 - A version is added when it has joined (an `items_changed` for the item, then the
   item read) or failed by `version_refused`, whose `wrong_kind` is a new
   `UploadFailure`; a list that missed its notices asks `GET

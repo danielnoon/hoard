@@ -269,13 +269,14 @@ Built from `design-gnome-files`
   made from it, an embedded cover saved for every page that is a sound, and the limit
   on an item's attachments.
 - [ ] `remove-attachments` (medium; after `attach-files`): removing an attachment,
-  putting it back, and the `purge` job deleting one removed 30 days ago
+  putting it back, and the daily `reconcile` job deleting one removed 30 days ago
   ([decision 0139](decisions/0139-a-removed-attachment-is-kept-thirty-days.md)).
 - [ ] `subtitle-tracks` (medium; after `remove-attachments`): the library reads
   SubRip, WebVTT and ASS, marks an attachment playable with its language, and serves
   it as WebVTT. Whatever reads the formats is asked of the owner as a dependency.
 - [ ] `page-attachments` (medium; after `subtitle-tracks`): a page's subtitles and
-  cover go with it through a split, a rejoin, a combine and its undo.
+  cover go with it through a split, a rejoin, a combine and its undo, and no undo
+  deletes what was attached or added since.
 - [ ] `add-version` (large; after `page-attachments`): `POST
   /api/items/{id}/pages/{page}/versions`, a version pending until it is read,
   converted and thumbnailed, joining as an alternate or as the default, refused by
@@ -293,11 +294,13 @@ Built from `design-gnome-files`
   shown and `show_version`, the default's change and a version to the Trash, each
   with its undo.
 - [ ] `vm-upload-files` (medium; after `vm-versions`): the upload list attaches files
-  and adds a version, with a version's wait until it joins and its refusals.
+  and adds a version, with a version's wait until it joins and its refusals, the
+  batch's counts of both, and `ItemViewer::open_at` for Show on their rows.
 - [ ] `gnome-attachments` (medium; after `vm-upload-files`): Attachments in the
   details, in the pane and the sheet: rows, the row's menu, Add Attachment, the drop
   on the details, the two groups of an item of several pages, Remove with its toast
-  and Undo; and a sound's cover in the viewer. Takes issue #336.
+  and Undo, "Attached to" in the upload progress and the batch's toast; and a
+  sound's cover in the viewer. Takes issue #336.
 - [ ] `gnome-subtitles` (large; after `gnome-attachments`): attached subtitles in the
   player's Subtitles menu. Large because it first finds how the player takes a
   track from a second address while it plays

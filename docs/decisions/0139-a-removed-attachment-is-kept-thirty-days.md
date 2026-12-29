@@ -13,7 +13,7 @@ that destroys away from an editor.
 
 The owner chose the recommended option on 2026-12-28: Remove acts at once, with a
 toast and Undo. The library keeps a removed attachment for 30 days, as it keeps a
-refused item's record, and then purges it.
+refused item's record, and then deletes it.
 
 Over a question that deletes for good, which gives an editor an action that destroys;
 and over removing being an admin's alone.

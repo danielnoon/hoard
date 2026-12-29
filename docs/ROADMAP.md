@@ -263,7 +263,7 @@ plan. Its plan settles the design questions those issues raise with the owner fi
 - [x] `server-jobs-and-store` (large): a job whose last write keeps failing ends, a long
   adopt does not stall commits, and no purge batch outlives the database. Takes issues
   #197, #264 and #265.
-- [ ] `server-tests` (medium): job tests on the manual clock, a seam for ffprobe, and the
+- [x] `server-tests` (medium): job tests on the manual clock, a seam for ffprobe, and the
   idle-connection test that fails now and then. Takes issues #219, #273 and #304.
 - [ ] `probe-and-convert` (medium): the metadata and the formats the probe and the
   conversion do not handle yet, and a bound on what a file may fill. Takes issues #274,

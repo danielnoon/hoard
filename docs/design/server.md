@@ -1683,9 +1683,10 @@ Its body is `of`, a selection, and exactly one change:
 - **Its notice** is `items_changed` with the caller's device, split by `hidden` as
   every notice is. A notice names at most 500 items; a change of more is announced
   with `many` ([Events](#events)).
-- **Room for more.** Filing into a collection (`design-gnome-collections`) is a
-  further change of this operation, with the capability its single operation needs. A
-  caller is checked for the capability of the change it sends and no other.
+- **Room for more.** Filing into a collection is a further change of this operation
+  ([Collections](#arranging-and-filing-many)), with the capability its single
+  operation needs. A caller is checked for the capability of the change it sends and
+  no other.
 - **Budget.** The slice that builds it measures a change of 100,000 items in a library
   of 1,000,000, by `items` and by `all`, with its answer, on the owner's desktop, and
   writes the figures and the budget here. One write of that size holds every other
@@ -1857,6 +1858,46 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   compared before and after; only then are the item's changed date and changed by set
   and `items_changed` published, with the device.
 
+#### Managing tags
+
+Designed by `design-gnome-tags` on 2026-12-28 for [interaction.md](interaction.md#tags),
+and **not built**: the slices that build it write the exact schemas here and measure
+it. Everything above this heading under Tags is built, and changes only where this
+says so.
+
+| Operation | Requires | Answers |
+|---|---|---|
+| `GET /api/tags?text=` | `view` | A range, by `offset` and `limit` as the list of children, of the tags anywhere in the tree with a name or alias that matches the text as [suggestions](#tags) match it, in name order, each as a tag of a list with its `path` and, when an alias matched and the name did not, that `alias`. `text` and `parent` together, and a text over 128 characters, are `invalid_request`; blank text is an empty range |
+| `PATCH /api/tags` (`move_tags`) | `manage_tags` | Body `{"tags": [id, …], "parent": id or null}`: moves them under `parent`, or to the root, all or none. A tag named that is beneath another tag named moves with that one and is not moved itself. 200 with `was`: `[{"id": …, "parent": …}, …]`, the tags whose parent changed, each with the one it had. Or body `{"restore": was}`, which puts each back. A parent that is one of them, beneath one of them or no tag, and a `restore` that would put a tag under itself or a tag beneath it, are `invalid_request`; a tag named that is none, for `restore` too, and a parent of a `restore` that is gone, are `not_found` with nothing applied |
+| `POST /api/tags/merge` (`merge_tags`) | `manage_tags` | Body `{"tags": [id, …], "into": id}`: merges each into `into` as [data-model.md](data-model.md#tags) says, in one write. 200 with the `Tag` merged into. `into` among `tags`, or beneath one of them, is `invalid_request`; a tag that is none is `not_found` with nothing applied |
+| `POST /api/tags/delete` (`delete_tags`) | `manage_tags` | Body `{"tags": [id, …], "if_unused": bool}`: deletes each as `DELETE /api/tags/{id}` deletes one, in one write; the children of a deleted tag move to its nearest ancestor that is not deleted, or the root. 204. An ID that is no tag is passed over. With `if_unused`, when any of them is carried by an item or holds a tag that is not itself named, nothing is deleted and the answer is 409 `tags_in_use`, a new code, with `items` (the distinct untrashed, ready items the caller sees that carry one of them itself), `more` (whether other items carry one: trashed, processing or hidden) and `children` (the tags directly beneath them that are not named) |
+
+- **At most `hoard_api::SELECTION_IDS` tags** to a request, and more is
+  `invalid_request`.
+- **A `Tag` also answers** `own_item_count`, the untrashed, ready items the caller
+  sees that carry the tag itself; `in_use`, whether any item at all carries it,
+  trashed, processing and hidden ones included; and `child_count`, the tags directly
+  beneath it. A tag of a list answers `child_count` too, for a tree's expander.
+- **`name_taken` says who has the name**, from `POST /api/tags` and `PATCH
+  /api/tags/{id}`: `taken_by`, `{"id": …, "name": …, "alias": …, "path": […]}`, the tag, the
+  alias when the name is one of its aliases and not its name, and its path from the
+  root as a `Tag` answers it; with `field`, `name` or
+  the alias refused.
+- **A merge's pairs.** An item that carries both tags keeps the pair of `into` as it
+  is. Any other pair moves to `into` with who added it and when. Every item whose
+  pairs changed has its changed date and changed by set.
+- **A merge's names.** The merged tag's name and aliases become aliases of `into`;
+  the one namespace has no clash to refuse, since they were the merged tag's.
+- **Announced.** Each publishes `tags_changed` once when its write commits; a merge
+  and a deletion that took a tag off items publish `items_changed` too, `many` above
+  500, with the tags among its places.
+- **Budget.** The building slice measures a merge and a deletion of a tag that
+  100,000 items carry, in a library of 1,000,000, a `?text=` range over 10,000
+  tags, and a top level of 10,000 tags read whole with its counts, which the tag
+  manager does ([core.md](core.md#tags)), and writes the figures here. Where the
+  last takes more than a second, the slice returns to the owner before building on
+  it.
+
 ### Collections
 
 Built by `collections`. A collection's name is unique among its siblings, compared as tag
@@ -1936,6 +1977,88 @@ levels of a path in a query's `in:`; a smart collection has no children
   collection or any collection beneath it, which [a search](#search) compiles a scope
   to; `collections::subtree` reads the IDs of a collection and every one beneath it,
   which a search resolves an `in:` term to.
+
+#### Arranging, and filing many
+
+Designed by `design-gnome-collections` on 2026-12-28 for
+[interaction.md](interaction.md#collections), and **not built**: the slices that build
+it write the exact schemas here and measure it. Everything above this heading is
+built, and changes only where this says so.
+
+**Filing a selection** is three more changes of `PATCH /api/items`
+([Many items at once](#many-items-at-once)), one to a request like the others, each
+needing `edit_items`:
+
+| Change | Does | Answers, with `count` and `changed` |
+|---|---|---|
+| `file`, `{"into": id, "out_of": id, "before": item, "order": grid}`, the last three optional | Adds every item of the selection that is not in the regular collection `into` to it: at its end, or before its item `before`. They are added in the order a grid has them: for `all` the selection's own, for `items` the grid `order` names (`{"in": …, "sort": …}`, as `all` names one), which is the grid the selection was made in. An item that grid does not hold comes after those it holds, by its ID; a random sort promises no order; `items` with no `order` are added in the order given. With `out_of`, in the same write, takes out of that regular collection every item of the selection that is in it, whether or not it was added | `added`, the IDs it added; with `out_of`, `taken`: `[{"item": …, "position": …}, …]`, the items it took out, each with the position it had there. `changed` is every item of either |
+| `unfile`, `{"out_of": id}` | Takes every item of the selection that is in the regular collection out of it | `taken`, as above |
+| `refile`, with no `of`: `{"put": {"collection": id, "was": […]}, "take": {"collection": id, "items": [id, …]}}`, either part or both | The undo of the two above and of a reorder. `put` gives each item of `was` (`[{"item": …, "position": …}, …]`) the position it names in that collection, filing it there when it is not in it; `take` takes the items named out of the other. One write. Between them the parts name at most `hoard_api::SELECTION_IDS` distinct items | |
+
+- **A position** is the collection's own (`collection_items.position`), an integer a
+  client hands back as it was given and never reads. Put back, an item sits where it
+  sat among those that have not moved since; two items with one position are ordered
+  by their IDs, as the order's rule for ties has it.
+- **What a reorder answers** is every item whose position the write changed: the
+  items moved, and any the [order's rule](#collections) renumbered to make room for
+  them, each with the position it had. Putting each of them back restores the order
+  exactly, which the moved items' positions alone would not after a renumbering.
+- **Undo.** Of `file` without `out_of`: `refile` with `take` of `into` and `added`.
+  Of `file` with `out_of`: the same, and `put` of `out_of` and `taken`, so an item
+  that was already in `into` stays there. Of `unfile`: `refile` with `put`.
+- **Refused:** `into`, `out_of` or a collection of a `refile` that is no collection is
+  `not_found`, with nothing applied, so an Undo after a collection was deleted fails
+  whole; one that is
+  smart, `into` and `out_of` the same, a `before` that is not in `into`, and a
+  `refile` with neither part, are `invalid_request`.
+- **Passed over, and no error**, as for every change of the operation: an item
+  already there (for `file`) or not there (for `unfile`), an ID that is no item, an
+  item the caller does not see. A trashed item is filed only by someone with
+  `triage`, as by the single operation.
+- **More than the limit on IDs** answers `changed`, `added` and `taken` as null with
+  its `count`, and cannot be undone. A reorder that changed more positions than the
+  limit answers `moved` as null, likewise.
+- **Each item added or taken out** has its changed date and changed by set; one that
+  `put` only moves has not. The notice is `items_changed` for the items, with both
+  collections among its places, and `many` above 500.
+- **Budget.** The building slice measures `file` with `out_of` and `unfile` over
+  100,000 items in a library of 1,000,000, and `refile` of 100,000 positions, and
+  writes the figures here.
+
+**One collection's items.** `PATCH /api/collections/{id}/items`, which files, takes
+out and reorders items named one by one, answers 200 with what it did, where it
+answered 204: `added`, the IDs added; `removed` and `moved`, each `[{"item": …,
+"position": …}, …]` with the position the item had before, `moved` being
+[what a reorder answers](#arranging-and-filing-many). An app undoes a reorder
+with `refile`'s `put` of `moved`, and one item's removal with `put` of `removed`.
+
+Its `move` takes two more members, for a selection moved by hand:
+
+- `"keep": true`: the items moved keep the order they have in the collection,
+  whatever order the request names them in, and end side by side. An item named that
+  is not in the collection is passed over, where without `keep` it refuses the
+  request; a `before` that is among the items moved means the first item after it
+  that is not, or the end.
+- `"to"`, in place of `before`, with `keep`: `"start"`, `"end"`, `"earlier"` (before
+  the item that precedes the first of them in the order) or `"later"` (after the item
+  that follows the last of them). A step that has nowhere to go writes nothing.
+
+**Several collections at once.**
+
+| Operation | Requires | Answers |
+|---|---|---|
+| `PATCH /api/collections` (`move_collections`) | `arrange_collections` | Body `{"collections": [id, …], "parent": id or null, "before": id or null}`: moves them into `parent`, or to the top level, in the order given, before the sibling `before` or at the end, all or none; or, with `"keep": true`, in the order they have among their siblings, and then `"to"` (`"start"`, `"end"`, `"earlier"`, `"later"`, as for [one collection's items](#arranging-and-filing-many)) may stand in place of `before` for collections that are siblings already. 200 with `was`: `[{"id": …, "parent": …, "position": …}, …]`, where each collection was whose parent or position the write changed, those renumbered to make room included. Or body `{"restore": was}`, which puts each back under the parent and at the position named. At most `hoard_api::SELECTION_IDS` collections, and more is `invalid_request`. A parent that is one of them, beneath one of them, smart or no collection, and a `before` that is not a sibling after the move, are `invalid_request`; a name a sibling has in the parent it ends up in is `name_taken`, with the collection's ID; a collection named that is none is `not_found`, for `restore` too |
+| `POST /api/collections/delete` (`delete_collections`) | `arrange_collections` | Body `{"collections": [id, …]}`: deletes each with every collection beneath it, as `DELETE /api/collections/{id}` deletes one, in one write. 204. An ID that is no collection is passed over, one beneath another that is named included. The same limit |
+
+- A `Collection` also answers `collection_count`: how many collections are beneath
+  it, at every depth, for the question an app asks before deleting it. A smart one's
+  is 0.
+- Each publishes `collections_changed` once, with the device, when its write
+  commits, and nothing when it is refused or changes nothing.
+- A position of a collection is `collections.position`, handed back as it was given.
+  A `restore` whose parent is gone since is `not_found` with nothing applied.
+- Renaming one collection, and stepping one among its siblings, are `PATCH
+  /api/collections/{id}` as built.
 
 ### Search
 
@@ -2034,6 +2157,37 @@ a `GridRange` of its matches:
   Rust by `names::fold_value`.
 - **A smart collection's** items and count come from the same code with the scope `all`
   ([Collections](#collections)): `search::search` and `search::count`.
+
+#### The Trash's search, and what M3's search asks
+
+Designed by `design-gnome-search-building` on 2026-12-28 for
+[interaction.md](interaction.md#search), and **not built**: the slice that builds it
+writes the exact schemas here and measures it. Everything above this heading under
+Search is built.
+
+- **The Trash is a scope.** `GET /api/search?scope=trash` needs `triage` and answers
+  the trashed, ready items the query matches, through the sensitive filter, in any
+  field sort, random, or `trashed:asc` and `trashed:desc`, by default `trashed:desc`.
+  No other scope answers a trashed item, as today. `forbidden` without `triage`. Its
+  snapshot is the Trash's ([Grids](#grids)): the most recent trashing among its
+  results at the first read.
+- **A selection** names it as any search: `{"search": {"q": …, "scope": "trash",
+  "utc_offset": …}}` ([Many items at once](#many-items-at-once)), for Restore over
+  the results, and for Delete Permanently as below.
+- **A smart collection is never of the Trash**: `POST /api/collections` and `PATCH
+  /api/collections/{id}` take a query and no scope, as built.
+- **Deleting for good over a search.** `POST /api/trash/delete`
+  ([Trash](#trash)) takes `all` with `in` the Trash, as designed, and with `in` a
+  search whose scope is `trash`; any other `in` stays `invalid_request`.
+- **A saved sort is never random by the apps' doing**
+  ([decision 0160](../decisions/0160-a-random-order-is-not-saved.md)); the library
+  still takes `random:<seed>` as built.
+- **Users' names.** `GET /api/users/names` (`view`): the names of the users who have
+  added or changed an item the caller sees, by name, for a query's suggestions:
+  nothing an item's details do not already show. [auth.md](auth.md) lists it with
+  the operations when it is built.
+- **Budget.** A search of a Trash of 100,000 items in a library of 1,000,000 answers
+  within what a search of the library does; the slice writes the figure here.
 
 ### Trash
 

@@ -65,7 +65,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0021](0021-the-http-contract.md) | The HTTP trait's contract, and a suite any implementation can run | Accepted; one exception to sending once is added by 0104 |
 | [0022](0022-whitespace-may-follow-a-negation.md) | In a query, whitespace may follow a negation's `-` | Accepted |
 | [0023](0023-mockups-are-html-rendered-to-png.md) | Mockups are HTML and CSS, rendered to PNG beside their sources | Accepted |
-| [0024](0024-gnome-m2-gains-search-and-sharing.md) | The GNOME app of M2 has text search and a small sharing dialog | Accepted |
+| [0024](0024-gnome-m2-gains-search-and-sharing.md) | The GNOME app of M2 has text search and a small sharing dialog | Accepted; the chips builder staying in M3 is superseded by 0154 |
 | [0025](0025-an-empty-quoted-tag-is-dropped.md) | An empty quoted tag is dropped from a query, not refused | Accepted |
 | [0026](0026-advisories-read-in-the-hygiene-pass.md) | Advisories are read in the hygiene pass, not checked on every pull request | Accepted |
 | [0027](0027-large-work-runs-on-opus.md) | Large slices run on Opus; Fable is for design, pivots and reviewing large work | Superseded by 0033 |
@@ -93,7 +93,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0049](0049-the-trash-is-emptied-by-a-job-behind-a-gate.md) | The Trash is emptied by a `purge` job in batches; blob removals wait at a gate commits hold; reconcile runs at start and daily | Accepted |
 | [0050](0050-the-http-trait-carries-options.md) | The HTTP trait carries OPTIONS, so the core calls tus's discovery request | Accepted |
 | [0051](0051-the-flatpak-builds-offline-with-the-pinned-toolchain.md) | The Flatpak builds offline, with the pinned Rust and crate sources generated from `Cargo.lock` | Accepted |
-| [0052](0052-a-smart-collections-search-combines-its-query.md) | A search in a smart collection combines its saved query with the typed one | Accepted |
+| [0052](0052-a-smart-collections-search-combines-its-query.md) | A search in a smart collection combines its saved query with the typed one | Accepted; the Trash offering no search until it has a query key is superseded by 0156 |
 | [0053](0053-every-open-issue-gets-an-outcome.md) | Every open issue gets an outcome at each hygiene pass, and slices file fewer | Accepted |
 | [0054](0054-the-full-check-runs-in-ci.md) | The full check runs in CI, never on the owner's machine | Accepted |
 | [0055](0055-strings-are-written-in-sentence-case.md) | Strings are written in sentence case; GNOME's title case is derived by rule, with overrides | Accepted |
@@ -170,3 +170,35 @@ What this makes easy, what it makes hard, what must be watched.
 | [0126](0126-the-repositorys-rules-bind-the-owner-too.md) | The repository's rules bind the owner too, and a release tag stays | Accepted |
 | [0127](0127-a-client-checks-whose-pipe-it-reached.md) | On Windows a client checks whose pipe it reached, through a connector of Hoard's own | Accepted |
 | [0128](0128-a-library-on-windows-has-its-folders-permissions.md) | A library on Windows has the permissions of the folder it is in | Accepted |
+| [0129](0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md) | A selection is filed into a collection from the action bar, through a chooser | Accepted |
+| [0130](0130-a-drop-on-a-collection-adds-and-with-shift-moves.md) | A drop on a collection adds, and with Shift moves | Accepted |
+| [0131](0131-filing-keeps-the-selection-and-taking-out-ends-it.md) | Adding a selection to a collection keeps it selected; taking it out of the collection shown ends selecting | Accepted |
+| [0132](0132-deleting-a-collection-asks-first-and-has-no-undo.md) | Deleting a collection asks first and has no Undo | Accepted |
+| [0133](0133-a-drag-from-a-tile-selects-it.md) | A drag from a tile selects it, and carries the selection | Accepted |
+| [0134](0134-the-top-level-collections-have-a-page.md) | The top-level collections have a page of their own, and their sidebar rows a menu | Accepted |
+| [0135](0135-keys-and-menu-entries-reorder-without-a-drag.md) | Keys and menu entries reorder items and collections without a drag | Accepted |
+| [0136](0136-an-item-is-filed-from-its-details-by-chips-and-a-popover.md) | An item is filed from its details by chips and the plus popover | Accepted |
+| [0137](0137-a-drag-resting-on-a-collection-opens-it.md) | A drag resting on a collection opens it | Accepted |
+| [0138](0138-folder-tiles-of-collections-can-be-selected.md) | Folder tiles of collections can be selected | Accepted |
+| [0139](0139-a-drop-that-reorders-has-an-undo-and-a-key-has-none.md) | A drop that reorders has an Undo, and a key that reorders has none | Accepted |
+| [0140](0140-the-collection-shown-has-its-menu-on-the-path-bar.md) | The collection shown has its menu on the path bar | Accepted |
+| [0141](0141-the-trash-takes-dropped-items.md) | The Trash's sidebar row takes dropped items | Accepted |
+| [0142](0142-the-chooser-of-collections-can-make-one.md) | The chooser of collections can make a new one | Accepted |
+| [0143](0143-what-takes-no-drop.md) | What takes no drop shows no target | Accepted |
+| [0144](0144-a-tags-actions-are-in-the-manager-and-on-its-tile.md) | A tag's actions are in the tag manager and on its tile | Accepted |
+| [0145](0145-the-tag-manager-is-a-page-of-the-window.md) | The tag manager is a page of the window | Accepted |
+| [0146](0146-a-merged-tags-names-become-other-names.md) | A merged tag's names become other names of the tag it went into | Accepted |
+| [0147](0147-deleting-a-tag-asks-first-unless-nothing-uses-it.md) | Deleting a tag asks first, unless nothing uses it | Accepted |
+| [0148](0148-several-tags-are-selected-in-the-managers-tree.md) | Several tags are selected in the tag manager's tree | Accepted |
+| [0149](0149-a-tag-is-moved-by-a-drag-and-by-move-to.md) | A tag is moved by a drag and by Move To… | Accepted |
+| [0150](0150-a-rename-to-a-taken-name-offers-to-merge.md) | A rename to a name another tag has offers to merge | Accepted |
+| [0151](0151-a-double-click-on-a-tags-row-opens-edit-tag.md) | A double-click on a tag's row opens Edit Tag | Accepted |
+| [0152](0152-a-tags-name-and-other-names-are-one-dialog.md) | A tag's name and its other names are edited in one dialog | Accepted |
+| [0153](0153-a-tag-is-not-merged-into-a-tag-beneath-it.md) | A tag is not merged into a tag beneath it | Accepted |
+| [0154](0154-the-chips-builder-is-not-scheduled.md) | The chips builder is not scheduled | Accepted |
+| [0155](0155-a-search-is-saved-from-the-row-above-its-results.md) | A search is saved from the row above its results | Accepted |
+| [0156](0156-the-trash-is-searched-as-a-place.md) | The Trash is searched as a place | Accepted |
+| [0157](0157-in-names-regular-collections-only.md) | in: names regular collections only | Accepted |
+| [0158](0158-a-saved-search-is-changed-in-the-search-entry.md) | A saved search is changed in the search entry | Accepted |
+| [0159](0159-a-search-is-saved-as-either-kind-of-collection.md) | A search is saved as either kind of collection | Accepted |
+| [0160](0160-a-random-order-is-not-saved.md) | A random order is not saved with a search | Accepted |

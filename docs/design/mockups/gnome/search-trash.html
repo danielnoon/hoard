@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: searching the Trash</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="87">
+<div class="stage">
+<div class="mock win" style="width:1200px;height:760px"><div class="sidebar"><div class="headerbar"><span class="title">Hoard</span><span class="btn"><i data-i="menu"></i></span></div><div class="side-list"><div class="srow"><i data-i="library"></i><span class="label">All</span></div><div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div><div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div><div class="srow selected"><i data-i="trash"></i><span class="label">Trash</span></div><h6>Collections<span class="spacer"></span><i data-i="plus" style="width:14px;height:14px;margin-right:-6px"></i></h6><div class="srow"><i data-i="collection"></i><span class="label">Reference</span></div><div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div><div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div><div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div><div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div><div class="srow"><i data-i="smart"></i><span class="label">Added this month</span></div></div></div><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><div class="center" style="gap:6px"><div class="entry focus" style="width:440px"><i data-i="search"></i><span>kind:image sketch</span><span class="caret"></span><span class="grow"></span><i data-i="close"></i></div></div><span class="btn"><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:6px 18px 18px"><div class="line"><b>12 results</b><span class="dim">in the Trash</span><span style="flex:1"></span><span class="dim">Newest first</span></div><div class="grid" style="--cols:5;--gap:12px" data-tiles="12" data-seed="3"></div></div></div><b class="co" style="left:470px;top:36px">1</b><b class="co" style="left:443px;top:64px">2</b><b class="co" style="left:618px;top:318px">3</b></div>
+</div>
+<ol class="notes">
+  <li>The Trash has the search entry like any place. It looks in the Trash alone, so there is no scope switch.</li>
+  <li>The line above the results replaces the Trash's own row: how many results are in the Trash, and the order, most recently trashed first to begin with. Neither Empty Trash nor Save as Collection… is offered.</li>
+  <li>The results are the Trash's tiles: they open in its viewer, and selecting them offers Restore and, for an admin, Delete Permanently….</li>
+</ol>
+</body>
+</html>

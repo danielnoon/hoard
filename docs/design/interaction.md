@@ -28,7 +28,7 @@ It does not fix spacing, wording or icons: those are each app's design file's to
 
 | Word | Meaning |
 |---|---|
-| **Place** | Somewhere in a library that has a grid of its own: All, the Inbox, the Trash, a collection, a tag. |
+| **Place** | Somewhere in a library that has a grid of its own: All, the Inbox, the Trash, a collection, a tag, and the top level of collections. |
 | **Search** | A query run in a **scope**: one place and everything beneath it, or the whole library. |
 | **Grid** | The items of one place or one search, as tiles, in one order. |
 | **Viewer** | One item filling the window or screen, reached from a grid and stepping through that grid's items. |
@@ -52,7 +52,9 @@ view-models and in every app.
   each child, then the items directly in it. Opening a folder tile goes one level
   deeper. A smart collection has no children and its grid is its query's result.
 - The top level of collections and the top level of tags are lists of folder tiles with
-  no items of their own. They are not places: a search started there looks everywhere.
+  no items of their own, and a search started there looks everywhere. The top level
+  of tags is not a place; the top level of collections is one
+  ([Collections](#collections)), to arrange them in.
 - The number on a folder tile counts what is in it and beneath it.
 - The Inbox is a place from M2. On GNOME, M2 also marks an item triaged, moves one to
   the Trash, and shows the Trash as a place, with Restore, deleting one item for good
@@ -73,9 +75,10 @@ view-models and in every app.
 - A badge on a tile says what is not a still image: a video's or a sound's length, a
   page count, an animation ([gnome/library](mockups/gnome/library.png) (7)).
 - **Order** is chosen outside the query text, per place, and remembered per place on
-  that device. All, the Inbox, tags and searches start newest added first. A regular
+  that device. All, the Inbox and tags start newest added first. A regular
   collection starts in its own order; a smart collection in its saved sort; the Trash
-  most recently trashed first. Every search starts newest added first, and an order
+  most recently trashed first. Every search starts newest added first, but one in the
+  Trash, which starts most recently trashed first, and an order
   chosen while searching lasts for that search and is not kept (owner, 2026-12-10,
   with `vm-library`). Tile size is stepped, each app choosing its own steps
   (each has four), and belongs to the window or app, not to the place
@@ -94,9 +97,14 @@ view-models and in every app.
 - A search scoped to a smart collection runs as its saved query and the typed one
   together, `(saved) (typed)`, since the server has no scope for one (issue #84); a
   mistake is marked in the typed text, and one in the saved part is the collection's
-  own. The Trash offers no search until it has a query key, in M2 too; whether it gets
-  one is for M3's design slices (owner, 2026-12-10, with `vm-library`;
-  [decision 0052](../decisions/0052-a-smart-collections-search-combines-its-query.md)).
+  own ([decision 0052](../decisions/0052-a-smart-collections-search-combines-its-query.md)).
+  `in:` names regular collections only
+  ([decision 0157](../decisions/0157-in-names-regular-collections-only.md)).
+- **The Trash is searched as a place** (M3, designed;
+  [decision 0156](../decisions/0156-the-trash-is-searched-as-a-place.md)): a search
+  started there looks in the Trash alone and cannot be widened, and no other search
+  finds a trashed item. The query language has no word for it. Its results are the
+  Trash's items, with the Trash's actions. In M2 the Trash offers no search.
 - The grid follows the query as it is typed (GNOME) or when it is submitted (Android).
   While a query is incomplete or wrong, the last good result stays on screen, and the
   mistake is marked in the entry with its reason close by, where each app's design
@@ -104,10 +112,29 @@ view-models and in every app.
   query (a quote not closed, a key with no value yet) is waited for, not complained
   about.
 - Suggestions complete the word at the cursor: tags by name or alias, and field names
-  where one fits.
+  where one fits. From M3 (designed) they complete a value too, after a key whose
+  values the library knows all of: what an item is, its kind, yes or no, a choice, a
+  user, a collection's path.
 - Leaving a search returns to the place it started from, as it was.
-- Saving a search as a smart collection (M3) writes the scope into the saved query, so
-  a smart collection needs no scope of its own.
+- Saving a search as a smart collection (M3, designed;
+  [decision 0155](../decisions/0155-a-search-is-saved-from-the-row-above-its-results.md))
+  writes the scope into the saved query, so a smart collection needs no scope of its
+  own. It is offered beside the results to someone who may make collections; it asks
+  a name, where, and which kind: a smart collection that keeps updating, or a
+  regular one holding the items found now
+  ([decision 0159](../decisions/0159-a-search-is-saved-as-either-kind-of-collection.md)).
+  It shows what will be saved, and saves the order the results are in, but a random
+  one, which a smart collection does not keep
+  ([decision 0160](../decisions/0160-a-random-order-is-not-saved.md)). The app then
+  shows the new collection.
+- A saved search is changed as a search (M3, designed;
+  [decision 0158](../decisions/0158-a-saved-search-is-changed-in-the-search-entry.md)):
+  its query goes into the search, the results follow as it is edited, and the screen
+  says which collection is being changed, with a way to save and a way out. The
+  order chosen meanwhile is saved with it. It is for someone who may arrange
+  collections.
+- A chips builder is not scheduled
+  ([decision 0154](../decisions/0154-the-chips-builder-is-not-scheduled.md)).
 
 ### Viewer and details
 
@@ -128,7 +155,7 @@ view-models and in every app.
   where the item's tags and fields are edited, each edit saving itself: on GNOME in M2
   ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)), on Android
   from M4, on Windows in its basic app ([Editing in the details](#editing-in-the-details)). Filing the item into
-  collections from it is M3's (Android: M4).
+  collections from it is M3's ([Collections](#collections); Android: M4).
   It stays open from item to item, which is what
   [tagging](search-and-viewing.md#tagging-ergonomics) asks for.
 - A tag or a collection named in the details is a way to that place. Going back from
@@ -232,7 +259,8 @@ slice, which starts from these.
   later in the run is skipped or shown twice for it.
 - **Back in the grid**, the grid has caught up without a pill: what left is not in it,
   and it is shown at the item last viewed.
-- **The Trash** is a flat grid, most recently trashed first, that cannot be searched.
+- **The Trash** is a flat grid, most recently trashed first, searched as a place from
+  M3 ([Search](#search)).
   Its viewer is the same viewer; what is offered follows the item, so an item in the
   Trash offers Restore and deleting, and no other does. Its details only show, for
   everyone: an item is restored before it is edited.
@@ -259,7 +287,8 @@ slices, which start from these. What it asks of the library and of the core is i
   edit items, or an admin, and a role has the first two together; the slices that add filing, combining and playing widen it. For anyone else
   nothing of it shows ([below](#what-a-role-cannot-do-is-not-shown)).
 - **What can be selected.** The items of one grid: a place, or a search's result. A
-  folder tile is not selected, and a selection never spans two grids.
+  selection never spans two grids. A tag's folder tile is not selected; collections
+  are selected among themselves, never with items ([Collections](#collections)).
 - **Selecting is a mode** ([decision
   0113](../decisions/0113-a-plain-click-toggles-a-tile-while-items-are-selected.md)).
   While it lasts, a plain click or tap on a tile selects it or takes it out again, the
@@ -304,9 +333,10 @@ slices, which start from these. What it asks of the library and of the core is i
 | Delete for good | The Trash | An admin |
 
 Adding and removing tags and setting a field's value are
-[edits over a selection](#edits-over-a-selection), below. Filing into a collection,
-combining into one item and playing as a slideshow are designed by the slices of those
-areas ([the roadmap](../ROADMAP.md)). Each has its place among the actions.
+[edits over a selection](#edits-over-a-selection), below. Filing into a collection
+and taking out of one are under [Collections](#collections). Combining into one item
+and playing as a slideshow are designed by the slices of those areas
+([the roadmap](../ROADMAP.md)). Each has its place among the actions.
 
 - **One action, one change.** The library takes a selection's change of state whole or
   not at all ([decision
@@ -447,6 +477,132 @@ an admin's, in Library settings; the device's switch is in App settings.
   the library tells someone who may empty the Trash whether it holds anything hidden
   from them, never which or how many.
 
+### Collections
+
+The rules every app shares for filling and arranging collections (owner, 2026-12-28,
+decisions [0129](../decisions/0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md)
+to [0143](../decisions/0143-what-takes-no-drop.md)). Designed by
+`design-gnome-collections` and not built, but for making a collection, which GNOME
+has from M2. GNOME's screens are in [gnome-screens.md](gnome-screens.md#collections);
+Android's and Windows' are M4's design slices, which start from these. What it asks
+of the library and of the core is in [server.md](server.md#collections) and
+[core.md](core.md#collections).
+
+- **Who.** Someone who may edit items files them into a regular collection, takes
+  them out and reorders them. Someone who may arrange collections renames, moves,
+  nests, reorders and deletes them. Making one has its own right. Today an editor and
+  an admin have all three ([auth.md](auth.md#users-and-roles)); for anyone else none
+  of it shows ([below](#what-a-role-cannot-do-is-not-shown)).
+- **Filing adds.** An item filed into a collection is added there, at its end, and
+  stays wherever else it was. One already there is passed over. Taking it out of a
+  collection leaves it in the library and in every other collection.
+- **Only a regular collection is filed into.** A smart collection is a saved search:
+  nothing is put into it or taken out of it by hand, and an item's details never list
+  one.
+- **One item** is filed and taken out from its details, each change saved as it is
+  made, with no undo, as its tags are; and from its tile, with a message that offers
+  to undo for a few seconds.
+- **A selection** is filed through a chooser of collections, which can make a new
+  one, and is taken out of the collection being shown. Adding keeps the selection and
+  the mode, as an [edit](#edits-over-a-selection) does; taking out ends the mode, as
+  an action does. Each is one change, whole or not at all, and has an
+  [Undo](#a-selection) by the rules of a selection: the message stays, and more items
+  than one request can name asks first and has none.
+- **Undo puts back exactly.** The undo of an add takes out the items the library
+  added and no others. The undo of a removal puts each item back where it was in the
+  collection's order.
+- **Dragging** is for a pointer. A drag that begins on a tile selects it and carries
+  the selection. Dropped on a regular collection, the items are added to it; with the
+  platform's key for a move (Shift on a desktop), and dragged out of a regular
+  collection's own grid, they are also taken out of that one, as one change with one
+  Undo. Dropped on the Trash they are moved to it. One item dragged is a selection
+  of one, with everything that follows for a selection. A drag that rests on a collection
+  for half a second opens it, so that a collection inside it can be dropped on.
+  Nothing is dragged out of the app.
+- **What takes no drop shows none.** The collection whose grid the items were
+  dragged out of, the collection a dragged collection is directly inside already, a
+  collection dragged onto itself or into what it holds, and a smart collection, are
+  no targets. Nothing is dragged out of the Trash.
+- **Everything a drag does has another way**: the chooser, the keys and the menus.
+- **Files dragged in from outside** and dropped on a regular collection are added to
+  the library and filed there; dropped anywhere else they go to the place shown, as
+  in M2.
+- **An order is changed by hand only where it is shown.** A regular collection's
+  items are reordered in its grid while that shows the collection's own order and no
+  search; collections are reordered among their siblings wherever they show. Several
+  things moved together end up side by side, in the order they had. A drop that
+  reorders has an Undo; a key that moves something one place has none, since the
+  opposite key is its way back.
+- **The top level of collections is a place to arrange them in**, though it has no
+  items and a search there looks everywhere: its folder tiles are dragged and
+  selected like any others.
+- **A collection's own actions** are Rename, Move To, a new collection inside it and
+  Delete, wherever the collection shows: in the list of places, on its folder tile,
+  and for the one being shown, beside its name.
+- **Moving** puts a collection, with everything in it, inside another regular
+  collection or at the top level, at the end of its new siblings. It has an Undo that
+  puts it back where it was. A collection is never copied.
+- **A name is unique among its siblings.** A rename or a move the library refuses for
+  the name says so, where the name was typed or in a message, and changes nothing.
+  Renaming or moving a collection breaks a saved search that names it, which then
+  says so itself ([search-and-viewing.md](search-and-viewing.md#values)).
+- **Deleting asks first and has no undo.** The question says that the collections
+  inside it go too, how many they are, and that their items stay in the library. The
+  app then shows the parent of what was deleted, when it was showing something that
+  is gone.
+- **Collections can be selected**, among themselves, to be dragged, moved or deleted
+  together. A selection holds items or collections, never both; a tag's folder tile
+  is not selected.
+- **It shows at once**, and a failure puts everything back where it was and says what
+  could not be done, with a way to try again where that can help. Nothing is tried
+  again by itself.
+- **What another device does to collections** shows as [any change
+  does](#a-library-that-changes): the list of places follows at once, and a grid it
+  touches shows its pill.
+
+### Tags
+
+The rules every app shares for managing tags (owner, 2026-12-28, decisions
+[0144](../decisions/0144-a-tags-actions-are-in-the-manager-and-on-its-tile.md) to
+[0153](../decisions/0153-a-tag-is-not-merged-into-a-tag-beneath-it.md)). Designed by
+`design-gnome-tags` and not built. GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#tags); Android's and Windows' are M4's design
+slices, which start from these. What it asks of the library and of the core is in
+[server.md](server.md#managing-tags) and [core.md](core.md#tags). Putting tags on
+items is [the details'](#editing-in-the-details).
+
+- **Who.** Someone who may create tags makes one, anywhere in the tree. Someone who
+  may manage tags renames them, gives them other names, moves, merges and deletes
+  them. Today the first is an editor's and an admin's and the second an admin's
+  ([auth.md](auth.md#users-and-roles)); for anyone else none of it shows
+  ([below](#what-a-role-cannot-do-is-not-shown)).
+- **The tag manager** shows the whole tree and no items: each tag with its other
+  names and how many items carry it or a tag beneath it. A tag nobody uses is found
+  there. It can be searched by name and other name. It is a screen of its own, and
+  leaves the Tags place what it was: the way to items by their tags.
+- **A tag's own actions** are a new tag inside it, Rename, Other Names, Move To,
+  Merge Into and Delete, wherever the tag shows: in the manager, on its folder tile,
+  and for the one being shown, beside its name.
+- **A name and the other names are edited together** and saved as one change. A name
+  that another tag has, as its name or as another name, is refused, saying which tag
+  has it, with an offer to merge the two where that is what was meant.
+- **Moving** puts a tag, with everything beneath it, inside another tag or at the top
+  level, by a drag on a platform with a pointer and by a chooser everywhere. A tag
+  moved together with a tag above it stays inside that one. It has
+  an Undo that puts it back. Tags are in name order: nothing reorders them. A tag
+  implies the tags above it, so a move changes what a search for either parent finds.
+- **Merging** puts one tag, or several, into another: every item that carried a
+  merged tag carries the tag it went into, the merged tag's name and other names
+  become other names of that tag, the tags inside it move inside that tag, and the
+  merged tag is gone. A tag is not merged into a tag beneath it. It asks first,
+  saying how many items, and has no undo.
+- **Deleting** takes the tag off every item and moves the tags inside it up. It asks
+  first, saying how many items carry it, and has no undo. A tag that no item carries
+  and that holds no tags is deleted without the question.
+- **Several at once.** In the manager several tags can be chosen and moved, merged
+  or deleted together, each as one change. A tag's folder tile is never selected.
+- **Items are not tagged by a drop** on a tag (issue #398).
+
 ### A library that changes
 
 A grid can be open while another device adds files or an upload finishes.
@@ -516,7 +672,7 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Getting in | Reaching a library | The bundled library needs nothing. M2 | Pairing: scan or link, confirm. M2 | A new install asks: start a library on this PC, or pair by link. M3 |
 | Places | Moving between All, Inbox, Tags, collections, Trash | Sidebar; deeper levels in the content under a path bar. M2 | Navigation bar; back goes up. M2 (Trash, from the account list: M4) | Navigation pane; deeper levels in the content under a path bar. M3 |
 | Grid | Looking through a place | M2 | M2 | M3 |
-| Search | Finding by query | Text, scope, suggestions: M2. Chips builder, saving: M3 | Text, scope, suggestions: M2. Chips, saving: M4 | Text, scope, suggestions: M3. Chips builder, saving: M4 |
+| Search | Finding by query | Text, scope, suggestions: M2. Suggested values, saving, the Trash: M3 | Text, scope, suggestions: M2. Suggested values, saving, the Trash: M4 | Text, scope, suggestions: M3. Suggested values, saving, the Trash: M4 |
 | Viewer | Looking at or playing one item | Image, video, sound: M2. Pages, versions, attachments, rotate and crop: M3 | Image, video, sound: M2. The rest: M4 | Image, video, sound: M3. The rest: M4 |
 | Details | Reading and editing what an item carries | Read, and editing tags, the title, the description and field values: M2. Filing into collections: M3 | Read: M2. Edit: M4 | Read, and editing tags, the title, the description and field values: M3. Filing into collections: M4 |
 | Adding | Getting files into the library | Choosers for files and folders, drop, paste, options, the upload list: M2. By address, several files as one item: M3 | Share to Hoard, pick files, by address, the upload list: M4 | Pickers for files and folders, drop, paste, options, the upload list: M3. By address, several files as one item: M4 |
@@ -524,8 +680,8 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Reshaping | Combining items into one, splitting one, attaching a file, adding a version | From a selection and from details: M3 | M4 | M4 |
 | Triage | Emptying the Inbox | Marking one item triaged, from the viewer and the grid: M2. Over a selection: M3 | M4 | Marking one item triaged: M3. Over a selection: M4 |
 | Trash | Moving to it; restoring; deleting for good, one item or all of it (admin) | One item at a time, and Empty: M2. Over a selection: M3 | M4 | One item at a time, and Empty: M3. Over a selection: M4 |
-| Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Renaming, moving, ordering, deleting, drag and drop, smart collections: M3 ([below](#collections-and-the-tag-manager)) | M4 | New collection: M3. The rest: M4 |
-| Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A screen from the main menu: M3 ([below](#collections-and-the-tag-manager)) | From the account list: M4 | M4 |
+| Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Filing, renaming, moving, ordering, deleting, drag and drop: M3 ([Collections](#collections), [gnome-screens.md](gnome-screens.md#collections)). Smart collections: M3 | M4 | New collection: M3. The rest: M4 |
+| Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A page from the main menu, and a tag's own menu: M3 ([Tags](#tags)) | From the account list: M4 | M4 |
 | Slideshow | Playing a collection, a search or a selection | M3 | M4 | M4 |
 | Sharing | Opening the library to the network; adding a device | A switch and a code: M2. Invites: M3 | Add a Device: M4 | A switch and a code, for the library on this PC: M3. Invites: M4 |
 | Libraries | Pairing with more than one library and switching | M3 | The account list: M2 | The list at the head of the navigation pane, and Settings: M3 |
@@ -534,8 +690,8 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 
 ### Collections and the tag manager
 
-Coarse, except for making a collection: M2's shell leaves room for the rest, and M3's
-design slice details it.
+Making a collection is M2's. Filling and arranging, and the tag manager, are designed
+([Collections](#collections), [Tags](#tags)).
 
 **Making a collection** is in the GNOME app from M2, so that M2 has collections to
 show ([decision 0031](../decisions/0031-gnome-design-changes-three-points.md),
@@ -548,37 +704,13 @@ show ([decision 0031](../decisions/0031-gnome-design-changes-three-points.md),
   new begins: files, a collection, and from M3 an address.
 - Either way a small dialog asks for the name, and the app then shows the new, empty
   collection, whose empty state invites a drop.
-- A smart collection is made by saving a search (M3).
+- A smart collection is made by saving a search (M3, `design-gnome-search-building`).
 
-**Filling and arranging by drag and drop**
-([gnome/m3-collections](mockups/gnome/m3-collections.png)):
+**Filling and arranging** are detailed: the rules are [Collections](#collections)
+above, and GNOME's screens are in [gnome-screens.md](gnome-screens.md#collections).
 
-- Items dragged from a grid, one or the whole selection, are filed into the collection
-  they are dropped on: a sidebar row, or a folder tile in the content (3, 4). They are
-  added there and stay wherever else they were.
-- Files dragged in from outside the app and dropped on a collection are added to the
-  library and filed there. M2's whole-window drop target gives way to this in M3: a
-  collection under the pointer takes the drop, and anywhere else adds to the place
-  being shown.
-- A collection dragged onto another is nested in it; dragged between rows or tiles it
-  is reordered. Items dragged within a regular collection shown in its own order are
-  reordered.
-- Everything a drag can do has another way: the selection's actions, and a menu on a
-  collection (Rename, Move To, Delete).
-
-**The tag manager** ([gnome/m3-tags](mockups/gnome/m3-tags.png)): Manage Tags, in the
-main menu, shows the tag tree and no items (1).
-
-- Each row is a tag with its other names and how many items carry it (3). A tag nobody
-  uses is found here and nowhere else. Search narrows the tree by name or alias (2).
-- A new tag is added at the top level or under the tag selected (2).
-- An admin can rename, add another name, merge into another tag and delete, from a
-  row's menu (4), and move a tag with everything beneath it by dragging it onto another
-  (5). Show Items goes to the tag as a place.
-- It follows the roles in [auth.md](auth.md): creating a tag is an editor's; renaming,
-  moving, merging and deleting are an admin's. Someone who can do none of it does not
-  see the menu item.
-- The Tags place stays what it is in M2: a way to browse items by tag.
+**The tag manager** is detailed: the rules are [Tags](#tags) above, and GNOME's
+screens are in [gnome-screens.md](gnome-screens.md#tags).
 
 ## GNOME: the M2 flows
 
@@ -1084,7 +1216,7 @@ Given by the app:
   top level of tags.
 - A search, if there is one: the query text and the scope (this place, or everywhere).
   Only the Inbox, a collection and a tag have a scope to choose; elsewhere a search is
-  of the whole library. The Trash cannot be searched.
+  of the whole library, and in the Trash, from M3, of the Trash.
 - The order: field, direction, and for a random order the seed. The core remembers the
   order per place on this device. Every place offers every field sort and random, a
   regular collection also its own order, the Trash also when trashed: the sortable
@@ -1149,6 +1281,63 @@ storage ([core.md](core.md#platform-seams)).
 
 Selection is not here in M2. M3 adds it to the grid: what the grid then holds and
 takes is in [core.md](core.md#a-selection).
+
+### Collections (M3)
+
+For [Collections](#collections); designed, not built
+([core.md](core.md#collections)).
+
+- The regular collections as a tree to pick from, as Add With Options has it, for the
+  chooser and for the details.
+- For a collection: its name, kind and path, and how many collections are inside it,
+  for the question before it is deleted.
+- Commands that belong to the library and not to a screen, each answering once the
+  library has and saying why when it failed: file a selection into a collection, and
+  with it take it out of another; take a selection out of a collection; file one item
+  and take it out; rename a collection; move collections into another or to the top
+  level, at a place among their siblings or at the end; delete collections. Filing,
+  taking out and moving answer what an undo needs, and one command undoes any of
+  them.
+- In a grid: moving the selected items, or one, to a place in a regular collection's
+  own order, and by one step or to either end; the same for the collections among a
+  place's children. A selection that holds collections in place of items, with what
+  a platform's list needs to draw it.
+- What a drag carries is a selection the core has named, which outlives the grid it
+  was made in: an app hands it back with where it was dropped.
+
+### Tags (M3)
+
+For [Tags](#tags); designed, not built ([core.md](core.md#tags)).
+
+- A tag's children, and the top level, as a list read whole, each tag with its other
+  names, its count and whether it holds tags; and the tags a typed text finds
+  anywhere in the tree, each with its path and the name that matched.
+- For a tag: its name, other names and path, how many items carry it itself as the
+  person sees them, whether any item at all does, and how many tags are directly
+  inside it, for the questions before a merge and a deletion.
+- Commands that belong to the library, each answering once the library has and
+  saying why when it failed: make a tag; change a tag's name and other names
+  together, a refusal naming the tag that has the name; move tags into another or
+  to the top level, with what an undo needs, and that undo; merge tags into
+  another; delete tags.
+- The tag manager as a stop in the shell's history, for Back, though it is no place;
+  and whether this person may manage tags, and may arrange collections.
+
+### Search (M3)
+
+For [Search](#search); designed, not built ([core.md](core.md#search-m3)).
+
+- Suggestions that complete a value after a key: each with what it writes, what it
+  shows, and a second part where it has one.
+- Making a regular collection of a search's results, as it stands.
+- For the search in force: the query as it would be saved, with its scope written
+  in, and whether it can be saved; and the command that saves it under a name, in a
+  collection or at the top level, answering the collection made.
+- Changing a saved search: a command that starts it for a collection; in the
+  search's state, which collection is being changed and whether anything differs;
+  commands that save it and that end it, and one that brings back an edit just ended.
+- A search in the Trash, for those who see it: no scope to choose, and the Trash's
+  default order.
 
 ### The viewer
 

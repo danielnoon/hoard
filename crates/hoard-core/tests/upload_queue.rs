@@ -5,11 +5,17 @@
 //! item to stay processing has the tap answer the queue's reads of it as processing,
 //! then lets go and sends the moment it checks.
 
+use std::collections::VecDeque;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hoard_api::{CollectionId, GridQuery, Item, ItemId, Kind, NewCollection, NewTag, SmartQuery};
+use hoard_api::{
+    CollectionId, GridQuery, InviteRequest, Item, ItemId, Kind, NewCollection, NewTag, Role,
+    SmartQuery,
+};
 use hoard_core::api::{ApiClient, GridPlace};
 use hoard_core::http::testing::{At, GatedClient, HANG, RequestGate};
 use hoard_core::http::{
@@ -75,6 +81,8 @@ struct Tap {
     /// While true, the event stream's connection is lost, as when the network drops:
     /// the stream reconnects without the server stopping.
     cut: watch::Sender<bool>,
+    /// Chunks the open event stream carries ahead of the server's next.
+    injected: watch::Sender<VecDeque<String>>,
     /// While not 0, the event stream is refused with this status: 401 as for a revoked
     /// device.
     refuse_stream: AtomicU16,
@@ -110,6 +118,7 @@ impl Tap {
             hold_commit: watch::Sender::new(false),
             hold_open: watch::Sender::new(false),
             cut: watch::Sender::new(false),
+            injected: watch::Sender::default(),
             refuse_stream: AtomicU16::new(0),
             streams: Arc::default(),
             opened: AtomicUsize::new(0),
@@ -207,10 +216,15 @@ fn item_read(path: &str) -> Option<ItemId> {
     id.parse().ok()
 }
 
-/// An event stream's body, whose connection is lost when the tap's `cut` is set, and
-/// whose chunks the tap notes.
+type Chunk = Result<Option<Vec<u8>>, HttpError>;
+
+/// An event stream's body, whose connection is lost when the tap's `cut` is set, which
+/// carries the tap's `injected` chunks, and whose chunks the tap notes.
 struct Cuttable {
     body: Arc<dyn ResponseBody>,
+    /// The body's read under way. It is kept while an injected chunk is given: a read
+    /// dropped part-way may lose bytes.
+    under_way: tokio::sync::Mutex<Option<Pin<Box<dyn Future<Output = Chunk> + Send>>>>,
     cut: watch::Receiver<bool>,
     tap: Arc<Tap>,
 }
@@ -219,8 +233,25 @@ struct Cuttable {
 impl ResponseBody for Cuttable {
     async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
         let mut cut = self.cut.clone();
+        let mut injected = self.tap.injected.subscribe();
+        let mut under_way = self.under_way.lock().await;
+        let read = under_way.get_or_insert_with(|| {
+            let body = self.body.clone();
+            Box::pin(async move { body.next_chunk().await })
+        });
         let chunk = tokio::select! {
-            chunk = self.body.next_chunk() => chunk,
+            biased;
+            // The block lets go of the lock `wait_for` returns with, which `send_modify`
+            // below needs.
+            () = async { let _ = injected.wait_for(|queue| !queue.is_empty()).await; } => {
+                let mut given = None;
+                self.tap.injected.send_modify(|queue| given = queue.pop_front());
+                Ok(given.map(String::into_bytes))
+            }
+            chunk = read => {
+                *under_way = None;
+                chunk
+            }
             _ = cut.wait_for(|cut| *cut) => Err(HttpError::ConnectionLost {
                 detail: "cut".into(),
             }),
@@ -379,6 +410,7 @@ impl HttpClient for Shared {
             head: opened.head,
             body: Arc::new(Cuttable {
                 body: opened.body,
+                under_way: Default::default(),
                 cut: tap.cut.subscribe(),
                 tap: tap.clone(),
             }),
@@ -417,7 +449,7 @@ struct Desktop {
     owner: ApiClient,
     files: Scratch,
     // Last, so the core goes before its files.
-    _core: Arc<HoardCore>,
+    core: Arc<HoardCore>,
     _dir: Scratch,
 }
 
@@ -458,7 +490,7 @@ async fn desktop(harness: &Harness) -> Desktop {
         tap,
         owner: harness.owner(),
         files: Scratch::new(),
-        _core: core,
+        core,
         _dir: dir,
     }
 }
@@ -1701,6 +1733,65 @@ async fn a_row_whose_item_was_refused_while_the_stream_was_down_learns_why_when_
     );
     assert_eq!(desk.tap.opened.load(Ordering::SeqCst), opened + 1);
     harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_reset_on_a_stream_that_never_dropped_reads_the_row_of_a_refused_item() {
+    let harness = Harness::local_only(0).await;
+    let desk = desktop(&harness).await;
+    held_until_ready(&harness, &desk, vec![desk.file("a.png", 1, 1000)]).await;
+    let opened = desk.tap.opened.load(Ordering::SeqCst);
+    // No notice tells of the refusal: only a read learns it.
+    desk.tap.refuse_reads("not_media");
+    desk.tap
+        .injected
+        .send_modify(|queue| queue.push_back("data: {\"type\":\"reset\"}\n\n".into()));
+    let state = desk.settled(1).await;
+    assert_eq!(
+        state.rows[0].state,
+        UploadRowState::Failed {
+            reason: UploadFailure::NotMedia,
+            can_retry: false
+        }
+    );
+    assert_eq!(desk.tap.opened.load(Ordering::SeqCst), opened);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_row_waits_on_its_own_library_after_another_becomes_active() {
+    let (harness, other) = (Harness::local_only(0).await, Harness::start().await);
+    let desk = desktop(&harness).await;
+    let item = held_until_ready(&harness, &desk, vec![desk.file("a.png", 1, 1000)]).await;
+    let link = other
+        .owner()
+        .invite(InviteRequest {
+            name: "Ada".into(),
+            role: Role::Viewer,
+        })
+        .await
+        .unwrap()
+        .link;
+    let paired = desk.core.pair(link, "Phone".into()).await.unwrap();
+    assert_eq!(desk.core.state().active, Some(paired.id));
+    // A notice that names the item makes the row read it, from the library it is in:
+    // the other has no such item.
+    let marker = ItemId::new_v7(3, [3; 10]);
+    announce(&harness, vec![item, marker]);
+    desk.until("the marked notice read", |_| {
+        told_and_read(&desk.tap, "items_changed", marker)
+    })
+    .await;
+    assert_eq!(
+        desk.queue.state().rows[0].state,
+        UploadRowState::Processing { conversion: None }
+    );
+    desk.tap.release_ready();
+    announce(&harness, vec![item]);
+    let state = desk.settled(1).await;
+    assert_eq!(added(&state.rows[0].state), item.to_string());
+    harness.stop().await;
+    other.stop().await;
 }
 
 #[tokio::test]

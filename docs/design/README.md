@@ -40,7 +40,8 @@ share is [interaction.md](interaction.md), approved on 2026-12-08; the GNOME app
 screens are [gnome-screens.md](gnome-screens.md), approved on 2026-12-08, with its
 [selection](gnome-screens.md#selecting) and
 [its details](gnome-screens.md#the-details-of-a-selection) approved on 2026-12-28 and
-[an item's pages](gnome-screens.md#an-items-pages) approved on 2026-12-28, and the
+[an item's pages](gnome-screens.md#an-items-pages), [versions](gnome-screens.md#versions)
+and [attachments](gnome-screens.md#attachments) approved on 2026-12-28, and the
 Android app's are [android-screens.md](android-screens.md), approved on 2026-12-09, and the
 Windows app's are [windows-screens.md](windows-screens.md), approved on 2026-12-24; the mockups' format
 is [decision 0023](../decisions/0023-mockups-are-html-rendered-to-png.md). A platform adapter

@@ -136,19 +136,20 @@ The owner's answers of 2026-12-28, before the plan:
 
 Approved by the owner, 2026-12-28. Steps 1 to 6 and the decision records
 (0137 to 0144) are written and pushed; the mockups are rendered and on the owner's
-mockups page. The design is not yet approved and the build slices are not cut.
+mockups page. The owner approved the design on 2026-12-28, with the version control
+beside the page count; the date is in `docs/design/README.md` and the build slices
+are on the roadmap.
 
 The orchestrator's choices while writing, for the owner's review: attaching,
 renaming and removing need the right to edit items, not to reshape; the kind is
 guessed and changed in the row's menu, and Cover is offered only on a sound; a
 second cover makes the first an Other file; a page's subtitles and cover are
-copied with the page by a combine, which amends the owner's "attachments stay with
-their items" of the pages review; an ASS file plays as text without its styles; a
+copied with the page by a combine (confirmed by the owner at the review, amending
+"attachments stay with their items" of the pages review); an ASS file plays as text without its styles; a
 version must be of the page's kind; a file outside the set joins as its conversion
 alone; versions are named by size, format and bytes; no keys are added; limits of
 32 versions a page and 100 attachments an item, at least.
 
 ## Next step
 
-Step 8: the owner's review. Then the approval's date into `docs/design/README.md`,
-the build slices into the roadmap, and `finish-slice`.
+Step 9: `finish-slice` (CI on the pushed head, the independent review, close-out).

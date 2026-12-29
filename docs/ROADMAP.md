@@ -76,6 +76,10 @@ in its own session; how many run at once is the owner's call.
 | `server-reshaping` | `reshape-pages`, `combine-items` | `server-pages` |
 | `core-pages` | `vm-pages`, `vm-upload-pages`, `vm-reshape` | `server-reshaping`, `core-selection` |
 | `gnome-pages` | `gnome-paged-viewer`, `gnome-pages-grid`, `gnome-add-as-one`, `gnome-combine` | `core-pages`, `gnome-selection` |
+| `server-attachments` | `attach-files`, `remove-attachments`, `subtitle-tracks`, `page-attachments` | `server-reshaping` |
+| `server-versions` | `add-version`, `default-and-trash-version` | `server-attachments` |
+| `core-files` | `vm-attachments`, `vm-versions`, `vm-upload-files` | `server-versions`, `core-pages` |
+| `gnome-files` | `gnome-attachments`, `gnome-subtitles`, `gnome-versions`, `gnome-add-version` | `core-files`, `gnome-pages` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -252,6 +256,58 @@ Built from `design-gnome-pages`
 - [ ] `gnome-combine` (medium; after `gnome-add-as-one`): Combine Into One Item in
   More Actions and a selected tile's menu, Ctrl+J, its toast with Undo and its
   failures.
+
+Built from `design-gnome-files`
+([interaction.md](design/interaction.md#attachments) and its
+[A page's versions](design/interaction.md#a-pages-versions),
+[gnome-screens.md](design/gnome-screens.md#versions) and its
+[Attachments](design/gnome-screens.md#attachments)), approved on 2026-12-28:
+
+- [ ] `attach-files` (medium): `POST /api/items/{id}/attachments` and `PATCH` of one
+  ([server.md](design/server.md#attachments-and-versions)): the kind guessed and
+  changed, an attachment that names its page, one cover a page with the thumbnails
+  made from it, an embedded cover saved for every page that is a sound, and the limit
+  on an item's attachments.
+- [ ] `remove-attachments` (medium; after `attach-files`): removing an attachment,
+  putting it back, and the `purge` job deleting one removed 30 days ago
+  ([decision 0139](decisions/0139-a-removed-attachment-is-kept-thirty-days.md)).
+- [ ] `subtitle-tracks` (medium; after `remove-attachments`): the library reads
+  SubRip, WebVTT and ASS, marks an attachment playable with its language, and serves
+  it as WebVTT. Whatever reads the formats is asked of the owner as a dependency.
+- [ ] `page-attachments` (medium; after `subtitle-tracks`): a page's subtitles and
+  cover go with it through a split, a rejoin, a combine and its undo.
+- [ ] `add-version` (large; after `page-attachments`): `POST
+  /api/items/{id}/pages/{page}/versions`, a version pending until it is read,
+  converted and thumbnailed, joining as an alternate or as the default, refused by
+  itself with `version_refused`, `wrong_kind` included. Large for a ready item that
+  changes under its readers.
+- [ ] `default-and-trash-version` (medium; after `add-version`): setting a page's
+  default with what follows it in the item's kind and a grid's answer, a version
+  moved to the Trash as an item, and its `rejoin`.
+- [ ] `vm-attachments` (medium; after `default-and-trash-version`): the item's and
+  the shown page's attachments, subtitles and cover in the viewer's state, and the
+  commands that rename, change the kind, remove and put back
+  ([core.md](design/core.md#attachments-and-versions)); their commands in the
+  developer client.
+- [ ] `vm-versions` (medium; after `vm-attachments`): a page's versions, the one
+  shown and `show_version`, the default's change and a version to the Trash, each
+  with its undo.
+- [ ] `vm-upload-files` (medium; after `vm-versions`): the upload list attaches files
+  and adds a version, with a version's wait until it joins and its refusals.
+- [ ] `gnome-attachments` (medium; after `vm-upload-files`): Attachments in the
+  details, in the pane and the sheet: rows, the row's menu, Add Attachment, the drop
+  on the details, the two groups of an item of several pages, Remove with its toast
+  and Undo; and a sound's cover in the viewer. Takes issue #336.
+- [ ] `gnome-subtitles` (large; after `gnome-attachments`): attached subtitles in the
+  player's Subtitles menu. Large because it first finds how the player takes a
+  track from a second address while it plays
+  ([gnome-screens.md](design/gnome-screens.md#not-confirmed)), and comes back to the
+  owner where it cannot.
+- [ ] `gnome-versions` (medium; after `gnome-subtitles`): the version control and
+  its menu, Versions in the details, showing a version, Use as Default and Move to
+  Trash with their toasts and Undo.
+- [ ] `gnome-add-version` (medium; after `gnome-versions`): Add Version's dialog,
+  the item menu's entry, and "Added as a version" in the upload progress.
 
 What needs no such design:
 

@@ -115,6 +115,21 @@ text; `m3-tags` is deleted. The review page is updated.
 The owner approved the design on 2026-12-28 (written into `docs/design/README.md`).
 `finish-slice`: `mockups/options/` is absent; the review has not run yet.
 
+The review ran on 2026-12-28 (extra-large model, one pass). Findings, all open:
+1 a move of a tag and a tag beneath it flattens; 2 no ability for managing tags in
+the core; 3 `make_tag` described against a command that is none; 4, 5 `taken_by` has
+no path, and the offer to merge shows where 0153 refuses; 6 the row above the grid
+and the tile's menu (outside the section) not updated; 7 merge's and deletion's copy
+untrue for hidden items and for a tag holding only tags; 8 Merge Into's chooser dims
+the parent; 9 after a merge the app leaves a place that still exists; 10 unanswered:
+over the limit, an editor with several rows, selection across a search, a refused
+Undo, an own name added as another name; 11 links to "Values" should be to "The line
+with validation"; 12 `Place::TagManager` against the glossary; 13 mockups' other
+names order; 14 no budget for lists read whole; 15 "unused" decided by the client;
+16 `GtkTreeExpander`'s keys for "Not confirmed"; 17 leaving the manager by pointer;
+18 `vm-tags` is too big; 19 "alias" against "other name" in the glossary; 20 the
+path bar in 0144 (seen by the owner in the approved design).
+
 ## Next step
 
 `finish-slice`: the review on the extra-large model with the diff from `3bf38aa9~1`

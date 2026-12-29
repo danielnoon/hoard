@@ -282,7 +282,9 @@ count is at the row's start ([The Trash](#its-grid)).
   a box of flat buttons with `go-next-symbolic` between them, one per place from the
   top-level place to this one. The last is the place shown and does nothing. From M3 a
   collection's path begins with "Collections", and its last part is
-  [the collection's menu](#a-collections-menu). When the
+  [the collection's menu](#a-collections-menu); a tag's last part is
+  [the tag's menu](#a-tags-menu), and at the top level of Tags the row has a button,
+  Manage Tags, before the count ([The tag manager](#the-tag-manager)). When the
   path is wider than its room, its first parts fold into one button, "…", tooltip
   "Parent Places", that opens them as a menu; the place shown and its parent always
   stay ([path-and-order](mockups/gnome/path-and-order.png) (1)).
@@ -374,7 +376,7 @@ Select stays last.
   and removed when Hoard quits. Copy copies what Hoard shows, never the original. A fetch that takes more than a second shows a toast that stays,
   "Getting “hands-ref-07.png”…" with "Cancel". Then Copy says "Copied to clipboard" in
   a toast; a fetch that failed says "Couldn't get the file".
-- A folder tile's menu has Open alone. M3 adds [a collection's actions](#a-collections-menu) to it, and makes an
+- A folder tile's menu has Open alone. M3 adds [a collection's actions](#a-collections-menu) and [a tag's](#a-tags-menu) to it, and makes an
   item's act on the selection when it is opened on a selected tile
   ([The tile's menu and the keys while selecting](#the-tiles-menu-and-the-keys-while-selecting)).
 
@@ -3140,7 +3142,8 @@ several are tidied at once.
   someone who may create or manage tags.
 - **It is a visit like a place's**: the sidebar stays with Tags selected, Back leaves
   it, and coming back to it by Back finds the rows that were open, the scroll and the
-  selection as they were.
+  selection as they were. A click on the Tags row shows the top level of Tags, as
+  choosing the row already selected does anywhere.
 - **The header** (1) has the title "Manage Tags"; at its start, under 700 sp, the
   sidebar button, then New Tag, a `GtkButton` with `list-add-symbolic`, tooltip "New
   Tag" (Ctrl+N), for someone who may create tags; at its end a `GtkToggleButton` with
@@ -3169,7 +3172,11 @@ several are tidied at once.
   a pill button "New Tag…".
 - **When tags change**, from this window or another device, the lists the page shows
   are read again in place: open rows stay open, and a selected tag that is still there
-  stays selected.
+  stays selected. The counts are as of that read; tagging items does not read them
+  again, and F5 or Ctrl+R does.
+- The keys of a grid that have nothing to act on here do nothing: Shift+Ctrl+F, and
+  the view options'. Ctrl+O, Shift+Ctrl+O, Shift+Ctrl+N and Ctrl+V do what they do at
+  the top level of Tags.
 
 **Searching tags.** Ctrl+F, the header's button, or typing with the focus in the tree
 shows a `GtkSearchBar` under the header with a `GtkSearchEntry`, placeholder "Search
@@ -3180,8 +3187,9 @@ tags" (4).
   word in it. They are shown flat, in name order, each with its path dimmed beneath
   its name ("anatomy › hand"; nothing beneath a top-level tag's) and, when another
   name matched, that name alone after the tag's name, where a row lists them all.
-- Every action of a row works on a result. Escape, or emptying the entry, brings the
-  tree back as it was.
+- Every action of a row works on a result. The results start with none selected.
+  Escape, or emptying the entry, brings the tree back as it was, with the rows that
+  were selected in it and are still there; Escape again selects none.
 - With no match: an `AdwStatusPage`, `system-search-symbolic`, "No Tags Found", "Try
   another name".
 
@@ -3200,7 +3208,14 @@ The list's own selection, with no selecting mode and no action bar:
 - Ctrl+A selects the rows the tree shows: tags inside a closed row are not among
   them.
 - A menu opened on a selected row acts on every selected row (5); opened on a row
-  that is not selected, it selects that row alone first.
+  that is not selected, it selects that row alone first. For someone who may not
+  manage tags nothing acts on several: the menu selects the row it was opened on and
+  is that row's.
+- **More tags than a request can name**
+  ([core.md](core.md#tags)) can be selected and not changed together: the toast is
+  "Too many tags are selected to change at once", and nothing is changed.
+- **A tag selected with a tag above it** moves with that one and stays inside it;
+  merged or deleted, each is.
 - A tag's folder tile is never selected: this is the manager's alone.
 
 ### A tag's menu
@@ -3248,7 +3263,7 @@ unavailable while the name is empty or only spaces.
   new row is selected and scrolled to; in the Tags place its tile appears. The app
   goes nowhere.
 - **A name a tag has** is refused under the entry, which takes the `error` style:
-  "“sketch” is already a tag, in anatomy", or "“doodle” is another name of “sketch”".
+  "“sketch” is already a tag", or "“doodle” is another name of “sketch”".
   Nothing is offered: the tag wanted exists.
 - A name over 128 characters cannot be typed past its limit. A failure says "Couldn't
   create the tag" under the entry, and the dialog stays.
@@ -3285,18 +3300,23 @@ and its other names
   | As another name, and it is the tag “doodle” | "“doodle” is already a tag" | "Merge “doodle” Into This Tag…" |
   | As another name, and it is another name of “sketch” | "“doodle” is another name of “sketch”" | None |
 
-  The offer is a flat button under the message. It asks [the merge's
+  The offer is absent where the library would refuse the merge
+  ([decision 0153](../decisions/0153-a-tag-is-not-merged-into-a-tag-beneath-it.md)):
+  when the tag that would go away has the other beneath it. It is a flat button
+  under the message, and asks [the merge's
   question](#merging); when that is answered with Merge and the tag being edited is
   the one merged away, the dialog closes and its other changes are dropped with it.
   When another tag was merged into this one, the dialog stays, with the name now in
   its list.
+- **Another name that is the tag's own name, or one already listed,** is not added:
+  the row empties and the list stays.
 - A name is checked when Save is pressed, by the library: nothing is refused while
   typing but a name that is too long.
 - A failure says "Couldn't save the tag" in an `AdwBanner` at the dialog's top, with
   Try Again; "This tag no longer exists" closes the dialog as a toast.
 - **What a rename breaks.** A saved search that names the tag by its old name no
   longer finds it, unless that name is kept as another name, and says so itself
-  ([search-and-viewing.md](search-and-viewing.md#values)). The dialog does not keep
+  ([search-and-viewing.md](search-and-viewing.md#the-line-with-validation)). The dialog does not keep
   the old name by itself.
 
 ### Moving a tag
@@ -3342,6 +3362,8 @@ showed; a tag that is shown keeps its place in Back and its path bar follows.
 
 - A tag implies the tags above it, so a move changes at once what a search for the
   old and the new parents finds. Nothing asks first: the move has an Undo.
+- An Undo the library refuses, the old parent being gone or now beneath the tag,
+  changes nothing and says "Couldn't undo that", with no button.
 - Failures are toasts: "Couldn't move “hand”" or "Couldn't move the selected tags",
   with Try Again where that can help; "This tag no longer exists"; and for a role
   that no longer allows it, "You can no longer manage tags in this library".
@@ -3356,7 +3378,8 @@ other names become other names of that tag, the tags inside it move inside that 
 and the merged tag is gone.
 
 - **The chooser** is Move To…'s, titled "Merge “sketchs” Into" or "Merge 3 Tags Into",
-  with the suggested button "Merge…" and no "Top Level" row. The tags being merged and
+  with the suggested button "Merge…" and no "Top Level" row. Nothing is dimmed: a tag
+  is merged into its parent like any other. The tags being merged and
   every tag beneath them are left out
   ([decision 0153](../decisions/0153-a-tag-is-not-merged-into-a-tag-beneath-it.md)).
 - **Then it asks**, an `AdwAlertDialog`:
@@ -3369,12 +3392,16 @@ and the merged tag is gone.
   The responses are "Cancel", the default and Escape's, and "Merge" in the
   `destructive` style, its keys guarded as
   [Delete Permanently](#delete-permanently)'s are. "The 214 items" is the number that
-  carry the tag itself, as the person sees them: "1 item", and with none "No items
-  are tagged “sketchs”. It becomes another name for “sketch”."
+  carry the tag itself, as the person sees them: "1 item"; with none that the person sees
+  but some they do not, "Items tagged “sketchs” will be tagged “sketch”, and …"; and
+  with none at all, "No items are tagged “sketchs”. It becomes another name for
+  “sketch”."
 - **Afterwards** a toast, for five seconds, with no button: "“sketchs” merged into
   “sketch”", "3 tags merged into “sketch”". In the manager the row of the tag merged
-  into is selected and scrolled to. When the place shown was a merged tag or inside
-  one, the app shows the tag it went into, as a visit.
+  into is selected and scrolled to. When the place shown was a merged tag, the
+  app shows the tag it went into, as a visit, and places of the merged tag left in
+  Back show "This Tag No Longer Exists" when they are gone back to. A tag that was
+  inside it is still there: shown, it stays, and its path bar follows.
 - Failures are toasts: "Couldn't merge “sketchs”", "Couldn't merge the selected
   tags", with Try Again where that can help, and the two a move has.
 - A saved search that named a merged tag goes on finding its items: the name is
@@ -3393,6 +3420,7 @@ every item; the tags inside it move up to its parent, or to the top level.
   |---|---|---|
   | One tag | "Delete “sketchs”?" | "It will be removed from 214 items. This can't be undone." With tags inside it, after the first sentence: "The 2 tags inside it move up to “anatomy”." or "… move up to the top level." |
   | One tag that only items the person does not see carry | The same | "It will be removed from the items that carry it. This can't be undone." |
+  | One tag that no item carries and that holds tags | The same | "No items carry it. The 2 tags inside it move up to “anatomy”. This can't be undone." |
   | Several | "Delete 3 Tags?" | "They will be removed from the items that carry them. Tags inside them move up. This can't be undone." |
 
   with "Cancel", the default and Escape's, and "Delete" in the `destructive` style,
@@ -3403,12 +3431,15 @@ every item; the tags inside it move up to its parent, or to the top level.
   row that followed. When the place shown was the tag, the app shows its parent, or
   the top level of Tags, as a visit; places of it left in Back show "This Tag No
   Longer Exists" when they are gone back to.
-- **The numbers are read before the question shows.** When they cannot be read
-  nothing is asked and the toast is the deletion's failure: "Couldn't delete
-  “sketchs”", "Couldn't delete the selected tags", with Try Again where that can
-  help, and the two a move has.
+- **The library says whether to ask.** Delete… first asks it to delete the tags only
+  if nothing uses them; its refusal carries the numbers the question shows, and
+  "Delete" then deletes them whatever uses them. So a tag that came into use
+  meanwhile is asked about, not lost.
+- Failures are toasts: "Couldn't delete “sketchs”", "Couldn't delete the selected
+  tags", with Try Again where that can help, and "You can no longer manage tags in
+  this library". A tag already gone is passed over.
 - A saved search that names a deleted tag says so itself
-  ([search-and-viewing.md](search-and-viewing.md#values)).
+  ([search-and-viewing.md](search-and-viewing.md#the-line-with-validation)).
 
 ### Tags in a narrow window
 
@@ -3713,7 +3744,11 @@ desktop.
   right-click menu; a `GtkSearchBar` that takes typing from a list view; an
   `AdwEntryRow` with an apply button inside a group whose other rows are removed and
   added while the dialog is open; a flat button under an `AdwEntryRow` in the `error`
-  style; and that `tag-symbolic` is the icon the Tags row already uses. The slice
+  style; that `tag-symbolic` is the icon the Tags row already uses; and the keys
+  `GtkTreeExpander` binds by itself (remembered, not read: Shift+Left and
+  Shift+Right, plus, minus, and Ctrl+Space), beside which plain Left and Right, the
+  Ctrl+Space that toggles a row's selection, and typing that opens the search would
+  be the app's to make. The slice
   that builds each confirms it first.
 
 - For [selecting](#selecting), none of which is built or seen: that a

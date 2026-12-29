@@ -76,7 +76,7 @@ in its own session; how many run at once is the owner's call.
 | `core-collections` | `vm-filing`, `vm-collections`, `vm-select-collections` | `server-collections`, `core-selection` |
 | `gnome-collections` | `gnome-collections-page`, `gnome-filing`, `gnome-collections-drag`, `gnome-select-collections` | `core-collections`, `gnome-selection` |
 | `server-tags` | `manage-tags`, `merge-tags` | `design-gnome-organising`, `server-selection` |
-| `core-tags` | `vm-tags` | `server-tags`, `core-selection` |
+| `core-tags` | `vm-tag-lists`, `vm-tag-commands` | `server-tags`, `core-selection` |
 | `gnome-tags` | `gnome-tag-manager`, `gnome-tag-actions`, `gnome-tags-drag` | `core-tags`, `gnome-collections` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
@@ -250,15 +250,19 @@ Built from `design-gnome-tags`
   a tag 100,000 items carry. Large for one write that moves pairs, names and children
   and keeps the one namespace of names whole. Closes what issue #67 asked to have
   built.
-- [ ] `vm-tags` (medium; after `merge-tags`): the lists of tags, a tag's commands
-  and the tag manager as a place ([core.md](design/core.md#tags)); their commands in
-  the developer client.
-- [ ] `gnome-tag-manager` (large; after `vm-tags` and `gnome-collections-page`): the
+- [ ] `vm-tag-lists` (medium; after `manage-tags`): the lists of tags read whole
+  and the search of tags ([core.md](design/core.md#tags)), the tag manager in the
+  shell's history, and the abilities `manage_tags` and `arrange_collections`; `hoard-dev
+  tags --text`.
+- [ ] `vm-tag-commands` (medium; after `vm-tag-lists` and `merge-tags`): a tag's
+  commands with their errors and the undo of a move; their commands in the developer
+  client.
+- [ ] `gnome-tag-manager` (large; after `vm-tag-lists` and `gnome-collections-page`): the
   tag manager's page and the ways to it, its tree, search and selection of rows, and
   Show Items. Large because it first confirms what
   [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of a tree list with
   several rows selected, and comes back to the owner where the design does not hold.
-- [ ] `gnome-tag-actions` (medium; after `gnome-tag-manager`): a tag's menu in its
+- [ ] `gnome-tag-actions` (medium; after `gnome-tag-manager` and `vm-tag-commands`): a tag's menu in its
   three places, New Tag, Edit Tag with its offer to merge, Move To… and Merge Into…
   with the chooser of tags, Delete…, and their toasts and questions.
 - [ ] `gnome-tags-drag` (medium; after `gnome-tag-actions` and

@@ -1258,7 +1258,8 @@ pub enum TagListState { Reading, Ready, Failed { reason: LoadFailure } }
 #[uniffi::export]
 impl ShellModel {
     /// The children of a tag, or the top level: read whole, in pages, and read
-    /// again when the library's tags change. Held by the app while it shows it.
+    /// again when the library's tags change. Held by the app while it shows it. Its
+    /// counts are as of the last read: `reload` reads them again.
     pub fn tag_list(&self, parent: Option<i64>, observer: Arc<dyn TagListObserver>)
         -> Arc<TagList>;
     /// The tags a text finds anywhere in the tree, read whole in the same way.
@@ -1301,6 +1302,8 @@ pub struct TakenBy {
     pub name: String,
     /// The alias that has the name, when it is not the tag's name.
     pub alias: Option<String>,
+    /// From the top level: an app offers no merge the library would refuse.
+    pub path: Vec<PathStep>,
 }
 
 #[uniffi::export]
@@ -1318,7 +1321,10 @@ impl ShellModel {
         -> Result<Arc<MovedTags>, TagError>;
     pub async fn undo_move_tags(&self, moved: Arc<MovedTags>) -> Result<(), TagError>;
     pub async fn merge_tags(&self, tags: Vec<i64>, into: i64) -> Result<(), TagError>;
-    pub async fn delete_tags(&self, tags: Vec<i64>) -> Result<(), TagError>;
+    /// With `only_unused`, deletes nothing when any of them is carried by an item
+    /// or holds a tag, and fails with `InUse`: what the question then says.
+    pub async fn delete_tags(&self, tags: Vec<i64>, only_unused: bool)
+        -> Result<(), TagError>;
 }
 
 /// The parent each moved tag had, to put it back.
@@ -1333,8 +1339,12 @@ pub enum TagError {
     NameTaken { refused: String, by: TakenBy },
     /// A tag named is no more.
     Gone,
-    /// Under or into itself or a tag beneath it; more tags than a request names.
+    /// Under or into itself or a tag beneath it.
     Refused,
+    /// More tags than a request names.
+    TooMany,
+    /// `items` as this person sees them; `more` when other items carry one.
+    InUse { items: u64, more: bool, children: u64 },
     Failed,
 }
 ```
@@ -1343,13 +1353,21 @@ pub enum TagError {
   `POST /api/tags/merge` and `POST /api/tags/delete`. Each answers once the library
   has; every `TagList`, every grid of tags and the items' details follow the
   `tags_changed` and `items_changed` the library then sends, as they do today.
-- `make_tag` is beside `make_tags`, which an edit uses for names typed on an item.
+- `make_tag` makes a tag where it is asked for; a name typed on an item still makes
+  its tag at the top level, through `TagToAdd::New`.
+- **Two more abilities.** `Abilities` gains `manage_tags` (`manage_tags`), and
+  `arrange_collections` (`arrange_collections`), which
+  [Collections](#collections) needs and did not name: ten booleans.
+- A move of a tag and a tag beneath it moves the outer one, as the library has it;
+  the app need not thin the selection.
 - A grid whose place was a tag that is merged or deleted fails as a place that is
   not found does; an app that did it shows another place first.
 
-**The place.** `Place::TagManager` is a place of the shell with no grid, so that the
-manager is a visit, in Back and in what the shell restores. What the manager shows
-(the rows open, the selection, the scroll) is the app's.
+**The tag manager in the shell's history.** It has no grid, so it is not a place:
+`ShellModel::show_tag_manager()` makes it the stop shown, Back and Forward pass
+through it as through a place, and `keep_last_shown` keeps the top level of Tags
+for it. What the manager shows (the rows open, the selection, the scroll) is the
+app's.
 
 **In the developer client:** `hoard-dev tags` with `--text`, `tag-make`, `tag-edit`,
 `tags-move`, `tags-merge` and `tags-delete`, beside the tag commands it has.

@@ -561,7 +561,8 @@ items is [the details'](#editing-in-the-details).
   that another tag has, as its name or as another name, is refused, saying which tag
   has it, with an offer to merge the two where that is what was meant.
 - **Moving** puts a tag, with everything beneath it, inside another tag or at the top
-  level, by a drag on a platform with a pointer and by a chooser everywhere. It has
+  level, by a drag on a platform with a pointer and by a chooser everywhere. A tag
+  moved together with a tag above it stays inside that one. It has
   an Undo that puts it back. Tags are in name order: nothing reorders them. A tag
   implies the tags above it, so a move changes what a search for either parent finds.
 - **Merging** puts one tag, or several, into another: every item that carried a
@@ -1293,7 +1294,8 @@ For [Tags](#tags); designed, not built ([core.md](core.md#tags)).
   together, a refusal naming the tag that has the name; move tags into another or
   to the top level, with what an undo needs, and that undo; merge tags into
   another; delete tags.
-- The tag manager as a place of the shell, for Back and for the visit it is.
+- The tag manager as a stop in the shell's history, for Back, though it is no place;
+  and whether this person may manage tags, and may arrange collections.
 
 ### The viewer
 

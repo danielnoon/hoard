@@ -1868,9 +1868,9 @@ says so.
 | Operation | Requires | Answers |
 |---|---|---|
 | `GET /api/tags?text=` | `view` | A range, by `offset` and `limit` as the list of children, of the tags anywhere in the tree with a name or alias that matches the text as [suggestions](#tags) match it, in name order, each as a tag of a list with its `path` and, when an alias matched and the name did not, that `alias`. `text` and `parent` together, and a text over 128 characters, are `invalid_request`; blank text is an empty range |
-| `PATCH /api/tags` (`move_tags`) | `manage_tags` | Body `{"tags": [id, …], "parent": id or null}`: moves them under `parent`, or to the root, all or none. 200 with `was`: `[{"id": …, "parent": …}, …]`, the tags whose parent changed, each with the one it had. Or body `{"restore": was}`, which puts each back. A parent that is one of them, beneath one of them or no tag is `invalid_request`; a tag named that is none, for `restore` too, and a parent of a `restore` that is gone, are `not_found` with nothing applied |
+| `PATCH /api/tags` (`move_tags`) | `manage_tags` | Body `{"tags": [id, …], "parent": id or null}`: moves them under `parent`, or to the root, all or none. A tag named that is beneath another tag named moves with that one and is not moved itself. 200 with `was`: `[{"id": …, "parent": …}, …]`, the tags whose parent changed, each with the one it had. Or body `{"restore": was}`, which puts each back. A parent that is one of them, beneath one of them or no tag, and a `restore` that would put a tag under itself or a tag beneath it, are `invalid_request`; a tag named that is none, for `restore` too, and a parent of a `restore` that is gone, are `not_found` with nothing applied |
 | `POST /api/tags/merge` (`merge_tags`) | `manage_tags` | Body `{"tags": [id, …], "into": id}`: merges each into `into` as [data-model.md](data-model.md#tags) says, in one write. 200 with the `Tag` merged into. `into` among `tags`, or beneath one of them, is `invalid_request`; a tag that is none is `not_found` with nothing applied |
-| `POST /api/tags/delete` (`delete_tags`) | `manage_tags` | Body `{"tags": [id, …]}`: deletes each as `DELETE /api/tags/{id}` deletes one, in one write; the children of a deleted tag move to its nearest ancestor that is not deleted, or the root. 204. An ID that is no tag is passed over |
+| `POST /api/tags/delete` (`delete_tags`) | `manage_tags` | Body `{"tags": [id, …], "if_unused": bool}`: deletes each as `DELETE /api/tags/{id}` deletes one, in one write; the children of a deleted tag move to its nearest ancestor that is not deleted, or the root. 204. An ID that is no tag is passed over. With `if_unused`, when any of them is carried by an item or holds a tag that is not itself named, nothing is deleted and the answer is 409 `tags_in_use`, a new code, with `items` (the distinct untrashed, ready items the caller sees that carry one of them itself), `more` (whether other items carry one: trashed, processing or hidden) and `children` (the tags directly beneath them that are not named) |
 
 - **At most `hoard_api::SELECTION_IDS` tags** to a request, and more is
   `invalid_request`.
@@ -1879,8 +1879,9 @@ says so.
   trashed, processing and hidden ones included; and `child_count`, the tags directly
   beneath it. A tag of a list answers `child_count` too, for a tree's expander.
 - **`name_taken` says who has the name**, from `POST /api/tags` and `PATCH
-  /api/tags/{id}`: `taken_by`, `{"id": …, "name": …, "alias": …}`, the tag, and the
-  alias when the name is one of its aliases and not its name; with `field`, `name` or
+  /api/tags/{id}`: `taken_by`, `{"id": …, "name": …, "alias": …, "path": […]}`, the tag, the
+  alias when the name is one of its aliases and not its name, and its path from the
+  root as a `Tag` answers it; with `field`, `name` or
   the alias refused.
 - **A merge's pairs.** An item that carries both tags keeps the pair of `into` as it
   is. Any other pair moves to `into` with who added it and when. Every item whose
@@ -1891,8 +1892,11 @@ says so.
   and a deletion that took a tag off items publish `items_changed` too, `many` above
   500, with the tags among its places.
 - **Budget.** The building slice measures a merge and a deletion of a tag that
-  100,000 items carry, in a library of 1,000,000, and a `?text=` range over 10,000
-  tags, and writes the figures here.
+  100,000 items carry, in a library of 1,000,000, a `?text=` range over 10,000
+  tags, and a top level of 10,000 tags read whole with its counts, which the tag
+  manager does ([core.md](core.md#tags)), and writes the figures here. Where the
+  last takes more than a second, the slice returns to the owner before building on
+  it.
 
 ### Collections
 

@@ -265,7 +265,7 @@ plan. Its plan settles the design questions those issues raise with the owner fi
   #197, #264 and #265.
 - [x] `server-tests` (medium): job tests on the manual clock, a seam for ffprobe, and the
   idle-connection test that fails now and then. Takes issues #219, #273 and #304.
-- [ ] `probe-gaps` (medium): the metadata and media types the probe does not read yet, a
+- [x] `probe-gaps` (medium): the metadata and media types the probe does not read yet, a
   HEIF's own turn, and a bound on the text an item holds. Takes issues #331, #332, #333,
   #334 and #335.
 - [ ] `convert-gaps` (medium): the formats and cases the conversion does not handle yet,

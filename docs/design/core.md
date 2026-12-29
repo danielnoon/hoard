@@ -1378,6 +1378,102 @@ pub enum UploadState {
 details and their rows; the drop on the details; Save a Copy; the player taking a
 subtitle track; the toasts and what each keeps for its Undo.
 
+### Editing a picture
+
+Designed for every app by `design-gnome-image-edits` on 2026-12-29
+([interaction.md](interaction.md#editing-a-picture), decisions
+[0145](../decisions/0145-a-picture-is-edited-in-a-mode-of-the-viewer.md) to
+[0148](../decisions/0148-only-still-pictures-are-edited.md)), and **not built**. The
+library's side is in [server.md](server.md#editing-a-picture).
+
+```rust
+pub enum NotEditable { NotAPicture, TooLarge, PageFull, NotAllowed, Trashed }
+
+pub struct ViewerVersion {
+    // …
+    /// `None`: this version can be edited by this person now.
+    pub not_editable: Option<NotEditable>,
+}
+
+/// What the library is asked to make. Sizes are pixels of the picture after its
+/// flip and quarter turns.
+pub struct PictureEdit {
+    pub flip: bool,
+    /// Quarter turns clockwise, 0 to 3.
+    pub turns: u8,
+    /// Tenths of a degree clockwise, -450 to 450.
+    pub angle: i16,
+    pub crop: CropFrame,
+}
+
+pub struct PictureSize { pub width: u32, pub height: u32 }
+
+/// An upright rectangle: its centre and its size.
+pub struct CropFrame { pub x: f64, pub y: f64, pub width: u32, pub height: u32 }
+
+pub enum CropRatio { Free, Original, Fixed { width: u32, height: u32 } }
+pub enum FrameHandle { Inside, Top, Bottom, Start, End, TopStart, TopEnd, BottomStart, BottomEnd }
+
+/// The picture's size after `turns`.
+#[uniffi::export]
+pub fn edit_upright_size(width: u32, height: u32, turns: u8) -> PictureSize;
+/// The frame around the whole picture: what an editor opens with.
+#[uniffi::export]
+pub fn edit_whole_frame(size: PictureSize) -> CropFrame;
+/// `frame` made to fit a picture turned by `angle` and held to `ratio`: shrunk
+/// about its centre until every corner is inside, never under 16 a side.
+#[uniffi::export]
+pub fn edit_fit_frame(size: PictureSize, angle: i16, frame: CropFrame, ratio: CropRatio)
+    -> CropFrame;
+/// `frame` after `handle` was dragged by (`dx`, `dy`) pixels of the picture, held
+/// inside the picture turned by `angle` and to `ratio`.
+#[uniffi::export]
+pub fn edit_drag_frame(size: PictureSize, angle: i16, frame: CropFrame, ratio: CropRatio,
+    handle: FrameHandle, dx: f64, dy: f64) -> CropFrame;
+/// `edit` after a quarter turn or a flip side to side, the frame keeping the part
+/// of the picture it held.
+#[uniffi::export]
+pub fn edit_turned(size: PictureSize, edit: PictureEdit, clockwise: bool) -> PictureEdit;
+#[uniffi::export]
+pub fn edit_flipped(size: PictureSize, edit: PictureEdit, vertically: bool) -> PictureEdit;
+/// Whether `edit` changes anything, which is what makes Save available.
+#[uniffi::export]
+pub fn edit_changes(size: PictureSize, edit: PictureEdit) -> bool;
+
+#[uniffi::export]
+impl ShellModel {
+    pub async fn save_edit(&self, item: String, page: String, from: String, edit: PictureEdit)
+        -> Result<Arc<SavedEdit>, EditError>;
+    /// Answers whether the edit was taken back.
+    pub async fn undo_edit(&self, saved: Arc<SavedEdit>) -> Result<bool, EditError>;
+}
+
+#[derive(uniffi::Object)]
+pub struct SavedEdit { /* the item, the page, the version made, the default before */ }
+
+pub enum EditError {
+    NoAnswer,
+    NotAllowed,
+    /// The item or the page is gone or in the Trash, or `from` has left the page.
+    Gone,
+    PageFull,
+    TooLarge,
+    Failed,
+}
+```
+
+- The functions hold no state and are the same arithmetic the library checks an
+  edit by, tested against the same cases: a frame they give is one the library
+  takes.
+- `save_edit` is carried through whatever the app shows next and never tried again
+  by itself; when it has answered the item is read again, and the viewer shows the
+  new default.
+- **In the developer client:** `hoard-dev item-versions --edit` with `--flip`,
+  `--turns`, `--angle` and `--crop`, and `--unedit`.
+
+**What stays in the app:** the editor's widget, its frame while it is dragged, the
+ratio chosen, the scale, the question on leaving, the toast and its `SavedEdit`.
+
 ## What stays out
 
 - **Rendering and navigation.** Each UI owns its screens, routes and lifecycle.

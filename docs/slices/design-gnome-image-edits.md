@@ -103,6 +103,18 @@ The owner's answers of 2026-12-29, before the plan:
 
 Approved by the owner, 2026-12-29. Drafted from the owner's four answers of that day.
 
+Plan steps 1 to 6 are written (2026-12-29): the documents, decisions 0145 to 0148,
+the four `edit-*` mockups and the roadmap's tracks `server-edits`, `core-edits` and
+`gnome-edits`. The roadmap and the documents carry the approval's date ahead of the
+owner's review; `docs/design/README.md` does not yet.
+
+Choices made while writing, for the owner at the review: an edit is written by a
+conversion's rules (PNG from a lossless picture, AVIF from another) and carries no
+EXIF; Undo deletes the version the edit made; the keys (Ctrl+E, Ctrl+R,
+Ctrl+Shift+R, H, V, Ctrl+S); the frame shrinks under straightening and does not
+grow back; the request is answered within itself, with no job.
+
 ## Next step
 
-Step 1: what an edit is, in `data-model.md` and `search-and-viewing.md`.
+Step 7: the owner's review of the documents and mockups; then the approval's date
+into `docs/design/README.md`, and `finish-slice`.

@@ -186,3 +186,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0142](0142-looking-at-a-version-does-not-change-the-default.md) | Looking at a version does not change the default | Accepted |
 | [0143](0143-adding-a-version-asks-whether-it-becomes-the-default.md) | Adding a version asks whether it becomes the default | Accepted |
 | [0144](0144-a-version-leaves-its-page-by-the-trash.md) | A version leaves its page by the Trash | Accepted |
+| [0145](0145-a-picture-is-edited-in-a-mode-of-the-viewer.md) | A picture is edited in a mode of the viewer | Accepted |
+| [0146](0146-a-saved-edit-is-a-new-default-version.md) | A saved edit is a new default version | Accepted |
+| [0147](0147-the-editor-turns-flips-straightens-and-crops.md) | The editor turns, flips, straightens and crops | Accepted |
+| [0148](0148-only-still-pictures-are-edited.md) | Only still pictures are edited | Accepted |

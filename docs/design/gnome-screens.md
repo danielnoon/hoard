@@ -1011,7 +1011,9 @@ are the item's.
 for an item of several pages; and, for someone who may reshape and outside the Trash,
 Add Pages… (5), on every item, which opens the chooser of
 [Adding pages](#adding-pages) without leaving the viewer. After it, as designed by `design-gnome-files`, is Add Version…
-([Versions](#versions)).
+([Versions](#versions)). After that, as designed by
+`design-gnome-image-edits`, is Rotate and Crop… (Ctrl+E)
+([Editing a picture](#editing-a-picture)).
 
 **States.** A page whose file will not decode or load shows the item's own state page
 for that ([States](#states-1)), with the page count and the side buttons still there,
@@ -1563,6 +1565,111 @@ field, here and for [an attachment removed](#attachments):
   move the version to Trash", with the reason in words where it helps, for five
   seconds, and the page is read again.
 - It has no keys of its own.
+
+### Editing a picture
+
+([edit-crop](mockups/gnome/edit-crop.png),
+[edit-straighten](mockups/gnome/edit-straighten.png),
+[edit-leave](mockups/gnome/edit-leave.png),
+[edit-narrow](mockups/gnome/edit-narrow.png)) Designed by `design-gnome-image-edits`
+on 2026-12-29 and not built ([interaction.md](interaction.md#editing-a-picture),
+decisions
+[0145](../decisions/0145-a-picture-is-edited-in-a-mode-of-the-viewer.md) to
+[0148](../decisions/0148-only-still-pictures-are-edited.md)).
+
+**Entering.** Rotate and Crop… (Ctrl+E) is in the item menu after Add Version…, for
+someone who may reshape, outside the Trash, while the version shown is a still
+picture. It is unavailable, with a tooltip, for a picture the library will not edit
+("This picture is too large to edit") and on a page that holds as many versions as
+it can ("This page holds as many versions as it can"). On an animation, a video or a
+sound the entry is absent and the key does nothing.
+
+**The editor** takes the viewer's place in the same navigation page: the details
+close, the side buttons, the page count, the version control and the zoom box go,
+and nothing fades. Fullscreen stays as it was.
+
+- **The header** (1): "Cancel" at the start, the title "Rotate and Crop" with the
+  item's title under it, and the suggested button "Save" at the end, unavailable
+  until something has been changed. The window controls stay.
+- **The picture** is fitted whole into the space above the bar with 36 sp around it,
+  as it will be after its flips and quarter turns. It is not zoomed or panned.
+- **The frame** (2) lies over it: a rectangle with a 2 px white edge, a handle at
+  each corner and in the middle of each side, and what is outside it dimmed to 60 %
+  black. To start it holds the whole picture.
+- **The bar** (3) is an `osd` toolbar centred under the picture: Rotate Left
+  (`object-rotate-left-symbolic`), Rotate Right (`object-rotate-right-symbolic`), Flip
+  Horizontally (`object-flip-horizontal-symbolic`), Flip Vertically
+  (`object-flip-vertical-symbolic`); the ratio's button; the straighten scale; and
+  "Reset", unavailable until something has been changed. Each button has its name as
+  its tooltip.
+- **The size** (4) the saved picture will have, "2140 × 1605", is at the end of the
+  bar in tabular figures, and follows every change.
+
+**The frame.**
+
+- Dragging a corner or a side resizes it; dragging inside moves it; dragging
+  outside it draws nothing. It never leaves the picture and is never smaller than
+  16 pixels of the picture a side. While it is dragged, lines divide it in thirds.
+- **The ratio** (5) is a `GtkMenuButton` that reads the ratio in use, "Free" to
+  start, with a menu of radio items: Free, Original, Square, 5:4, 4:3, 3:2, 16:9,
+  and under them a check item, "Portrait", which turns the ratio on its side and
+  starts as the picture is. Choosing a ratio makes the frame the largest of that
+  ratio that fits inside the frame as it was, about the same centre; resizing then
+  keeps it.
+- **Keys**, with the focus on the frame, which is where it starts: the arrows move
+  it by one pixel of the picture and with Shift by ten; Ctrl with an arrow moves the
+  bottom or the end side, growing or shrinking it, and Ctrl+Shift by ten. Tab goes
+  on to the bar.
+
+**Turning and flipping.** Rotate Left (Ctrl+Shift+R) and Rotate Right (Ctrl+R) turn
+the picture a quarter turn with the frame, which keeps the part of the picture it
+held; a ratio that is not square turns on its side with it. The flips (H and V, with
+the focus outside a text field) mirror the picture and the frame's place. The grid's
+Reload does not act in the editor.
+
+**Straightening** ([edit-straighten](mockups/gnome/edit-straighten.png)). The scale
+(1) is a `GtkScale` from −45 to 45 with a mark at 0, to which it snaps within half
+a degree, and its value beside it, "−2.5°"; the arrow keys move it by a tenth of a
+degree and Page Up and Page Down by one. The picture turns under the frame (2),
+which stays upright: where the turned picture no longer covers it, the frame
+shrinks about its centre, keeping its ratio, until it fits, and it does not grow
+back by itself when the angle returns. While the scale is dragged a finer grid of
+lines lies over the frame (3). A double click on the scale's value puts it back to
+0.
+
+**Reset** puts everything back as the editor opened: no flip, no turn, no angle, the
+frame around the whole picture, the ratio Free.
+
+**Leaving** ([edit-leave](mockups/gnome/edit-leave.png)).
+
+- **Save** (Ctrl+S, or Enter with the focus on the frame) makes the buttons and the
+  frame unavailable and puts an `AdwSpinner` in the Save button until the library
+  has answered. Then the editor closes on the viewer, which shows the new default,
+  and a toast says "Edit saved as a new version" (2), with Undo (Ctrl+Z) and no
+  timeout, as [a version's toasts](#versions) are.
+- **Undo** makes the earlier version the default again and deletes the edit's. When
+  the library has nothing to undo, because the edit has been made the base of
+  another or moved since, "The edit couldn't be undone" shows for five seconds.
+- **Cancel**, Escape, Back and closing the window leave. With nothing changed they
+  leave at once; otherwise an `AdwAlertDialog` (1) asks "Discard Changes?", body "The
+  picture has not been saved.", with "Keep Editing" and the destructive "Discard",
+  Keep Editing being the default.
+- **When Save fails** the editor stays as it was, to try again, and a toast gives
+  the reason for five seconds: "Couldn't save the edit", with "The library didn't
+  answer" where that is why; "This version is no longer there" when it left the
+  page meanwhile; "This page holds as many versions as it can".
+- **While the picture loads** at its full size the editor shows it as the viewer
+  had it, with the bar unavailable; if it cannot be loaded, the item's state page
+  shows and only Cancel works.
+
+**In a narrow window** ([edit-narrow](mockups/gnome/edit-narrow.png)). Under 500 sp
+the bar is two rows (1): the four buttons, the ratio and Reset above, the straighten
+scale with its value and the size below. Cancel and Save keep their labels.
+
+**In Keyboard Shortcuts** the Viewer section gains "Rotate and Crop" (Ctrl+E), and a
+section Editing a Picture lists "Rotate Left" (Ctrl+Shift+R), "Rotate Right"
+(Ctrl+R), "Flip Horizontally" (H), "Flip Vertically" (V), "Save" (Ctrl+S) and
+"Cancel" (Escape), for someone who may reshape.
 
 ### Attachments
 
@@ -3345,7 +3452,7 @@ one page, without search.
   (Ctrl+M); they are not listed for anyone else. For an admin, "Move to Trash" has
   "In the Trash, Delete Permanently" under it. M3 adds, for someone who may act on a
   selection, a section Selection: "Select" (Space), "Select a Range" (Shift with an
-  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T), and for someone who may reshape, "Combine Into One Item" (Ctrl+J). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). Versions and attachments add no keys. `AdwShortcutLabel` draws a key by
+  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T), and for someone who may reshape, "Combine Into One Item" (Ctrl+J). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). Versions and attachments add no keys; [the editor](#editing-a-picture) lists its own. `AdwShortcutLabel` draws a key by
   its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
   accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,
   libadwaita 1.10), and an item with no accelerator shows "No Shortcut".
@@ -3508,7 +3615,13 @@ desktop.
   whole details pane that leaves the tag entry's own drops alone; the player taking
   a subtitle track from a second address while it plays, which the building slice
   finds in the player it has ([gnome.md](gnome.md)); and that
-  `mail-attachment-symbolic` is in adwaita-icon-theme 51. The slices
+  `mail-attachment-symbolic` is in adwaita-icon-theme 51. Of
+  [the editor](#editing-a-picture), all of it: a widget of the app's own that draws
+  a picture turned by an angle with a frame, handles and a dimmed surround, and
+  takes drags and keys; that turning a large picture each frame of a drag is smooth
+  with the texture the viewer holds; H and V as keys beside the viewer's own; Ctrl+R
+  meaning Rotate Right here and Reload in a grid; and that the four
+  `object-rotate-` and `object-flip-` icons are in adwaita-icon-theme 51. The slices
   that build them confirm these first.
 
 ## Findings this rests on

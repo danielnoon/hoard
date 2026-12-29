@@ -690,8 +690,51 @@ The rules every app shares for a page that has more than one
   with Undo. The default is never moved there: another version is made the default
   first, and a page's only version leaves as the page. The original goes only with
   its page.
-- **Rotate and crop** make a version and make it the default
-  (`design-gnome-image-edits`).
+- **An edit** makes a version and makes it the default
+  ([Editing a picture](#editing-a-picture)).
+
+### Editing a picture
+
+The rules every app shares for turning and cropping a picture (owner, 2026-12-29,
+decisions [0145](../decisions/0145-a-picture-is-edited-in-a-mode-of-the-viewer.md) to [0148](../decisions/0148-only-still-pictures-are-edited.md)). Designed by `design-gnome-image-edits` and not built. GNOME's
+screens are in [gnome-screens.md](gnome-screens.md#editing-a-picture); what it asks
+of the library and the core is in [server.md](server.md#editing-a-picture) and
+[core.md](core.md#editing-a-picture).
+
+- **Which pages.** A page whose version shown is a still picture ([0148](../decisions/0148-only-still-pictures-are-edited.md)). An
+  animation, a video and a sound are not edited, and neither is a page's original.
+  A picture of more pixels than the library edits has no editor, and the app says
+  so.
+- **Who.** Someone whose role may reshape, outside the Trash.
+- **It is a mode** of the viewer ([0145](../decisions/0145-a-picture-is-edited-in-a-mode-of-the-viewer.md)): entered from the item's menu, left by saving
+  or by cancelling. While it lasts the viewer shows only the picture and the
+  editor's tools: no turning of pages, no step to another item, no details.
+- **It starts from the version shown**, the default or one being looked at, as it
+  is.
+- **The tools** ([0147](../decisions/0147-the-editor-turns-flips-straightens-and-crops.md)): a quarter turn to the left or the right; a flip, side to side
+  or top to bottom; straightening, a turn of up to 45 degrees either way in tenths
+  of a degree; and a crop, a frame drawn over the picture that is free or held to a
+  ratio: the picture's own, square, 5:4, 4:3, 3:2 or 16:9, either way up.
+- **The frame stays inside the picture.** However the picture is straightened, the
+  frame never takes in a corner that the picture does not cover: it shrinks to fit
+  as the angle grows. Straightening without cropping is therefore a crop too.
+- **Nothing changes before Save.** Every tool shows its result at once, in the
+  editor alone; Reset puts the picture back as it was when the editor opened.
+- **Save** makes one version from everything done, however many steps it took, and
+  makes it the default ([0146](../decisions/0146-a-saved-edit-is-a-new-default-version.md)). The version it started from stays among the page's
+  versions. The editor waits for the library, then closes on the new default, and a
+  message says the edit was saved and offers Undo, by the rules of
+  [Undo](#a-selection).
+- **Undo** makes the earlier default the default again and deletes the version the
+  edit made, which nothing else has held. After the message is gone the edit is a
+  version like any other: [Use as Default](#a-pages-versions) on the earlier one
+  brings that back, and the edit leaves by the Trash.
+- **Leaving with changes** asks first; leaving with none does not.
+- **A picture already edited** is edited again from the edit, and that makes another
+  version. A page that holds as many versions as it can has no editor until one has
+  left.
+- **Changes elsewhere** do not disturb the editor. A Save whose version has left the
+  page meanwhile fails, and says so.
 
 ### A library that changes
 
@@ -763,7 +806,7 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Places | Moving between All, Inbox, Tags, collections, Trash | Sidebar; deeper levels in the content under a path bar. M2 | Navigation bar; back goes up. M2 (Trash, from the account list: M4) | Navigation pane; deeper levels in the content under a path bar. M3 |
 | Grid | Looking through a place | M2 | M2 | M3 |
 | Search | Finding by query | Text, scope, suggestions: M2. Chips builder, saving: M3 | Text, scope, suggestions: M2. Chips, saving: M4 | Text, scope, suggestions: M3. Chips builder, saving: M4 |
-| Viewer | Looking at or playing one item | Image, video, sound: M2. Pages ([An item of several pages](#an-item-of-several-pages)), versions, attachments, rotate and crop: M3 | Image, video, sound: M2. The rest: M4 | Image, video, sound: M3. The rest: M4 |
+| Viewer | Looking at or playing one item | Image, video, sound: M2. Pages ([An item of several pages](#an-item-of-several-pages)), versions, attachments, [editing a picture](#editing-a-picture): M3 | Image, video, sound: M2. The rest: M4 | Image, video, sound: M3. The rest: M4 |
 | Details | Reading and editing what an item carries | Read, and editing tags, the title, the description and field values: M2. Filing into collections: M3 | Read: M2. Edit: M4 | Read, and editing tags, the title, the description and field values: M3. Filing into collections: M4 |
 | Adding | Getting files into the library | Choosers for files and folders, drop, paste, options, the upload list: M2. By address, several files as one item: M3 | Share to Hoard, pick files, by address, the upload list: M4 | Pickers for files and folders, drop, paste, options, the upload list: M3. By address, several files as one item: M4 |
 | Selection | Acting on many items ([A selection](#a-selection)) | A mode with an action bar: M3 ([gnome-screens.md](gnome-screens.md#selecting)) | Long press starts it: M4 | M4 |
@@ -1493,6 +1536,23 @@ Android and Windows M4; designed, not built, [core.md](core.md#attachments-and-v
 - Whether the person may do each: the abilities the shell gives.
 - The upload list says, for a file attached or added as a version, which item it
   went to, and for a version when it has joined or why it never will.
+
+### The editor
+
+For [editing a picture](#editing-a-picture) (GNOME M3; designed, not built,
+[core.md](core.md#editing-a-picture)):
+
+- Whether the version shown can be edited, and when not, why: not a still picture,
+  too large, the page full of versions, the role, the Trash.
+- The arithmetic every app must agree on with the library, as functions that hold no
+  state: the size of the picture after its flips and quarter turns; the largest
+  frame of a ratio that fits a picture turned by an angle; a frame moved or resized
+  by a drag, held inside the picture and to its ratio; the size in pixels of what an
+  edit will make.
+- A command that saves an edit, naming the item, the page and the version it starts
+  from, which answers once the library has made the version, with what the app
+  keeps for an Undo, or why it failed; and the command that undoes it.
+- The frame, the angle, the tools' state and the question on leaving are the app's.
 
 ### The upload list (GNOME M2)
 

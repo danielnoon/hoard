@@ -2083,6 +2083,66 @@ answers 200 with `{"item": id}` and publishes `items_changed` for both items.
   `{"versions": 1}` when it came back. A page at `PAGE_VERSIONS` answers
   `too_many_versions`.
 
+### Editing a picture
+
+Designed by `design-gnome-image-edits` on 2026-12-29 for
+[editing a picture](interaction.md#editing-a-picture) (decisions
+[0145](../decisions/0145-a-picture-is-edited-in-a-mode-of-the-viewer.md) to
+[0148](../decisions/0148-only-still-pictures-are-edited.md)), and **not built**. It
+stands on [Attachments and versions](#attachments-and-versions).
+
+`POST /api/items/{id}/pages/{page}/versions/edit` (`reshape`; operation
+`edit_version`) takes:
+
+```json
+{"from": "<version>", "flip": false, "turns": 1, "angle": -2.5,
+ "crop": {"x": 1210.0, "y": 905.5, "width": 2140, "height": 1605}}
+```
+
+- **`from`** is a version of the page that is a still picture and is not its
+  original nor pending. Another kind is `wrong_kind`; one that is not the page's is
+  404; a picture of more than `hoard_api::EDIT_PIXELS` (not under 100 million) is
+  `too_large` (413).
+- **The edit is applied in this order** to the picture as it is shown, its EXIF
+  orientation applied: `flip`, a mirror side to side; `turns`, 0 to 3 quarter turns
+  clockwise; then the crop. A flip top to bottom is a flip and two turns.
+- **`crop`** is a rectangle in the pixels of the picture after the flip and the
+  turns: `x` and `y` its centre, `width` and `height` its size, whole numbers of at
+  least 16. `angle`, from −45 to 45 in tenths of a degree, turns the picture
+  clockwise about that centre before the rectangle is cut; the result is `width` by
+  `height` pixels. Every corner of the rectangle, turned back by the angle, must lie
+  inside the picture, within half a pixel: else `invalid_request`, as for any value
+  out of its range. An edit that changes nothing (no flip, no turn, no angle, the
+  whole picture) is `invalid_request`.
+- **The result** is a new version written by [a conversion's](#the-set) rules: a PNG
+  from a picture stored without loss (a PNG, a lossless WebP, a GIF of one frame),
+  with its ICC profile; an AVIF of that quality from any other, its pixels converted
+  to sRGB. It is upright and carries no EXIF or XMP: the item's fields were read
+  when it was added. The pixels are resampled only when `angle` is not 0, and an
+  edit of an edit is made from the pixels of that edit. Its thumbnails are made in
+  the same request.
+- **In one write**, once the file and the thumbnails are stored, the version joins
+  the page as its default, with `edited_from`, the ID of `from`; the item's changed
+  date and changed by are set; `items_changed` is published with the caller's
+  device. When the page is the item's first, what
+  [setting the default](#attachments-and-versions) changes follows.
+- It answers 201 with `{"version": id, "previous": id}`, the default it replaced.
+  The work is done within the request, under a limit the building slice measures
+  for `EDIT_PIXELS`; no job and no pending version.
+- An item in the Trash is `invalid_request`; a page at `PAGE_VERSIONS` is
+  `too_many_versions`.
+
+**Its undo.** `POST /api/items/{id}/pages/{page}/versions/{version}/unedit`
+(`reshape`; operation `unedit_version`) takes `{"previous": id}`. When the version
+is an edit, is still the page's, and no other version is `edited_from` it, the page's
+default becomes `previous` when that is still the page's and the version's
+`edited_from` otherwise, and the version is deleted with its blobs and thumbnails,
+which no other item holds. It answers 204. Anything else is `invalid_request` with
+nothing changed: an edit moved to the Trash since is an item there, and stays.
+
+A version's read gains `edited_from`, the ID or null, and stays so when the version
+it names has left the page.
+
 ### Fields
 
 Built by `fields`. Keys and names are unique among custom fields by `names::fold`; the

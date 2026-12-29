@@ -80,6 +80,9 @@ in its own session; how many run at once is the owner's call.
 | `server-versions` | `add-version`, `default-and-trash-version` | `server-attachments` |
 | `core-files` | `vm-attachments`, `vm-versions`, `vm-upload-files` | `server-versions`, `core-pages` |
 | `gnome-files` | `gnome-attachments`, `gnome-subtitles`, `gnome-versions`, `gnome-add-version` | `core-files`, `gnome-pages` |
+| `server-edits` | `edit-geometry`, `edit-picture`, `unedit-picture` | `server-versions` |
+| `core-edits` | `vm-edit` | `server-edits`, `core-files` |
+| `gnome-edits` | `gnome-editor-frame`, `gnome-editor-tools`, `gnome-editor-save` | `core-edits`, `gnome-files` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -311,6 +314,43 @@ Built from `design-gnome-files`
   Trash with their toasts and Undo.
 - [ ] `gnome-add-version` (medium; after `gnome-versions`): Add Version's dialog,
   the item menu's entry, and "Added as a version" in the upload progress.
+
+Built from `design-gnome-image-edits`
+([interaction.md](design/interaction.md#editing-a-picture),
+[gnome-screens.md](design/gnome-screens.md#editing-a-picture)), approved on
+2026-12-29:
+
+- [ ] `edit-geometry` (large; after `default-and-trash-version`): the arithmetic of
+  an edit in `hoard-api`, which the server checks by and the core gives the apps
+  ([core.md](design/core.md#editing-a-picture)): the size after turns, the frame
+  fitted to a turned picture and a ratio, a frame dragged by a handle, an edit
+  turned and flipped, whether an edit is inside its picture. Large because the
+  server and every app must agree to the pixel, with no pattern to follow.
+- [ ] `edit-picture` (medium; after `edit-geometry`): `POST
+  /api/items/{id}/pages/{page}/versions/edit`
+  ([server.md](design/server.md#editing-a-picture)): the flip, the turns, the angle
+  and the crop applied, the result written by a conversion's rules with its
+  thumbnails and made the default, `edited_from`, `EDIT_PIXELS` and the time a
+  picture of that size takes, measured. Whatever resamples a turned picture is asked
+  of the owner as a dependency.
+- [ ] `unedit-picture` (medium; after `edit-picture`): an edit's undo, which deletes
+  the version it made and restores the default, and refuses what has been built on
+  or moved since.
+- [ ] `vm-edit` (medium; after `unedit-picture` and `vm-versions`): whether a version
+  can be edited and why not, the arithmetic exported, `save_edit` and `undo_edit`;
+  their commands in the developer client.
+- [ ] `gnome-editor-frame` (large; after `vm-edit` and `gnome-versions`): the
+  editor's widget: the picture drawn flipped, turned and straightened, the frame
+  with its handles and dimmed surround, drags and keys. Large because it first finds
+  how GTK draws a turned texture smoothly under a drag
+  ([gnome-screens.md](design/gnome-screens.md#not-confirmed)), and comes back to the
+  owner where it cannot.
+- [ ] `gnome-editor-tools` (medium; after `gnome-editor-frame`): the bar: the turns
+  and flips, the ratio's menu, the straighten scale with its grid, Reset and the
+  size.
+- [ ] `gnome-editor-save` (medium; after `gnome-editor-tools`): Rotate and Crop… in
+  the item menu, the editor's header, Save with its toast and Undo, the question on
+  leaving, the failures, the narrow window and Keyboard Shortcuts.
 
 What needs no such design:
 

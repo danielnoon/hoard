@@ -792,7 +792,7 @@ impl Data {
     /// The reaction of this grid to `notice`, made by `device`, `mine` being this grid's
     /// device. The notice touches what the grid shows by what the notice names: tags
     /// touch the tag grids and any search or smart collection (whose query may name
-    /// tags); collections touch the collection grids; fields and the account touch every
+    /// tags); collections touch the collection grids and any search; fields and the account touch every
     /// grid. A grid it touches answers as `react` does when not every item is loaded.
     /// While a viewer is open this device's `tags_changed`, which a tag made by typing
     /// sends, is left alone: a new tag changes no item but the one whose own notice says
@@ -819,7 +819,7 @@ impl Data {
                     }
             }
             Notice::Collections => {
-                matches!(self.place(), Place::Collections | Place::Collection { .. })
+                searching || matches!(self.place(), Place::Collections | Place::Collection { .. })
             }
             Notice::Fields | Notice::Me => true,
         };
@@ -839,15 +839,15 @@ impl Data {
 
 impl Data {
     /// A notice that came while a search's first read is out: what the generation the
-    /// search installs is to do about it. A search is touched by every notice but the
-    /// collections', as `react_to_notice` has it for one shown.
+    /// search installs is to do about it. A search is touched by every notice, as
+    /// `react_to_notice` has it for one shown.
     pub(super) fn note_notice_during_search(
         &mut self,
         notice: Notice,
         device: Option<i64>,
         mine: i64,
     ) {
-        if !self.search_out || notice == Notice::Collections {
+        if !self.search_out {
             return;
         }
         // While a viewer is open this device's new tag is left alone, as when shown.

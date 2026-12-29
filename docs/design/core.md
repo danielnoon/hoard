@@ -1519,7 +1519,8 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     viewer is open, and nothing for a `tags_changed`), from another `may_have_changed`. A
     `tags_changed` touches the tag grids (`Tags`, `Tag`), any grid showing a search and
     any smart collection (or one not read yet), whose queries may name tags; a
-    `collections_changed` the collection grids (`Collections`, `Collection`); a
+    `collections_changed` the collection grids (`Collections`, `Collection`) and any grid
+    showing a search, whose query may name collections; a
     `fields_changed` and a `me_changed` every grid (its sortable keys and queries, and
     the sensitive switches that decide what it holds). Any other grid ignores the notice.
   - `watch(listener)` and `unwatch(id)` take a `GridListener` (`on_change(state:

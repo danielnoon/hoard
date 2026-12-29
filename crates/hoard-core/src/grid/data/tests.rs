@@ -2,8 +2,10 @@ use hoard_api::{ItemId, Place as ApiPlace};
 
 use super::*;
 use crate::api::ClientError;
+use crate::grid::records::GridSearch;
 use crate::grid::records::{ChildKind, GridChild, GridItem, ItemKind};
-use crate::grid::search::SearchRead;
+use crate::grid::search::{SearchOutcome, SearchRead};
+use crate::query::TextUnits;
 
 fn item(n: u128) -> Tile {
     Tile::Item {
@@ -723,7 +725,7 @@ fn a_collection_grid_is_touched_by_tags_only_unless_it_is_known_to_be_regular() 
 }
 
 #[test]
-fn a_grid_showing_a_search_is_touched_by_tags() {
+fn a_grid_showing_a_search_is_touched_by_tags_and_collections() {
     let mut data = Data::new(Place::All, None);
     data.reading = Some(SearchRead {
         q: "cat".into(),
@@ -731,14 +733,36 @@ fn a_grid_showing_a_search_is_touched_by_tags() {
         scoped: false,
         sort: Sort::Collection,
     });
-    assert_eq!(
-        data.react_to_notice(Notice::Tags, Some(2), 1),
-        Reaction::MayHaveChanged
-    );
-    assert_eq!(
-        data.react_to_notice(Notice::Collections, Some(2), 1),
-        Reaction::Ignore
-    );
+    for notice in [Notice::Tags, Notice::Collections] {
+        assert_eq!(
+            data.react_to_notice(notice, Some(2), 1),
+            Reaction::MayHaveChanged,
+            "{notice:?}"
+        );
+    }
+}
+
+#[test]
+fn a_collections_notice_while_a_searchs_first_read_is_out_is_met_once_it_is_installed() {
+    let mut data = learned(3);
+    let search = GridSearch {
+        text: "in:Art".into(),
+        everywhere: false,
+    };
+    data.set_search(Some(search), TextUnits::Utf8).unwrap();
+    let job = data.begin_search_read().expect("a good text is read");
+    data.note_notice_during_search(Notice::Collections, Some(2), 1);
+    data.apply(data.react_to_notice(Notice::Collections, Some(2), 1), None);
+    assert!(!data.state.may_have_changed, "the place is All");
+    let read = SearchRead {
+        q: job.text,
+        scope: hoard_api::SearchScope::All,
+        scoped: false,
+        sort: job.sort,
+    };
+    let found = SearchOutcome::Found(read, answer(1, page(0, 1)).unwrap());
+    data.search_answered(job.seq, found);
+    assert!(data.state.may_have_changed);
 }
 
 #[test]
@@ -755,10 +779,6 @@ fn a_search_whose_first_read_is_out_takes_a_notice_itself_and_the_place_reacts_a
     data.after_install = Default::default();
     data.note_notice_during_search(Notice::Tags, Some(1), 1);
     assert!(data.after_install.reload);
-    data.after_install = Default::default();
-    // The collections' notice does not touch a search.
-    data.note_notice_during_search(Notice::Collections, Some(2), 1);
-    assert!(!data.after_install.changed && !data.after_install.reload);
     // A place that a notice touches reacts as itself.
     let mut tags = Data::new(Place::Tags, None);
     tags.search_out = true;

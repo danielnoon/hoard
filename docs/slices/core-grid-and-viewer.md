@@ -17,7 +17,7 @@ Stepping through a grid in the viewer neither skips nor repeats an item because 
 - [ ] #315: a notice naming loaded and unloaded items keeps the loaded ones that left, and sets `may_have_changed` for the rest. An item that only moved (a grid ordered by Changed) departs from nothing and sets `may_have_changed`. (tests in `grid/departed/tests.rs`)
 - [ ] #315: the randomized test takes changes from another device to loaded items, and keeps every item of the run once and in order.
 - [ ] #192: an `items_changed` that touches a grid with children has the children's shown pages read again in place: the counts change, `tiles_version` rises, `may_have_changed` stays false, in a collection, a tag and the two top levels. A burst of 30 notices costs one read in flight and one after it for each shown page. A child added, gone or moved sets `may_have_changed` and leaves the tiles. (tests in `grid/data/tests.rs` and `tests/grid.rs`)
-- [ ] #238: a `collections_changed` from another device sets `may_have_changed` on a grid that shows a search, and on one whose search's first read is out once it is installed. (tests in `grid/data/tests.rs`)
+- [x] #238: a `collections_changed` from another device sets `may_have_changed` on a grid that shows a search, and on one whose search's first read is out once it is installed. (tests in `grid/data/tests.rs`)
 - [x] #319: when the send of an edit panics, its command and those queued after it for the item answer `Failed`, what they showed is put back, and a later edit of the item is sent. (test in `viewer/tests.rs`)
 - [x] #321: stepping through 250 items without waiting never has more than two item reads out, and ends `Ready` on the last item. (test in `tests/viewer.rs` or `viewer/tests.rs`, with `GatedClient`)
 - [x] #321: a read begun before an edit was answered is still dropped when the read after it had to wait. (test in `viewer/tests.rs`)
@@ -64,7 +64,8 @@ Approved by the owner, 2026-12-28, from the draft shown before the slice began.
 - Step 1 (#241): done, documents only.
 - Step 2 (#319): done.
 - Step 3 (#321): done.
+- Step 4 (#238): done.
 
 ## Next step
 
-Implement step 4 of the plan (#238).
+Implement step 5 of the plan (#192).

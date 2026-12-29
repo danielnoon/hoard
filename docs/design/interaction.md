@@ -695,8 +695,8 @@ The rules every app shares for a page that has more than one
 
 ### Editing a picture
 
-The rules every app shares for turning and cropping a picture (owner, 2026-12-29,
-decisions [0145](../decisions/0145-a-picture-is-edited-in-a-mode-of-the-viewer.md) to [0148](../decisions/0148-only-still-pictures-are-edited.md)). Designed by `design-gnome-image-edits` and not built. GNOME's
+The rules every app shares for turning and cropping a picture (owner, 2026-12-28,
+decisions [0145](../decisions/0145-a-picture-is-edited-in-a-mode-of-the-viewer.md) to [0151](../decisions/0151-a-saved-edit-is-made-as-a-pending-version.md)). Designed by `design-gnome-image-edits` and not built. GNOME's
 screens are in [gnome-screens.md](gnome-screens.md#editing-a-picture); what it asks
 of the library and the core is in [server.md](server.md#editing-a-picture) and
 [core.md](core.md#editing-a-picture).
@@ -724,19 +724,30 @@ of the library and the core is in [server.md](server.md#editing-a-picture) and
   written as the library writes a picture it converts
   ([0149](../decisions/0149-an-edited-picture-is-written-as-a-conversion-writes.md)), and
   makes it the default ([0146](../decisions/0146-a-saved-edit-is-a-new-default-version.md)). The version it started from stays among the page's
-  versions. The editor waits for the library, then closes on the new default, and a
-  message says the edit was saved and offers Undo, by the rules of
-  [Undo](#a-selection).
+  versions.
+- **The library makes it as it makes a version that was added**
+  ([0151](../decisions/0151-a-saved-edit-is-made-as-a-pending-version.md)): Save is
+  answered at once and the editor closes on the picture as it was, which says that
+  the edit is being saved. A large photograph takes a minute. When the edit is
+  ready it becomes the default wherever the page is shown, and a message says the
+  edit was saved and offers Undo, by the rules of [Undo](#a-selection). Until then
+  the page takes no other edit. Closing the app does not stop it.
 - **Undo** makes the earlier default the default again and deletes the version the
-  edit made, which nothing else has held. After the message is gone the edit is a
-  version like any other: [Use as Default](#a-pages-versions) on the earlier one
-  brings that back, and the edit leaves by the Trash.
+  edit made
+  ([0150](../decisions/0150-undoing-an-edit-deletes-the-version-it-made.md)). The
+  library takes it only from the person who saved the edit, for a day, while the
+  edit is still the default and nothing has been made from it. Otherwise, and once
+  the message is gone, the edit is a version like any other:
+  [Use as Default](#a-pages-versions) on the earlier one brings that back, and the
+  edit leaves by the Trash.
 - **Leaving with changes** asks first; leaving with none does not.
 - **A picture already edited** is edited again from the edit, and that makes another
   version. A page that holds as many versions as it can has no editor until one has
   left.
-- **Changes elsewhere** do not disturb the editor. A Save whose version has left the
-  page meanwhile fails, and says so.
+- **Changes elsewhere** do not disturb the editor while it is open. A Save the
+  library refuses, because the version, the page or the item has left or the role
+  has changed, says so, and the viewer it returns to shows what
+  [a library that changes](#a-library-that-changes) left.
 
 ### A library that changes
 
@@ -1545,15 +1556,17 @@ For [editing a picture](#editing-a-picture) (GNOME M3; designed, not built,
 [core.md](core.md#editing-a-picture)):
 
 - Whether the version shown can be edited, and when not, why: not a still picture,
-  too large, the page full of versions, the role, the Trash.
+  too large, the page full of versions, an edit of it being saved, the role, the
+  Trash.
 - The arithmetic every app must agree on with the library, as functions that hold no
   state: the size of the picture after its flips and quarter turns; the largest
   frame of a ratio that fits a picture turned by an angle; a frame moved or resized
   by a drag, held inside the picture and to its ratio; the size in pixels of what an
   edit will make.
 - A command that saves an edit, naming the item, the page and the version it starts
-  from, which answers once the library has made the version, with what the app
-  keeps for an Undo, or why it failed; and the command that undoes it.
+  from, which answers once the library has taken it, with what the app keeps to
+  learn when the edit has joined or failed and for an Undo; whether a page's edit
+  is being saved; and the command that undoes it.
 - The frame, the angle, the tools' state and the question on leaving are the app's.
 
 ### The upload list (GNOME M2)

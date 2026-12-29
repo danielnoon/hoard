@@ -1,6 +1,6 @@
 # 0147: The editor turns, flips, straightens and crops
 
-- Date: 2026-12-29
+- Date: 2026-12-28
 - Status: Accepted
 
 ## Context
@@ -10,7 +10,7 @@ degrees off level.
 
 ## Decision
 
-The owner chose on 2026-12-29 that the editor has quarter turns, flips, a straighten
+The owner chose on 2026-12-28 that the editor has quarter turns, flips, a straighten
 scale of 45 degrees either way, and a crop that is free or held to a ratio.
 
 The recommendation was quarter turns and crop alone, with flip and straighten left as

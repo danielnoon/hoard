@@ -1,6 +1,6 @@
 # 0149: An edited picture is written as a conversion writes
 
-- Date: 2026-12-29
+- Date: 2026-12-28
 - Status: Accepted
 
 ## Context
@@ -11,7 +11,7 @@ from a lossless source, an AVIF at quality 95 from any other, with no EXIF or XM
 
 ## Decision
 
-The owner chose the recommended option on 2026-12-29: an edited picture is written by
+The owner chose the recommended option on 2026-12-28: an edited picture is written by
 those rules, whatever the format of the version it was made from.
 
 Over the format it had, a JPEG staying a JPEG and a WebP a WebP: familiar when a copy

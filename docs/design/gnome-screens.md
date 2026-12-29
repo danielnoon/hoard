@@ -1572,21 +1572,27 @@ field, here and for [an attachment removed](#attachments):
 [edit-straighten](mockups/gnome/edit-straighten.png),
 [edit-leave](mockups/gnome/edit-leave.png),
 [edit-narrow](mockups/gnome/edit-narrow.png)) Designed by `design-gnome-image-edits`
-on 2026-12-29 and not built ([interaction.md](interaction.md#editing-a-picture),
+on 2026-12-28 and not built ([interaction.md](interaction.md#editing-a-picture),
 decisions
 [0145](../decisions/0145-a-picture-is-edited-in-a-mode-of-the-viewer.md) to
-[0148](../decisions/0148-only-still-pictures-are-edited.md)).
+[0151](../decisions/0151-a-saved-edit-is-made-as-a-pending-version.md)).
 
 **Entering.** Rotate and Crop… (Ctrl+E) is in the item menu after Add Version…, for
 someone who may reshape, outside the Trash, while the version shown is a still
 picture. It is unavailable, with a tooltip, for a picture the library will not edit
-("This picture is too large to edit") and on a page that holds as many versions as
-it can ("This page holds as many versions as it can"). On an animation, a video or a
+("This picture is too large to edit"), on a page that holds as many versions as
+it can ("This page holds as many versions as it can") and while an edit of the page
+is being saved ("The edit is still being saved"). On an animation, a video or a
 sound the entry is absent and the key does nothing.
 
 **The editor** takes the viewer's place in the same navigation page: the details
 close, the side buttons, the page count, the version control and the zoom box go,
-and nothing fades. Fullscreen stays as it was.
+and nothing fades. Fullscreen stays as it was, and F11 still changes it.
+
+Of the viewer's keys and gestures only those listed here act in the editor: Delete,
+Ctrl+M, the keys that turn pages and step to another item, the zoom's keys and a
+double click on the picture do nothing. Ctrl+Z does not press a toast's Undo while
+the editor is open, though a toast that was showing stays and its button works.
 
 - **The header** (1): "Cancel" at the start, the title "Rotate and Crop" with the
   item's title under it, and the suggested button "Save" at the end, unavailable
@@ -1608,14 +1614,14 @@ and nothing fades. Fullscreen stays as it was.
 **The frame.**
 
 - Dragging a corner or a side resizes it; dragging inside moves it; dragging
-  outside it draws nothing. It never leaves the picture and is never smaller than
-  16 pixels of the picture a side. While it is dragged, lines divide it in thirds.
+  outside it draws nothing. It never leaves the picture and is never made smaller
+  than 16 pixels of the picture a side, or than the picture where that is smaller. While it is dragged, lines divide it in thirds.
 - **The ratio** (5) is a `GtkMenuButton` that reads the ratio in use, "Free" to
   start, with a menu of radio items: Free, Original, Square, 5:4, 4:3, 3:2, 16:9,
   and under them a check item, "Portrait", which turns the ratio on its side and
   starts as the picture is. Choosing a ratio makes the frame the largest of that
-  ratio that fits inside the frame as it was, about the same centre; resizing then
-  keeps it.
+  ratio that fits inside the frame as it was, about the same centre, or the smallest
+  frame of that ratio where that would be smaller; resizing then keeps it.
 - **Keys**, with the focus on the frame, which is where it starts: the arrows move
   it by one pixel of the picture and with Shift by ten; Ctrl with an arrow moves the
   bottom or the end side, growing or shrinking it, and Ctrl+Shift by ten. Tab goes
@@ -1623,14 +1629,15 @@ and nothing fades. Fullscreen stays as it was.
 
 **Turning and flipping.** Rotate Left (Ctrl+Shift+R) and Rotate Right (Ctrl+R) turn
 the picture a quarter turn with the frame, which keeps the part of the picture it
-held; a ratio that is not square turns on its side with it. The flips (H and V, with
-the focus outside a text field) mirror the picture and the frame's place. The grid's
+held; a ratio that is not square turns on its side with it. The flips (H and V) mirror the picture as it is
+shown, with the frame's place; a picture that has been straightened keeps its
+level, so the scale's value changes its sign. The grid's
 Reload does not act in the editor.
 
 **Straightening** ([edit-straighten](mockups/gnome/edit-straighten.png)). The scale
-(1) is a `GtkScale` from −45 to 45 with a mark at 0, to which it snaps within half
-a degree, and its value beside it, "−2.5°"; the arrow keys move it by a tenth of a
-degree and Page Up and Page Down by one. The picture turns under the frame (2),
+(1) is a `GtkScale` from −45 to 45 with a mark at 0, to which a drag snaps within
+half a degree, and its value beside it, "−2.5°"; the arrow keys move it by a tenth
+of a degree and Page Up and Page Down by one, without snapping. The picture turns under the frame (2),
 which stays upright: where the turned picture no longer covers it, the frame
 shrinks about its centre, keeping its ratio, until it fits, and it does not grow
 back by itself when the angle returns. While the scale is dragged a finer grid of
@@ -1644,20 +1651,34 @@ frame around the whole picture, the ratio Free.
 
 - **Save** (Ctrl+S, or Enter with the focus on the frame) makes the buttons and the
   frame unavailable and puts an `AdwSpinner` in the Save button until the library
-  has answered. Then the editor closes on the viewer, which shows the new default,
-  and a toast says "Edit saved as a new version" (2), with Undo (Ctrl+Z) and no
-  timeout, as [a version's toasts](#versions) are.
+  has taken the edit, which is a moment. Then the editor closes on the viewer.
+- **While the edit is made** the viewer shows the picture as it was, and the
+  version control (2), shown now even for a page of one version, holds an
+  `AdwSpinner` in its icon's place and "Saving the edit…". Everything else in the
+  viewer works; Rotate and Crop… waits. Leaving the item, or closing the window,
+  does not stop the edit.
+- **When it is ready** the viewer, if it still shows the page, shows the new
+  default, and a toast says "Edit saved as a new version" (3), with Undo (Ctrl+Z)
+  and no timeout, as [a version's toasts](#versions) are. It shows whatever the
+  window shows by then. If the library could not make the picture, "Couldn't save
+  the edit" shows for five seconds in its place.
 - **Undo** makes the earlier version the default again and deletes the edit's. When
-  the library has nothing to undo, because the edit has been made the base of
-  another or moved since, "The edit couldn't be undone" shows for five seconds.
-- **Cancel**, Escape, Back and closing the window leave. With nothing changed they
-  leave at once; otherwise an `AdwAlertDialog` (1) asks "Discard Changes?", body "The
-  picture has not been saved.", with "Keep Editing" and the destructive "Discard",
-  Keep Editing being the default.
-- **When Save fails** the editor stays as it was, to try again, and a toast gives
-  the reason for five seconds: "Couldn't save the edit", with "The library didn't
-  answer" where that is why; "This version is no longer there" when it left the
-  page meanwhile; "This page holds as many versions as it can".
+  the library does not take it, because the edit is no longer the default, has been
+  edited from, or its earlier version has left, "The edit couldn't be undone" shows
+  for five seconds.
+- **Cancel**, Escape, Back, closing the window and Quit leave. With nothing changed
+  they leave at once; otherwise an `AdwAlertDialog` (1) asks "Discard Changes?",
+  body "The picture has not been saved.", with "Keep Editing" and the destructive
+  "Discard", Keep Editing being the default. Escape leaves the editor before it
+  leaves fullscreen.
+- **When Save is refused** the editor stays as it was and a toast gives the reason
+  for five seconds. "Couldn't save the edit. The library didn't answer" can be
+  tried again, and a Save tried again is never made twice. After "This picture can
+  no longer be edited" (the version, the page or the item has left, or the role has
+  changed), "This picture is too large to edit" and "This page holds as many
+  versions as it can", Save stays unavailable and Cancel leaves without asking; the
+  viewer then shows what [a library that changes](interaction.md#a-library-that-changes)
+  left.
 - **While the picture loads** at its full size the editor shows it as the viewer
   had it, with the bar unavailable; if it cannot be loaded, the item's state page
   shows and only Cancel works.
@@ -1670,6 +1691,18 @@ scale with its value and the size below. Cancel and Save keep their labels.
 section Editing a Picture lists "Rotate Left" (Ctrl+Shift+R), "Rotate Right"
 (Ctrl+R), "Flip Horizontally" (H), "Flip Vertically" (V), "Save" (Ctrl+S) and
 "Cancel" (Escape), for someone who may reshape.
+
+#### Starting copy of the editor
+
+"Rotate and Crop…", "Rotate and Crop", "Cancel", "Save", "Rotate Left", "Rotate
+Right", "Flip Horizontally", "Flip Vertically", "Free", "Original", "Square", "5:4",
+"4:3", "3:2", "16:9", "Portrait", "Straighten" (the scale's accessible name),
+"Reset", "Discard Changes?", "The picture has not been saved.", "Keep Editing",
+"Discard", "Saving the edit…", "Edit saved as a new version", "Undo", "The edit
+couldn't be undone", "Couldn't save the edit", "Couldn't save the edit. The library
+didn't answer", "This picture can no longer be edited", "This picture is too large
+to edit", "This page holds as many versions as it can", "The edit is still being
+saved".
 
 ### Attachments
 
@@ -3495,7 +3528,9 @@ From the system's theme, adwaita-icon-theme 51: `open-menu`, `list-add`,
 and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-in`,
 `zoom-out`, `edit-copy`, `dialog-warning`, `emblem-system`, `phone`, `starred`,
 `non-starred`, for M3's selection `selection-mode`, `edit-select-all` and
-`view-conceal`, and for M3's pages `list-drag-handle`; each with `-symbolic`. From libadwaita's own icons:
+`view-conceal`, for M3's pages `list-drag-handle`, and for M3's editor
+`object-rotate-left`, `object-rotate-right`, `object-flip-horizontal` and
+`object-flip-vertical`; each with `-symbolic`. From libadwaita's own icons:
 `adw-external-link-symbolic`.
 
 Bundled with the app, from GNOME's Icon Development Kit (CC0-1.0), because the theme

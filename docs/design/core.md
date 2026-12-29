@@ -1380,14 +1380,14 @@ subtitle track; the toasts and what each keeps for its Undo.
 
 ### Editing a picture
 
-Designed for every app by `design-gnome-image-edits` on 2026-12-29
+Designed for every app by `design-gnome-image-edits` on 2026-12-28
 ([interaction.md](interaction.md#editing-a-picture), decisions
 [0145](../decisions/0145-a-picture-is-edited-in-a-mode-of-the-viewer.md) to
-[0148](../decisions/0148-only-still-pictures-are-edited.md)), and **not built**. The
+[0151](../decisions/0151-a-saved-edit-is-made-as-a-pending-version.md)), and **not built**. The
 library's side is in [server.md](server.md#editing-a-picture).
 
 ```rust
-pub enum NotEditable { NotAPicture, TooLarge, PageFull, NotAllowed, Trashed }
+pub enum NotEditable { NotAPicture, TooLarge, PageFull, Saving, NotAllowed, Trashed }
 
 pub struct ViewerVersion {
     // …
@@ -1395,9 +1395,18 @@ pub struct ViewerVersion {
     pub not_editable: Option<NotEditable>,
 }
 
+pub struct ViewerPage {
+    // …
+    /// An edit this device saved is being made for this page.
+    pub saving_edit: bool,
+}
+
+pub struct PictureSize { pub width: u32, pub height: u32 }
+
 /// What the library is asked to make. Sizes are pixels of the picture after its
 /// flip and quarter turns.
 pub struct PictureEdit {
+    /// Mirrored side to side, before anything else.
     pub flip: bool,
     /// Quarter turns clockwise, 0 to 3.
     pub turns: u8,
@@ -1406,9 +1415,7 @@ pub struct PictureEdit {
     pub crop: CropFrame,
 }
 
-pub struct PictureSize { pub width: u32, pub height: u32 }
-
-/// An upright rectangle: its centre and its size.
+/// An upright rectangle: its centre, in half pixels, and its size.
 pub struct CropFrame { pub x: f64, pub y: f64, pub width: u32, pub height: u32 }
 
 pub enum CropRatio { Free, Original, Fixed { width: u32, height: u32 } }
@@ -1421,7 +1428,7 @@ pub fn edit_upright_size(width: u32, height: u32, turns: u8) -> PictureSize;
 #[uniffi::export]
 pub fn edit_whole_frame(size: PictureSize) -> CropFrame;
 /// `frame` made to fit a picture turned by `angle` and held to `ratio`: shrunk
-/// about its centre until every corner is inside, never under 16 a side.
+/// about its centre until every corner is inside.
 #[uniffi::export]
 pub fn edit_fit_frame(size: PictureSize, angle: i16, frame: CropFrame, ratio: CropRatio)
     -> CropFrame;
@@ -1430,10 +1437,11 @@ pub fn edit_fit_frame(size: PictureSize, angle: i16, frame: CropFrame, ratio: Cr
 #[uniffi::export]
 pub fn edit_drag_frame(size: PictureSize, angle: i16, frame: CropFrame, ratio: CropRatio,
     handle: FrameHandle, dx: f64, dy: f64) -> CropFrame;
-/// `edit` after a quarter turn or a flip side to side, the frame keeping the part
-/// of the picture it held.
+/// `edit` after a quarter turn, the frame keeping the part of the picture it held.
 #[uniffi::export]
 pub fn edit_turned(size: PictureSize, edit: PictureEdit, clockwise: bool) -> PictureEdit;
+/// `edit` after a flip of the picture as the editor shows it. The frame's place is
+/// mirrored and the angle changes its sign: the flip is applied before the angle.
 #[uniffi::export]
 pub fn edit_flipped(size: PictureSize, edit: PictureEdit, vertically: bool) -> PictureEdit;
 /// Whether `edit` changes anything, which is what makes Save available.
@@ -1442,6 +1450,7 @@ pub fn edit_changes(size: PictureSize, edit: PictureEdit) -> bool;
 
 #[uniffi::export]
 impl ShellModel {
+    /// Answers when the library has taken the edit, which is then being made.
     pub async fn save_edit(&self, item: String, page: String, from: String, edit: PictureEdit)
         -> Result<Arc<SavedEdit>, EditError>;
     /// Answers whether the edit was taken back.
@@ -1449,7 +1458,13 @@ impl ShellModel {
 }
 
 #[derive(uniffi::Object)]
-pub struct SavedEdit { /* the item, the page, the version made, the default before */ }
+pub struct SavedEdit { /* the item, the page, the version, the default before */ }
+
+#[uniffi::export]
+impl SavedEdit {
+    /// Answers when the edit has joined its page as the default, or why it did not.
+    pub async fn joined(&self) -> Result<(), EditError>;
+}
 
 pub enum EditError {
     NoAnswer,
@@ -1458,16 +1473,28 @@ pub enum EditError {
     Gone,
     PageFull,
     TooLarge,
+    /// The library could not make the picture.
     Failed,
 }
 ```
 
-- The functions hold no state and are the same arithmetic the library checks an
-  edit by, tested against the same cases: a frame they give is one the library
-  takes.
-- `save_edit` is carried through whatever the app shows next and never tried again
-  by itself; when it has answered the item is read again, and the viewer shows the
-  new default.
+- The functions hold no state and are the arithmetic the library checks an edit by,
+  from one module of `hoard-api`, tested against the same cases: a frame they give
+  is one the library takes.
+  - Every frame they give has its edges on whole pixels when the angle is 0, and a
+    centre in half pixels always.
+  - A frame is never made smaller than 16 pixels a side by a drag, a ratio or an
+    angle, except where the picture itself, turned by the angle, has no room for
+    16: then it is as large as fits, 1 at the least.
+- `save_edit` sends a key with the edit. When it had no answer and the same edit of
+  the same version is saved again, the same key is sent, so the library makes the
+  edit once. It is never tried again by itself.
+- `joined` follows the version as [a version added](#attachments-and-versions) is
+  followed: `items_changed` and the item read, `version_refused`, and
+  `version_state` for a model that missed its notices. It is carried through
+  whatever the app shows. A model made later knows nothing of an edit an earlier
+  one saved: the edit joins all the same, and no Undo is offered.
+- `saving_edit` is true from `save_edit`'s answer until `joined` answers.
 - **In the developer client:** `hoard-dev item-versions --edit` with `--flip`,
   `--turns`, `--angle` and `--crop`, and `--unedit`.
 

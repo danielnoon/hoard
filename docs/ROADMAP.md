@@ -318,7 +318,7 @@ Built from `design-gnome-files`
 Built from `design-gnome-image-edits`
 ([interaction.md](design/interaction.md#editing-a-picture),
 [gnome-screens.md](design/gnome-screens.md#editing-a-picture)), approved on
-2026-12-29:
+2026-12-28:
 
 - [ ] `edit-geometry` (large; after `default-and-trash-version`): the arithmetic of
   an edit in `hoard-api`, which the server checks by and the core gives the apps
@@ -328,29 +328,33 @@ Built from `design-gnome-image-edits`
   server and every app must agree to the pixel, with no pattern to follow.
 - [ ] `edit-picture` (medium; after `edit-geometry`): `POST
   /api/items/{id}/pages/{page}/versions/edit`
-  ([server.md](design/server.md#editing-a-picture)): the flip, the turns, the angle
-  and the crop applied, the result written by a conversion's rules with its
-  thumbnails and made the default, `edited_from`, `EDIT_PIXELS` and the time a
-  picture of that size takes, measured. Whatever resamples a turned picture is asked
-  of the owner as a dependency.
+  ([server.md](design/server.md#editing-a-picture)): a pending version made by the
+  new `edit` job, the flip, the turns, the angle and the crop applied, the result
+  written by a conversion's rules with its thumbnails, joining as the default with
+  `edited_from`, the request's key, `edit_failed`, and `EDIT_PIXELS` with the time
+  and memory a picture of that size takes, measured. Whatever resamples a turned
+  picture is asked of the owner as a dependency.
 - [ ] `unedit-picture` (medium; after `edit-picture`): an edit's undo, which deletes
-  the version it made and restores the default, and refuses what has been built on
-  or moved since.
+  the version it made and restores the default, for the person who made it and
+  within `EDIT_UNDO`, keeping a blob something else refers to, and refusing what
+  has been built on or moved since.
 - [ ] `vm-edit` (medium; after `unedit-picture` and `vm-versions`): whether a version
-  can be edited and why not, the arithmetic exported, `save_edit` and `undo_edit`;
-  their commands in the developer client.
-- [ ] `gnome-editor-frame` (large; after `vm-edit` and `gnome-versions`): the
-  editor's widget: the picture drawn flipped, turned and straightened, the frame
-  with its handles and dimmed surround, drags and keys. Large because it first finds
-  how GTK draws a turned texture smoothly under a drag
+  can be edited and why not, the arithmetic exported, `save_edit` with its key,
+  `SavedEdit::joined`, `saving_edit` and `undo_edit`; their commands in the
+  developer client.
+- [ ] `gnome-editor-frame` (large; after `vm-edit` and `gnome-versions`): Rotate and
+  Crop… in the item menu, the editor's page with Cancel, and its widget: the
+  picture drawn flipped, turned and straightened by a value the slice sets for the
+  trial, the frame with its handles and dimmed surround, drags and keys. Large
+  because it first finds how GTK draws a turned texture smoothly under a drag
   ([gnome-screens.md](design/gnome-screens.md#not-confirmed)), and comes back to the
   owner where it cannot.
 - [ ] `gnome-editor-tools` (medium; after `gnome-editor-frame`): the bar: the turns
   and flips, the ratio's menu, the straighten scale with its grid, Reset and the
   size.
-- [ ] `gnome-editor-save` (medium; after `gnome-editor-tools`): Rotate and Crop… in
-  the item menu, the editor's header, Save with its toast and Undo, the question on
-  leaving, the failures, the narrow window and Keyboard Shortcuts.
+- [ ] `gnome-editor-save` (medium; after `gnome-editor-tools`): Save, "Saving the
+  edit…" in the viewer, the toast and Undo, the question on leaving, the refusals,
+  the narrow window and Keyboard Shortcuts.
 
 What needs no such design:
 

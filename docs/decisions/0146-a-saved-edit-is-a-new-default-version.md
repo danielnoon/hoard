@@ -1,6 +1,6 @@
 # 0146: A saved edit is a new default version
 
-- Date: 2026-12-29
+- Date: 2026-12-28
 - Status: Accepted
 
 ## Context
@@ -12,16 +12,15 @@ so edits could pile up in it.
 
 ## Decision
 
-The owner chose the recommended option on 2026-12-29: each Save adds a version and
+The owner chose the recommended option on 2026-12-28: each Save adds a version and
 makes it the default, and the version it was made from stays. Undo on the toast takes
 the new version out again.
 
 Over an edit replacing the edit before it, which keeps one edited version a page and
 moves the earlier to the Trash.
 
-With the design's approval the same day, the owner chose that this Undo deletes the
-version the edit made (recommended), over moving it to the Trash as an item, where
-undone edits would collect.
+What that Undo does with the version is
+[0150](0150-undoing-an-edit-deletes-the-version-it-made.md).
 
 ## Consequences
 

@@ -53,7 +53,8 @@ is planned.
 - A query language with AND, OR, NOT and grouping, usable as text or as chips.
 - Selection and bulk operations.
 - Full-screen viewing and slideshows with optional soundtrack.
-- Rotate and crop, saved as an alternate version.
+- Turning, flipping, straightening and cropping a picture, saved as a new default
+  version.
 - Invite-only users with three roles; devices paired by QR or one-time link.
 - Export to a readable folder; import of a wtag library.
 

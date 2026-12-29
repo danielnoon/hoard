@@ -390,7 +390,7 @@ Carried forward from wtag as requirements:
 ## Image edits
 
 A still picture is turned, flipped, straightened and cropped in an editor
-([interaction.md](interaction.md#editing-a-picture), designed on 2026-12-29 and not
+([interaction.md](interaction.md#editing-a-picture), designed on 2026-12-28 and not
 built). The client sends the edit's description; the server makes a new version of
 the page from it, in the format a conversion would give it
 ([server.md](server.md#editing-a-picture)), and makes it the default. The version it was made from stays.

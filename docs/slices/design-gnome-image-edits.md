@@ -85,7 +85,7 @@ version of its page, and the roadmap holds the slices that build it.
 
 ## Decisions made here
 
-The owner's answers of 2026-12-29, before the plan:
+The owner's answers of 2026-12-28, before the plan:
 
 1. Rotating and cropping happen in one edit mode: Rotate and Crop in the item menu
    turns the viewer into an editor, nothing changes until Save, and one Save makes
@@ -99,24 +99,34 @@ The owner's answers of 2026-12-29, before the plan:
    alone, with flip and straighten left as an issue).
 4. Only still pictures are edited (recommended; over turning videos too).
 
-At the design's review, 2026-12-29:
+At the design's review, 2026-12-28:
 
 5. An edited picture is written as a conversion writes: a PNG or an AVIF, no EXIF
    (recommended; over the format it had).
 6. Undo on the toast deletes the version the edit made (recommended; over moving it
-   to the Trash).
+   to the Trash). 0150.
+
+After the review, 2026-12-28:
+
+7. A saved edit is made as a pending version by a job and joins when ready
+   (recommended; over waiting in the editor under a longer limit). 0151.
 
 ## State
 
-Approved by the owner, 2026-12-29. Drafted from the owner's four answers of that day.
+Approved by the owner, 2026-12-28. Drafted from the owner's four answers of that day.
 
-The design was approved by the owner on 2026-12-29, with the keys, the frame under
+The design was approved by the owner on 2026-12-28, with the keys, the frame under
 straightening and the request without a job listed to them, and two more answers: an
 edit is written as a conversion writes (0149, recommended), and Undo deletes the
 version the edit made (recommended; in 0146). The date is in
 `docs/design/README.md`.
 
+Review (2026-12-28): one pass on the extra-large model, 16 findings, all fixed in
+the slice's own documents and not reviewed again. One went to the owner: Save is
+made as a pending version by a job (0151, recommended), since an AVIF takes longer
+to write than a request may last. The dates were corrected to 2026-12-28, the
+machine's day.
+
 ## Next step
 
-`finish-slice`: the acceptance checks, CI on the pushed head, the independent
-review on the extra-large model, the close-out.
+CI on the head with the fixes, then the close-out.

@@ -1,6 +1,6 @@
 # 0145: A picture is edited in a mode of the viewer
 
-- Date: 2026-12-29
+- Date: 2026-12-28
 - Status: Accepted
 
 ## Context
@@ -10,7 +10,7 @@ moving an item to the Trash does, or wait for a Save, as cropping must.
 
 ## Decision
 
-The owner chose the recommended option on 2026-12-29: Rotate and Crop in the item menu
+The owner chose the recommended option on 2026-12-28: Rotate and Crop in the item menu
 turns the viewer into an editor that holds every tool. Nothing changes until Save, and
 one Save makes one version however many steps it took.
 

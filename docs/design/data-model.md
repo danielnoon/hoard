@@ -39,11 +39,11 @@ Item
   tags or fields and never appear in search on their own. To organize things separately,
   keep them as separate items in an ordered collection.
 - An alternate version is another rendition of the same page: a higher resolution, an
-  edit, another format. An **edit**, designed on 2026-12-29 and not built, is a
+  edit, another format. An **edit**, designed on 2026-12-28 and not built, is a
   version the library makes from another version of the page, a still picture, and
   a description of the edit: flipped or not, quarter turns, an angle and a crop
-  ([interaction.md](interaction.md#editing-a-picture)). It becomes the default, the
-  version it was made from stays, and it remembers which that was.
+  ([interaction.md](interaction.md#editing-a-picture)). It is pending while the library makes it, then becomes
+  the default; the version it was made from stays, and it remembers which that was.
 - The item's **kind** comes from the default version of its first page. A version's kind
   is one of image, animation, video or audio; an original has the kind of its
   conversion.

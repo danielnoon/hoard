@@ -115,7 +115,7 @@ Approving it cuts the slices that build it.
 - [x] `design-gnome-collections` (after `design-gnome-selection`): filling, arranging,
   renaming and deleting collections, by drag and without, and filing an item from its
   details.
-- [ ] `design-gnome-tags` (after `design-gnome-collections`): the tag manager, and whether
+- [x] `design-gnome-tags` (after `design-gnome-collections`): the tag manager, and whether
   two tags can be merged. Takes issue #67.
 - [ ] `design-gnome-search-building` (after `design-gnome-tags`): the chips builder,
   suggested values, saving a search as a collection, searching inside a smart collection,
@@ -248,8 +248,8 @@ Built from `design-gnome-tags`
   tags.
 - [ ] `merge-tags` (large; after `manage-tags`): `POST /api/tags/merge`, measured for
   a tag 100,000 items carry. Large for one write that moves pairs, names and children
-  and keeps the one namespace of names whole. Closes what issue #67 asked to have
-  built.
+  and keeps the one namespace of names whole. Issue #67 closed with the design;
+  this builds it.
 - [ ] `vm-tag-lists` (medium; after `manage-tags`): the lists of tags read whole
   and the search of tags ([core.md](design/core.md#tags)), the tag manager in the
   shell's history, and the abilities `manage_tags` and `arrange_collections`; `hoard-dev

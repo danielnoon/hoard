@@ -101,8 +101,8 @@ The owner's answers of 2026-12-29, before the plan:
 
 ## State
 
-Drafted from the owner's four answers of 2026-12-29. Not yet approved.
+Approved by the owner, 2026-12-29. Drafted from the owner's four answers of that day.
 
 ## Next step
 
-The owner's approval of this plan.
+Step 1: what an edit is, in `data-model.md` and `search-and-viewing.md`.

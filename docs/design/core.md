@@ -1194,6 +1194,176 @@ pub enum UploadState {
 its drag, its selection and its mode; fetching the next page's picture ahead; the
 toasts and the `Split` or `Combined` each keeps for its Undo.
 
+### Attachments and versions
+
+Designed for every app by `design-gnome-files` on 2026-12-28
+([interaction.md](interaction.md#attachments) and its
+[A page's versions](interaction.md#a-pages-versions), decisions
+[0137](../decisions/0137-attachments-are-managed-in-the-details.md) to
+[0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)), and **not
+built**, except `ViewerItem::subtitles` and `cover`, which hold what the first
+page's file and the probe give today. The signatures are the design; the slices that
+build them may change their spelling, not what they hold. What it asks of the
+library is in [server.md](server.md#attachments-and-versions).
+
+```rust
+pub enum AttachmentKind { Subtitles, Cover, Lyrics, Notes, Other }
+
+pub struct ViewerAttachment {
+    pub id: String,
+    pub kind: AttachmentKind,
+    /// The page it is for: subtitles and a cover. `None`: the item's.
+    pub page: Option<String>,
+    pub name: String,
+    pub type_name: String,
+    pub size: u64,
+    pub request: HttpRequest,
+    /// Subtitles the library can read. `None` for the other kinds.
+    pub playable: Option<bool>,
+    /// For subtitles: the language's name in the app's language, when one is known.
+    pub language: Option<String>,
+}
+
+pub struct ViewerSubtitle {
+    pub attachment: String,
+    /// The language, the file's name without its ending when none is known, and the
+    /// name beside the language when two of the page's share one.
+    pub label: String,
+    /// The track as WebVTT.
+    pub request: HttpRequest,
+}
+
+pub struct ViewerVersion {
+    pub id: String,
+    pub is_default: bool,
+    pub file: ViewerFile,
+    pub thumbnail: Option<HttpRequest>,
+}
+
+pub struct ViewerItem {
+    // …
+    /// Every attachment of the item, the item's own first and then each page's, in
+    /// the order they were attached.
+    pub attachments: Vec<ViewerAttachment>,
+}
+
+pub struct ViewerPage {
+    // …
+    /// The page's versions, the default first, then as they were added; never the
+    /// original. One entry for a page of one version.
+    pub versions: Vec<ViewerVersion>,
+    /// The position in `versions` of the one shown; 0 unless `show_version` chose.
+    pub version: u32,
+    /// Attached subtitles the library can read, after which the app lists the
+    /// tracks the file carries first.
+    pub subtitles: Vec<ViewerSubtitle>,
+    pub cover: Option<ViewerAttachment>,
+}
+
+#[uniffi::export]
+impl ItemViewer {
+    /// Shows another version of the page shown. `ViewerPage::file` and `thumbnail`
+    /// become that version's. A turn, a step or a read that no longer holds the
+    /// version goes back to the default.
+    pub fn show_version(&self, version: String);
+}
+```
+
+- `ViewerItem::subtitles` and `cover`, which M2 built for the first page, become the
+  shown page's and are read from `ViewerPage`.
+- `ItemViewer::open_at(item, page, version)` makes a viewer of one item at a page and
+  a version, for Show on an upload's row.
+
+**The commands** are `ShellModel`'s, as [reshaping](#an-items-pages) is: they name
+their item, are carried through whatever the app shows next, and are never tried
+again by themselves. An attachment's change shows at once and goes back if it fails;
+the others show when the library has answered and the item is read again.
+
+```rust
+#[uniffi::export]
+impl ShellModel {
+    pub async fn rename_attachment(&self, item: String, attachment: String, name: String)
+        -> Result<(), FileError>;
+    /// To `Subtitles` or `Cover` it becomes `page`'s; to another kind, the item's.
+    pub async fn set_attachment_kind(&self, item: String, attachment: String,
+        kind: AttachmentKind, page: Option<String>) -> Result<(), FileError>;
+    pub async fn remove_attachment(&self, item: String, attachment: String)
+        -> Result<Arc<RemovedAttachment>, FileError>;
+    pub async fn undo_remove_attachment(&self, removed: Arc<RemovedAttachment>)
+        -> Result<(), FileError>;
+    pub async fn set_default_version(&self, item: String, page: String, version: String)
+        -> Result<Arc<DefaultChange>, FileError>;
+    pub async fn undo_default_version(&self, change: Arc<DefaultChange>)
+        -> Result<(), FileError>;
+    pub async fn trash_version(&self, item: String, page: String, version: String)
+        -> Result<Arc<TrashedVersion>, FileError>;
+    /// Answers whether the version came back.
+    pub async fn undo_trash_version(&self, trashed: Arc<TrashedVersion>)
+        -> Result<bool, FileError>;
+}
+
+#[derive(uniffi::Object)]
+pub struct RemovedAttachment { /* the item, the attachment */ }
+#[uniffi::export]
+impl RemovedAttachment { pub fn name(&self) -> String; }
+
+#[derive(uniffi::Object)]
+pub struct DefaultChange { /* the item, the page, the default before */ }
+#[derive(uniffi::Object)]
+pub struct TrashedVersion { /* the item, the page, the item made in the Trash */ }
+
+pub enum FileError {
+    NoAnswer,
+    NotAllowed,
+    /// The item, the page, the version or the attachment is gone, or the item is
+    /// in the Trash. For an undo of a removal: the 30 days have passed.
+    Gone,
+    /// A name that is empty, too long or holds a slash; a cover for a page that is
+    /// not a sound. Found before anything is sent.
+    NotValid,
+    TooMany,
+    Failed,
+}
+```
+
+**The upload list** takes two more kinds of add:
+
+```rust
+#[uniffi::export]
+impl UploadList {
+    /// Files attached to an item. `page`: the page shown, which the library gives
+    /// the subtitles and a cover among them. Folders are not given.
+    pub fn attach(&self, item: String, page: Option<String>, files: Vec<UploadFile>);
+    pub fn add_version(&self, item: String, page: String, file: UploadFile, default: bool);
+}
+
+pub enum UploadState {
+    // …
+    /// A file attached. It is the item's when this shows.
+    Attached { item: String, attachment: String },
+    /// `Added` gains `version`, for a file added as a version, once it has joined.
+}
+```
+
+- Files attached are committed together by `POST /api/items/{id}/attachments` when
+  the last is sent, and are attached when it answers.
+- A version is added when it has joined (an `items_changed` for the item, then the
+  item read) or failed by `version_refused`, whose `wrong_kind` is a new
+  `UploadFailure`; a list that missed its notices asks `GET
+  /api/items/{id}/versions/{version}`. Until then its row is processing, with the
+  conversion's progress.
+- A commit the library refuses fails every row of it with the reason, as
+  [adding pages](#an-items-pages) does.
+
+**In the developer client:** `hoard-dev attach` (with `--kind`, `--page`),
+`item-attachments` (list, `--rename`, `--kind`, `--remove`, `--restore`), `add
+--version-of` with `--default`, and `item-versions` (list, `--default`, `--trash`,
+`--rejoin`).
+
+**What stays in the app:** the version control and its menu; the sections of the
+details and their rows; the drop on the details; Save a Copy; the player taking a
+subtitle track; the toasts and what each keeps for its Undo.
+
 ## What stays out
 
 - **Rendering and navigation.** Each UI owns its screens, routes and lifecycle.

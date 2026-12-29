@@ -829,7 +829,7 @@ language as GStreamer reports it, or "Track 2" when it has none.
 - A sound shows `audio-x-generic-symbolic` on a tinted square (240 px, `#8f7ab3`, the
   class `hoard-viewer-sound-art`), with its title and description under it
   ([viewer-audio](mockups/gnome/viewer-audio.png) (1)); its cover is to take the square's
-  place (issue #336). Its header and controls do not hide.
+  place (issue #336; [Attachments](#attachments)). Its header and controls do not hide.
 - A wait for the file or the stream of more than a second shows an `AdwSpinner` over
   the media ([viewer-states](mockups/gnome/viewer-states.png) (1)). For a video or a
   sound that is until the player first plays, and while it buffers after a seek;
@@ -1010,7 +1010,8 @@ are the item's.
 **The item menu** gains a section after the two Open entries: All Pages (Ctrl+G) (3),
 for an item of several pages; and, for someone who may reshape and outside the Trash,
 Add Pages… (5), on every item, which opens the chooser of
-[Adding pages](#adding-pages) without leaving the viewer.
+[Adding pages](#adding-pages) without leaving the viewer. After it, as designed by `design-gnome-files`, is Add Version…
+([Versions](#versions)).
 
 **States.** A page whose file will not decode or load shows the item's own state page
 for that ([States](#states-1)), with the page count and the side buttons still there,
@@ -1062,7 +1063,9 @@ may not sees this one, which only shows
   that link with `GtkUriLauncher` and carries the external-link icon; any other value is
   shown as text. A field the item has no value for has no row.
 - File rows: Kind, Size, Length (a video or a sound), then Pages, Versions and
-  Attachments only when there are more than one (any, for attachments).
+  Attachments only when there are more than one (any, for attachments). As designed
+  and not built, the Versions and Attachments rows give way to the sections
+  [Versions](#versions) and [Attachments](#attachments) after File.
 - A section with nothing in it is left out, heading and all.
 - An item in the Trash shows this form to everyone, someone who may edit included
   ([The Trash's viewer](#the-trashs-viewer)).
@@ -1460,6 +1463,196 @@ Under 700 sp the form is the same rows in the same order, in
 | The stars, to a screen reader | Rating; 4 of 5; Not rated |
 | Notes | Not saved: the library did not answer; Try Again; Changed on another device |
 | Toasts | Couldn't save “Rating”; Couldn't add the tag “ink”; Couldn't remove the tag “ink”; Couldn't add the tag “ink” to “Red panda, study 3”; Couldn't save “Rating” of “Red panda, study 3”; You can no longer edit items in this library; “Source” of “Red panda, study 3” was not saved; 3 changes to “Red panda, study 3” were not saved; for an item with neither a title nor a file name, “Source” was not saved and 3 changes were not saved; You can't make new tags in this library |
+
+### Versions
+
+([files-versions](mockups/gnome/files-versions.png),
+[files-add-version](mockups/gnome/files-add-version.png),
+[files-narrow](mockups/gnome/files-narrow.png) (1)) Designed by `design-gnome-files`
+on 2026-12-28 and not built ([interaction.md](interaction.md#a-pages-versions),
+decisions
+[0141](../decisions/0141-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md) to
+[0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)). A page with one
+version, its original not counted, shows none of this but Add Version….
+
+**The version control** (1) is an `osd` box beside [the page count](#pages), after it
+at the bottom start of the media, or in its place for an item of one page: a
+`GtkMenuButton` holding `versions-symbolic` and "Version 2 of 3" in tabular figures,
+tooltip "Versions". It fades with the other controls and holds them shown as they
+do, and sits above a video's or a sound's control bar with the page count.
+
+- **Its menu** (2) opens upwards: a section of the page's versions as radio items,
+  the default first and then in the order they were added, each reading what tells
+  it from the others, "2480 × 3508 · PNG · 2.4 MB" for a picture and "1920 × 1080 ·
+  12:04 · MP4 · 310 MB" for a video, a sound by its length, format and size, and the
+  default with "Default" after it in dim text. Choosing one shows it.
+- For someone who may reshape, outside the Trash, a second section: **Use as
+  Default**, unavailable while the default is shown, and **Add Version…**.
+- **The version shown** takes the place of the default in the media: a picture at
+  the fit the page had, a video or a sound from its start, paused. It lasts while
+  the viewer stays on the page ([decision
+  0142](../decisions/0142-looking-at-a-version-does-not-change-the-default.md)):
+  turning, stepping and closing end it, and coming back shows the default. Copy,
+  Open in Another App… and the File rows of the details are the shown version's;
+  Open Original in Another App… is the page's whichever shows.
+- A version that will not load shows the item's state page over the media, with the
+  control still there to choose another.
+
+**In the details** the File section is followed, for a page with more than one
+version, by a section **Versions** (3): an `AdwPreferencesGroup` with a row for
+each, in the menu's order.
+
+- A row is an `AdwActionRow`: the version's thumbnail at its start (32 sp), its title
+  the size in pixels or the length, its subtitle the format and the size on disk,
+  "Default" as a dim suffix label on the default, and `object-select-symbolic` at the
+  end of the one shown. Activating a row shows that version.
+- Each row ends with a `GtkMenuButton`, `view-more-symbolic`, "Version Actions" (4):
+  Show; Open in Another App…; and for someone who may reshape, outside the Trash,
+  Use as Default, absent on the default, and Move to Trash, absent on the default.
+- Someone who may not reshape has the rows and the first two entries. In an item of
+  several pages the section is the shown page's, and follows the page.
+- **Add Version…** is in the item menu, after Add Pages…, for someone who may reshape
+  and may edit items, outside the Trash, on a page of any number of versions, and in
+  the version control's menu.
+
+**Add Version** ([files-add-version](mockups/gnome/files-add-version.png)) is an
+`AdwDialog`, 420 sp wide, titled "Add Version", with Cancel and the suggested button
+"Add" in its header.
+
+- **File** (1) is an `AdwActionRow`, its subtitle "No file chosen" and then the
+  file's name and size, with a button "Choose…" that opens the system's file chooser
+  (`GtkFileDialog`, one file, titled "Choose a File", the filters of
+  [Add Files](#the-add-button-and-its-menu)). A file dropped on the dialog is chosen.
+  Add is unavailable until a file is.
+- **Use as the Default** (2) is an `AdwSwitchRow`, off to start, subtitle "Show this
+  version in grids and when the item is opened"
+  ([decision 0143](../decisions/0143-adding-a-version-asks-whether-it-becomes-the-default.md)).
+- Under the rows, in dim text: "A version is another copy of the same page: a larger
+  scan, an edit, another format."
+- **Add** (3) closes the dialog and the file is a file being added, in the upload
+  list ([Progress](#progress)) (4): its row reads "Added as a version of “Poster”"
+  once it has joined, and the click shows the item at that page and version. Nothing
+  shows on the page until then; when it joins, the control and the Versions section
+  appear or grow, and the media changes only if it was made the default. A file the
+  library refuses fails as any refused file does; one of another kind fails with
+  "Couldn't be added: a version of a picture must be a picture" (a video, a sound,
+  an animation alike).
+- A page that holds as many versions as it can has Add Version… unavailable, with
+  the tooltip "This page holds as many versions as it can".
+
+**What follows.** Each acts at once, with a toast, Undo (Ctrl+Z) and no timeout, as
+[an item's action](#what-follows) has:
+
+| Action | Toast | Undo |
+|---|---|---|
+| Use as Default | "Default version changed" (5) | Makes the earlier one the default again |
+| Move to Trash | "Version moved to Trash" | Brings it back among the page's versions |
+
+- After Use as Default the media shows the new default, the grid's tile follows when
+  the page is the first, and the viewer is no longer looking at an alternate.
+- A version moved to the Trash is an item there, as a page is
+  ([decision 0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)); if
+  it was the one shown, the default shows. An admin deletes it for good from the
+  Trash.
+- **When one fails** the toast is "Couldn't change the default version" or "Couldn't
+  move the version to Trash", with the reason in words where it helps, for five
+  seconds, and the page is read again.
+- It has no keys of its own.
+
+### Attachments
+
+([files-attachments](mockups/gnome/files-attachments.png),
+[files-subtitles](mockups/gnome/files-subtitles.png),
+[files-narrow](mockups/gnome/files-narrow.png) (2)) Designed by `design-gnome-files`
+on 2026-12-28 and not built ([interaction.md](interaction.md#attachments), decisions
+[0137](../decisions/0137-attachments-are-managed-in-the-details.md) to
+[0140](../decisions/0140-subtitles-and-a-cover-belong-to-a-page.md)).
+
+**The section** is the last of the details, in both forms, headed "Attachments" (1).
+Someone who may edit items always has it, outside the Trash, with a flat button at
+the end of its heading, `list-add-symbolic`, "Add Attachment"; anyone else has it
+only when the item has attachments, without the button. It is an
+`AdwPreferencesGroup` with a row for each attachment.
+
+- **A row** (2) is an `AdwActionRow`: at its start the kind's icon
+  (`media-view-subtitles-symbolic`, `image-x-generic-symbolic` for a cover,
+  `audio-x-generic-symbolic` for lyrics, `text-x-generic-symbolic` for notes,
+  `mail-attachment-symbolic` for other); its title the file's name, cut in the
+  middle when long; its subtitle the kind and the size, "Subtitles · English · 48
+  kB", with the language when one is known. Activating it is Open in Another App….
+- **A row's menu** (3) is a `GtkMenuButton` at its end, `view-more-symbolic`,
+  "Attachment Actions": Open in Another App…, which hands the file to the app
+  chooser as [the item menu's](#the-two-menus) does; Save a Copy…, the system's save
+  dialog (`GtkFileDialog`) with the file's name; and for someone who may edit items,
+  outside the Trash, Rename…, a submenu Kind with the five kinds as radio items
+  (Subtitles, Cover, Lyrics, Notes, Other), and Remove.
+- **Rename…** opens an `AdwAlertDialog` headed "Rename Attachment" with one entry
+  holding the name, Cancel and the suggested "Rename", unavailable while the entry
+  is empty or unchanged.
+- **In an item of several pages** (4) the rows are in two groups: "Attachments", the
+  item's own, and under it one headed for the page shown, "Page 3", with that page's
+  subtitles and cover, which follows the page as it turns
+  ([decision 0140](../decisions/0140-subtitles-and-a-cover-belong-to-a-page.md)). A
+  group with no rows is left out, and the Add button is on the first heading shown;
+  with neither, "Attachments" stands alone with its button. An item of one page has
+  one group.
+- **Changing the kind** acts at once and shows no toast. To Subtitles or Cover makes
+  the file the shown page's; to another kind, the item's. Cover is offered only
+  while the page shown is a sound, and making a file the cover of a sound that has
+  one makes the earlier cover Other.
+- A subtitles file the library cannot read (7) keeps its row, with
+  `dialog-warning-symbolic` at its end and the subtitle "Subtitles · Can't be
+  played"; it is still opened, saved, renamed and removed.
+
+**Attaching.** Add Attachment opens the system's file chooser (`GtkFileDialog`,
+several files, titled "Add Attachments", accept button "Attach", with no filter:
+every file is offered).
+
+- Files **dropped on the details**, anywhere in the pane or the sheet, are attached,
+  under an overlay on the pane that reads "Drop to Attach" (5). A drop on the media
+  adds items, as everywhere.
+- They are files being added, in the upload list: a row reads "Attached to
+  “Night Drive”" when it is the item's, and its click shows the item with the
+  details open. The section gains the row when the file is sent; nothing waits to be
+  read.
+- The kind is the one [interaction.md](interaction.md#attachments) guesses. A
+  folder is not attached: one chosen or dropped is passed over, and a toast says
+  "Folders can't be attached".
+- An item that holds as many attachments as it can has the button unavailable, with
+  the tooltip "This item holds as many attachments as it can", and a drop says so in
+  a toast.
+
+**Removing** acts at once: the row goes and a toast says "“film.en.srt” removed"
+(6), with Undo (Ctrl+Z) and no timeout
+([decision 0139](../decisions/0139-a-removed-attachment-is-kept-thirty-days.md)).
+Undo puts the row back as it was. Nothing says that the library keeps the file for
+30 days: once the toast is gone there is no way back in the app. When removing
+fails the row returns and the toast is "Couldn't remove “film.en.srt”" for five
+seconds; when an Undo comes after the 30 days, "“film.en.srt” is gone".
+
+**Subtitles** ([files-subtitles](mockups/gnome/files-subtitles.png)). The player's
+Subtitles button shows when the page has a track of its own or an attached one the
+library can read ([decision 0138](../decisions/0138-attached-subtitles-play.md)).
+Its menu is Off, the file's own tracks (1), then a section of the attached ones (2),
+each by its language, "English", or by the file's name without its ending when no
+language is known; two of one language add the name, "English (film.en)". The
+choice is `player.subtitles` as before and starts Off on each page. One attached
+while the page plays joins the menu without stopping it; removing the one that
+shows turns subtitles Off.
+
+**A sound's cover** (3) takes the place of the tinted square in the viewer, fitted
+into the same 240 sp square with its corners rounded, on the tile and in the grid of
+pages, whether the file carried it or it was attached. A sound with none keeps the
+placeholder. This is what issue #336 asks of the viewer.
+
+**In the Trash's viewer** the section shows as for someone who may not edit: rows,
+Open in Another App… and Save a Copy….
+
+**In a narrow window** ([files-narrow](mockups/gnome/files-narrow.png)). Under 500 sp
+the version control keeps its glyph and reads "2 of 3" (1); beside the page count the
+two stay on one line at 360 sp. Versions and Attachments are in the details' sheet
+as they are in the pane (2), a drop on the sheet attaches, and Add Version is a
+bottom sheet as an `AdwDialog` is at that width.
 
 ### The viewer in a narrow window
 
@@ -2914,6 +3107,7 @@ picture is named.
 | Being processed: from its commit until its item is ready, a file a processing item already holds included | Processing; while the library converts the file, Converting with its progress ("Converting, 40 %", whole percent rounded down) | An `AdwSpinner` |
 | Added | Added | `object-select-symbolic`; a click on the row shows the item, unless the item was purged before it was ready, when the row does nothing |
 | Added as a page (M3: [Add as One Item](#add-as-one-item), [Adding pages](#adding-pages)) | Added; for a page added to an item that was there, "Added to “Sketchbook 4”" | The same; the click shows the item at that page |
+| Attached, or added as a version (M3: [Attachments](#attachments), [Versions](#versions)) | "Attached to “Night Drive”"; "Added as a version of “Poster”", once the version has joined, and until then what a file being processed shows | The click shows the item, with the details open for an attachment and at that page and version for a version |
 | Already in the library (3), once that item is ready | Already in the library | Show |
 | Failed (4) | Couldn't be added: the reason. For a file the library refused: "Couldn't be added: Hoard takes pictures, video and sound" or "Couldn't be added: the library couldn't read or convert it" | Try Again, when trying again can help; never for a refused file |
 
@@ -3138,7 +3332,7 @@ one page, without search.
   (Ctrl+M); they are not listed for anyone else. For an admin, "Move to Trash" has
   "In the Trash, Delete Permanently" under it. M3 adds, for someone who may act on a
   selection, a section Selection: "Select" (Space), "Select a Range" (Shift with an
-  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T), and for someone who may reshape, "Combine Into One Item" (Ctrl+J). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). `AdwShortcutLabel` draws a key by
+  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T), and for someone who may reshape, "Combine Into One Item" (Ctrl+J). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). Versions and attachments add no keys. `AdwShortcutLabel` draws a key by
   its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
   accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,
   libadwaita 1.10), and an item with no accelerator shows "No Shortcut".
@@ -3189,7 +3383,8 @@ has none: `tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`,
 `collection-symbolic` (a regular collection: the kit's `folder`, renamed so that the
 theme's does not win), `folder-loupe-symbolic` (a smart one), and `pages-symbolic`, the
 glyph on a tile's badge for an item of several pages (the kit's
-`view-paged`). They are in the app's GResource ([gnome.md](gnome.md#resources)).
+`view-paged`), and `versions-symbolic`, the glyph of the version control (the kit's
+`copy`, two sheets one behind the other; `design-gnome-files`). They are in the app's GResource ([gnome.md](gnome.md#resources)).
 
 The app draws the progress ring of the narrow header's upload button itself.
 
@@ -3292,7 +3487,15 @@ desktop.
   with Left, Right, Home and End moving a page in a `GtkGridView`, which may bind
   those chords itself to extend a selection, in which case the building slice comes
   back to the owner with other keys; and Delete and Ctrl+V acting on the pages'
-  page and not on the viewer under it. The slices
+  page and not on the viewer under it. Of [versions](#versions) and
+  [attachments](#attachments): two `osd` boxes side by side at the bottom start
+  above a control bar; a radio section with a dim second label in a `gio::Menu`,
+  which may need the label written into the item's text; a thumbnail as an
+  `AdwActionRow`'s prefix; a radio submenu in a row's menu; a drop target over the
+  whole details pane that leaves the tag entry's own drops alone; the player taking
+  a subtitle track from a second address while it plays, which the building slice
+  finds in the player it has ([gnome.md](gnome.md)); and that
+  `mail-attachment-symbolic` is in adwaita-icon-theme 51. The slices
   that build them confirm these first.
 
 ## Findings this rests on

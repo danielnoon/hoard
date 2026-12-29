@@ -8,8 +8,8 @@
   [mockups](../design/mockups/README.md),
   [data-model.md](../design/data-model.md#items-and-their-files),
   [server.md](../design/server.md#pages), [core.md](../design/core.md#an-items-pages)
-- Issues taken: #336 (GNOME: show a sound's cover in the viewer), if its design is
-  not already whole in `gnome-screens.md`; read at step 1 and kept or dropped there
+- Issues taken: none. Issue #336 (a sound's cover in the viewer) is building work:
+  the design says what it asks, and the build slice `gnome-attachments` takes it.
 - Model: extra large, a design slice: no implementer. The orchestrator writes the
   documents with the owner; the review is on the extra-large model.
 
@@ -134,8 +134,21 @@ The owner's answers of 2026-12-28, before the plan:
 
 ## State
 
-Approved by the owner, 2026-12-28. Drafted from the owner's eight answers of that day.
+Approved by the owner, 2026-12-28. Steps 1 to 6 and the decision records
+(0137 to 0144) are written and pushed; the mockups are rendered and on the owner's
+mockups page. The design is not yet approved and the build slices are not cut.
+
+The orchestrator's choices while writing, for the owner's review: attaching,
+renaming and removing need the right to edit items, not to reshape; the kind is
+guessed and changed in the row's menu, and Cover is offered only on a sound; a
+second cover makes the first an Other file; a page's subtitles and cover are
+copied with the page by a combine, which amends the owner's "attachments stay with
+their items" of the pages review; an ASS file plays as text without its styles; a
+version must be of the page's kind; a file outside the set joins as its conversion
+alone; versions are named by size, format and bytes; no keys are added; limits of
+32 versions a page and 100 attachments an item, at least.
 
 ## Next step
 
-Step 1: read the details, the player and issue #336.
+Step 8: the owner's review. Then the approval's date into `docs/design/README.md`,
+the build slices into the roadmap, and `finish-slice`.

@@ -459,8 +459,8 @@ The rules every app shares for an item whose content is more than one
 `design-gnome-pages` and not built. GNOME's screens are in
 [gnome-screens.md](gnome-screens.md#pages); Android's and Windows' are M4's design
 slices, which start from these. What it asks of the library and of the core is in
-[server.md](server.md#pages) and [core.md](core.md#an-items-pages). Attachments, and a
-page's versions, are `design-gnome-files`'.
+[server.md](server.md#pages) and [core.md](core.md#an-items-pages).
+[Attachments](#attachments) and [a page's versions](#a-pages-versions) follow.
 
 - **Who.** Everyone who views an item sees all its pages. Putting pages in order,
   adding pages to an item, splitting pages out, moving a page to the Trash and
@@ -592,6 +592,104 @@ page's versions, are `design-gnome-files`'.
   item of the selection that is gone or no longer seen is passed over; when fewer
   than two are left, nothing is changed and the message says that.
 
+### Attachments
+
+The rules every app shares for the files attached to an item (owner, 2026-12-28,
+decisions [0137](../decisions/0137-attachments-are-managed-in-the-details.md) to
+[0140](../decisions/0140-subtitles-and-a-cover-belong-to-a-page.md)). Designed by
+`design-gnome-files` and not built. GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#attachments); what it asks of the library and
+the core is in [server.md](server.md#attachments-and-versions) and
+[core.md](core.md#attachments-and-versions).
+
+- **What one is.** Any file kept with an item: subtitles, a cover, lyrics, notes, or
+  anything else. Hoard keeps it as it is and never shows it as media; it is listed,
+  handed to another app and saved as a copy. Two kinds do more: subtitles play, and
+  a sound's cover is drawn.
+- **Who.** Everyone who views an item sees its attachments, opens them in another
+  app and saves copies. Attaching, renaming, changing the kind and removing are for
+  someone who may edit items.
+- **Where.** In the details, a section that lists them
+  ([decision 0137](../decisions/0137-attachments-are-managed-in-the-details.md)):
+  each with its kind, its name and its size.
+- **Attaching** is choosing files, or dropping them on that section. They are files
+  being added and show in the upload list; each is the item's as soon as it is sent,
+  with no waiting to be read. Nothing is refused for what it is, and no match with
+  a file the library holds is looked for.
+- **The kind is guessed** from the file and can be changed afterwards: a SubRip,
+  WebVTT or ASS file is subtitles; a picture attached while a sound is shown is that
+  sound's cover; an LRC file is lyrics; plain text and Markdown are notes; the rest is
+  other.
+- **Whose.** In an item of several pages, subtitles and a cover are for the page
+  shown when they are attached, and the list shows that page's with the item's
+  ([decision 0140](../decisions/0140-subtitles-and-a-cover-belong-to-a-page.md)).
+  They go with the page when it is split out, moved to the Trash or copied by a
+  combine. Every other kind is the item's, whichever page shows.
+- **Subtitles play**
+  ([decision 0138](../decisions/0138-attached-subtitles-play.md)): the player's
+  subtitles list offers each of the page's attached subtitles the library can read,
+  SubRip, WebVTT and ASS, after the tracks the file carries, named by its language
+  when its name says one ("film.en.srt" is English) and by its name otherwise. One
+  the library cannot read is kept, and its row says that it cannot be played.
+- **A cover** is drawn for its sound wherever the sound's picture is: in the
+  viewer, on its tile, in the grid of pages. A sound has one: attaching another
+  makes the earlier one an other file of the item, and removing it brings back the
+  one the file carries, when it carries one.
+- **Removing acts at once and can be undone**
+  ([decision 0139](../decisions/0139-a-removed-attachment-is-kept-thirty-days.md)):
+  the row goes, a message names the file and offers Undo, by the rules of
+  [Undo](#a-selection). The library keeps a removed attachment for 30 days, in which
+  only that Undo reaches it, and then deletes it.
+- **Changes elsewhere** show in place, as any change to an item does.
+
+### A page's versions
+
+The rules every app shares for a page that has more than one
+[version](data-model.md#items-and-their-files) (owner, 2026-12-28, decisions
+[0141](../decisions/0141-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md) to
+[0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)). Designed by
+`design-gnome-files` and not built; GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#versions).
+
+- **What they are.** Other renditions of the same page: another resolution, an edit,
+  another format. One is the default, which is what a grid, a search and the viewer
+  show. A page's original, the file as it was added before the library converted
+  it, is not among them: it is never shown and never switched to.
+- **Who.** Everyone who views an item can look at any version of the page shown.
+  Adding a version, changing the default and moving a version to the Trash are
+  reshaping, for someone whose role may reshape; adding one also needs the right to
+  edit items, as adding any file does.
+- **Switching** is offered only for a page with more than one version, in two
+  places
+  ([decision 0141](../decisions/0141-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md)):
+  a control over the media that says which version of how many is shown and lists
+  them, and a list in the details where they are also managed. A version is named by
+  what tells it from the others: its size in pixels or its length, its format and
+  its size on disk; the default is marked.
+- **Looking is only looking**
+  ([decision 0142](../decisions/0142-looking-at-a-version-does-not-change-the-default.md)).
+  The version chosen shows in place of the default while the viewer stays on that
+  page; turning the page, stepping to another item or closing the viewer ends it, and
+  nothing is changed for anyone. What the app says of the file, and what it copies
+  or hands to another app, is the version shown.
+- **Making a version the default** is its own action. It acts at once, a message
+  says so and offers Undo, and the page then shows it everywhere, as the item's
+  thumbnail and kind do when the page is the first.
+- **Adding a version** is choosing one file for the page shown and saying whether it
+  becomes the default, which it does not unless asked
+  ([decision 0143](../decisions/0143-adding-a-version-asks-whether-it-becomes-the-default.md)).
+  It is a file being added, in the upload list. Nothing of it shows on the page
+  until the library has read it, converted it if need be and made its thumbnail;
+  then it joins. A file the library refuses, or one of another kind than the page (a
+  video for a picture), never joins, and its row says why.
+- **A version leaves by the Trash**
+  ([decision 0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)): it
+  becomes an item of its own in the Trash, as [a page does](#an-item-of-several-pages),
+  with Undo. The default cannot be moved there while the page has another version:
+  another is made the default first. The original goes only with its page.
+- **Rotate and crop** make a version and make it the default
+  (`design-gnome-image-edits`).
+
 ### A library that changes
 
 A grid can be open while another device adds files or an upload finishes.
@@ -666,7 +764,7 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Details | Reading and editing what an item carries | Read, and editing tags, the title, the description and field values: M2. Filing into collections: M3 | Read: M2. Edit: M4 | Read, and editing tags, the title, the description and field values: M3. Filing into collections: M4 |
 | Adding | Getting files into the library | Choosers for files and folders, drop, paste, options, the upload list: M2. By address, several files as one item: M3 | Share to Hoard, pick files, by address, the upload list: M4 | Pickers for files and folders, drop, paste, options, the upload list: M3. By address, several files as one item: M4 |
 | Selection | Acting on many items ([A selection](#a-selection)) | A mode with an action bar: M3 ([gnome-screens.md](gnome-screens.md#selecting)) | Long press starts it: M4 | M4 |
-| Reshaping | Combining items into one, ordering and splitting an item's pages, adding pages, attaching a file, adding a version | Combining from a selection; pages from the grid of an item's pages ([An item of several pages](#an-item-of-several-pages)); attachments and versions from the details: M3 | M4 | M4 |
+| Reshaping | Combining items into one, ordering and splitting an item's pages, adding pages, attaching a file, adding a version | Combining from a selection; pages from the grid of an item's pages ([An item of several pages](#an-item-of-several-pages)); [attachments](#attachments) from the details, [versions](#a-pages-versions) from the viewer and the details: M3 | M4 | M4 |
 | Triage | Emptying the Inbox | Marking one item triaged, from the viewer and the grid: M2. Over a selection: M3 | M4 | Marking one item triaged: M3. Over a selection: M4 |
 | Trash | Moving to it; restoring; deleting for good, one item or all of it (admin) | One item at a time, and Empty: M2. Over a selection: M3 | M4 | One item at a time, and Empty: M3. Over a selection: M4 |
 | Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Renaming, moving, ordering, deleting, drag and drop, smart collections: M3 ([below](#collections-and-the-tag-manager)) | M4 | New collection: M3. The rest: M4 |
@@ -847,9 +945,10 @@ with both ([gnome/item-actions](mockups/gnome/item-actions.png) (5 to 7);
   its end unless Repeat is on.
 - **Sound** ([gnome/viewer-audio](mockups/gnome/viewer-audio.png)): the same controls
   under the item's cover attachment, or a placeholder, with its title and description.
-- A sound's embedded cover becomes its cover attachment when it is added. Attaching a file
-  by hand arrives in M3. Until then a sound without an embedded cover shows the
-  placeholder, and the subtitles menu lists only tracks the video file itself carries.
+- A sound's embedded cover becomes its cover attachment when it is added. A sound
+  without a cover shows the placeholder. In M2 the subtitles menu lists only the
+  tracks the video file itself carries; [attaching a file by hand](#attachments) is
+  M3's.
 - An item of several pages shows its first page in M2, and its details say how many it has.
   M3 pages through it ([An item of several pages](#an-item-of-several-pages)).
 - Closing the window stops playback.
@@ -1304,7 +1403,8 @@ takes is in [core.md](core.md#a-selection).
 - For the current item: id, kind, title or file name, the thumbnail the grid already
   has, where to load or stream the file from (address and headers; the bytes are the
   platform's to fetch), its type and size, and for video and sound the subtitle and
-  cover attachments. The file is the default version of the first page, always in the
+  cover attachments ([Attachments and versions](#attachments-and-versions) below for
+  those attached by hand). The file is the default version of the first page, always in the
   set. When that page has an original, the same for it (address and headers, file name,
   type and size), for Open Original in Another App and the details.
 - Details: title, description, tags and collections (each with its path and id, so it
@@ -1368,6 +1468,28 @@ Windows M4; designed and not built, [core.md](core.md#an-items-pages)).
   - combine a selection, answering what was combined, and its undo.
 - An item whose pages change, by any device, is read again in place; the page shown
   stays the page shown.
+
+### Attachments and versions
+
+For [attachments](#attachments) and [a page's versions](#a-pages-versions) (GNOME M3,
+Android and Windows M4; designed, not built, [core.md](core.md#attachments-and-versions)):
+
+- For the item shown: its attachments, each with its id, kind, name, type, size,
+  where it loads from, and the page it is for when it is a page's. For the page
+  shown: its attached subtitles the library can read, each with a name, a language
+  when one is known and where its track loads from, after the file's own; its cover;
+  and its versions, each with what names it, its thumbnail, where it loads from, and
+  whether it is the default.
+- Which version is shown, and a command that shows another. It ends with the page:
+  the core goes back to the default on a turn or a step.
+- Commands that name their item: attach files and add a version, through the upload
+  list; rename an attachment; change its kind; remove it; put a removed one back;
+  make a version the default, and put the earlier default back; move a version to
+  the Trash, and bring it back. Each answers once the library has, with why it
+  failed, and what the app keeps for an Undo.
+- Whether the person may do each: the abilities the shell gives.
+- The upload list says, for a file attached or added as a version, which item it
+  went to, and for a version when it has joined or why it never will.
 
 ### The upload list (GNOME M2)
 

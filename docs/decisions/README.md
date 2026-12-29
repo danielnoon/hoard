@@ -178,3 +178,11 @@ What this makes easy, what it makes hard, what must be watched.
 | [0134](0134-a-page-joins-its-item-once-it-is-ready.md) | A page added to an item joins it once it is ready | Accepted |
 | [0135](0135-a-new-item-is-made-of-the-files-that-are-fine.md) | A new item of several files is made of the files that are fine | Accepted |
 | [0136](0136-a-page-leaves-its-item-by-the-trash.md) | A page leaves its item by the Trash | Accepted |
+| [0137](0137-attachments-are-managed-in-the-details.md) | Attachments are managed in the details | Accepted |
+| [0138](0138-attached-subtitles-play.md) | Attached subtitles play | Accepted |
+| [0139](0139-a-removed-attachment-is-kept-thirty-days.md) | A removed attachment is kept for thirty days | Accepted |
+| [0140](0140-subtitles-and-a-cover-belong-to-a-page.md) | Subtitles and a cover belong to a page | Accepted |
+| [0141](0141-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md) | A page's versions are switched over the media and managed in the details | Accepted |
+| [0142](0142-looking-at-a-version-does-not-change-the-default.md) | Looking at a version does not change the default | Accepted |
+| [0143](0143-adding-a-version-asks-whether-it-becomes-the-default.md) | Adding a version asks whether it becomes the default | Accepted |
+| [0144](0144-a-version-leaves-its-page-by-the-trash.md) | A version leaves its page by the Trash | Accepted |

@@ -17,6 +17,7 @@ Item
 │           └── Version ──▶ Blob
 └── attachments
     └── Attachment (subtitles | cover | lyrics | notes | other) ──▶ Blob
+        (subtitles and a cover name the page they are for)
 ```
 
 - A typical item has one page with one version.
@@ -64,8 +65,50 @@ The structure drawn above, pages holding versions, is the one the owner confirme
   designed on 2026-12-28 and not built, the item is made of the files that are fine,
   in their order, and only the others are refused; when none is fine there is no item
   ([decision 0135](../decisions/0135-a-new-item-is-made-of-the-files-that-are-fine.md)).
-- Files can be attached to an item, and versions added to a page
-  (`design-gnome-files`).
+
+Attachments and versions, designed by `design-gnome-files` on 2026-12-28 and not
+built, except a sound's embedded cover, which the probe saves today as the item's
+`cover` ([interaction.md](interaction.md#attachments),
+[server.md](server.md#attachments-and-versions)):
+
+- **A file is attached to an item** as it is: any file, never judged, never converted
+  and never shown as media. Its **kind** is guessed from the file when it is attached
+  and can be changed: subtitles, cover, lyrics, notes or other.
+- **Subtitles and a cover belong to a page**
+  ([decision 0140](../decisions/0140-subtitles-and-a-cover-belong-to-a-page.md)): an
+  attachment of either kind names the page it is for, a video's or a sound's
+  subtitles and a sound's cover. Lyrics, notes and other files are the item's and
+  name no page. A page has at most one cover: a second makes the first an `other`
+  attachment of the item. An embedded cover is saved for each page that is a sound,
+  not for the first alone.
+- **A page's attachments go where the page goes.** Split out or moved to the Trash,
+  a page takes its subtitles and its cover into the new item; a page copied by a
+  combine has them copied with it, referring to the same blobs. The item's own
+  attachments stay with the item, a combined one's with the item in the Trash.
+- **A removed attachment is kept for 30 days**
+  ([decision 0139](../decisions/0139-a-removed-attachment-is-kept-thirty-days.md)):
+  it is no longer the item's, nothing lists it, and it can be put back; then it is
+  purged, and its blob with it when nothing else refers to it. An item purged
+  takes its removed attachments with it.
+- **A version is added to a page** of an item that exists. It is **pending** until
+  its file is read, converted if its format is outside the set, and its thumbnail
+  made; then it joins, as the default when that was asked and as an alternate
+  otherwise
+  ([decision 0143](../decisions/0143-adding-a-version-asks-whether-it-becomes-the-default.md)).
+  A pending version is not among the page's versions. A file that is refused, or
+  whose kind is not the page's, never joins and leaves the page as it was. A file
+  outside the set joins as its conversion alone: a page has one original, the one
+  it was added with.
+- **The default is changed** to any other version of the page but the original. The
+  item's kind, its thumbnail in a grid and what a search answers of its file follow
+  the first page's default.
+- **A version leaves its page through the Trash**
+  ([decision 0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)): it
+  is moved into a new item made in the Trash, as [a page](#adding-and-reshaping) is,
+  with what a split gives a new item. The default does not leave while the page has
+  another version that is not the original; the original leaves only with its page.
+- A page holds at most a number of versions the library sets, not under 32, and an
+  item at most a number of attachments, not under 100.
 
 Reshaping, designed by `design-gnome-pages` on 2026-12-28 and not built
 ([interaction.md](interaction.md#an-item-of-several-pages),
@@ -358,8 +401,8 @@ changes by hand ([decision
 - A page added to an item that is already ready (M3, designed and not built) is
   judged as a new file is, and is [pending](#adding-and-reshaping) meanwhile: the item
   stays ready and shows as it did, and the page joins when it is ready or never, if
-  its file is refused. The same for a version added to a page is
-  `design-gnome-files`' to design.
+  its file is refused. A version added to a page is pending the same way
+  ([Adding and reshaping](#adding-and-reshaping)).
 - A processing item is in no place, search or count, and is no tag suggestion's count.
   It can still be read by its ID, with its files and thumbnails, so whoever added it can
   be shown it. Its tags and collections are applied when it is added, and show once it

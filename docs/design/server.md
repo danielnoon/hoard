@@ -1884,7 +1884,8 @@ since or no split's is passed over.
   tags the others carry that it does not; and a place at the end of each regular
   collection the others are in and it is not. It becomes sensitive when one of the
   others is. Then the others are moved to the Trash, as `PATCH /api/items` moves
-  them. Attachments are not copied.
+  them. A copied page's subtitles and cover are copied with it; the items' own
+  attachments are not ([Attachments and versions](#attachments-and-versions)).
 - **With fewer than two items left** nothing is changed, and the answer says so
   with `count` 0. With more pages than `ITEM_PAGES` nothing is changed: `too_many_pages`.
 - It answers 200 with `hoard_api::Combined`: `item`, the one that stayed; `count`,
@@ -1914,6 +1915,136 @@ since or no split's is passed over.
     publishes `items_changed` as combining does.
 - **Budget.** The building slice measures combining `ITEM_PAGES` items in a library
   of 1,000,000 and writes the figure here.
+
+### Attachments and versions
+
+Designed by `design-gnome-files` on 2026-12-28 for
+[attachments](interaction.md#attachments) and
+[a page's versions](interaction.md#a-pages-versions)
+([data-model.md](data-model.md#adding-and-reshaping), decisions
+[0137](../decisions/0137-attachments-are-managed-in-the-details.md) to
+[0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)), and **not
+built**: nothing in this section exists yet but the `cover` the probe saves and the
+attachments `GET /api/items/{id}` lists. The slices that build it write the exact
+schemas here.
+
+**What an item's read says of an attachment:** `id`, `kind` (`subtitles`, `cover`,
+`lyrics`, `notes`, `other`), `page`, the page it is for or null, `name`, `media_type`,
+`size`, `blob`, and for subtitles `playable`, whether the library can read it, and
+`language`, a BCP 47 tag or null. Its bytes are served as any of the item's files
+are ([Media](#media)). Removed attachments are not listed.
+
+**Attaching.** `POST /api/items/{id}/attachments` (`edit_items`; operation
+`attach_files`) takes `{"uploads": [{"upload": id, "kind": …, "page": …}, …]}`, the
+kind and the page optional, and goes through [the commit](#the-commit)'s steps for
+its uploads: look, claim, pin, adopt, one write. No match is looked for, and no job
+judges the file.
+
+- **The kind**, when none is given, is guessed from the upload's name and first
+  bytes: SubRip, WebVTT, ASS and SSA are `subtitles`; a PNG, JPEG or WebP given with a
+  `page` that is a sound is `cover`; LRC is `lyrics`; `text/plain` and Markdown are
+  `notes`; the rest is `other`.
+- **The page.** `subtitles` and `cover` need `page`, a page of the item, a video or a
+  sound for subtitles and a sound for a cover, else `invalid_request`. The other kinds
+  take none, and one given is dropped.
+- **Subtitles are read once**, in the request: a file of at most
+  `hoard_api::SUBTITLES_BYTES` (not under 4 MiB) that parses as SubRip, WebVTT, ASS
+  or SSA is `playable`. `language` is the tag before the name's ending when it is a
+  language's ("film.en.srt", "film.pt-BR.vtt"), else null.
+- **A cover** given to a page that has one makes the earlier one `other` with no
+  page, in the same write, and the `thumbnails` job makes the page's thumbnails from
+  the new cover.
+- It answers 201 with the attachments made, as the item's read gives them, sets the
+  item's changed date and changed by, and publishes `items_changed` with the
+  caller's device. An item in the Trash takes none (`invalid_request`); more than
+  `hoard_api::ITEM_ATTACHMENTS` (not under 100) is `too_many_attachments` (409),
+  with nothing changed.
+
+**Changing one.** `PATCH /api/items/{id}/attachments/{attachment}` (`edit_items`;
+operation `change_attachment`) takes any of `name`, `kind` and `page`, by the rules
+above, and answers the attachment as it now is, with `displaced`, the ID of a cover
+it made `other`, or null. A name is 1 to 255 characters with no slash. It sets the
+changed date and publishes `items_changed`.
+
+**Removing one.** `DELETE /api/items/{id}/attachments/{attachment}` (`edit_items`;
+operation `remove_attachment`) answers 204. The attachment is marked removed with
+the time: it is in no read, its bytes are no longer served, and when it was a cover
+the page's thumbnails are made again from what the file carries, or dropped.
+
+- `POST /api/items/{id}/attachments/{attachment}/restore` (`edit_items`; operation
+  `restore_attachment`) puts it back as it was and answers it. A cover comes back
+  as `other` when the page has a cover since. One that has been purged is 410,
+  `gone`.
+- The `purge` job deletes an attachment removed more than
+  `hoard_api::ATTACHMENT_KEPT` (30 days) ago, and its blob when nothing else refers
+  to it; purging an item deletes its removed attachments with it.
+- Both set the changed date and publish `items_changed`.
+
+**A subtitle track.** `GET /api/items/{id}/attachments/{attachment}/track` (`view`;
+operation `subtitle_track`) answers a `playable` attachment as WebVTT, `text/vtt`,
+converted from what it is: an ASS or SSA file gives its text and times, without its
+styles. Whether the conversion is kept or made at each read is the building
+slice's, which measures it. Any other attachment is 404.
+
+**With reshaping** ([Pages](#pages)): a split moves a page's attachments with the
+page, and `rejoin` moves them back; combining copies a page's attachments with the
+page, referring to the same blobs, and `uncombine` deletes those copies with the
+pages. The item's own attachments are never moved or copied.
+
+**What an item's read says of a version** is what it says today, with `added`, when
+the version joined. `hoard_api::PAGE_VERSIONS` (not under 32) is the most a page
+holds, the original not counted.
+
+**Adding a version.** `POST /api/items/{id}/pages/{page}/versions` (`edit_items` and
+`reshape`; operation `add_version`) takes `{"upload": id, "default": bool}` and goes
+through the commit's steps.
+
+- It makes a **pending** version and answers 201 with `{"version": id}`. A pending
+  version is in no read of the item.
+- It is judged as a new item's file is: a `probe`, a `convert` when its format is
+  outside the set, `thumbnails`. A file outside the set joins as its conversion; its
+  own bytes are released when the conversion is stored.
+- **Its kind must be the page's**: the kind of the page's default version. A file of
+  another kind is refused with `wrong_kind` when the probe has read it.
+- When its last job has ended it **joins** in one write: as the default when
+  `default` was true, with what [setting the default](#attachments-and-versions)
+  does, and as an alternate otherwise. The write sets the item's changed date and
+  changed by and publishes `items_changed` with the device that added it.
+- A refused version is deleted with its blobs and announced by `version_refused`, a
+  new event: `item`, `page`, `version`, `reason` (`not_media`, `not_convertible` or
+  `wrong_kind`) and `device`, to the streams `item_refused` reaches. `GET
+  /api/items/{id}/versions/{version}` (`view`; operation `version_state`) answers
+  `{"state": "pending"}`, `{"state": "joined"}`, or 410 with the reason as its code,
+  kept for 30 days, as [a page's state](#pages) is.
+- `converting` carries `version` beside `item` and `page`.
+- An item in the Trash, a page that is pending and a page at `PAGE_VERSIONS`,
+  pending versions counted, take none: `invalid_request`, `invalid_request` and
+  `too_many_versions` (409).
+
+**Setting the default.** `PUT /api/items/{id}/pages/{page}/default` (`reshape`;
+operation `set_default_version`) takes `{"version": id}`, a version of the page that
+is not its original and not pending, and answers 200 with `{"previous": id}`, the
+default it replaced, which is what an undo sends back. When the page is the item's
+first, the item's kind, its duration and what a grid answers of it follow, and its
+measures are the new default's. It sets the changed date and publishes
+`items_changed`. A version that is not the page's is 404; the original is
+`invalid_request`.
+
+**A version to the Trash.** `POST
+/api/items/{id}/pages/{page}/versions/{version}/trash` (`reshape`; operation
+`trash_version`) moves the version into a new item made in the Trash: one page
+holding that version as its default, and otherwise what [a split](#pages) gives a
+new item. The default while the page has another version that is not the original,
+the original, a pending version and an item in the Trash are `invalid_request`. It
+answers 200 with `{"item": id}` and publishes `items_changed` for both items.
+
+- **Its undo** is `POST /api/items/{id}/pages/{page}/versions/rejoin` (`reshape`;
+  operation `rejoin_version`) with `{"item": id}`: when that item was made by this
+  request's kind from this page and still holds exactly that version, in the Trash
+  or out of it, the version moves back as an alternate and the item is deleted.
+  Otherwise nothing is changed and it answers `{"versions": 0}`; it answers
+  `{"versions": 1}` when it came back. A page at `PAGE_VERSIONS` answers
+  `too_many_versions`.
 
 ### Fields
 
@@ -2409,7 +2540,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `items_changed` | `items`, the IDs, 500 at most; `many`, designed and not built: true, with `items` empty, when the change is of more ([Many items at once](#many-items-at-once)), and a client then takes every grid of the places named as maybe changed and reads again any item it shows; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
   | `item_refused` | `item`, the ID; `reason`, `not_media` or `not_convertible`; `device`, the device that committed the item: a processing item was [refused](#from-a-file-to-a-ready-item) and deleted, and will never be ready |
   | `converting` | `item`, the ID; `done`, the milliseconds converted; `total`, the item's whole length in milliseconds: a processing item's video or sound is being [converted](#from-a-file-to-a-ready-item), published at most once a second while it converts, live only (below) |
-  | `page_refused` (designed, not built: [Pages](#pages)) | `item`, `page`, the IDs; `reason`, `not_media` or `not_convertible`; `device`, the device that added the file: one page of an item was refused by itself, sent to the streams `item_refused` would reach. With it `converting` gains `page`, the page being converted |
+  | `page_refused` (designed, not built: [Pages](#pages)) | `item`, `page`, the IDs; `reason`, `not_media` or `not_convertible`; `device`, the device that added the file: one page of an item was refused by itself, sent to the streams `item_refused` would reach. With it `converting` gains `page`, the page being converted. `version_refused` is the same for a version added to a page, with `version` and the reason `wrong_kind` beside ([Attachments and versions](#attachments-and-versions)) |
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
   | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, a deleted tag leaving its items); a client reads again what it shows of tags |

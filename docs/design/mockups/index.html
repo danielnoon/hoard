@@ -450,6 +450,42 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <div class="pic"><img src="gnome/add-drop.png" alt="GNOME: dropping files on the window" loading="lazy"></div>
 <ol><li>Dragging files or folders over any part of the window shows this; dropping adds them at once: they upload and arrive in the Inbox, and dropped while a regular collection is shown they join it too. Pasting files or a copied picture (Ctrl+V) does the same. Nothing asks first; tags and other choices are made afterwards, or beforehand with Add With Options. Folders are read through to the files inside them. The viewer takes a drop the same way.</li></ol>
 </section>
+<section><h3>GNOME: Adding a version<small>gnome/files-add-version.html</small></h3>
+<div class="pic"><img src="gnome/files-add-version.png" alt="GNOME: Adding a version" loading="lazy"></div>
+<ol><li>The file: one, chosen with the system’s chooser or dropped on the dialog. Add is unavailable until there is one.</li>
+  <li>Use as the Default, off to start. On, the page shows this version everywhere once it has joined.</li>
+  <li>Add closes the dialog; the file is then a file being added like any other.</li>
+  <li>Nothing shows on the page until the library has read the file, converted it if need be and made its thumbnail. Then its row says which item it is a version of, and a click shows it. A file of another kind than the page never joins, and its row says why.</li></ol>
+</section>
+<section><h3>GNOME: Attachments in the details<small>gnome/files-attachments.html</small></h3>
+<div class="pic"><img src="gnome/files-attachments.png" alt="GNOME: Attachments in the details" loading="lazy"></div>
+<ol><li>Attachments, the last section of the details. Someone who may edit items always has it, with Add Attachment at the end of its heading: a file chooser that offers every file.</li>
+  <li>A row for each attachment: the icon of its kind, its name, and its kind, language and size. Activating it hands the file to another app.</li>
+  <li>A row’s menu: Open in Another App… and Save a Copy… for everyone; Rename…, Kind (Subtitles, Cover, Lyrics, Notes, Other) and Remove for someone who may edit items.</li>
+  <li>In an item of several pages the item’s own attachments come first, then those of the page shown, under its number: its subtitles and its cover. The second group follows the page as it turns.</li>
+  <li>Files dropped anywhere on the details are attached. A drop on the media adds items, as everywhere.</li>
+  <li>Remove acts at once. The toast names the file and offers Undo, with no timeout; the library keeps a removed attachment for 30 days.</li>
+  <li>A subtitles file the library cannot read is kept, and says that it cannot be played.</li></ol>
+</section>
+<section><h3>GNOME: Versions and attachments in a narrow window<small>gnome/files-narrow.html</small></h3>
+<div class="pic"><img src="gnome/files-narrow.png" alt="GNOME: Versions and attachments in a narrow window" loading="lazy"></div>
+<ol><li>Under 500 sp the version control keeps its glyph and says only which of how many; it stays on one line with the page count.</li>
+  <li>Versions and Attachments are in the details’ sheet as they are in the pane, and a drop on the sheet attaches.</li></ol>
+</section>
+<section><h3>GNOME: Attached subtitles and a sound’s cover<small>gnome/files-subtitles.html</small></h3>
+<div class="pic"><img src="gnome/files-subtitles.png" alt="GNOME: Attached subtitles and a sound’s cover" loading="lazy"></div>
+<ol><li>Off, then the tracks the file itself carries.</li>
+  <li>The attached subtitles the library can read, each by its language, or by its file’s name when no language is known; two of one language add the name. Choosing one plays it like any track.</li>
+  <li>A sound’s cover takes the place of the tinted square, whether the file carried it or it was attached. A sound with none keeps the placeholder.</li></ol>
+</section>
+<section><h3>GNOME: A page’s versions<small>gnome/files-versions.html</small></h3>
+<div class="pic"><img src="gnome/files-versions.png" alt="GNOME: A page’s versions" loading="lazy"></div>
+<ol><li>The version control, beside the page count, only for a page with more than one version: which of how many is shown.</li>
+  <li>Its menu lists the versions, the default first and marked. Choosing one shows it, for as long as the viewer stays on this page, and changes nothing for anyone else. Use as Default and Add Version… are for someone who may reshape.</li>
+  <li>Versions in the details, after File: a row for each with its thumbnail, what tells it from the others, and a check on the one shown. The File rows above are the shown version’s. Activating a row shows that version.</li>
+  <li>A row’s menu: Show and Open in Another App… for everyone; Use as Default and Move to Trash, absent on the default, for someone who may reshape. A version moved to the Trash becomes an item there.</li>
+  <li>Use as Default acts at once, with Undo and no timeout.</li></ol>
+</section>
 <section><h3>GNOME: adding with options<small>gnome/add-dialog.html</small></h3>
 <div class="pic"><img src="gnome/add-dialog.png" alt="GNOME: adding with options" loading="lazy"></div>
 <ol><li>Add With Options opens this dialog, an <code>AdwDialog</code>. Files… and Folder… open the system's chooser; files and folders can also be dropped or pasted onto the dialog. Each adds to what is already gathered.</li>

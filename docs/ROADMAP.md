@@ -388,7 +388,7 @@ plan. Its plan settles the design questions those issues raise with the owner fi
 - [x] `core-grid-and-viewer` (large; after `core-streams`): grids and the viewer stay right
   when tiles' counts change, items leave, edits fail and a person steps fast. Takes issues
   #192, #238, #241, #315, #319 and #321.
-- [ ] `core-tests` (medium; after `core-grid-and-viewer`): the core's missing tests, and
+- [x] `core-tests` (medium; after `core-grid-and-viewer`): the core's missing tests, and
   its tests held to the rules of [tooling.md](design/tooling.md#tests-and-time). Takes
   issues #200, #202, #203, #281, #294, #363, #386 and #387.
 - [ ] `core-small-points` (medium; after `core-tests`): the developer client's fill offset,

@@ -32,8 +32,9 @@ Pictures:
 Video and sound:
 
 - [ ] #277: HEVC copied into an MP4 has the tag `hvc1`.
-- [ ] #277: H.264 with B-frames from an AVI has presentation times apart from its decoding
-  times, in order, in the MP4.
+- [ ] #277: H.264 with B-frames from an AVI plays in order: the times of the MP4's frames,
+  in the order the decoder gives them, rise, and the picture starts with the sound. One
+  without B-frames is copied as it was before this slice.
 - [ ] #277: a 2 by 2 video converts, to 4 by 4.
 - [ ] #277: `wmalossless`, `mp4als`, `dst`, `dsd_*` and DTS-HD MA become FLAC, by unit
   tests of the plan; a DSD one also asks for 24 bits at 88,200 Hz.
@@ -43,7 +44,7 @@ Video and sound:
 - [ ] #277: an encode whose item is deleted stops: its ffmpeg ends, nothing staged is left,
   and the job succeeds with nothing written.
 - [ ] #277: ffmpeg runs at low priority with SVT-AV1's `lp=3`; ravif uses at most half the
-  cores.
+  cores, on more than one thread.
 
 ## Out of scope
 
@@ -77,8 +78,8 @@ Facts tried on 2026-12-28 with ffmpeg 8.1.2 are marked (tried).
 4. **An animation's duration**: the sum of the `ANMF` chunks' durations in the WebP that
    was made (24 bits each, in milliseconds), read from its bytes.
 5. **A video's options** (`video_args`). A copied `hevc` gets `-tag:v hvc1` (tried). An
-   `avi` whose picture is copied gets `-fflags +genpts` before `-i` (tried: without it
-   the times come out as the decoding times, with it right). An encode is given
+   `avi` whose picture stream has `has_b_frames` over 0 is encoded, not copied: AVI holds
+   no presentation times, and neither `+genpts` nor `dts2pts` makes right ones (tried). An encode is given
    `-svtav1-params lp=3`, and, when a side is under 4 pixels, a filter that scales that
    side to 4 (`scale=w='max(4,iw)':h='max(4,ih)':flags=neighbor`).
 6. **Covers** (`sound_plan`, `sound_args`). A cover of another codec is kept in FLAC, M4A
@@ -112,23 +113,45 @@ Owner, 2026-12-28:
 - Low priority and a cap (`lp=3`, half the cores for AVIF), over a harder cap and over
   priority alone.
 - The server stops an encode whose item is gone; a call and buttons to cancel are an issue.
+- `image` gets its `rayon` feature, so that an AVIF conversion takes half the cores: a 12 MP
+  phone photo took 7.6 s on one thread and 2.3 s on 6 (release build, 2026-12-28).
+- An AVI's H.264 with B-frames is encoded again as AV1, over copying it with wrong times.
 - DSD becomes FLAC of 24 bits at 88.2 kHz; a multi-page TIFF stays its first page.
 
 ## State
 
-Approved by the owner, 2026-12-28. Implemented, 2026-12-28: steps 1 to 10. The `convert`
-and `formats` unit tests and `tests/convert.rs` pass locally, and clippy is clean for
-`hoard-server` on Linux. Windows is unchecked until CI.
-
-Open for the orchestrator:
-
-- The HEIC acceptance through `convert_file` is the test
-  `a_phones_heic_becomes_an_avif_of_its_size`, marked `ignore`: unoptimised, each of its
-  two 12 MP encodes takes about five minutes on one thread. A fast test checks the decoded
-  sizes and that the conversion is AVIF.
-- `image` is built without its `rayon` feature, so ravif encodes on one thread in every
-  build: the cap of half the cores is met and never bites.
+Approved by the owner, 2026-12-28; replanned with two answers of theirs the same day.
+Steps 1 to 10 are built (c5b191ac). The HEIC test that encodes 12 MP is `ignore`d and
+passed by name on 2026-12-28 (638 s); a fast one runs in CI. The review ran once, on
+c5b191ac; its findings are the list below, all open.
 
 ## Next step
 
-The review. The ignored HEIC test passed on 2026-12-28 (ffmpeg 8.1.2, 638 s).
+Fix these, each with its test:
+
+1. **AVI with B-frames.** Remove `generate_pts` and the input options it needed. In
+   `video_plan`, an `avi` whose picture stream has `has_b_frames` over 0 is not copied. Such
+   an encode comes out 2 frames late against the sound (0.080 s at 25 fps, tried); try
+   `setpts=PTS-STARTPTS` as its first filter, for this case only. The test reads the frames
+   (`ffprobe -show_entries frame=pts_time`), wants them rising, and the picture's
+   `start_time` within a frame of the sound's; it uses `-bf 3 -g 12` and MP3 sound. A second
+   one: an AVI without B-frames is still copied, its start at 0. If the start cannot be put
+   right so, return with what you found.
+2. **A cover that cannot be decoded** (a damaged BMP, or a codec this ffmpeg lacks) must not
+   fail the sound: when a plan with covers to encode fails for good, it is run once more
+   without those covers, as `animate` falls back without its alpha plane.
+3. **BT.2020 with the sRGB transfer** (`iec61966-2-1`): the profile has sRGB's curve, built as
+   the `smpte431` one is. Add the pair to the colour test (greys stay as they were).
+4. **HEIF brands** `avci`, `vvic` and `jpeg` are stills, `image/heif`, in `probe::by_brand`:
+   without them such a file is judged a video. Extend the unit tests of both modules.
+5. **A tiny interlaced video**: no `bwdif` when `small`, which refuses the size (tried).
+6. **The niceness test** looks at ffmpeg's main thread only: a thread started before the
+   priority was set keeps its own.
+7. **rayon**: `image`'s `rayon` feature in `crates/hoard-server/Cargo.toml`. Check that the
+   thumbnails still encode on one thread (`make.rs` asks for it) and that no other use of
+   `image` in the crate goes parallel for it; say in the report what you found. With it the
+   ignored HEIC test may be fast enough for CI: time it once; under 60 s in all, un-ignore
+   it and drop the fast one. dependencies.md's row for `image` and server.md's "Load" say
+   what is now so, with the two times above.
+8. server.md: "H.264 in MOV, AVI or MPEG-TS is only repackaged", the `+genpts` sentence, and
+   whatever else 1 to 7 change.

@@ -1180,40 +1180,6 @@ async fn two_grids_of_a_library_share_one_event_stream_closed_with_the_last() {
 }
 
 #[tokio::test]
-async fn a_grid_dropped_with_a_read_out_starts_no_read_when_it_answers() {
-    let harness = Harness::local_only(0).await;
-    harness.add_item().await;
-    let desktop = desktop(&harness).await;
-    // The answer to the grid's read of the fields is held.
-    let fields = desktop
-        .gate
-        .hold(HttpMethod::Get, "/api/fields", At::Answer);
-    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
-    fields.reached(1).await;
-    // The first page is read once the fields answer.
-    drop(grid);
-    fields.open();
-    fields.passed(1).await;
-    // What is guaranteed: the drop set `stopped` before the answer was let go, and `run`
-    // checks it after the answer and before starting anything, with no await between
-    // (`grid/mod.rs`), so no request can follow the held answer. What is not: the request
-    // below is the test's own, not the grid's task, so it is not ordered after a request
-    // that task might still send; it is a look through the same client that makes a stray
-    // request likely to show, not a proof.
-    ApiClient::local(desktop.gate.clone())
-        .fields()
-        .await
-        .unwrap();
-    let log = sent(&desktop);
-    let held = log.iter().position(|r| r == "GET /api/fields").unwrap();
-    assert_eq!(
-        log[held..],
-        ["GET /api/fields", "GET /api/fields"],
-        "{log:?}"
-    );
-}
-
-#[tokio::test]
 async fn a_grid_holding_an_item_already_moved_reloads_at_the_commands_answer() {
     let harness = Harness::local_only(0).await;
     let owner = harness.owner();
@@ -1817,47 +1783,6 @@ async fn a_smart_collection_with_no_saved_query_searches_the_typed_text_alone() 
     .await;
     let span = state.search.unwrap().check.mistakes[0].span;
     assert_eq!((span.start, span.end), (10, 17));
-}
-
-#[tokio::test]
-async fn a_search_over_a_place_already_read_costs_one_request_and_is_empty_at_once() {
-    let harness = Harness::local_only(0).await;
-    let owner = harness.owner();
-    let item = titled(&harness, "red").await;
-    let hands = make(&owner, "Hands", None).await;
-    add_to(&owner, hands, vec![item]).await;
-    let desktop = desktop(&harness).await;
-    let grid = desktop
-        .core
-        .grid(Place::Collection { id: hands }, 0, TextUnits::Utf8)
-        .unwrap();
-    ready(&grid).await;
-    grid.show(0, 4);
-    loaded(&grid, 0, 1).await;
-    let before = sent(&desktop).len();
-    grid.set_search(search("title:none", false)).unwrap();
-    let state = until(&grid, "no matches", |s| {
-        matches!(
-            s.status,
-            GridStatus::Empty {
-                kind: EmptyKind::NoMatches { .. }
-            }
-        )
-    })
-    .await;
-    assert_eq!(state.item_count, Some(0));
-    // Not a proof, a look: the request below is the test's own, so it is not ordered after
-    // a request the grid's task might send once the state is told (`pump` spawns the
-    // reads after the change that announces it). What the search is known to send is
-    // before that state; a further read would be seen here only if it was quicker than
-    // this round trip.
-    ApiClient::local(desktop.gate.clone())
-        .fields()
-        .await
-        .unwrap();
-    let urls = sent(&desktop)[before..].to_vec();
-    assert_eq!(urls.len(), 2, "{urls:?}");
-    assert!(urls[0].starts_with("GET /api/search"), "{urls:?}");
 }
 
 // A kept order the place refuses, and what is forgotten.

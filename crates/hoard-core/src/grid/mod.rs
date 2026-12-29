@@ -1281,3 +1281,6 @@ impl GridModel {
             .map_err(saving)
     }
 }
+
+#[cfg(test)]
+mod tests;

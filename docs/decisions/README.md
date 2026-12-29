@@ -65,7 +65,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0021](0021-the-http-contract.md) | The HTTP trait's contract, and a suite any implementation can run | Accepted; one exception to sending once is added by 0104 |
 | [0022](0022-whitespace-may-follow-a-negation.md) | In a query, whitespace may follow a negation's `-` | Accepted |
 | [0023](0023-mockups-are-html-rendered-to-png.md) | Mockups are HTML and CSS, rendered to PNG beside their sources | Accepted |
-| [0024](0024-gnome-m2-gains-search-and-sharing.md) | The GNOME app of M2 has text search and a small sharing dialog | Accepted |
+| [0024](0024-gnome-m2-gains-search-and-sharing.md) | The GNOME app of M2 has text search and a small sharing dialog | Accepted; the chips builder staying in M3 is superseded by 0154 |
 | [0025](0025-an-empty-quoted-tag-is-dropped.md) | An empty quoted tag is dropped from a query, not refused | Accepted |
 | [0026](0026-advisories-read-in-the-hygiene-pass.md) | Advisories are read in the hygiene pass, not checked on every pull request | Accepted |
 | [0027](0027-large-work-runs-on-opus.md) | Large slices run on Opus; Fable is for design, pivots and reviewing large work | Superseded by 0033 |
@@ -93,7 +93,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0049](0049-the-trash-is-emptied-by-a-job-behind-a-gate.md) | The Trash is emptied by a `purge` job in batches; blob removals wait at a gate commits hold; reconcile runs at start and daily | Accepted |
 | [0050](0050-the-http-trait-carries-options.md) | The HTTP trait carries OPTIONS, so the core calls tus's discovery request | Accepted |
 | [0051](0051-the-flatpak-builds-offline-with-the-pinned-toolchain.md) | The Flatpak builds offline, with the pinned Rust and crate sources generated from `Cargo.lock` | Accepted |
-| [0052](0052-a-smart-collections-search-combines-its-query.md) | A search in a smart collection combines its saved query with the typed one | Accepted |
+| [0052](0052-a-smart-collections-search-combines-its-query.md) | A search in a smart collection combines its saved query with the typed one | Accepted; the Trash offering no search until it has a query key is superseded by 0156 |
 | [0053](0053-every-open-issue-gets-an-outcome.md) | Every open issue gets an outcome at each hygiene pass, and slices file fewer | Accepted |
 | [0054](0054-the-full-check-runs-in-ci.md) | The full check runs in CI, never on the owner's machine | Accepted |
 | [0055](0055-strings-are-written-in-sentence-case.md) | Strings are written in sentence case; GNOME's title case is derived by rule, with overrides | Accepted |
@@ -200,3 +200,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0156](0156-the-trash-is-searched-as-a-place.md) | The Trash is searched as a place | Accepted |
 | [0157](0157-in-names-regular-collections-only.md) | in: names regular collections only | Accepted |
 | [0158](0158-a-saved-search-is-changed-in-the-search-entry.md) | A saved search is changed in the search entry | Accepted |
+| [0159](0159-a-search-is-saved-as-either-kind-of-collection.md) | A search is saved as either kind of collection | Accepted |
+| [0160](0160-a-random-order-is-not-saved.md) | A random order is not saved with a search | Accepted |

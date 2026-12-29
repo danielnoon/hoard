@@ -96,7 +96,7 @@ platform, and leaves rendering and navigation to each toolkit.
   holding a value this build does not know (an `Unknown` role, order or code) fails the
   command with "the answer holds a value this build does not know", exit 1, never a
   panic.
-- Query editing: parsing, validation, autocomplete suggestions, text-to-chips and back.
+- Query editing: parsing, validation, autocomplete suggestions.
 - View-models, with state owned outside the widgets. What each one holds is set by
   the interaction model every app shares
   ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)):
@@ -1386,83 +1386,122 @@ change their spelling, not what they hold. GNOME's screens are in
 [gnome-screens.md](gnome-screens.md#suggested-values); what it asks of the library is
 in [server.md](server.md#search).
 
-**Suggested values** are the query editor's, which answers tags and keys today
+**Suggested values** are the query editor's, which answers tags and fields today
 ([search-and-viewing.md](search-and-viewing.md#values-that-are-suggested), issue
-#101).
+#101). Its suggestion gains a third case beside `Tag` and `Field`:
 
 ```rust
-pub enum SuggestionKind { Tag, Key, Value }
-
-pub struct Suggestion {
-    // … as built: what it replaces, what it writes, the matched run.
-    pub kind: SuggestionKind,
-    /// For a value: the key it is a value of, as the library spells it.
-    pub key: Option<String>,
-    /// A second part to show: a collection's parents, or nothing.
-    pub detail: Option<String>,
+Value {
+    /// The key it is a value of, as the library spells it.
+    key: String,
+    /// The value as it is shown; what replaces the token is beside it, as for
+    /// the other cases, quoted where it must be.
+    value: String,
+    /// A second part to show: the collections above one, or nothing.
+    detail: Option<String>,
 }
 ```
 
 - `QueryEditor::suggest` answers values where `hoard_query::expected_at` says a value
-  of a key is expected and the key's values are a set: from the language (`is`,
-  `kind`, yes and no), from the fields the shell holds (a choice's choices), from the
-  tree of collections (`in`), and from `GET /api/users/names`, read once for a
-  library and again when `users_changed` says so.
+  of a key is expected and the key's values are a set. From the language: `is`,
+  `kind`, yes and no. From the fields the editor already keeps: a choice's choices.
+  For `in`: the regular collections, which the editor reads with `collection_tree()`
+  the first time a value of `in` is asked for and again after a
+  `collections_changed`. For `added_by` and `changed_by`: `GET /api/users/names`,
+  read the first time one is asked for in an editor's life; a name that appears
+  later is suggested by the next editor.
 - What an app shows for `inbox`, `sensitive` and `untagged`, and a kind's icon, are
   the app's strings: the core answers the word.
+- `hoard_query`'s printer quotes a value that holds a comma or `..`
+  ([search-and-viewing.md](search-and-viewing.md#values-that-are-suggested)).
 
-**Saving and changing a search** are the `ShellModel`'s, over the search in force.
+**Saving and changing a search** are the grid's, which holds the search
+(`GridModel::set_search`, `GridState::search`): its text, its scope, its order and its
+snapshot. Where the app goes afterwards, and the history an edit is an entry of, are
+the app's, as all navigation is.
 
 ```rust
-pub struct SearchState {
+pub enum SaveAs {
+    /// A smart collection of the query, its scope written in, and the order.
+    Smart,
+    /// A regular collection holding the results as they stand, in their order.
+    Results,
+}
+
+pub struct SearchView {
     // … as built.
-    /// The query as it would be saved, its scope written in; `None` while it has
-    /// a mistake, is unfinished or empty, and in the Trash.
+    /// The query as `SaveAs::Smart` would save it; `None` while it has a mistake,
+    /// is unfinished or empty, in the Trash, and while `editing`.
     pub to_save: Option<String>,
-    /// The collection whose saved search this search is changing.
+    /// The order `SaveAs::Smart` would save: the one in force, or the default
+    /// when that is random.
+    pub sort_to_save: Option<GridOrder>,
+    /// The smart collection whose saved search this search is changing.
     pub editing: Option<EditingSaved>,
 }
 
 pub struct EditingSaved {
     pub collection: i64,
     pub name: String,
-    /// Whether the query or the order differs from what is saved.
+    /// Whether the query, or an order that is not random, differs from what was
+    /// saved when the edit began.
     pub changed: bool,
 }
 
+pub struct GridSearch {
+    // … as built: the text and the scope.
+    /// With it, the search is an edit of this smart collection's saved search:
+    /// of the whole library, starting from the saved query and order.
+    pub editing: Option<i64>,
+}
+
 #[uniffi::export]
-impl ShellModel {
-    /// Makes a smart collection of the search in force, with the order in force.
-    pub async fn save_search(&self, name: String, parent: Option<i64>)
-        -> Result<i64, CollectionError>;
-    /// Starts a search of the whole library with the collection's saved query and
-    /// order, as a visit.
-    pub async fn edit_saved_search(&self, collection: i64)
-        -> Result<(), CollectionError>;
-    /// Saves the query and the order to the collection, and shows it in the
-    /// edit's place in the history.
+impl GridModel {
+    /// Makes a collection of the search in force and answers its ID.
+    pub async fn save_search(&self, name: String, parent: Option<i64>, kind: SaveAs)
+        -> Result<Saved, CollectionError>;
+    /// Files the results into a collection `save_search` made and could not
+    /// fill.
+    pub async fn fill_saved(&self, collection: i64) -> Result<u64, FilingError>;
+    /// Saves the query and the order to the collection being edited, and forgets
+    /// the order this device kept for it.
     pub async fn save_edit(&self) -> Result<(), CollectionError>;
-    /// Ends the edit and shows the collection. `restore_edit` brings back the
-    /// edit last ended, as it was.
-    pub fn end_edit(&self);
-    pub fn restore_edit(&self);
+}
+
+pub struct Saved {
+    pub collection: i64,
+    /// False when a regular collection was made and its items could not be
+    /// filed: `fill_saved` tries that again.
+    pub filled: bool,
 }
 ```
 
+- An edit is a grid of `Place::All` whose `GridSearch` names the collection: the
+  grid reads the collection's query and sort (`GET /api/collections/{id}`) and
+  starts from them. `CollectionInfo` answers them too (`query`, `sort`), for an app
+  that wants them.
 - `to_save` is the canonical text: `in:` with the path for a regular collection, the
   tag's name for a tag, `is:inbox` for the Inbox, the saved query for a smart
   collection, each joined to the typed query with parentheses where either needs
   them.
-- `save_search` is `POST /api/collections` with `smart`; `save_edit` is `PATCH
-  /api/collections/{id}` with `query` and `sort`. A random order is saved without
-  its seed.
+- `save_search` with `Smart` is `POST /api/collections` with `smart`. With `Results`
+  it is `POST /api/collections`, then `PATCH /api/items` with `file` over everything
+  the search holds at the grid's snapshot (`{"all": {"in": {"search": …}, …}}`), in
+  the grid's order. `save_edit` is `PATCH /api/collections/{id}` with `query` and
+  `sort`.
 - `CollectionError::Refused` covers a query the library will not save; the mistake
   it names is shown as any mistake of the search.
+- Nothing follows a change of the saved search made elsewhere during an edit: the
+  edit holds what it began with, and `save_edit` writes over.
 
-**A search in the Trash.** `Place::Trash` takes a search, for someone with
-`see_trash`: its scope is the Trash and cannot be chosen, its default sort is
+**A search in the Trash.** The grid of `Place::Trash` takes a search, for someone
+with `see_trash`: its scope is the Trash and cannot be chosen, its default sort is
 `trashed:desc`, and `to_save` is `None`. A selection made in it names the search
-with that scope.
+with that scope, for every command of the Trash's selection.
+
+**What is kept.** `keep_last_shown` takes a place: an app keeps the Trash for a
+search in it and the collection for an edit of it, as it keeps the place a search
+started in today.
 
 **In the developer client:** `hoard-dev search --scope trash`, `suggest` answering
 values, `search-save` and `collection-set-search`.

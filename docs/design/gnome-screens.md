@@ -142,7 +142,7 @@ In order ([library](mockups/gnome/library.png) (4 to 6)):
 | Add | `AdwSplitButton` | `list-add-symbolic`, "Add Files"; the arrow, "More Ways to Add" |
 | Scope switch, over 700 sp while a search in a place is shown | `AdwToggleGroup` ([Scope](#scope)), at the start to balance View Options at the end (owner, 2026-12-12) | |
 | Upload progress, only under 700 sp and while files are added | `GtkMenuButton` holding a ring the app draws (`progress_widgets.rs`) | "Adding Files" |
-| Search, as the header's title widget | Custom entry ([Search](#search)); under 500 sp, and in the Trash at any width, an `AdwWindowTitle` with the place's name | |
+| Search, as the header's title widget | Custom entry ([Search](#search)); under 500 sp, and in M2 in the Trash at any width, an `AdwWindowTitle` with the place's name | |
 | Search button, only under 500 sp | `GtkToggleButton` | `system-search-symbolic`, "Search" |
 | Select Items, at 500 sp and wider, for someone who may act on a selection; not in the top level of Tags (M3, [Selecting](#selecting)) | `GtkButton` | `selection-mode-symbolic`, "Select Items" |
 | View options | `GtkMenuButton` | `view-sort-descending-symbolic`, "View Options" |
@@ -542,7 +542,7 @@ Pictures: [grid-states](mockups/gnome/grid-states.png). Each page is an
 | A tag nothing carries (more: 6) | `tag-symbolic` | No Items | Nothing is tagged sketch yet | |
 | No tags at all (more: 7) | `tag-symbolic` | No Tags | Tags appear here once items have them | |
 | Empty Trash ([trash-states](mockups/gnome/trash-states.png) (1)) | `user-trash-symbolic` | Trash Is Empty | Items moved to the Trash wait here until they are restored or deleted | |
-| Search, no matches (4) | `system-search-symbolic` | No Results | Nothing in Anatomy matches this search | Search Everywhere, when the search was scoped |
+| Search, no matches (4) | `system-search-symbolic` | No Results | Nothing in Anatomy matches this search; in the Trash (M3), "Nothing in the Trash matches this search" | Search Everywhere, when the search was scoped; none in the Trash |
 | Could not load (more: 3) | `dialog-warning-symbolic` | Couldn't Load This Place | The reason in a sentence | Try Again, when trying again can help |
 | The library stopped (6) | | [Starting](#starting) | | |
 
@@ -699,25 +699,31 @@ knows them all
 | `kind:` | "Kind" | Each kind, with its icon |
 | A yes/no field | The field's name | `yes`, `no` |
 | A single-choice field | The field's name | Each choice, in the order the choices were given (2) |
-| `added_by:`, `changed_by:`, a field that holds a user | "Users" | Each user's name |
+| `added_by:`, `changed_by:` | "Users" | The name of each user who has added or changed an item |
 | `in:` | "Collections" | `collection-symbolic` and a regular collection's name, with the collections above it dimmed after it ("in Reference", "in Reference › Anatomy"), the typed part in bold wherever in the path it matched (3) |
 
 - The list shows as soon as the colon is typed or completed, and narrows as the value
   is typed, the typed part in bold as in a tag's row. A row shows the value as it
-  will be written, quoted when it needs it ("In progress" with its quotes). At most
+  will be written, quoted when it needs it ("In progress" with its quotes; a value
+  holding a comma or `..` too, which would otherwise read as a list or a range). At most
   eight rows; a row has no count.
 - **Tab, a click and Enter** complete as for a tag: the value is written, quoted when
   it needs it, with a space after it. For `in:` the whole path is written
   (`in:Reference/Anatomy`).
+- **An exact match comes first**, so Enter on a whole value typed never writes a
+  longer one.
 - **In a list** (`kind:image,`) the value after the comma is completed, and values
-  the list already holds are left out.
+  the list already holds are left out, as are values that need quotes, which a list
+  cannot hold.
+- **For `in:`** what is typed is matched as a path once it holds a `/`: the levels
+  before the last one as they are, the last by its start.
 - **Nothing is suggested** for a date, a number, a size, a duration or text, nor
   after a comparison: the list closes when such a key is completed, as it does today.
 - The last, dimmed row keeps its hint.
 
 ### Saving a search
 
-([search-save](mockups/gnome/search-save.png) (1 to 3)) A search is saved as a smart
+([search-save](mockups/gnome/search-save.png) (1 to 3)) A search is saved as a
 collection from the line above its results
 ([decision 0155](../decisions/0155-a-search-is-saved-from-the-row-above-its-results.md)).
 
@@ -728,36 +734,52 @@ collection from the line above its results
   search but the Trash's and one that is [changing a saved
   search](#changing-a-saved-search). It is unavailable while the query has a mistake
   or is unfinished.
-- **The dialog** (2) is an `AdwDialog`, 420 sp wide, titled "Save Search", with
-  "Cancel" and a suggested "Save" in its header:
+- **The dialog** (2) is an `AdwDialog`, 420 sp wide, a sheet from the bottom in a
+  narrow window, titled "Save Search", with "Cancel" and a suggested "Save" in its
+  header:
 
   | Part | Is |
   |---|---|
   | Name | An `AdwEntryRow`, "Name", empty and focused. Save is unavailable while it is empty or only spaces |
-  | Inside | An `AdwActionRow`, "Inside", its value "Top Level" or a collection's path, with `go-next-symbolic`: it pushes [the chooser's](#the-chooser) list as a page of the dialog, with "Top Level" as its first row. It starts at the top level |
-  | What is saved | An `AdwPreferencesGroup`, "This Search": the query in the `monospace` style, selectable and wrapped (3), and under it, dimmed, the order: "Newest first" |
+  | Inside | An `AdwActionRow`, "Inside", its value "Top Level" or a collection's path, with `go-next-symbolic`: it pushes [the chooser's](#the-chooser) search and list as a page of the dialog, with "Top Level" as its first row and without "New Collection…". It starts at the top level |
+  | Kind | Two rows with a radio button each ([decision 0159](../decisions/0159-a-search-is-saved-as-either-kind-of-collection.md)): "Keeps Updating", "Always shows what this search finds", chosen at first; and "These Results Only", "The 38 items found now", for someone who may also edit items |
+  | What is saved | An `AdwPreferencesGroup`, "This Search": the query in the `monospace` style, selectable and wrapped (3), and under it, dimmed, the order: "Newest first". With "These Results Only" it says "38 items, in this order" in their place |
 
-- **The query saved holds the scope**
+- **Keeps Updating makes a smart collection**, whose query holds the scope
   ([interaction.md](interaction.md#search)): a search of the whole library is saved
-  as typed; one scoped to a place has that place written into it, which the group
-  shows before anything is saved:
+  as typed, and one widened to everywhere likewise; one scoped to a place has that
+  place written into it, which the group shows before anything is saved:
 
   | Scoped to | Saved as |
   |---|---|
   | A regular collection | `in:Reference/Anatomy (typed)` |
-  | A tag | `sketch (typed)` |
+  | A tag | `sketch (typed)`, the tag's name quoted when it needs it |
   | The Inbox | `is:inbox (typed)` |
   | A smart collection | `(its saved search) (typed)` |
 
   The parentheses are left out where the typed query needs none.
-- **The order saved** is the order the results are in. A random order is saved as
-  random: the collection is shuffled anew each time it is opened.
-- **Saved**, the app shows the new smart collection, as a visit; the search stays one
-  step Back. The sidebar gains its row when it is at the top level.
-- **A name a sibling has** is refused under the entry, which takes the `error` style:
-  "“Reference” already has a collection called “Sketches”", or "A collection called
-  “Sketches” already exists" at the top level. Any other failure says "Couldn't save
-  the search" in an `AdwBanner` at the dialog's top, with Try Again.
+- **Its order** is the order the results are in. Random is not saved
+  ([decision 0160](../decisions/0160-a-random-order-is-not-saved.md)): the collection
+  is then saved newest first, and the group says "Newest first (Random is not
+  saved)".
+- **These Results Only makes a regular collection** and files into it every item the
+  search finds now, in the order shown, a random one too. It is one collection made
+  and one change of the items ([core.md](core.md#search-m3)); when the second fails
+  the collection is there and empty, and a toast says "“Sketches” was made, but the
+  results couldn't be added", with Try Again.
+- **While it saves**, Save shows an `AdwSpinner` and the rows take no change. Closing
+  the dialog meanwhile does not stop it, as
+  [New Collection](#making-a-collection) has it.
+- **Saved**, the app shows the new collection, as a visit; the search stays one step
+  Back. The sidebar gains its row when it is at the top level.
+- **Refused**, under the row concerned, which takes the `error` style: a name a
+  sibling has, in [Rename's words](#rename-move-to-and-delete) ("“Reference” already
+  has a collection called “Sketches”", "There is already a collection called
+  “Sketches”"); a name that cannot be one, as New Collection says it; under Inside,
+  "This collection no longer exists", with the row back at "Top Level". For a role
+  that no longer allows it the dialog closes and the toast is "You can no longer make
+  collections in this library". Any other failure says "Couldn't save the search" in
+  an `AdwBanner` at the dialog's top, with Try Again.
 - Searching inside a smart collection stays as M2 built it
   ([decision 0157](../decisions/0157-in-names-regular-collections-only.md)).
 
@@ -768,57 +790,77 @@ order are changed in the search entry, with the results following
 ([decision 0158](../decisions/0158-a-saved-search-is-changed-in-the-search-entry.md)).
 
 - **Edit Search…** is in [a smart collection's menu](#a-collections-menu), after
-  Rename…, in all three places, for someone who may arrange collections. A smart
-  collection whose saved search no longer runs (a tag it names was deleted, say)
-  shows it as a pill button on its status page too.
-- **It starts a search of the whole library** with the saved query in the entry, the
-  cursor at its end, and the saved order in force. There is no scope switch. The
-  results follow the text as in any search, with suggestions and a mistake marked as
-  anywhere.
+  Rename…, in all three places, for someone who may arrange collections. The
+  "Couldn't Load This Place" [state](#states) of a smart collection whose saved
+  search no longer runs (a tag it names was deleted, say) gains it as a pill button,
+  beside Try Again.
+- **It starts a search of the whole library**, as a new visit from wherever it was
+  begun, with the saved query in the entry, the cursor at its end, and the saved
+  order in force. There is no scope switch. The results follow the text as in any
+  search, with suggestions and a mistake marked as anywhere. A saved query that is
+  wrong already shows its mistake over an empty grid: there is no last result to
+  keep.
 - **The line above the results** (4) says, at its start, "Editing “Favourites”" in
   bold, then the count, dimmed ("38 results"); at its end "Cancel", a flat button,
-  and "Save", in the `suggested-action` style (5). Under 500 sp the count is left
-  out.
+  and "Save", in the `suggested-action` style (5), in the order's place: the order
+  is not said here. Under 500 sp the count is left out.
 - **Save** is unavailable while the query is empty, has a mistake, is unfinished, or
-  neither it nor the order differs from what is saved. It saves both and shows the
-  collection, in the edit's place in Back: Back from the collection does not return
-  to the edit.
+  neither it nor the order differs from what was saved when the edit began. It saves
+  both and shows the collection in the edit's place in Back: Back from the collection
+  does not return to the edit. The order this device kept for that collection is
+  forgotten, so the saved one shows.
 - **An order chosen in [View options](#view-options)** while editing is part of the
-  change, and is saved with it.
-- **Cancel, Escape, and emptying the entry** end the edit and show the collection as
-  it was. When something had been changed a toast says "Changes to “Favourites”
-  discarded", with "Keep Editing", for five seconds, which brings the edit back as
-  it was left.
+  change, and is saved with it; Random can be looked at and is not saved, nor does
+  choosing it make Save available.
+- **Emptying the entry**, by hand or with its clear button, keeps the edit, with Save
+  unavailable and the grid dimmed, waiting.
+- **Cancel and Escape** (once the suggestions are closed) end the edit and go back to
+  where it was begun; the edit is not left in Forward. When something had been
+  changed a toast says "Changes to “Favourites” discarded", with "Keep Editing", for
+  five seconds, which shows the edit again as it was left, as a new visit, wherever
+  the app then is.
 - **Going elsewhere** (the sidebar, a result opened, Back) leaves the edit where it
-  is in Back, with its text and order, as any search is left.
-- Failures are toasts: "Couldn't save the search", with Try Again; "This collection
-  no longer exists" when it was deleted meanwhile, which ends the edit; and "You can
-  no longer arrange collections in this library".
+  is in Back, with its text and order, as any search is left. Two edits of one
+  collection can be in Back; each saves what it holds.
+- **Another device** that changes the saved search meanwhile is not shown: Save
+  writes over it. One that deletes the collection ends nothing until Save, which
+  says "This collection no longer exists" and ends the edit.
+- Failures are toasts: "Couldn't save the search", with Try Again; and "You can no
+  longer arrange collections in this library".
+- **Reopened**, the app shows the collection, not an edit: an edit is not kept as
+  the last place shown.
 - **What others see.** Saved, the collection's grid reloads on every device showing
   it, as when a collection changes.
 
 ### Searching the Trash
 
 ([search-trash](mockups/gnome/search-trash.png)) The Trash is searched as a place
-([decision 0156](../decisions/0156-the-trash-is-searched-as-a-place.md)).
+([decision 0156](../decisions/0156-the-trash-is-searched-as-a-place.md)), by anyone
+who sees it.
 
-- **The header has the search entry** in the Trash as everywhere (1), and Ctrl+F and
-  typing in the grid begin a search. It looks in the Trash alone: there is no scope
-  switch, and Shift+Ctrl+F does what Ctrl+F does.
+- **The header has the search entry** in the Trash as everywhere (1), and under
+  500 sp the search button; Ctrl+F and typing in the grid begin a search. It looks in
+  the Trash alone: there is no scope switch, and Shift+Ctrl+F does what Ctrl+F does.
 - **The query is any query.** Nothing in the language says "trashed": a search
   anywhere else never finds a trashed item, and this one finds nothing else.
 - **The line above the results** (2) takes the place of the Trash's own row: "12
-  results in the Trash" at its start and the order at its end ("Newest first", which
-  for Date Trashed is the most recently trashed). Empty Trash is not
-  offered during a search, and neither is Save as Collection….
+  results in the Trash" at its start, at every width, since no switch says where;
+  and the order at its end ("Newest first", which for Date Trashed is the most
+  recently trashed). Empty Trash is not offered during a search, and neither is Save
+  as Collection….
 - **The order** starts most recently trashed first, and
   [View options](#view-options) lists Date Trashed first, as in the Trash.
 - **The results are the Trash's tiles** (3): they open in
-  [its viewer](#the-trashs-viewer), and selecting offers Restore and, for an
-  admin, Delete Permanently…, over the results.
-- **No results** is the status page of any search, "No Results Found", with "Nothing
-  in the Trash matches".
-- Escape ends the search and shows the Trash as it was.
+  [its viewer](#the-trashs-viewer), and selecting offers Restore and, for an admin,
+  Delete Permanently…, over the results, everything in them included.
+- **While items are deleted for good**, by this window or another device, the
+  progress the Trash's row shows ("Deleting… 500 of 2140") is at the end of the line
+  above the results, in the order's place, and the results follow as the Trash's
+  grid does.
+- **No results** is the status page of any search: "No Results", "Nothing in the
+  Trash matches this search", with no button.
+- Escape ends the search and shows the Trash as it was. Reopened, the app shows the
+  Trash, not the search.
 
 ### Search in a narrow window
 
@@ -2542,7 +2584,7 @@ focus goes to the grid.
 ([item-states-narrow](mockups/gnome/item-states-narrow.png)) Nothing is added for a
 narrow window.
 
-- **The Trash** (1): the header's title is already what a narrow header shows. In the
+- **The Trash** (1): in M2 the header's title is already what a narrow header shows; M3 gives it the search button ([Searching the Trash](#searching-the-trash)). In the
   row above the grid the count gives way to the button or the progress when both do
   not fit.
 - **The viewer's header** (2) keeps its buttons at every width; the title is what is
@@ -2850,10 +2892,10 @@ path bar ([collections-dialogs](mockups/gnome/collections-dialogs.png) (3)).
 |---|---|---|
 | Open | A folder tile | The same as a click |
 | Rename… (F2) | All three | [Its dialog](#rename-move-to-and-delete) |
+| Edit Search… | All three, on a smart collection | [Changes its saved search](#changing-a-saved-search) |
 | Move To… | All three | [The chooser](#the-chooser) |
 | Move Up, Move Down (Ctrl+Shift+Up, Ctrl+Shift+Down) | A sidebar row | One place among the top-level collections. The one that cannot be done is unavailable |
 | Move to Start, Move to End (Ctrl+Shift+Home, Ctrl+Shift+End) | A folder tile | To the start or the end of its siblings |
-| Edit Search… | All three, on a smart collection | [Changes its saved search](#changing-a-saved-search) |
 | New Collection Inside… | All three, on a regular collection, for someone who may make one | [The New Collection dialog](#making-a-collection), for that collection |
 | Delete… (Delete) | All three, in a section of its own | [Its question](#rename-move-to-and-delete) |
 | Select | A folder tile, last | Selects the tile ([Selecting collections](#selecting-collections)) |
@@ -2867,7 +2909,7 @@ path bar ([collections-dialogs](mockups/gnome/collections-dialogs.png) (3)).
   ([decision 0140](../decisions/0140-the-collection-shown-has-its-menu-on-the-path-bar.md)):
   a flat `GtkMenuButton` with the collection's name and `pan-down-symbolic`, tooltip
   "Collection Menu", whose menu has Rename…, Move To…, New Collection Inside… and
-  Delete…. A right-click on any other part that is a collection opens the same menu
+  Delete…, and for a smart collection Edit Search… in New Collection Inside…'s place. A right-click on any other part that is a collection opens the same menu
   for that one. For someone who may neither arrange nor make collections the last part
   is the plain label it was, and so it is for everyone while selecting: the mode's
   actions are the selection's.

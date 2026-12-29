@@ -189,8 +189,11 @@ Owner's choices, 2026-12-09
   ([server.md](server.md#collections)).
 - A smart collection's count is how many items its query matches, as the caller sees
   them; it has none while its query has mistakes, as when a tag it names was deleted.
-- Saving a search offers both: "Smart Collection" keeps it live, "Regular Collection"
-  copies the current results.
+- Saving a search offers both kinds: a smart collection keeps it live, and a regular
+  collection copies the current results
+  ([decision 0159](../decisions/0159-a-search-is-saved-as-either-kind-of-collection.md)).
+  A random order is not saved with a smart one
+  ([decision 0160](../decisions/0160-a-random-order-is-not-saved.md)).
 - A collection can remember slideshow settings.
 
 ## Fields

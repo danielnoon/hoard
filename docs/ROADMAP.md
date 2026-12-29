@@ -119,7 +119,7 @@ Approving it cuts the slices that build it.
   details.
 - [x] `design-gnome-tags` (after `design-gnome-collections`): the tag manager, and whether
   two tags can be merged. Takes issue #67.
-- [ ] `design-gnome-search-building` (after `design-gnome-tags`): suggested values,
+- [x] `design-gnome-search-building` (after `design-gnome-tags`): suggested values,
   saving a search as a collection and changing it, searching inside a smart
   collection, and searching the Trash. Takes issues #84 and #101. The chips builder
   its name comes from is not scheduled
@@ -277,15 +277,18 @@ Built from `design-gnome-search-building`
 ([interaction.md](design/interaction.md#search),
 [gnome-screens.md](design/gnome-screens.md#suggested-values)):
 
-- [ ] `trash-scope` (medium; after `change-items`): the Trash as a search's scope and
-  in a selection, a saved `random` sort without a seed, and `GET /api/users/names`
+- [ ] `trash-scope` (medium; after `delete-items`): the Trash as a search's scope and
+  in a selection, `POST /api/trash/delete` over such a search, and `GET
+  /api/users/names`
   ([server.md](design/server.md#search)); measured for a Trash of 100,000 items.
 - [ ] `vm-suggest-values` (medium; after `trash-scope`): values in the query editor's
-  suggestions ([core.md](design/core.md#search-m3)); `hoard-dev suggest`. Closes
-  what issue #101 asked to have built.
-- [ ] `vm-saved-searches` (medium; after `vm-suggest-values` and `vm-collections`):
-  the query as it would be saved, saving a search, changing a saved one, and a
-  search in the Trash; their commands in the developer client.
+  suggestions ([core.md](design/core.md#search-m3)), and the printer's quoting of a
+  value with a comma or `..`; `hoard-dev suggest`. Issue #101 closed with the design;
+  this builds it.
+- [ ] `vm-saved-searches` (medium; after `vm-suggest-values`, `vm-collections` and
+  `vm-filing`): in the grid, the query as it would be saved, saving a search as
+  either kind of collection, changing a saved one, and a search in the Trash; their
+  commands in the developer client.
 - [ ] `gnome-suggest-values` (medium; after `vm-suggest-values`): values in the
   suggestions popover.
 - [ ] `gnome-saved-searches` (medium; after `vm-saved-searches` and

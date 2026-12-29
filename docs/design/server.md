@@ -2172,16 +2172,20 @@ Search is built.
   snapshot is the Trash's ([Grids](#grids)): the most recent trashing among its
   results at the first read.
 - **A selection** names it as any search: `{"search": {"q": …, "scope": "trash",
-  "utc_offset": …}}` ([Many items at once](#many-items-at-once)), for Restore and
-  Delete Permanently over the results.
+  "utc_offset": …}}` ([Many items at once](#many-items-at-once)), for Restore over
+  the results, and for Delete Permanently as below.
 - **A smart collection is never of the Trash**: `POST /api/collections` and `PATCH
   /api/collections/{id}` take a query and no scope, as built.
-- **A saved `random` sort has no seed**: `random` alone is taken where a smart
-  collection's `sort` is given, and its grid then draws a seed for each first read,
-  answering it in the `sort` of the range as any random grid does.
-- **Users' names.** `GET /api/users/names` (`view`): the names of the library's
-  users, by name, for a query's suggestions. It answers names alone, to anyone who
-  can already read them on an item's details.
+- **Deleting for good over a search.** `POST /api/trash/delete`
+  ([Trash](#trash)) takes `all` with `in` the Trash, as designed, and with `in` a
+  search whose scope is `trash`; any other `in` stays `invalid_request`.
+- **A saved sort is never random by the apps' doing**
+  ([decision 0160](../decisions/0160-a-random-order-is-not-saved.md)); the library
+  still takes `random:<seed>` as built.
+- **Users' names.** `GET /api/users/names` (`view`): the names of the users who have
+  added or changed an item the caller sees, by name, for a query's suggestions:
+  nothing an item's details do not already show. [auth.md](auth.md) lists it with
+  the operations when it is built.
 - **Budget.** A search of a Trash of 100,000 items in a library of 1,000,000 answers
   within what a search of the library does; the slice writes the figure here.
 

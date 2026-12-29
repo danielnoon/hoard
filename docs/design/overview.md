@@ -50,7 +50,7 @@ is planned.
 - Adding media graphically: desktop file picker, drag and drop, paste; Android share
   target and picker; add by direct URL.
 - Tags in a tree, nestable ordered collections, smart collections, typed fields.
-- A query language with AND, OR, NOT and grouping, usable as text or as chips.
+- A query language with AND, OR, NOT and grouping, typed as text with suggestions.
 - Selection and bulk operations.
 - Full-screen viewing and slideshows with optional soundtrack.
 - Rotate and crop, saved as an alternate version.

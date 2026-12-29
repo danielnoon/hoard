@@ -193,18 +193,23 @@ takes:
 | `kind` | The kinds | The language |
 | A yes/no field | `yes`, `no` | The language |
 | A single-choice field | Its choices, in the order given | The fields the core holds |
-| `added_by`, `changed_by`, a field holding a user | The users' names | The library ([server.md](server.md#search)) |
+| `added_by`, `changed_by` | The names of the users who have added or changed an item | The library ([server.md](server.md#search)) |
 | `in` | The regular collections, each by its path | The tree of collections the core holds |
 
 - A value is suggested when it, or a word in it, starts with what is typed, ignoring
-  case, as a tag is; for `in`, when any level of the path does. With nothing typed
-  yet every value is, up to the limit.
+  case, as a tag is; for `in`, when any level of the path does, and once a `/` is
+  typed, when the path's levels are those typed and its next level starts with what
+  follows the last `/`. With nothing typed yet every value is, up to the limit.
 - The order is the order above gives (the language's, the choices', by name for
-  users, by path for collections), a start of the value before a start of a later
-  word.
+  users, by path for collections), an exact match first, then a start of the value
+  before a start of a later word.
 - A replacement is the value, quoted by the canonical rules, and replaces the token
-  at the cursor; in a list (`a,b`) it replaces the one element at the cursor, and
-  values the list holds already are not suggested.
+  at the cursor. The canonical rules gain one case with this: a value that holds a
+  comma or `..` is quoted, since bare it reads as a list or a range; the printer
+  quotes it wherever it prints a value, a saved query's `in:` path included.
+- In a list (`a,b`) a replacement is the one element at the cursor. Values the list
+  holds already are not suggested, nor are values that need quotes: a quoted value
+  is never an element of a list.
 - Nothing is suggested for dates, numbers, sizes, durations and text, nor after a
   comparison: those values are not a set.
 
@@ -240,7 +245,8 @@ editing checks syntax only; the library's mistakes come back with a search's ans
 `width`, `height`, `duration`, `pages`; the keywords `text` (full-text over title,
 description, artist, album and custom text fields), `in` (a collection) and `is` (`inbox`,
 `sensitive`, `untagged`); and every custom field by its key. Keys are compared ignoring
-case, as field keys are. No key reaches the Trash yet. How each
+case, as field keys are. No key reaches the Trash: it is searched as a place
+([decision 0156](../decisions/0156-the-trash-is-searched-as-a-place.md)). How each
 reads its value is under [Values](#values).
 
 Validation runs on the server (owner's choice, 2026-12-09): a search answers its results,
@@ -305,7 +311,8 @@ The owner's choices of 2026-12-09:
   ([data-model.md](data-model.md#collections)). Renaming or moving a collection breaks a
   saved query that names it, which then reports the mistake (accepted).
 - **The snapshot** of a search is the newest added date among its results at the first
-  read; later ranges leave out items added after it, whatever the order.
+  read; later ranges leave out items added after it, whatever the order. A search in
+  the Trash (M3, designed) is bounded as the Trash is, by when an item was trashed.
 
 ### Text and chips
 
@@ -338,7 +345,7 @@ How a person moves through these views is in [interaction.md](interaction.md).
   text is unfinished or wrong, the grid keeps the last good result.
 - A grid starts newest added first in All, the Inbox, tags and searches; in its own
   order in a regular collection; in its saved sort in a smart collection; most
-  recently trashed first in the Trash. The order chosen is remembered per place on each
+  recently trashed first in the Trash, and in a search there (M3). The order chosen is remembered per place on each
   device; one chosen while searching lasts for that search.
 - A tile is a square. A picture is shown whole inside it as far as 2:1 either way; a
   longer one is cut to 2:1 from its middle.

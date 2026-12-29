@@ -75,7 +75,7 @@ view-models and in every app.
 - A badge on a tile says what is not a still image: a video's or a sound's length, a
   page count, an animation ([gnome/library](mockups/gnome/library.png) (7)).
 - **Order** is chosen outside the query text, per place, and remembered per place on
-  that device. All, the Inbox, tags and searches start newest added first. A regular
+  that device. All, the Inbox and tags start newest added first. A regular
   collection starts in its own order; a smart collection in its saved sort; the Trash
   most recently trashed first. Every search starts newest added first, but one in the
   Trash, which starts most recently trashed first, and an order
@@ -120,8 +120,13 @@ view-models and in every app.
   [decision 0155](../decisions/0155-a-search-is-saved-from-the-row-above-its-results.md))
   writes the scope into the saved query, so a smart collection needs no scope of its
   own. It is offered beside the results to someone who may make collections; it asks
-  a name and where, shows what will be saved, and saves the order the results are in.
-  The app then shows the new collection.
+  a name, where, and which kind: a smart collection that keeps updating, or a
+  regular one holding the items found now
+  ([decision 0159](../decisions/0159-a-search-is-saved-as-either-kind-of-collection.md)).
+  It shows what will be saved, and saves the order the results are in, but a random
+  one, which a smart collection does not keep
+  ([decision 0160](../decisions/0160-a-random-order-is-not-saved.md)). The app then
+  shows the new collection.
 - A saved search is changed as a search (M3, designed;
   [decision 0158](../decisions/0158-a-saved-search-is-changed-in-the-search-entry.md)):
   its query goes into the search, the results follow as it is edited, and the screen
@@ -1324,6 +1329,7 @@ For [Search](#search); designed, not built ([core.md](core.md#search-m3)).
 
 - Suggestions that complete a value after a key: each with what it writes, what it
   shows, and a second part where it has one.
+- Making a regular collection of a search's results, as it stands.
 - For the search in force: the query as it would be saved, with its scope written
   in, and whether it can be saved; and the command that saves it under a name, in a
   collection or at the top level, answering the collection made.

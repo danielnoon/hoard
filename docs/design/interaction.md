@@ -644,6 +644,13 @@ above, and GNOME's screens are in [gnome-screens.md](gnome-screens.md#collection
 **The tag manager** ([gnome/m3-tags](mockups/gnome/m3-tags.png)): Manage Tags, in the
 main menu, shows the tag tree and no items (1).
 
+The owner's answers of 2026-12-28 change this list (decisions
+[0144](../decisions/0144-a-tags-actions-are-in-the-manager-and-on-its-tile.md) to
+[0150](../decisions/0150-a-rename-to-a-taken-name-offers-to-merge.md)): the actions are
+on a tag's tile too, the manager is a page of the window, tags are merged with their
+names kept as other names, a deletion asks first, and several rows are selected in the
+tree. `design-gnome-tags` rewrites it.
+
 - Each row is a tag with its other names and how many items carry it (3). A tag nobody
   uses is found here and nowhere else. Search narrows the tree by name or alias (2).
 - A new tag is added at the top level or under the tag selected (2).

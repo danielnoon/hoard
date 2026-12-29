@@ -185,3 +185,10 @@ What this makes easy, what it makes hard, what must be watched.
 | [0141](0141-the-trash-takes-dropped-items.md) | The Trash's sidebar row takes dropped items | Accepted |
 | [0142](0142-the-chooser-of-collections-can-make-one.md) | The chooser of collections can make a new one | Accepted |
 | [0143](0143-what-takes-no-drop.md) | What takes no drop shows no target | Accepted |
+| [0144](0144-a-tags-actions-are-in-the-manager-and-on-its-tile.md) | A tag's actions are in the tag manager and on its tile | Accepted |
+| [0145](0145-the-tag-manager-is-a-page-of-the-window.md) | The tag manager is a page of the window | Accepted |
+| [0146](0146-a-merged-tags-names-become-other-names.md) | A merged tag's names become other names of the tag it went into | Accepted |
+| [0147](0147-deleting-a-tag-asks-first-unless-nothing-uses-it.md) | Deleting a tag asks first, unless nothing uses it | Accepted |
+| [0148](0148-several-tags-are-selected-in-the-managers-tree.md) | Several tags are selected in the tag manager's tree | Accepted |
+| [0149](0149-a-tag-is-moved-by-a-drag-and-by-move-to.md) | A tag is moved by a drag and by Move To… | Accepted |
+| [0150](0150-a-rename-to-a-taken-name-offers-to-merge.md) | A rename to a name another tag has offers to merge | Accepted |

@@ -42,6 +42,10 @@ Approved by the owner, 2026-12-28, from the draft shown before the slice began.
 
 Read again against `main` on 2026-12-29, after the collections, tags and search designs were merged. One addition, in step 2: the two comments of core.md that repeat the rule this slice changes. No goal, check or decision changed.
 
+Resumed 2026-12-29 in a fresh session, with `main` at dc3dbafc merged in: nothing in it touches the plan. The GNOME items design added `FileError::NotValid` to core.md, which is about attachments and versions and stays as it is.
+
+How this machine is worked on: one cargo or Gradle command at a time, `CARGO_BUILD_JOBS=4` and a `timeout` on each; every process started is stopped. Gradle needs `RUSTUP_TOOLCHAIN=1.100.1-x86_64-unknown-linux-gnu`, the pinned toolchain having no Android targets here. The owner's installed app (`dev.beaw.Hoard`) and library are never touched, and `git stash` is not used. The two screenshots are the orchestrator's to take, once the rest is built.
+
 ## Next step
 
 Implement step 1 of the plan.

@@ -576,7 +576,7 @@ plan. Its plan settles the design questions those issues raise with the owner fi
 - [x] `core-tests` (medium; after `core-grid-and-viewer`): the core's missing tests, and
   its tests held to the rules of [tooling.md](design/tooling.md#tests-and-time). Takes
   issues #200, #202, #203, #281, #294, #363, #386 and #387.
-- [ ] `core-small-points` (medium; after `core-tests`): the developer client's fill offset,
+- [x] `core-small-points` (medium; after `core-tests`): the developer client's fill offset,
   one length everywhere, and names checked as the server checks them. Takes issues #207,
   #248 and #282.
 - [ ] `gnome-viewer-points` (medium): why a file could not be loaded, a sound's cover, keys,

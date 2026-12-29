@@ -1045,7 +1045,7 @@ measured, and a 10-bit encode's speed is not known.
     trade places when the display matrix (`side_data_list`, "Display
     Matrix", `rotation`; else the older `rotate` tag) turns it 90 or 270 degrees (the
     rotation rounded to the nearest 90). An `image` keeps its size, apart from a photo's
-    EXIF orientation below, so nothing is turned twice. With
+    EXIF orientation below, or a HEIF's or AVIF's own turn, so nothing is turned twice. With
     none and an audio stream the file is `audio`; with neither the commit's guess stays.
     A gif of more than one frame, or an apng (ffprobe's apng demuxer is used only for
     an animated PNG, and gives no frame count), is `animation`; the format `image2`, one
@@ -1060,13 +1060,20 @@ measured, and a 10-bit encode's speed is not known.
     stream of its own (an iPhone's are 512 by 512), so for these a second run,
     `ffprobe -show_stream_groups`, is read for its default "Tile Grid" group
     (`disposition.default`, the main picture), else its first, whose size replaces the stream's; when that run fails (an `ffprobe` before 7.0 has no such
-    option) the stream's stays. Duration, in milliseconds, is the format's, for video,
+    option) the stream's stays. Such an `image`'s width and height trade places when its
+    primary item's `irot` property turns it a quarter (`embedded::quarter_turned`: `pitm`,
+    then `ipma`'s associations among `ipco`'s boxes); its EXIF orientation only informs,
+    and a file that does not parse is not turned. `ffprobe` 8.1 prints no display matrix
+    for a tile grid, so the file is read. Duration, in milliseconds, is the format's, for video,
     audio and animation. A media type comes from a table of format names (and, for
     Matroska, codecs: `video/webm` when all are VP8, VP9, AV1, Opus or Vorbis; for Ogg,
-    `video/ogg` when it has a picture stream; for ASF, `audio/x-ms-wma` or
+    `video/ogg` when it has a picture stream; for the MP4 family, `audio/mp4` with sound
+    only, else by `major_brand` `video/quicktime` (`qt`), `video/3gpp2` (`3g2…`),
+    `video/3gpp` (`3g…`) or `video/mp4`; for ASF, `audio/x-ms-wma` or
     `video/x-ms-wmv` by the kind), which holds the convertible formats too; for a
     format not in the table the committed one stays.
-  - What a picture says of itself (`hoard_server::embedded`, for an `image` only) is read
+  - What a picture, an animation or a video of the MP4 family says of itself
+    (`hoard_server::embedded`; of a video only its XMP) is read
     in-process, each field from the first of these that has a value, trimmed, that is
     not blank:
 
@@ -1079,7 +1086,9 @@ measured, and a 10-bit encode's speed is not known.
 
     Keywords are every `dc:subject` of XMP, then every 2:25 of IPTC, each once, the
     first 1,000 ([Tags](#tags) says what they do). They are read from the first page's
-    default version of a new item, so before any conversion.
+    default version of a new item, so before any conversion. For a `video` the XMP comes
+    before `ffprobe`'s tags for the texts and the rating, and after them for the date; for
+    a picture or an animation it comes before them for both.
 
     An XMP text in several languages gives its `x-default`, else its first. A
     description that cameras write by themselves ("SONY DSC", "OLYMPUS DIGITAL CAMERA",
@@ -1089,11 +1098,17 @@ measured, and a 10-bit encode's speed is not known.
     IPTC's 2:55 with 2:60, and `xmp:CreateDate`; a part an XMP date lacks is the
     earliest, and a date without an offset is read in the commit's zone. One of XMP's or
     IPTC's in year 1 or before is none: `0001-01-01` is written for no date.
-  - XMP is found in a JPEG (an APP1 segment; extended XMP is not read), a PNG (an `iTXt`
-    chunk that is not compressed), a WebP, a TIFF (tag 700) and a HEIF or AVIF (the
-    `meta` box's first item of type `application/rdf+xml`); IPTC in a JPEG (APP13,
-    joined over segments) and a TIFF (tag 33723). XMP in a GIF, an animation, a video or
-    a sound, and sidecar files, are not read. These files are anyone's: the reader seeks
+  - XMP is found in a JPEG (an APP1 segment), a PNG (an `iTXt` chunk that is not
+    compressed), a WebP, a TIFF (tag 700), a HEIF or AVIF (the `meta` box's first item of
+    type `application/rdf+xml`), a GIF (the application extension `XMP DataXMP` before the
+    first image, without its 258-byte trailer) and a video of the MP4 family (a top-level
+    `uuid` box `BE7ACFCB-97A9-42E8-9C71-999491E3AFAC`, else `moov` / `udta` / `XMP_`);
+    IPTC in a JPEG (APP13, joined over segments) and a TIFF (tag 33723). A JPEG's extended
+    XMP (APP1 segments, the parts of the GUID the standard packet's
+    `xmpNote:HasExtendedXMP` names, all of them or none, at most 4 MiB) is a packet of its
+    own that fills what the standard one lacks; keywords are the standard's, then its
+    own. XMP in any other video or in a sound, sidecar files, and the properties for
+    copyright, places and people, are not read. These files are anyone's: the reader seeks
     to what it wants and checks every length against the file, a packet over 4 MiB is
     none, a file is walked through 100,000 segments, chunks or boxes at most, and XMP
     with a DTD, over 100,000 nodes, over 1000 namespace declarations or over 5000 `=`
@@ -1112,8 +1127,12 @@ measured, and a 10-bit encode's speed is not known.
     moment, `creation_time` (when it was muxed), a `date` that is a year or a day. A
     moment is RFC 3339, or ISO 8601 with a `+hhmm` offset as Apple writes it; a year or a
     day is midnight in the zone. `ffprobe` names the
-    `DESCRIPTION` of an Ogg or a FLAC `comment`, as it does a comment, so theirs is not
-    read either.
+    `DESCRIPTION` of an Ogg or a FLAC `comment`, as it does a comment, so the probe reads
+    it itself where the tags give no description (`embedded::vorbis`): the first
+    non-blank `DESCRIPTION`, its name in any case, of a FLAC's comment block or of the
+    second packet of an Ogg's first Vorbis, Opus or FLAC stream. A comment block of over
+    4 MiB is none, but its `METADATA_BLOCK_PICTURE`s are read past and do not count, up
+    to 64 MiB in all. A `comment` is not a description.
   - A sound's cover ([decision
     0092](../decisions/0092-what-a-files-own-metadata-fills.md)) is its first attached
     picture that is a JPEG or a PNG, taken out as it is by `ffmpeg -map 0:<index> -c
@@ -1123,7 +1142,8 @@ measured, and a 10-bit encode's speed is not known.
     has it whatever its new container holds. An item that is ready gets none.
   - Item-level fields come from the default version of the first page only, and only
     where empty: a value set by hand, before or after, is never overwritten. Keywords'
-    tags are added beside those of the commit. The probe
+    tags are added beside those of the commit. A title, artist or album is cut at 1,000
+    characters and a description at 10,000, wherever it came from, and then trimmed. The probe
     does not touch the item's changed date or changed by. Running it again changes
     nothing.
 
@@ -1777,7 +1797,7 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
 | `POST /api/fields` | `define_fields` | 201 with the `Field` made from `key`, `name`, `type` and, for `choice`, `choices` (names, at least one). `invalid_request` for a key the query language cannot write or that holds a control character, a built-in key, a query keyword or a sort word (`random`, `trashed`), one over 64 characters, an empty, over-long or control-character name, `choices` on another type or none on a choice, an unknown type; `name_taken` for a key or name another field has, or two choices the same ignoring case |
 | `PATCH /api/fields/{id}` | `define_fields` | Renames (`name`), changes the key (`key`) and the type (`type`), and adds (`add_choices`, names), renames (`rename_choices`, `id` and `name`) and removes (`remove_choices`, IDs) choices, all or none, applied in the order choices removed, renamed, added, then name, key, type; the `Field`. A changed key rewrites the smart collections' saved sorts that name the field ([Collections](#collections)). A type that differs while any item has a value for the field, and removing a choice an item uses, are `in_use`; a choice that is not the field's, choices added to a field that is not a choice after the change, and a change that would leave a choice field with no choice are `invalid_request`; a key or name another field has is `name_taken` |
 | `DELETE /api/fields/{id}` | `define_fields` | 204; the field, its choices and every item's value for it are deleted |
-| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request. Keys are matched by `names::fold`, ignoring case and surrounding whitespace (owner's choice, 2026-12-11). A value is checked against the field's type: a string for text (one that is blank once trimmed clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist`, `album` and `source` (strings; a blank one clears; `source` takes any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). An unknown key, a built-in key that cannot be edited, a key given twice and a value of the wrong type are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
+| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request. Keys are matched by `names::fold`, ignoring case and surrounding whitespace (owner's choice, 2026-12-11). A value is checked against the field's type: a string for text (one that is blank once trimmed clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist`, `album` and `source` (strings; a blank one clears; `source` takes any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). A title, artist or album is at most 1,000 characters, and a description, a source or a text field's value at most 10,000. An unknown key, a built-in key that cannot be edited, a key given twice, a value of the wrong type and a text over its bound are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
 
 - **Values.** Each custom value is a row of `item_fields` with one typed column
   ([data-model.md](data-model.md#fields)); `fields::change_item` resolves each key by fold
@@ -1863,7 +1883,7 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   plan), so a very large tag's range costs more than All's. A unit test
   checks the plan.
 - **A file's keywords** (slice `file-tags`). `tags::add_named` puts on an item the tags
-  its picture's keywords name ([data-model.md](data-model.md#tags)): each keyword is
+  its file's keywords name ([data-model.md](data-model.md#tags)): each keyword is
   resolved, and one that names no tag and holds a `|` is resolved again by its part after
   the last one. What is no valid name (empty, over 128 characters, with a control
   character) is not looked up, which does not stop the part after the last `|` from

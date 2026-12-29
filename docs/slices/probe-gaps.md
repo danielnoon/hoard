@@ -103,9 +103,9 @@ added to `tests/media`.
 
 ## State
 
-Approved by the owner, 2026-12-28. Plan steps 1 to 4 (media types, HEIF's turn, Vorbis
-comments, XMP in more files) are built and tested.
+Approved by the owner, 2026-12-28. Plan steps 1 to 6 are built and tested; the acceptance
+checks that the implementer can show pass. "An issue is filed" is the orchestrator's.
 
 ## Next step
 
-Step 5 of the plan.
+The orchestrator's check and review.

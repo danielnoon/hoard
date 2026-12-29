@@ -325,7 +325,10 @@ mod tests {
         an_ogg(b"\x7fFLAC", &flac_block(true, 4, &block(comments)), 1)
     }
 
-    const FILES: [fn(&[&[u8]]) -> Vec<u8>; 4] = [a_flac, vorbis, opus, ogg_flac];
+    /// Makes a file of these comments.
+    type File = fn(&[&[u8]]) -> Vec<u8>;
+
+    const FILES: [File; 4] = [a_flac, vorbis, opus, ogg_flac];
 
     /// Long enough to span pages.
     const LONG: [u8; 600] = [b'x'; 600];
@@ -355,7 +358,7 @@ mod tests {
         let picture = [PICTURE, &vec![b'A'; limit]].concat();
         let other = [&b"LYRICS="[..], &vec![b'A'; limit]].concat();
         // Within a page count that a FLAC's block and a real Ogg have.
-        for file in [a_flac as fn(&[&[u8]]) -> Vec<u8>, vorbis_in_large_pages] {
+        for file in [a_flac as File, vorbis_in_large_pages] {
             let comments: [&[u8]; 2] = [&picture, b"DESCRIPTION=Seen"];
             assert_eq!(found(&file(&comments)).as_deref(), Some("Seen"));
             let comments: [&[u8]; 2] = [&other, b"DESCRIPTION=Seen"];

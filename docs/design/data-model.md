@@ -114,7 +114,7 @@ Owner's choices, 2026-12-09
   the pairs an item carries, each with who added it and when, and a remove deletes the
   pair.
 - Using a name that does not exist creates the tag at the root.
-- A new picture's keywords (XMP `dc:subject`, IPTC 2:25) put on it the tags the library
+- A new picture's, animation's or video's keywords (XMP `dc:subject`, IPTC 2:25) put on it the tags the library
   already has, matched by name or alias as a typed name is
   ([decision 0092](../decisions/0092-what-a-files-own-metadata-fills.md)). A keyword
   written as a path, `Animals|Birds|Heron`, that names no tag counts by its last name. A
@@ -206,16 +206,18 @@ hand), added date, added by, changed date, changed by, kind, media type, size, w
 height, duration, page count. Media type, width, height and duration belong to each
 version, and an item's are those of the default version of its first page, which for a
 converted file is the conversion and not the original; size is
-the blob's; page count is counted. Every field a person or the file supplies may be
+the blob's; page count is counted. A title, artist or album holds at most 1,000
+characters, a description or a source at most 10,000: a file's longer text is cut, a
+longer one given by a person is refused. Every field a person or the file supplies may be
 empty, and none is needed to add an item: not every library looks the same.
 
 The `probe` job fills what a file supplies
 ([decision 0092](../decisions/0092-what-a-files-own-metadata-fills.md)): each version's
 kind, media type, width, height and duration, and, from the embedded metadata of the
 first page's default version, the item's content date, title, description and artist,
-for a photo its rating and for a sound its album
-([server.md](server.md#derivatives) names the sources). A new picture it also tags by its
-keywords ([Tags](#tags)). It
+for a picture, an animation or a video its rating and for a sound its album
+([server.md](server.md#derivatives) names the sources). A new picture, animation or video
+it also tags by its keywords ([Tags](#tags)). It
 fills those fields only while they are empty, so a value set by hand is never
 overwritten. It saves a sound's embedded cover as the item's `cover` attachment when it
 has none. It sets the kind, media type, width, height and duration of every version of
@@ -247,7 +249,7 @@ at most 128 characters. A value is:
 
 | Type | A value | Stored in |
 |---|---|---|
-| text | a string; a string that is blank once trimmed is no value (owner's choice, 2026-12-11, issue #92) | `text_value` |
+| text | a string of at most 10,000 characters; a string that is blank once trimmed is no value (owner's choice, 2026-12-11, issue #92) | `text_value` |
 | number | a finite decimal; an integer is accepted up to 2^53 in size, which a decimal holds exactly, and is answered as a decimal (`3` reads back as `3.0`) | `number_value` (a real) |
 | date | an integer of milliseconds since the Unix epoch, UTC, like every time in the API; clients show it in local time | `integer_value` |
 | URL | an absolute URL: a scheme (an ASCII letter, then letters, digits, `+`, `-` or `.`), a `:` and at least one more character, with no whitespace or control character, at most 2048 characters. Not checked beyond that | `text_value` |

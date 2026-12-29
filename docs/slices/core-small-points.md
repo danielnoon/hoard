@@ -46,7 +46,14 @@ Resumed 2026-12-29 in a fresh session, with `main` at dc3dbafc merged in: nothin
 
 How this machine is worked on: one cargo or Gradle command at a time, `CARGO_BUILD_JOBS=4` and a `timeout` on each; every process started is stopped. Gradle needs `RUSTUP_TOOLCHAIN=1.100.1-x86_64-unknown-linux-gnu`, the pinned toolchain having no Android targets here. The owner's installed app (`dev.beaw.Hoard`) and library are never touched, and `git stash` is not used. The two screenshots are the orchestrator's to take, once the rest is built.
 
+Checked by the orchestrator at 73fd3fdd: the diff is within the plan. The review (large model, one pass) has run. Of its findings, five are under Next step. To be filed as issues: a 400 to `make_collection` does not say whether the name or the parent is refused, so a name over 128 as sent but not in NFC, into a parent that is gone, reads as too long (the plan's rule stands); GNOME's tag entry stops at 128 characters as typed. To be said in the pull request: a file whose player is a little short of the library's length ends reading 0:19 of 0:20.
+
 ## Next step
 
-Steps 1 to 3 are built and committed, with their tests and the design files. Left: the two
-screenshots (the orchestrator's), the push and CI.
+Fix what the review found, then report:
+
+1. `docs/design/search-and-viewing.md` still says a typed word over 128 characters asks the server nothing. It asks, and finds no tag when refused.
+2. `shell/records.rs`: the comment on the 400 that becomes `ParentGone` claims too much. A name that grows in NFC (U+0958, 100 times) is 128 or fewer as sent, is refused for its length, and lands there. Say so in the comment, and in core.md's `make_collection` in a few words. The code stays.
+3. core.md says both suggestion calls ask for a text "however long". A text too long for a request's address (about 64 KB) is not a 400 and answers `Failed`. Say so; the code stays.
+4. A library length of 0 counts as none, in `playback::shown_times` and `seekTimes`: the player's length is shown then. Add the case to both tests, test first.
+5. `tests/query.rs`: `a_word_over_128_characters_has_no_tags_and_is_no_failure` and the new test overlap. Keep one test that covers what both do.

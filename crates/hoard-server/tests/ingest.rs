@@ -933,8 +933,8 @@ async fn a_commit_whose_request_is_dropped_leaves_no_row_without_its_file() {
     }
     // A commit runs in a task of its own that holds a claim on each of its uploads until
     // its work has ended, so taking every claim waits for the commits that have begun,
-    // and holds back those that have not, until the check is done. (The server's drain
-    // does not wait for these tasks, and a sentinel through the serial writer would not
+    // and holds back those that have not, until the check is done. (`in_flight` counts
+    // only those that have begun, and a sentinel through the serial writer would not
     // show that the later requests had reached it.)
     let mut claims = Vec::new();
     for upload in &uploads {
@@ -951,6 +951,44 @@ async fn a_commit_whose_request_is_dropped_leaves_no_row_without_its_file() {
     }
     assert_eq!(count(&server, "items").await, committed);
     drop(claims);
+}
+
+#[tokio::test]
+async fn a_commit_whose_request_is_dropped_once_its_work_has_begun_still_makes_its_item() {
+    let server = TestServer::start().await;
+    let upload = Client::owner(&server)
+        .upload(&media(b"committed for no one"), &[])
+        .await;
+    // A removal holds the store's gate, so the commit's work stops at its pin.
+    let removal = server.state().blobs.removal().await;
+    let mut owner = server.network(None);
+    owner.peer = Some(hoard_server::auth::Peer::Local);
+    let body = json!({"uploads": [upload]});
+    let request =
+        tokio::spawn(async move { owner.send(Method::POST, "/api/items", Some(body)).await });
+    tokio::time::timeout(
+        HANG,
+        server
+            .state()
+            .blobs
+            .waiting()
+            .wait_for(|waiting| waiting.pins == 1),
+    )
+    .await
+    .expect("the commit is counted waiting at the gate")
+    .unwrap();
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+    // The request is gone; its work waits on, and a stopping server waits for it.
+    assert_eq!(server.state().in_flight.count(), 1);
+    assert_eq!(count(&server, "items").await, 0);
+    drop(removal);
+    tokio::time::timeout(HANG, server.state().in_flight.wait_empty())
+        .await
+        .expect("the commit finished");
+
+    assert_eq!(count(&server, "items").await, 1);
+    assert_eq!(count(&server, "uploads").await, 0);
 }
 
 #[tokio::test]

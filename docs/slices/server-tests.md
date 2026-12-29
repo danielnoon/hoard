@@ -75,9 +75,12 @@ None beyond the plan.
 
 ## State
 
-Approved by the owner, 2026-12-28. Steps 1, 2 and 6 of the plan are done; `tests/probe.rs`
-passes.
+Approved by the owner, 2026-12-28. Every step of the plan is built and `cargo test -p
+hoard-server`, its clippy and `cargo fmt` pass (2026-12-28). The close test was seen to
+fail with `close` taking the writer by `try_lock`. Every paused-clock test in
+`connections.rs` uses `Transport::Memory`. `a_retry_whose_own_write_fails_...` retries an
+attempt and stays on the 40 ms delays, as a finishing-write test ("Out of scope").
 
 ## Next step
 
-Step 3 of the plan.
+The orchestrator's check and review.

@@ -271,7 +271,7 @@ plan. Its plan settles the design questions those issues raise with the owner fi
 - [ ] `names-and-queries` (medium): saved queries follow renames, and tag suggestions
   ignore accents. Its plan looks at #282 (`core-small-points`), which may share the name
   rules it changes. Takes issues #212 and #215.
-- [ ] `core-streams` (large): the event stream after a 4xx, its state at a choice with no
+- [x] `core-streams` (large): the event stream after a 4xx, its state at a choice with no
   address, its settings, idle connections, and storage calls off the runtime's threads.
   Takes issues #199, #232, #245, #293 and #337.
 - [ ] `core-grid-and-viewer` (large; after `core-streams`): grids and the viewer stay right

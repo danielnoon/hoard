@@ -717,7 +717,7 @@ fn the_thumbnail_is_of_the_default_version_that_is_not_the_first() {
 /// A viewer of one item over a library of the test's own, which holds its requests, takes
 /// its edits and panics when told to.
 mod requests {
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
@@ -744,10 +744,8 @@ mod requests {
         title: Mutex<String>,
         /// The next edit panics.
         edit_panics: AtomicBool,
-        /// So many of the next reads of the item panic.
-        reads_panic: AtomicUsize,
         /// Given what lets each read of the item go, which it waits for with its answer
-        /// made.
+        /// made. The read panics when that is dropped.
         reads: Mutex<Option<mpsc::UnboundedSender<oneshot::Sender<()>>>>,
     }
 
@@ -773,11 +771,6 @@ mod requests {
                     (204, String::new())
                 }
                 _ => {
-                    let panics = &self.reads_panic;
-                    let left = panics.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
-                        left.checked_sub(1)
-                    });
-                    assert!(left.is_err(), "a read");
                     let mut item = item();
                     item.title = Some(self.title.lock().unwrap().clone());
                     let (go, wait) = oneshot::channel();
@@ -786,7 +779,7 @@ mod requests {
                         None => false,
                     };
                     if held {
-                        let _ = wait.await;
+                        wait.await.expect("a read is let go");
                     }
                     (200, serde_json::to_string(&item).unwrap())
                 }
@@ -819,6 +812,13 @@ mod requests {
         _core: Arc<HoardCore>,
         library: Arc<Library>,
         gate: Arc<GatedClient>,
+        dir: std::path::PathBuf,
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
     }
 
     impl Fixture {
@@ -826,20 +826,19 @@ mod requests {
             let library = Arc::new(Library {
                 title: Mutex::new("Before".into()),
                 edit_panics: AtomicBool::new(false),
-                reads_panic: AtomicUsize::new(0),
                 reads: Mutex::new(None),
             });
             let gate = GatedClient::new(library.clone());
             let dir = format!("hoard-core-viewer-{}-{name}", std::process::id());
             let dir = std::env::temp_dir().join(dir);
             let _ = std::fs::remove_dir_all(&dir);
-            let http = gate.clone();
+            let (http, data_dir) = (gate.clone(), dir.to_string_lossy().into_owned());
             // It reads the library before it returns: off the runtime's threads.
             let core = tokio::task::spawn_blocking(move || {
                 HoardCore::new(
                     http.clone(),
                     Arc::new(MemorySecretStore::new()),
-                    dir.to_string_lossy().into_owned(),
+                    data_dir,
                     Some(http),
                     None,
                 )
@@ -851,6 +850,7 @@ mod requests {
                 _core: core,
                 library,
                 gate,
+                dir,
             }
         }
 
@@ -862,6 +862,14 @@ mod requests {
             (viewer, seen)
         }
 
+        /// Has the reads of the item wait, and gives what lets each go, in the order they
+        /// are made.
+        fn hold_reads(&self) -> HeldReads {
+            let (reads, held) = mpsc::unbounded_channel();
+            *self.library.reads.lock().unwrap() = Some(reads);
+            HeldReads(held)
+        }
+
         /// The path of the item, which its reads are of.
         fn path() -> String {
             format!("/api/items/{}", id())
@@ -870,6 +878,15 @@ mod requests {
         fn reads(&self) -> usize {
             let read = format!("GET {}", Fixture::path());
             self.gate.log().iter().filter(|r| **r == read).count()
+        }
+    }
+
+    struct HeldReads(mpsc::UnboundedReceiver<oneshot::Sender<()>>);
+
+    impl HeldReads {
+        async fn next(&mut self) -> oneshot::Sender<()> {
+            let next = tokio::time::timeout(HANG, self.0.recv()).await;
+            next.expect("a read is made").expect("the library lives")
         }
     }
 
@@ -938,20 +955,15 @@ mod requests {
     #[tokio::test]
     async fn a_read_begun_before_an_edits_answer_is_dropped_though_the_one_after_it_waits() {
         let library = Fixture::new("waits").await;
-        let (reads, mut held) = mpsc::unbounded_channel();
-        *library.library.reads.lock().unwrap() = Some(reads);
-        let mut held = async || {
-            let next = tokio::time::timeout(HANG, held.recv()).await;
-            next.expect("a read is made").expect("the library lives")
-        };
+        let mut held = library.hold_reads();
         let (viewer, mut seen) = library.viewer();
-        let first = held().await;
+        let first = held.next().await;
         viewer.retry();
-        let second = held().await;
+        let second = held.next().await;
         // Both have the title of before the edit, and the read after it waits for one.
         assert_eq!(edit(&viewer, "Mine").await, Ok(()));
         second.send(()).unwrap();
-        let third = held().await;
+        let third = held.next().await;
         assert_eq!(library.reads(), 3);
         third.send(()).unwrap();
         let ready = until(&mut seen, |s| {
@@ -966,11 +978,18 @@ mod requests {
     #[tokio::test]
     async fn a_read_that_panics_gives_its_place_to_the_next() {
         let library = Fixture::new("place").await;
-        library.library.reads_panic.store(2, Ordering::SeqCst);
+        let mut held = library.hold_reads();
         let (viewer, mut seen) = library.viewer();
-        for _ in 0..2 {
-            viewer.retry();
-        }
+        let first = held.next().await;
+        viewer.retry();
+        let second = held.next().await;
+        // The third waits for a place, which the first gives it by its panic.
+        viewer.retry();
+        assert_eq!(library.reads(), 2);
+        drop(first);
+        let third = held.next().await;
+        drop(second);
+        third.send(()).unwrap();
         until(&mut seen, |s| s.status == ViewerStatus::Ready).await;
         assert_eq!(library.reads(), 3);
     }

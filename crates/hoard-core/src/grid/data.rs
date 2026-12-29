@@ -183,9 +183,9 @@ pub(super) struct Data {
     pub departures: u64,
     /// This device's commands on items' states not yet answered.
     pub commands: HashMap<ItemId, Out>,
-    /// The items whose last command was answered well and is in what the grid holds, or
-    /// in the reads to come: its notice may come late.
-    pub accounted: HashSet<ItemId>,
+    /// The items with commands answered well that are in what the grid holds, or in the
+    /// reads to come, and how many of each: their notices may come late.
+    pub accounted: HashMap<ItemId, usize>,
     /// Pages of items not to ask for until a command is answered.
     pub held: BTreeSet<u32>,
     /// The loaded items a notice named under an open viewer, until their page has been
@@ -199,8 +199,8 @@ pub(super) struct Data {
     /// hide a change in it: their tiles may be off their places, and at the next departure
     /// or return are read over.
     pub misread: BTreeSet<u32>,
-    /// Pages dropped for a total not expected while others were to be read again: asked
-    /// for once those are.
+    /// Pages whose answer was not the expected one while others were to be read again,
+    /// which may explain it: asked for once those are.
     pub put_off: BTreeSet<u32>,
 }
 
@@ -285,7 +285,7 @@ impl Data {
             departed: BTreeMap::new(),
             departures: 0,
             commands: HashMap::new(),
-            accounted: HashSet::new(),
+            accounted: HashMap::new(),
             held: BTreeSet::new(),
             named: HashSet::new(),
             unclear: BTreeSet::new(),
@@ -510,6 +510,12 @@ impl Data {
         let (children_first, children_near) = self.wanted(ListKind::Children);
         let (items_first, items_near) = self.wanted(ListKind::Items);
         let watched = !self.viewers.is_empty();
+        if self.to_reread().next().is_none() {
+            // Now they are asked for: one not held as any page shown.
+            let put_off = std::mem::take(&mut self.put_off);
+            let held = put_off.into_iter().filter(|page| self.items.fresh(*page));
+            self.refresh.extend(held.collect::<Vec<u32>>());
+        }
         let refresh: Vec<u32> = if !self.items.learned {
             vec![]
         } else if watched {
@@ -517,9 +523,6 @@ impl Data {
         } else {
             self.refresh.iter().copied().collect()
         };
-        if !self.rereading() {
-            self.put_off.clear();
-        }
         // Not to be read now as a page shown.
         let waiting: BTreeSet<u32> = (self.refresh.iter())
             .filter(|_| watched && self.items.learned)

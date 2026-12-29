@@ -506,16 +506,20 @@ start one item late for each item that left before it. So:
   that each is asked for at an offset that counts what was found before it. The items
   the page lacks have left, and are departed too, when a notice named each of them, the
   others are there in their order, followed only by items the page did not hold, and the
-  total is lower than the expected by as many or more. When something is lacking, moved
-  or added in any other way, or the read fails, the page stays as it was and
-  `may_have_changed` is set, as it is at once for an item named that is not loaded.
+  total is lower than the expected by as many or more. No page is judged by an answer
+  that a page still to be read again may explain: one that comes while a lower page waits
+  is asked for again in its turn, and one that tells of no such item, but has an
+  unexpected total or other items, is asked for again once no other page waits, unless
+  `may_have_changed` is set already. When something is lacking, moved or added in any other way, or the read fails,
+  the page stays as it was and `may_have_changed` is set, as it is at once for an item
+  named that is not loaded.
 - **An item found gone** differs from one a command took out in one thing: which change
   brings it back is not known. A notice that names it, or a command on it answered well,
   has its page read again, and it is departed no more when the page holds it. While a
   command on it is out it may be back.
 - **Pages read before the notice** of a change came may be laid off their places. A page
-  that answers with an unexpected total while others are to be read again is not kept, and
-  is asked for once those are. One kept with an unexpected total, which sets
+  not held that answers with an unexpected total while others are to be read again is not
+  kept, and is asked for once those are; one that failed holds back none. One kept with an unexpected total, which sets
   `may_have_changed`, or whose total a command out or a return not found yet may have hidden
   a change in, is read again at the next departure or return.
 - **A departed item keeps its position and its tile**, and the grid's count stays. The
@@ -532,9 +536,10 @@ start one item late for each item that left before it. So:
   after the next answer to any command: the library may have made the change, and the
   items would be laid one place off. It is one whose total is not the expected one
   while a command is out that would take out an item loaded or bring back one departed
-  (owner, 2026-12-23), and any while a command of each of the two kinds is out, since
-  the two changes hide each other in the total. On a poor connection such a page stays
-  `Waiting`, or as it was, until the command is answered, 30 seconds at most.
+  (owner, 2026-12-23), and any while a command of each of the two kinds is out, or one
+  that takes out while a notice may have told of a return, since the two changes hide
+  each other in the total. On a poor connection such a page stays `Waiting`, or as it
+  was, until the command is answered, 30 seconds at most.
 - **An undo takes the item out of the departed**: `restore` or `return_to_inbox`
   answered well for a departed item of a grid that it would come back into. A departed
   item's state follows every command answered well, and it comes back only when it
@@ -577,8 +582,11 @@ start one item late for each item that left before it. So:
   once the first reads have landed, which under a viewer opened meanwhile closes the run
   up by that item. Loaded before the
   answer, it departs as any other. An item the grid never held reloads nothing. The late
-  notice of a command answered well, for an item the grid had accounted for and has not
-  read in this generation, is left alone too.
+  notice of a command answered well, for an item the grid had accounted for and does not
+  hold, is left alone too: one notice for each such command, unless one came before its
+  answer. Any further notice of the item is met, and so is any of an item held, read again
+  yet or not. A command that changed nothing sends no notice, so the next one of an item
+  not held, whatever it is of, is taken for its.
 - **A departed item whose command got no answer** (`NoAnswer`) is uncertain, since the
   library may have brought it back: its next notice is met as another device's, unless a
   command answered well came first.
@@ -606,11 +614,14 @@ start one item late for each item that left before it. So:
   trashed again comes first in the Trash's grid once that is reloaded, which moves those
   before its old place down by one; and a command still out when the last viewer closes,
   or the grid reloads without one, closes up the run of a viewer opened before the grid
-  has caught up. Two changes that hide each other in the total, such as an item brought
-  back and another taken out before the notice of either is met. The
+  has caught up. An item that departed, and is back after a reload closed up others
+  before it: it had kept its position, not its neighbours. Two changes that hide each
+  other in the total, such as an item brought back and another taken out before the notice
+  of either is met. The
   grid `may_have_changed`, where it can tell, and ranges read afterwards under the viewer
   may be shifted. Until the notice of a change comes and its page has answered, a step
-  onto a page read meanwhile may show the item after.
+  onto a page read meanwhile may show the item after, and a page's first items, named by
+  another notice, may be taken for gone where a lower item left.
 
 **Emptying.** `ShellState::emptying` is made from the `job` events of kind `purge` on
 the shell's stream, whichever device asked for the emptying:

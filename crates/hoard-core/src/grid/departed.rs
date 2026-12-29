@@ -228,23 +228,29 @@ impl Data {
         (leaving, returning)
     }
 
+    /// Whether a departed item, whose page is to be read again, may be back.
+    fn return_awaited(&self) -> bool {
+        let mut named = self.named.iter();
+        named.any(|item| self.departed_at(*item).is_some())
+    }
+
     /// Whether an answer of `total` items may hold a change of this device's that is not
     /// answered yet, so that its items would be laid off their places: the total is not
     /// the one expected while a command is out that takes an item out or brings one back,
-    /// or both kinds are out, whose changes can hide each other in the total. No total is
+    /// or both kinds are out, or one leaving while a return is awaited, whose changes can
+    /// hide each other in the total. No total is
     /// expected of a generation's first read: one of either kind is enough.
     pub(super) fn in_doubt(&self, total: u64) -> bool {
         let (leaving, returning) = self.commands_out();
         if self.items.learned && self.library_total() == Some(total) {
-            leaving && returning
+            leaving && (returning || self.return_awaited())
         } else {
             leaving || returning
         }
     }
 
     /// Whether a departed item this device took out, now in `state`, is back where it was.
-    /// Never in the Trash's grid
-    /// once it has its snapshot: an item trashed again is newer.
+    /// Never in the Trash's grid once it has its snapshot: an item trashed again is newer.
     fn comes_back(&self, state: ItemState) -> bool {
         let holds = self.holds();
         state.belongs(holds) && (holds != Holds::Trash || !self.items.learned)
@@ -266,7 +272,9 @@ impl Data {
             .collect();
         let mut twice = 0;
         for at in &back {
-            twice += u64::from(self.departed.remove(at).is_some_and(|back| back.carried));
+            // One with a command out came back by it, after the first read.
+            let counted = |back: &Departed| back.carried && !self.commands.contains_key(&back.item);
+            twice += u64::from(self.departed.remove(at).is_some_and(|back| counted(&back)));
         }
         if let Some(first) = back.first() {
             // The pages from there on may have been read at the wrong offset.
@@ -354,11 +362,12 @@ impl Data {
         let well = result.is_ok();
         let watched = !self.viewers.is_empty();
         let position = self.position_of(item);
-        // The reads to come tell what became of it.
-        let unread = self.fresh_position_of(item).is_none();
         let departed = self.departed_at(item);
-        if well && (stray || position.is_some() || departed.is_some()) {
-            self.accounted.insert(item);
+        if well {
+            // One left alone was this command's, or an earlier one's, whose place this takes.
+            if !left_alone && (stray || position.is_some() || departed.is_some()) {
+                *self.accounted.entry(item).or_default() += 1;
+            }
         } else if matches!(result, Err(StateError::NoAnswer { .. })) {
             self.accounted.remove(&item);
         }
@@ -419,7 +428,7 @@ impl Data {
             // This generation's reads may be from before the change. The reload waits
             // for the first of them.
             self.reload_pending = true;
-        } else if left_alone && !(unread && self.accounted.contains(&item)) {
+        } else if left_alone && !(position.is_none() && (well || self.take_accounted(item))) {
             if watched {
                 self.meet(&[item]);
             } else {
@@ -429,11 +438,13 @@ impl Data {
     }
 
     /// Counts a departure or a return: the reads out were asked for at other offsets, and
-    /// what the viewers say of the grid afterwards changes. It may tell what was unclear.
+    /// what the viewers say of the grid afterwards changes. It may tell what was unclear
+    /// or put off.
     fn count_departure(&mut self) {
         self.departures += 1;
         self.nudge = true;
-        for page in std::mem::take(&mut self.unclear) {
+        let unclear = std::mem::take(&mut self.unclear);
+        for page in unclear.into_iter().chain(std::mem::take(&mut self.put_off)) {
             if self.items.pages.contains_key(&page) {
                 self.ask_refresh([page]);
             }
@@ -460,9 +471,10 @@ impl Data {
         }
     }
 
-    /// Whether pages are still to be read again.
-    pub(super) fn rereading(&self) -> bool {
-        !self.refresh.is_empty() || !self.refresh_again.is_empty()
+    /// The pages still to be read again, but those that failed, which wait for a retry.
+    pub(super) fn to_reread(&self) -> impl Iterator<Item = u32> {
+        let pages = self.refresh.iter().chain(&self.refresh_again).copied();
+        pages.filter(|page| !self.items.failed.contains_key(page))
     }
 
     /// The page to read again now under an open viewer: one at a time, the lowest first,
@@ -471,9 +483,7 @@ impl Data {
         if (self.refresh.iter()).any(|page| self.items.in_flight.contains(page)) {
             return None;
         }
-        let pages = self.refresh.iter().chain(&self.refresh_again);
-        let lowest = pages.filter(|page| !self.items.failed.contains_key(page));
-        let lowest = lowest.min().copied()?;
+        let lowest = self.to_reread().min()?;
         let free = !self.items.in_flight.contains(&lowest) && !self.held.contains(&lowest);
         free.then_some(lowest)
     }
@@ -483,13 +493,24 @@ impl Data {
     /// each was named by a change, the others are there in their order from its first on,
     /// and the total is lower by as many or more. An answer that is neither so nor as the
     /// page held was read too early, or tells of an item that moved or was not loaded: the
-    /// page stays, and the place may have changed.
+    /// page stays, and the place may have changed. Nothing is judged by an answer that a
+    /// page still to be read again may explain: one lower, whose items left may have moved
+    /// this page's, or any while it does not say what is expected.
     pub(super) fn range_answered(&mut self, page: u32, answer: Answer) {
         let expected = self.library_total();
         let as_expected = expected == Some(answer.total);
         let held = (self.items.pages.get(&page))
             .filter(|held| held.placed && (held.fresh || !self.misread.contains(&page)));
         let fresh = held.is_some_and(|held| held.fresh);
+        if held.is_some() && self.to_reread().any(|other| other < page) {
+            self.refresh.insert(page);
+            return;
+        }
+        // Whether it says what is expected, and of a page held what that has.
+        let settled = as_expected
+            && held
+                .filter(|held| held.fresh)
+                .is_none_or(|held| same_tiles(&held.tiles, &self.lay(page, answer.tiles.clone())));
         let gone = held.and_then(|held| self.gone_from(page, held, &answer));
         let mut changed = false;
         match gone {
@@ -509,25 +530,28 @@ impl Data {
                 let tiles = self.lay(page, answer.tiles);
                 changed |= self.store(ListKind::Items, page, tiles);
             }
+            // Once the place may have changed there is nothing to wait for.
+            _ if !settled
+                && self.to_reread().next().is_some()
+                && !(held.is_some() && self.state.may_have_changed) =>
+            {
+                self.put_off.insert(page);
+                return;
+            }
             // The notice of it is still to come.
             Some(_) => {
                 self.unclear(page);
                 return;
             }
+            None if fresh && !settled => {
+                self.unclear(page);
+                return;
+            }
             None if fresh => {
                 let tiles = self.lay(page, answer.tiles);
-                let same = |held: &Loaded| same_tiles(&held.tiles, &tiles);
-                if !as_expected || !self.items.pages.get(&page).is_some_and(same) {
-                    self.unclear(page);
-                    return;
-                }
                 changed |= self.store(ListKind::Items, page, tiles);
             }
             None => {
-                if !as_expected && self.rereading() {
-                    self.put_off.insert(page);
-                    return;
-                }
                 if !as_expected {
                     // The place changed under the snapshot: what is on screen stays.
                     self.state.may_have_changed = true;
@@ -563,8 +587,7 @@ impl Data {
     /// not the expected, or a command out, or the return of an item whose page is to be
     /// read again, could hide that.
     pub(super) fn note_read(&mut self, page: u32, as_expected: bool) {
-        let back = (self.named.iter()).any(|item| self.departed_at(*item).is_some());
-        if as_expected && !back && self.commands_out() == (false, false) {
+        if as_expected && !self.return_awaited() && self.commands_out() == (false, false) {
             self.misread.remove(&page);
         } else {
             self.misread.insert(page);
@@ -619,9 +642,9 @@ impl Data {
     /// an open viewer it has the pages of the loaded items it names read again. This
     /// device's own is left alone for the items its commands took out, unless what became
     /// of one is uncertain, for those that a command out would take out and for those of a
-    /// page not read again yet with a command out, whose answer accounts for them, and for
-    /// those not loaded in this generation whose command was accounted for: its notice
-    /// comes after a reload that read what it says.
+    /// page not read again yet with a command out, whose answer accounts for them, and,
+    /// once, for one not loaded whose command was accounted for: its notice comes after a
+    /// reload that read what it says.
     pub(super) fn items_changed(
         &mut self,
         items: &[ItemId],
@@ -646,6 +669,11 @@ impl Data {
             }
         }
         if reaction == Reaction::Ignore || self.viewers.is_empty() {
+            if reaction == Reaction::ReloadNow {
+                for item in items {
+                    self.take_accounted(*item);
+                }
+            }
             self.apply(reaction, holding);
             return;
         }
@@ -666,15 +694,30 @@ impl Data {
                 || (unread && self.position_of(*item).is_some());
             if awaited && let Some(out) = self.commands.get_mut(item) {
                 out.left_alone = true;
-            } else if let Some(departed) = departed.and_then(|at| self.departed.get_mut(&at)) {
+                continue;
+            }
+            let late = self.take_accounted(*item);
+            if let Some(departed) = departed.and_then(|at| self.departed.get_mut(&at)) {
                 if std::mem::take(&mut departed.uncertain) || departed.found {
                     left.push(*item);
                 }
-            } else if !unread || !self.accounted.contains(item) {
+            } else if self.position_of(*item).is_some() || !late {
                 left.push(*item);
             }
         }
         self.meet(&left);
+    }
+
+    /// Takes a notice of the item for that of one command accounted for, if any is left.
+    fn take_accounted(&mut self, item: ItemId) -> bool {
+        let Some(left) = self.accounted.get_mut(&item) else {
+            return false;
+        };
+        *left -= 1;
+        if *left == 0 {
+            self.accounted.remove(&item);
+        }
+        true
     }
 
     /// Counts a viewer out and forgets the tile it wanted. After the last, the departed

@@ -73,14 +73,8 @@ Reviewed once (extra-large model), 2026-12-28; CI on 9799a50d failed only on the
 
 Dropped from the review: a read that panics as the latest wanted leaves the viewer `Loading` until `retry()`. It is older than the slice, and Try Again mends it.
 
+The seven points the review sent back are mended (2026-12-28): the panicking reads are gated and the fixture's directory goes; a page is judged only once no page still to be read again may explain its answer; a notice is taken for a command's once, and never for an item held; the model asserts that no pill shows but by a limit core.md states, over 12,000 seeds once. It found two more cases, mended too: a return not found yet hiding a departure in the total, and a return after a reload counted twice.
+
 ## Next step
 
-The implementer mends what the review found, test first; then the orchestrator checks, pushes and closes.
-
-1. `viewer/tests.rs`, `a_read_that_panics_gives_its_place_to_the_next`: the third read can take the second panic, and the viewer then stays `Loading` (CI, and 6 of 71 runs here). Gate the reads so that the two that panic are the two earlier ones. Shown by 500 runs of the built test.
-2. `grid/departed.rs`: a page's read again that is out when a lower item leaves takes the page's first item, named, for departed. Reproduced by the reviewer on a grid of 420 shown at 0 to 20, all read, `look(150)`: `named(200, OTHER); follow(); other(3, trashed); notice(); read_all(); finish()` ends with 200 departed and not 3. An answer to a read asked for before a lower page came to be waited for says nothing of who left: read it again in its turn.
-3. `grid/departed.rs`: a page read again whose total is not the expected one while other pages wait to be read again is not judged yet: no pill, read again after them. Reproduced: `two_of_three(All)`, `other(150, trash)`, `named(3, OTHER)`, `follow()`, `notice()`, `read_all()` leaves `may_have_changed` set.
-4. `grid/departed.rs`, the notice taken for an earlier command's late one (`accounted`): a later edit of this device's on the same item is ignored while its page is not fresh, and the pages after are one off. A notice may be taken for a command's once, and only for that command's own; when it cannot be told, the page is read again.
-5. `grid/departed/tests.rs`, `check()`: assert that there is no pill after another device's changes too, wherever core.md promises none (its stated limits left out one by one, each named in the model). Add to the model an edit by another device of an item it does not take out, and reads that are out when a lower item leaves. Run it once over some 10,000 seeds.
-6. A page both to be read again and `failed` must not hold back the pages put off.
-7. `viewer/tests.rs`, `Fixture`: remove its directory at its end.
+The orchestrator checks the seven points, pushes and closes. The last acceptance check waits for CI on the pushed head.

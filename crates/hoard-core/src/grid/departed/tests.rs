@@ -59,6 +59,8 @@ struct Computed {
     /// Those the read asked for.
     items: Vec<usize>,
     until: i64,
+    /// The world's clock then.
+    at: i64,
 }
 
 /// A read the grid started.
@@ -80,6 +82,18 @@ struct Command {
     change: Change,
     /// What the library made of it, once it has.
     result: Option<Result<(), StateError>>,
+}
+
+/// A notice on the stream.
+#[derive(Debug, Clone, Copy)]
+struct Notice {
+    n: usize,
+    device: i64,
+    /// The world's clock at the change.
+    at: i64,
+    /// The change can have taken the item out or brought it back, and the grid was not told
+    /// of it by a command.
+    untold: bool,
 }
 
 struct World {
@@ -104,11 +118,19 @@ struct World {
     reads: Vec<Read>,
     /// Each item's commands, in the order taken; only the first is with the library.
     commands: BTreeMap<usize, VecDeque<Command>>,
-    /// The items the notices on the stream name, in order, and the device each is of.
-    notices: VecDeque<(usize, i64)>,
-    /// Another device has changed an item: a read between the change and its notice may
-    /// show the pill.
+    /// The notices on the stream, in order.
+    notices: VecDeque<Notice>,
+    /// Another device has changed an item.
     others: bool,
+    /// The generation in which a limit that core.md states was met, by which the pill may
+    /// show: a page read between a change and its notice, a notice of an item not loaded, or
+    /// any untold change met with no viewer open.
+    limit: Option<u64>,
+    /// Items departed over a reload that may have closed up others: they kept their positions, not
+    /// their neighbours, and may come back beside others.
+    adrift: BTreeSet<usize>,
+    /// The clock at the last untold change of an item not loaded.
+    unheld: i64,
     /// Another device brought back an item that had departed, and its notice, or the read
     /// it asks for, is out.
     returning: bool,
@@ -138,6 +160,9 @@ impl World {
             commands: BTreeMap::new(),
             notices: VecDeque::new(),
             others: false,
+            limit: None,
+            adrift: BTreeSet::new(),
+            unheld: 0,
             returning: false,
         };
         world.data.viewers.insert(VIEWER);
@@ -215,17 +240,21 @@ impl World {
             }
             self.data.follow_up();
         }
+        // One adrift that is back is not where it was held.
+        let mut adrift = self.adrift.iter();
+        self.loose |= adrift.any(|n| self.data.departed_at(id(*n)).is_none());
         self.check();
     }
 
     /// Whatever has happened, a loaded tile of the run is at its position, the count is the
-    /// run's, and no pill shows. A page read between another device's change and its
-    /// notice may be off its places, and show the pill, until what left is found.
+    /// run's, and no pill shows but by a stated limit. A page read between another
+    /// device's change and its notice may be off its places until what left is found.
     fn check(&self) {
         if self.loose {
             return;
         }
-        assert!(self.others || !self.data.state.may_have_changed, "a pill");
+        let limited = self.limit == Some(self.data.generation);
+        assert!(limited || !self.data.state.may_have_changed, "a pill");
         let total = self.data.items.total;
         assert!(total.is_none_or(|total| total == self.run.len() as u64));
         for (page, loaded) in &self.data.items.pages {
@@ -286,18 +315,31 @@ impl World {
         }
         command.result = Some(result);
         if was != (row.inbox, row.trashed, row.deleted) {
-            self.notices.push_back((n, MINE));
             // A search for the Inbox does not tell this device's from another's.
             let (reading, inbox) = (self.data.reading.as_ref(), self.rows[n].inbox);
             let unknown = reading.is_some_and(|read| read.q == "is:inbox") && inbox != was.0;
             self.others |= unknown;
+            self.notices.push_back(Notice {
+                n,
+                device: MINE,
+                at: self.clock,
+                untold: unknown,
+            });
             // Of an item not loaded it is not known at all.
-            self.loose |= unknown && self.data.fresh_position_of(id(n)).is_none();
+            if unknown && self.data.fresh_position_of(id(n)).is_none() {
+                self.loose = true;
+                self.unheld = self.clock;
+            }
         }
     }
 
     /// Another device makes a change of the item, whose notice is to come.
     fn other(&mut self, n: usize, change: impl FnOnce(&mut Row)) {
+        self.edited(n, OTHER, change);
+    }
+
+    /// `device` makes a change of the item that no command told the grid of.
+    fn edited(&mut self, n: usize, device: i64, change: impl FnOnce(&mut Row)) {
         self.clock += 1;
         let row = &mut self.rows[n];
         let was = (row.inbox, row.trashed, row.deleted, row.tagged);
@@ -309,14 +351,20 @@ impl World {
             row.trashed_at = self.clock;
         }
         if was != (row.inbox, row.trashed, row.deleted, row.tagged) {
-            self.notices.push_back((n, OTHER));
             self.others = true;
+            self.notices.push_back(Notice {
+                n,
+                device,
+                at: self.clock,
+                untold: true,
+            });
         }
     }
 
     /// Whether a change of another device is not met yet.
     fn others_out(&self) -> bool {
-        self.notices.iter().any(|(_, device)| *device == OTHER) || self.data.rereading()
+        let mut notices = self.notices.iter();
+        notices.any(|notice| notice.device == OTHER) || self.data.to_reread().next().is_some()
     }
 
     fn applied(&self, n: usize) -> bool {
@@ -353,7 +401,21 @@ impl World {
     }
 
     fn notice(&mut self) {
-        let (n, device) = self.notices.pop_front().unwrap();
+        let Notice {
+            n, device, untold, ..
+        } = self.notices.pop_front().unwrap();
+        let known = self
+            .data
+            .departed_at(id(n))
+            .or(self.data.position_of(id(n)));
+        let limited = if self.data.viewers.is_empty() {
+            untold || (device == OTHER && self.data.fresh_position_of(id(n)).is_none())
+        } else {
+            (untold || device == OTHER) && known.is_none()
+        };
+        if limited {
+            self.limit = Some(self.data.generation);
+        }
         self.named(n, device);
         self.follow();
     }
@@ -368,6 +430,7 @@ impl World {
             items: list[from..to].to_vec(),
             list,
             until,
+            at: self.clock,
         });
     }
 
@@ -384,8 +447,20 @@ impl World {
             orders: None,
         };
         let asked = (read.generation, read.departures);
+        let early = |notice: &Notice| notice.untold && notice.at <= computed.at;
+        let early = self.notices.iter().any(early);
+        if early && read.generation == self.data.generation {
+            self.limit = Some(read.generation);
+        }
+        let before: Vec<u64> = self.data.departed.keys().copied().collect();
         self.data
             .answered(asked, ListKind::Items, read.page, Ok(answer));
+        // The other side of that limit: a page's first items, named by an edit, seem to
+        // have left where a lower one did whose notice is still to come.
+        self.loose |= early
+            && self.data.departed.iter().any(|(at, departed)| {
+                !before.contains(at) && computed.list.contains(&self.number(departed.item))
+            });
         if first && self.data.items.learned {
             // The departed keep their places.
             let mut run = computed.list;
@@ -396,6 +471,7 @@ impl World {
                 run.insert(*at as usize, n);
             }
             self.loose &= !self.data.viewers.is_empty() || self.data.reload_pending;
+            self.loose |= self.unheld > computed.at;
             // One that another device brought back is counted twice until its page is read.
             self.loose |= twice;
             self.loose |= self.data.commands.keys().any(|item| self.unplaced(*item))
@@ -417,6 +493,7 @@ impl World {
                 let rest = |run: &[usize]| {
                     let rest = (run.iter().copied())
                         .filter(|n| !again.contains(n) && !departed.contains(n))
+                        .filter(|n| !self.adrift.contains(n))
                         .filter(|n| !others.contains(n));
                     rest.collect::<Vec<usize>>()
                 };
@@ -424,7 +501,13 @@ impl World {
             }
             let mut pages = self.data.items.pages.values();
             self.moved = pages.any(|loaded| loaded.placed && !loaded.fresh)
-                && (self.moved || (!(again.is_empty() && others.is_empty()) && run != self.run));
+                && (self.moved
+                    || (run != self.run
+                        && !(again.is_empty() && others.is_empty() && self.adrift.is_empty())));
+            let departed = self.data.departed.values();
+            self.adrift = (departed.map(|one| self.number(one.item)))
+                .filter(|n| !others.is_empty() || self.adrift.contains(n))
+                .collect();
             self.run = run;
             self.watched = !self.data.viewers.is_empty();
         }
@@ -454,6 +537,7 @@ impl World {
             !departed.contains(&(at - 1))
         });
         self.watched = false;
+        self.adrift.clear();
         if self.loose {
             assert!(self.data.reload().is_none());
         }
@@ -779,7 +863,17 @@ impl World {
             }
             self.returning = true;
         }
-        let kind = random.below(4);
+        let kind = random.below(5);
+        if kind == 4 {
+            // An edit that takes it out of nothing.
+            self.notices.push_back(Notice {
+                n,
+                device: OTHER,
+                at: self.clock,
+                untold: false,
+            });
+            return;
+        }
         self.other(n, |row| match kind {
             0 => row.trashed = !row.trashed,
             1 => row.inbox = !row.inbox,
@@ -843,7 +937,7 @@ fn whatever_is_done(others: bool) {
                     // names: left out is a notice later than the eviction of a page over
                     // forty pages away, which shows the pill.
                     let mut keep: BTreeSet<u32> = world.data.pages_awaited().collect();
-                    for (n, _) in &world.notices {
+                    for Notice { n, .. } in &world.notices {
                         keep.extend(world.data.position_of(id(*n)).map(|at| (at / PAGE) as u32));
                     }
                     let page = random.below(5) as u32;
@@ -853,8 +947,12 @@ fn whatever_is_done(others: bool) {
                     }
                 }
                 5 => {
-                    // Another device's edit of an item, which moves nothing.
-                    let n = random.below(world.rows.len());
+                    // Another device's edit of an item, which moves nothing. Often of a
+                    // page's first, which its read lacks too when a lower one leaves.
+                    let mut n = random.below(world.rows.len());
+                    if others && random.below(2) == 0 {
+                        n = world.run[(n % world.run.len()) / PAGE as usize * PAGE as usize];
+                    }
                     if world.data.fresh_position_of(id(n)).is_some() {
                         world.named(n, 2);
                         world.follow();
@@ -1752,6 +1850,8 @@ fn a_notice_of_loaded_and_unloaded_items_keeps_the_loaded_that_left() {
     for n in [3, 150, 240] {
         world.other(n, |row| row.trashed = true);
     }
+    // 240 is not loaded.
+    world.limit = Some(1);
     named_together(&mut world, &[3, 150, 240]);
     assert!(world.data.state.may_have_changed, "240 is not loaded");
     world.read_all();
@@ -1826,4 +1926,148 @@ fn a_page_with_an_unexpected_total_is_put_off_while_others_are_read_again() {
     assert!(!world.data.state.may_have_changed);
     world.finish();
     world.close();
+}
+
+#[test]
+fn an_item_named_is_not_taken_for_gone_when_a_lower_one_leaves_under_its_read() {
+    let mut world = World::shown(Data::new(Place::All, None), 420);
+    world.data.shown = Some((0, 20));
+    world.read_all();
+    world.look(150);
+    world.read_all();
+    // The third page's first item is only edited. Its page's read is out when 3 leaves.
+    world.named(200, OTHER);
+    world.follow();
+    world.other(3, |row| row.trashed = true);
+    world.notice();
+    world.read_all();
+    assert_eq!(departed(&world.data), [3]);
+    assert!(!world.data.state.may_have_changed);
+    world.finish();
+    world.close();
+}
+
+#[test]
+fn a_page_read_again_waits_for_the_others_to_explain_its_total() {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    world.other(150, |row| row.trashed = true);
+    world.named(3, OTHER);
+    world.follow();
+    world.notice();
+    world.read_all();
+    assert_eq!(departed(&world.data), [150]);
+    assert!(!world.data.state.may_have_changed);
+    world.finish();
+    world.close();
+}
+
+#[test]
+fn a_return_not_found_yet_does_not_hide_an_item_that_left() {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    world.other(150, |row| row.trashed = true);
+    world.notice();
+    world.read_all();
+    assert_eq!(departed(&world.data), [150]);
+    // The total is the same after both.
+    world.other(3, |row| row.trashed = true);
+    world.other(150, |row| row.trashed = false);
+    world.notice();
+    world.notice();
+    world.read_all();
+    assert_eq!(departed(&world.data), [3]);
+    assert!(!world.data.state.may_have_changed);
+    world.finish();
+    world.close();
+}
+
+#[test]
+fn a_total_no_page_explains_may_have_changed_the_grid_and_every_page_is_read_twice_at_most() {
+    let mut world = World::shown(Data::new(Place::All, None), 420);
+    for position in [150, 250, 350] {
+        world.look(position);
+        world.read_all();
+    }
+    // One no page holds any more has left, unannounced.
+    world.data.items.pages.remove(&4);
+    world.data.viewing.clear();
+    world.data.shown = Some((0, 20));
+    world.other(410, |row| row.trashed = true);
+    for n in [3, 150, 250, 350] {
+        world.named(n, OTHER);
+    }
+    world.follow();
+    let mut reads = 0;
+    while !world.reads.is_empty() {
+        world.compute(0);
+        world.land(0);
+        reads += 1;
+    }
+    assert!(world.data.state.may_have_changed);
+    assert!(departed(&world.data).is_empty());
+    assert!(reads <= 8, "{reads} reads");
+}
+
+#[test]
+fn an_edit_after_a_commands_notice_is_not_taken_for_it() {
+    // The tag is taken off by this device, of an item whose page is not read again yet
+    // and which a command answered well named before.
+    let mut world = World::two_of_three(tag());
+    world.take(150, Change::MarkTriaged);
+    world.apply(150);
+    world.answer(150);
+    world.notice();
+    world.read_all();
+    world.data.shown = Some((90, 20));
+    assert!(world.data.reload().is_none());
+    world.follow();
+    world.compute(0);
+    world.land(0);
+    assert!(!world.data.items.fresh(1));
+    world.edited(150, MINE, |row| row.tagged = false);
+    world.notice();
+    world.read_all();
+    assert_eq!(departed(&world.data), [150]);
+    assert!(!world.data.state.may_have_changed);
+    world.finish();
+    world.close();
+}
+
+#[test]
+fn a_late_notice_is_taken_for_a_command_once() {
+    // An item not loaded in this generation: the first notice is the command's, the next
+    // an edit's.
+    let mut world = World::two_of_three(tag());
+    world.take(150, Change::MarkTriaged);
+    world.apply(150);
+    world.answer(150);
+    world.data.items.pages.remove(&1);
+    world.data.shown = None;
+    world.notice();
+    assert!(!world.data.state.may_have_changed);
+    world.named(150, MINE);
+    assert!(world.data.state.may_have_changed);
+}
+
+#[test]
+fn a_page_that_failed_does_not_hold_back_those_put_off() {
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    // The second page fails, evicted and to be read again.
+    world.named(150, OTHER);
+    world.follow();
+    world.named(150, OTHER);
+    world.data.items.pages.remove(&1);
+    let read = world.reads.remove(0);
+    let failed = Err(crate::api::ClientError::Protocol { detail: "x".into() });
+    let asked = (read.generation, read.departures);
+    (world.data).answered(asked, ListKind::Items, read.page, failed);
+    assert!(world.data.items.failed.contains_key(&1));
+    world.other(3, |row| row.trashed = true);
+    world.look(210);
+    let third = world.reads.iter().position(|read| read.page == 2).unwrap();
+    world.compute(third);
+    world.notice();
+    world.land(third);
+    world.read_all();
+    assert_eq!(departed(&world.data), [3]);
+    assert_eq!(world.data.tile_at(210), tile(210));
 }

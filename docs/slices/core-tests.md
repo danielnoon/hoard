@@ -45,27 +45,24 @@ A commit for each issue, the small ones first.
 
 - 2026-12-28: this slice takes #386 and #387. (ROADMAP.md)
 
-- 2026-12-28, #386: CI's `windows` job showed the request after an early answer lost. hyper copies a body of one frame whole into its own buffer and holds it as sent, whatever the connection takes. The clients give it a request's body in frames of 64 KiB instead, so that it knows a large body is unfinished and does not use the connection again: both desktop clients, the second once a test has shown the same loss there. Over pieces at the pipe, which change nothing, over repeating a GET or HEAD once, and over leaving it to the uploader's retries. (core.md, "Implementations" of the HTTP trait)
+- 2026-12-28, #386: CI's `windows` job showed the request after an early answer lost. For a connection that takes no vectored writes, as the pipe is, hyper copies a body of one frame whole into its own buffer and takes the next request at once. `LocalHttpClient` gives it the body in frames of 64 KiB instead, so that it knows a large body is unfinished and does not use the connection again. `ReqwestHttpClient` stays as it is: over TCP and a Unix socket, which take vectored writes, the same test lost nothing. Over pieces at the pipe, which change nothing, over repeating a GET or HEAD once, and over leaving it to the uploader's retries. (core.md, "Implementations" of the HTTP trait)
 
 ## State
 
 Approved by the owner, 2026-12-28, from the draft shown before the slice began.
 
-Steps 1 to 8 are built. The Linux tests and clippy of `hoard-core` and the Kotlin contract
-suite on the host's JVM pass. #386's test compiles for `x86_64-pc-windows-gnu` and has not
-run: what it shows is read from CI's `windows` job, and then written where it belongs.
+Steps 1 to 8 are built, and #386's mending and #294's ids after them. The tests of the files
+touched pass on Linux, as does clippy of `hoard-core` for Linux and `x86_64-pc-windows-gnu`;
+the Kotlin contract suite passed on the host's JVM before the mending, which does not touch
+it. Nothing has run on Windows since: CI's `windows` job shows the pipe's test, and runs
+`tests/reqwest_release.rs` over Windows's TCP, which may take a large write whole.
 
 Reviewed once (large model), 2026-12-28. CI on 567e97e6 failed on #386's test alone: `ConnectionLost` for the `HEAD` after the 409.
 
 Dropped from the review: `quiet` in `grid/tests.rs` counts three holders of the grid's `Inner`, and would fail with a misleading message if a later task held one; its comment names them. The mutation for #203 is no permanent test: the case itself is.
 
-Returned with a question, 2026-12-28: step 1 of "Next step" would not mend #386, and nothing of it is built. A `Full` body is one frame. hyper copies it whole into its own buffer and counts the request as written there, so the early answer leaves the connection idle and wanting the next request, however little the pipe has taken. Seen in a temporary test over a stand-in pipe that took 64 KiB of an 8 MiB `PATCH` and no more: the connection was ready again. With the body given to hyper as 64 KiB frames it was not, over the capped stand-in and over one that takes a write whole. Below about 500 KiB with the cap, and somewhere under 1 MiB without it, frames change nothing. Proposed: frames in `http/local_client.rs`, no change to `http/pipe.rs`, and a test over TCP beside the pipe's. Steps 2 and 3 wait.
-
 ## Next step
 
-1. **#386, the body** (`http/body.rs` or beside it). One small `http_body::Body` over the request's bytes that hands out frames of at most 64 KiB, without copying, with an exact size hint, so that `content-length` stays, and the end known at the last frame. An empty body goes out as it does now.
-2. **`LocalHttpClient`** sends it. Test over TCP beside the other tests of the client, seen failing first: a server that answers a `PATCH` of 8 MiB with a 409 after the head, reads nothing more and keeps the first socket open sees the next request on a second connection. The pipe's test in `tests/local_pipe.rs` stays as it is, but for its comment. `http/pipe.rs` is unchanged.
-3. **`ReqwestHttpClient`**: the same test first, with the client as it is. If the request is lost, it sends the same body, with no new feature of reqwest and no new dependency; if one is needed, return with that. If the request is not lost, leave the client and say what the test showed.
-4. The contract suite passes for every Rust client (`tests/http_contract.rs`).
-5. core.md, "Implementations" of the HTTP trait: how a body is given to hyper and why (found 2026-12-28), and what stays: a body under about 1 MiB that nobody read still counts as sent, and the request after it may be lost; the uploader tries again.
-6. **#294** (`tests/operations_cover_the_api.rs`): compare the segments of the path that fill a template's parameters with the ids the call was given, so that two ids in each other's place fail the test.
+Push, and read CI's `windows` job: `tests/local_pipe.rs` and `tests/reqwest_release.rs`.
+The changes since the review (the frames, the connector of the testing module, #294's ids)
+have not been reviewed.

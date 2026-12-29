@@ -1,7 +1,7 @@
 //! `hoard_core::api::OPERATIONS` and `NOT_HERE` together are exactly the operations of
 //! `crates/hoard-api/openapi.json`: an endpoint added to the server without a client
 //! call, or an exclusion naming nothing, fails here. And the call listed for each
-//! operation sends that operation's method and path.
+//! operation sends that operation's method and path, with the ids it was given in their places.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
@@ -110,10 +110,12 @@ impl HttpClient for Recording {
     }
 }
 
-/// Makes the call of the operation `id`, whose answer, a refusal, is left.
-async fn call(id: &str, client: &ApiClient, sent: &Recording) {
+/// Makes the call of the operation `id`, whose answer, a refusal, is left. Returns the ids
+/// it was given, in the order its path takes them.
+async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
     let item = ItemId::new_v7(1, [7; 10]);
     let (tag, collection, field) = (TagId(2), CollectionId(3), FieldId(4));
+    let (device, user, code) = (5, 6, 7);
     let upload = UploadId::parse(&"a".repeat(32)).expect("an upload's id");
     let blob = format!("b3:{}", "0".repeat(64));
     let grid = GridQuery {
@@ -128,12 +130,12 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) {
         "me" => drop(client.me().await),
         "change_this_device" => drop(client.change_this_device(DeviceChange::default()).await),
         "my_devices" => drop(client.my_devices().await),
-        "revoke_my_device" => drop(client.revoke_my_device(5).await),
+        "revoke_my_device" => drop(client.revoke_my_device(device).await),
         "list" => drop(client.users().await),
-        "change" => drop(client.change_user(6, UserChange::default()).await),
-        "remove" => drop(client.remove_user(6).await),
-        "devices_of" => drop(client.devices_of(6).await),
-        "revoke_device" => drop(client.revoke_device(6, 5).await),
+        "change" => drop(client.change_user(user, UserChange::default()).await),
+        "remove" => drop(client.remove_user(user).await),
+        "devices_of" => drop(client.devices_of(user).await),
+        "revoke_device" => drop(client.revoke_device(user, device).await),
         "sharing_state" => drop(client.sharing().await),
         "change_sharing" => drop(client.change_sharing(true).await),
         "invite" => drop(
@@ -154,12 +156,12 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) {
                 })
                 .await,
         ),
-        "code_state" => drop(client.code_state(7).await),
-        "withdraw" => drop(client.withdraw_code(7).await),
+        "code_state" => drop(client.code_state(code).await),
+        "withdraw" => drop(client.withdraw_code(code).await),
         "prove" => drop(
             client
                 .prove(ProveRequest {
-                    device: 5,
+                    device,
                     challenge: text(),
                 })
                 .await,
@@ -303,6 +305,26 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) {
         "processing_items" => drop(client.processing_items().await),
         _ => panic!("{id} is in OPERATIONS and has no call here"),
     }
+    match id {
+        "revoke_my_device" => vec![device.to_string()],
+        "change" | "remove" | "devices_of" => vec![user.to_string()],
+        "revoke_device" => vec![user.to_string(), device.to_string()],
+        "code_state" | "withdraw" => vec![code.to_string()],
+        "get" | "change_item" | "change_item_tags" | "change_item_fields" | "delete_item" => {
+            vec![item.to_string()]
+        }
+        "get_tag" | "change_tag" | "delete_tag" | "list_tag_items" => vec![tag.0.to_string()],
+        "get_collection"
+        | "change_collection"
+        | "delete_collection"
+        | "list_collection_items"
+        | "change_collection_items" => vec![collection.0.to_string()],
+        "change_field" | "delete_field" => vec![field.0.to_string()],
+        "upload_state" | "upload_bytes" | "terminate_upload" => vec!["a".repeat(32)],
+        "item_file" => vec![item.to_string(), blob],
+        "item_thumbnail" => vec![item.to_string(), blob, "256".to_owned()],
+        _ => Vec::new(),
+    }
 }
 
 /// Whether `path` is one `template` names, segment by segment.
@@ -322,7 +344,7 @@ async fn each_call_sends_its_operations_method_and_path() {
     let client = ApiClient::local(sent.clone());
     let operations = operations();
     for id in OPERATIONS {
-        call(id, &client, &sent).await;
+        let given = call(id, &client, &sent).await;
         let requests = std::mem::take(&mut *sent.0.lock().unwrap());
         let [(method, path)] = &requests[..] else {
             panic!("{id} sent {requests:?}");
@@ -338,5 +360,12 @@ async fn each_call_sends_its_operations_method_and_path() {
             Some(*id),
             "{id} sent {method} {path}"
         );
+        let template = &taken.expect("asserted above").2;
+        let filled: Vec<&str> = template
+            .split('/')
+            .zip(path.split('/'))
+            .filter_map(|(named, segment)| named.starts_with('{').then_some(segment))
+            .collect();
+        assert_eq!(filled, given, "{id} sent {method} {path}");
     }
 }

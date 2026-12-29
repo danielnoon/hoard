@@ -163,8 +163,8 @@ async fn a_request_given_up_on_while_it_is_written_ends_its_connection_though_no
 }
 
 /// The server answers a `PATCH` at a wrong offset before it reads the body, and closes. The
-/// client takes a pipe's write whole, so it may hold the request as sent and keep the
-/// connection (#386).
+/// client gives hyper the body in frames, so hyper holds it as unfinished and does not use
+/// the connection again (#386).
 #[tokio::test]
 async fn a_request_made_at_once_after_an_early_answer_to_a_large_patch_is_answered() {
     let name = a_name();

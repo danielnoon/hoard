@@ -2059,7 +2059,17 @@ and cancellation on 2026-12-08
   is another's or is not there is `Connect`; one that stays busy for the 10-second connect
   limit is `Timeout`. Only the pipe itself needs Windows: the client is built on every
   system, over TCP for the contract suite. A server that was started again is another
-  process, so its app makes a new client.
+  process, so its app makes a new client. It gives hyper a request's body in frames of
+  64 KiB (found 2026-12-28, hyper 1.13.1). A connection that takes no vectored writes, as
+  the pipe is, has hyper copy each frame into the buffer its request heads go in, and ask
+  for the next request as soon as it has the response, however much of that buffer is
+  unwritten. A body of one frame is copied whole, so after an answer that came before the
+  body was read, the next request went on a connection nobody read and was lost. In
+  frames, hyper holds a large body as unfinished and does not use the connection again.
+  A body under about 1 MiB that nobody read can still count as sent, and the request
+  after it may be lost; the uploader tries again. A TCP or Unix socket takes vectored
+  writes: hyper queues the body there and asks for no request until the queue is written,
+  so `ReqwestHttpClient` gives its body whole (`tests/reqwest_release.rs` covers both).
 - **`MemoryHttpClient`**, behind the cargo feature `http-testing`, plays a scripted
   server's routes without a socket. A URL on `127.0.0.1`, `::1` or `localhost` reaches
   the scripted server on its port, nothing listening there is a refused connection,

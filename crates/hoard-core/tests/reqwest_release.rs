@@ -1,7 +1,8 @@
 //! A Rust client's body closes its connection on release whatever a read in
 //! progress does afterwards, including when that read's future is dropped without being
 //! polled again. The contract suite cannot set this up from outside: it needs a read
-//! polled exactly once. And for how long an idle connection is kept.
+//! polled exactly once. And for how long an idle connection is kept, and which one a request
+//! after an early answer goes on.
 
 use std::future::Future;
 use std::pin::pin;
@@ -11,8 +12,12 @@ use std::time::Duration;
 
 #[cfg(windows)]
 use hoard_core::http::testing::local_over_pipe;
-use hoard_core::http::testing::{HANG, Route, ScriptedServer, local_over_tcp};
+use hoard_core::http::testing::{
+    HANG, Route, ScriptedServer, local_over_tcp, local_over_tcp_as_over_a_pipe,
+};
 use hoard_core::http::{HttpClient, HttpMethod, HttpRequest, ReqwestHttpClient, StreamTimeouts};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpListener;
 
 #[tokio::test]
 async fn release_closes_even_when_the_waiting_read_is_dropped_unpolled() {
@@ -95,26 +100,133 @@ async fn a_connection_is_used_again_for_20_seconds_and_not_after() {
     }
 }
 
+#[tokio::test]
+async fn the_request_after_an_early_answer_to_a_large_patch_goes_on_a_new_connection() {
+    let (listener, url) = over_tcp().await;
+    early_answer_leaves_the_connection(Arc::new(ReqwestHttpClient::new()), listener, url).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn so_does_the_request_over_a_unix_socket() {
+    let dir = SocketDir::new("early");
+    let path = dir.0.join("s");
+    let listener = tokio::net::UnixListener::bind(&path).unwrap();
+    let client = Arc::new(ReqwestHttpClient::unix_socket(&path));
+    let url = "http://localhost/api/uploads/1".to_owned();
+    early_answer_leaves_the_connection(client, listener, url).await;
+}
+
+#[tokio::test]
+async fn so_does_the_local_endpoints_client_that_writes_as_to_a_pipe() {
+    let (listener, url) = over_tcp().await;
+    early_answer_leaves_the_connection(local_over_tcp_as_over_a_pipe(), listener, url).await;
+}
+
+async fn over_tcp() -> (TcpListener, String) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/api/uploads/1", listener.local_addr().unwrap());
+    (listener, url)
+}
+
+/// What a test's server listens on.
+trait Accept: Send + 'static {
+    type Stream: AsyncRead + AsyncWrite + Unpin + Send;
+    fn next(&self) -> impl Future<Output = Self::Stream> + Send;
+}
+
+impl Accept for TcpListener {
+    type Stream = tokio::net::TcpStream;
+    async fn next(&self) -> Self::Stream {
+        self.accept().await.unwrap().0
+    }
+}
+
+#[cfg(unix)]
+impl Accept for tokio::net::UnixListener {
+    type Stream = tokio::net::UnixStream;
+    async fn next(&self) -> Self::Stream {
+        self.accept().await.unwrap().0
+    }
+}
+
+/// Reads a request's head, and no byte after it.
+async fn read_head(stream: &mut (impl AsyncRead + Unpin)) -> String {
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(stream.read_u8().await.unwrap());
+    }
+    String::from_utf8(head).unwrap().to_lowercase()
+}
+
+/// The server answers a `PATCH` at a wrong offset before it reads the body, and reads no
+/// more: a request written to that connection would be lost (#386).
+async fn early_answer_leaves_the_connection(
+    client: Arc<dyn HttpClient>,
+    listener: impl Accept,
+    url: String,
+) {
+    let serve = tokio::spawn(async move {
+        let mut first = listener.next().await;
+        let head = read_head(&mut first).await;
+        assert!(head.starts_with("patch "), "{head}");
+        assert!(head.contains("\r\ncontent-length: 8388608\r\n"), "{head}");
+        let refusal = b"HTTP/1.1 409 Conflict\r\ncontent-length: 0\r\n\r\n";
+        first.write_all(refusal).await.unwrap();
+        let mut second = listener.next().await;
+        let head = read_head(&mut second).await;
+        assert!(head.starts_with("head "), "{head}");
+        let answer = b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n";
+        second.write_all(answer).await.unwrap();
+        (first, second)
+    });
+    let patch = HttpRequest {
+        // Far more than the sockets between them hold.
+        body: vec![7; 8 << 20],
+        ..HttpRequest::new(HttpMethod::Patch, url.clone())
+    };
+    let refused = client.send(patch, HANG).await.unwrap();
+    assert_eq!(refused.head.status, 409);
+    let next = client
+        .send(HttpRequest::new(HttpMethod::Head, url), HANG)
+        .await;
+    assert_eq!(next.expect("the next request is not lost").head.status, 200);
+    let _held = tokio::time::timeout(HANG, serve)
+        .await
+        .expect("the server was asked twice")
+        .unwrap();
+}
+
+/// A new directory for a Unix socket, removed when dropped, so a failing assertion cleans up
+/// too.
+#[cfg(unix)]
+struct SocketDir(std::path::PathBuf);
+
+#[cfg(unix)]
+impl SocketDir {
+    fn new(name: &str) -> Self {
+        let id = std::process::id();
+        let dir = std::env::temp_dir().join(format!("hoard-core-uds-{id}-{name}"));
+        // A stale directory of an earlier run that was killed.
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        SocketDir(dir)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for SocketDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A request reaches a server listening on a Unix socket, whatever host its URL names.
 #[cfg(unix)]
 #[tokio::test]
 async fn a_unix_socket_client_reaches_a_server_on_the_socket() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    /// Removes the directory when dropped, so a failing assertion cleans up too.
-    struct Remove(std::path::PathBuf);
-    impl Drop for Remove {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    let dir = std::env::temp_dir().join(format!("hoard-core-uds-{}", std::process::id()));
-    // A stale directory of an earlier run that was killed.
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let _remove = Remove(dir.clone());
-    let path = dir.join("s");
+    let dir = SocketDir::new("reach");
+    let path = dir.0.join("s");
     let listener = tokio::net::UnixListener::bind(&path).unwrap();
     let serve = tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();

@@ -26,7 +26,7 @@ pub use gate::{At, GatedClient, RequestGate};
 #[cfg(all(windows, feature = "local-pipe"))]
 pub use local::local_over_pipe;
 #[cfg(feature = "local-pipe")]
-pub use local::local_over_tcp;
+pub use local::{local_over_tcp, local_over_tcp_as_over_a_pipe};
 pub use memory::MemoryHttpClient;
 pub use script::{RecordedRequest, Route, Step};
 pub use server::ScriptedServer;

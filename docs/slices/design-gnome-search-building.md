@@ -98,9 +98,9 @@ search, and what M3's search asks"), `core.md` ("Search (M3)"), the README's ope
 question removed, the roadmap's tracks `search-saving` and `gnome-search-saving`.
 Step 4 turned up no further choice of the owner's.
 
-Not done: step 5 (three mockups), 7 and 8.
+Step 5 is done: `search-values`, `search-save` and `search-trash`, drawn by a
+subagent and checked; the review page is updated.
 
 ## Next step
 
-Draw `search-values`, `search-save` and `search-trash` from the callouts the text
-cites; then step 7.
+Ask the owner to approve the design; record the date; then `finish-slice`.

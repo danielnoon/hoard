@@ -700,11 +700,12 @@ knows them all
 | A yes/no field | The field's name | `yes`, `no` |
 | A single-choice field | The field's name | Each choice, in the order the choices were given (2) |
 | `added_by:`, `changed_by:`, a field that holds a user | "Users" | Each user's name |
-| `in:` | "Collections" | `collection-symbolic` and a regular collection's name, with the collections above it dimmed after it ("in Reference") (3) |
+| `in:` | "Collections" | `collection-symbolic` and a regular collection's name, with the collections above it dimmed after it ("in Reference", "in Reference › Anatomy"), the typed part in bold wherever in the path it matched (3) |
 
 - The list shows as soon as the colon is typed or completed, and narrows as the value
-  is typed, the typed part in bold as in a tag's row. At most eight rows; a row has no
-  count.
+  is typed, the typed part in bold as in a tag's row. A row shows the value as it
+  will be written, quoted when it needs it ("In progress" with its quotes). At most
+  eight rows; a row has no count.
 - **Tab, a click and Enter** complete as for a tag: the value is written, quoted when
   it needs it, with a space after it. For `in:` the whole path is written
   (`in:Reference/Anatomy`).
@@ -807,7 +808,8 @@ order are changed in the search entry, with the results following
 - **The query is any query.** Nothing in the language says "trashed": a search
   anywhere else never finds a trashed item, and this one finds nothing else.
 - **The line above the results** (2) takes the place of the Trash's own row: "12
-  results in the Trash" at its start and the order at its end. Empty Trash is not
+  results in the Trash" at its start and the order at its end ("Newest first", which
+  for Date Trashed is the most recently trashed). Empty Trash is not
   offered during a search, and neither is Save as Collection….
 - **The order** starts most recently trashed first, and
   [View options](#view-options) lists Date Trashed first, as in the Trash.

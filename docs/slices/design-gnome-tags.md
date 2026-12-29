@@ -99,8 +99,10 @@ The owner's answers of 2026-12-28:
 
 ## State
 
-Planned 2026-12-28; not yet approved. Nothing of steps 2 to 8 is written.
+Approved by the owner, 2026-12-28.
+
+Nothing of steps 2 to 8 is written yet.
 
 ## Next step
 
-Get the plan approved; then step 2.
+Step 2.

@@ -23,6 +23,8 @@ picture and reorders awkwardly in one row.
 
 ## Consequences
 
+- Putting pages in a new order shows no toast and has no Undo: dragging the page
+  back is the undo (the owner, 2026-12-28; over a toast with Undo for each move).
 - Reshaping an item reuses the grid's tiles and the selection mode, and scales to
   hundreds of pages.
 - Thumbnails cost storage and a job's time for every page; the building slice

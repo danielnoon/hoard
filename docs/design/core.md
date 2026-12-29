@@ -1045,6 +1045,10 @@ impl ItemViewer {
     pub fn turn(&self, forward: bool);
     /// The page at this position of the item shown.
     pub fn show_page(&self, page: u32);
+    /// The page with this ID, for Show on a file added as a page: at once when the
+    /// item is read, and otherwise when it has been. A page the item does not hold
+    /// leaves the viewer on its first.
+    pub fn show_page_id(&self, page: String);
 }
 ```
 
@@ -1120,6 +1124,13 @@ pub enum ReshapeError {
 ```
 
 - `ShellState`'s abilities gain `reshape`.
+- `split_pages` into separate items with every page of the item named leaves the
+  first out of what it asks, so that it stays as the item; into one item or the
+  Trash it answers `Failed` for every page and sends nothing.
+- `undo_split` puts each page back at the place it had when the pages that stayed
+  are still in the order they were in, and at the item's end otherwise; `undo_combine`
+  takes out the pages of each item it restores and leaves those whose item is no
+  longer in the Trash ([server.md](server.md#pages)).
 - `order_pages` shows at once in every viewer of the item, and goes back if it
   fails; the others show when the library has answered and the item is read again.
 - `combine_selected` on a selection of more items than `item_pages()` answers
@@ -1140,11 +1151,15 @@ pub struct AddOptions {
 
 #[uniffi::export]
 impl UploadList {
-    /// Files as pages of an item that exists, at its end, in the order given.
+    /// Files as pages of an item that exists, at its end, in the order given. The
+    /// app orders them first, with `in_name_order`.
     pub fn add_pages(&self, item: String, files: Vec<UploadFile>);
+    /// Every file under these paths, folders read through, with its name and size:
+    /// what the app lists before files are added as one item.
+    pub async fn list_files(&self, paths: Vec<String>) -> Vec<UploadFile>;
     /// The order of names: without regard to case, numbers as numbers, a folder's
-    /// files together where the folder's name falls. For the app's list of what was
-    /// gathered, and what `add_pages` and a folder's walk use.
+    /// files together where the folder's name falls. The core sorts nothing by
+    /// itself: `as_one_item` and `add_pages` take the order they are given.
     pub fn in_name_order(&self, files: Vec<UploadFile>) -> Vec<UploadFile>;
 }
 
@@ -1164,8 +1179,13 @@ pub enum UploadState {
   each row is added when its page has joined (an `items_changed` for the item, then
   the item read) or failed by `page_refused`. A list that missed its notices asks
   `GET /api/items/{id}/pages/{page}`.
-- The batch's event carries how many pages were added beside how many items, and the
-  item when every page went to one.
+- When that commit is refused, every row of it fails with the reason: more pages than
+  the item holds (the library counts pending pages, which the core cannot, so the
+  core's own check before sending is not the last word), the item in the Trash, the
+  item gone, or not allowed. `UploadFailure` gains those four.
+- The batch's event carries how many pages were added beside how many items, and,
+  when every page went to one item, that item and the first of the pages, which is
+  what Show opens with `show_page_id`.
 
 **In the developer client:** `hoard-dev item-pages` (list, `--order`, `--split`,
 `--rejoin`), `items-combine` with `--undo`, and `add --as-one` and `add --into`.

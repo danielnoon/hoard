@@ -203,7 +203,8 @@ Built from `design-gnome-pages`
 - [ ] `page-thumbnails` (medium): the server makes and serves a thumbnail for every
   page of an item, not the first alone, and holds an item to `hoard_api::ITEM_PAGES`
   pages, answering `too_many_pages` beyond it
-  ([server.md](design/server.md#pages)).
+  ([server.md](design/server.md#pages)). It makes them, in the background, for the
+  items a library already holds.
 - [ ] `item-of-good-files` (large; after `page-thumbnails`): a new item of several
   files is made of the files that are fine; a refused file is refused by itself, with
   its notice and the page's own state to read
@@ -237,16 +238,17 @@ Built from `design-gnome-pages`
   Large for the ordering with other commands and for what departs from a grid.
 - [ ] `gnome-paged-viewer` (medium; after `vm-reshape`): the page count, turning by
   keys, wheel and side buttons, the details' Page row and what follows the page
-  shown, All Pages and Add Pages… in the item menu.
+  shown. The page count opens nothing until the next slice.
 - [ ] `gnome-pages-grid` (large; after `gnome-paged-viewer`): the grid of an item's
   pages over the viewer: its tiles, reordering by drag, keys and menu, selecting
-  pages, its action bar, splitting, Move Page to Trash, the toasts with Undo, the
-  narrow window. Large because it first confirms what
+  pages, its action bar, splitting, moving a page to the Trash, the toasts with Undo, the
+  narrow window; with it the page count, All Pages and Ctrl+G opening it. Large because it first confirms what
   [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of dragging within a
   `GtkGridView`, and comes back to the owner where the design does not hold.
 - [ ] `gnome-add-as-one` (medium; after `gnome-pages-grid`): Add as One Item in Add
-  With Options with its list of files in order, Add Pages from the pages grid, and
-  "Added as a page" in the upload progress.
+  With Options with its list of files in order, Add Pages in the pages grid's header
+  and the item menu, a drop and a paste on the pages grid, and "Added as a page" in
+  the upload progress.
 - [ ] `gnome-combine` (medium; after `gnome-add-as-one`): Combine Into One Item in
   More Actions and a selected tile's menu, Ctrl+J, its toast with Undo and its
   failures.

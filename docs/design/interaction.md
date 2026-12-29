@@ -528,8 +528,10 @@ page's versions, are `design-gnome-files`'.
   directly, so nothing here asks first.
 - **A split and a move to the Trash have an Undo**, by the rules of
   [Undo](#a-selection): the message says what was done to how many pages and stays
-  until it is dismissed or replaced. Undo puts the pages back where they were and
-  removes the items the action made, with whatever was done to them since. It
+  until it is dismissed or replaced. Undo puts the pages back and
+  removes the items the action made, with whatever was done to them since. The pages
+  return to the places they had; when the item's pages have been put in another
+  order since, that order is kept and they return to its end. It
   returns only an item that still holds exactly the pages it was made with; one that
   was reshaped or deleted for good since is left, and the message says how many
   pages came back.
@@ -539,8 +541,8 @@ page's versions, are `design-gnome-files`'.
   when that page has left the item, it shows the page now at that position, or the
   last.
 - **How many pages an item holds** has a limit the library sets, not under 1,000.
-  Adding, combining and moving pages to a new item are refused beyond it, with
-  nothing changed, and the app says how many an item holds.
+  Adding pages, combining, and putting pages back by an Undo are refused beyond it,
+  with nothing changed, and the app says how many an item holds.
 
 #### Adding files as one item
 
@@ -578,9 +580,11 @@ page's versions, are `design-gnome-files`'.
   the combined one.
 - **Nothing is destroyed, so nothing asks first.** Combining acts at once, as a
   selection's other actions do: the mode ends, a message says how many items were
-  combined, and it offers Undo, which takes the gained pages, tags and places out of
-  the item that stayed, makes it not sensitive again if combining made it so, and
-  restores the others.
+  combined, and it offers Undo, which restores the others, takes the pages gained from each out of
+  the item that stayed, with the gained tags and places, and makes it not sensitive
+  again if combining made it so. The pages of an item that is no longer in the Trash
+  stay, and so does enough for the item to keep a page: an Undo deletes no file's
+  last holder.
 - **More pages than one item holds** cannot be combined: nothing is changed and the
   app says so, without asking the library where it already knows.
 - Everything [a selection's action](#a-selection) says of one change, of what is

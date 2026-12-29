@@ -1786,8 +1786,8 @@ on without a source.
 The selection is the core's ([core.md](core.md#a-selection)): the grid view's
 `GtkSelectionModel` is the app's own, holds nothing, and answers GTK from the core's
 grid ([gnome.md](gnome.md#grid)). Everything below is offered to someone who may act
-on a selection, which as designed here means someone who may triage or may edit items
-(an editor or an admin, who may do both); for a viewer none of it shows and none of
+on a selection, which as designed here means someone who may triage, may edit items or may reshape
+(an editor or an admin, who may do all three); for a viewer none of it shows and none of
 its keys does anything.
 
 ### Entering and leaving
@@ -2275,9 +2275,10 @@ someone who may not reshape. It has no button of its own in the bar.
   items the library combined, the one that stayed included. When fewer than two of
   the selected items were still there to combine, nothing is changed and the toast is
   "No items were changed".
-- **Undo** (Ctrl+Z) takes the pages, tags and places in collections that the item
-  gained out of it again and restores the others from the Trash; the grid reloads in
-  place. When the library put nothing back, because the items have changed since,
+- **Undo** (Ctrl+Z) restores the others from the Trash and takes what the item
+  gained from them out of it again: their pages, and the tags and places in
+  collections. The pages of an item that has left the Trash since stay
+  ([interaction.md](interaction.md#combining)). The grid reloads in place. When the library put nothing back, because the items have changed since,
   "No items were changed" shows for five seconds.
 - The others are in the Trash until it is emptied, each as the item it was (5):
   Restore brings one back beside the combined item.
@@ -2485,7 +2486,8 @@ The action bar (8):
   does. Move to a New Item and **Move to Trash** are unavailable with every page
   selected: the item keeps a page, and all of an item goes to the Trash as the item,
   from the viewer or the library's grid. **Split Into Separate Items** with every
-  page selected leaves the first page as the item.
+  page selected leaves the first page as the item: the core leaves it out of what
+  it asks, since the library refuses a split that would leave an item no page.
 
 ### What follows
 
@@ -2502,8 +2504,9 @@ The action bar (8):
 | Move to a New Item | "3 pages moved to a new item" |
 | Move to Trash | "3 pages moved to Trash"; "1 page moved to Trash" |
 
-- **Undo** puts the pages back at the places they had and removes the items the
-  action made ([interaction.md](interaction.md#an-item-of-several-pages)). When every
+- **Undo** puts the pages back and removes the items the action made: at the places
+  they had, or at the item's end when its pages have been put in another order
+  since ([interaction.md](interaction.md#an-item-of-several-pages)). When every
   page came back nothing follows; when some did, "2 of 3 pages put back" shows for
   five seconds; when none did, "No pages were put back".
 - **The new items** are in the library as any item is: in the places the item is in,
@@ -2518,6 +2521,8 @@ The action bar (8):
 
 ### Adding pages
 
+- Adding pages is for someone who may reshape and may edit items, which adding any
+  file needs; no role today has one without the other.
 - **Add Pages** opens the system's file chooser (`GtkFileDialog`, several files,
   titled "Add Pages", accept button "Add"), with the filters and the starting folder
   of [Add Files](#the-add-button-and-its-menu). Files and folders **dropped** on this
@@ -2525,9 +2530,10 @@ The action bar (8):
   Pages" when the count is not known), and so is what **Ctrl+V** pastes. In the
   viewer, a drop and a paste add items, as everywhere: only Add Pages… in the item
   menu adds pages from there.
-- The files are sent in the order of their names, numbers as numbers
+- The app puts the files in the order of their names, numbers as numbers
   ([Add as One Item](#add-as-one-item)), a dropped folder's files where the folder
-  falls, and join the item at its end in that order.
+  falls, and they join the item at its end in that order, whichever the library has
+  ready first.
 - **They are files being added**, in the upload list like any other
   ([Progress](#progress)): on this page under the header's Adding Files button, and
   in the library at the foot of the sidebar. The viewer shows no progress, for these
@@ -2535,14 +2541,23 @@ The action bar (8):
 - **No tile stands for a page that has not joined**
   ([decision 0134](../decisions/0134-a-page-joins-its-item-once-it-is-ready.md)).
   Each appears at the end of the grid when its file is read, converted if need be,
-  and its thumbnail made; the title's count and the viewer's page count rise with it.
+  and its thumbnail made, and those before it have joined or been refused; the title's count and the viewer's page count rise with it.
   A file the library refuses adds nothing, and its row in the list says why.
 - **More pages than an item holds:** when the files chosen would take the item past
   the most it holds, none is sent and a toast says "Too many pages. An item holds at
-  most 2000.", with the library's number.
+  most 2000.", with the library's number. The app counts the pages it knows; the
+  library counts those still pending too, and when it is the one to refuse, every
+  row of the batch fails with "Couldn't be added: the item holds as many pages as it
+  can".
+- **When the library does not take them** for another reason, every row of the batch
+  fails with its reason: "Couldn't be added: the item is in the Trash", "Couldn't be
+  added: the item is gone", or what any failed file says. Try Again is offered only
+  where it can help.
 - When a batch that added pages has finished, its toast is "3 pages added", with
   Show when every page went to one item, which opens that item at the first of them
-  ([When a batch has finished](#when-a-batch-has-finished)).
+  ([When a batch has finished](#when-a-batch-has-finished)). A batch that added
+  items as well says both, "10 items and 3 pages added", and its Show goes to the
+  New Items as for items alone. The desktop notification says what the toast says.
 
 ### In a narrow window
 
@@ -3273,7 +3288,11 @@ desktop.
   dragged by a handle in a list inside an `AdwDialog`'s second page; an
   `AdwSwitchRow` in the `error` style with a note under it; that
   `list-drag-handle-symbolic` is in adwaita-icon-theme 51; and Ctrl+Left, Ctrl+Right
-  and Ctrl+G reaching the viewer's page while the focus is on the media. The slices
+  and Ctrl+G reaching the viewer's page while the focus is on the media; Ctrl+Shift
+  with Left, Right, Home and End moving a page in a `GtkGridView`, which may bind
+  those chords itself to extend a selection, in which case the building slice comes
+  back to the owner with other keys; and Delete and Ctrl+V acting on the pages'
+  page and not on the viewer under it. The slices
   that build them confirm these first.
 
 ## Findings this rests on

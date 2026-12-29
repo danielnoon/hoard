@@ -1808,16 +1808,20 @@ adopt, one write.
   `pages` and of the page count, and no grid's badge counts it. Its file and
   thumbnails are served as the item's are, to whoever may see the item.
 - Each pending page is judged as a new item's page is: a `probe`, a `convert` when
-  its format is outside the set, `thumbnails`. When the last of them has ended the
-  page **joins** in one write, which sets the item's changed date and changed by (the
-  user who added it) and publishes `items_changed` with the device that added it. A
-  later page's probe fills none of the item's fields.
+  its format is outside the set, `thumbnails`. A page **joins**, at the item's end,
+  when the last of its jobs has ended and no page pending before it is still being
+  judged, so that pages join in the order they were given whichever is ready first.
+  The write that joins it sets the item's changed date and changed by (the user who
+  added it) and publishes `items_changed` with the device that added it. A later
+  page's probe fills none of the item's fields.
 - A refused page is deleted and announced by `page_refused`, as above; the item is
   not touched.
 - `converting` carries `page` beside `item`, for an item's own pages and pending
   ones alike.
 - A processing item takes pages the same way: they are judged with its own. An item
-  in the Trash takes none (`invalid_request`). An item purged meanwhile takes its
+  in the Trash takes none (`invalid_request`), and one that would pass `ITEM_PAGES`,
+  its pending pages counted, takes none (`too_many_pages`): the uploads stay claimed
+  by nothing, as after any commit that failed. An item purged meanwhile takes its
   pending pages with it.
 
 **The order of an item's pages.** `PUT /api/items/{id}/pages/order` (`reshape`;
@@ -1851,10 +1855,20 @@ bool}`:
 For each item named that a split of this item made and that still holds exactly the
 pages it was made with, in the Trash or out of it, it moves those pages back and
 deletes the item with everything that was its own. An item that is gone, reshaped
-since or no split's is passed over. Then, when `order` names exactly the item's
-pages, they take that order; otherwise the pages that came back stay at the end. It
-answers `{"pages": n}`, how many came back. What records that a split made an item,
-and with which pages, is the building slice's.
+since or no split's is passed over.
+
+- **Where they land.** When `order` names exactly the item's pages and the pages
+  that never left still stand in the order `order` gives them, the item takes that
+  order: each page is back at the place it had. Otherwise the item's order since is
+  kept and the pages that came back go to its end.
+- An item in the Trash takes nothing back (`invalid_request`), and one that is gone
+  is 404; pages that would take the item past `ITEM_PAGES` are `too_many_pages`. In
+  each case nothing is changed.
+- One write. It answers `{"pages": n}`, how many came back, sets the item's changed
+  date, and publishes `items_changed` naming the item and the items it deleted, with
+  the caller's device.
+- What records that a split made an item, and with which pages, is the building
+  slice's.
 
 **Combining.** `POST /api/items/combine` (`reshape`; operation `combine_items`) takes
 `of`, a [selection](#many-items-at-once), and for the `items` form `by`: `{"in": …,
@@ -1882,10 +1896,22 @@ and with which pages, is the building slice's.
   the Trash; more than 500 are announced with `many`.
 - **Its undo** is `POST /api/items/{id}/uncombine` (`reshape`; operation
   `uncombine_item`) with `pages`, `tags`, `collections`, `sensitive` and `trashed` as
-  answered: in one write it deletes those of the pages the item still has, takes off
-  those of the tags and places it still has, makes it not sensitive when `sensitive`
-  is true, and restores those of the items that are still in the Trash. It answers
-  `{"count": n}`, the items restored.
+  answered, in one write:
+  - Each item of `trashed` that is still in the Trash is restored, and the pages the
+    item gained from it, those of `pages` it still has, are deleted from the item.
+    The library records which item each copied page came from; how is the building
+    slice's.
+  - **A page is taken out only as its source comes back.** The pages gained from an
+    item that is no longer in the Trash, restored by someone or deleted for good,
+    stay: the first already has its pages again, and for the second the item may be
+    the last holder of those files.
+  - **The item keeps a page.** When taking the pages out would leave the item none,
+    because its own have since been split out or moved to the Trash, the pages of
+    the last source restored stay as well, and that source is restored all the same.
+  - It takes off those of the tags and places the item still has, and makes it not
+    sensitive when `sensitive` is true.
+  - It answers `{"count": n}`, the items restored, sets the item's changed date, and
+    publishes `items_changed` as combining does.
 - **Budget.** The building slice measures combining `ITEM_PAGES` items in a library
   of 1,000,000 and writes the figure here.
 
@@ -2383,6 +2409,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `items_changed` | `items`, the IDs, 500 at most; `many`, designed and not built: true, with `items` empty, when the change is of more ([Many items at once](#many-items-at-once)), and a client then takes every grid of the places named as maybe changed and reads again any item it shows; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
   | `item_refused` | `item`, the ID; `reason`, `not_media` or `not_convertible`; `device`, the device that committed the item: a processing item was [refused](#from-a-file-to-a-ready-item) and deleted, and will never be ready |
   | `converting` | `item`, the ID; `done`, the milliseconds converted; `total`, the item's whole length in milliseconds: a processing item's video or sound is being [converted](#from-a-file-to-a-ready-item), published at most once a second while it converts, live only (below) |
+  | `page_refused` (designed, not built: [Pages](#pages)) | `item`, `page`, the IDs; `reason`, `not_media` or `not_convertible`; `device`, the device that added the file: one page of an item was refused by itself, sent to the streams `item_refused` would reach. With it `converting` gains `page`, the page being converted |
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
   | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, a deleted tag leaving its items); a client reads again what it shows of tags |

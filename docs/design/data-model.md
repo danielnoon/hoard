@@ -77,8 +77,9 @@ Reshaping, designed by `design-gnome-pages` on 2026-12-28 and not built
 - **Pages are added to an item that exists**, at its end. A page added to an item
   that is ready is **pending** until its file is read, converted if its format is
   outside the set, and its thumbnail made or found impossible; then it joins. A
-  pending page is not among the item's pages: it is in no count, the viewer does not
-  show it and the item's page count leaves it out. A file that is refused never
+  pending page is not among the item's pages: the viewer does not show it and the
+  item's page count leaves it out. It counts only towards the most pages an item
+  holds. Pages given together join in the order they were given. A file that is refused never
   joins and leaves the item as it was
   ([decision 0134](../decisions/0134-a-page-joins-its-item-once-it-is-ready.md)).
 - **Items are combined into one** ([decision
@@ -125,8 +126,8 @@ Owner's choices, 2026-12-09
   is chosen before a trashed one, and the oldest among equals. A hidden item is reported
   held only when no item the uploader sees holds them.
 - A match is looked for only when one file is added as one item. Several files added as
-  the pages of one item always make a new item, and a file added as a page of an item
-  that exists is never a match.
+  the pages of one item always make a new item. As designed and not built, a file
+  added as a page of an item that exists is never a match.
 
 ## Tags
 

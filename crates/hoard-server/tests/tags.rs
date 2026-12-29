@@ -911,10 +911,9 @@ async fn suggestions_ignore_accents_and_mark_the_run_in_the_name_shown() {
 async fn an_accent_typed_suggests_the_plain_name_and_the_accented_one_comes_first() {
     let server = TestServer::start().await;
     make(&server, "Pokemon", None).await;
-    assert_eq!(
-        names(&suggestions(&server, "pok%C3%A9mon").await),
-        ["Pokemon"]
-    );
+    let found = suggestions(&server, "pok%C3%A9mon").await;
+    assert_eq!(names(&found), ["Pokemon"]);
+    assert_eq!(found[0]["matched"], json!({"start": 0, "end": 7}));
     make(&server, "Pok\u{e9}mon", None).await;
     assert_eq!(
         names(&suggestions(&server, "pok%C3%A9mon").await),
@@ -924,6 +923,24 @@ async fn an_accent_typed_suggests_the_plain_name_and_the_accented_one_comes_firs
         names(&suggestions(&server, "pokemon").await),
         ["Pokemon", "Pok\u{e9}mon"]
     );
+}
+
+#[tokio::test]
+async fn a_mark_after_the_typed_letters_is_an_accent_the_text_did_not_type() {
+    let server = TestServer::start().await;
+    make(&server, "x", None).await;
+    let accented_x = make(&server, "x\u{304}", None).await;
+    make(&server, "i", None).await;
+    let accented_i = make(&server, "\u{130}", None).await;
+    let item = server.add_item(ItemSpec::default()).await;
+    assert_eq!(
+        add(&server, item, json!([accented_x, accented_i]))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(names(&suggestions(&server, "x").await), ["x", "x\u{304}"]);
+    assert_eq!(names(&suggestions(&server, "i").await), ["i", "\u{130}"]);
 }
 
 #[tokio::test]

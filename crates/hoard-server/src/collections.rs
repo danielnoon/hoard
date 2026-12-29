@@ -659,7 +659,8 @@ pub fn change(
         refuse_taken(tx, new_parent, &fold(name), Some(id))?;
     }
 
-    // Before the name and the move, so that a query given with them is followed too.
+    // Before the queries are read for their names, so that one given here is read as it
+    // is to be stored.
     if let Some(query) = &change.query {
         tx.execute(
             "UPDATE collections SET query = ?2 WHERE id = ?1",

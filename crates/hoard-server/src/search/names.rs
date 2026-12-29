@@ -95,10 +95,10 @@ pub fn follow(tx: &Connection, before: Vec<Named>) -> rusqlite::Result<bool> {
         let kept = expected
             .into_iter()
             .all(|expected| found.any(|found| found == expected));
-        if !kept || query.len() > MAX_QUERY_BYTES {
+        if !kept || query.len() > MAX_QUERY_BYTES || adds_errors(&named.query, &query) {
             tracing::warn!(
                 "smart collection {}'s query is left as it was: rewritten, it would not \
-                 find what it found, or is over {MAX_QUERY_BYTES} bytes",
+                 find what it found, would not parse, or is over {MAX_QUERY_BYTES} bytes",
                 named.collection.0
             );
             continue;
@@ -110,6 +110,16 @@ pub fn follow(tx: &Connection, before: Vec<Named>) -> rusqlite::Result<bool> {
         changed = true;
     }
     Ok(changed)
+}
+
+/// Whether `new` has a kind of syntax error that `old` does not, as parentheses around
+/// alternatives can nest too deep.
+fn adds_errors(old: &str, new: &str) -> bool {
+    let old = hoard_query::parse(old).errors;
+    hoard_query::parse(new)
+        .errors
+        .iter()
+        .any(|new| !old.iter().any(|old| old.kind == new.kind))
 }
 
 /// The names in `query`, in the order they are written.
@@ -384,10 +394,19 @@ fn alternatives(query: &str, list: List, group: &[Now<'_>], expected: &mut Vec<F
             start += part.len() + 1;
             expected.extend(key.and_then(|key| key.finds));
             expected.extend(now.and_then(|now| now.finds));
-            match now.and_then(|now| now.renamed.as_deref()) {
-                Some(renamed) if needs_quotes(renamed) => format!("{prefix}{}", quoted(renamed)),
-                Some(renamed) => format!("{prefix}{renamed}"),
-                None => format!("{prefix}{part}"),
+            // Alone after the colon, a part that stays may need quotes it did not in
+            // the list; its `..` is a range, which quotes would take from it.
+            let (text, quote) = match now.and_then(|now| now.renamed.as_deref()) {
+                Some(renamed) => (renamed, needs_quotes(renamed)),
+                None => (
+                    part,
+                    !part.is_empty() && hoard_query::needs_quotes_as_value(part),
+                ),
+            };
+            if quote {
+                format!("{prefix}{}", quoted(text))
+            } else {
+                format!("{prefix}{text}")
             }
         })
         .collect();

@@ -100,27 +100,11 @@ Owner, 2026-12-28:
 
 ## State
 
-Built in 692e4ead, pushed. The orchestrator read the diff against the plan: every check has a
-test, scope and documents match. Reviewed once on the large model, 2026-12-29 (not to be
-repeated); its findings are below, open.
+Built in 692e4ead. Reviewed once on the large model, 2026-12-29 (not to be repeated); its
+five findings are fixed, each defect's test seen red before its fix. The `query_names`,
+`tags`, `collections` and `fields` test files, the lib tests for tags and search, clippy
+for `hoard-server` and `cargo fmt --check` pass locally.
 
 ## Next step
 
-Fix the review's findings, test-first, in the slice's own files:
-
-1. `search/names.rs`, `alternatives`: a part that was not renamed is written bare, though
-   alone after the colon it may need quotes. Choices `calm`, `>x`; `mood:calm,>x`; `calm`
-   renamed `very calm` must give `(mood:"very calm" or mood:">x")`; the same for `in:a,<b`.
-2. `search/names.rs`, `follow`: the check before storing ignores syntax errors. 32 `(` round
-   `mood:calm,wild` with `calm` renamed `very calm` stores a text that is `too_deep`. A
-   rewrite with a syntax error the old text did not have is not stored: the old text stays
-   and the warning is logged.
-3. `tags.rs`, `word_match`: a match holds with its accents only when what follows the prefix
-   in the folded name is not a mark. Tags `x` and `x` + U+0304, or `i` and `İ`, the accented
-   one with an item: typing `x` or `i` must answer the plain one first.
-4. Tests: the run of `Pokemon` for `pokémon`; a tag renamed to one of its own aliases is
-   followed; a choice removed, and a type changed, in the request that renames.
-5. `a_query_given_with_a_rename_is_stored_and_then_followed` shows only that the query is
-   stored (the collection renamed is smart, so no query names it): give it a true name, and
-   take "a `query` given with them included" out of server.md's `PATCH` row and the comment
-   in `collections::change`.
+The orchestrator pushes and reads CI, then closes the slice.

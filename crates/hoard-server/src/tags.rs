@@ -429,7 +429,11 @@ fn word_match(folded: &str, base_text: &str, typed: &str) -> Option<(bool, bool)
     for (at, c) in folded.char_indices() {
         let starts_word = previous.is_none_or(|p| !in_word(p));
         if starts_word && base(&folded[at..]).starts_with(base_text) {
-            let found = (previous.is_some(), !folded[at..].starts_with(typed));
+            // With the accents typed: no mark follows that the text does not have.
+            let accented = folded[at..]
+                .strip_prefix(typed)
+                .is_some_and(|rest| !rest.starts_with(is_mark));
+            let found = (previous.is_some(), !accented);
             if best.is_none_or(|best| found < best) {
                 best = Some(found);
             }

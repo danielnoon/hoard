@@ -428,7 +428,7 @@ async fn a_query_that_would_grow_too_long_is_left_as_it_was() {
 }
 
 #[tokio::test]
-async fn a_query_given_with_a_rename_is_stored_and_then_followed() {
+async fn a_query_given_with_a_new_name_is_stored() {
     let server = TestServer::start().await;
     tag(&server, "cat").await;
     tag(&server, "dog").await;
@@ -477,6 +477,108 @@ async fn a_list_is_rewritten_whole_with_its_new_key_and_of_paths_too() {
         "(in:a or in:\"b,c\")",
         &["calm", "other"],
     );
+}
+
+#[tokio::test]
+async fn a_value_left_in_a_rewritten_list_is_quoted_when_it_needs_it_alone() {
+    let server = TestServer::start().await;
+    let (field, ids) = choice_field(&server, "mood", &["calm", ">x"]).await;
+    let calm = tagged(&server, "calm", &[]).await;
+    set(&server, calm, "mood", "calm").await;
+    let other = tagged(&server, "other", &[]).await;
+    set(&server, other, "mood", ">x").await;
+    let a = folder(&server, "a", None).await;
+    let b = folder(&server, "<b", None).await;
+    file(&server, a, calm).await;
+    file(&server, b, other).await;
+    let c = smart(&server, "S", "mood:calm,>x").await;
+    let d = smart(&server, "T", "in:a,<b").await;
+    patch(
+        &server,
+        &format!("/api/fields/{field}"),
+        json!({"rename_choices": [{"id": ids[0], "name": "very calm"}]}),
+    )
+    .await;
+    assert_follows(
+        read(&server, c).await,
+        "(mood:\"very calm\" or mood:\">x\")",
+        &["calm", "other"],
+    );
+    patch(
+        &server,
+        &format!("/api/collections/{a}"),
+        json!({"name": "very a"}),
+    )
+    .await;
+    assert_follows(
+        read(&server, d).await,
+        "(in:\"very a\" or in:\"<b\")",
+        &["calm", "other"],
+    );
+}
+
+#[tokio::test]
+async fn a_rewrite_that_would_nest_too_deep_is_not_stored() {
+    let server = TestServer::start().await;
+    let (field, ids) = choice_field(&server, "mood", &["calm", "wild"]).await;
+    let deep = format!("{}mood:calm,wild{}", "(".repeat(32), ")".repeat(32));
+    let c = smart(&server, "S", &deep).await;
+    patch(
+        &server,
+        &format!("/api/fields/{field}"),
+        json!({"rename_choices": [{"id": ids[0], "name": "very calm"}]}),
+    )
+    .await;
+    assert_eq!(query(&server, c).await, deep);
+}
+
+#[tokio::test]
+async fn a_tag_renamed_to_one_of_its_own_aliases_is_followed() {
+    let server = TestServer::start().await;
+    let cat = tag(&server, "cat").await;
+    patch(
+        &server,
+        &format!("/api/tags/{cat}"),
+        json!({"add_aliases": ["kitty"]}),
+    )
+    .await;
+    tagged(&server, "one", &["cat"]).await;
+    let c = smart(&server, "S", "cat").await;
+    patch(
+        &server,
+        &format!("/api/tags/{cat}"),
+        json!({"name": "kitty"}),
+    )
+    .await;
+    assert_follows(read(&server, c).await, "kitty", &["one"]);
+}
+
+#[tokio::test]
+async fn a_choice_removed_in_the_request_that_renames_another_stays() {
+    let server = TestServer::start().await;
+    let (field, ids) = choice_field(&server, "mood", &["calm", "wild"]).await;
+    let c = smart(&server, "S", "mood:calm or mood:wild").await;
+    patch(
+        &server,
+        &format!("/api/fields/{field}"),
+        json!({"remove_choices": [ids[1]], "rename_choices": [{"id": ids[0], "name": "serene"}]}),
+    )
+    .await;
+    assert_eq!(query(&server, c).await, "mood:serene or mood:wild");
+}
+
+#[tokio::test]
+async fn a_type_changed_in_the_request_that_renames_leaves_the_choices_named() {
+    let server = TestServer::start().await;
+    let (field, ids) = choice_field(&server, "mood", &["calm"]).await;
+    let c = smart(&server, "S", "mood:calm").await;
+    patch(
+        &server,
+        &format!("/api/fields/{field}"),
+        json!({"key": "feel", "type": "text", "rename_choices": [{"id": ids[0], "name": "serene"}]}),
+    )
+    .await;
+    assert_eq!(query(&server, c).await, "feel:calm");
 }
 
 async fn next_type(stream: &mut EventStream) -> String {

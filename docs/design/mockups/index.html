@@ -593,20 +593,122 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>Whether the library is shared and at which address; the row opens Share With Other Devices.</li>
   <li>When the system refuses background running, both switches are off and unavailable and a note says where that is decided and what it means.</li></ol>
 </section>
-<section><h3>GNOME, M3 (coarse): filling and arranging collections<small>gnome/m3-collections.html</small></h3>
-<div class="pic"><img src="gnome/m3-collections.png" alt="GNOME, M3 (coarse): filling and arranging collections" loading="lazy"></div>
-<ol><li>The plus on the Collections heading makes a top-level collection. It is in the app from M2.</li>
-  <li>New Collection in the add button's menu, also from M2, makes one inside the collection being shown, or at the top level from anywhere else. M3 adds Add From an Address above it.</li>
-  <li>Items dragged from a grid, one or the whole selection, are filed into the collection they are dropped on: a row here, or a folder tile in the content. They stay where they were as well.</li>
-  <li>The row under the pointer shows it will take the drop. Files dragged in from outside the app and dropped on a collection are added to the library and filed there. A collection dragged onto another is nested in it; dragged between rows it is reordered.</li></ol>
+<section><h3>GNOME: the Collections page<small>gnome/collections-page.html</small></h3>
+<div class="pic"><img src="gnome/collections-page.png" alt="GNOME: the Collections page" loading="lazy"></div>
+<ol><li>The sidebar's “Collections” heading leads to this page. While the page is shown no sidebar row is selected and the heading is drawn as a selected row is. The plus beside it is as before.</li>
+  <li>The row above the grid holds “Collections” at its start and the number of collections at its end.</li>
+  <li>A folder tile for each top-level regular collection, in the library's order. The page holds no items.</li>
+  <li>A smart collection has a tile too, with its own icon.</li>
+  <li>The menu of a sidebar row, opened by a right-click, a long press, Shift+F10 or the Menu key. Move Up and Move Down move the row one place among the top-level collections.</li></ol>
 </section>
-<section><h3>GNOME, M3 (coarse): the tag manager<small>gnome/m3-tags.html</small></h3>
-<div class="pic"><img src="gnome/m3-tags.png" alt="GNOME, M3 (coarse): the tag manager" loading="lazy"></div>
-<ol><li>Manage Tags, from the main menu. It shows the tag tree and nothing else: no items. Shown to those who can create tags.</li>
-  <li>A new tag, at the top level or under the tag selected. Search narrows the tree by name or alias.</li>
-  <li>A tag, its other names, and how many items carry it. A tag nobody uses is seen here and nowhere else.</li>
-  <li>For an admin: Rename, Add Another Name, Merge Into, Delete. Show Items goes to the tag as a place.</li>
-  <li>For an admin: a tag dragged onto another moves under it, with everything beneath it.</li></ol>
+<section><h3>GNOME: dragging onto collections<small>gnome/collections-drag.html</small></h3>
+<div class="pic"><img src="gnome/collections-drag.png" alt="GNOME: dragging onto collections" loading="lazy"></div>
+<ol><li>The picture under the pointer: up to three of the dragged items, stacked, with their count.</li>
+  <li>A regular collection's sidebar row takes the drop and is drawn with a ring. The rows and tile marked 2 to 4 are all drawn ringed here, but only the one under the pointer is.</li>
+  <li>A collection's folder tile takes the drop too. It is dimmed because items are selected.</li>
+  <li>The Trash's row takes the items as well, and moves them to the Trash.</li>
+  <li>After an add the selection stays, and the toast says what was done and has Undo.</li>
+  <li>With Shift held, items dragged out of a collection's own grid are moved. The mode ends and the toast has Undo.</li>
+  <li>While files from outside the app are dragged over a regular collection, a bar at the foot of the content says where they will go.</li></ol>
+</section>
+<section><h3>GNOME: reordering a collection by hand<small>gnome/collections-reorder.html</small></h3>
+<div class="pic"><img src="gnome/collections-reorder.png" alt="GNOME: reordering a collection by hand" loading="lazy"></div>
+<ol><li>In a collection shown in its own order, a bar in the gap shows where the drop would land.</li>
+  <li>The picture of the dragged items. The selected tiles move together and keep their order.</li>
+  <li>A drop that reorders is followed by “Order changed” with Undo. A key or a menu entry says nothing.</li>
+  <li>The menu of a tile that is not selected has Add to Collection… and, in a collection in its own order, Remove From Collection, Move to Start and Move to End.</li></ol>
+</section>
+<section><h3>GNOME: the chooser of collections<small>gnome/collections-chooser.html</small></h3>
+<div class="pic"><img src="gnome/collections-chooser.png" alt="GNOME: the chooser of collections" loading="lazy"></div>
+<ol><li>The search entry, where the focus starts. Typing narrows the tree to the collections whose name holds what is typed.</li>
+  <li>The regular collections as a tree. A row with collections inside it has an expander.</li>
+  <li>One row is picked. The button in the header is unavailable until one is.</li>
+  <li>New Collection… makes a collection without leaving the dialog, then picks it.</li>
+  <li>Add files every selected item into the picked collection.</li>
+  <li>Move To… has a first row, Top Level.</li>
+  <li>The present parent is shown dimmed and cannot be picked. The collection being moved, and everything inside it, is left out.</li></ol>
+</section>
+<section><h3>GNOME: renaming, moving and deleting a collection<small>gnome/collections-dialogs.html</small></h3>
+<div class="pic"><img src="gnome/collections-dialogs.png" alt="GNOME: renaming, moving and deleting a collection" loading="lazy"></div>
+<ol><li>Rename, with the present name in the entry and selected. Rename is unavailable while the name is empty, only spaces or unchanged.</li>
+  <li>Delete… asks first. Cancel is the default and Escape's answer. There is no Undo and no toast afterwards.</li>
+  <li>The last part of the path bar is a button with the collection's menu: Rename…, Move To…, New Collection Inside… and Delete….</li>
+  <li>A moved collection gets a toast with Undo, for five seconds.</li></ol>
+</section>
+<section><h3>GNOME: selecting collections and items<small>gnome/collections-select.html</small></h3>
+<div class="pic"><img src="gnome/collections-select.png" alt="GNOME: selecting collections and items" loading="lazy"></div>
+<ol><li>A selected folder tile shows the mark and the ring an item's tile does.</li>
+  <li>The header's title counts collections.</li>
+  <li>A selection holds items or collections, never both. While collections are selected the items are dimmed and take no click.</li>
+  <li>The action bar for collections: Move To… at the start and Delete… at the end.</li>
+  <li>Add to Collection…, at the start of the action bar over items.</li>
+  <li>Remove From Collection, in a regular collection's grid. It takes the items out at once and ends the mode.</li>
+  <li>After an add the selection stays, and the toast has Undo.</li></ol>
+</section>
+<section><h3>GNOME: filing an item from its details<small>gnome/collections-details.html</small></h3>
+<div class="pic"><img src="gnome/collections-details.png" alt="GNOME: filing an item from its details" loading="lazy"></div>
+<ol><li>The plus, first in the Collections section, opens the popover.</li>
+  <li>A chip for each regular collection the item is in, by its path. The path goes to the collection, and the × takes the item out of it at once.</li>
+  <li>The tree of regular collections under a search field, with a tick on each the item is in. A click files the item there or takes it out, and the popover stays open.</li></ol>
+</section>
+<section><h3>GNOME: collections in a narrow window<small>gnome/collections-narrow.html</small></h3>
+<div class="pic"><img src="gnome/collections-narrow.png" alt="GNOME: collections in a narrow window" loading="lazy"></div>
+<ol><li>At 360 px the Collections page has two folder tiles to a row, under a header with the place's name. The sidebar button slides the sidebar in, and its heading leads here.</li>
+  <li>Over items the action bar holds icons: Add to Collection…, Remove From Collection, then Move to Trash, Details and More Actions.</li>
+  <li>The chooser is a sheet from the bottom.</li></ol>
+</section>
+<section><h3>GNOME: the tag manager<small>gnome/tags-manager.html</small></h3>
+<div class="pic"><img src="gnome/tags-manager.png" alt="GNOME: the tag manager" loading="lazy"></div>
+<ol><li>The header: the title “Manage Tags”, New Tag (Ctrl+N) at its start and the Search Tags toggle (Ctrl+F) at its end. There is no add button, Select Items or View Options: the page has no items.</li>
+  <li>The whole tag tree, in name order. A row with tags inside it has an expander; Right opens it and Left closes it.</li>
+  <li>A tag's other names, dimmed after its name. At the row's end, the number of items carrying it or a tag beneath it, and the Tag Menu button.</li>
+  <li>Ctrl+F, the header's button or typing in the tree shows the search bar, “Search tags”. The tree becomes the matching tags, flat, each with its path dimmed beneath its name; a matched other name stands in place of the list of them all.</li>
+  <li>A menu opened on a selected row acts on every selected row; with several it holds Move To…, Merge Into… and Delete… alone. Drawn beside it: the menu of one row, for someone who may manage tags.</li></ol>
+</section>
+<section><h3>GNOME: making, editing, merging and deleting a tag<small>gnome/tags-dialogs.html</small></h3>
+<div class="pic"><img src="gnome/tags-dialogs.png" alt="GNOME: making, editing, merging and deleting a tag" loading="lazy"></div>
+<ol><li>New Tag says where the tag will be: here inside “hand”, in “anatomy”. Create is unavailable while the name is empty or only spaces.</li>
+  <li>Edit Tag holds the name and the other names, each with Remove; the last row adds one, with Enter or its apply button. Nothing is saved until Save, which is unavailable while nothing differs.</li>
+  <li>A name another tag has is refused when Save is pressed: the row takes the error style, the reason is under it, and a flat button offers the merge.</li>
+  <li>The merge asks first. Cancel is the default and Escape's answer; there is no Undo.</li>
+  <li>Delete… asks first, saying what happens to the items and to the tags inside. A tag that no item carries and that holds no tags is deleted without the question.</li></ol>
+</section>
+<section><h3>GNOME: moving a tag<small>gnome/tags-move.html</small></h3>
+<div class="pic"><img src="gnome/tags-move.png" alt="GNOME: moving a tag" loading="lazy"></div>
+<ol><li>Move To… opens the chooser of tags: Cancel, the title and a suggested Move, a search entry, “Search tags”, where the focus starts, and the tree under a first row, Top Level. The tag being moved and every tag beneath it are left out.</li>
+  <li>The present parent is dimmed and cannot be picked.</li>
+  <li>A dragged row is a tag icon and the name on a card. The tag it would move inside is ringed. The tag itself, the tags beneath it and its parent are no targets.</li>
+  <li>While a tag is dragged, the strip “Move to Top Level” shows above the tree.</li></ol>
+</section>
+<section><h3>GNOME: a tag&#x27;s menu on its tile and on the path bar<small>gnome/tags-place.html</small></h3>
+<div class="pic"><img src="gnome/tags-place.png" alt="GNOME: a tag&#x27;s menu on its tile and on the path bar" loading="lazy"></div>
+<ol><li>The menu of a tag's folder tile, for someone who may manage tags: Open, New Tag Inside…, Rename…, Other Names…, Move To…, Merge Into…, and Delete… in a section of its own.</li>
+  <li>The path bar's last part is a flat button with the tag's name and a down arrow, tooltip “Tag Menu”. It opens the same menu without Open.</li></ol>
+</section>
+<section><h3>GNOME: tags in a narrow window<small>gnome/tags-narrow.html</small></h3>
+<div class="pic"><img src="gnome/tags-narrow.png" alt="GNOME: tags in a narrow window" loading="lazy"></div>
+<ol><li>At 360 px the manager fills the window. A row is 56 px high, with the other names on a second line; the count and the menu button stay at its end. A long press on a row opens its menu; one tag is acted on at a time.</li>
+  <li>The chooser, like the dialogs, is a sheet from the bottom.</li></ol>
+</section>
+<section><h3>GNOME: suggested values in a search<small>gnome/search-values.html</small></h3>
+<div class="pic"><img src="gnome/search-values.png" alt="GNOME: suggested values in a search" loading="lazy"></div>
+<ol><li><code>is:</code> lists the values it takes under the heading “Is”, each with a dimmed gloss. The same list serves every key whose values the library knows.</li>
+  <li>A single-choice field lists its choices under the field's name, in the order the choices were given, not by name. Tab, a click or Enter writes the value, quoted where it needs it, and a space.</li>
+  <li><code>in:</code> lists regular collections, with the collections above each dimmed after its name. A match at any level of the path counts, and the typed part is in bold. Completing writes the whole path.</li></ol>
+</section>
+<section><h3>GNOME: saving a search, and changing a saved one<small>gnome/search-save.html</small></h3>
+<div class="pic"><img src="gnome/search-save.png" alt="GNOME: saving a search, and changing a saved one" loading="lazy"></div>
+<ol><li>Save as Collection… is a flat button at the end of the line above the results, before the order. It is there for someone who may make collections.</li>
+  <li>The Save Search dialog. Name starts empty and focused, and Save is unavailable until it holds more than spaces. Inside starts at Top Level and opens the chooser's list. Keeps Updating makes a smart collection; These Results Only makes a regular one of the items found now.</li>
+  <li>What is saved, shown before anything is: the query with the place it was scoped to written into it, and the order. Parentheses appear only where the typed query needs them.</li>
+  <li>Changing a saved search: the saved query is in the entry, with no scope switch, and the results follow it. The line above them names the collection being edited, then the count.</li>
+  <li>Cancel and Save take the order's place. Save is unavailable until the query or the order differs from what is saved, as here, just after Edit Search….</li></ol>
+</section>
+<section><h3>GNOME: searching the Trash<small>gnome/search-trash.html</small></h3>
+<div class="pic"><img src="gnome/search-trash.png" alt="GNOME: searching the Trash" loading="lazy"></div>
+<ol><li>The Trash has the search entry like any place. It looks in the Trash alone, so there is no scope switch.</li>
+  <li>The line above the results replaces the Trash's own row: how many results are in the Trash, and the order, most recently trashed first to begin with. Neither Empty Trash nor Save as Collection… is offered.</li>
+  <li>The results are the Trash's tiles: they open in its viewer, and selecting them offers Restore and, for an admin, Delete Permanently….</li></ol>
 </section>
 <h2 id="android">Android</h2>
 <section class="phone"><h3>Android: pairing with a library<small>android/pairing.html</small></h3>

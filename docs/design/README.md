@@ -39,7 +39,9 @@ mockups of the key screens, approved by the owner
 share is [interaction.md](interaction.md), approved on 2026-12-08; the GNOME app's
 screens are [gnome-screens.md](gnome-screens.md), approved on 2026-12-08, with its
 [selection](gnome-screens.md#selecting) and
-[its details](gnome-screens.md#the-details-of-a-selection) approved on 2026-12-28 and
+[its details](gnome-screens.md#the-details-of-a-selection) approved on 2026-12-28, its
+[collections](gnome-screens.md#collections), [tags](gnome-screens.md#tags) and
+[what M3 adds to search](gnome-screens.md#suggested-values) on 2026-12-28,
 [an item's pages](gnome-screens.md#an-items-pages), [versions](gnome-screens.md#versions)
 and [attachments](gnome-screens.md#attachments) approved on 2026-12-28 and
 [its editor](gnome-screens.md#editing-a-picture) approved on 2026-12-28, and the
@@ -65,10 +67,8 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 | Question | Where it blocks |
 |---|---|
 | What of the GNOME screens nobody has seen with the real widgets, and the grid measurements of issue #204 | Not scheduled ([gnome-screens.md](gnome-screens.md#not-confirmed)) |
-| What merging two tags does, and whether it is built (issue #67) | `design-gnome-tags`, M3 ([data-model.md](data-model.md#tags)) |
 | Add-by-URL fetch limits (size, private addresses) | `design-gnome-moving-in`, M3 ([server.md](server.md#ingest)) |
 | A tailnet subnet router in front of a LAN address, and Android 16, observed on a phone | Not scheduled ([not observed](android.md#observed-on-the-owners-phone), issue #14) |
-| Whether the Trash can be searched, and by which query key | `design-gnome-search-building`, M3 ([interaction.md](interaction.md#search)) |
 | Whether the C# bindings, a grid of 100k items, playback of the whole set and the Store's certification hold on Windows | The four Windows spikes, M3 ([windows.md](windows.md#open)) |
 | Which networks the Windows firewall rules cover | `spike-windows-package`, M3 ([windows.md](windows.md#open)) |
 | What happens when an app and a library are of different versions, now that the Store updates a friend's app by itself and the Flatpak remote updates a desktop's library ahead of the phone's app | Not scheduled; before the first release to friends ([windows.md](windows.md#open), [tooling.md](tooling.md#the-flatpak-remote)) |

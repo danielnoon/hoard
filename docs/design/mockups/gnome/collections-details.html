@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: filing an item from its details</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.toast .x { width: 30px; height: 30px; display: grid; place-items: center; opacity: .8; }
+.toast .x i[data-i] { width: 12px; height: 12px; }
+.mark { position: absolute; left: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 2px rgba(255,255,255,.92); display: grid; place-items: center; color: #fff; }
+.mark.on { background: var(--accent-bg); box-shadow: 0 0 0 2px #fff; }
+.mark i[data-i] { width: 14px; height: 14px; }
+.tile.folder .mark i[data-i] { width: 14px; height: 14px; opacity: 1; }
+.tile.sel { outline: 2px solid var(--accent-bg); outline-offset: -2px; }
+.tile.folder { padding: 8px 4px; }
+.tile.folder.off > *:not(.mark) { opacity: .5; }
+.tile.off { opacity: .5; }
+.actionbar { flex: none; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--headerbar-bg); box-shadow: 0 -1px var(--border); z-index: 2; }
+.actionbar .btn { background: var(--fill); }
+.actionbar .btn.destructive { background: var(--destructive); }
+.hbtn { display: inline-block; margin: -3px 0 -3px -10px; padding: 3px 10px; border-radius: 9px; color: var(--dim); }
+.hbtn.on { background: var(--fill-hover); color: var(--fg); }
+.ringed { box-shadow: 0 0 0 2px var(--accent-bg) inset; }
+.srow.ringed { background: color-mix(in srgb, var(--accent-bg) 14%, transparent); }
+.arow.s { min-height: 40px; padding: 6px 12px; }
+.arow .t.cap small { margin-bottom: 1px; }
+.chip .x { width: 10px; height: 10px; opacity: .6; margin-left: 2px; }
+.arow .t.cap { font: inherit; color: inherit; margin: 0; }
+.chip.plus { padding: 0 7px; background: var(--fill-hover); }
+.stars { letter-spacing: 3px; font-size: 16px; }
+.drop { width: 12px; height: 12px; opacity: .6; margin-left: 6px; vertical-align: -1px; }
+.bar { position: absolute; right: 3px; top: 60px; width: 4px; height: 430px; border-radius: 99px; background: rgba(255,255,255,.22); }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="78">
+<div class="stage">
+<div class="mock win dark" style="width:1200px;height:760px;background:#111;position:relative">
+  <div class="content" style="background:#111">
+    <div class="body" style="display:grid;place-items:center">
+      <div class="media" style="--h:28;width:640px;height:640px"><i data-i="image"></i></div>
+      <div class="headerbar" style="position:absolute;left:0;right:0;top:0;background:linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0));height:64px;align-items:flex-start;padding-top:6px">
+        <span class="btn"><i data-i="left"></i></span>
+        <span class="title" style="padding-top:5px">Red panda, study 3<small>12 of 1,204</small></span>
+        <span class="btn active"><i data-i="sidebar-end"></i></span>
+        <span class="btn"><i data-i="more-v"></i></span>
+      </div>
+      <span class="btn osd circular" style="position:absolute;left:18px;top:50%;width:44px;height:44px"><i data-i="left"></i></span>
+      <span class="btn osd circular" style="position:absolute;right:18px;top:50%;width:44px;height:44px"><i data-i="right"></i></span>
+    </div>
+  </div>
+  <div class="pane" style="width:320px;background:#2a2a2e;position:relative;overflow:hidden">
+    <div class="headerbar"><span class="title">Details</span><div class="winctl"><b><i data-i="close"></i></b></div></div>
+    <div style="padding:4px 14px 14px;display:flex;flex-direction:column;gap:16px;overflow:hidden">
+      <div class="boxed">
+        <div class="arow s"><span class="t cap"><small>Title</small>Red panda, study 3</span></div>
+        <div class="arow s"><span class="t cap"><small>Description</small>Gesture study from the zoo trip, ink and wash.</span></div>
+      </div>
+      <div class="group"><h5>Tags</h5><div class="boxed" style="padding:9px;min-height:44px"><div class="chips"><span class="chip"><i data-i="tag"></i>red panda<i data-i="close" class="x"></i></span><span class="chip"><i data-i="tag"></i>sketch<i data-i="close" class="x"></i></span><span class="chip"><i data-i="tag"></i>ink<i data-i="close" class="x"></i></span><span class="chip"><i data-i="tag"></i>artist: self<i data-i="close" class="x"></i></span></div></div></div>
+      <div class="group"><h5>Collections</h5><div class="chips"><span class="chip plus"><i data-i="plus"></i></span><span class="chip"><i data-i="collection"></i>Reference › Hands<i data-i="close" class="x"></i></span><span class="chip"><i data-i="collection"></i>Wallpapers<i data-i="close" class="x"></i></span></div></div>
+      <div class="group"><h5>Fields</h5><div class="boxed">
+        <div class="arow s"><span class="t">Rating</span><span class="stars">★★★★☆</span></div>
+        <div class="arow s"><span class="t dim">Artist</span></div>
+        <div class="arow s"><span class="t cap"><small>Source</small>https://example.org/red-panda</span><i data-i="link" style="opacity:.7"></i></div>
+        <div class="arow s"><span class="t">Created</span><span>14 Mar 2026</span></div>
+        <div class="arow s"><span class="t">Acquired</span><span class="dim">Not Set</span></div>
+        <div class="arow s"><span class="t">Medium</span><span>Ink<i data-i="down" class="drop"></i></span></div>
+        <div class="arow s"><span class="t">Printed</span><span>Not Set<i data-i="down" class="drop"></i></span></div>
+        <div class="arow s"><span class="t cap"><small>Added</small>2 Dec 2026, Daniel</span></div>
+        <div class="arow s"><span class="t cap"><small>Changed</small>16 Dec 2026, Daniel</span></div>
+      </div></div>
+      <div class="group"><h5>File</h5><div class="boxed"><div class="arow s"><span class="t cap"><small>Kind</small>Image, PNG</span></div></div></div>
+    </div>
+    <div class="bar"></div>
+  </div><div class="popover" style="left:890px;top:428px;width:300px"><div class="entry focus" style="margin-bottom:6px"><i data-i="search"></i><span class="placeholder">Search collections</span></div><div class="menu-item" style="padding-left:10px"><i data-i="down" style="width:12px;height:12px;opacity:.6"></i><i data-i="collection"></i>Reference</div><div class="menu-item" style="padding-left:32px"><i data-i="right" style="width:12px;height:12px;opacity:.6"></i><i data-i="collection"></i>Anatomy</div><div class="menu-item hover" style="padding-left:32px"><span style="width:12px;flex:none"></span><i data-i="collection"></i>Hands<span style="margin-left:auto"><i data-i="check"></i></span></div><div class="menu-item" style="padding-left:32px"><span style="width:12px;flex:none"></span><i data-i="collection"></i>Poses</div><div class="menu-item" style="padding-left:10px"><span style="width:12px;flex:none"></span><i data-i="collection"></i>Wallpapers<span style="margin-left:auto"><i data-i="check"></i></span></div><div class="menu-item" style="padding-left:10px"><span style="width:12px;flex:none"></span><i data-i="collection"></i>Memes</div><div class="menu-item" style="padding-left:10px"><i data-i="right" style="width:12px;height:12px;opacity:.6"></i><i data-i="collection"></i>Clips</div></div><b class="co" style="left:876px;top:356px">1</b><b class="co" style="left:1110px;top:356px">2</b><b class="co" style="left:1178px;top:418px">3</b></div>
+</div>
+<ol class="notes">
+  <li>The plus, first in the Collections section, opens the popover.</li>
+  <li>A chip for each regular collection the item is in, by its path. The path goes to the collection, and the × takes the item out of it at once.</li>
+  <li>The tree of regular collections under a search field, with a tick on each the item is in. A click files the item there or takes it out, and the popover stays open.</li>
+</ol>
+</body>
+</html>

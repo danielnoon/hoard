@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: a tag's menu on its tile and on the path bar</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.clamp { max-width: 800px; margin: 0 auto; }
+.trow { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; white-space: nowrap; }
+.trow + .trow { border-top: 1px solid var(--border); }
+.trow .e { width: 12px; height: 12px; flex: none; opacity: .6; }
+.trow .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.trow .n small { margin-left: 10px; font-size: 13px; color: var(--dim); }
+.trow .n .under { display: block; margin: 0; font-size: 12.5px; }
+.trow .v { color: var(--dim); font-variant-numeric: tabular-nums; }
+.trow .mb { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; flex: none; }
+.trow .mb i[data-i] { opacity: .65; }
+.trow .mb.on { background: var(--fill-hover); }
+.trow.sel { background: color-mix(in srgb, var(--accent-bg) 22%, transparent); }
+.trow.drop { box-shadow: inset 0 0 0 2px var(--accent-bg); border-radius: 6px; background: color-mix(in srgb, var(--accent-bg) 10%, transparent); }
+.trow.tall { height: 56px; }
+.tree { flex: 1; padding: 0 10px; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: hidden; }
+.tree .menu-item { flex: none; height: 34px; gap: 8px; }
+.tree .menu-item .e { width: 12px; height: 12px; flex: none; opacity: .6; }
+.tree .menu-item.pick { background: color-mix(in srgb, var(--accent-bg) 26%, transparent); }
+.tree .menu-item.no { opacity: .4; }
+.alert { width: 380px; padding: 26px 24px 20px; gap: 10px; text-align: center; }
+.alert h4 { margin: 0; font-size: 19px; font-weight: 800; }
+.alert .resp { display: flex; gap: 10px; margin-top: 14px; }
+.alert .resp .btn { flex: 1; height: 38px; }
+.hl { background: color-mix(in srgb, var(--accent-bg) 40%, transparent); }
+.pathbar .mbtn { display: inline-flex; align-items: center; gap: 6px; background: var(--fill); color: var(--fg); }
+.pathbar .mbtn i[data-i] { opacity: .75; }
+.scrim.bottom { align-items: end; }
+.win.sm .headerbar .btn { flex: none; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="83">
+<div class="stage">
+<div class="mock win" style="width:1200px;height:720px"><div class="sidebar"><div class="headerbar"><span class="title">Hoard</span><span class="btn "><i data-i="menu"></i></span></div><div class="side-list"><div class="srow"><i data-i="library"></i><span class="label">All</span></div><div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span><span class="pillcount">128</span></div><div class="srow selected"><i data-i="tag"></i><span class="label">Tags</span></div><div class="srow"><i data-i="trash"></i><span class="label">Trash</span></div><h6>Collections<span class="spacer"></span><i data-i="plus" style="width:14px;height:14px;margin-right:-6px"></i></h6><div class="srow"><i data-i="collection"></i><span class="label">Reference</span></div><div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div><div class="srow"><i data-i="collection"></i><span class="label">Memes</span></div><div class="srow"><i data-i="collection"></i><span class="label">Clips</span></div><div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div><div class="srow"><i data-i="smart"></i><span class="label">Added this month</span></div></div></div><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><div class="center"><div class="entry" style="width:420px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><span class="btn "><i data-i="select-mode"></i></span><span class="btn "><i data-i="sort"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:6px 18px 18px"><div class="line"><div class="pathbar" style="margin-left:-7px"><span>Tags</span><i data-i="right"></i><span class="mbtn">anatomy<i data-i="down"></i></span></div><span style="flex:1"></span><span class="dim">5 tags, 1,320 items</span></div><div class="grid" style="--cols:6;--gap:12px" data-tiles="13" data-seed="5"><div class="tile folder"><i data-i="tag"></i><span>hand</span><small>214 items</small></div><div class="tile folder"><i data-i="tag"></i><span>head</span><small>310 items</small></div><div class="tile folder"><i data-i="tag"></i><span>sketch</span><small>412 items</small></div><div class="tile folder"><i data-i="tag"></i><span>sketchs</span><small>214 items</small></div><div class="tile folder"><i data-i="tag"></i><span>torso</span><small>96 items</small></div></div></div></div><div class="popover" style="left:840px;top:224px;width:224px"><div class="menu-item ">Open</div><div class="menu-item ">New Tag Inside…</div><div class="menu-item ">Rename…<span class="accel">F2</span></div><div class="menu-item ">Other Names…</div><div class="menu-item ">Move To…</div><div class="menu-item ">Merge Into…</div><div class="menu-sep"></div><div class="menu-item ">Delete…<span class="accel">Delete</span></div></div><b class="co" style="left:1052px;top:214px">1</b><b class="co" style="left:436px;top:62px">2</b></div>
+</div>
+<ol class="notes">
+  <li>The menu of a tag's folder tile, for someone who may manage tags: Open, New Tag Inside…, Rename…, Other Names…, Move To…, Merge Into…, and Delete… in a section of its own.</li>
+  <li>The path bar's last part is a flat button with the tag's name and a down arrow, tooltip “Tag Menu”. It opens the same menu without Open.</li>
+</ol>
+</body>
+</html>

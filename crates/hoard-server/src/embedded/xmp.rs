@@ -12,6 +12,7 @@ const DC: &str = "http://purl.org/dc/elements/1.1/";
 const BASIC: &str = "http://ns.adobe.com/xap/1.0/";
 const PHOTOSHOP: &str = "http://ns.adobe.com/photoshop/1.0/";
 const EXIF: &str = "http://ns.adobe.com/exif/1.0/";
+const NOTE: &str = "http://ns.adobe.com/xmp/note/";
 const XML: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// The most nodes a packet may have.
@@ -41,6 +42,24 @@ pub(super) struct Xmp {
     pub taken: [Option<String>; 2],
     /// When the file was made, by a camera or by photo software.
     pub created: Option<String>,
+    /// The GUID of the extended packet that goes with this one.
+    pub extended: Option<String>,
+}
+
+impl Xmp {
+    /// What this packet says, with what it lacks from `other`, and its keywords first.
+    pub(super) fn filled_by(mut self, other: Xmp) -> Xmp {
+        self.title = self.title.or(other.title);
+        self.description = self.description.or(other.description);
+        self.artist = self.artist.or(other.artist);
+        self.keywords.extend(other.keywords);
+        self.rating = self.rating.or(other.rating);
+        let [original, content] = other.taken;
+        self.taken[0] = self.taken[0].take().or(original);
+        self.taken[1] = self.taken[1].take().or(content);
+        self.created = self.created.or(other.created);
+        self
+    }
 }
 
 /// Reads a packet; `None` when it is not one, or holds more than any picture's does.
@@ -77,6 +96,7 @@ pub(super) fn parse(packet: &[u8]) -> Option<Xmp> {
             only(PHOTOSHOP, "DateCreated"),
         ],
         created: only(BASIC, "CreateDate"),
+        extended: only(NOTE, "HasExtendedXMP"),
     })
 }
 

@@ -341,7 +341,10 @@ mod tests {
                 b"DESCRIPTION=Second",
             ];
             assert_eq!(found(&file(&comments)).as_deref(), Some("By the sea"));
-            assert_eq!(found(&file(&[b"COMMENT=No", b"DESCRIPTIONS=No", b"X"])), None);
+            assert_eq!(
+                found(&file(&[b"COMMENT=No", b"DESCRIPTIONS=No", b"X"])),
+                None
+            );
             assert_eq!(found(&file(&[])), None);
         }
     }

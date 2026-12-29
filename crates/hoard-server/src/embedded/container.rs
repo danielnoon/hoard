@@ -15,17 +15,76 @@ const MAX_PARTS: u32 = 100_000;
 /// What starts the data of a JPEG's APP1 segment that holds XMP.
 const JPEG_XMP: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 
+/// What starts the data of a JPEG's APP1 segment that holds a part of extended XMP.
+const JPEG_EXTENSION: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
+
 /// What starts the data of a JPEG's APP13 segment that holds Photoshop's resources.
 const JPEG_PHOTOSHOP: &[u8] = b"Photoshop 3.0\0";
 
 /// The Photoshop resource that holds IPTC records.
 const IPTC_RESOURCE: u64 = 0x0404;
 
+/// The usertype of an MP4's `uuid` box that holds XMP.
+const XMP_UUID: [u8; 16] = [
+    0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8, 0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC,
+];
+
+/// What starts a GIF's application extension that holds XMP, and the length of the magic
+/// trailer that ends it.
+const GIF_XMP: &[u8] = b"\x0BXMP DataXMP";
+const GIF_TRAILER: u64 = 258;
+
+/// How many sub-blocks of a GIF are walked through: each is a byte at least, and a
+/// packet's text is read as sub-blocks of its own.
+const MAX_SUB_BLOCKS: u32 = 4 << 20;
+
 /// The metadata found in a file, as it is stored there.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Packets {
     pub xmp: Option<Vec<u8>>,
     pub iptc: Option<Vec<u8>>,
+    /// The parts of a JPEG's extended XMP, of every GUID, in the file's order.
+    parts: Vec<ExtensionPart>,
+}
+
+/// A part of an extended XMP packet.
+#[derive(Debug, PartialEq, Eq)]
+struct ExtensionPart {
+    guid: [u8; 32],
+    /// The length of the whole packet, and where this part goes in it.
+    whole: u32,
+    offset: u32,
+    bytes: Vec<u8>,
+}
+
+impl Packets {
+    /// Only `xmp`, when there is one.
+    pub(super) fn of_xmp(xmp: Option<Vec<u8>>) -> Packets {
+        Packets {
+            xmp,
+            ..Packets::default()
+        }
+    }
+
+    /// The extended XMP packet of the GUID `guid`; `None` when a part of it is missing,
+    /// or it is more than a packet may have.
+    pub(super) fn extended(&self, guid: &str) -> Option<Vec<u8>> {
+        let mut parts: Vec<_> = self
+            .parts
+            .iter()
+            .filter(|part| part.guid == guid.as_bytes())
+            .collect();
+        parts.sort_by_key(|part| part.offset);
+        let whole = parts.first()?.whole;
+        let mut packet = Vec::new();
+        for part in parts {
+            if part.whole != whole || part.offset as usize != packet.len() {
+                return None;
+            }
+            packet.extend(&part.bytes);
+        }
+        (packet.len() == whole as usize).then_some(packet)
+    }
 }
 
 /// Reads the packets of a picture's file, whose format is told by its first bytes. A
@@ -40,6 +99,8 @@ pub(super) fn packets(mut file: impl Read + Seek) -> Packets {
     }
     let xmp = if head.starts_with(b"\x89PNG\r\n\x1a\n") {
         png(&mut file)
+    } else if head.starts_with(b"GIF8") {
+        gif(&mut file)
     } else if head.starts_with(b"RIFF") && head.ends_with(b"WEBP") {
         webp(&mut file)
     } else if head.get(4..8) == Some(b"ftyp") {
@@ -47,7 +108,7 @@ pub(super) fn packets(mut file: impl Read + Seek) -> Packets {
     } else {
         None
     };
-    Packets { xmp, iptc: None }
+    Packets::of_xmp(xmp)
 }
 
 /// The `N` bytes at `at`; `None` when the file ends first.
@@ -72,6 +133,8 @@ fn bytes_at(file: &mut (impl Read + Seek), at: u64, length: u64) -> Option<Vec<u
 
 fn jpeg(file: &mut (impl Read + Seek)) -> Packets {
     let mut xmp = None;
+    let mut parts = Vec::new();
+    let mut extended = 0;
     // A resource may go on from one APP13 segment to the next.
     let mut resources = Vec::new();
     let mut at = 2;
@@ -96,12 +159,20 @@ fn jpeg(file: &mut (impl Read + Seek)) -> Packets {
         if length < 2 {
             break;
         }
-        if (marker == 0xE1 && xmp.is_none()) || marker == 0xED {
+        if marker == 0xE1 || marker == 0xED {
             let Some(data) = bytes_at(file, at + 4, length - 2) else {
                 break;
             };
             if marker == 0xE1 {
-                xmp = data.strip_prefix(JPEG_XMP).map(<[u8]>::to_vec);
+                if let Some(part) = data.strip_prefix(JPEG_EXTENSION).and_then(extension_part) {
+                    // No more than one packet's parts are kept.
+                    extended += part.bytes.len() as u64;
+                    if extended <= MAX_PACKET {
+                        parts.push(part);
+                    }
+                } else if xmp.is_none() {
+                    xmp = data.strip_prefix(JPEG_XMP).map(<[u8]>::to_vec);
+                }
             } else if let Some(part) = data.strip_prefix(JPEG_PHOTOSHOP)
                 && (resources.len() + part.len()) as u64 <= MAX_PACKET
             {
@@ -113,6 +184,68 @@ fn jpeg(file: &mut (impl Read + Seek)) -> Packets {
     Packets {
         xmp,
         iptc: iptc_resource(&resources),
+        parts,
+    }
+}
+
+/// The part of extended XMP in the data of its segment, after what starts it.
+fn extension_part(data: &[u8]) -> Option<ExtensionPart> {
+    let mut bytes = Bytes(data);
+    Some(ExtensionPart {
+        guid: bytes.take(32)?.try_into().ok()?,
+        whole: u32::try_from(bytes.uint(4)?).ok()?,
+        offset: u32::try_from(bytes.uint(4)?).ok()?,
+        bytes: bytes.0.to_vec(),
+    })
+}
+
+/// A GIF's XMP is in an application extension before its first image, whole and not in
+/// sub-blocks: a trailer after it lets one that reads sub-blocks find its end.
+fn gif(file: &mut (impl Read + Seek)) -> Option<Vec<u8>> {
+    // The header, then the logical screen with its flag of a palette.
+    let [flags] = array_at::<1>(file, 10)?;
+    let palette = if flags & 0x80 == 0 {
+        0
+    } else {
+        3 << ((flags & 7) + 1)
+    };
+    let mut at = 13 + palette;
+    let mut left = MAX_SUB_BLOCKS;
+    for _ in 0..MAX_PARTS {
+        // Anything but an extension, an image among it, ends the search.
+        let [0x21, label] = array_at::<2>(file, at)? else {
+            return None;
+        };
+        at += 2;
+        let application = label == 0xFF && array_at::<12>(file, at)? == GIF_XMP;
+        if application {
+            let start = at + 12;
+            let end = sub_blocks(file, start, start + MAX_PACKET + GIF_TRAILER, &mut left)?;
+            return bytes_at(file, start, (end - start).checked_sub(GIF_TRAILER)?);
+        }
+        at = sub_blocks(file, at, u64::MAX, &mut left)?;
+    }
+    None
+}
+
+/// Where the sub-blocks of a GIF that start at `at` end, after their empty one; `None`
+/// when that is past `limit`, or more than `left` of them.
+fn sub_blocks(
+    file: &mut (impl Read + Seek),
+    mut at: u64,
+    limit: u64,
+    left: &mut u32,
+) -> Option<u64> {
+    loop {
+        *left = left.checked_sub(1)?;
+        let [size] = array_at::<1>(file, at)?;
+        at += 1 + u64::from(size);
+        if at > limit {
+            return None;
+        }
+        if size == 0 {
+            return Some(at);
+        }
     }
 }
 
@@ -252,6 +385,27 @@ fn heif(file: &mut (impl Read + Seek)) -> Option<Vec<u8>> {
     Some(packet)
 }
 
+/// The XMP of a video of the MP4 family: a top-level `uuid` box, else `moov` / `udta` /
+/// `XMP_`.
+pub(super) fn video_xmp(mut file: impl Read + Seek) -> Option<Vec<u8>> {
+    let file = &mut file;
+    let length = file.seek(SeekFrom::End(0)).ok()?;
+    let whole = find_box(file, 0, length, |file, found| {
+        let start = found.start.checked_add(16)?;
+        (&found.kind == b"uuid" && start <= found.end && array_at(file, found.start)? == XMP_UUID)
+            .then_some(Part { start, ..found })
+    });
+    let packet = match whole {
+        Some(packet) => packet,
+        None => {
+            let moov = child(file, 0, length, b"moov")?;
+            let udta = child(file, moov.start, moov.end, b"udta")?;
+            child(file, udta.start, udta.end, b"XMP_")?
+        }
+    };
+    bytes_at(file, packet.start, packet.end - packet.start)
+}
+
 /// Whether a HEIF's or an AVIF's primary item is shown turned a quarter, by its `irot`
 /// property; `None` when the file is no HEIF, or does not parse.
 pub(super) fn quarter_turned(mut file: impl Read + Seek) -> Option<bool> {
@@ -332,7 +486,9 @@ fn associations(ipma: &[u8], item: u64) -> Option<Option<Vec<u64>>> {
 
 /// The first box of the type `kind` between `at` and `end`.
 fn child(file: &mut (impl Read + Seek), at: u64, end: u64, kind: &[u8; 4]) -> Option<Part> {
-    find_box(file, at, end, |_, found| (&found.kind == kind).then_some(found))
+    find_box(file, at, end, |_, found| {
+        (&found.kind == kind).then_some(found)
+    })
 }
 
 /// The ID of the item that an `infe` box describes, when it holds XMP.
@@ -525,6 +681,165 @@ pub(super) mod tests {
         [&b"RIFF"[..], &size, b"WEBP", &chunks].concat()
     }
 
+    /// An animated WebP with its XMP.
+    pub fn an_animated_webp(xmp: &[u8]) -> Vec<u8> {
+        let chunk = |kind: &[u8; 4], data: &[u8]| {
+            let mut out = [kind, &(data.len() as u32).to_le_bytes()[..], data].concat();
+            if !data.len().is_multiple_of(2) {
+                out.push(0);
+            }
+            out
+        };
+        let chunks = [
+            chunk(b"VP8X", &[6, 0, 0, 0, 63, 0, 0, 47, 0, 0]),
+            chunk(b"ANIM", &[0; 6]),
+            chunk(b"ANMF", &[3; 33]),
+            chunk(b"ANMF", &[3; 33]),
+            chunk(b"XMP ", xmp),
+        ]
+        .concat();
+        let size = (chunks.len() as u32 + 4).to_le_bytes();
+        [&b"RIFF"[..], &size, b"WEBP", &chunks].concat()
+    }
+
+    /// The extension that holds a GIF's XMP, with the trailer that makes it sub-blocks.
+    fn gif_xmp(xmp: &[u8]) -> Vec<u8> {
+        let trailer: Vec<u8> = [1].into_iter().chain((0..=255).rev()).chain([0]).collect();
+        [&b"\x21\xFF\x0BXMP DataXMP"[..], xmp, &trailer].concat()
+    }
+
+    /// A GIF with a palette of two colours, a comment, its XMP and one image.
+    pub fn a_gif(xmp: &[u8]) -> Vec<u8> {
+        [
+            &b"GIF89a\x01\0\x01\0\x80\0\0"[..],
+            &[0; 6],
+            b"\x21\xFE\x05hello\0",
+            &gif_xmp(xmp),
+            b"\x2C\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0\x3B",
+        ]
+        .concat()
+    }
+
+    /// The usertype of a `uuid` box that holds XMP.
+    const XMP_UUID: &[u8] = b"\xBE\x7A\xCF\xCB\x97\xA9\x42\xE8\x9C\x71\x99\x94\x91\xE3\xAF\xAC";
+
+    /// An MP4 with its XMP in a `uuid` box after its data.
+    pub fn an_mp4(xmp: &[u8]) -> Vec<u8> {
+        [
+            boxed(b"ftyp", &[b"isom\0\0\0\0"]),
+            boxed(b"moov", &[&boxed(b"mvhd", &[&[0; 20]])]),
+            boxed(b"mdat", &[&[5; 40]]),
+            boxed(b"uuid", &[&[1; 16], b"not this one"]),
+            boxed(b"uuid", &[XMP_UUID, xmp]),
+        ]
+        .concat()
+    }
+
+    /// A MOV with its XMP in the user data of its `moov`.
+    pub fn a_mov(xmp: &[u8]) -> Vec<u8> {
+        let udta = boxed(
+            b"udta",
+            &[
+                &boxed(b"\xA9nam", &[b"name"]),
+                &boxed(b"XMP_", &[xmp]),
+                &[0; 4],
+            ],
+        );
+        [
+            boxed(b"ftyp", &[b"qt  \0\0\0\0"]),
+            boxed(b"wide", &[]),
+            boxed(b"mdat", &[&[5; 40]]),
+            boxed(b"moov", &[&boxed(b"mvhd", &[&[0; 20]]), &udta]),
+        ]
+        .concat()
+    }
+
+    /// An APP1 segment that holds a part of extended XMP.
+    fn extension(guid: &[u8], whole: usize, offset: usize, part: &[u8]) -> Vec<u8> {
+        let whole = (whole as u32).to_be_bytes();
+        let offset = (offset as u32).to_be_bytes();
+        segment(0xE1, &[JPEG_EXTENSION, guid, &whole, &offset, part])
+    }
+
+    pub const GUID: &str = "0123456789ABCDEF0123456789ABCDEF";
+
+    /// A JPEG with its XMP and, under [`GUID`], an extended packet in two parts, the
+    /// second first, among parts of another.
+    pub fn a_jpeg_extended(xmp: &[u8], extended: &[u8]) -> Vec<u8> {
+        let half = extended.len() / 2;
+        let other = b"FEDCBA9876543210FEDCBA9876543210";
+        [
+            vec![0xFF, 0xD8],
+            segment(0xE1, &[JPEG_XMP, xmp]),
+            extension(GUID.as_bytes(), extended.len(), half, &extended[half..]),
+            extension(other, 3, 0, b"old"),
+            extension(GUID.as_bytes(), extended.len(), 0, &extended[..half]),
+            vec![0xFF, 0xD9],
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn a_gifs_and_an_animated_webps_xmp_is_found() {
+        assert_eq!(found(&a_gif(XMP)), only_xmp(XMP));
+        assert_eq!(found(&an_animated_webp(XMP)), only_xmp(XMP));
+        // After the first image it is not looked for.
+        let mut late = a_gif(XMP);
+        let image = late.iter().rposition(|byte| *byte == 0x2C).unwrap();
+        let extension = late.windows(3).position(|w| w == b"\x21\xFF\x0B").unwrap();
+        let extension: Vec<u8> = late.drain(extension..image).collect();
+        late.pop();
+        late.extend(extension);
+        late.push(0x3B);
+        assert_eq!(found(&late), Packets::default());
+    }
+
+    #[test]
+    fn an_mp4s_and_a_movs_xmp_is_in_a_uuid_box_or_the_user_data() {
+        let video = |file: &[u8]| video_xmp(Cursor::new(file));
+        assert_eq!(video(&an_mp4(XMP)), Some(XMP.to_vec()));
+        assert_eq!(video(&a_mov(XMP)), Some(XMP.to_vec()));
+        // The top level's comes first.
+        let both = [a_mov(b"of the user data"), boxed(b"uuid", &[XMP_UUID, XMP])].concat();
+        assert_eq!(video(&both), Some(XMP.to_vec()));
+        assert_eq!(video(&a_heif(XMP, false)), None);
+    }
+
+    #[test]
+    fn extended_xmp_is_the_named_guids_parts_all_of_them_or_none() {
+        let extended = b"the whole extended packet";
+        let file = a_jpeg_extended(XMP, extended);
+        assert_eq!(found(&file).extended(GUID), Some(extended.to_vec()));
+        assert_eq!(
+            found(&file).extended("FEDCBA9876543210FEDCBA9876543210"),
+            Some(b"old".to_vec())
+        );
+        assert_eq!(found(&file).extended("0123"), None);
+        // A part missing, one twice, and a length that is not the parts'.
+        let part = |whole, offset, bytes: &[u8]| {
+            let guid = GUID.as_bytes();
+            [vec![0xFF, 0xD8], extension(guid, whole, offset, bytes)].concat()
+        };
+        for file in [part(4, 0, b"ab"), part(4, 2, b"cd"), part(1, 0, b"ab")] {
+            assert_eq!(found(&file).extended(GUID), None);
+        }
+        let twice = [part(4, 0, b"ab"), extension(GUID.as_bytes(), 4, 0, b"ab")].concat();
+        assert_eq!(found(&twice).extended(GUID), None);
+        // Over a packet's size.
+        let limit = MAX_PACKET as usize;
+        let chunks = vec![7u8; limit + 1];
+        let mut big = vec![0xFF, 0xD8];
+        for (number, chunk) in chunks.chunks(60_000).enumerate() {
+            big.extend(extension(
+                GUID.as_bytes(),
+                limit + 1,
+                number * 60_000,
+                chunk,
+            ));
+        }
+        assert_eq!(found(&big).extended(GUID), None);
+    }
+
     fn boxed(kind: &[u8; 4], parts: &[&[u8]]) -> Vec<u8> {
         let data = parts.concat();
         let size = (data.len() as u32 + 8).to_be_bytes();
@@ -585,7 +900,7 @@ pub(super) mod tests {
     fn only_xmp(xmp: &[u8]) -> Packets {
         Packets {
             xmp: Some(xmp.to_vec()),
-            iptc: None,
+            ..Packets::default()
         }
     }
 
@@ -596,6 +911,7 @@ pub(super) mod tests {
             Packets {
                 xmp: Some(XMP.to_vec()),
                 iptc: Some(b"some IPTC".to_vec()),
+                ..Packets::default()
             }
         );
         assert_eq!(found(&a_png(XMP)), only_xmp(XMP));
@@ -649,6 +965,9 @@ pub(super) mod tests {
             a_webp(XMP),
             a_heif(XMP, false),
             a_heif(XMP, true),
+            a_gif(XMP),
+            an_animated_webp(XMP),
+            a_jpeg_extended(XMP, b"extended"),
             media("photoshop.jpg"),
             media("iphone.heic"),
             media("sequence.avif"),
@@ -658,6 +977,18 @@ pub(super) mod tests {
                 let cut = found(&file[..end]);
                 assert!(cut.xmp.is_none() || cut.xmp == whole.xmp, "{end}");
                 assert!(cut.iptc.is_none() || cut.iptc == whole.iptc, "{end}");
+                let extended = cut.extended(GUID);
+                assert!(
+                    extended.is_none() || extended == whole.extended(GUID),
+                    "{end}"
+                );
+            }
+        }
+        for file in [an_mp4(XMP), a_mov(XMP)] {
+            let video = |file: &[u8]| video_xmp(Cursor::new(file));
+            for end in 0..file.len() {
+                let cut = video(&file[..end]);
+                assert!(cut.is_none() || cut.as_deref() == Some(XMP), "{end}");
             }
         }
     }
@@ -670,13 +1001,21 @@ pub(super) mod tests {
             a_webp(XMP),
             a_heif(XMP, false),
             a_heif(XMP, true),
+            a_gif(XMP),
+            a_jpeg_extended(XMP, b"extended"),
+            an_mp4(XMP),
+            a_mov(XMP),
         ] {
             for at in 0..file.len() {
                 for byte in [0, 1, 0x7F, 0xFF] {
                     let mut changed = file.clone();
                     changed[at] = byte;
-                    let size = found(&changed).xmp.map_or(0, |xmp| xmp.len());
+                    let packets = found(&changed);
+                    packets.extended(GUID);
+                    let size = packets.xmp.map_or(0, |xmp| xmp.len());
                     assert!(size <= file.len());
+                    let video = video_xmp(Cursor::new(&changed));
+                    assert!(video.map_or(0, |xmp| xmp.len()) <= file.len());
                 }
             }
         }
@@ -749,7 +1088,13 @@ pub(super) mod tests {
 
     /// A HEIF whose primary item is `primary` and whose item 1 has the properties
     /// `associated`, 1-based indexes among a `colr`, an `irot` of `angle` and an `ispe`.
-    fn a_turned_heif(primary: u32, angle: u8, associated: &[u16], version: u8, flags: u8) -> Vec<u8> {
+    fn a_turned_heif(
+        primary: u32,
+        angle: u8,
+        associated: &[u16],
+        version: u8,
+        flags: u8,
+    ) -> Vec<u8> {
         let id = |id: u32| {
             if version == 0 {
                 (id as u16).to_be_bytes().to_vec()
@@ -805,7 +1150,10 @@ pub(super) mod tests {
                 let file = a_turned_heif(1, 1, associated, version, flags);
                 assert_eq!(turned(&file), Some(false), "{associated:?}");
             }
-            assert_eq!(turned(&a_turned_heif(2, 1, &[2], version, flags)), Some(false));
+            assert_eq!(
+                turned(&a_turned_heif(2, 1, &[2], version, flags)),
+                Some(false)
+            );
         }
         // No `pitm`, no `ftyp`, and a cut file.
         assert_eq!(turned(&a_heif(XMP, false)), None);

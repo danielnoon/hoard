@@ -8,10 +8,10 @@
 //! announced as refused; so does the probe's own failure for good. Otherwise
 //! the probe sets a version's kind, media type, width, height and duration, overriding
 //! what the commit guessed, and fills the item's content date, title, description, artist
-//! and rating where they are empty, from the first page's default version: a picture's
-//! from what [`crate::embedded`] reads, else from ffprobe's tags. A sound's album tag
+//! and rating where they are empty, from the first page's default version: a picture's,
+//! an animation's or a video's from what [`crate::embedded`] reads, else from ffprobe's tags. A sound's album tag
 //! fills its album too. A new sound's embedded cover becomes the item's `cover`
-//! attachment, and a new picture's keywords tag it with the tags the library has. It
+//! attachment, and a new file's keywords tag it with the tags the library has. It
 //! never touches the item's changed date or changed by: a probe is the library's own
 //! work, not an edit. It marks each judged default version outside the set as
 //! convertible, and the write that ends it enqueues a `convert` for each such page, or
@@ -209,7 +209,12 @@ impl Job for Probe {
                         artist: read.embedded.artist.or(read.tags.artist),
                         album: read.tags.album.filter(|_| kind == Kind::Audio),
                         rating: read.embedded.rating,
-                        content_at: read.embedded.date.or(read.tags.date),
+                        // A video's container dates it better than its XMP does.
+                        content_at: if kind == Kind::Video {
+                            read.tags.date.or(read.embedded.date)
+                        } else {
+                            read.embedded.date.or(read.tags.date)
+                        },
                         // Only a new item's file tags it.
                         keywords: if judged {
                             read.embedded.keywords
@@ -316,7 +321,7 @@ struct Read {
     facts: Facts,
     judgement: Judgement,
     tags: Tags,
-    /// What a picture says of itself; nothing for any other file.
+    /// What a picture, an animation or a video says of itself; nothing for a sound.
     embedded: Embedded,
     /// Whether a picture is shown turned a quarter from the size read.
     turned: bool,
@@ -345,13 +350,14 @@ async fn read_file(program: &str, path: &Path, zone: &TimeZone) -> Result<Option
     }
     let judgement = formats::judge(&report, &facts);
     let (mut embedded, mut turned) = (Embedded::default(), false);
-    if facts.kind == Some(Kind::Image) {
+    let video = facts.kind == Some(Kind::Video) && report.is_mp4_family();
+    if video || matches!(facts.kind, Some(Kind::Image | Kind::Animation)) {
         let (path, zone) = (path.to_owned(), zone.clone());
         // A HEIF says how it is turned itself; its EXIF's orientation only informs.
         let heif = by_brand(&report).is_some_and(|(kind, _)| kind == Kind::Image);
         // Blocking file work, off the async threads.
         (embedded, turned) = tokio::task::spawn_blocking(move || {
-            let exif = read_exif(&path);
+            let exif = if video { None } else { read_exif(&path) };
             let turned = if heif {
                 embedded::quarter_turned(&path).unwrap_or(false)
             } else {
@@ -360,20 +366,21 @@ async fn read_file(program: &str, path: &Path, zone: &TimeZone) -> Result<Option
                     .is_some_and(swaps_axes)
             };
             (
-                embedded::of_picture(&path, exif.as_ref(), &zone),
+                embedded::of_file(&path, video, exif.as_ref(), &zone),
                 turned,
             )
         })
         .await
-        .expect("reading a picture's metadata does not panic");
+        .expect("reading a file's metadata does not panic");
     }
     let mut tags = tags(&report, zone);
     if tags.description.is_none() && matches!(report.format_name(), Some("flac" | "ogg")) {
         let path = path.to_owned();
         // Blocking file work, off the async threads.
-        tags.description = tokio::task::spawn_blocking(move || embedded::vorbis::description(&path))
-            .await
-            .expect("reading a sound's comments does not panic");
+        tags.description =
+            tokio::task::spawn_blocking(move || embedded::vorbis::description(&path))
+                .await
+                .expect("reading a sound's comments does not panic");
     }
     Ok(Some(Read {
         tags,
@@ -548,7 +555,7 @@ struct Meta {
     album: Option<String>,
     rating: Option<u8>,
     content_at: Option<i64>,
-    /// A new picture's, which tag it with the tags the library has.
+    /// A new picture's, animation's or video's, which tag it with the tags the library has.
     keywords: Vec<String>,
 }
 
@@ -854,11 +861,16 @@ impl Report {
         self.format.format_name.as_deref()
     }
 
+    /// Whether the file is of the MP4 family, MOV and 3GP included.
+    fn is_mp4_family(&self) -> bool {
+        let format = self.format_name().unwrap_or_default();
+        format.split(',').any(|part| part == "mov")
+    }
+
     /// The `major_brand` tag of a file of the MP4 family, trimmed; `None` for any other
     /// format.
     pub(crate) fn major_brand(&self) -> Option<&str> {
-        let format = self.format_name().unwrap_or_default();
-        if !format.split(',').any(|part| part == "mov") {
+        if !self.is_mp4_family() {
             return None;
         }
         Some(

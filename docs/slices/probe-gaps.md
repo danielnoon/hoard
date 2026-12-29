@@ -103,9 +103,9 @@ added to `tests/media`.
 
 ## State
 
-Approved by the owner, 2026-12-28. Plan steps 1 (media types) and 2 (HEIF's turn) are built
-and tested.
+Approved by the owner, 2026-12-28. Plan steps 1 to 4 (media types, HEIF's turn, Vorbis
+comments, XMP in more files) are built and tested.
 
 ## Next step
 
-Step 3 of the plan.
+Step 5 of the plan.

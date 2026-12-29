@@ -1149,6 +1149,61 @@ async fn a_description_and_a_rating_set_before_the_probe_ends_are_kept() {
     assert_eq!(item(&server, &by_hand).await, kept);
 }
 
+/// An XMP packet of a title, a date and the keyword `Heron`.
+const XMP: &[u8] = b"<x:xmpmeta xmlns:x='adobe:ns:meta/'>\
+    <rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\
+    <rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' \
+    xmlns:xmp='http://ns.adobe.com/xap/1.0/' dc:title='Harbour' xmp:CreateDate='2004'>\
+    <dc:subject><rdf:Bag><rdf:li>Heron</rdf:li></rdf:Bag></dc:subject>\
+    </rdf:Description></rdf:RDF></x:xmpmeta>";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_videos_and_an_animations_xmp_fill_the_item_and_tag_it() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    make_tag(&server, "Heron", &[]).await;
+    let source = ["-f", "lavfi", "-i", "testsrc=size=64x48:rate=5:duration=1"];
+
+    let mut mp4 = make(
+        &dir,
+        "x.mp4",
+        &[
+            &source[..],
+            &["-c:v", "libx264", "-pix_fmt", "yuv420p"],
+            &["-metadata", "creation_time=2011-02-03T04:05:06Z"],
+        ]
+        .concat(),
+    );
+    // A `uuid` box of XMP at its end.
+    let uuid = *b"\xBE\x7A\xCF\xCB\x97\xA9\x42\xE8\x9C\x71\x99\x94\x91\xE3\xAF\xAC";
+    let size = u32::try_from(8 + uuid.len() + XMP.len()).unwrap();
+    mp4.extend([&size.to_be_bytes(), &b"uuid"[..], &uuid, XMP].concat());
+
+    let gif = make(&dir, "x.gif", &source);
+    // The XMP extension after the header, the logical screen and the palette.
+    let palette = 3 << ((gif[10] & 7) + 1);
+    assert_ne!(gif[10] & 0x80, 0);
+    let trailer: Vec<u8> = [1].into_iter().chain((0..=255).rev()).chain([0]).collect();
+    let mut with_xmp = gif[..13 + palette].to_vec();
+    with_xmp.extend(b"\x21\xFF\x0BXMP DataXMP");
+    with_xmp.extend(XMP);
+    with_xmp.extend(trailer);
+    with_xmp.extend(&gif[13 + palette..]);
+
+    for (bytes, kind, date) in [
+        // The container dates a video better than its XMP does.
+        (mp4, "video", "2011-02-03T04:05:06Z"),
+        (with_xmp, "animation", "2004-01-01T00:00:00Z"),
+    ] {
+        let id = commit(&server, &bytes, None).await;
+        let found = item(&server, &id).await;
+        assert_eq!(found["kind"], kind);
+        assert_eq!(found["title"], "Harbour", "{kind}");
+        assert_eq!(found["content_at"], at(date), "{kind}");
+        assert_eq!(tag_names(&found), ["Heron"], "{kind}");
+    }
+}
+
 /// A second of sound `name` with `codec`, and `tags` as ffmpeg's options.
 fn sound(dir: &Scratch, name: &str, codec: &str, tags: &[&str]) -> Vec<u8> {
     let mut args = vec!["-f", "lavfi", "-i", "sine=d=1", "-c:a", codec];
@@ -1322,7 +1377,11 @@ async fn an_oggs_and_a_flacs_description_fills_the_description_and_a_comment_doe
     // ffmpeg writes `comment` as `DESCRIPTION`.
     let described = ["-metadata", "comment=By the sea"];
     let commented = ["-metadata", "XOMMENT=A remark"];
-    for (name, codec) in [("a.flac", "flac"), ("a.ogg", "libvorbis"), ("a.opus", "libopus")] {
+    for (name, codec) in [
+        ("a.flac", "flac"),
+        ("a.ogg", "libvorbis"),
+        ("a.opus", "libopus"),
+    ] {
         for (tags, description) in [
             (
                 [described, commented].concat(),

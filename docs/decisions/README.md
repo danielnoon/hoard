@@ -202,26 +202,26 @@ What this makes easy, what it makes hard, what must be watched.
 | [0158](0158-a-saved-search-is-changed-in-the-search-entry.md) | A saved search is changed in the search entry | Accepted |
 | [0159](0159-a-search-is-saved-as-either-kind-of-collection.md) | A search is saved as either kind of collection | Accepted |
 | [0160](0160-a-random-order-is-not-saved.md) | A random order is not saved with a search | Accepted |
-| [0129](0129-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md) | Left and Right turn an item's pages and then go on to the next item | Accepted |
-| [0130](0130-an-items-pages-are-a-grid-of-their-own.md) | An item's pages are a grid of their own, and every page has a thumbnail | Accepted |
-| [0131](0131-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md) | Combining keeps the first item and moves the others to the Trash | Accepted |
-| [0132](0132-pages-are-split-out-as-separate-items-or-as-one.md) | Pages are split out as separate items or as one | Accepted |
-| [0133](0133-add-as-one-item-makes-one-item-of-everything-gathered.md) | Add as One Item makes one item of everything gathered | Accepted |
-| [0134](0134-a-page-joins-its-item-once-it-is-ready.md) | A page added to an item joins it once it is ready | Accepted |
-| [0135](0135-a-new-item-is-made-of-the-files-that-are-fine.md) | A new item of several files is made of the files that are fine | Accepted |
-| [0136](0136-a-page-leaves-its-item-by-the-trash.md) | A page leaves its item by the Trash | Accepted |
-| [0137](0137-attachments-are-managed-in-the-details.md) | Attachments are managed in the details | Accepted |
-| [0138](0138-attached-subtitles-play.md) | Attached subtitles play | Accepted |
-| [0139](0139-a-removed-attachment-is-kept-thirty-days.md) | A removed attachment is kept for thirty days | Accepted |
-| [0140](0140-subtitles-and-a-cover-belong-to-a-page.md) | Subtitles and a cover belong to a page | Accepted |
-| [0141](0141-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md) | A page's versions are switched over the media and managed in the details | Accepted |
-| [0142](0142-looking-at-a-version-does-not-change-the-default.md) | Looking at a version does not change the default | Accepted |
-| [0143](0143-adding-a-version-asks-whether-it-becomes-the-default.md) | Adding a version asks whether it becomes the default | Accepted |
-| [0144](0144-a-version-leaves-its-page-by-the-trash.md) | A version leaves its page by the Trash | Accepted |
-| [0145](0145-a-picture-is-edited-in-a-mode-of-the-viewer.md) | A picture is edited in a mode of the viewer | Accepted |
-| [0146](0146-a-saved-edit-is-a-new-default-version.md) | A saved edit is a new default version | Accepted |
-| [0147](0147-the-editor-turns-flips-straightens-and-crops.md) | The editor turns, flips, straightens and crops | Accepted |
-| [0148](0148-only-still-pictures-are-edited.md) | Only still pictures are edited | Accepted |
-| [0149](0149-an-edited-picture-is-written-as-a-conversion-writes.md) | An edited picture is written as a conversion writes | Accepted |
-| [0150](0150-undoing-an-edit-deletes-the-version-it-made.md) | Undoing an edit deletes the version it made | Accepted |
-| [0151](0151-a-saved-edit-is-made-as-a-pending-version.md) | A saved edit is made as a pending version | Accepted |
+| [0163](0163-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md) | Left and Right turn an item's pages and then go on to the next item | Accepted |
+| [0164](0164-an-items-pages-are-a-grid-of-their-own.md) | An item's pages are a grid of their own, and every page has a thumbnail | Accepted |
+| [0165](0165-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md) | Combining keeps the first item and moves the others to the Trash | Accepted |
+| [0166](0166-pages-are-split-out-as-separate-items-or-as-one.md) | Pages are split out as separate items or as one | Accepted |
+| [0167](0167-add-as-one-item-makes-one-item-of-everything-gathered.md) | Add as One Item makes one item of everything gathered | Accepted |
+| [0168](0168-a-page-joins-its-item-once-it-is-ready.md) | A page added to an item joins it once it is ready | Accepted |
+| [0169](0169-a-new-item-is-made-of-the-files-that-are-fine.md) | A new item of several files is made of the files that are fine | Accepted |
+| [0170](0170-a-page-leaves-its-item-by-the-trash.md) | A page leaves its item by the Trash | Accepted |
+| [0171](0171-attachments-are-managed-in-the-details.md) | Attachments are managed in the details | Accepted |
+| [0172](0172-attached-subtitles-play.md) | Attached subtitles play | Accepted |
+| [0173](0173-a-removed-attachment-is-kept-thirty-days.md) | A removed attachment is kept for thirty days | Accepted |
+| [0174](0174-subtitles-and-a-cover-belong-to-a-page.md) | Subtitles and a cover belong to a page | Accepted |
+| [0175](0175-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md) | A page's versions are switched over the media and managed in the details | Accepted |
+| [0176](0176-looking-at-a-version-does-not-change-the-default.md) | Looking at a version does not change the default | Accepted |
+| [0177](0177-adding-a-version-asks-whether-it-becomes-the-default.md) | Adding a version asks whether it becomes the default | Accepted |
+| [0178](0178-a-version-leaves-its-page-by-the-trash.md) | A version leaves its page by the Trash | Accepted |
+| [0179](0179-a-picture-is-edited-in-a-mode-of-the-viewer.md) | A picture is edited in a mode of the viewer | Accepted |
+| [0180](0180-a-saved-edit-is-a-new-default-version.md) | A saved edit is a new default version | Accepted |
+| [0181](0181-the-editor-turns-flips-straightens-and-crops.md) | The editor turns, flips, straightens and crops | Accepted |
+| [0182](0182-only-still-pictures-are-edited.md) | Only still pictures are edited | Accepted |
+| [0183](0183-an-edited-picture-is-written-as-a-conversion-writes.md) | An edited picture is written as a conversion writes | Accepted |
+| [0184](0184-undoing-an-edit-deletes-the-version-it-made.md) | Undoing an edit deletes the version it made | Accepted |
+| [0185](0185-a-saved-edit-is-made-as-a-pending-version.md) | A saved edit is made as a pending version | Accepted |

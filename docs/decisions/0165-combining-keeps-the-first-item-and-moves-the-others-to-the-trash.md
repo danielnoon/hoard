@@ -1,4 +1,4 @@
-# 0131: Combining keeps the first item and moves the others to the Trash
+# 0165: Combining keeps the first item and moves the others to the Trash
 
 - Date: 2026-12-28
 - Status: Accepted
@@ -31,7 +31,7 @@ with no Undo, a split being the only way back.
 - In the GNOME app Combine is an entry of More Actions with a key, Ctrl+J, and no
   button of its own (the owner, 2026-12-28; over a button in the action bar, and
   over no key). Attachments stay with the items they belong to, but for a page's
-  subtitles and cover, which [0140](0140-subtitles-and-a-cover-belong-to-a-page.md)
+  subtitles and cover, which [0174](0174-subtitles-and-a-cover-belong-to-a-page.md)
   copies with the page.
 - The library must copy pages and answer what it added, so that Undo takes out
   exactly that.

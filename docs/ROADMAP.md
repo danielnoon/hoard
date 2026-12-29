@@ -326,13 +326,13 @@ Built from `design-gnome-pages`
 - [ ] `item-of-good-files` (large; after `page-thumbnails`): a new item of several
   files is made of the files that are fine; a refused file is refused by itself, with
   its notice and the page's own state to read
-  ([decision 0135](decisions/0135-a-new-item-is-made-of-the-files-that-are-fine.md)).
+  ([decision 0169](decisions/0169-a-new-item-is-made-of-the-files-that-are-fine.md)).
   Large because it changes what the built commit refuses together, in the ingest
   jobs' state.
 - [ ] `add-pages` (large; after `item-of-good-files`): `POST /api/items/{id}/pages`,
   pages added to an item that is ready, pending until each is read, converted and
   thumbnailed, then joining at the item's end
-  ([decision 0134](decisions/0134-a-page-joins-its-item-once-it-is-ready.md)). Large
+  ([decision 0168](decisions/0168-a-page-joins-its-item-once-it-is-ready.md)). Large
   for a ready item that changes under its readers, and for the two capabilities it
   checks.
 - [ ] `reshape-pages` (large; after `add-pages`): `PUT /api/items/{id}/pages/order`,
@@ -384,7 +384,7 @@ Built from `design-gnome-files`
   on an item's attachments.
 - [ ] `remove-attachments` (medium; after `attach-files`): removing an attachment,
   putting it back, and the daily `reconcile` job deleting one removed 30 days ago
-  ([decision 0139](decisions/0139-a-removed-attachment-is-kept-thirty-days.md)).
+  ([decision 0173](decisions/0173-a-removed-attachment-is-kept-thirty-days.md)).
 - [ ] `subtitle-tracks` (medium; after `remove-attachments`): the library reads
   SubRip, WebVTT and ASS, marks an attachment playable with its language, and serves
   it as WebVTT. Whatever reads the formats is asked of the owner as a dependency.

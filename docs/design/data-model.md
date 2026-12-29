@@ -68,7 +68,7 @@ The structure drawn above, pages holding versions, is the one the owner confirme
   of one item are refused together when one of them is: that is what is built. As
   designed on 2026-12-28 and not built, the item is made of the files that are fine,
   in their order, and only the others are refused; when none is fine there is no item
-  ([decision 0135](../decisions/0135-a-new-item-is-made-of-the-files-that-are-fine.md)).
+  ([decision 0169](../decisions/0169-a-new-item-is-made-of-the-files-that-are-fine.md)).
 
 Attachments and versions, designed by `design-gnome-files` on 2026-12-28 and not
 built, except a sound's embedded cover, which the probe saves today as the item's
@@ -79,7 +79,7 @@ built, except a sound's embedded cover, which the probe saves today as the item'
   and never shown as media. Its **kind** is guessed from the file when it is attached
   and can be changed: subtitles, cover, lyrics, notes or other.
 - **Subtitles and a cover belong to a page**
-  ([decision 0140](../decisions/0140-subtitles-and-a-cover-belong-to-a-page.md)): an
+  ([decision 0174](../decisions/0174-subtitles-and-a-cover-belong-to-a-page.md)): an
   attachment of either kind names the page it is for, a video's or a sound's
   subtitles and a sound's cover. Lyrics, notes and other files are the item's and
   name no page. A page has at most one cover: a second makes the first an `other`
@@ -93,7 +93,7 @@ built, except a sound's embedded cover, which the probe saves today as the item'
   attachments stay with the item, a combined one's with the item in the Trash. An
   undo of a split or a combine deletes nothing attached or added since.
 - **A removed attachment is kept for 30 days**
-  ([decision 0139](../decisions/0139-a-removed-attachment-is-kept-thirty-days.md)):
+  ([decision 0173](../decisions/0173-a-removed-attachment-is-kept-thirty-days.md)):
   it is no longer the item's, nothing lists it, and it can be put back; then it is
   purged, and its blob with it when nothing else refers to it. An item purged
   takes its removed attachments with it.
@@ -101,7 +101,7 @@ built, except a sound's embedded cover, which the probe saves today as the item'
   its file is read, converted if its format is outside the set, and its thumbnail
   made; then it joins, as the default when that was asked and as an alternate
   otherwise
-  ([decision 0143](../decisions/0143-adding-a-version-asks-whether-it-becomes-the-default.md)).
+  ([decision 0177](../decisions/0177-adding-a-version-asks-whether-it-becomes-the-default.md)).
   A pending version is not among the page's versions. A file that is refused, or
   whose kind is not the page's, never joins and leaves the page as it was. A file
   outside the set joins as its conversion alone: a page has one original, the one
@@ -110,7 +110,7 @@ built, except a sound's embedded cover, which the probe saves today as the item'
   item's kind, its thumbnail in a grid and what a search answers of its file follow
   the first page's default.
 - **A version leaves its page through the Trash**
-  ([decision 0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)): it
+  ([decision 0178](../decisions/0178-a-version-leaves-its-page-by-the-trash.md)): it
   is moved into a new item made in the Trash, as [a page](#adding-and-reshaping) is,
   with what a split gives a new item. The default never leaves its page, so a page
   always has one: another version is made the default first, and a page's only
@@ -132,16 +132,16 @@ Reshaping, designed by `design-gnome-pages` on 2026-12-28 and not built
   item's page count leaves it out. It counts only towards the most pages an item
   holds. Pages given together join in the order they were given. A file that is refused never
   joins and leaves the item as it was
-  ([decision 0134](../decisions/0134-a-page-joins-its-item-once-it-is-ready.md)).
+  ([decision 0168](../decisions/0168-a-page-joins-its-item-once-it-is-ready.md)).
 - **Items are combined into one** ([decision
-  0131](../decisions/0131-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md)).
+  0165](../decisions/0165-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md)).
   One item stays and gains a copy of every page of the others, with all its
   versions, the tags the others carry and a place at the end of each regular
   collection they are in; it becomes sensitive if one of them is. The others move to
   the Trash unchanged. A page copied this way refers to the same blobs, so two items
   then show the same files, one of them in the Trash.
 - **Pages are split out** into new items, each page its own or several together
-  ([decision 0132](../decisions/0132-pages-are-split-out-as-separate-items-or-as-one.md)).
+  ([decision 0166](../decisions/0166-pages-are-split-out-as-separate-items-or-as-one.md)).
   A page that is split out moves: the item it leaves no longer has it. The new item
   has a new ID and no title or description, and takes the tags, the collections
   (filed straight after the item it left), the values of every field a person sets,
@@ -149,7 +149,7 @@ Reshaping, designed by `design-gnome-pages` on 2026-12-28 and not built
   left. It is ready when it is made. An item always keeps at least one page.
 - **A page leaves for good through the Trash**: it is split out into an item that is
   made in the Trash ([decision
-  0136](../decisions/0136-a-page-leaves-its-item-by-the-trash.md)).
+  0170](../decisions/0170-a-page-leaves-its-item-by-the-trash.md)).
 - **An item holds at most a set number of pages**, which the library sets, not under
   1,000.
 - Every one of these sets the changed date and changed by of each item it changes.

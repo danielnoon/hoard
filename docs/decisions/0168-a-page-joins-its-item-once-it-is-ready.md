@@ -1,4 +1,4 @@
-# 0134: A page added to an item joins it once it is ready
+# 0168: A page added to an item joins it once it is ready
 
 - Date: 2026-12-28
 - Status: Accepted

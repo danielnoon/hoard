@@ -1,4 +1,4 @@
-# 0143: Adding a version asks whether it becomes the default
+# 0177: Adding a version asks whether it becomes the default
 
 - Date: 2026-12-28
 - Status: Accepted
@@ -6,7 +6,7 @@
 ## Context
 
 A version added by hand is sometimes a replacement (a better scan) and sometimes an
-extra (another format). [0134](0134-a-page-joins-its-item-once-it-is-ready.md) settled
+extra (another format). [0168](0168-a-page-joins-its-item-once-it-is-ready.md) settled
 that a page added later shows only once it is ready.
 
 ## Decision

@@ -1,4 +1,4 @@
-# 0145: A picture is edited in a mode of the viewer
+# 0179: A picture is edited in a mode of the viewer
 
 - Date: 2026-12-28
 - Status: Accepted

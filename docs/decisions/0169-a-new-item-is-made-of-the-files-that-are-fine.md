@@ -1,4 +1,4 @@
-# 0135: A new item of several files is made of the files that are fine
+# 0169: A new item of several files is made of the files that are fine
 
 - Date: 2026-12-28
 - Status: Accepted
@@ -7,7 +7,7 @@
 
 As built in M2, files added as the pages of one item were refused together when the
 library refused one of them. No app offered adding as one item yet. With [decision
-0134](0134-a-page-joins-its-item-once-it-is-ready.md) pages added later join one by
+0168](0168-a-page-joins-its-item-once-it-is-ready.md) pages added later join one by
 one, so the same files would fare differently by the way they were added.
 
 ## Decision

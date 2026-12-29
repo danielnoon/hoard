@@ -1755,8 +1755,8 @@ covers when it has not loaded them ([core.md](core.md#a-selection)).
 Designed by `design-gnome-pages` on 2026-12-28 for
 [an item of several pages](interaction.md#an-item-of-several-pages)
 ([data-model.md](data-model.md#adding-and-reshaping), decisions
-[0130](../decisions/0130-an-items-pages-are-a-grid-of-their-own.md) to
-[0136](../decisions/0136-a-page-leaves-its-item-by-the-trash.md)), and **not built**:
+[0164](../decisions/0164-an-items-pages-are-a-grid-of-their-own.md) to
+[0170](../decisions/0170-a-page-leaves-its-item-by-the-trash.md)), and **not built**:
 nothing in this section exists yet, and where it changes something built that is
 said. The slices that build it write the exact schemas here and measure it.
 
@@ -1765,7 +1765,7 @@ default version of every page of an item, not of the first alone, and an item is
 ready when every page's are made or found impossible
 ([Derivatives](#derivatives), which today says the first page only: owner's choice of
 2026-12-09, changed by [decision
-0130](../decisions/0130-an-items-pages-are-a-grid-of-their-own.md)). They are
+0164](../decisions/0164-an-items-pages-are-a-grid-of-their-own.md)). They are
 addressed as any thumbnail is, by the item and the version's blob ([Media](#media)),
 so the address needs nothing new. The building slice makes them for the pages of the
 items a library already holds, in the background, and measures what a page costs.
@@ -1776,7 +1776,7 @@ would take an item past it changes nothing and answers `too_many_pages` (409), a
 code. A client knows the constant.
 
 **A new item of several files** ([decision
-0135](../decisions/0135-a-new-item-is-made-of-the-files-that-are-fine.md), which
+0169](../decisions/0169-a-new-item-is-made-of-the-files-that-are-fine.md), which
 changes what [From a file to a ready item](#from-a-file-to-a-ready-item) says is
 built, that such files are refused together):
 
@@ -1923,8 +1923,8 @@ Designed by `design-gnome-files` on 2026-12-28 for
 [attachments](interaction.md#attachments) and
 [a page's versions](interaction.md#a-pages-versions)
 ([data-model.md](data-model.md#adding-and-reshaping), decisions
-[0137](../decisions/0137-attachments-are-managed-in-the-details.md) to
-[0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)), and **not
+[0171](../decisions/0171-attachments-are-managed-in-the-details.md) to
+[0178](../decisions/0178-a-version-leaves-its-page-by-the-trash.md)), and **not
 built**: nothing in this section exists yet but the `cover` the probe saves and the
 attachments `GET /api/items/{id}` lists. The slices that build it write the exact
 schemas here.
@@ -2088,8 +2088,8 @@ answers 200 with `{"item": id}` and publishes `items_changed` for both items.
 
 Designed by `design-gnome-image-edits` on 2026-12-28 for
 [editing a picture](interaction.md#editing-a-picture) (decisions
-[0145](../decisions/0145-a-picture-is-edited-in-a-mode-of-the-viewer.md) to
-[0151](../decisions/0151-a-saved-edit-is-made-as-a-pending-version.md)), and **not built**. It
+[0179](../decisions/0179-a-picture-is-edited-in-a-mode-of-the-viewer.md) to
+[0185](../decisions/0185-a-saved-edit-is-made-as-a-pending-version.md)), and **not built**. It
 stands on [Attachments and versions](#attachments-and-versions).
 
 `POST /api/items/{id}/pages/{page}/versions/edit` (`reshape`; operation
@@ -2122,7 +2122,7 @@ stands on [Attachments and versions](#attachments-and-versions).
     that is not whole where it must be, and an edit that changes nothing (no flip,
     no turn, no angle, the whole picture).
 - **It makes a pending version** ([decision
-  0151](../decisions/0151-a-saved-edit-is-made-as-a-pending-version.md)) and answers
+  0185](../decisions/0185-a-saved-edit-is-made-as-a-pending-version.md)) and answers
   201 with `{"version": id}`, as [adding a version](#attachments-and-versions) does,
   and what is said there of a pending version holds: it is in no read, it is
   counted by `pending_versions` and towards `PAGE_VERSIONS`, it stays with its page
@@ -2133,7 +2133,7 @@ stands on [Attachments and versions](#attachments-and-versions).
   edit twice.
 - **An `edit` job**, a new kind, makes the file: by [a conversion's](#the-set) rules
   ([decision
-  0149](../decisions/0149-an-edited-picture-is-written-as-a-conversion-writes.md)),
+  0183](../decisions/0183-an-edited-picture-is-written-as-a-conversion-writes.md)),
   a PNG from a picture stored without loss (a PNG, a lossless WebP, a GIF of one
   frame), with its ICC profile; an AVIF of that quality from any other, its pixels
   converted to sRGB. It is upright and carries no EXIF or XMP: the item's fields

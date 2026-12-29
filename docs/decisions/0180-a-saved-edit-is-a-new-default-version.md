@@ -1,4 +1,4 @@
-# 0146: A saved edit is a new default version
+# 0180: A saved edit is a new default version
 
 - Date: 2026-12-28
 - Status: Accepted
@@ -7,7 +7,7 @@
 
 The data model said that an edit makes a version and makes it the default. Versions
 now have a screen
-([0141](0141-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md)),
+([0175](0175-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md)),
 so edits could pile up in it.
 
 ## Decision
@@ -20,7 +20,7 @@ Over an edit replacing the edit before it, which keeps one edited version a page
 moves the earlier to the Trash.
 
 What that Undo does with the version is
-[0150](0150-undoing-an-edit-deletes-the-version-it-made.md).
+[0184](0184-undoing-an-edit-deletes-the-version-it-made.md).
 
 ## Consequences
 

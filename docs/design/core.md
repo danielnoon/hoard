@@ -1510,8 +1510,8 @@ values, `search-save` and `collection-set-search`.
 
 Designed for every app by `design-gnome-pages` on 2026-12-28
 ([interaction.md](interaction.md#an-item-of-several-pages), decisions
-[0129](../decisions/0129-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md) to
-[0136](../decisions/0136-a-page-leaves-its-item-by-the-trash.md)), and **not built**:
+[0163](../decisions/0163-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md) to
+[0170](../decisions/0170-a-page-leaves-its-item-by-the-trash.md)), and **not built**:
 the signatures below are the design, and the slices that build them may change their
 spelling, not what they hold. GNOME is the first user
 ([gnome-screens.md](gnome-screens.md#pages)). What it asks of the library is in
@@ -1712,8 +1712,8 @@ toasts and the `Split` or `Combined` each keeps for its Undo.
 Designed for every app by `design-gnome-files` on 2026-12-28
 ([interaction.md](interaction.md#attachments) and its
 [A page's versions](interaction.md#a-pages-versions), decisions
-[0137](../decisions/0137-attachments-are-managed-in-the-details.md) to
-[0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)), and **not
+[0171](../decisions/0171-attachments-are-managed-in-the-details.md) to
+[0178](../decisions/0178-a-version-leaves-its-page-by-the-trash.md)), and **not
 built**, except `ViewerItem::subtitles` and `cover`, which hold what the first
 page's file and the probe give today. The signatures are the design; the slices that
 build them may change their spelling, not what they hold. What it asks of the
@@ -1895,8 +1895,8 @@ subtitle track; the toasts and what each keeps for its Undo.
 
 Designed for every app by `design-gnome-image-edits` on 2026-12-28
 ([interaction.md](interaction.md#editing-a-picture), decisions
-[0145](../decisions/0145-a-picture-is-edited-in-a-mode-of-the-viewer.md) to
-[0151](../decisions/0151-a-saved-edit-is-made-as-a-pending-version.md)), and **not built**. The
+[0179](../decisions/0179-a-picture-is-edited-in-a-mode-of-the-viewer.md) to
+[0185](../decisions/0185-a-saved-edit-is-made-as-a-pending-version.md)), and **not built**. The
 library's side is in [server.md](server.md#editing-a-picture).
 
 ```rust

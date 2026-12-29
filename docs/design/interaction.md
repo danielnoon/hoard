@@ -610,8 +610,8 @@ items is [the details'](#editing-in-the-details).
 
 The rules every app shares for an item whose content is more than one
 [page](data-model.md#items-and-their-files) (owner, 2026-12-28, decisions
-[0129](../decisions/0129-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md) to
-[0136](../decisions/0136-a-page-leaves-its-item-by-the-trash.md)). Designed by
+[0163](../decisions/0163-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md) to
+[0170](../decisions/0170-a-page-leaves-its-item-by-the-trash.md)). Designed by
 `design-gnome-pages` and not built. GNOME's screens are in
 [gnome-screens.md](gnome-screens.md#pages); Android's and Windows' are M4's design
 slices, which start from these. What it asks of the library and of the core is in
@@ -632,7 +632,7 @@ slices, which start from these. What it asks of the library and of the core is i
   next, the scroll wheel, the buttons at the sides) turns the pages of an item of
   several, and from its last page goes on to the next item; back from an item's first
   page it lands on the last page of the item before
-  ([decision 0129](../decisions/0129-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md)).
+  ([decision 0163](../decisions/0163-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md)).
   So going forward through a run shows every page of everything in it. A second pair
   of keys goes from item to item at once, wherever in an item the viewer is, and
   arrives at an item's first page: it is how a long item is passed over, and what
@@ -648,7 +648,7 @@ slices, which start from these. What it asks of the library and of the core is i
   own.
 - **The pages together** are a grid of their own, reached from the viewer's page
   count: a tile for each page, in order, with its number
-  ([decision 0130](../decisions/0130-an-items-pages-are-a-grid-of-their-own.md)).
+  ([decision 0164](../decisions/0164-an-items-pages-are-a-grid-of-their-own.md)).
   Opening a tile shows that page in the viewer. It is where an item is reshaped, and
   it selects as any grid does ([A selection](#a-selection)): a mode, a plain click
   that toggles, a range, everything.
@@ -662,12 +662,12 @@ slices, which start from these. What it asks of the library and of the core is i
   the files were given, only once its file is read, converted if its format is
   outside the [set](server.md#formats) and its thumbnail made; until then the item is
   as it was and only the upload list shows the file
-  ([decision 0134](../decisions/0134-a-page-joins-its-item-once-it-is-ready.md)).
+  ([decision 0168](../decisions/0168-a-page-joins-its-item-once-it-is-ready.md)).
   A file the library does not take never joins: its row says why, and the files added
   with it that are fine still join. No match is looked for: a file the library
   already holds becomes a page all the same.
 - **Splitting.** Selected pages leave the item in one of two ways
-  ([decision 0132](../decisions/0132-pages-are-split-out-as-separate-items-or-as-one.md)):
+  ([decision 0166](../decisions/0166-pages-are-split-out-as-separate-items-or-as-one.md)):
   each as an item of its own, or all of them together as one new item, in their
   order. An item keeps at least one page: with every page selected, splitting into
   separate items leaves the first where it is, and moving them to one new item is not
@@ -678,7 +678,7 @@ slices, which start from these. What it asks of the library and of the core is i
   whom it was added. It takes neither the title nor the description. It is ready at
   once: its files were read when they were added.
 - **A page is taken out for good by moving it to the Trash**
-  ([decision 0136](../decisions/0136-a-page-leaves-its-item-by-the-trash.md)): it
+  ([decision 0170](../decisions/0170-a-page-leaves-its-item-by-the-trash.md)): it
   becomes an item of its own, as a split makes one, in the Trash, and from there it
   is restored as an item or deleted for good as any item is. Nothing deletes a page
   directly, so nothing here asks first.
@@ -704,14 +704,14 @@ slices, which start from these. What it asks of the library and of the core is i
 
 - Adding with options can make **one item of everything gathered**: every file, and
   every file inside every folder, is a page of it
-  ([decision 0133](../decisions/0133-add-as-one-item-makes-one-item-of-everything-gathered.md)).
+  ([decision 0167](../decisions/0167-add-as-one-item-makes-one-item-of-everything-gathered.md)).
   Tags and collections chosen there are the one item's.
 - **The pages are in the order of the files' names**, with numbers read as numbers
   ("page 2" before "page 10") and without regard to case, a folder's files staying
   together where the folder's own name falls. The list of what was gathered shows
   that order and can change it before anything is sent.
 - **The item is made of the files that are fine**
-  ([decision 0135](../decisions/0135-a-new-item-is-made-of-the-files-that-are-fine.md)).
+  ([decision 0169](../decisions/0169-a-new-item-is-made-of-the-files-that-are-fine.md)).
   A file the library does not take is left out, its row in the upload list says why,
   and the rest are the item's pages in their order. When no file is fine there is no
   item. Until the library has judged every file the item is
@@ -722,7 +722,7 @@ slices, which start from these. What it asks of the library and of the core is i
 #### Combining
 
 - **A selection of two items or more becomes one item**
-  ([decision 0131](../decisions/0131-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md)).
+  ([decision 0165](../decisions/0165-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md)).
   The first selected item, in the grid's order, is the one that stays. It gains the
   pages of the others after its own, item after item in the grid's order, each
   item's pages in their own; the tags the others carry; and a place at the end of
@@ -751,8 +751,8 @@ slices, which start from these. What it asks of the library and of the core is i
 ### Attachments
 
 The rules every app shares for the files attached to an item (owner, 2026-12-28,
-decisions [0137](../decisions/0137-attachments-are-managed-in-the-details.md) to
-[0140](../decisions/0140-subtitles-and-a-cover-belong-to-a-page.md)). Designed by
+decisions [0171](../decisions/0171-attachments-are-managed-in-the-details.md) to
+[0174](../decisions/0174-subtitles-and-a-cover-belong-to-a-page.md)). Designed by
 `design-gnome-files` and not built. GNOME's screens are in
 [gnome-screens.md](gnome-screens.md#attachments); what it asks of the library and
 the core is in [server.md](server.md#attachments-and-versions) and
@@ -766,7 +766,7 @@ the core is in [server.md](server.md#attachments-and-versions) and
   app and saves copies. Attaching, renaming, changing the kind and removing are for
   someone who may edit items.
 - **Where.** In the details, a section that lists them
-  ([decision 0137](../decisions/0137-attachments-are-managed-in-the-details.md)):
+  ([decision 0171](../decisions/0171-attachments-are-managed-in-the-details.md)):
   each with its kind, its name and its size.
 - **Attaching** is choosing files, or dropping them on that section. They are files
   being added and show in the upload list; they are the item's once the files given
@@ -779,11 +779,11 @@ the core is in [server.md](server.md#attachments-and-versions) and
   other.
 - **Whose.** In an item of several pages, subtitles and a cover are for the page
   shown when they are attached, and the list shows that page's with the item's
-  ([decision 0140](../decisions/0140-subtitles-and-a-cover-belong-to-a-page.md)).
+  ([decision 0174](../decisions/0174-subtitles-and-a-cover-belong-to-a-page.md)).
   They go with the page when it is split out, moved to the Trash or copied by a
   combine. Every other kind is the item's, whichever page shows.
 - **Subtitles play**
-  ([decision 0138](../decisions/0138-attached-subtitles-play.md)): the player's
+  ([decision 0172](../decisions/0172-attached-subtitles-play.md)): the player's
   subtitles list offers each of the page's attached subtitles the library can read,
   SubRip, WebVTT and ASS, after the tracks the file carries, named by its language
   when its name says one ("film.en.srt" is English) and by its name otherwise. One
@@ -793,7 +793,7 @@ the core is in [server.md](server.md#attachments-and-versions) and
   makes the earlier one an other file of the item, and removing it brings back the
   one the file carried, when the item still has it.
 - **Removing acts at once and can be undone**
-  ([decision 0139](../decisions/0139-a-removed-attachment-is-kept-thirty-days.md)):
+  ([decision 0173](../decisions/0173-a-removed-attachment-is-kept-thirty-days.md)):
   the row goes, a message names the file and offers Undo, by the rules of
   [Undo](#a-selection). The library keeps a removed attachment for 30 days, in which
   only that Undo reaches it, and then deletes it. An attachment whose page has left
@@ -804,8 +804,8 @@ the core is in [server.md](server.md#attachments-and-versions) and
 
 The rules every app shares for a page that has more than one
 [version](data-model.md#items-and-their-files) (owner, 2026-12-28, decisions
-[0141](../decisions/0141-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md) to
-[0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)). Designed by
+[0175](../decisions/0175-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md) to
+[0178](../decisions/0178-a-version-leaves-its-page-by-the-trash.md)). Designed by
 `design-gnome-files` and not built; GNOME's screens are in
 [gnome-screens.md](gnome-screens.md#versions).
 
@@ -819,13 +819,13 @@ The rules every app shares for a page that has more than one
   edit items, as adding any file does.
 - **Switching** is offered only for a page with more than one version, in two
   places
-  ([decision 0141](../decisions/0141-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md)):
+  ([decision 0175](../decisions/0175-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md)):
   a control over the media that says which version of how many is shown and lists
   them, and a list in the details where they are also managed. A version is named by
   what tells it from the others: its size in pixels or its length, its format and
   its size on disk; the default is marked.
 - **Looking is only looking**
-  ([decision 0142](../decisions/0142-looking-at-a-version-does-not-change-the-default.md)).
+  ([decision 0176](../decisions/0176-looking-at-a-version-does-not-change-the-default.md)).
   The version chosen shows in place of the default while the viewer stays on that
   page; turning the page, stepping to another item or closing the viewer ends it, and
   nothing is changed for anyone. What the app says of the file, and what it copies
@@ -835,13 +835,13 @@ The rules every app shares for a page that has more than one
   thumbnail and kind do when the page is the first.
 - **Adding a version** is choosing one file for the page shown and saying whether it
   becomes the default, which it does not unless asked
-  ([decision 0143](../decisions/0143-adding-a-version-asks-whether-it-becomes-the-default.md)).
+  ([decision 0177](../decisions/0177-adding-a-version-asks-whether-it-becomes-the-default.md)).
   It is a file being added, in the upload list. Nothing of it shows on the page
   until the library has read it, converted it if need be and made its thumbnail;
   then it joins. A file the library refuses, or one of another kind than the page (a
   video for a picture), never joins, and its row says why.
 - **A version leaves by the Trash**
-  ([decision 0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)): it
+  ([decision 0178](../decisions/0178-a-version-leaves-its-page-by-the-trash.md)): it
   becomes an item of its own in the Trash, as [a page does](#an-item-of-several-pages),
   with Undo. The default is never moved there: another version is made the default
   first, and a page's only version leaves as the page. The original goes only with
@@ -852,22 +852,22 @@ The rules every app shares for a page that has more than one
 ### Editing a picture
 
 The rules every app shares for turning and cropping a picture (owner, 2026-12-28,
-decisions [0145](../decisions/0145-a-picture-is-edited-in-a-mode-of-the-viewer.md) to [0151](../decisions/0151-a-saved-edit-is-made-as-a-pending-version.md)). Designed by `design-gnome-image-edits` and not built. GNOME's
+decisions [0179](../decisions/0179-a-picture-is-edited-in-a-mode-of-the-viewer.md) to [0185](../decisions/0185-a-saved-edit-is-made-as-a-pending-version.md)). Designed by `design-gnome-image-edits` and not built. GNOME's
 screens are in [gnome-screens.md](gnome-screens.md#editing-a-picture); what it asks
 of the library and the core is in [server.md](server.md#editing-a-picture) and
 [core.md](core.md#editing-a-picture).
 
-- **Which pages.** A page whose version shown is a still picture ([0148](../decisions/0148-only-still-pictures-are-edited.md)). An
+- **Which pages.** A page whose version shown is a still picture ([0182](../decisions/0182-only-still-pictures-are-edited.md)). An
   animation, a video and a sound are not edited, and neither is a page's original.
   A picture of more pixels than the library edits has no editor, and the app says
   so.
 - **Who.** Someone whose role may reshape, outside the Trash.
-- **It is a mode** of the viewer ([0145](../decisions/0145-a-picture-is-edited-in-a-mode-of-the-viewer.md)): entered from the item's menu, left by saving
+- **It is a mode** of the viewer ([0179](../decisions/0179-a-picture-is-edited-in-a-mode-of-the-viewer.md)): entered from the item's menu, left by saving
   or by cancelling. While it lasts the viewer shows only the picture and the
   editor's tools: no turning of pages, no step to another item, no details.
 - **It starts from the version shown**, the default or one being looked at, as it
   is.
-- **The tools** ([0147](../decisions/0147-the-editor-turns-flips-straightens-and-crops.md)): a quarter turn to the left or the right; a flip, side to side
+- **The tools** ([0181](../decisions/0181-the-editor-turns-flips-straightens-and-crops.md)): a quarter turn to the left or the right; a flip, side to side
   or top to bottom; straightening, a turn of up to 45 degrees either way in tenths
   of a degree; and a crop, a frame drawn over the picture that is free or held to a
   ratio: the picture's own, square, 5:4, 4:3, 3:2 or 16:9, either way up.
@@ -878,11 +878,11 @@ of the library and the core is in [server.md](server.md#editing-a-picture) and
   editor alone; Reset puts the picture back as it was when the editor opened.
 - **Save** makes one version from everything done, however many steps it took,
   written as the library writes a picture it converts
-  ([0149](../decisions/0149-an-edited-picture-is-written-as-a-conversion-writes.md)), and
-  makes it the default ([0146](../decisions/0146-a-saved-edit-is-a-new-default-version.md)). The version it started from stays among the page's
+  ([0183](../decisions/0183-an-edited-picture-is-written-as-a-conversion-writes.md)), and
+  makes it the default ([0180](../decisions/0180-a-saved-edit-is-a-new-default-version.md)). The version it started from stays among the page's
   versions.
 - **The library makes it as it makes a version that was added**
-  ([0151](../decisions/0151-a-saved-edit-is-made-as-a-pending-version.md)): Save is
+  ([0185](../decisions/0185-a-saved-edit-is-made-as-a-pending-version.md)): Save is
   answered at once and the editor closes on the picture as it was, which says that
   the edit is being saved. A large photograph takes a minute. When the edit is
   ready it becomes the default wherever the page is shown, and a message says the
@@ -890,7 +890,7 @@ of the library and the core is in [server.md](server.md#editing-a-picture) and
   the page takes no other edit. Closing the app does not stop it.
 - **Undo** makes the earlier default the default again and deletes the version the
   edit made
-  ([0150](../decisions/0150-undoing-an-edit-deletes-the-version-it-made.md)). The
+  ([0184](../decisions/0184-undoing-an-edit-deletes-the-version-it-made.md)). The
   library takes it only from the person who saved the edit, for a day, while the
   edit is still the default and nothing has been made from it. Otherwise, and once
   the message is gone, the edit is a version like any other:

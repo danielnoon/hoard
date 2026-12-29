@@ -1,4 +1,4 @@
-# 0132: Pages are split out as separate items or as one
+# 0166: Pages are split out as separate items or as one
 
 - Date: 2026-12-28
 - Status: Accepted

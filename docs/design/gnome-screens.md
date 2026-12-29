@@ -1147,8 +1147,8 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 [pages-narrow](mockups/gnome/pages-narrow.png) (1, 2)) Designed by
 `design-gnome-pages` on 2026-12-28 and not built
 ([interaction.md](interaction.md#an-item-of-several-pages), decisions
-[0129](../decisions/0129-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md)
-and [0130](../decisions/0130-an-items-pages-are-a-grid-of-their-own.md)). An item of
+[0163](../decisions/0163-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md)
+and [0164](../decisions/0164-an-items-pages-are-a-grid-of-their-own.md)). An item of
 several pages shows one page at a time, the first when it is opened from a grid.
 Everything above holds for the page shown, as for an item of that page's kind: its
 zoom, its player, its controls, its states. An item of one page is as it was.
@@ -1161,7 +1161,7 @@ shown as they do. Where the window is too narrow for it beside a video's or a so
 control bar, it sits above the bar's start.
 
 **Turning** ([decision
-0129](../decisions/0129-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md)):
+0163](../decisions/0163-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md)):
 
 | Do this | With |
 |---|---|
@@ -1669,8 +1669,8 @@ Under 700 sp the form is the same rows in the same order, in
 [files-narrow](mockups/gnome/files-narrow.png) (1)) Designed by `design-gnome-files`
 on 2026-12-28 and not built ([interaction.md](interaction.md#a-pages-versions),
 decisions
-[0141](../decisions/0141-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md) to
-[0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)). A page with one
+[0175](../decisions/0175-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md) to
+[0178](../decisions/0178-a-version-leaves-its-page-by-the-trash.md)). A page with one
 version, its original not counted, shows none of this but Add Version….
 
 **The version control** (1) is an `osd` box beside [the page count](#pages), after it
@@ -1691,7 +1691,7 @@ when the page count is, and on an item of one page where the page count would be
 - **The version shown** takes the place of the default in the media: a picture at
   the fit the page had, a video or a sound from its start, paused. It lasts while
   the viewer stays on the page ([decision
-  0142](../decisions/0142-looking-at-a-version-does-not-change-the-default.md)):
+  0176](../decisions/0176-looking-at-a-version-does-not-change-the-default.md)):
   turning, stepping and closing end it, and coming back shows the default. Copy,
   Open in Another App… and the File rows of the details are the shown version's;
   Open Original in Another App… is the page's whichever shows.
@@ -1726,7 +1726,7 @@ each, in the menu's order.
   Add is unavailable until a file is.
 - **Use as the Default** (2) is an `AdwSwitchRow`, off to start, subtitle "Show this
   version in grids and when the item is opened"
-  ([decision 0143](../decisions/0143-adding-a-version-asks-whether-it-becomes-the-default.md)).
+  ([decision 0177](../decisions/0177-adding-a-version-asks-whether-it-becomes-the-default.md)).
 - Under the rows, in dim text: "A version is another copy of the same page: a larger
   scan, an edit, another format."
 - **Add** (3) closes the dialog and the file is a file being added, in the upload
@@ -1754,7 +1754,7 @@ field, here and for [an attachment removed](#attachments):
 - After Use as Default the media shows the new default, the grid's tile follows when
   the page is the first, and the viewer is no longer looking at an alternate.
 - A version moved to the Trash is an item there, as a page is
-  ([decision 0144](../decisions/0144-a-version-leaves-its-page-by-the-trash.md)); if
+  ([decision 0178](../decisions/0178-a-version-leaves-its-page-by-the-trash.md)); if
   it was the one shown, the default shows. An admin deletes it for good from the
   Trash.
 - **When one fails** the toast is "Couldn't change the default version" or "Couldn't
@@ -1770,8 +1770,8 @@ field, here and for [an attachment removed](#attachments):
 [edit-narrow](mockups/gnome/edit-narrow.png)) Designed by `design-gnome-image-edits`
 on 2026-12-28 and not built ([interaction.md](interaction.md#editing-a-picture),
 decisions
-[0145](../decisions/0145-a-picture-is-edited-in-a-mode-of-the-viewer.md) to
-[0151](../decisions/0151-a-saved-edit-is-made-as-a-pending-version.md)).
+[0179](../decisions/0179-a-picture-is-edited-in-a-mode-of-the-viewer.md) to
+[0185](../decisions/0185-a-saved-edit-is-made-as-a-pending-version.md)).
 
 **Entering.** Rotate and Crop… (Ctrl+E) is in the item menu after Add Version…, for
 someone who may reshape, outside the Trash, while the version shown is a still
@@ -1906,8 +1906,8 @@ saved".
 [files-subtitles](mockups/gnome/files-subtitles.png),
 [files-narrow](mockups/gnome/files-narrow.png) (2)) Designed by `design-gnome-files`
 on 2026-12-28 and not built ([interaction.md](interaction.md#attachments), decisions
-[0137](../decisions/0137-attachments-are-managed-in-the-details.md) to
-[0140](../decisions/0140-subtitles-and-a-cover-belong-to-a-page.md)).
+[0171](../decisions/0171-attachments-are-managed-in-the-details.md) to
+[0174](../decisions/0174-subtitles-and-a-cover-belong-to-a-page.md)).
 
 **The section** is the last of the details, in both forms, headed "Attachments" (1).
 Someone who may edit items always has it, outside the Trash, with a flat button at
@@ -1933,7 +1933,7 @@ only when the item has attachments, without the button. It is an
 - **In an item of several pages** (4) the rows are in two groups: "Attachments", the
   item's own, and under it one headed for the page shown, "Page 3", with that page's
   subtitles and cover, which follows the page as it turns
-  ([decision 0140](../decisions/0140-subtitles-and-a-cover-belong-to-a-page.md)). A
+  ([decision 0174](../decisions/0174-subtitles-and-a-cover-belong-to-a-page.md)). A
   group with no rows is left out, and the Add button is on the first heading shown;
   with neither, "Attachments" stands alone with its button. An item of one page has
   one group.
@@ -1968,7 +1968,7 @@ every file is offered).
 
 **Removing** acts at once: the row goes and a toast says "“film.en.srt” removed"
 (6), with Undo (Ctrl+Z) and no timeout
-([decision 0139](../decisions/0139-a-removed-attachment-is-kept-thirty-days.md)).
+([decision 0173](../decisions/0173-a-removed-attachment-is-kept-thirty-days.md)).
 Undo puts the row back as it was. Nothing says that the library keeps the file for
 30 days: once the toast is gone there is no way back in the app. When removing
 fails the row returns and the toast is "Couldn't remove “film.en.srt”" for five
@@ -1977,7 +1977,7 @@ sound's cover brings back the one its file carried, when the item still has it.
 
 **Subtitles** ([files-subtitles](mockups/gnome/files-subtitles.png)). The player's
 Subtitles button shows when the page has a track of its own or an attached one the
-library can read ([decision 0138](../decisions/0138-attached-subtitles-play.md)).
+library can read ([decision 0172](../decisions/0172-attached-subtitles-play.md)).
 Its menu is Off, the file's own tracks (1), then a section headed "Attached" with
 the attached ones (2), each by its language, "English", or by the file's name
 without its ending when no language is known; one whose language another entry of
@@ -2802,7 +2802,7 @@ sensitive", or the selection's sentence, with Try Again, which does not ask agai
 
 ([pages-combine](mockups/gnome/pages-combine.png)) Designed by `design-gnome-pages`
 on 2026-12-28 and not built ([interaction.md](interaction.md#combining), [decision
-0131](../decisions/0131-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md)).
+0165](../decisions/0165-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md)).
 For someone who may reshape, in every grid but the Trash's.
 
 **Where:** Combine Into One Item, the first entry of More Actions (1) and of the menu
@@ -2907,10 +2907,10 @@ Pictures: [pages-grid](mockups/gnome/pages-grid.png),
 [pages-narrow](mockups/gnome/pages-narrow.png) (3 to 5). Designed by
 `design-gnome-pages` on 2026-12-28 and not built
 ([interaction.md](interaction.md#an-item-of-several-pages), decisions
-[0130](../decisions/0130-an-items-pages-are-a-grid-of-their-own.md),
-[0132](../decisions/0132-pages-are-split-out-as-separate-items-or-as-one.md),
-[0134](../decisions/0134-a-page-joins-its-item-once-it-is-ready.md) and
-[0136](../decisions/0136-a-page-leaves-its-item-by-the-trash.md)); nothing here has
+[0164](../decisions/0164-an-items-pages-are-a-grid-of-their-own.md),
+[0166](../decisions/0166-pages-are-split-out-as-separate-items-or-as-one.md),
+[0168](../decisions/0168-a-page-joins-its-item-once-it-is-ready.md) and
+[0170](../decisions/0170-a-page-leaves-its-item-by-the-trash.md)); nothing here has
 been seen with the real widgets.
 
 Every page of one item, as tiles, in order: where a page is jumped to, and where
@@ -3088,7 +3088,7 @@ The action bar (8):
   in the library at the foot of the sidebar. The viewer shows no progress, for these
   as for files dropped on it; the batch's toast says when they are in.
 - **No tile stands for a page that has not joined**
-  ([decision 0134](../decisions/0134-a-page-joins-its-item-once-it-is-ready.md)).
+  ([decision 0168](../decisions/0168-a-page-joins-its-item-once-it-is-ready.md)).
   Each appears at the end of the grid when its file is read, converted if need be,
   and its thumbnail made, and those before it have joined or been refused; the title's count and the viewer's page count rise with it.
   A file the library refuses adds nothing, and its row in the list says why.
@@ -3387,8 +3387,8 @@ the files itself. The numbers below are [add-dialog](mockups/gnome/add-dialog.pn
 ([pages-add](mockups/gnome/pages-add.png)) Designed by `design-gnome-pages` on
 2026-12-28 and not built ([interaction.md](interaction.md#adding-files-as-one-item),
 decisions
-[0133](../decisions/0133-add-as-one-item-makes-one-item-of-everything-gathered.md) and
-[0135](../decisions/0135-a-new-item-is-made-of-the-files-that-are-fine.md)).
+[0167](../decisions/0167-add-as-one-item-makes-one-item-of-everything-gathered.md) and
+[0169](../decisions/0169-a-new-item-is-made-of-the-files-that-are-fine.md)).
 
 - **The switch** (1): an `AdwSwitchRow` in a group of its own under Collections,
   "Add as One Item", subtitle "The files become the pages of one item". It is off

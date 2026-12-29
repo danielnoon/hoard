@@ -1,4 +1,4 @@
-# 0142: Looking at a version does not change the default
+# 0176: Looking at a version does not change the default
 
 - Date: 2026-12-28
 - Status: Accepted

@@ -1,4 +1,4 @@
-# 0130: An item's pages are a grid of their own, and every page has a thumbnail
+# 0164: An item's pages are a grid of their own, and every page has a thumbnail
 
 - Date: 2026-12-28
 - Status: Accepted

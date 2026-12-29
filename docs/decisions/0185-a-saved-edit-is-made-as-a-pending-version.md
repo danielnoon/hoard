@@ -1,4 +1,4 @@
-# 0151: A saved edit is made as a pending version
+# 0185: A saved edit is made as a pending version
 
 - Date: 2026-12-28
 - Status: Accepted
@@ -14,7 +14,7 @@ AVIF of a 12 megapixel photograph takes about 12 seconds to write, of 24 megapix
 
 The owner chose the recommended option on 2026-12-28: Save is answered at once, the
 edit is a pending version that a job makes, as a version added from a file is
-([0143](0143-add-version-asks-whether-the-new-one-is-the-default.md)), and it joins as
+([0177](0177-adding-a-version-asks-whether-it-becomes-the-default.md)), and it joins as
 the default when ready. The editor closes on the picture as it was, which says the
 edit is being saved; the message with Undo comes when the edit has joined.
 

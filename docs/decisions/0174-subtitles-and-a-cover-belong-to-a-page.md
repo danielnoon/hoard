@@ -1,4 +1,4 @@
-# 0140: Subtitles and a cover belong to a page
+# 0174: Subtitles and a cover belong to a page
 
 - Date: 2026-12-28
 - Status: Accepted
@@ -6,7 +6,7 @@
 ## Context
 
 The data model gave attachments to the item. In an item of several pages
-([0130](0130-an-items-pages-are-a-grid-of-their-own.md)) that offers one video's
+([0164](0164-an-items-pages-are-a-grid-of-their-own.md)) that offers one video's
 subtitles on every video and one cover for every sound.
 
 ## Decision
@@ -23,7 +23,7 @@ and is wrong for an item of several videos.
 
 - The data model changes: an attachment may name a page.
 - A page copied by a combine has its subtitles and cover copied with it, which amends
-  [0131](0131-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md)'s
+  [0165](0165-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md)'s
   "attachments stay with their items" for those two kinds; the item's own attachments
   still stay.
 - The probe saves an embedded cover for every page that is a sound.

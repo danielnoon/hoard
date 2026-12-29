@@ -1,4 +1,4 @@
-# 0136: A page leaves its item by the Trash
+# 0170: A page leaves its item by the Trash
 
 - Date: 2026-12-28
 - Status: Accepted

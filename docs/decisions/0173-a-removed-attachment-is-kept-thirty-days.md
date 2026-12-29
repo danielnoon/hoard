@@ -1,4 +1,4 @@
-# 0139: A removed attachment is kept for thirty days
+# 0173: A removed attachment is kept for thirty days
 
 - Date: 2026-12-28
 - Status: Accepted
@@ -6,7 +6,7 @@
 ## Context
 
 An attachment is not media, so it cannot become an item in the Trash as a page does
-([0136](0136-a-page-leaves-its-item-by-the-trash.md)). That decision kept every action
+([0170](0170-a-page-leaves-its-item-by-the-trash.md)). That decision kept every action
 that destroys away from an editor.
 
 ## Decision

@@ -1,4 +1,4 @@
-# 0148: Only still pictures are edited
+# 0182: Only still pictures are edited
 
 - Date: 2026-12-28
 - Status: Accepted

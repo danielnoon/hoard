@@ -1,4 +1,4 @@
-# 0141: A page's versions are switched over the media and managed in the details
+# 0175: A page's versions are switched over the media and managed in the details
 
 - Date: 2026-12-28
 - Status: Accepted

@@ -1,4 +1,4 @@
-# 0144: A version leaves its page by the Trash
+# 0178: A version leaves its page by the Trash
 
 - Date: 2026-12-28
 - Status: Accepted
@@ -6,7 +6,7 @@
 ## Context
 
 Removing a version would delete a file, as removing a page would
-([0136](0136-a-page-leaves-its-item-by-the-trash.md)).
+([0170](0170-a-page-leaves-its-item-by-the-trash.md)).
 
 ## Decision
 

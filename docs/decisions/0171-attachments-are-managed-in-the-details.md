@@ -1,4 +1,4 @@
-# 0137: Attachments are managed in the details
+# 0171: Attachments are managed in the details
 
 - Date: 2026-12-28
 - Status: Accepted

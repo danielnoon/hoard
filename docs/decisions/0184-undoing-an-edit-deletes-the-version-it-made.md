@@ -1,4 +1,4 @@
-# 0150: Undoing an edit deletes the version it made
+# 0184: Undoing an edit deletes the version it made
 
 - Date: 2026-12-28
 - Status: Accepted
@@ -7,7 +7,7 @@
 
 Every other undo in Hoard puts something back and deletes nothing: a version taken out
 of its page is an item in the Trash. The Undo offered when an edit is saved
-([0146](0146-a-saved-edit-is-a-new-default-version.md)) has a version to be rid of
+([0180](0180-a-saved-edit-is-a-new-default-version.md)) has a version to be rid of
 that the library made itself, from a version that stays.
 
 ## Decision

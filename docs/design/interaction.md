@@ -284,7 +284,9 @@ slices, which start from these. What it asks of the library and of the core is i
 
 - **Who.** Selecting is offered to someone whose role allows at least one of a
   selection's actions. As designed here those need the right to triage, the right to
-  edit items, or an admin, and a role has the first two together; the slices that add filing, combining and playing widen it. For anyone else
+  edit items, the right to reshape (for [combining](#combining)), or an admin, and a
+  role has the first two together; the slices that add playing may widen it.
+  For anyone else
   nothing of it shows ([below](#what-a-role-cannot-do-is-not-shown)).
 - **What can be selected.** The items of one grid: a place, or a search's result. A
   selection never spans two grids. A tag's folder tile is not selected; collections
@@ -331,12 +333,13 @@ slices, which start from these. What it asks of the library and of the core is i
 | Mark as sensitive, and as not sensitive | Every grid but the Trash's | May triage ([Marking sensitive](#marking-sensitive)) |
 | Restore | The Trash | May triage |
 | Delete for good | The Trash | An admin |
+| Combine into one item ([Combining](#combining)) | Every grid but the Trash's, with two items or more selected | May reshape |
 
 Adding and removing tags and setting a field's value are
 [edits over a selection](#edits-over-a-selection), below. Filing into a collection
-and taking out of one are under [Collections](#collections). Combining into one item
-and playing as a slideshow are designed by the slices of those areas
-([the roadmap](../ROADMAP.md)). Each has its place among the actions.
+and taking out of one are under [Collections](#collections). Playing as a slideshow
+is designed by the track `design-gnome-slideshows` ([the roadmap](../ROADMAP.md)). Each has its
+place among the actions.
 
 - **One action, one change.** The library takes a selection's change of state whole or
   not at all ([decision
@@ -603,6 +606,305 @@ items is [the details'](#editing-in-the-details).
   or deleted together, each as one change. A tag's folder tile is never selected.
 - **Items are not tagged by a drop** on a tag (issue #398).
 
+### An item of several pages
+
+The rules every app shares for an item whose content is more than one
+[page](data-model.md#items-and-their-files) (owner, 2026-12-28, decisions
+[0163](../decisions/0163-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md) to
+[0170](../decisions/0170-a-page-leaves-its-item-by-the-trash.md)). Designed by
+`design-gnome-pages` and not built. GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#pages); Android's and Windows' are M4's design
+slices, which start from these. What it asks of the library and of the core is in
+[server.md](server.md#pages) and [core.md](core.md#an-items-pages).
+[Attachments](#attachments) and [a page's versions](#a-pages-versions) follow.
+
+- **Who.** Everyone who views an item sees all its pages. Putting pages in order,
+  adding pages to an item, splitting pages out, moving a page to the Trash and
+  combining items are **reshaping**, for someone whose role may reshape
+  ([auth.md](auth.md)); for anyone else none of it shows
+  ([below](#what-a-role-cannot-do-is-not-shown)). An item in the Trash is not
+  reshaped: it is restored first.
+- **In a grid** an item of several pages is one tile, which shows its first page and
+  a badge with how many it has. A page is never a tile of a place or a search.
+- **In the viewer** one page fills the window at a time, and the viewer says which
+  page of how many it is. An item opened from a grid shows its first page.
+- **Turning.** What steps through a run of single items (the keys for previous and
+  next, the scroll wheel, the buttons at the sides) turns the pages of an item of
+  several, and from its last page goes on to the next item; back from an item's first
+  page it lands on the last page of the item before
+  ([decision 0163](../decisions/0163-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md)).
+  So going forward through a run shows every page of everything in it. A second pair
+  of keys goes from item to item at once, wherever in an item the viewer is, and
+  arrives at an item's first page: it is how a long item is passed over, and what
+  going through a run to tag it uses.
+- **A page is shown as an item of its kind is**: a picture zooms and pans, a video or
+  a sound plays with its controls, and starts when its page is shown and stops when
+  the page is turned. Each page starts fitted to the window. The page's thumbnail
+  shows at once, enlarged, until its file has loaded.
+- **What is the page's and what is the item's.** Copying, handing the file to another
+  app, the original where the library converted the file, and what the details say of
+  the file are the shown page's. The title, the tags, the collections, the fields and
+  the item's state are the item's, whichever page shows: a page carries none of its
+  own.
+- **The pages together** are a grid of their own, reached from the viewer's page
+  count: a tile for each page, in order, with its number
+  ([decision 0164](../decisions/0164-an-items-pages-are-a-grid-of-their-own.md)).
+  Opening a tile shows that page in the viewer. It is where an item is reshaped, and
+  it selects as any grid does ([A selection](#a-selection)): a mode, a plain click
+  that toggles, a range, everything.
+- **Order.** Someone who may reshape moves a page, or the pages selected, to another
+  position, by dragging and without. The order is saved when the move is made and
+  shows at once; a move that fails goes back and says so. It has no undo, like any
+  edit of one item: the page is moved back. The item's kind and its tile follow its
+  first page, so a move to the front can change both.
+- **Adding pages to an item** that is in the library sends files as any add does,
+  and each is in the upload list. A page joins the item, at its end and in the order
+  the files were given, only once its file is read, converted if its format is
+  outside the [set](server.md#formats) and its thumbnail made; until then the item is
+  as it was and only the upload list shows the file
+  ([decision 0168](../decisions/0168-a-page-joins-its-item-once-it-is-ready.md)).
+  A file the library does not take never joins: its row says why, and the files added
+  with it that are fine still join. No match is looked for: a file the library
+  already holds becomes a page all the same.
+- **Splitting.** Selected pages leave the item in one of two ways
+  ([decision 0166](../decisions/0166-pages-are-split-out-as-separate-items-or-as-one.md)):
+  each as an item of its own, or all of them together as one new item, in their
+  order. An item keeps at least one page: with every page selected, splitting into
+  separate items leaves the first where it is, and moving them to one new item is not
+  offered.
+- **A new item made by a split** takes from the item it left its tags, its
+  collections (it is filed straight after that item in each), the values of its
+  fields, whether it is sensitive and whether it is in the Inbox, and when and by
+  whom it was added. It takes neither the title nor the description. It is ready at
+  once: its files were read when they were added.
+- **A page is taken out for good by moving it to the Trash**
+  ([decision 0170](../decisions/0170-a-page-leaves-its-item-by-the-trash.md)): it
+  becomes an item of its own, as a split makes one, in the Trash, and from there it
+  is restored as an item or deleted for good as any item is. Nothing deletes a page
+  directly, so nothing here asks first.
+- **A split and a move to the Trash have an Undo**, by the rules of
+  [Undo](#a-selection): the message says what was done to how many pages and stays
+  until it is dismissed or replaced. Undo puts the pages back and
+  removes the items the action made, with whatever was done to them since. The pages
+  return to the places they had; when the item's pages have been put in another
+  order since, that order is kept and they return to its end. It
+  returns only an item that still holds exactly the pages it was made with; one that
+  was reshaped or deleted for good since is left, and the message says how many
+  pages came back.
+- **The item shown changes in place.** A page that joins, leaves or moves, by this
+  device or another, shows where the item is shown: the count on its tile, the page
+  count in the viewer, the tiles of its pages. The viewer stays on the page it shows;
+  when that page has left the item, it shows the page now at that position, or the
+  last.
+- **How many pages an item holds** has a limit the library sets, not under 1,000.
+  Adding pages, combining, and putting pages back by an Undo are refused beyond it,
+  with nothing changed, and the app says how many an item holds.
+
+#### Adding files as one item
+
+- Adding with options can make **one item of everything gathered**: every file, and
+  every file inside every folder, is a page of it
+  ([decision 0167](../decisions/0167-add-as-one-item-makes-one-item-of-everything-gathered.md)).
+  Tags and collections chosen there are the one item's.
+- **The pages are in the order of the files' names**, with numbers read as numbers
+  ("page 2" before "page 10") and without regard to case, a folder's files staying
+  together where the folder's own name falls. The list of what was gathered shows
+  that order and can change it before anything is sent.
+- **The item is made of the files that are fine**
+  ([decision 0169](../decisions/0169-a-new-item-is-made-of-the-files-that-are-fine.md)).
+  A file the library does not take is left out, its row in the upload list says why,
+  and the rest are the item's pages in their order. When no file is fine there is no
+  item. Until the library has judged every file the item is
+  [processing](data-model.md#state), as any new item is.
+- No match is looked for among several files
+  ([data-model.md](data-model.md#duplicates)): they always make a new item.
+
+#### Combining
+
+- **A selection of two items or more becomes one item**
+  ([decision 0165](../decisions/0165-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md)).
+  The first selected item, in the grid's order, is the one that stays. It gains the
+  pages of the others after its own, item after item in the grid's order, each
+  item's pages in their own; the tags the others carry; and a place at the end of
+  every regular collection the others are in.
+- **It keeps what is its own**: its title, its description, the values of its
+  fields, when it was added, whether it is in the Inbox. It becomes sensitive if any
+  of the others is, so that nothing hidden comes into view.
+- **The others move to the Trash as they were**, with their titles, fields, tags,
+  collections, attachments and pages. A file is held once however many items show
+  it, so this costs no room. Restoring one brings it back as the item it was, beside
+  the combined one.
+- **Nothing is destroyed, so nothing asks first.** Combining acts at once, as a
+  selection's other actions do: the mode ends, a message says how many items were
+  combined, and it offers Undo, which restores the others, takes the pages gained from each out of
+  the item that stayed, with the gained tags and places, and makes it not sensitive
+  again if combining made it so. The pages of an item that is no longer in the Trash
+  stay, and so does enough for the item to keep a page: an Undo deletes no file's
+  last holder.
+- **More pages than one item holds** cannot be combined: nothing is changed and the
+  app says so, without asking the library where it already knows.
+- Everything [a selection's action](#a-selection) says of one change, of what is
+  passed over, of a smart collection whose query changed and of a failure holds. An
+  item of the selection that is gone or no longer seen is passed over; when fewer
+  than two are left, nothing is changed and the message says that.
+
+### Attachments
+
+The rules every app shares for the files attached to an item (owner, 2026-12-28,
+decisions [0171](../decisions/0171-attachments-are-managed-in-the-details.md) to
+[0174](../decisions/0174-subtitles-and-a-cover-belong-to-a-page.md)). Designed by
+`design-gnome-files` and not built. GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#attachments); what it asks of the library and
+the core is in [server.md](server.md#attachments-and-versions) and
+[core.md](core.md#attachments-and-versions).
+
+- **What one is.** Any file kept with an item: subtitles, a cover, lyrics, notes, or
+  anything else. Hoard keeps it as it is and never shows it as media; it is listed,
+  handed to another app and saved as a copy. Two kinds do more: subtitles play, and
+  a sound's cover is drawn.
+- **Who.** Everyone who views an item sees its attachments, opens them in another
+  app and saves copies. Attaching, renaming, changing the kind and removing are for
+  someone who may edit items.
+- **Where.** In the details, a section that lists them
+  ([decision 0171](../decisions/0171-attachments-are-managed-in-the-details.md)):
+  each with its kind, its name and its size.
+- **Attaching** is choosing files, or dropping them on that section. They are files
+  being added and show in the upload list; they are the item's once the files given
+  together are sent and the library has taken them, with no waiting to be read.
+  Nothing is refused for what it is, and no match with a file the library holds is
+  looked for.
+- **The kind is guessed** from the file and can be changed afterwards: a SubRip,
+  WebVTT or ASS file attached while a video or a sound is shown is that page's
+  subtitles; a picture attached while a sound is shown is that sound's cover; an LRC file is lyrics; plain text and Markdown are notes; the rest is
+  other.
+- **Whose.** In an item of several pages, subtitles and a cover are for the page
+  shown when they are attached, and the list shows that page's with the item's
+  ([decision 0174](../decisions/0174-subtitles-and-a-cover-belong-to-a-page.md)).
+  They go with the page when it is split out, moved to the Trash or copied by a
+  combine. Every other kind is the item's, whichever page shows.
+- **Subtitles play**
+  ([decision 0172](../decisions/0172-attached-subtitles-play.md)): the player's
+  subtitles list offers each of the page's attached subtitles the library can read,
+  SubRip, WebVTT and ASS, after the tracks the file carries, named by its language
+  when its name says one ("film.en.srt" is English) and by its name otherwise. One
+  the library cannot read is kept, and its row says that it cannot be played.
+- **A cover** is drawn for its sound wherever the sound's picture is: in the
+  viewer, on its tile, in the grid of pages. A sound has one: attaching another
+  makes the earlier one an other file of the item, and removing it brings back the
+  one the file carried, when the item still has it.
+- **Removing acts at once and can be undone**
+  ([decision 0173](../decisions/0173-a-removed-attachment-is-kept-thirty-days.md)):
+  the row goes, a message names the file and offers Undo, by the rules of
+  [Undo](#a-selection). The library keeps a removed attachment for 30 days, in which
+  only that Undo reaches it, and then deletes it. An attachment whose page has left
+  the item meanwhile comes back as the item's.
+- **Changes elsewhere** show in place, as any change to an item does.
+
+### A page's versions
+
+The rules every app shares for a page that has more than one
+[version](data-model.md#items-and-their-files) (owner, 2026-12-28, decisions
+[0175](../decisions/0175-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md) to
+[0178](../decisions/0178-a-version-leaves-its-page-by-the-trash.md)). Designed by
+`design-gnome-files` and not built; GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#versions).
+
+- **What they are.** Other renditions of the same page: another resolution, an edit,
+  another format. One is the default, which is what a grid, a search and the viewer
+  show. A page's original, the file as it was added before the library converted
+  it, is not among them: it is never shown and never switched to.
+- **Who.** Everyone who views an item can look at any version of the page shown.
+  Adding a version, changing the default and moving a version to the Trash are
+  reshaping, for someone whose role may reshape; adding one also needs the right to
+  edit items, as adding any file does.
+- **Switching** is offered only for a page with more than one version, in two
+  places
+  ([decision 0175](../decisions/0175-a-pages-versions-are-switched-over-the-media-and-managed-in-the-details.md)):
+  a control over the media that says which version of how many is shown and lists
+  them, and a list in the details where they are also managed. A version is named by
+  what tells it from the others: its size in pixels or its length, its format and
+  its size on disk; the default is marked.
+- **Looking is only looking**
+  ([decision 0176](../decisions/0176-looking-at-a-version-does-not-change-the-default.md)).
+  The version chosen shows in place of the default while the viewer stays on that
+  page; turning the page, stepping to another item or closing the viewer ends it, and
+  nothing is changed for anyone. What the app says of the file, and what it copies
+  or hands to another app, is the version shown.
+- **Making a version the default** is its own action. It acts at once, a message
+  says so and offers Undo, and the page then shows it everywhere, as the item's
+  thumbnail and kind do when the page is the first.
+- **Adding a version** is choosing one file for the page shown and saying whether it
+  becomes the default, which it does not unless asked
+  ([decision 0177](../decisions/0177-adding-a-version-asks-whether-it-becomes-the-default.md)).
+  It is a file being added, in the upload list. Nothing of it shows on the page
+  until the library has read it, converted it if need be and made its thumbnail;
+  then it joins. A file the library refuses, or one of another kind than the page (a
+  video for a picture), never joins, and its row says why.
+- **A version leaves by the Trash**
+  ([decision 0178](../decisions/0178-a-version-leaves-its-page-by-the-trash.md)): it
+  becomes an item of its own in the Trash, as [a page does](#an-item-of-several-pages),
+  with Undo. The default is never moved there: another version is made the default
+  first, and a page's only version leaves as the page. The original goes only with
+  its page.
+- **An edit** makes a version and makes it the default
+  ([Editing a picture](#editing-a-picture)).
+
+### Editing a picture
+
+The rules every app shares for turning and cropping a picture (owner, 2026-12-28,
+decisions [0179](../decisions/0179-a-picture-is-edited-in-a-mode-of-the-viewer.md) to [0185](../decisions/0185-a-saved-edit-is-made-as-a-pending-version.md)). Designed by `design-gnome-image-edits` and not built. GNOME's
+screens are in [gnome-screens.md](gnome-screens.md#editing-a-picture); what it asks
+of the library and the core is in [server.md](server.md#editing-a-picture) and
+[core.md](core.md#editing-a-picture).
+
+- **Which pages.** A page whose version shown is a still picture ([0182](../decisions/0182-only-still-pictures-are-edited.md)). An
+  animation, a video and a sound are not edited, and neither is a page's original.
+  A picture of more pixels than the library edits has no editor, and the app says
+  so.
+- **Who.** Someone whose role may reshape, outside the Trash.
+- **It is a mode** of the viewer ([0179](../decisions/0179-a-picture-is-edited-in-a-mode-of-the-viewer.md)): entered from the item's menu, left by saving
+  or by cancelling. While it lasts the viewer shows only the picture and the
+  editor's tools: no turning of pages, no step to another item, no details.
+- **It starts from the version shown**, the default or one being looked at, as it
+  is.
+- **The tools** ([0181](../decisions/0181-the-editor-turns-flips-straightens-and-crops.md)): a quarter turn to the left or the right; a flip, side to side
+  or top to bottom; straightening, a turn of up to 45 degrees either way in tenths
+  of a degree; and a crop, a frame drawn over the picture that is free or held to a
+  ratio: the picture's own, square, 5:4, 4:3, 3:2 or 16:9, either way up.
+- **The frame stays inside the picture.** However the picture is straightened, the
+  frame never takes in a corner that the picture does not cover: it shrinks to fit
+  as the angle grows. Straightening without cropping is therefore a crop too.
+- **Nothing changes before Save.** Every tool shows its result at once, in the
+  editor alone; Reset puts the picture back as it was when the editor opened.
+- **Save** makes one version from everything done, however many steps it took,
+  written as the library writes a picture it converts
+  ([0183](../decisions/0183-an-edited-picture-is-written-as-a-conversion-writes.md)), and
+  makes it the default ([0180](../decisions/0180-a-saved-edit-is-a-new-default-version.md)). The version it started from stays among the page's
+  versions.
+- **The library makes it as it makes a version that was added**
+  ([0185](../decisions/0185-a-saved-edit-is-made-as-a-pending-version.md)): Save is
+  answered at once and the editor closes on the picture as it was, which says that
+  the edit is being saved. A large photograph takes a minute. When the edit is
+  ready it becomes the default wherever the page is shown, and a message says the
+  edit was saved and offers Undo, by the rules of [Undo](#a-selection). Until then
+  the page takes no other edit. Closing the app does not stop it.
+- **Undo** makes the earlier default the default again and deletes the version the
+  edit made
+  ([0184](../decisions/0184-undoing-an-edit-deletes-the-version-it-made.md)). The
+  library takes it only from the person who saved the edit, for a day, while the
+  edit is still the default and nothing has been made from it. Otherwise, and once
+  the message is gone, the edit is a version like any other:
+  [Use as Default](#a-pages-versions) on the earlier one brings that back, and the
+  edit leaves by the Trash.
+- **Leaving with changes** asks first; leaving with none does not.
+- **A picture already edited** is edited again from the edit, and that makes another
+  version. A page that holds as many versions as it can has no editor until one has
+  left.
+- **Changes elsewhere** do not disturb the editor while it is open. A Save the
+  library refuses, because the version, the page or the item has left or the role
+  has changed, says so, and the viewer it returns to shows what
+  [a library that changes](#a-library-that-changes) left.
+
 ### A library that changes
 
 A grid can be open while another device adds files or an upload finishes.
@@ -673,16 +975,16 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Places | Moving between All, Inbox, Tags, collections, Trash | Sidebar; deeper levels in the content under a path bar. M2 | Navigation bar; back goes up. M2 (Trash, from the account list: M4) | Navigation pane; deeper levels in the content under a path bar. M3 |
 | Grid | Looking through a place | M2 | M2 | M3 |
 | Search | Finding by query | Text, scope, suggestions: M2. Suggested values, saving, the Trash: M3 | Text, scope, suggestions: M2. Suggested values, saving, the Trash: M4 | Text, scope, suggestions: M3. Suggested values, saving, the Trash: M4 |
-| Viewer | Looking at or playing one item | Image, video, sound: M2. Pages, versions, attachments, rotate and crop: M3 | Image, video, sound: M2. The rest: M4 | Image, video, sound: M3. The rest: M4 |
+| Viewer | Looking at or playing one item | Image, video, sound: M2. Pages ([An item of several pages](#an-item-of-several-pages)), versions, attachments, [editing a picture](#editing-a-picture): M3 | Image, video, sound: M2. The rest: M4 | Image, video, sound: M3. The rest: M4 |
 | Details | Reading and editing what an item carries | Read, and editing tags, the title, the description and field values: M2. Filing into collections: M3 | Read: M2. Edit: M4 | Read, and editing tags, the title, the description and field values: M3. Filing into collections: M4 |
 | Adding | Getting files into the library | Choosers for files and folders, drop, paste, options, the upload list: M2. By address, several files as one item: M3 | Share to Hoard, pick files, by address, the upload list: M4 | Pickers for files and folders, drop, paste, options, the upload list: M3. By address, several files as one item: M4 |
 | Selection | Acting on many items ([A selection](#a-selection)) | A mode with an action bar: M3 ([gnome-screens.md](gnome-screens.md#selecting)) | Long press starts it: M4 | M4 |
-| Reshaping | Combining items into one, splitting one, attaching a file, adding a version | From a selection and from details: M3 | M4 | M4 |
+| Reshaping | Combining items into one, ordering and splitting an item's pages, adding pages, adding a version; with it, attaching a file, which needs only the right to edit items | Combining from a selection; pages from the grid of an item's pages ([An item of several pages](#an-item-of-several-pages)); [attachments](#attachments) from the details, [versions](#a-pages-versions) from the viewer and the details: M3 | M4 | M4 |
 | Triage | Emptying the Inbox | Marking one item triaged, from the viewer and the grid: M2. Over a selection: M3 | M4 | Marking one item triaged: M3. Over a selection: M4 |
 | Trash | Moving to it; restoring; deleting for good, one item or all of it (admin) | One item at a time, and Empty: M2. Over a selection: M3 | M4 | One item at a time, and Empty: M3. Over a selection: M4 |
 | Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Filing, renaming, moving, ordering, deleting, drag and drop: M3 ([Collections](#collections), [gnome-screens.md](gnome-screens.md#collections)). Smart collections: M3 | M4 | New collection: M3. The rest: M4 |
 | Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A page from the main menu, and a tag's own menu: M3 ([Tags](#tags)) | From the account list: M4 | M4 |
-| Slideshow | Playing a collection, a search or a selection | M3 | M4 | M4 |
+| Slideshow | Playing a place, a search or a selection, and saved slideshows with their layouts ([decision 0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md)) | M3; layouts of several views after the rest | M4 | M4 |
 | Sharing | Opening the library to the network; adding a device | A switch and a code: M2. Invites: M3 | Add a Device: M4 | A switch and a code, for the library on this PC: M3. Invites: M4 |
 | Libraries | Pairing with more than one library and switching | M3 | The account list: M2 | The list at the head of the navigation pane, and Settings: M3 |
 | Library settings | Users and roles, invites, devices, who may see sensitive items, custom fields, export, import, wtag import | M3 | What an admin needs away from the desk: M4 | M4 |
@@ -834,11 +1136,12 @@ with both ([gnome/item-actions](mockups/gnome/item-actions.png) (5 to 7);
   its end unless Repeat is on.
 - **Sound** ([gnome/viewer-audio](mockups/gnome/viewer-audio.png)): the same controls
   under the item's cover attachment, or a placeholder, with its title and description.
-- A sound's embedded cover becomes its cover attachment when it is added. Attaching a file
-  by hand arrives in M3. Until then a sound without an embedded cover shows the
-  placeholder, and the subtitles menu lists only tracks the video file itself carries.
+- A sound's embedded cover becomes its cover attachment when it is added. A sound
+  without a cover shows the placeholder. In M2 the subtitles menu lists only the
+  tracks the video file itself carries; [attaching a file by hand](#attachments) is
+  M3's.
 - An item of several pages shows its first page in M2, and its details say how many it has.
-  The paged viewer is M3's.
+  M3 pages through it ([An item of several pages](#an-item-of-several-pages)).
 - Closing the window stops playback.
 - **Details** ([gnome/viewer-details](mockups/gnome/viewer-details.png)): a side pane
   with title and description (2), tags and collections (3), fields and files (4). It
@@ -899,7 +1202,7 @@ Inbox is for.
   opens first and gathers the files and folders itself (1), with tags (4) and
   collections (6) for all of them. A tag named there that does not exist yet is made
   with the add (5). Adding several files as the pages of one item joins the dialog in
-  M3, with the viewer that can page through them.
+  M3 ([Adding files as one item](#adding-files-as-one-item)).
 - **New Collection** is in the add menu too
   ([gnome/add-menu](mockups/gnome/add-menu.png) (5)).
 - **Progress** ([gnome/add-progress](mockups/gnome/add-progress.png)): one line at the
@@ -1348,7 +1651,8 @@ For [Search](#search); designed, not built ([core.md](core.md#search-m3)).
 - For the current item: id, kind, title or file name, the thumbnail the grid already
   has, where to load or stream the file from (address and headers; the bytes are the
   platform's to fetch), its type and size, and for video and sound the subtitle and
-  cover attachments. The file is the default version of the first page, always in the
+  cover attachments ([Attachments and versions](#attachments-and-versions) below for
+  those attached by hand). The file is the default version of the first page, always in the
   set. When that page has an original, the same for it (address and headers, file name,
   type and size), for Open Original in Another App and the details.
 - Details: title, description, tags and collections (each with its path and id, so it
@@ -1384,6 +1688,76 @@ For [Search](#search); designed, not built ([core.md](core.md#search-m3)).
   - The text being typed, the text that was not saved and its mark, and the mark for a
     value changed elsewhere are the app's: they are a row's state, like focus.
 
+### An item's pages
+
+For [an item of several pages](#an-item-of-several-pages) (GNOME M3, Android and
+Windows M4; designed and not built, [core.md](core.md#an-items-pages)).
+
+- **In the viewer**, for the current item once it is read: its pages in order, each
+  with an id, its kind, where its thumbnail and its file load from, its type, size
+  and length, and its original where it has one; which page is shown; and how many
+  pages an item may hold. From the grid's tile, before the read, the page count.
+- Previous and next know of pages: a step forward shows the next page, or the first
+  page of the next item after the last; a step back the page before, or the last
+  page of the item before. A second pair steps from item to item. A command shows a
+  page by its position.
+- What the viewer gives for the current item's file (for showing, copying and
+  another app, and in the details) is the shown page's.
+- **The grid of an item's pages** is drawn from the same list: it is read whole with
+  the item, so it has no ranges, no snapshot and no count to wait for. Which pages
+  are selected there is the app's.
+- Commands, each naming its item, that belong to the library as
+  [an item's state](#the-shell) does, and answer once the library has, saying why
+  when they failed (the library did not answer, which may pass; the role does not
+  allow it; the item or a page is gone; too many pages for one item):
+  - put the pages in an order;
+  - split pages out, as separate items or as one, or to the Trash, answering what
+    was made, and its undo, answering how many pages came back;
+  - combine a selection, answering what was combined, and its undo.
+- An item whose pages change, by any device, is read again in place; the page shown
+  stays the page shown.
+
+### Attachments and versions
+
+For [attachments](#attachments) and [a page's versions](#a-pages-versions) (GNOME M3,
+Android and Windows M4; designed, not built, [core.md](core.md#attachments-and-versions)):
+
+- For the item shown: its attachments, each with its id, kind, name, type, size,
+  where it loads from, and the page it is for when it is a page's. For the page
+  shown: its attached subtitles the library can read, each with a name, a language
+  when one is known and where its track loads from, after the file's own; its cover;
+  and its versions, each with what names it, its thumbnail, where it loads from, and
+  whether it is the default.
+- Which version is shown, and a command that shows another. It ends with the page:
+  the core goes back to the default on a turn or a step.
+- Commands that name their item: attach files and add a version, through the upload
+  list; rename an attachment; change its kind; remove it; put a removed one back;
+  make a version the default, and put the earlier default back; move a version to
+  the Trash, and bring it back. Each answers once the library has, with why it
+  failed, and what the app keeps for an Undo.
+- Whether the person may do each: the abilities the shell gives.
+- The upload list says, for a file attached or added as a version, which item it
+  went to, and for a version when it has joined or why it never will.
+
+### The editor
+
+For [editing a picture](#editing-a-picture) (GNOME M3; designed, not built,
+[core.md](core.md#editing-a-picture)):
+
+- Whether the version shown can be edited, and when not, why: not a still picture,
+  too large, the page full of versions, an edit of it being saved, the role, the
+  Trash.
+- The arithmetic every app must agree on with the library, as functions that hold no
+  state: the size of the picture after its flips and quarter turns; the largest
+  frame of a ratio that fits a picture turned by an angle; a frame moved or resized
+  by a drag, held inside the picture and to its ratio; the size in pixels of what an
+  edit will make.
+- A command that saves an edit, naming the item, the page and the version it starts
+  from, which answers once the library has taken it, with what the app keeps to
+  learn when the edit has joined or failed and for an Undo; whether a page's edit
+  is being saved; and the command that undoes it.
+- The frame, the angle, the tools' state and the question on leaving are the app's.
+
 ### The upload list (GNOME M2)
 
 - Accepts files, and folders read through to their files, in any mix, with: the
@@ -1413,6 +1787,17 @@ For [Search](#search); designed, not built ([core.md](core.md#search-m3)).
 - Commands: cancel all, cancel one, try one again, forget the finished ones. Only a
   waiting or uploading file can be cancelled; one tried again goes to the end of the
   queue.
+- M3, designed and not built ([An item of several pages](#an-item-of-several-pages)):
+  - Files given **as one item** are sent one after another and committed together,
+    in the order given, which the app may set before they are sent. Each keeps its
+    row. All are being processed until the library has judged every one; then each
+    is added, with the item's id and its page, or failed with its own reason, and
+    when none is fine there is no item.
+  - Files given **as pages of an item** that exists: the same rows, each added once
+    its page has joined the item, or failed with its reason. A file is never
+    "already in the library" in either case.
+  - The batch's event counts pages apart from items, and names the item when every
+    page of the batch went to one.
 - An event per finished batch (how many were added) for the toast. A batch is
   everything added while anything was waiting, uploading or being processed: files
   added while a batch runs join it, and it ends when nothing is left unfinished

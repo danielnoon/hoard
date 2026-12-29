@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: Versions and attachments in a narrow window</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.dim { color: var(--dim); }
+.going { opacity: .4; }
+.toast .x { width: 30px; height: 30px; display: grid; place-items: center; opacity: .8; }
+.toast .x i[data-i] { width: 12px; height: 12px; }
+.mark { position: absolute; left: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 2px rgba(255,255,255,.92); display: grid; place-items: center; color: #fff; }
+.mark.on { background: var(--accent-bg); box-shadow: 0 0 0 2px #fff; }
+.mark i[data-i] { width: 14px; height: 14px; }
+.tile.sel { outline: 2px solid var(--accent-bg); outline-offset: -2px; }
+.actionbar { flex: none; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--headerbar-bg); box-shadow: 0 -1px var(--border); z-index: 2; }
+.actionbar .btn { background: var(--fill); }
+.actionbar .btn[disabled] { opacity: .45; }
+.badge.end { left: auto; right: 6px; }
+.badge.num { padding: 2px 8px; }
+.insert { position: absolute; width: 3px; border-radius: 2px; background: var(--accent-bg); z-index: 6; }
+.dragged { position: absolute; z-index: 7; box-shadow: 0 6px 20px rgba(0,0,0,.5); border-radius: 9px; opacity: .92; }
+.dragcount { position: absolute; right: -8px; top: -8px; min-width: 22px; height: 22px; border-radius: 99px; background: var(--accent-bg); color: #fff; font: 700 12px/22px "Adwaita Sans", Inter, sans-serif; text-align: center; }
+.win.dark.pagesbg, .win.dark.pagesbg .content { background: #1d1d20; }
+.win.dark .headerbar.solid { background: #2a2a2e; }
+.handle { display: grid; grid-template-columns: repeat(2, 3px); gap: 3px; opacity: .5; padding: 0 4px; }
+.handle b { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+.num { font-variant-numeric: tabular-nums; }
+.errnote { color: #c01c28; font-size: 12.5px; }
+
+.arow2 { display:flex; align-items:center; gap:10px; min-height:50px; padding:6px 8px 6px 12px; }
+.arow2 + .arow2 { box-shadow: 0 -1px var(--border); }
+.arow2 .tt { flex:1; min-width:0; }
+.arow2 .tt b { display:block; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.arow2 .tt small { display:block; color:var(--dim); font-size:12px; }
+.arow2 > i[data-i] { width:16px; height:16px; opacity:.85; flex:none; }
+.arow2 .thumb { width:32px; height:32px; border-radius:5px; flex:none; background:hsl(var(--h) 35% 62%); }
+.gh { display:flex; align-items:center; }
+.gh h5 { flex:1; margin:0 0 6px; }
+.dimtag { color:var(--dim); font-size:12px; }
+.dropov { position:absolute; inset:46px 8px 8px 8px; border:2px dashed var(--accent-bg); border-radius:12px; background:rgba(28,52,92,.9); display:grid; place-items:center; font-weight:700; z-index:5; }
+.radio { width:14px; height:14px; border-radius:50%; box-shadow: inset 0 0 0 1.5px currentColor; opacity:.7; flex:none; }
+.radio.on { box-shadow: inset 0 0 0 4.5px var(--accent-bg); opacity:1; }
+.menu-item { gap:8px; }
+.menu-head { font-size:12px; font-weight:700; color:var(--dim); padding:6px 12px 2px; }
+.switch { width:42px; height:24px; border-radius:99px; background:var(--fill); position:relative; flex:none; }
+.switch::after { content:""; position:absolute; left:2px; top:2px; width:20px; height:20px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.3); }
+.dialog { background:var(--window-bg, #fafafb); border-radius:14px; box-shadow:0 0 0 1px rgba(0,0,0,.1), 0 10px 40px rgba(0,0,0,.35); overflow:hidden; }
+.cover { width:240px; height:240px; border-radius:12px; background:linear-gradient(135deg,#e66100,#613583 70%); display:grid; place-items:end start; }
+.cover span { color:#fff; font:800 26px/1.05 "Adwaita Sans", Inter, sans-serif; padding:16px; }
+
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="50">
+<div class="stage">
+<div class="mock" style="display:flex;gap:30px;padding:6px;overflow:visible;align-items:flex-start"><div class="panel"><p class="cap">The viewer at 360 px</p><div class="mock win dark" style="width:360px;height:640px;background:#111"><div class="content" style="background:#111"><div class="body" style="display:grid;place-items:center"><div class="media" style="--h:28;width:330px;height:466px"><i data-i="image"></i></div><div class="headerbar" style="position:absolute;left:0;right:0;top:0;background:linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0));height:60px;align-items:flex-start;padding-top:6px"><span class="btn"><i data-i="left"></i></span><span class="title" style="padding-top:5px">Sketchbook 4<small>12 of 1204</small></span><span class="btn"><i data-i="sidebar-end"></i></span><span class="btn"><i data-i="more-v"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div style="position:absolute;left:12px;bottom:14px;display:flex;gap:6px"><div class="osd-bar" style="position:static"><span class="btn" style="gap:6px;padding:0 10px;font-weight:600"><i data-i="pages"></i>Page 3 of 12</span></div><div class="osd-bar" style="position:static"><span class="btn" style="gap:6px;padding:0 10px;font-weight:600"><i data-i="copy"></i>2 of 3</span></div></div></div></div><b class="co" style="left:262px;top:596px">1</b></div></div><div class="panel"><p class="cap">The details’ sheet</p><div class="mock win dark" style="width:360px;height:640px;background:#111"><div class="content" style="background:#111"><div class="body"><div class="media" style="--h:212;width:340px;height:191px;position:absolute;left:10px;top:66px"><i data-i="video"></i></div><div class="headerbar" style="position:absolute;left:0;right:0;top:0;background:linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0));height:60px;align-items:flex-start;padding-top:6px"><span class="btn"><i data-i="left"></i></span><span class="title" style="padding-top:5px">Night Drive<small>4 of 86</small></span><span class="btn"><i data-i="sidebar-end"></i></span><span class="btn"><i data-i="more-v"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div style="position:absolute;left:0;right:0;bottom:0;height:372px;background:#2a2a2e;border-radius:14px 14px 0 0;box-shadow:0 -4px 18px rgba(0,0,0,.5);padding:8px 14px;display:flex;flex-direction:column;gap:14px;overflow:hidden"><div style="width:48px;height:4px;border-radius:2px;background:rgba(255,255,255,.3);margin:0 auto"></div><div class="group"><div class="gh"><h5>File</h5></div><div class="boxed"><div class="arow" style="min-height:40px;padding:6px 12px"><span class="t">Kind</span><span class="v">Video, MP4</span></div><div class="arow" style="min-height:40px;padding:6px 12px"><span class="t">Size</span><span class="v">1920 × 1080, 310 MB</span></div></div></div><div class="group"><div class="gh"><h5>Attachments</h5><span class="btn" style="min-width:28px;height:28px"><i data-i="plus"></i></span></div><div class="boxed"><div class="arow2"><i data-i="subtitles"></i><span class="tt"><b>night-drive.en.srt</b><small>Subtitles · English · 48 kB</small></span><span class="btn"><i data-i="more-v"></i></span></div><div class="arow2"><i data-i="info"></i><span class="tt"><b>shot-list.md</b><small>Notes · 3 kB</small></span><span class="btn"><i data-i="more-v"></i></span></div></div></div></div></div></div><b class="co" style="left:300px;top:430px">2</b></div></div></div>
+</div>
+<ol class="notes">
+  <li>Under 500 sp the version control keeps its glyph and says only which of how many; it stays on one line with the page count.</li>
+  <li>Versions and Attachments are in the details’ sheet as they are in the pane, and a drop on the sheet attaches.</li>
+</ol>
+</body>
+</html>

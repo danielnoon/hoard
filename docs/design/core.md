@@ -1540,6 +1540,514 @@ started in today.
 **In the developer client:** `hoard-dev search --scope trash`, `suggest` answering
 values, `search-save` and `collection-set-search`.
 
+### An item's pages
+
+Designed for every app by `design-gnome-pages` on 2026-12-28
+([interaction.md](interaction.md#an-item-of-several-pages), decisions
+[0163](../decisions/0163-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md) to
+[0170](../decisions/0170-a-page-leaves-its-item-by-the-trash.md)), and **not built**:
+the signatures below are the design, and the slices that build them may change their
+spelling, not what they hold. GNOME is the first user
+([gnome-screens.md](gnome-screens.md#pages)). What it asks of the library is in
+[server.md](server.md#pages).
+
+**The viewer knows the pages of the item it shows.**
+
+```rust
+/// The most pages an item holds: `hoard_api::ITEM_PAGES`.
+pub fn item_pages() -> u32;
+
+pub struct ViewerItem {
+    // …
+    /// From the grid's tile at once; `pages.len()` once the item is read.
+    pub page_count: u32,
+    /// The item's pages in order, once it is read; empty until then. Pending pages
+    /// are not among them.
+    pub pages: Vec<ViewerPage>,
+    /// The position in `pages` of the page shown. `file` and `original` above are
+    /// that page's, and so is what the details say of the file.
+    pub page: u32,
+}
+
+pub struct ViewerPage {
+    pub id: String,
+    pub kind: ItemKind,
+    /// `None` for a page that has no thumbnail: a sound with no cover.
+    pub thumbnail: Option<HttpRequest>,
+    pub file: ViewerFile,
+    pub original: Option<ViewerOriginal>,
+}
+
+pub struct ViewerState {
+    // …
+    /// Whether `turn` has somewhere to go: a page, or an item.
+    pub can_turn_back: bool,
+    pub can_turn_forward: bool,
+}
+
+#[uniffi::export]
+impl ItemViewer {
+    /// The next page, or from the last page the first page of the next item; back,
+    /// the page before, or the last page of the item before.
+    pub fn turn(&self, forward: bool);
+    /// The page at this position of the item shown.
+    pub fn show_page(&self, page: u32);
+    /// The page with this ID, for Show on a file added as a page: at once when the
+    /// item is read, and otherwise when it has been. A page the item does not hold
+    /// leaves the viewer on its first.
+    pub fn show_page_id(&self, page: String);
+}
+```
+
+- `next` and `previous` stay what they are: from item to item, arriving at the first
+  page. `turn` back onto an item arrives at its last page, which is known only when
+  the item is read: until then the viewer shows the item's tile and thumbnail, as on
+  any step, and then that page.
+- An item read again keeps `page` on the page it showed, by its `id`; when that page
+  is gone, on the page now at that position, or the last.
+- The grid of an item's pages is drawn from `pages`. It has no model of its own, no
+  ranges and no snapshot, and which pages are selected in it is the app's.
+- The viewer made from one item turns its pages and has no item to go on to.
+
+**Reshaping** is the library's, as [an item's state](#an-items-state) is: commands of
+`ShellModel` that name their item, are carried through whatever the app shows next,
+show nothing before the answer and are never tried again by themselves.
+
+```rust
+pub enum SplitInto { SeparateItems, OneItem, Trash }
+
+#[uniffi::export]
+impl ShellModel {
+    /// Every page of the item, in the order wanted.
+    pub async fn order_pages(&self, item: String, pages: Vec<String>)
+        -> Result<(), ReshapeError>;
+    pub async fn split_pages(&self, item: String, pages: Vec<String>, into: SplitInto)
+        -> Result<Arc<Split>, ReshapeError>;
+    /// Puts back what `split` took out. Answers how many pages came back.
+    pub async fn undo_split(&self, split: Arc<Split>) -> Result<u32, ReshapeError>;
+    /// One request for the whole selection, in the order of the grid it was made in.
+    pub async fn combine_selected(&self, of: Arc<Selected>)
+        -> Result<Arc<Combined>, ReshapeError>;
+    /// Answers how many items came back from the Trash.
+    pub async fn undo_combine(&self, combined: Arc<Combined>) -> Result<u64, ReshapeError>;
+}
+
+#[derive(uniffi::Object)]
+pub struct Split { /* the item, the pages, the items made, the order before */ }
+
+#[uniffi::export]
+impl Split {
+    pub fn pages(&self) -> u32;
+    pub fn items(&self) -> u32;
+    pub fn into(&self) -> SplitInto;
+}
+
+#[derive(uniffi::Object)]
+pub struct Combined { /* what the library answered */ }
+
+#[uniffi::export]
+impl Combined {
+    /// How many items were combined, the one that stayed included. 0: nothing changed.
+    pub fn count(&self) -> u64;
+    pub fn item(&self) -> Option<String>;
+}
+
+pub enum ReshapeError {
+    /// The library did not answer, which may pass.
+    NoAnswer,
+    NotAllowed,
+    /// The item is gone, or in the Trash.
+    Gone,
+    /// `pages_changed`: the item's pages are no longer what the command named. The
+    /// item is read again.
+    PagesChanged,
+    /// More pages than an item holds. Found before anything is sent where the core
+    /// can count them.
+    TooManyPages,
+    /// As `StateError`'s, for "everything" in a smart collection.
+    ResultChanged,
+    Failed,
+}
+```
+
+- `ShellState`'s abilities gain `reshape`.
+- `split_pages` into separate items with every page of the item named leaves the
+  first out of what it asks, so that it stays as the item; into one item or the
+  Trash it answers `Failed` for every page and sends nothing.
+- `undo_split` puts each page back at the place it had when the pages that stayed
+  are still in the order they were in, and at the item's end otherwise; `undo_combine`
+  takes out the pages of each item it restores and leaves those whose item is no
+  longer in the Trash ([server.md](server.md#pages)).
+- `order_pages` shows at once in every viewer of the item, and goes back if it
+  fails; the others show when the library has answered and the item is read again.
+- `combine_selected` on a selection of more items than `item_pages()` answers
+  `TooManyPages` and sends nothing. A `Selected` keeps the place, the search and the
+  order of the grid it was taken from, which is what `by` is sent from.
+- After a split, a combine and their undos the grids reload in place, as after any
+  change of this device.
+
+**The upload list** takes two more kinds of add
+([interaction.md](interaction.md#the-upload-list-gnome-m2)):
+
+```rust
+pub struct AddOptions {
+    // …
+    /// Every file given becomes a page of one new item, in the order given.
+    pub as_one_item: bool,
+}
+
+#[uniffi::export]
+impl UploadList {
+    /// Files as pages of an item that exists, at its end, in the order given. The
+    /// app orders them first, with `in_name_order`.
+    pub fn add_pages(&self, item: String, files: Vec<UploadFile>);
+    /// Every file under these paths, folders read through, with its name and size:
+    /// what the app lists before files are added as one item.
+    pub async fn list_files(&self, paths: Vec<String>) -> Vec<UploadFile>;
+    /// The order of names: without regard to case, numbers as numbers, a folder's
+    /// files together where the folder's name falls. The core sorts nothing by
+    /// itself: `as_one_item` and `add_pages` take the order they are given.
+    pub fn in_name_order(&self, files: Vec<UploadFile>) -> Vec<UploadFile>;
+}
+
+pub enum UploadState {
+    // …
+    /// `page`: the page the file became, for a file added as a page or as one item.
+    Added { item: String, page: Option<String> },
+}
+```
+
+- Files given as one item are committed together when the last is sent; one whose
+  sending failed holds the commit until it is tried again or cancelled, and a
+  cancelled one is left out. With `pages` from the commit's answer each row knows its
+  page: it is added when the item is ready, or failed by `page_refused` with its
+  reason, and all fail by `item_refused` when no page was fine.
+- Files given as pages are committed together by `POST /api/items/{id}/pages`, and
+  each row is added when its page has joined (an `items_changed` for the item, then
+  the item read) or failed by `page_refused`. A list that missed its notices asks
+  `GET /api/items/{id}/pages/{page}`.
+- When that commit is refused, every row of it fails with the reason: more pages than
+  the item holds (the library counts pending pages, which the core cannot, so the
+  core's own check before sending is not the last word), the item in the Trash, the
+  item gone, or not allowed. `UploadFailure` gains those four.
+- The batch's event carries how many pages were added beside how many items, and,
+  when every page went to one item, that item and the first of the pages, which is
+  what Show opens with `show_page_id`.
+
+**In the developer client:** `hoard-dev item-pages` (list, `--order`, `--split`,
+`--rejoin`), `items-combine` with `--undo`, and `add --as-one` and `add --into`.
+
+**What stays in the app:** the page count and what turns a page; the grid of pages,
+its drag, its selection and its mode; fetching the next page's picture ahead; the
+toasts and the `Split` or `Combined` each keeps for its Undo.
+
+### Attachments and versions
+
+Designed for every app by `design-gnome-files` on 2026-12-28
+([interaction.md](interaction.md#attachments) and its
+[A page's versions](interaction.md#a-pages-versions), decisions
+[0171](../decisions/0171-attachments-are-managed-in-the-details.md) to
+[0178](../decisions/0178-a-version-leaves-its-page-by-the-trash.md)), and **not
+built**, except `ViewerItem::subtitles` and `cover`, which hold what the first
+page's file and the probe give today. The signatures are the design; the slices that
+build them may change their spelling, not what they hold. What it asks of the
+library is in [server.md](server.md#attachments-and-versions).
+
+```rust
+pub enum AttachmentKind { Subtitles, Cover, Lyrics, Notes, Other }
+
+/// `hoard_api::PAGE_VERSIONS` and `ITEM_ATTACHMENTS`, as `item_pages()` is.
+pub fn page_versions() -> u32;
+pub fn item_attachments() -> u32;
+
+pub struct ViewerAttachment {
+    pub id: String,
+    pub kind: AttachmentKind,
+    /// The page it is for: subtitles and a cover. `None`: the item's.
+    pub page: Option<String>,
+    pub name: String,
+    pub type_name: String,
+    pub size: u64,
+    pub request: HttpRequest,
+    /// Subtitles the library can read. `None` for the other kinds.
+    pub playable: Option<bool>,
+    /// For subtitles: the language's name in the app's language, when one is known.
+    pub language: Option<String>,
+}
+
+pub struct ViewerSubtitle {
+    pub attachment: String,
+    /// The language's name in the app's language, when one is known.
+    pub language: Option<String>,
+    /// The file's name without its ending. The app's label is the language, this
+    /// name when there is none, and both when another entry of its menu, one of the
+    /// file's own tracks included, has the language.
+    pub name: String,
+    /// The track as WebVTT.
+    pub request: HttpRequest,
+}
+
+pub struct ViewerVersion {
+    pub id: String,
+    pub is_default: bool,
+    pub file: ViewerFile,
+    pub thumbnail: Option<HttpRequest>,
+}
+
+pub struct ViewerItem {
+    // …
+    /// Every attachment of the item, the item's own first and then each page's, in
+    /// the order they were attached.
+    pub attachments: Vec<ViewerAttachment>,
+}
+
+pub struct ViewerPage {
+    // …
+    /// The page's versions, the default first, then as they were added; never the
+    /// original. One entry for a page of one version.
+    pub versions: Vec<ViewerVersion>,
+    /// The position in `versions` of the one shown; 0 unless `show_version` chose.
+    pub version: u32,
+    /// Versions added and not yet joined, which count towards `page_versions()`.
+    pub pending_versions: u32,
+    /// Attached subtitles the library can read. The app lists them after the
+    /// tracks the file itself carries.
+    pub subtitles: Vec<ViewerSubtitle>,
+    pub cover: Option<ViewerAttachment>,
+}
+
+#[uniffi::export]
+impl ItemViewer {
+    /// Shows another version of the page shown. `ViewerPage::file` and `thumbnail`
+    /// become that version's. A turn, a step or a read that no longer holds the
+    /// version goes back to the default.
+    pub fn show_version(&self, version: String);
+}
+```
+
+- `ViewerItem::subtitles` and `cover`, which M2 built for the first page, become the
+  shown page's and are read from `ViewerPage`.
+- `ItemViewer::open_at(item, page, version)` makes a viewer of one item at a page and
+  a version, for Show on an upload's row.
+
+**The commands** are `ShellModel`'s, as [reshaping](#an-items-pages) is: they name
+their item, are carried through whatever the app shows next, and are never tried
+again by themselves. An attachment's change shows at once and goes back if it fails;
+the others show when the library has answered and the item is read again.
+
+```rust
+#[uniffi::export]
+impl ShellModel {
+    pub async fn rename_attachment(&self, item: String, attachment: String, name: String)
+        -> Result<(), FileError>;
+    /// To `Subtitles` or `Cover` it becomes `page`'s; to another kind, the item's.
+    pub async fn set_attachment_kind(&self, item: String, attachment: String,
+        kind: AttachmentKind, page: Option<String>) -> Result<(), FileError>;
+    pub async fn remove_attachment(&self, item: String, attachment: String)
+        -> Result<Arc<RemovedAttachment>, FileError>;
+    pub async fn undo_remove_attachment(&self, removed: Arc<RemovedAttachment>)
+        -> Result<(), FileError>;
+    pub async fn set_default_version(&self, item: String, page: String, version: String)
+        -> Result<Arc<DefaultChange>, FileError>;
+    pub async fn undo_default_version(&self, change: Arc<DefaultChange>)
+        -> Result<(), FileError>;
+    pub async fn trash_version(&self, item: String, page: String, version: String)
+        -> Result<Arc<TrashedVersion>, FileError>;
+    /// Answers whether the version came back.
+    pub async fn undo_trash_version(&self, trashed: Arc<TrashedVersion>)
+        -> Result<bool, FileError>;
+}
+
+#[derive(uniffi::Object)]
+pub struct RemovedAttachment { /* the item, the attachment */ }
+#[uniffi::export]
+impl RemovedAttachment { pub fn name(&self) -> String; }
+
+#[derive(uniffi::Object)]
+pub struct DefaultChange { /* the item, the page, the default before */ }
+#[derive(uniffi::Object)]
+pub struct TrashedVersion { /* the item, the page, the item made in the Trash */ }
+
+pub enum FileError {
+    NoAnswer,
+    NotAllowed,
+    /// The item, the page, the version or the attachment is gone, or the item is
+    /// in the Trash. For an undo of a removal: the 30 days have passed. For
+    /// `trash_version`: the version is the page's default.
+    Gone,
+    /// A name that is empty, too long or holds a slash; a cover for a page that is
+    /// not a sound; subtitles for a page that is a picture. Found before anything
+    /// is sent.
+    NotValid,
+    TooMany,
+    Failed,
+}
+```
+
+**The upload list** takes two more kinds of add:
+
+```rust
+#[uniffi::export]
+impl UploadList {
+    /// Files attached to an item. `page`: the page shown, which the library gives
+    /// the subtitles and a cover among them. Folders are not given.
+    pub fn attach(&self, item: String, page: Option<String>, files: Vec<UploadFile>);
+    pub fn add_version(&self, item: String, page: String, file: UploadFile, default: bool);
+}
+
+pub enum UploadState {
+    // …
+    /// A file attached. It is the item's when this shows.
+    Attached { item: String, attachment: String },
+    /// `Added` gains `version`, for a file added as a version, once it has joined.
+}
+```
+
+- Files attached are committed together by `POST /api/items/{id}/attachments` when
+  the last is sent, and are attached when it answers. The list gives no kind: the
+  library guesses, and never refuses a file for it.
+- The batch's event carries how many files were attached and how many versions
+  added, beside its items and pages.
+- A version is added when it has joined (an `items_changed` for the item, then the
+  item read) or failed by `version_refused`, whose `wrong_kind` is a new
+  `UploadFailure`; a list that missed its notices asks `GET
+  /api/items/{id}/versions/{version}`. Until then its row is processing, with the
+  conversion's progress.
+- A commit the library refuses fails every row of it with the reason, as
+  [adding pages](#an-items-pages) does.
+
+**In the developer client:** `hoard-dev attach` (with `--kind`, `--page`),
+`item-attachments` (list, `--rename`, `--kind`, `--remove`, `--restore`), `add
+--version-of` with `--default`, and `item-versions` (list, `--default`, `--trash`,
+`--rejoin`).
+
+**What stays in the app:** the version control and its menu; the sections of the
+details and their rows; the drop on the details; Save a Copy; the player taking a
+subtitle track; the toasts and what each keeps for its Undo.
+
+### Editing a picture
+
+Designed for every app by `design-gnome-image-edits` on 2026-12-28
+([interaction.md](interaction.md#editing-a-picture), decisions
+[0179](../decisions/0179-a-picture-is-edited-in-a-mode-of-the-viewer.md) to
+[0185](../decisions/0185-a-saved-edit-is-made-as-a-pending-version.md)), and **not built**. The
+library's side is in [server.md](server.md#editing-a-picture).
+
+```rust
+pub enum NotEditable { NotAPicture, TooLarge, PageFull, Saving, NotAllowed, Trashed }
+
+pub struct ViewerVersion {
+    // …
+    /// `None`: this version can be edited by this person now.
+    pub not_editable: Option<NotEditable>,
+}
+
+pub struct ViewerPage {
+    // …
+    /// An edit this device saved is being made for this page.
+    pub saving_edit: bool,
+}
+
+pub struct PictureSize { pub width: u32, pub height: u32 }
+
+/// What the library is asked to make. Sizes are pixels of the picture after its
+/// flip and quarter turns.
+pub struct PictureEdit {
+    /// Mirrored side to side, before anything else.
+    pub flip: bool,
+    /// Quarter turns clockwise, 0 to 3.
+    pub turns: u8,
+    /// Tenths of a degree clockwise, -450 to 450.
+    pub angle: i16,
+    pub crop: CropFrame,
+}
+
+/// An upright rectangle: its centre, in half pixels, and its size.
+pub struct CropFrame { pub x: f64, pub y: f64, pub width: u32, pub height: u32 }
+
+pub enum CropRatio { Free, Original, Fixed { width: u32, height: u32 } }
+pub enum FrameHandle { Inside, Top, Bottom, Start, End, TopStart, TopEnd, BottomStart, BottomEnd }
+
+/// The picture's size after `turns`.
+#[uniffi::export]
+pub fn edit_upright_size(width: u32, height: u32, turns: u8) -> PictureSize;
+/// The frame around the whole picture: what an editor opens with.
+#[uniffi::export]
+pub fn edit_whole_frame(size: PictureSize) -> CropFrame;
+/// `frame` made to fit a picture turned by `angle` and held to `ratio`: shrunk
+/// about its centre until every corner is inside.
+#[uniffi::export]
+pub fn edit_fit_frame(size: PictureSize, angle: i16, frame: CropFrame, ratio: CropRatio)
+    -> CropFrame;
+/// `frame` after `handle` was dragged by (`dx`, `dy`) pixels of the picture, held
+/// inside the picture turned by `angle` and to `ratio`.
+#[uniffi::export]
+pub fn edit_drag_frame(size: PictureSize, angle: i16, frame: CropFrame, ratio: CropRatio,
+    handle: FrameHandle, dx: f64, dy: f64) -> CropFrame;
+/// `edit` after a quarter turn, the frame keeping the part of the picture it held.
+#[uniffi::export]
+pub fn edit_turned(size: PictureSize, edit: PictureEdit, clockwise: bool) -> PictureEdit;
+/// `edit` after a flip of the picture as the editor shows it. The frame's place is
+/// mirrored and the angle changes its sign: the flip is applied before the angle.
+#[uniffi::export]
+pub fn edit_flipped(size: PictureSize, edit: PictureEdit, vertically: bool) -> PictureEdit;
+/// Whether `edit` changes anything, which is what makes Save available.
+#[uniffi::export]
+pub fn edit_changes(size: PictureSize, edit: PictureEdit) -> bool;
+
+#[uniffi::export]
+impl ShellModel {
+    /// Answers when the library has taken the edit, which is then being made.
+    pub async fn save_edit(&self, item: String, page: String, from: String, edit: PictureEdit)
+        -> Result<Arc<SavedEdit>, EditError>;
+    /// Answers whether the edit was taken back.
+    pub async fn undo_edit(&self, saved: Arc<SavedEdit>) -> Result<bool, EditError>;
+}
+
+#[derive(uniffi::Object)]
+pub struct SavedEdit { /* the item, the page, the version, the default before */ }
+
+#[uniffi::export]
+impl SavedEdit {
+    /// Answers when the edit has joined its page as the default, or why it did not.
+    pub async fn joined(&self) -> Result<(), EditError>;
+}
+
+pub enum EditError {
+    NoAnswer,
+    NotAllowed,
+    /// The item or the page is gone or in the Trash, or `from` has left the page.
+    Gone,
+    PageFull,
+    TooLarge,
+    /// The library could not make the picture.
+    Failed,
+}
+```
+
+- The functions hold no state and are the arithmetic the library checks an edit by,
+  from one module of `hoard-api`, tested against the same cases: a frame they give
+  is one the library takes.
+  - Every frame they give has its edges on whole pixels when the angle is 0, and a
+    centre in half pixels always.
+  - A frame is never made smaller than 16 pixels a side by a drag, a ratio or an
+    angle, except where the picture itself, turned by the angle, has no room for
+    16: then it is as large as fits, 1 at the least.
+- `save_edit` sends a key with the edit. When it had no answer and the same edit of
+  the same version is saved again, the same key is sent, so the library makes the
+  edit once. It is never tried again by itself.
+- `joined` follows the version as [a version added](#attachments-and-versions) is
+  followed: `items_changed` and the item read, `version_refused`, and
+  `version_state` for a model that missed its notices. It is carried through
+  whatever the app shows. A model made later knows nothing of an edit an earlier
+  one saved: the edit joins all the same, and no Undo is offered.
+- `saving_edit` is true from `save_edit`'s answer until `joined` answers.
+- **In the developer client:** `hoard-dev item-versions --edit` with `--flip`,
+  `--turns`, `--angle` and `--crop`, and `--unedit`.
+
+**What stays in the app:** the editor's widget, its frame while it is dragged, the
+ratio chosen, the scale, the question on leaving, the toast and its `SavedEdit`.
+
 ## What stays out
 
 - **Rendering and navigation.** Each UI owns its screens, routes and lifecycle.

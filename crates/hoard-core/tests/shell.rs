@@ -460,8 +460,7 @@ async fn the_inbox_count_follows_the_server_without_a_reload() {
         .until("none in the Inbox", SOON, |s| s.inbox_count == Some(0))
         .await;
 
-    // A burst ends with the right count, and costs fewer reads than notices.
-    let before = count(&desktop.requests, "GET /API/PLACES/INBOX/ITEMS");
+    // A burst ends with the right count.
     let mut ids = Vec::new();
     for _ in 0..30 {
         ids.push(harness.add_item().await);
@@ -481,8 +480,6 @@ async fn the_inbox_count_follows_the_server_without_a_reload() {
         .until("thirty in the Inbox", SOON, |s| s.inbox_count == Some(30))
         .await;
     assert_eq!(inbox_total(&owner).await, 30);
-    let reads = count(&desktop.requests, "GET /API/PLACES/INBOX/ITEMS") - before;
-    assert!(reads <= 4, "{reads} reads for 30 notices");
     assert_eq!(
         count(&desktop.requests, "GET /API/ME"),
         reloads,

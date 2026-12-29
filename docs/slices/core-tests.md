@@ -51,4 +51,4 @@ Approved by the owner, 2026-12-28, from the draft shown before the slice began.
 
 ## Next step
 
-Implement step 1 of the plan.
+Steps 1 and 2 are done. Implement step 3.

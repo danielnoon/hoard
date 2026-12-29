@@ -759,9 +759,9 @@ mod tests {
 
     use super::*;
     use crate::events::EventStream;
-    use crate::http::testing::HANG;
+    use crate::http::testing::{At, GatedClient, HANG};
     use crate::http::{
-        HttpClient, HttpError, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead,
+        HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead,
         OpenResponse, ResponseBody, StreamTimeouts,
     };
     use crate::libraries::HoardCore;
@@ -1097,6 +1097,8 @@ mod tests {
         /// open.
         reads: Mutex<Vec<(&'static str, tokio::time::Instant, bool)>>,
         read: tokio::sync::watch::Sender<usize>,
+        /// How many times the stream's body was asked for its next chunk.
+        asked: Arc<tokio::sync::watch::Sender<usize>>,
     }
 
     impl Scripted {
@@ -1110,6 +1112,7 @@ mod tests {
                 opens: Mutex::default(),
                 reads: Mutex::default(),
                 read: tokio::sync::watch::channel(0).0,
+                asked: Arc::new(tokio::sync::watch::channel(0).0),
             })
         }
 
@@ -1136,6 +1139,16 @@ mod tests {
                 .collect()
         }
 
+        /// Waits until the stream's body has been asked for a chunk `n` times: all but
+        /// the last answered, their notices have reached the subscribers.
+        async fn chunks_asked(&self, n: usize) {
+            let mut asked = self.asked.subscribe();
+            tokio::time::timeout(HANG, asked.wait_for(|asked| *asked >= n))
+                .await
+                .expect("the chunks were read")
+                .unwrap();
+        }
+
         /// Waits until `n` reads of `me` have been made.
         async fn me_reads(&self, n: usize) {
             let mut seen = self.read.subscribe();
@@ -1149,11 +1162,13 @@ mod tests {
     struct Fed {
         feed: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>>,
         up: Arc<AtomicBool>,
+        asked: Arc<tokio::sync::watch::Sender<usize>>,
     }
 
     #[async_trait::async_trait]
     impl ResponseBody for Fed {
         async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+            self.asked.send_modify(|asked| *asked += 1);
             let chunk = self.feed.lock().await.recv().await;
             if chunk.is_none() {
                 self.up.store(false, Ordering::SeqCst);
@@ -1236,6 +1251,7 @@ mod tests {
                 body: Arc::new(Fed {
                     feed: tokio::sync::Mutex::new(receiver),
                     up: self.up.clone(),
+                    asked: self.asked.clone(),
                 }),
             })
         }
@@ -1252,6 +1268,11 @@ mod tests {
     }
 
     async fn run(scripted: &Arc<Scripted>, first: u64, longest: u64) -> Running {
+        run_over(scripted.clone(), first, longest).await
+    }
+
+    /// As [`run`], over any client.
+    async fn run_over(client: Arc<dyn HttpClient>, first: u64, longest: u64) -> Running {
         // Only to have a `Shared` for the model's inner state.
         let held = core_over(Arc::new(Server::default()), "retry").await;
         let core = Arc::new(Core::paused());
@@ -1280,7 +1301,7 @@ mod tests {
         inner.wake.notify_one();
         let session = core.spawn(session(
             inner.clone(),
-            ApiClient::local(scripted.clone()),
+            ApiClient::local(client),
             ("lib".into(), 1),
         ));
         Running {
@@ -1377,6 +1398,39 @@ mod tests {
             assert_eq!(mes.len(), 2, "{event}: {mes:?}");
             assert_eq!(mes[1].0 - mes[0].0, Duration::ZERO, "{event}");
         }
+    }
+
+    #[tokio::test]
+    async fn notices_that_come_during_a_read_cost_one_read_more() {
+        const NOTICE: &str =
+            r#"{"type":"items_changed","items":[],"places":["inbox"],"device":null}"#;
+        let scripted = Scripted::new(0);
+        let gated = GatedClient::new(scripted.clone());
+        let inbox = gated.hold(HttpMethod::Get, "places/inbox/items", At::Send);
+        let collections = gated.hold(HttpMethod::Get, "collections", At::Send);
+        collections.open();
+        let mut running = run_over(gated.clone(), 20, 20).await;
+        // The read at the connection.
+        inbox.reached(1).await;
+        inbox.release();
+        until(&mut running.states, |s| s.collections.is_some()).await;
+
+        scripted.push(NOTICE);
+        inbox.reached(2).await;
+        for _ in 0..30 {
+            scripted.push(NOTICE);
+        }
+        // The first ask, and one after each of the 31 notices.
+        scripted.chunks_asked(32).await;
+        inbox.open();
+        // A sentinel: what the notices call for is read before what comes after them.
+        scripted.push(r#"{"type":"collections_changed","device":null}"#);
+        collections.reached(2).await;
+        let log = gated.log();
+        let reads = log
+            .iter()
+            .filter(|line| line.ends_with("places/inbox/items"));
+        assert_eq!(reads.count(), 3, "{log:?}");
     }
 
     #[tokio::test]

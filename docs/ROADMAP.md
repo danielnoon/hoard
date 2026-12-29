@@ -566,7 +566,7 @@ plan. Its plan settles the design questions those issues raise with the owner fi
   #334 and #335.
 - [x] `convert-gaps` (medium): the formats and cases the conversion does not handle yet,
   its cancelling and its load. Takes issues #274, #276 and #277.
-- [ ] `names-and-queries` (medium): saved queries follow renames, and tag suggestions
+- [x] `names-and-queries` (medium): saved queries follow renames, and tag suggestions
   ignore accents. Its plan looks at #282 (`core-small-points`), which may share the name
   rules it changes. Takes issues #212 and #215.
 - [ ] `core-streams` (large): the event stream after a 4xx, its state at a choice with no

@@ -1277,8 +1277,8 @@ impl TagList {
 - A list is `GET /api/tags`, by `parent` or by `text`, a page after another until it
   is whole; the observer is told when its state or its rows change. A tree holds one
   for the top level and one for each tag it has opened.
-- A search's text is sent as typed, once typing has paused as
-  [a search's](#search) does; a list for a text that was replaced is dropped.
+- A search's text is sent as typed, once typing has paused, as a search of
+  items is; a list for a text that was replaced is dropped.
 
 **A tag's commands** are the `ShellModel`'s.
 

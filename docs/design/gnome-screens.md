@@ -3115,7 +3115,7 @@ It is [the selecting mode](#selecting), holding collections where it holds items
 Designed by `design-gnome-tags` on 2026-12-28 from
 [interaction.md](interaction.md#tags), and **not built**: finding, making, renaming,
 moving, merging and deleting tags. Putting tags on items is
-[the details'](#the-editing-form). What it asks of the library and the core is in
+[the details'](#tags-in-the-details). What it asks of the library and the core is in
 [server.md](server.md#managing-tags) and [core.md](core.md#tags). Pictures:
 [tags-manager](mockups/gnome/tags-manager.png),
 [tags-dialogs](mockups/gnome/tags-dialogs.png),
@@ -3176,7 +3176,7 @@ shows a `GtkSearchBar` under the header with a `GtkSearchEntry`, placeholder "Se
 tags" (4).
 
 - The tree is replaced by the tags whose name or other name matches what is typed, as
-  [a typed tag is completed](#the-editing-form): at the start of the name or of a
+  [a typed tag is completed](#tags-in-the-details): at the start of the name or of a
   word in it. They are shown flat, in name order, each with its path dimmed beneath
   its name ("anatomy › hand") and, when another name matched, that name in place of
   the list of them all.

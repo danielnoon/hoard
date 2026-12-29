@@ -657,7 +657,7 @@ convertible one is converted into the set with the file kept as the page's
   - The container is read from `format_name` and, for the MP4 family (`mov,mp4,...`),
     the `major_brand` tag: `qt  ` is MOV and a brand that starts `3g` is 3GP, both
     outside the set; the picture brands are those of the image table below (`avif`,
-    `avis`, `heic`, `mif1`, ...); any other brand, or none, is MP4. `ffprobe` names
+    `avis`, `heic`, `mif1`, `avci`, ...); any other brand, or none, is MP4. `ffprobe` names
     WebM and Matroska alike (`matroska,webm`), and the set holds both, so they are one
     container here.
   - The kind is the probe's ([Derivatives](#derivatives)), and each kind is judged on
@@ -689,7 +689,7 @@ picture or a sound:
 | A still picture stored without loss: TIFF, BMP, PSD, QOI, TGA, PNM, EXR, a lossless JPEG XL | PNG, with up to 16 bits a channel kept |
 | Any other still picture: HEIC and HEIF (whatever codec they hold, raw video excepted), AVIF of more than 8 bits, a lossy JPEG XL, JPEG 2000 | AVIF: 8 bits, full chroma, at quality 95 ([measured](#measured-conversion-quality)) |
 | An animation outside the set: APNG, animated AVIF, animated JPEG XL, animated HEIF | Animated WebP, lossless when the source is, with its transparency |
-| A video with a stream or a container outside the set | MP4. A picture stream outside the set becomes AV1 (Main profile, 4:2:0) by SVT-AV1, at 10 bits when the source has more than 8 and at 8 otherwise; a sound stream outside it becomes Opus. A stream already in the set is copied, so a file whose streams are all in it (H.264 in MOV, AVI or MPEG-TS) is only repackaged |
+| A video with a stream or a container outside the set | MP4. A picture stream outside the set becomes AV1 (Main profile, 4:2:0) by SVT-AV1, at 10 bits when the source has more than 8 and at 8 otherwise; a sound stream outside it becomes Opus. A stream already in the set is copied, so a file whose streams are all in it (H.264 in MOV or MPEG-TS) is only repackaged; one in an AVI that has B-frames is encoded |
 | Sound whose codec is in the set, in a container that is not: AAC as ADTS, Opus in WebM or Matroska, FLAC in Ogg | Repackaged without encoding again, into the container the set names for that codec; FLAC is encoded again as FLAC, without loss |
 | Sound stored without loss: ALAC, WavPack, APE, TAK, AIFF, Windows Media Lossless, DTS-HD Master Audio, MPEG-4 ALS, DSD | FLAC (DSD at 24 bits and 88.2 kHz) |
 | Any other sound: WMA, AC-3, DTS and the like | Opus in Ogg, at 80 kbit/s a channel (160 for stereo), at most 512 |
@@ -740,7 +740,7 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   AVIF's pixels are made 8-bit RGB or RGBA and converted to sRGB, those of a picture of
   more than 8 bits converted at 16 and cut to 8 after. A picture with no usable profile
   whose stream names Display P3, DCI-P3 or BT.2020 primaries, and no PQ or HLG
-  transfer, is given a profile for them (made by moxcms, with sRGB's curve for DCI-P3):
+  transfer, is given a profile for them (made by moxcms, with sRGB's curve for DCI-P3, and for BT.2020 whose transfer is sRGB's):
   an AVIF is converted from it and a PNG embeds it. `ffmpeg`'s PNG of such a picture
   carries no profile (tried, 2026-12-28, ffmpeg 8.1.2). A still of high dynamic range is
   taken as it is. Animations, video and
@@ -782,14 +782,17 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
 - **A video's conversion** (`formats::VideoPlan`, stream by stream, each by its index in
   the file): an MP4 (`-f mp4 -movflags +faststart`), with the file's tags and chapters
   (`-map_metadata 0 -map_chapters 0`). A copied HEVC is tagged `hvc1` (`-tag:v hvc1`),
-  which Apple's players want. An AVI whose picture is copied is read with `-fflags
-  +genpts`: without it an H.264 with B-frames keeps its decoding times as its
-  presentation times (tried, 2026-12-28).
+  which Apple's players want.
   - The first picture stream that is not an attached picture is copied when it is in
     the set (as [the set](#the-set) judges a picture stream: codec, profile, pixel
-    format, not interlaced) and is not VP8, which MP4 does not hold. Otherwise it is
+    format, not interlaced), is not VP8, which MP4 does not hold, and does not have
+    B-frames in an AVI (`has_b_frames` over 0). AVI holds no presentation times, so a
+    copy would show such frames in the order they are decoded, and neither `-fflags
+    +genpts` nor `dts2pts` makes the right times (tried, 2026-12-28; encoding again is
+    the owner's choice of that day). Its encode starts at 0 with the sound
+    (`setpts=PTS-STARTPTS`), not the frames late that the reordering makes it. Otherwise it is
     encoded by `libsvtav1` at `convert::AV1_PRESET`, `convert::AV1_CRF` and `lp=3`
-    (`-svtav1-params`), with a side under 4 pixels scaled to 4, which SVT-AV1 needs, as
+    (`-svtav1-params`), with a side under 4 pixels scaled to 4, which SVT-AV1 needs (and then not deinterlaced: `bwdif` refuses the size), as
     `yuv420p10le` when its pixel format holds more than 8 bits a channel and `yuv420p`
     otherwise, through `bwdif=mode=send_frame` when it is interlaced (one frame for
     each frame, so the frame rate is kept), with its colour primaries, transfer, matrix
@@ -830,13 +833,16 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   - Anything else: Opus in Ogg (`.opus`) at the bit rate above.
   - Its attached pictures go into FLAC, M4A and MP3, PNG and JPEG copied and any other
     encoded as PNG (`-c:v:<n> copy` or `png`, `-disposition:v attached_pic`); Ogg gets
-    none.
+    none. When a sound with a picture to encode fails for good, it is converted once more
+    without the pictures to encode: `ffmpeg` may not decode one.
 - **Load** (owner's choice, 2026-12-28): every `ffmpeg` a conversion runs has a low
   priority, niceness 10 on Unix (set as it starts) and `BELOW_NORMAL_PRIORITY_CLASS` on
   Windows, so that it gives way to the rest of the machine; an SVT-AV1 encode takes
-  `lp=3`, and an AVIF's encoder is asked for half the cores, at least one. As built,
-  `image` carries ravif without its `rayon` feature, so an AVIF is encoded on one thread
-  whatever is asked. The thumbnails' `ffmpeg` is left as it is.
+  `lp=3`, and an AVIF's encoder half the cores, at least one (`image`'s `rayon` feature):
+  ravif encodes the colour and the alpha side by side, so a picture with alpha gives each
+  a quarter. A 12 MP phone photo took 7.6 s on one thread and 2.3 s on 6, for a file of the
+  same size (0.98 MB; release build, one run each, 2026-12-28). The encoder runs in the
+  server, at its own priority. The thumbnails' `ffmpeg` is left as it is.
 - **Running it**: one `ffmpeg` (`-v error -nostdin`, with `SVT_LOG=1` so that SVT-AV1
   prints only its errors) writes the staged file and reports
   progress on its standard output ([Jobs](#jobs)); the conversion's size and duration
@@ -1088,7 +1094,8 @@ measured, and a 10-bit encode's speed is not known.
     an animated PNG, and gives no frame count), is `animation`; the format `image2`, one
     ending `_pipe`, or a one-frame gif, is `image`; any other video stream is `video`.
     An AVIF, HEIC or HEIF reaches ffprobe as an MP4, so in the MP4 formats the
-    `major_brand` tag decides first: `avif`, `heic`, `heix`, `heim`, `heis` and `mif1`
+    `major_brand` tag decides first: `avif`, `heic`, `heix`, `heim`, `heis`, `mif1`,
+    `avci`, `vvic` and `jpeg` (the last three hold H.264, VVC and JPEG)
     are `image` (`image/avif`, `image/heic`, `image/heif`); `avis`, `msf1` and `hevc` are
     `animation`; the format `ico` is `image`. An animated WebP is reported as 0 by 0
     with no frame count by an ffprobe before 9.0, so for a `webp_pipe` file the probe reads the first 30 bytes:
@@ -1230,7 +1237,7 @@ measured, and a 10-bit encode's speed is not known.
     (Lanczos3) so that the long edge is the size or the original's long edge if that is
     less (so a 2:1 cut-out of a long picture may be enlarged a little, never a picture
     as a whole), the short edge rounded and at least 1, then encoded with `AvifEncoder`
-    at speed 8, quality 70, on one thread: RGBA when the picture has alpha, else RGB.
+    at speed 8, quality 70, on one thread, and one more for the alpha: RGBA when the picture has alpha, else RGB.
   - Debug builds compile rav1e and ravif optimised (`[profile.dev.package]` in the
     workspace `Cargo.toml`), so tests encode in reasonable time.
 

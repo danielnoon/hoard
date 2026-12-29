@@ -124,9 +124,6 @@ pub struct VideoPlan {
     pub sounds: Vec<(usize, Sound)>,
     /// The text subtitle streams, made MP4's `mov_text`; other subtitles are dropped.
     pub subtitles: Vec<usize>,
-    /// Its presentation times are made (`-fflags +genpts`): an AVI, whose copied picture
-    /// otherwise keeps its decoding times as them.
-    pub generate_pts: bool,
 }
 
 /// A picture stream encoded as AV1 by SVT-AV1.
@@ -138,6 +135,9 @@ pub struct Av1 {
     pub deinterlace: bool,
     /// A side is under 4 pixels, which SVT-AV1 does not take: it is scaled to 4.
     pub small: bool,
+    /// Its times start at 0 (`setpts=PTS-STARTPTS`): an AVI's picture with B-frames,
+    /// which would otherwise start that many frames after its sound.
+    pub from_zero: bool,
     /// The source's colour primaries, transfer, matrix and range, passed on where known.
     pub colour: [Option<String>; 4],
 }
@@ -371,12 +371,16 @@ fn video_plan(report: &Report) -> Option<VideoPlan> {
         .enumerate()
         .find(|(_, stream)| stream.is_picture())?;
     // MP4 holds no VP8: such a stream is encoded too.
-    let copied = video_in_set(stream) && stream.codec_name() != Some("vp8");
+    // AVI holds no presentation times: a copy of a picture with B-frames would show its
+    // frames in the order they are decoded.
+    let unordered = report.format_name() == Some("avi") && stream.has_b_frames();
+    let copied = video_in_set(stream) && stream.codec_name() != Some("vp8") && !unordered;
     let encode = (!copied).then(|| Av1 {
         ten_bit: stream.pix_fmt().is_some_and(has_bit_depth),
         deinterlace: !progressive(stream),
         small: matches!(stream.size(), (Some(w), _) if w < 4)
             || matches!(stream.size(), (_, Some(h)) if h < 4),
+        from_zero: unordered,
         colour: colour_tags(stream),
     });
     let sounds = streams
@@ -407,14 +411,12 @@ fn video_plan(report: &Report) -> Option<VideoPlan> {
         .map(|(index, _)| index)
         .collect();
     let hevc = stream.codec_name() == Some("hevc");
-    let generate_pts = encode.is_none() && report.format_name() == Some("avi");
     Some(VideoPlan {
         picture,
         encode,
         hevc,
         sounds,
         subtitles,
-        generate_pts,
     })
 }
 
@@ -925,7 +927,7 @@ mod tests {
 
     #[test]
     fn a_heif_or_avif_still_is_avif_whatever_codec_it_holds_but_raw_video() {
-        for brand in ["heic", "mif1", "avif"] {
+        for brand in ["heic", "mif1", "avif", "avci", "vvic", "jpeg"] {
             for codec in ["h264", "vvc", "mjpeg", "hevc", "av1"] {
                 let still = file(
                     MP4,
@@ -951,11 +953,24 @@ mod tests {
         assert!(plan.encode.unwrap().small);
         let plan = video_planned(MKV, None, vec![video("ffv1", "", "yuv420p")]);
         assert!(!plan.encode.unwrap().small);
-        let h264 = video("h264", "High", "yuv420p");
-        assert!(video_planned("avi", None, vec![h264.clone()]).generate_pts);
-        assert!(!video_planned(MKV, None, vec![h264]).generate_pts);
+    }
+
+    #[test]
+    fn an_avis_picture_with_b_frames_is_encoded_from_0_and_one_without_copied() {
+        let mut h264 = video("h264", "High", "yuv420p");
+        h264["has_b_frames"] = json!(2);
+        assert!(
+            video_planned("avi", None, vec![h264.clone()])
+                .encode
+                .unwrap()
+                .from_zero
+        );
+        assert_eq!(video_planned(MKV, None, vec![h264.clone()]).encode, None);
+        h264["has_b_frames"] = json!(0);
+        assert_eq!(video_planned("avi", None, vec![h264]).encode, None);
         let mpeg4 = video("mpeg4", "Simple Profile", "yuv420p");
-        assert!(!video_planned("avi", None, vec![mpeg4]).generate_pts);
+        let plan = video_planned("avi", None, vec![mpeg4]);
+        assert!(!plan.encode.unwrap().from_zero);
     }
 
     fn channels(codec: &str, channels: u32) -> Value {
@@ -1002,7 +1017,6 @@ mod tests {
                 hevc: false,
                 sounds: vec![(1, Sound::Copy)],
                 subtitles: vec![],
-                generate_pts: false,
             }
         );
     }
@@ -1024,6 +1038,7 @@ mod tests {
                     ten_bit,
                     deinterlace: false,
                     small: false,
+                    from_zero: false,
                     colour: NO_COLOUR,
                 }),
                 "{codec} {pix_fmt}"
@@ -1042,6 +1057,7 @@ mod tests {
                 ten_bit: false,
                 deinterlace: true,
                 small: false,
+                from_zero: false,
                 colour: NO_COLOUR,
             })
         );

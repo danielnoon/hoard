@@ -559,17 +559,12 @@ async fn convert_file(path: &Path, run: &Run<'_>) -> Result<Encoded, Failure> {
         }
         Conversion::Video(plan) => {
             let staged = Staged(run.staged.to_owned());
-            let input: &[&str] = if plan.generate_pts {
-                &["-fflags", "+genpts"]
-            } else {
-                &[]
-            };
-            convert_media(path, input, video_args(&plan), &staged, run).await?;
+            convert_media(path, video_args(&plan), &staged, run).await?;
             stored_as(staged, Kind::Video, "video/mp4", "mp4").await
         }
         Conversion::Sound(plan) => {
             let staged = Staged(run.staged.to_owned());
-            convert_media(path, &[], sound_args(&plan), &staged, run).await?;
+            convert_sound(path, &plan, &staged, run).await?;
             let into = plan.into;
             stored_as(staged, Kind::Audio, into.media_type(), into.extension()).await
         }
@@ -634,6 +629,24 @@ fn webp_duration(bytes: &[u8]) -> Option<u64> {
     total
 }
 
+/// Converts the sound of `path` by `plan`. When it fails for good with a cover to encode,
+/// which `ffmpeg` may not decode, it is made once more without those covers.
+async fn convert_sound(
+    path: &Path,
+    plan: &SoundPlan,
+    staged: &Staged,
+    run: &Run<'_>,
+) -> Result<(), Failure> {
+    let done = convert_media(path, sound_args(plan), staged, run).await;
+    let encoded = plan.covers.iter().any(|(_, png)| *png);
+    if !encoded || !matches!(&done, Err(failure) if failure.is_permanent()) {
+        return done;
+    }
+    let mut plan = plan.clone();
+    plan.covers.retain(|(_, png)| !png);
+    convert_media(path, sound_args(&plan), staged, run).await
+}
+
 /// The staged conversion with what its version says of it: its size and duration as
 /// `ffprobe` reads them from it.
 async fn stored_as(
@@ -686,7 +699,11 @@ fn video_args(plan: &VideoPlan) -> Vec<String> {
             push(&["-crf", &AV1_CRF.to_string(), "-svtav1-params", &parallel]);
             push(&["-pix_fmt", pixels]);
             let mut filters = Vec::new();
-            if av1.deinterlace {
+            if av1.from_zero {
+                filters.push("setpts=PTS-STARTPTS");
+            }
+            // `bwdif` refuses a picture that small.
+            if av1.deinterlace && !av1.small {
                 // One frame for each frame, not one for each field: the frame rate is
                 // kept.
                 filters.push("bwdif=mode=send_frame");
@@ -803,16 +820,13 @@ fn sound_codec(sound: Sound, specifier: &str) -> Vec<String> {
 /// with its last line of errors.
 async fn convert_media(
     path: &Path,
-    input: &[&str],
     args: Vec<String>,
     staged: &Staged,
     run: &Run<'_>,
 ) -> Result<(), Failure> {
     let mut command = Command::new(run.ffmpeg);
     command
-        .args(["-v", "error", "-nostdin"])
-        .args(input)
-        .arg("-i")
+        .args(["-v", "error", "-nostdin", "-i"])
         .arg(path)
         .args(args)
         .args(["-progress", "pipe:1", "-nostats", "-y"])
@@ -1423,6 +1437,18 @@ fn png(picture: &Picture) -> Result<Vec<u8>, Failure> {
     Ok(out)
 }
 
+/// A profile of `primaries` with sRGB's curve.
+fn srgb_curve_with(primaries: CicpColorPrimaries) -> ColorProfile {
+    let mut profile = ColorProfile::new_srgb();
+    profile.update_rgb_colorimetry_from_cicp(CicpProfile {
+        color_primaries: primaries,
+        transfer_characteristics: TransferCharacteristics::Srgb,
+        matrix_coefficients: MatrixCoefficients::Identity,
+        full_range: true,
+    });
+    profile
+}
+
 /// The ICC profile of a picture that carries none but says by its stream that its
 /// colours are of a wider gamut than sRGB's: Display P3, DCI-P3's primaries with sRGB's
 /// curve, or BT.2020. `None` for any other, and for one of high dynamic range.
@@ -1434,16 +1460,8 @@ fn untagged_profile(report: &Report) -> Option<Vec<u8>> {
     }
     let profile = match primaries? {
         "smpte432" => ColorProfile::new_display_p3(),
-        "smpte431" => {
-            let mut profile = ColorProfile::new_srgb();
-            profile.update_rgb_colorimetry_from_cicp(CicpProfile {
-                color_primaries: CicpColorPrimaries::Smpte431,
-                transfer_characteristics: TransferCharacteristics::Srgb,
-                matrix_coefficients: MatrixCoefficients::Identity,
-                full_range: true,
-            });
-            profile
-        }
+        "smpte431" => srgb_curve_with(CicpColorPrimaries::Smpte431),
+        "bt2020" if transfer == Some("iec61966-2-1") => srgb_curve_with(CicpColorPrimaries::Bt2020),
         "bt2020" => ColorProfile::new_bt2020(),
         _ => return None,
     };
@@ -1489,14 +1507,16 @@ fn srgb8(picture: &Picture) -> DynamicImage {
     .expect("the pixels are the picture's size")
 }
 
-/// Half of `cores`, at least 1: the threads an AVIF conversion's encoder takes.
-fn half_of(cores: usize) -> usize {
-    (cores / 2).max(1)
+/// The threads each of an AVIF conversion's encodes takes: half the cores, at least 1,
+/// shared by the colour and the `alpha`, which ravif encodes side by side.
+fn avif_threads(cores: usize, alpha: bool) -> usize {
+    (cores / if alpha { 4 } else { 2 }).max(1)
 }
 
 /// An 8-bit sRGB AVIF, full chroma, its alpha kept.
 fn avif(picture: &Picture) -> Result<Vec<u8>, Failure> {
-    let threads = half_of(std::thread::available_parallelism().map_or(1, usize::from));
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let threads = avif_threads(cores, picture.image.color().has_alpha());
     let mut out = Vec::new();
     let encoder = AvifEncoder::new_with_speed_quality(&mut out, AVIF_SPEED, AVIF_QUALITY)
         .with_num_threads(Some(threads));

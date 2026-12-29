@@ -600,6 +600,7 @@ fn a_videos_options_map_each_kept_stream_and_say_what_becomes_of_it() {
             ten_bit: true,
             deinterlace: true,
             small: false,
+            from_zero: false,
             colour: [Some("bt2020".into()), Some("smpte2084".into()), None, None],
         }),
         sounds: vec![
@@ -613,7 +614,6 @@ fn a_videos_options_map_each_kept_stream_and_say_what_becomes_of_it() {
             ),
         ],
         subtitles: vec![5],
-        generate_pts: false,
     };
     let args = video_args(&plan).join(" ");
     let preset = format!("-c:v libsvtav1 -preset {AV1_PRESET} -crf {AV1_CRF}");
@@ -634,7 +634,6 @@ fn a_videos_options_map_each_kept_stream_and_say_what_becomes_of_it() {
         hevc: false,
         sounds: vec![],
         subtitles: vec![],
-        generate_pts: false,
     };
     let args = video_args(&copied).join(" ");
     assert!(
@@ -828,7 +827,7 @@ async fn a_stop_is_seen_without_a_progress_line_and_kills_ffmpeg() {
     let is_stopping = || stopping.load(std::sync::atomic::Ordering::Relaxed);
     let run = run_of(&staged, &is_stopping);
     let guard = Staged(staged.clone());
-    let converting = convert_media(&source, &[], quiet_encode(), &guard, &run);
+    let converting = convert_media(&source, quiet_encode(), &guard, &run);
     let stop = async {
         ffmpeg_writing(&staged).await;
         stopping.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -853,7 +852,7 @@ async fn an_ffmpeg_killed_from_outside_is_retried() {
     let staged = scratch.path().join("staged");
     let run = run_of(&staged, &|| false);
     let guard = Staged(staged.clone());
-    let converting = convert_media(&source, &[], quiet_encode(), &guard, &run);
+    let converting = convert_media(&source, quiet_encode(), &guard, &run);
     let kill = async {
         ffmpeg_writing(&staged).await;
         let id = process_naming(&staged).expect("ffmpeg runs");
@@ -995,7 +994,6 @@ async fn a_conversion_ffmpeg_fails_fails_for_good_and_its_ending_refuses_the_ite
     let staged = scratch.path().join("staged");
     let failure = convert_media(
         &source,
-        &[],
         ["-c:v", "hoard-no-such-encoder", "-f", "mp4"]
             .map(str::to_owned)
             .to_vec(),
@@ -1049,18 +1047,16 @@ fn an_encode_of_a_tiny_picture_scales_it_up_and_a_dsd_sound_is_given_24_bits_at_
             ten_bit: false,
             deinterlace: true,
             small: true,
+            from_zero: false,
             colour: [None, None, None, None],
         }),
         hevc: false,
         sounds: vec![],
         subtitles: vec![],
-        generate_pts: false,
     };
     let args = video_args(&plan).join(" ");
     assert!(
-        args.contains(
-            "-filter:v bwdif=mode=send_frame,scale=w='max(4,iw)':h='max(4,ih)':flags=neighbor"
-        ),
+        args.contains("-filter:v scale=w='max(4,iw)':h='max(4,ih)':flags=neighbor"),
         "{args}"
     );
     let plan = SoundPlan {
@@ -1077,10 +1073,21 @@ fn an_encode_of_a_tiny_picture_scales_it_up_and_a_dsd_sound_is_given_24_bits_at_
 }
 
 #[test]
-fn an_avif_takes_half_the_cores_and_at_least_one() {
-    for (cores, threads) in [(1, 1), (2, 1), (3, 1), (12, 6)] {
-        assert_eq!(half_of(cores), threads, "{cores}");
+fn an_avif_takes_half_the_cores_shared_by_colour_and_alpha_and_at_least_one() {
+    for (cores, opaque, alpha) in [(1, 1, 1), (2, 1, 1), (3, 1, 1), (12, 6, 3), (16, 8, 4)] {
+        assert_eq!(
+            (avif_threads(cores, false), avif_threads(cores, true)),
+            (opaque, alpha),
+            "{cores}"
+        );
     }
+}
+
+#[test]
+fn image_is_built_with_the_feature_that_threads_its_avif_encoder() {
+    // `par_pixels` is there with `image`'s `rayon` feature alone, which is what gives
+    // ravif its threads: without it this does not compile.
+    let _ = RgbImage::new(1, 1).par_pixels();
 }
 
 #[test]
@@ -1345,9 +1352,15 @@ fn tagged_avif(scratch: &Scratch, primaries: &str, transfer: &str) -> PathBuf {
 #[tokio::test(flavor = "multi_thread")]
 async fn untagged_wide_gamut_pixels_convert_as_the_same_pixels_with_a_profile() {
     let scratch = Scratch::new();
+    let mut bt2020_srgb = ColorProfile::new_bt2020();
+    let srgb = ColorProfile::new_srgb();
+    bt2020_srgb.red_trc = srgb.red_trc.clone();
+    bt2020_srgb.green_trc = srgb.green_trc.clone();
+    bt2020_srgb.blue_trc = srgb.blue_trc.clone();
     for (primaries, transfer, profile) in [
         ("smpte432", "iec61966-2-1", ColorProfile::new_display_p3()),
         ("bt2020", "bt2020-10", ColorProfile::new_bt2020()),
+        ("bt2020", "iec61966-2-1", bt2020_srgb),
     ] {
         let path = tagged_avif(&scratch, primaries, transfer);
         let (converted, _) = conversion_of(&scratch, &path).await;
@@ -1371,6 +1384,24 @@ async fn untagged_wide_gamut_pixels_convert_as_the_same_pixels_with_a_profile() 
             apart(&found, &unmapped) > 5,
             "{primaries}: {:?}",
             &found[..4]
+        );
+    }
+}
+
+#[test]
+fn a_grey_of_untagged_wide_gamut_with_srgbs_transfer_stays_as_it_is() {
+    for primaries in ["smpte432", "smpte431", "bt2020"] {
+        let mut stream = video("av1", "yuv444p10le", "1", 64);
+        stream["color_primaries"] = serde_json::json!(primaries);
+        stream["color_transfer"] = serde_json::json!("iec61966-2-1");
+        let profile = untagged_profile(&report(serde_json::json!({"streams": [stream]})));
+        let mut pixels = vec![60, 60, 60, 180, 180, 180];
+        to_srgb(profile.as_deref(), false, &mut pixels);
+        // DCI's white is not sRGB's: its greys are adapted, and near.
+        assert!(
+            pixels[..3].iter().all(|p| p.abs_diff(60) <= 2)
+                && pixels[3..].iter().all(|p| p.abs_diff(180) <= 2),
+            "{primaries}: {pixels:?}"
         );
     }
 }
@@ -1415,11 +1446,32 @@ async fn hevc_copied_into_an_mp4_is_tagged_hvc1() {
     assert!(!bytes.windows(4).any(|w| w == b"hev1"));
 }
 
-/// The presentation and decoding times of the packets of the picture at `path`.
-fn packet_times(path: &Path) -> Vec<(i64, i64)> {
+/// The times of the frames of the picture at `path`, in seconds, in the order the decoder
+/// gives them.
+fn frame_times(path: &Path) -> Vec<f64> {
     let out = std::process::Command::new("ffprobe")
         .args(["-v", "error", "-select_streams", "v:0"])
-        .args(["-show_entries", "packet=pts,dts", "-of", "csv=p=0"])
+        .args(["-show_entries", "frame=pts_time", "-of", "csv=p=0"])
+        .arg(path)
+        .output()
+        .expect("ffprobe is installed");
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.split(',').next()?.parse().ok())
+        .collect()
+}
+
+/// The codec and `start_time` of each stream of `path`, in order.
+fn starts(path: &Path) -> Vec<(String, f64)> {
+    let out = std::process::Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_name,start_time",
+        ])
+        .args(["-of", "csv=p=0"])
         .arg(path)
         .output()
         .expect("ffprobe is installed");
@@ -1428,44 +1480,66 @@ fn packet_times(path: &Path) -> Vec<(i64, i64)> {
         .lines()
         .map(|line| {
             let mut fields = line.split(',');
-            let mut next = || fields.next().unwrap().parse().unwrap();
-            (next(), next())
+            let codec = fields.next().unwrap().to_owned();
+            (codec, fields.next().unwrap().parse().unwrap())
         })
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn h264_with_b_frames_from_an_avi_has_presentation_times_of_its_own() {
-    let scratch = Scratch::new();
+/// The conversion of an AVI of two seconds of H.264 with `b_frames` and MP3 sound, as a
+/// file of `scratch`.
+async fn converted_avi(scratch: &Scratch, b_frames: &str) -> PathBuf {
     let path = made(
-        &scratch,
+        scratch,
         "a.avi",
         &[
             "-f",
             "lavfi",
             "-i",
-            "testsrc2=size=64x48:rate=10:duration=2",
+            "testsrc2=size=64x48:rate=25:duration=2",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=2",
             "-c:v",
             "libx264",
             "-pix_fmt",
             "yuv420p",
             "-bf",
-            "2",
+            b_frames,
+            "-g",
+            "12",
+            "-c:a",
+            "libmp3lame",
         ],
     );
-    let (bytes, _) = conversion_of(&scratch, &path).await;
+    let (bytes, _) = conversion_of(scratch, &path).await;
     let mp4 = scratch.path().join("out.mp4");
     std::fs::write(&mp4, bytes).unwrap();
-    let times = packet_times(&mp4);
-    assert_eq!(times.len(), 20);
-    assert!(times.iter().any(|(pts, dts)| pts != dts), "{times:?}");
-    assert!(times.windows(2).all(|w| w[0].1 < w[1].1), "{times:?}");
-    // Each frame its own time, a tenth of a second apart once in order.
-    let mut shown: Vec<i64> = times.iter().map(|(pts, _)| *pts).collect();
-    shown.sort_unstable();
-    let step = shown[1] - shown[0];
-    assert!(step > 0);
-    assert!(shown.windows(2).all(|w| w[1] - w[0] == step), "{shown:?}");
+    mp4
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn h264_with_b_frames_from_an_avi_is_encoded_again_and_plays_in_order_with_its_sound() {
+    let scratch = Scratch::new();
+    let mp4 = converted_avi(&scratch, "3").await;
+    let streams = starts(&mp4);
+    assert_eq!(streams[0].0, "av1");
+    let times = frame_times(&mp4);
+    assert_eq!(times.len(), 50);
+    assert!(times.windows(2).all(|w| w[0] < w[1]), "{times:?}");
+    assert!((streams[0].1 - streams[1].1).abs() <= 0.04, "{streams:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn h264_without_b_frames_from_an_avi_is_copied_from_0() {
+    let scratch = Scratch::new();
+    let mp4 = converted_avi(&scratch, "0").await;
+    let streams = starts(&mp4);
+    assert_eq!(streams[0], ("h264".to_owned(), 0.0));
+    let times = frame_times(&mp4);
+    assert_eq!(times.len(), 50);
+    assert!(times.windows(2).all(|w| w[0] < w[1]), "{times:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1479,6 +1553,25 @@ async fn a_video_of_2_by_2_becomes_one_of_4_by_4() {
             "lavfi",
             "-i",
             "color=c=red:size=2x2:rate=10:duration=1,format=yuv420p",
+            "-c:v",
+            "ffv1",
+        ],
+    );
+    let (_, encoded) = conversion_of(&scratch, &path).await;
+    assert_eq!((encoded.width, encoded.height), (Some(4), Some(4)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interlaced_video_of_2_by_2_converts() {
+    let scratch = Scratch::new();
+    let path = made(
+        &scratch,
+        "a.mkv",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:size=2x2:rate=10:duration=1,format=yuv420p,setfield=tff",
             "-c:v",
             "ffv1",
         ],
@@ -1524,6 +1617,46 @@ async fn a_cover_neither_png_nor_jpeg_is_a_png_in_the_conversion() {
         .map(|stream| stream.codec_name().unwrap())
         .collect();
     assert_eq!(covers, ["png"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cover_that_cannot_be_decoded_is_left_out_and_the_sound_converts() {
+    let scratch = Scratch::new();
+    let cover = still(&scratch, "cover.bmp", "bgr24", &[]);
+    let path = made(
+        &scratch,
+        "a.m4a",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=1",
+            "-i",
+            cover.to_str().unwrap(),
+            "-map",
+            "0:a",
+            "-map",
+            "1:v",
+            "-c:a",
+            "alac",
+            "-c:v",
+            "copy",
+            "-disposition:v",
+            "attached_pic",
+        ],
+    );
+    // A BMP of no bits a pixel, which ffmpeg cannot decode.
+    let mut damaged = std::fs::read(&path).unwrap();
+    let covr = damaged.windows(4).position(|w| w == b"covr").unwrap();
+    let bmp = covr + damaged[covr..].windows(2).position(|w| w == b"BM").unwrap();
+    damaged[bmp + 28..bmp + 30].copy_from_slice(&[0, 0]);
+    std::fs::write(&path, damaged).unwrap();
+    let (bytes, encoded) = conversion_of(&scratch, &path).await;
+    assert_eq!(encoded.media_type, "audio/flac");
+    let flac = scratch.path().join("out.flac");
+    std::fs::write(&flac, bytes).unwrap();
+    let report = probe::ffprobe(&flac).await.unwrap().unwrap();
+    assert!(report.streams().iter().all(|stream| !stream.is_video()));
 }
 
 /// A second page of the video at `path`, of `seconds`, in `library`'s item.
@@ -1629,7 +1762,7 @@ async fn a_convert_whose_item_is_deleted_stops_its_ffmpeg_and_writes_nothing() {
     let staged = root.join("derivatives/tmp/convert-1");
     assert!(being_written(&staged));
     #[cfg(target_os = "linux")]
-    assert_eq!(nices_of(&process_naming(&staged).unwrap()), [10]);
+    assert_eq!(nice_of(&process_naming(&staged).unwrap()), 10);
     let item = library.item;
     library
         .database
@@ -1651,20 +1784,12 @@ async fn a_convert_whose_item_is_deleted_stops_its_ffmpeg_and_writes_nothing() {
     assert_eq!(version_count(&library).await, 0);
 }
 
-/// The niceness of the threads of the process `id`, each once.
+/// The niceness of the main thread of the process `id`. Not of its others: the priority
+/// is set once it has started, and a thread it started before keeps its own.
 #[cfg(target_os = "linux")]
-fn nices_of(id: &str) -> Vec<i32> {
-    let mut nices: Vec<i32> = std::fs::read_dir(format!("/proc/{id}/task"))
-        .unwrap()
-        .flatten()
-        .filter_map(|task| std::fs::read_to_string(task.path().join("stat")).ok())
-        // The 19th field, the 17th after the program's name in parentheses.
-        .map(|stat| {
-            let after = &stat[stat.rfind(')').unwrap() + 2..];
-            after.split(' ').nth(16).unwrap().parse().unwrap()
-        })
-        .collect();
-    nices.sort_unstable();
-    nices.dedup();
-    nices
+fn nice_of(id: &str) -> i32 {
+    let stat = std::fs::read_to_string(format!("/proc/{id}/stat")).unwrap();
+    // The 19th field, the 17th after the program's name in parentheses.
+    let after = &stat[stat.rfind(')').unwrap() + 2..];
+    after.split(' ').nth(16).unwrap().parse().unwrap()
 }

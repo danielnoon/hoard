@@ -714,6 +714,8 @@ pub(crate) struct Stream {
     /// As text.
     nb_frames: Option<String>,
     pix_fmt: Option<String>,
+    /// How many frames its decoder holds back to put them in order: 0 without B-frames.
+    has_b_frames: Option<u32>,
     /// Whether and how the picture is interlaced: `progressive`, `tt`, `bb`, ...
     field_order: Option<String>,
     /// As text, `num:den`.
@@ -791,6 +793,11 @@ impl Stream {
             &self.color_range,
         ]
         .map(|tag| tag.as_deref().filter(|tag| *tag != "unknown"))
+    }
+
+    /// Whether its frames are decoded out of the order they are shown in.
+    pub(crate) fn has_b_frames(&self) -> bool {
+        self.has_b_frames.is_some_and(|held| held > 0)
     }
 
     pub(crate) fn channels(&self) -> Option<u32> {
@@ -1080,7 +1087,8 @@ pub(crate) fn by_brand(report: &Report) -> Option<(Kind, &'static str)> {
         "avif" => (Kind::Image, "image/avif"),
         "avis" => (Kind::Animation, "image/avif"),
         "heic" | "heix" | "heim" | "heis" => (Kind::Image, "image/heic"),
-        "mif1" => (Kind::Image, "image/heif"),
+        // The last three hold H.264, VVC and JPEG.
+        "mif1" | "avci" | "vvic" | "jpeg" => (Kind::Image, "image/heif"),
         "msf1" | "hevc" => (Kind::Animation, "image/heif-sequence"),
         _ => return None,
     })
@@ -1324,6 +1332,20 @@ mod tests {
     fn picture(codec: &str, frames: Option<&str>) -> serde_json::Value {
         json!({"codec_type": "video", "codec_name": codec, "width": 64, "height": 48,
                "nb_frames": frames, "disposition": {"attached_pic": 0}})
+    }
+
+    #[test]
+    fn a_heif_of_h264_vvc_or_jpeg_is_a_still_by_its_brand() {
+        for brand in ["avci", "vvic", "jpeg"] {
+            let report = report(json!({
+                "streams": [picture("h264", None)],
+                "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+                           "tags": {"major_brand": brand}},
+            }));
+            let found = facts(&report);
+            assert_eq!(found.kind, Some(Kind::Image), "{brand}");
+            assert_eq!(found.media_type, Some("image/heif"), "{brand}");
+        }
     }
 
     #[test]

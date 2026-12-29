@@ -19,7 +19,7 @@ hoard-query.workspace = true
 http-body-util = "0.1.5"
 icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 icu_properties = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "avif", "nasm"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "avif", "nasm", "rayon"] }
 hyper = { version = "1.13.1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1.21", features = ["http1", "server", "service", "tokio"] }
 jiff = "1.1.1"

@@ -123,35 +123,10 @@ Owner, 2026-12-28:
 Approved by the owner, 2026-12-28; replanned with two answers of theirs the same day.
 Steps 1 to 10 are built (c5b191ac). The HEIC test that encodes 12 MP is `ignore`d and
 passed by name on 2026-12-28 (638 s); a fast one runs in CI. The review ran once, on
-c5b191ac; its findings are the list below, all open.
+c5b191ac; its
+findings, and the owner's two answers, were fixed on 2026-12-29 and not reviewed again.
+The library's unit tests of `convert`, `formats`, `probe` and `thumbnails` pass locally.
 
 ## Next step
 
-Fix these, each with its test:
-
-1. **AVI with B-frames.** Remove `generate_pts` and the input options it needed. In
-   `video_plan`, an `avi` whose picture stream has `has_b_frames` over 0 is not copied. Such
-   an encode comes out 2 frames late against the sound (0.080 s at 25 fps, tried); try
-   `setpts=PTS-STARTPTS` as its first filter, for this case only. The test reads the frames
-   (`ffprobe -show_entries frame=pts_time`), wants them rising, and the picture's
-   `start_time` within a frame of the sound's; it uses `-bf 3 -g 12` and MP3 sound. A second
-   one: an AVI without B-frames is still copied, its start at 0. If the start cannot be put
-   right so, return with what you found.
-2. **A cover that cannot be decoded** (a damaged BMP, or a codec this ffmpeg lacks) must not
-   fail the sound: when a plan with covers to encode fails for good, it is run once more
-   without those covers, as `animate` falls back without its alpha plane.
-3. **BT.2020 with the sRGB transfer** (`iec61966-2-1`): the profile has sRGB's curve, built as
-   the `smpte431` one is. Add the pair to the colour test (greys stay as they were).
-4. **HEIF brands** `avci`, `vvic` and `jpeg` are stills, `image/heif`, in `probe::by_brand`:
-   without them such a file is judged a video. Extend the unit tests of both modules.
-5. **A tiny interlaced video**: no `bwdif` when `small`, which refuses the size (tried).
-6. **The niceness test** looks at ffmpeg's main thread only: a thread started before the
-   priority was set keeps its own.
-7. **rayon**: `image`'s `rayon` feature in `crates/hoard-server/Cargo.toml`. Check that the
-   thumbnails still encode on one thread (`make.rs` asks for it) and that no other use of
-   `image` in the crate goes parallel for it; say in the report what you found. With it the
-   ignored HEIC test may be fast enough for CI: time it once; under 60 s in all, un-ignore
-   it and drop the fast one. dependencies.md's row for `image` and server.md's "Load" say
-   what is now so, with the two times above.
-8. server.md: "H.264 in MOV, AVI or MPEG-TS is only repackaged", the `+genpts` sentence, and
-   whatever else 1 to 7 change.
+Merge `origin/main`, renumber decision 0129, read CI, close.

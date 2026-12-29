@@ -1561,7 +1561,9 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   `in_inbox` and `trashed` as read, and has no file, attachments or original, and
   `details` are `None`). `details`
   are `Details { title, description, tags, collections, fields, files }` read with the
-  item: tags and collections with their id, name and path (`PathStep`s), and `fields`
+  item: tags and collections with their id, name and path (`PathStep`s), the collections
+  being the regular ones the item is filed in (a smart collection is a query, and is never
+  among them), and `fields`
   every field, listed by `details_fields(item, fields)` (`hoard_core::viewer`, which the
   developer client shares): `rating`, `artist`, `album`, `source`, `date`, then the custom fields
   as `GET /api/fields` orders them, then `added` and `changed`. Each `DetailsField` has

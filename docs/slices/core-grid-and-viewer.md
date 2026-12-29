@@ -21,7 +21,7 @@ Stepping through a grid in the viewer neither skips nor repeats an item because 
 - [ ] #319: when the send of an edit panics, its command and those queued after it for the item answer `Failed`, what they showed is put back, and a later edit of the item is sent. (test in `viewer/tests.rs`)
 - [ ] #321: stepping through 250 items without waiting never has more than two item reads out, and ends `Ready` on the last item. (test in `tests/viewer.rs` or `viewer/tests.rs`, with `GatedClient`)
 - [ ] #321: a read begun before an edit was answered is still dropped when the read after it had to wait. (test in `viewer/tests.rs`)
-- [ ] #241: `grep -rn "issue #241" docs` finds nothing, and Android's details no longer promise `filter_alt`.
+- [x] #241: `grep -rn "issue #241" docs` finds nothing, and Android's details no longer promise `filter_alt`.
 - [ ] The tests of the files touched, `cargo clippy -p hoard-core --all-targets --all-features` and `cargo fmt --all --check` pass; CI passes on the pushed head.
 
 ## Out of scope
@@ -61,6 +61,8 @@ Test first, a commit for each issue. The small ones come first.
 
 Approved by the owner, 2026-12-28, from the draft shown before the slice began.
 
+- Step 1 (#241): done, documents only.
+
 ## Next step
 
-Implement step 1 of the plan.
+Implement step 2 of the plan (#319).

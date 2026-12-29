@@ -846,7 +846,7 @@ The contents are one composable, scrolling as one:
 |---|---|
 | (no heading) | The title, in the title style; the description under it. A part the item lacks is left out |
 | Tags | A wrapping row of `AssistChip`s: `sell` and the name. A long press, or a pointer resting on it, shows the tag's whole path |
-| Collections | The same, with `folder` and the path as "Reference › Anatomy"; a smart collection's `filter_alt` waits for the core to say which are smart (issue #241) |
+| Collections | The same, with `folder` and the path as "Reference › Anatomy". Every one is a regular collection: an item is filed in no smart one |
 | Fields | A `ListItem` for each field that has a value, the built-in ones included (Rating as five `star`s, filled up to the rating; Source, Created, Added as "2 Dec 2026, Daniel"): the name at the start, the value at the end. A long press copies the value, but not a rating's stars. A field the core gives a link opens it in the browser (a source or web address written without its scheme with `https://`); no other value opens |
 | File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or a sound, Original for an item whose file the library converted ("JPEG XL, 3.1 MB", the size alone when the type has no name; the first page's). An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many |
 
@@ -1087,8 +1087,7 @@ Each was settled with the real component, unless it says that it is still to be 
   Each `PlaceOver` has its own grid (`GridsViewModel.overHolder`), kept while its page is on the
   stack and made again at the position it was scrolled to after process death, so it shares no
   scroll or order with the library's page of the same place; a viewer opened from it is over
-  that grid (`GridRef.OfOver`). The core's `DetailsCollection` does not say which collections are smart,
-  so a smart collection's chip shows `folder` until it does.
+  that grid (`GridRef.OfOver`).
 - **The tile growing into the viewer** (`android-viewer`, emulator, 2026-12-13). Built
   without shared elements: the viewer is drawn as an overlay over the library, which stays
   composed under it, and the media is moved by hand from the tile's bounds in the window and

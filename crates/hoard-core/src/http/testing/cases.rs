@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
+use super::ReadProbe;
 use super::script::{RecordedRequest, Route};
 use super::server::ScriptedServer;
 use crate::http::{
@@ -21,14 +22,28 @@ type CaseFuture = Pin<Box<dyn Future<Output = CaseResult> + Send>>;
 
 pub(super) struct Case {
     pub(super) name: &'static str,
-    pub(super) run: fn(Arc<dyn HttpClient>) -> CaseFuture,
+    pub(super) run: fn(Arc<dyn HttpClient>, Option<Arc<ReadProbe>>) -> CaseFuture,
+}
+
+/// One case; a `probed` one waits for the client's [`ReadProbe`] where it has one.
+macro_rules! case {
+    ($name:ident) => {
+        Case {
+            name: stringify!($name),
+            run: |client, _| Box::pin($name(client)),
+        }
+    };
+    ($name:ident probed) => {
+        Case {
+            name: stringify!($name),
+            run: |client, probe| Box::pin($name(client, probe)),
+        }
+    };
 }
 
 macro_rules! cases {
-    ($($name:ident),* $(,)?) => {
-        pub(super) const CASES: &[Case] = &[
-            $(Case { name: stringify!($name), run: |client| Box::pin($name(client)) },)*
-        ];
+    ($($name:ident $($probed:ident)?),* $(,)?) => {
+        pub(super) const CASES: &[Case] = &[$(case!($name $($probed)?),)*];
     };
 }
 
@@ -61,12 +76,12 @@ cases![
     sized_body_cut_short_is_connection_lost,
     send_cut_short_is_connection_lost,
     cancelling_send_waiting_for_head_closes,
-    cancelling_send_while_body_arrives_closes,
+    cancelling_send_while_body_arrives_closes probed,
     cancelling_open_waiting_for_head_closes,
     release_closes_an_unread_body,
-    release_ends_a_waiting_read,
+    release_ends_a_waiting_read probed,
     release_twice_is_harmless,
-    dropped_read_then_release_closes,
+    dropped_read_then_release_closes probed,
     refused_connection_is_connect,
     unresolvable_name_is_connect,
     malformed_url_is_unexpected,
@@ -219,6 +234,16 @@ fn expect_elapsed(what: &str, elapsed: Duration, limit: Duration) -> CaseResult 
         "{what}: timed out after {elapsed:?}, long after its limit of {limit:?}"
     );
     Ok(())
+}
+
+/// Waits until a client that has a probe says it is reading.
+async fn wait_until_reading(probe: &Option<Arc<ReadProbe>>) -> CaseResult {
+    let Some(probe) = probe else {
+        return Ok(());
+    };
+    tokio::time::timeout(LONG, probe.wait())
+        .await
+        .map_err(|_| "the client did not say it was reading".to_owned())
 }
 
 /// Fails unless the connection that carried the server's first request closes within
@@ -952,17 +977,19 @@ async fn cancelling_send_waiting_for_head_closes(client: Arc<dyn HttpClient>) ->
     expect_closed(&server, cancelled).await
 }
 
-async fn cancelling_send_while_body_arrives_closes(client: Arc<dyn HttpClient>) -> CaseResult {
+async fn cancelling_send_while_body_arrives_closes(
+    client: Arc<dyn HttpClient>,
+    probe: Option<Arc<ReadProbe>>,
+) -> CaseResult {
     let route = Route::new("/half").sized(200, 10).chunk("part").gate(1);
     let server = server(vec![route]).await?;
     let url = server.url("/half");
     let call = tokio::spawn(async move { client.send(get(url), LONG).await });
-    // The server has sent the head and part of the body. Whether the client has read
-    // them yet nothing shows. A Rust client's call is a future on this runtime, reading
-    // or about to read when cancelled; OkHttp reads on a thread of its own, and the
-    // cancel may reach it before it reads (a limit of the suite, #203). The check holds
-    // in either state.
+    // The server has sent the head and part of the body. A client with a probe says
+    // when it begins to read them. A Rust client's call is a future on this runtime,
+    // reading or about to read when cancelled. The check holds in either state.
     server.wait_for_gate(1, LONG).await?;
+    wait_until_reading(&probe).await?;
     // Measures the close limit, CLOSE_WITHIN, from the cancel.
     let cancelled = Instant::now();
     call.abort();
@@ -999,16 +1026,18 @@ async fn release_closes_an_unread_body(client: Arc<dyn HttpClient>) -> CaseResul
     result
 }
 
-async fn release_ends_a_waiting_read(client: Arc<dyn HttpClient>) -> CaseResult {
+async fn release_ends_a_waiting_read(
+    client: Arc<dyn HttpClient>,
+    probe: Option<Arc<ReadProbe>>,
+) -> CaseResult {
     let server = server(vec![Route::new("/s").head(200, &[]).hang()]).await?;
     let opened = client
         .open(get(server.url("/s")), STREAM)
         .await
         .map_err(|e| format!("open: {e:?}"))?;
     // The read is started and polled once. A Rust client's first poll takes the read to
-    // its wait for bytes, so the release finds it waiting. OkHttp's first poll launches
-    // a coroutine, and the release may come before it blocks in the read (a limit of
-    // the suite, #203). A released body's read ends Cancelled in either state.
+    // its wait for bytes; OkHttp's launches a coroutine, and its probe says when that
+    // one reads. So the release finds the read waiting.
     let mut read = opened.body.next_chunk();
     ensure!(
         read.as_mut()
@@ -1016,6 +1045,7 @@ async fn release_ends_a_waiting_read(client: Arc<dyn HttpClient>) -> CaseResult 
             .is_pending(),
         "a read of a silent body returned at once"
     );
+    wait_until_reading(&probe).await?;
     // Measures the close limit, CLOSE_WITHIN, from the release.
     let released = Instant::now();
     release_quickly(&opened.body)?;
@@ -1056,16 +1086,18 @@ async fn release_twice_is_harmless(client: Arc<dyn HttpClient>) -> CaseResult {
     Ok(())
 }
 
-async fn dropped_read_then_release_closes(client: Arc<dyn HttpClient>) -> CaseResult {
+async fn dropped_read_then_release_closes(
+    client: Arc<dyn HttpClient>,
+    probe: Option<Arc<ReadProbe>>,
+) -> CaseResult {
     let server = server(vec![Route::new("/s").head(200, &[]).hang()]).await?;
     let opened = client
         .open(get(server.url("/s")), STREAM)
         .await
         .map_err(|e| format!("open: {e:?}"))?;
     // The read is started, polled once and dropped. A Rust client's first poll takes the
-    // read to its wait for bytes, so it is dropped while it waits. OkHttp's first poll
-    // launches a coroutine, and the drop may cancel it before it blocks in the read (a
-    // limit of the suite, #203). The check holds in either state.
+    // read to its wait for bytes; OkHttp's launches a coroutine, and its probe says when
+    // that one reads. So the read is dropped while it waits.
     let mut read = opened.body.next_chunk();
     ensure!(
         read.as_mut()
@@ -1073,6 +1105,7 @@ async fn dropped_read_then_release_closes(client: Arc<dyn HttpClient>) -> CaseRe
             .is_pending(),
         "a read of a silent body returned at once"
     );
+    wait_until_reading(&probe).await?;
     drop(read);
     // Measures the close limit, CLOSE_WITHIN, from the release.
     let released = Instant::now();

@@ -11,7 +11,7 @@ use hoard_core::http::testing::{
 use hoard_core::http::{HttpClient, ReqwestHttpClient};
 
 async fn run(case: &str, client: Arc<dyn HttpClient>) {
-    if let Err(failure) = run_http_contract_case(case.to_owned(), client).await {
+    if let Err(failure) = run_http_contract_case(case.to_owned(), client, None).await {
         panic!("{case}: {failure}");
     }
 }

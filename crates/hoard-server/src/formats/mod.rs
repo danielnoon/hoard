@@ -118,10 +118,15 @@ pub struct VideoPlan {
     pub picture: usize,
     /// How it is encoded; `None` when it is copied.
     pub encode: Option<Av1>,
+    /// Whether it is HEVC, which a copy tags `hvc1`.
+    pub hevc: bool,
     /// Every sound stream, copied or encoded.
     pub sounds: Vec<(usize, Sound)>,
     /// The text subtitle streams, made MP4's `mov_text`; other subtitles are dropped.
     pub subtitles: Vec<usize>,
+    /// Its presentation times are made (`-fflags +genpts`): an AVI, whose copied picture
+    /// otherwise keeps its decoding times as them.
+    pub generate_pts: bool,
 }
 
 /// A picture stream encoded as AV1 by SVT-AV1.
@@ -131,6 +136,8 @@ pub struct Av1 {
     pub ten_bit: bool,
     /// Deinterlaced first, by `bwdif`.
     pub deinterlace: bool,
+    /// A side is under 4 pixels, which SVT-AV1 does not take: it is scaled to 4.
+    pub small: bool,
     /// The source's colour primaries, transfer, matrix and range, passed on where known.
     pub colour: [Option<String>; 4],
 }
@@ -140,8 +147,9 @@ pub struct Av1 {
 pub enum Sound {
     /// Copied as it is.
     Copy,
-    /// Encoded as FLAC, keeping its sample format where FLAC holds it.
-    Flac,
+    /// Encoded as FLAC, keeping its sample format where FLAC holds it; DSD, which has
+    /// none, at 24 bits and 88.2 kHz.
+    Flac { dsd: bool },
     /// Encoded as Opus at `kbits` kbit/s, in `channels` channels (1 to 8) of the layout
     /// libopus takes for that count ([`opus_layout`]).
     Opus { kbits: u32, channels: u32 },
@@ -155,9 +163,9 @@ pub struct SoundPlan {
     pub stream: usize,
     pub sound: Sound,
     pub into: SoundContainer,
-    /// The attached pictures copied in, by index: PNG and JPEG ones, into FLAC, M4A and
-    /// MP3.
-    pub covers: Vec<usize>,
+    /// The attached pictures kept, into FLAC, M4A and MP3, by index, each with whether
+    /// it is encoded as PNG, as any but a PNG or a JPEG is.
+    pub covers: Vec<(usize, bool)>,
 }
 
 /// The container a sound is converted into.
@@ -204,25 +212,32 @@ impl SoundContainer {
     }
 }
 
-/// What the convertible file of `report` and `facts`, whose first bytes are `head`,
-/// becomes, by the rules of docs/design/server.md, "Converting".
-pub fn conversion(report: &Report, facts: &Facts, head: &[u8]) -> Option<Conversion> {
+/// What the convertible file of `report` and `facts` becomes, by the rules of
+/// docs/design/server.md, "Converting". `jxl_lossless` is what [`jxl::lossless`] says of
+/// a JPEG XL; for any other file it is not read.
+pub fn conversion(
+    report: &Report,
+    facts: &Facts,
+    jxl_lossless: Option<bool>,
+) -> Option<Conversion> {
     let codec = report
         .streams()
         .iter()
         .find(|stream| stream.is_picture())
         .and_then(Stream::codec_name)
         .unwrap_or_default();
-    let jxl_lossless = || jxl::lossless(head) != Some(false);
+    let jxl_lossless = jxl_lossless != Some(false);
     match facts.kind? {
         Kind::Image => Some(match codec {
+            // A HEIF or AVIF is stored with loss whatever its codec but raw video.
+            _ if probe::by_brand(report).is_some() && codec != "rawvideo" => Conversion::Avif,
             "hevc" | "av1" | "jpeg2000" => Conversion::Avif,
-            "jpegxl" if !jxl_lossless() => Conversion::Avif,
+            "jpegxl" if !jxl_lossless => Conversion::Avif,
             _ => Conversion::Png,
         }),
         Kind::Animation => Some(Conversion::AnimatedWebp {
             lossless: match codec {
-                "jpegxl" | "jpegxl_anim" => jxl_lossless(),
+                "jpegxl" | "jpegxl_anim" => jxl_lossless,
                 "av1" | "hevc" => false,
                 _ => true,
             },
@@ -240,8 +255,17 @@ const VIDEO_SOUND_COPIED: [&str; 4] = ["aac", "mp3", "opus", "flac"];
 const TEXT_SUBTITLES: [&str; 6] = ["subrip", "ass", "ssa", "webvtt", "mov_text", "text"];
 
 /// The sound codecs stored without loss, made FLAC; and any `pcm_*`.
-const LOSSLESS_SOUND: [&str; 8] = [
-    "alac", "wavpack", "ape", "tak", "tta", "shorten", "mlp", "truehd",
+const LOSSLESS_SOUND: [&str; 10] = [
+    "alac",
+    "wavpack",
+    "ape",
+    "tak",
+    "tta",
+    "shorten",
+    "mlp",
+    "truehd",
+    "wmalossless",
+    "mp4als",
 ];
 
 /// Opus's bit rate for `channels` channels: 80 kbit/s a channel, at most 512; stereo
@@ -351,6 +375,8 @@ fn video_plan(report: &Report) -> Option<VideoPlan> {
     let encode = (!copied).then(|| Av1 {
         ten_bit: stream.pix_fmt().is_some_and(has_bit_depth),
         deinterlace: !progressive(stream),
+        small: matches!(stream.size(), (Some(w), _) if w < 4)
+            || matches!(stream.size(), (_, Some(h)) if h < 4),
         colour: colour_tags(stream),
     });
     let sounds = streams
@@ -380,11 +406,15 @@ fn video_plan(report: &Report) -> Option<VideoPlan> {
         })
         .map(|(index, _)| index)
         .collect();
+    let hevc = stream.codec_name() == Some("hevc");
+    let generate_pts = encode.is_none() && report.format_name() == Some("avi");
     Some(VideoPlan {
         picture,
         encode,
+        hevc,
         sounds,
         subtitles,
+        generate_pts,
     })
 }
 
@@ -400,10 +430,19 @@ fn sound_plan(report: &Report) -> Option<SoundPlan> {
         "opus" => (Sound::Copy, SoundContainer::OggOpus),
         "vorbis" => (Sound::Copy, SoundContainer::OggVorbis),
         // Encoded again, without loss: a copied stream carries no length into FLAC.
-        "flac" => (Sound::Flac, SoundContainer::Flac),
+        "flac" => (Sound::Flac { dsd: false }, SoundContainer::Flac),
         "mp3" => (Sound::Copy, SoundContainer::Mp3),
+        "dst" => (Sound::Flac { dsd: true }, SoundContainer::Flac),
+        _ if codec.starts_with("dsd_") => (Sound::Flac { dsd: true }, SoundContainer::Flac),
+        "dts"
+            if sound
+                .profile()
+                .is_some_and(|profile| profile.starts_with("DTS-HD MA")) =>
+        {
+            (Sound::Flac { dsd: false }, SoundContainer::Flac)
+        }
         _ if LOSSLESS_SOUND.contains(&codec) || codec.starts_with("pcm_") => {
-            (Sound::Flac, SoundContainer::Flac)
+            (Sound::Flac { dsd: false }, SoundContainer::Flac)
         }
         _ => (opus(sound.channels()), SoundContainer::OggOpus),
     };
@@ -412,12 +451,11 @@ fn sound_plan(report: &Report) -> Option<SoundPlan> {
         _ => streams
             .iter()
             .enumerate()
-            .filter(|(_, stream)| {
-                stream.is_video()
-                    && !stream.is_picture()
-                    && matches!(stream.codec_name(), Some("png" | "mjpeg"))
+            .filter(|(_, stream)| stream.is_video() && !stream.is_picture())
+            .map(|(index, stream)| {
+                let kept = matches!(stream.codec_name(), Some("png" | "mjpeg"));
+                (index, !kept)
             })
-            .map(|(index, _)| index)
             .collect(),
     };
     Some(SoundPlan {
@@ -810,7 +848,8 @@ mod tests {
     /// What the convertible file of `value` becomes, its head `head`.
     fn converted(value: Value, head: &[u8]) -> Option<Conversion> {
         let report = report(value);
-        conversion(&report, &probe::facts(&report), head)
+        let lossless = jxl::lossless(std::io::Cursor::new(head));
+        conversion(&report, &probe::facts(&report), lossless)
     }
 
     /// A bare JPEG XL codestream, small, whose metadata is all default but `xyb_encoded`.
@@ -884,6 +923,41 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_heif_or_avif_still_is_avif_whatever_codec_it_holds_but_raw_video() {
+        for brand in ["heic", "mif1", "avif"] {
+            for codec in ["h264", "vvc", "mjpeg", "hevc", "av1"] {
+                let still = file(
+                    MP4,
+                    Some(brand),
+                    vec![picture(codec, json!({"nb_frames": "1"}))],
+                );
+                assert_eq!(converted(still, b""), Some(Conversion::Avif), "{codec}");
+            }
+        }
+        let raw = file(
+            MP4,
+            Some("mif1"),
+            vec![picture("rawvideo", json!({"nb_frames": "1"}))],
+        );
+        assert_eq!(converted(raw, b""), Some(Conversion::Png));
+    }
+
+    #[test]
+    fn a_videos_tiny_picture_is_enlarged_and_an_avi_copy_gets_its_times_made() {
+        let mut tiny = video("ffv1", "", "yuv420p");
+        tiny["width"] = json!(2);
+        let plan = video_planned(MKV, None, vec![tiny]);
+        assert!(plan.encode.unwrap().small);
+        let plan = video_planned(MKV, None, vec![video("ffv1", "", "yuv420p")]);
+        assert!(!plan.encode.unwrap().small);
+        let h264 = video("h264", "High", "yuv420p");
+        assert!(video_planned("avi", None, vec![h264.clone()]).generate_pts);
+        assert!(!video_planned(MKV, None, vec![h264]).generate_pts);
+        let mpeg4 = video("mpeg4", "Simple Profile", "yuv420p");
+        assert!(!video_planned("avi", None, vec![mpeg4]).generate_pts);
+    }
+
     fn channels(codec: &str, channels: u32) -> Value {
         json!({"codec_type": "audio", "codec_name": codec, "channels": channels})
     }
@@ -925,8 +999,10 @@ mod tests {
             VideoPlan {
                 picture: 0,
                 encode: None,
+                hevc: false,
                 sounds: vec![(1, Sound::Copy)],
                 subtitles: vec![],
+                generate_pts: false,
             }
         );
     }
@@ -947,6 +1023,7 @@ mod tests {
                 Some(Av1 {
                     ten_bit,
                     deinterlace: false,
+                    small: false,
                     colour: NO_COLOUR,
                 }),
                 "{codec} {pix_fmt}"
@@ -964,6 +1041,7 @@ mod tests {
             Some(Av1 {
                 ten_bit: false,
                 deinterlace: true,
+                small: false,
                 colour: NO_COLOUR,
             })
         );
@@ -1112,13 +1190,40 @@ mod tests {
             ("truehd", "truehd"),
             ("aiff", "pcm_s16be"),
             ("aiff", "pcm_s24be"),
+            ("asf", "wmalossless"),
+            (MP4, "mp4als"),
         ] {
             let plan = sound_planned(format, None, vec![sound(codec)]);
             assert_eq!(
                 (plan.sound, plan.into),
-                (Sound::Flac, SoundContainer::Flac),
+                (Sound::Flac { dsd: false }, SoundContainer::Flac),
                 "{codec}"
             );
+        }
+        for codec in [
+            "dst",
+            "dsd_lsbf",
+            "dsd_msbf",
+            "dsd_lsbf_planar",
+            "dsd_msbf_planar",
+        ] {
+            let plan = sound_planned("dsf", None, vec![sound(codec)]);
+            assert_eq!(
+                (plan.sound, plan.into),
+                (Sound::Flac { dsd: true }, SoundContainer::Flac),
+                "{codec}"
+            );
+        }
+        for (profile, flac) in [
+            ("DTS-HD MA", true),
+            ("DTS-HD MA + DTS:X", true),
+            ("DTS-HD HRA", false),
+            ("DTS", false),
+        ] {
+            let mut dts = sound("dts");
+            dts["profile"] = json!(profile);
+            let plan = sound_planned("dts", None, vec![dts]);
+            assert_eq!(plan.sound == Sound::Flac { dsd: false }, flac, "{profile}");
         }
     }
 
@@ -1207,17 +1312,17 @@ mod tests {
     }
 
     #[test]
-    fn cover_art_is_copied_into_flac_m4a_and_mp3_and_not_into_ogg() {
+    fn cover_art_goes_into_flac_m4a_and_mp3_png_and_jpeg_copied_and_not_into_ogg() {
         let plan = sound_planned(
             MP4,
             Some("M4A"),
             vec![sound("alac"), cover("png"), cover("mjpeg"), cover("bmp")],
         );
-        assert_eq!(plan.covers, vec![1, 2]);
+        assert_eq!(plan.covers, vec![(1, false), (2, false), (3, true)]);
         let plan = sound_planned("aac", None, vec![sound("aac"), cover("mjpeg")]);
-        assert_eq!(plan.covers, vec![1]);
-        let plan = sound_planned(MKV, None, vec![sound("mp3"), cover("png")]);
-        assert_eq!(plan.covers, vec![1]);
+        assert_eq!(plan.covers, vec![(1, false)]);
+        let plan = sound_planned(MKV, None, vec![sound("mp3"), cover("webp")]);
+        assert_eq!(plan.covers, vec![(1, true)]);
         let plan = sound_planned(MP4, None, vec![sound("ac3"), cover("png")]);
         assert_eq!(plan.into, SoundContainer::OggOpus);
         assert!(plan.covers.is_empty());

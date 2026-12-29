@@ -116,8 +116,19 @@ Owner, 2026-12-28:
 
 ## State
 
-Approved by the owner, 2026-12-28.
+Approved by the owner, 2026-12-28. Implemented, 2026-12-28: steps 1 to 10. The `convert`
+and `formats` unit tests and `tests/convert.rs` pass locally, and clippy is clean for
+`hoard-server` on Linux. Windows is unchecked until CI.
+
+Open for the orchestrator:
+
+- The HEIC acceptance through `convert_file` is the test
+  `a_phones_heic_becomes_an_avif_of_its_size`, marked `ignore`: unoptimised, each of its
+  two 12 MP encodes takes about five minutes on one thread. A fast test checks the decoded
+  sizes and that the conversion is AVIF.
+- `image` is built without its `rayon` feature, so ravif encodes on one thread in every
+  build: the cap of half the cores is met and never bites.
 
 ## Next step
 
-Step 1 of the plan.
+Run the ignored HEIC test once, then the review.

@@ -6,7 +6,9 @@
 //! stored with loss too. The fields before `xyb_encoded` are read by the bit layout of
 //! ISO/IEC 18181-1 (libjxl's `lib/jxl/headers.cc` and `image_metadata.cc`).
 
-/// How much of a file [`lossless`] is given.
+use std::io::{Read, Seek, SeekFrom};
+
+/// How much of a codestream [`lossless`] reads.
 pub const HEAD: usize = 64 * 1024;
 
 /// The container's signature box.
@@ -15,57 +17,76 @@ const CONTAINER: &[u8] = b"\0\0\0\x0cJXL \r\n\x87\n";
 /// A bare codestream's signature.
 const CODESTREAM: &[u8] = b"\xff\x0a";
 
-/// Whether the JPEG XL whose first bytes are `head` was stored without loss: `Some(false)`
-/// when its pixels are XYB-encoded or its container holds a `jbrd` box, `Some(true)`
-/// otherwise, `None` when the bytes end first or do not parse.
-pub fn lossless(head: &[u8]) -> Option<bool> {
-    let codestream = if head.starts_with(CONTAINER) {
-        match in_boxes(&head[CONTAINER.len()..])? {
+/// The most boxes a container is walked through.
+const MAX_BOXES: usize = 10_000;
+
+/// Whether the JPEG XL `file` was stored without loss: `Some(false)` when its pixels are
+/// XYB-encoded or its container holds a `jbrd` box, `Some(true)` otherwise, `None` when
+/// it cannot be read or does not parse. A container is walked box by box, at most
+/// [`MAX_BOXES`] of them; of the codestream at most [`HEAD`] bytes are read.
+pub fn lossless(mut file: impl Read + Seek) -> Option<bool> {
+    let start = read_up_to(&mut file, CONTAINER.len())?;
+    let codestream = if start == CONTAINER {
+        match in_boxes(&mut file)? {
             InBoxes::Jpeg => return Some(false),
             InBoxes::Codestream(codestream) => codestream,
         }
     } else {
-        head
+        file.seek(SeekFrom::Start(0)).ok()?;
+        read_up_to(&mut file, HEAD)?
     };
     let header = codestream.strip_prefix(CODESTREAM)?;
     xyb_encoded(header).map(|xyb| !xyb)
 }
 
+/// The next `length` bytes of `file`, or fewer where it ends first.
+fn read_up_to(file: &mut impl Read, length: usize) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    file.take(length as u64).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
 /// What a container's boxes hold first.
-enum InBoxes<'a> {
+enum InBoxes {
     /// A `jbrd` box: the picture is a recompressed JPEG.
     Jpeg,
-    /// The codestream: the `jxlc` box's, or the first `jxlp` box's after its index.
-    Codestream(&'a [u8]),
+    /// The start of the codestream: the `jxlc` box's, or the first `jxlp` box's after
+    /// its index.
+    Codestream(Vec<u8>),
 }
 
 /// Walks a container's boxes after the signature to a `jbrd` box or the codestream;
-/// `None` when the bytes end first.
-fn in_boxes(mut rest: &[u8]) -> Option<InBoxes<'_>> {
-    loop {
-        let size = u32::from_be_bytes(rest.get(0..4)?.try_into().ok()?);
-        let kind: [u8; 4] = rest.get(4..8)?.try_into().ok()?;
+/// `None` when the file ends first or there are too many.
+fn in_boxes(file: &mut (impl Read + Seek)) -> Option<InBoxes> {
+    for _ in 0..MAX_BOXES {
+        let start = read_up_to(file, 8)?;
+        let size = u32::from_be_bytes(start.get(0..4)?.try_into().ok()?);
+        let kind: [u8; 4] = start.get(4..8)?.try_into().ok()?;
         let (header, end) = match size {
             // To the end of the file.
-            0 => (8, usize::MAX),
-            1 => {
-                let large = u64::from_be_bytes(rest.get(8..16)?.try_into().ok()?);
-                (16, usize::try_from(large).ok()?)
-            }
-            size => (8, size as usize),
+            0 => (8, u64::MAX),
+            1 => (
+                16,
+                u64::from_be_bytes(read_up_to(file, 8)?.try_into().ok()?),
+            ),
+            size => (8, u64::from(size)),
         };
-        if end < header {
-            return None;
-        }
-        let body = rest.get(header..end.min(rest.len()))?;
+        let body = end.checked_sub(header)?;
+        let head = usize::try_from(body).map_or(HEAD, |body| body.min(HEAD));
         match &kind {
             b"jbrd" => return Some(InBoxes::Jpeg),
-            b"jxlc" => return Some(InBoxes::Codestream(body)),
-            b"jxlp" => return body.get(4..).map(InBoxes::Codestream),
+            b"jxlc" => return read_up_to(file, head).map(InBoxes::Codestream),
+            b"jxlp" => {
+                let mut part = read_up_to(file, head)?;
+                (part.len() >= 4).then(|| part.drain(..4))?;
+                return Some(InBoxes::Codestream(part));
+            }
             _ => {}
         }
-        rest = rest.get(end..)?;
+        file.seek(SeekFrom::Current(i64::try_from(body).ok()?))
+            .ok()?;
     }
+    None
 }
 
 /// Reads the bits of a codestream, least significant first.
@@ -233,6 +254,11 @@ fn extra_channel_info(bits: &mut Bits<'_>) -> Option<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`super::lossless`] of the bytes `head`.
+    fn lossless(head: &[u8]) -> Option<bool> {
+        super::lossless(std::io::Cursor::new(head))
+    }
 
     /// Writes bits least significant first, as the format reads them.
     #[derive(Default)]
@@ -407,6 +433,25 @@ mod tests {
             boxed(b"jxlc", &plain(false)),
         ]);
         assert_eq!(lossless(&jpeg), Some(false));
+    }
+
+    #[test]
+    fn a_codestream_past_the_first_64_kib_is_judged_by_its_header() {
+        let padding = boxed(b"Exif", &vec![0; HEAD + 100]);
+        for xyb in [false, true] {
+            let file = container(&[padding.clone(), boxed(b"jxlc", &plain(xyb))]);
+            assert_eq!(lossless(&file), Some(!xyb));
+        }
+        let jpeg = container(&[padding, boxed(b"jbrd", b"x")]);
+        assert_eq!(lossless(&jpeg), Some(false));
+    }
+
+    #[test]
+    fn a_container_of_endless_boxes_cannot_tell() {
+        let boxes = vec![boxed(b"free", b""); MAX_BOXES];
+        let mut boxes = boxes;
+        boxes.push(boxed(b"jxlc", &plain(false)));
+        assert_eq!(lossless(&container(&boxes)), None);
     }
 
     #[test]

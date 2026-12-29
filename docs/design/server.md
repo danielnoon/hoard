@@ -360,12 +360,19 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   `-progress pipe:1 -nostats`. From its `out_time_us` lines it publishes `converting`
   ([Events](#events)) at most once a second and reports `context.progress(done,
   total)` at most once every 30 seconds (job events are kept in the event ring, which
-  one a second would turn over in minutes), both in milliseconds, `total` the
-  version's duration as the probe read it (nothing is reported for a version with
-  none), `hidden` the item's sensitivity. Every 200 ms, and at each line, it looks
-  whether the server is stopping, and if so kills `ffmpeg`, waits for it, removes the
-  staged file and gives up (`Failure::stopped`), so the job is requeued and starts
-  over; once the server is stopping, any end of `ffmpeg` gives up so. An `ffmpeg` that
+  one a second would turn over in minutes), both in milliseconds, counting all the
+  item's pages: `total` the durations, as the probe read them, of the pages converted or
+  to convert, `done` that of the converted ones and how far this one has got (a page
+  with no duration counts nothing, and with no `total` nothing is reported), `hidden`
+  the item's sensitivity. A job that is run again starts its page over, so `done` falls
+  back to the pages converted. Every 200 ms, and at each line, it looks whether the
+  server is stopping, and if so kills `ffmpeg`, waits for it, removes the staged file
+  and gives up (`Failure::stopped`), so the job is requeued and starts over; once the
+  server is stopping, any end of `ffmpeg` gives up so. While it converts, it reads every
+  2 seconds whether the page still has something to convert; once it does not, its item
+  deleted for good or no longer processing, it stops `ffmpeg` by the same check, removes
+  the staged file and succeeds with nothing written. An animation's `ffmpeg` is killed by
+  being dropped; a picture stops between its decode and its encode. An `ffmpeg` that
   writes no line for 10 minutes, or is ended by a signal (killed for memory, or a stop
   sent to the process group), is killed if need be and the job retried; one that runs
   over 24 hours is killed and fails it for good, since starting a film that slow over
@@ -393,7 +400,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   if none is (`awaits_thumbnails`). The decode's and the encode's output read from
   `ffmpeg` is bounded at 1 GiB and 64 MiB more: past that it is stopped and fails for
   good. The job gives up before the decode, before the encode and before the write
-  when the server is stopping, and a video's or a sound's between its progress lines.
+  when the server is stopping, an animation's during its `ffmpeg`, and a video's or a
+  sound's between its progress lines.
 - **`thumbnails`** (`hoard_server::thumbnails::MakeThumbnails`): one job
   per new item, enqueued by the write that ends its `probe`, or its last `convert`, payload `{item, device}` as
   `probe`'s; concurrency 2, the other settings the defaults. It makes the thumbnails of
@@ -679,11 +687,11 @@ picture or a sound:
 | A file that is | Becomes |
 |---|---|
 | A still picture stored without loss: TIFF, BMP, PSD, QOI, TGA, PNM, EXR, a lossless JPEG XL | PNG, with up to 16 bits a channel kept |
-| Any other still picture: HEIC and HEIF, AVIF of more than 8 bits, a lossy JPEG XL, JPEG 2000 | AVIF: 8 bits, full chroma, at quality 95 ([measured](#measured-conversion-quality)) |
+| Any other still picture: HEIC and HEIF (whatever codec they hold, raw video excepted), AVIF of more than 8 bits, a lossy JPEG XL, JPEG 2000 | AVIF: 8 bits, full chroma, at quality 95 ([measured](#measured-conversion-quality)) |
 | An animation outside the set: APNG, animated AVIF, animated JPEG XL, animated HEIF | Animated WebP, lossless when the source is, with its transparency |
 | A video with a stream or a container outside the set | MP4. A picture stream outside the set becomes AV1 (Main profile, 4:2:0) by SVT-AV1, at 10 bits when the source has more than 8 and at 8 otherwise; a sound stream outside it becomes Opus. A stream already in the set is copied, so a file whose streams are all in it (H.264 in MOV, AVI or MPEG-TS) is only repackaged |
 | Sound whose codec is in the set, in a container that is not: AAC as ADTS, Opus in WebM or Matroska, FLAC in Ogg | Repackaged without encoding again, into the container the set names for that codec; FLAC is encoded again as FLAC, without loss |
-| Sound stored without loss: ALAC, WavPack, APE, TAK, AIFF | FLAC |
+| Sound stored without loss: ALAC, WavPack, APE, TAK, AIFF, Windows Media Lossless, DTS-HD Master Audio, MPEG-4 ALS, DSD | FLAC (DSD at 24 bits and 88.2 kHz) |
 | Any other sound: WMA, AC-3, DTS and the like | Opus in Ogg, at 80 kbit/s a channel (160 for stereo), at most 512 |
 
 Owner's choices, 2026-12-16: PNG for a lossless picture and AVIF for a lossy one, over
@@ -703,14 +711,16 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   whether its container holds a `jbrd` box. XYB-encoded or a `jbrd` box is lossy;
   anything else, a lossy frame that is not XYB-encoded included, is taken for lossless.
   Where the server cannot tell whether a picture was stored without loss, it becomes
-  PNG. The reader is `formats::jxl::lossless`, given the file's first 64 KiB: in a
+  PNG. The reader is `formats::jxl::lossless`, given the file (read off the async threads): in a
   container it walks the boxes to a `jbrd` box (lossy) or the codestream (the `jxlc`
   box, or the first `jxlp`), then reads the SizeHeader and the ImageMetadata up to
   `xyb_encoded` by ISO/IEC 18181-1's bit layout; bytes that end first or do not parse
-  cannot tell.
+  cannot tell. It seeks over the boxes it does not want, at most 10,000 of them, so a
+  codestream may start anywhere; of the codestream it reads at most 64 KiB.
 - **Which conversion** (`formats::conversion`, from the `ffprobe` report, the probe's
-  facts and the file's first bytes): a still picture whose picture stream is `hevc`,
-  `av1` or `jpeg2000`, or a lossy JPEG XL, becomes AVIF, any other a PNG; an animation
+  facts and, for a JPEG XL, its own header): a still HEIF or AVIF whose codec is not
+  `rawvideo`, a still picture whose picture stream is `hevc`, `av1` or `jpeg2000`, or a
+  lossy JPEG XL, becomes AVIF, any other a PNG; an animation
   becomes animated WebP, lossless unless it is `av1` or `hevc` (an animated AVIF or
   HEIF) or a lossy JPEG XL. An animated JPEG XL, which `ffprobe` names `jpegxl_anim`,
   is an animation. A video's and a sound's are below.
@@ -727,7 +737,13 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   sRGB itself: ffmpeg's decoder had an option for it, `-apply_trc`, which 9.1 lacks. An ICC profile whose colour space is not the
   picture's (RGB, or grey for a grey picture), such as CMYK, is dropped: carried into
   no PNG and used for no conversion to sRGB. A PNG conversion keeps 16 bits a channel. An
-  AVIF's pixels are made 8-bit RGB or RGBA and converted to sRGB. Animations, video and
+  AVIF's pixels are made 8-bit RGB or RGBA and converted to sRGB, those of a picture of
+  more than 8 bits converted at 16 and cut to 8 after. A picture with no usable profile
+  whose stream names Display P3, DCI-P3 or BT.2020 primaries, and no PQ or HLG
+  transfer, is given a profile for them (made by moxcms, with sRGB's curve for DCI-P3):
+  an AVIF is converted from it and a PNG embeds it. `ffmpeg`'s PNG of such a picture
+  carries no profile (tried, 2026-12-28, ffmpeg 8.1.2). A still of high dynamic range is
+  taken as it is. Animations, video and
   sound are converted by the `ffmpeg` program, with its `libwebp_anim`, `libsvtav1`,
   `libopus` and `flac` encoders ([dependencies.md](dependencies.md#server)); an
   animated WebP is `ffmpeg -c:v libwebp_anim` with `-lossless 1`, or `-quality 90` and
@@ -735,7 +751,9 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   stream is the one of most frames (an animated AVIF's sequence, not its still item);
   a gray stream of the same size that follows it is its alpha plane, merged with
   `alphamerge`, falling back to the picture alone. `-fps_mode passthrough` and
-  `-enc_time_base 1/1000` keep each frame's own delay, in WebP's milliseconds.
+  `-enc_time_base 1/1000` keep each frame's own delay, in WebP's milliseconds, and the
+  conversion's version has the sum of its frames' delays as its `duration_ms`, read from
+  the WebP's `ANMF` chunks.
 - What is convertible therefore depends on the installed ffmpeg, its encoders as well
   as its decoders. A conversion whose encoder is missing fails for good, saying so.
 - A conversion keeps the picture's size, frame rate and orientation. For a picture
@@ -763,11 +781,15 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   measured on the owner's desktop ([Measured video conversion](#measured-video-conversion)).
 - **A video's conversion** (`formats::VideoPlan`, stream by stream, each by its index in
   the file): an MP4 (`-f mp4 -movflags +faststart`), with the file's tags and chapters
-  (`-map_metadata 0 -map_chapters 0`).
+  (`-map_metadata 0 -map_chapters 0`). A copied HEVC is tagged `hvc1` (`-tag:v hvc1`),
+  which Apple's players want. An AVI whose picture is copied is read with `-fflags
+  +genpts`: without it an H.264 with B-frames keeps its decoding times as its
+  presentation times (tried, 2026-12-28).
   - The first picture stream that is not an attached picture is copied when it is in
     the set (as [the set](#the-set) judges a picture stream: codec, profile, pixel
     format, not interlaced) and is not VP8, which MP4 does not hold. Otherwise it is
-    encoded by `libsvtav1` at `convert::AV1_PRESET` and `convert::AV1_CRF`, as
+    encoded by `libsvtav1` at `convert::AV1_PRESET`, `convert::AV1_CRF` and `lp=3`
+    (`-svtav1-params`), with a side under 4 pixels scaled to 4, which SVT-AV1 needs, as
     `yuv420p10le` when its pixel format holds more than 8 bits a channel and `yuv420p`
     otherwise, through `bwdif=mode=send_frame` when it is interlaced (one frame for
     each frame, so the frame rate is kept), with its colour primaries, transfer, matrix
@@ -799,12 +821,22 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
     `audio/mp4`, `-movflags +faststart`); Opus into Ogg (`.opus`) and Vorbis into Ogg
     (`.ogg`), both `audio/ogg`; MP3 into MP3 (`.mp3`, `audio/mpeg`).
   - Stored without loss (`flac` not in a FLAC file, which copied would carry no length;
-    `alac`, `wavpack`, `ape`, `tak`, `tta`, `shorten`, `mlp`,
-    `truehd`, any `pcm_*`, AIFF's included): FLAC, its sample format kept where FLAC
-    holds it (16 bits as 16, 24 as 24), `.flac`, `audio/flac`.
+    `alac`, `wavpack`, `ape`, `tak`, `tta`, `shorten`, `mlp`, `truehd`, `wmalossless`,
+    `mp4als`, `dts` of a profile that starts `DTS-HD MA`, `dst`, `dsd_*`, any `pcm_*`,
+    AIFF's included): FLAC, its sample format kept where FLAC holds it (16 bits as 16,
+    24 as 24), `.flac`, `audio/flac`. DSD (`dst` and `dsd_*`) has no sample format to
+    keep: it becomes 24 bits at 88,200 Hz (`-sample_fmt s32 -ar 88200
+    -bits_per_raw_sample 24`).
   - Anything else: Opus in Ogg (`.opus`) at the bit rate above.
-  - Its attached pictures that are PNG or JPEG are copied into FLAC, M4A and MP3
-    (`-c:v copy -disposition:v attached_pic`); Ogg gets none.
+  - Its attached pictures go into FLAC, M4A and MP3, PNG and JPEG copied and any other
+    encoded as PNG (`-c:v:<n> copy` or `png`, `-disposition:v attached_pic`); Ogg gets
+    none.
+- **Load** (owner's choice, 2026-12-28): every `ffmpeg` a conversion runs has a low
+  priority, niceness 10 on Unix (set as it starts) and `BELOW_NORMAL_PRIORITY_CLASS` on
+  Windows, so that it gives way to the rest of the machine; an SVT-AV1 encode takes
+  `lp=3`, and an AVIF's encoder is asked for half the cores, at least one. As built,
+  `image` carries ravif without its `rayon` feature, so an AVIF is encoded on one thread
+  whatever is asked. The thumbnails' `ffmpeg` is left as it is.
 - **Running it**: one `ffmpeg` (`-v error -nostdin`, with `SVT_LOG=1` so that SVT-AV1
   prints only its errors) writes the staged file and reports
   progress on its standard output ([Jobs](#jobs)); the conversion's size and duration
@@ -905,6 +937,10 @@ at 2.4 to 13.5 Mbit/s, none above its source's own bit rate. The scores are agai
 sources that are lossy already. The clips are VP8 and VP9: no phone HEVC or HDR clip was
 measured, and a 10-bit encode's speed is not known.
 
+`lp`, measured on 2026-12-28 on the same desktop with another build running: 4 s of
+1080p `testsrc2` with noise at preset 6 and CRF 24, one run each. `lp` 2 took 8.1 s at
+264 % CPU, 3 6.7 s at 390 %, 4 6.5 s at 438 %, 5 5.9 s at 476 % and 6 6.6 s at 430 %.
+
 ### From a file to a ready item
 
 - The commit makes the item [processing](#items) and enqueues `probe`. The probe
@@ -917,7 +953,7 @@ measured, and a 10-bit encode's speed is not known.
   definition and is never converted: a page that arrives with its original and its
   conversion, as an [import](#export)'s does, has nothing to convert.
 - **`convert`**: one job per page to convert, one running at a time, since a video
-  encode uses every core. It writes the conversion through a `BlobWriter`, then in one
+  encode takes most of the machine ([Converting](#converting), "Load"). It writes the conversion through a `BlobWriter`, then in one
   write adds it as a version of the page, makes it the default, and marks the file
   that was added as the page's original ([Jobs](#jobs)). A video's or a sound's reports
   progress as any job does, for the upload list to show (owner's choice, 2026-12-16);
@@ -927,8 +963,9 @@ measured, and a 10-bit encode's speed is not known.
   `convert` also publishes a `converting` event ([Events](#events)) with the item,
   the time encoded and the whole length, to the streams a ready notice would reach,
   which the upload list ties to its row (owner's choice, 2026-12-17, over naming the
-  item on `job` events, which go to every stream). A conversion cannot be cancelled
-  (an issue).
+  item on `job` events, which go to every stream). A conversion stops when the server
+  stops, and when its item is deleted for good ([Jobs](#jobs)). An item still processing
+  cannot yet be cancelled by a call of its own (issue #407).
 - **Refusing.** An item is refused when its probe finds a file that is neither in the
   set nor convertible, when a conversion fails for good, and when its `probe` or a
   `convert` ends in any way but success: failed for good (a missing `ffprobe`, a last

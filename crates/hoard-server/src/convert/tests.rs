@@ -595,9 +595,11 @@ fn progress_is_published_at_most_once_a_second() {
 fn a_videos_options_map_each_kept_stream_and_say_what_becomes_of_it() {
     let plan = VideoPlan {
         picture: 1,
+        hevc: false,
         encode: Some(formats::Av1 {
             ten_bit: true,
             deinterlace: true,
+            small: false,
             colour: [Some("bt2020".into()), Some("smpte2084".into()), None, None],
         }),
         sounds: vec![
@@ -611,13 +613,14 @@ fn a_videos_options_map_each_kept_stream_and_say_what_becomes_of_it() {
             ),
         ],
         subtitles: vec![5],
+        generate_pts: false,
     };
     let args = video_args(&plan).join(" ");
     let preset = format!("-c:v libsvtav1 -preset {AV1_PRESET} -crf {AV1_CRF}");
     for expected in [
         "-map 0:1 -map 0:2 -map 0:4 -map 0:5 ",
         &preset,
-        "-pix_fmt yuv420p10le -filter:v bwdif=mode=send_frame",
+        "-svtav1-params lp=3 -pix_fmt yuv420p10le -filter:v bwdif=mode=send_frame",
         "-color_primaries bt2020 -color_trc smpte2084 -c:a:0",
         "-c:a:0 copy -c:a:1 libopus -b:a:1 480k -filter:a:1 aformat=channel_layouts=5.1 \
          -c:s mov_text",
@@ -628,8 +631,10 @@ fn a_videos_options_map_each_kept_stream_and_say_what_becomes_of_it() {
     let copied = VideoPlan {
         picture: 0,
         encode: None,
+        hevc: false,
         sounds: vec![],
         subtitles: vec![],
+        generate_pts: false,
     };
     let args = video_args(&copied).join(" ");
     assert!(
@@ -646,14 +651,14 @@ fn a_sounds_options_keep_its_first_stream_its_tags_and_its_covers() {
                            -metadata:g compatible_brands=";
     let plan = SoundPlan {
         stream: 1,
-        sound: Sound::Flac,
+        sound: Sound::Flac { dsd: false },
         into: formats::SoundContainer::Flac,
-        covers: vec![0],
+        covers: vec![(0, false), (2, true)],
     };
     assert_eq!(
         sound_args(&plan).join(" "),
         format!(
-            "-map 0:1 -map 0:0 -c:a flac -c:v copy -disposition:v attached_pic \
+            "-map 0:1 -map 0:0 -map 0:2 -c:a flac -c:v:0 copy -c:v:1 png -disposition:v attached_pic \
          -map_metadata 0 -map_metadata:g 0:s:1 {CLEARED} -f flac"
         )
     );
@@ -823,7 +828,7 @@ async fn a_stop_is_seen_without_a_progress_line_and_kills_ffmpeg() {
     let is_stopping = || stopping.load(std::sync::atomic::Ordering::Relaxed);
     let run = run_of(&staged, &is_stopping);
     let guard = Staged(staged.clone());
-    let converting = convert_media(&source, quiet_encode(), &guard, &run);
+    let converting = convert_media(&source, &[], quiet_encode(), &guard, &run);
     let stop = async {
         ffmpeg_writing(&staged).await;
         stopping.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -848,7 +853,7 @@ async fn an_ffmpeg_killed_from_outside_is_retried() {
     let staged = scratch.path().join("staged");
     let run = run_of(&staged, &|| false);
     let guard = Staged(staged.clone());
-    let converting = convert_media(&source, quiet_encode(), &guard, &run);
+    let converting = convert_media(&source, &[], quiet_encode(), &guard, &run);
     let kill = async {
         ffmpeg_writing(&staged).await;
         let id = process_naming(&staged).expect("ffmpeg runs");
@@ -990,6 +995,7 @@ async fn a_conversion_ffmpeg_fails_fails_for_good_and_its_ending_refuses_the_ite
     let staged = scratch.path().join("staged");
     let failure = convert_media(
         &source,
+        &[],
         ["-c:v", "hoard-no-such-encoder", "-f", "mp4"]
             .map(str::to_owned)
             .to_vec(),
@@ -1033,4 +1039,632 @@ async fn a_conversion_ffmpeg_fails_fails_for_good_and_its_ending_refuses_the_ite
         }))
     );
     assert_eq!(version_count(&library).await, 0);
+}
+
+#[test]
+fn an_encode_of_a_tiny_picture_scales_it_up_and_a_dsd_sound_is_given_24_bits_at_88_2_khz() {
+    let plan = VideoPlan {
+        picture: 0,
+        encode: Some(formats::Av1 {
+            ten_bit: false,
+            deinterlace: true,
+            small: true,
+            colour: [None, None, None, None],
+        }),
+        hevc: false,
+        sounds: vec![],
+        subtitles: vec![],
+        generate_pts: false,
+    };
+    let args = video_args(&plan).join(" ");
+    assert!(
+        args.contains(
+            "-filter:v bwdif=mode=send_frame,scale=w='max(4,iw)':h='max(4,ih)':flags=neighbor"
+        ),
+        "{args}"
+    );
+    let plan = SoundPlan {
+        stream: 0,
+        sound: Sound::Flac { dsd: true },
+        into: formats::SoundContainer::Flac,
+        covers: vec![],
+    };
+    let args = sound_args(&plan).join(" ");
+    assert!(
+        args.contains("-c:a flac -sample_fmt:a s32 -ar:a 88200 -bits_per_raw_sample:a 24 "),
+        "{args}"
+    );
+}
+
+#[test]
+fn an_avif_takes_half_the_cores_and_at_least_one() {
+    for (cores, threads) in [(1, 1), (2, 1), (3, 1), (12, 6)] {
+        assert_eq!(half_of(cores), threads, "{cores}");
+    }
+}
+
+#[test]
+fn an_animated_webps_duration_is_the_sum_of_its_frames() {
+    let chunk = |kind: &[u8], body: &[u8]| {
+        let mut out = kind.to_vec();
+        out.extend(u32::try_from(body.len()).unwrap().to_le_bytes());
+        out.extend(body);
+        out.extend(vec![0; body.len() % 2]);
+        out
+    };
+    let frame = |ms: u32| {
+        let mut body = vec![0; 12];
+        body.extend(&ms.to_le_bytes()[..3]);
+        // Its flags and an odd-sized picture, padded.
+        body.extend([0, 1]);
+        chunk(b"ANMF", &body)
+    };
+    let mut webp = b"RIFF\0\0\0\0WEBP".to_vec();
+    webp.extend(chunk(b"VP8X", &[0; 10]));
+    webp.extend(frame(100));
+    webp.extend(frame(70_000));
+    assert_eq!(webp_duration(&webp), Some(70_100));
+    assert_eq!(webp_duration(b"RIFF\0\0\0\0WEBP"), None);
+}
+
+/// A 16-bit RGB gradient, one level of red a column, in the Display P3 profile.
+fn gradient() -> Picture {
+    Picture {
+        image: DynamicImage::ImageRgb16(ImageBuffer::from_fn(2048, 1, |x, _| {
+            Rgb([u16::try_from(x * 16).unwrap() + 16_000, 8_000, 8_000])
+        })),
+        icc: Some(ColorProfile::new_display_p3().encode().unwrap()),
+    }
+}
+
+#[test]
+fn a_16_bit_wide_gamut_picture_is_converted_at_16_bits_and_cut_after() {
+    let distinct = |pixels: &[u8]| {
+        let mut seen: Vec<_> = pixels.chunks(3).map(<[u8]>::to_vec).collect();
+        seen.sort();
+        seen.dedup();
+        seen.len()
+    };
+    let deep = srgb8(&gradient()).into_rgb8().into_raw();
+    let mut cut = gradient().image.to_rgb8().into_raw();
+    to_srgb(gradient().icc.as_deref(), false, &mut cut);
+    assert!(
+        distinct(&deep) > distinct(&cut),
+        "{} levels against {}",
+        distinct(&deep),
+        distinct(&cut)
+    );
+}
+
+/// Runs `ffmpeg` to make `name` in `scratch`.
+fn made(scratch: &Scratch, name: &str, args: &[&str]) -> PathBuf {
+    let path = scratch.path().join(name);
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-y"])
+        .args(args)
+        .arg(&path)
+        .status()
+        .expect("ffmpeg is installed: these tests need it");
+    assert!(status.success(), "{name}");
+    path
+}
+
+/// The conversion of the file at `path`, its bytes, and what its version says of it.
+async fn conversion_of(scratch: &Scratch, path: &Path) -> (Vec<u8>, Encoded) {
+    let staged = scratch.path().join("staged");
+    let encoded = convert_file(path, &run_of(&staged, &|| false))
+        .await
+        .unwrap();
+    let bytes = match &encoded.body {
+        Body::Bytes(bytes) => bytes.clone(),
+        Body::Staged(file) => std::fs::read(file.path()).unwrap(),
+    };
+    (bytes, encoded)
+}
+
+/// The pixels of the picture file `bytes` as 8-bit RGBA, decoded by `ffmpeg`.
+async fn rgba_of(scratch: &Scratch, bytes: &[u8]) -> Vec<u8> {
+    let path = scratch.path().join("decode-me");
+    std::fs::write(&path, bytes).unwrap();
+    // An AVIF's alpha plane is a second stream, merged in here.
+    let report = probe::ffprobe(&path).await.unwrap().unwrap();
+    let png = frame(FFMPEG, &path, "rgba", report.has_alpha_stream())
+        .await
+        .unwrap();
+    image::load_from_memory_with_format(&png, ImageFormat::Png)
+        .unwrap()
+        .into_rgba8()
+        .into_raw()
+}
+
+fn sample(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/media")
+        .join(name)
+}
+
+/// `iphone.heic` with its `irot` a quarter turn more, in `scratch`.
+fn turned_heic(scratch: &Scratch) -> PathBuf {
+    let mut turned = std::fs::read(sample("iphone.heic")).unwrap();
+    let irot = turned.windows(4).position(|w| w == b"irot").unwrap();
+    turned[irot + 4] = (turned[irot + 4] + 1) % 4;
+    let path = scratch.path().join("turned.heic");
+    std::fs::write(&path, turned).unwrap();
+    path
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phones_heic_is_decoded_whole_for_an_avif_and_turned_as_its_irot_says() {
+    let scratch = Scratch::new();
+    for (path, size) in [
+        (sample("iphone.heic"), (3024, 4032)),
+        (turned_heic(&scratch), (4032, 3024)),
+    ] {
+        let report = probe::ffprobe(&path).await.unwrap().unwrap();
+        let facts = probe::facts(&report);
+        assert_eq!(
+            formats::conversion(&report, &facts, None),
+            Some(Conversion::Avif)
+        );
+        let picture = decode(&path, &report, (facts.width, facts.height), FFMPEG)
+            .await
+            .unwrap();
+        assert_eq!((picture.image.width(), picture.image.height()), size);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "encodes 12 MP twice, about five minutes each unoptimised: run by name"]
+async fn a_phones_heic_becomes_an_avif_of_its_size() {
+    let scratch = Scratch::new();
+    for (path, size) in [
+        (sample("iphone.heic"), (3024, 4032)),
+        (turned_heic(&scratch), (4032, 3024)),
+    ] {
+        let (_, encoded) = conversion_of(&scratch, &path).await;
+        assert_eq!(encoded.media_type, "image/avif");
+        assert_eq!(
+            (encoded.width, encoded.height),
+            (Some(size.0), Some(size.1))
+        );
+    }
+}
+
+/// A still of `testsrc` at 64 by 48 in the pixel format `pix_fmt`, by `args`.
+fn still(scratch: &Scratch, name: &str, pix_fmt: &str, args: &[&str]) -> PathBuf {
+    let input = format!("testsrc=size=64x48:rate=1:duration=1,format={pix_fmt}");
+    let mut all = vec!["-f", "lavfi", "-i", &input, "-frames:v", "1"];
+    all.extend(args);
+    made(scratch, name, &all)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_jpeg_2000_and_a_lossy_jpeg_xl_become_avif_and_a_lossless_one_png() {
+    let scratch = Scratch::new();
+    for (path, media_type) in [
+        (still(&scratch, "a.jp2", "rgb24", &[]), "image/avif"),
+        (
+            still(
+                &scratch,
+                "lossy.jxl",
+                "rgb24",
+                &["-c:v", "libjxl", "-distance", "1"],
+            ),
+            "image/avif",
+        ),
+        (
+            still(
+                &scratch,
+                "lossless.jxl",
+                "rgb24",
+                &["-c:v", "libjxl", "-distance", "0"],
+            ),
+            "image/png",
+        ),
+    ] {
+        let (_, encoded) = conversion_of(&scratch, &path).await;
+        assert_eq!(encoded.media_type, media_type, "{path:?}");
+        assert_eq!((encoded.width, encoded.height), (Some(64), Some(48)));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_avif_of_10_bits_with_an_alpha_plane_keeps_its_alpha() {
+    let scratch = Scratch::new();
+    let path = made(
+        &scratch,
+        "alpha.avif",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x48:rate=1:duration=1,format=rgba,colorchannelmixer=aa=0.5",
+            "-frames:v",
+            "1",
+            "-filter_complex",
+            "[0:v]split[c][a];[c]format=yuv420p10le[cy];\
+             [a]alphaextract,format=gray10le[al]",
+            "-map",
+            "[cy]",
+            "-map",
+            "[al]",
+            "-c:v",
+            "libaom-av1",
+            "-still-picture",
+            "1",
+        ],
+    );
+    let (bytes, encoded) = conversion_of(&scratch, &path).await;
+    assert_eq!(encoded.media_type, "image/avif");
+    let alpha = rgba_of(&scratch, &bytes).await[3 + 4 * (10 * 64 + 10)];
+    assert!((110..=145).contains(&alpha), "{alpha}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_animated_avif_becomes_a_lossy_animated_webp_with_alpha_and_its_duration() {
+    let scratch = Scratch::new();
+    let (bytes, encoded) = conversion_of(&scratch, &sample("sequence.avif")).await;
+    assert_eq!(encoded.media_type, "image/webp");
+    assert_eq!(encoded.kind, Kind::Animation);
+    // Lossy (`VP8 ` frames, not `VP8L`), with alpha.
+    assert!(bytes.windows(4).any(|w| w == b"ALPH"));
+    assert!(bytes.windows(4).any(|w| w == b"VP8 "));
+    let duration = encoded.duration_ms.unwrap();
+    assert_eq!(Some(duration), webp_duration(&bytes));
+    assert!(duration > 0, "{duration}");
+}
+
+/// An AVIF of 10 bits of one colour, lossless, tagged with `primaries` and `transfer`.
+fn tagged_avif(scratch: &Scratch, primaries: &str, transfer: &str) -> PathBuf {
+    let filter = format!(
+        "setparams=color_primaries={primaries}:color_trc={transfer}:colorspace=bt709:\
+         range=tv,format=yuv444p10le"
+    );
+    made(
+        scratch,
+        &format!("{primaries}.avif"),
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0xc86432:size=64x48,format=rgb48le",
+            "-frames:v",
+            "1",
+            "-vf",
+            &filter,
+            "-c:v",
+            "libaom-av1",
+            "-still-picture",
+            "1",
+            "-aom-params",
+            "lossless=1",
+        ],
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn untagged_wide_gamut_pixels_convert_as_the_same_pixels_with_a_profile() {
+    let scratch = Scratch::new();
+    for (primaries, transfer, profile) in [
+        ("smpte432", "iec61966-2-1", ColorProfile::new_display_p3()),
+        ("bt2020", "bt2020-10", ColorProfile::new_bt2020()),
+    ] {
+        let path = tagged_avif(&scratch, primaries, transfer);
+        let (converted, _) = conversion_of(&scratch, &path).await;
+        // The same pixels, as decoded, with the profile.
+        let png = frame(FFMPEG, &path, "rgb48be", false).await.unwrap();
+        let mut picture = read_png(&png).unwrap();
+        picture.icc = Some(profile.encode().unwrap());
+        let expected = rgba_of(&scratch, &avif(&picture).unwrap()).await;
+        let found = rgba_of(&scratch, &converted).await;
+        picture.icc = None;
+        let unmapped = rgba_of(&scratch, &avif(&picture).unwrap()).await;
+        let apart =
+            |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(
+            apart(&found, &expected) <= 2,
+            "{primaries}: {:?}",
+            &found[..4]
+        );
+        // Mapped, and not taken as sRGB already.
+        assert!(
+            apart(&found, &unmapped) > 5,
+            "{primaries}: {:?}",
+            &found[..4]
+        );
+    }
+}
+
+#[test]
+fn a_profile_is_made_for_untagged_wide_gamut_primaries_alone() {
+    let made = |primaries: &str, transfer: &str| {
+        let mut stream = video("av1", "yuv444p10le", "1", 64);
+        stream["color_primaries"] = serde_json::json!(primaries);
+        stream["color_transfer"] = serde_json::json!(transfer);
+        untagged_profile(&report(serde_json::json!({"streams": [stream]}))).is_some()
+    };
+    assert!(made("smpte432", "iec61966-2-1"));
+    assert!(made("smpte431", "bt709"));
+    assert!(made("bt2020", "bt2020-10"));
+    assert!(!made("bt709", "bt709"));
+    assert!(!made("bt2020", "smpte2084"));
+    assert!(!made("smpte432", "arib-std-b67"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hevc_copied_into_an_mp4_is_tagged_hvc1() {
+    let scratch = Scratch::new();
+    let path = made(
+        &scratch,
+        "a.mkv",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x48:rate=10:duration=1",
+            "-c:v",
+            "libx265",
+            "-pix_fmt",
+            "yuv420p",
+            "-x265-params",
+            "log-level=error",
+        ],
+    );
+    let (bytes, _) = conversion_of(&scratch, &path).await;
+    assert!(bytes.windows(4).any(|w| w == b"hvc1"));
+    assert!(!bytes.windows(4).any(|w| w == b"hev1"));
+}
+
+/// The presentation and decoding times of the packets of the picture at `path`.
+fn packet_times(path: &Path) -> Vec<(i64, i64)> {
+    let out = std::process::Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v:0"])
+        .args(["-show_entries", "packet=pts,dts", "-of", "csv=p=0"])
+        .arg(path)
+        .output()
+        .expect("ffprobe is installed");
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let mut fields = line.split(',');
+            let mut next = || fields.next().unwrap().parse().unwrap();
+            (next(), next())
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn h264_with_b_frames_from_an_avi_has_presentation_times_of_its_own() {
+    let scratch = Scratch::new();
+    let path = made(
+        &scratch,
+        "a.avi",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=64x48:rate=10:duration=2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-bf",
+            "2",
+        ],
+    );
+    let (bytes, _) = conversion_of(&scratch, &path).await;
+    let mp4 = scratch.path().join("out.mp4");
+    std::fs::write(&mp4, bytes).unwrap();
+    let times = packet_times(&mp4);
+    assert_eq!(times.len(), 20);
+    assert!(times.iter().any(|(pts, dts)| pts != dts), "{times:?}");
+    assert!(times.windows(2).all(|w| w[0].1 < w[1].1), "{times:?}");
+    // Each frame its own time, a tenth of a second apart once in order.
+    let mut shown: Vec<i64> = times.iter().map(|(pts, _)| *pts).collect();
+    shown.sort_unstable();
+    let step = shown[1] - shown[0];
+    assert!(step > 0);
+    assert!(shown.windows(2).all(|w| w[1] - w[0] == step), "{shown:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_video_of_2_by_2_becomes_one_of_4_by_4() {
+    let scratch = Scratch::new();
+    let path = made(
+        &scratch,
+        "a.mkv",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:size=2x2:rate=10:duration=1,format=yuv420p",
+            "-c:v",
+            "ffv1",
+        ],
+    );
+    let (_, encoded) = conversion_of(&scratch, &path).await;
+    assert_eq!((encoded.width, encoded.height), (Some(4), Some(4)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cover_neither_png_nor_jpeg_is_a_png_in_the_conversion() {
+    let scratch = Scratch::new();
+    let cover = still(&scratch, "cover.bmp", "bgr24", &[]);
+    let path = made(
+        &scratch,
+        "a.m4a",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=1",
+            "-i",
+            cover.to_str().unwrap(),
+            "-map",
+            "0:a",
+            "-map",
+            "1:v",
+            "-c:a",
+            "alac",
+            "-c:v",
+            "copy",
+            "-disposition:v",
+            "attached_pic",
+        ],
+    );
+    let (bytes, _) = conversion_of(&scratch, &path).await;
+    let flac = scratch.path().join("out.flac");
+    std::fs::write(&flac, bytes).unwrap();
+    let report = probe::ffprobe(&flac).await.unwrap().unwrap();
+    let covers: Vec<_> = report
+        .streams()
+        .iter()
+        .filter(|stream| stream.is_video() && !stream.is_picture())
+        .map(|stream| stream.codec_name().unwrap())
+        .collect();
+    assert_eq!(covers, ["png"]);
+}
+
+/// A second page of the video at `path`, of `seconds`, in `library`'s item.
+async fn add_page(library: &Library, path: &Path, seconds: u32) -> i64 {
+    let bytes = std::fs::read(path).unwrap();
+    let mut writer = library.blobs.writer().await.unwrap();
+    writer.write_all(&bytes).await.unwrap();
+    let stored = writer.finish().await.unwrap();
+    let item = library.item;
+    library
+        .database
+        .write(move |tx| {
+            items::record_blob(tx, &stored).unwrap();
+            tx.execute(
+                "INSERT INTO pages (item_id, position) VALUES (?1, 2)",
+                [item.as_bytes().as_slice()],
+            )?;
+            let page = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO versions (page_id, blob_id, is_default, kind, duration_ms, \
+                 convertible, added_at) VALUES (?1, ?2, 1, ?3, ?4, 1, 1)",
+                params![
+                    page,
+                    stored.id.to_string(),
+                    items::kind_column(Kind::Video).unwrap(),
+                    i64::from(seconds) * 1000
+                ],
+            )?;
+            Ok::<_, db::Error>(page)
+        })
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_progress_of_an_item_of_several_pages_counts_them_all_and_never_goes_back() {
+    let scratch = Scratch::new();
+    let first = avi(&scratch, 1);
+    let second = avi(&scratch, 2);
+    let library = library_with_a_video(scratch, &first, 1).await;
+    let page = add_page(&library, &second, 2).await;
+    let hub = Events::new();
+    let mut stream = hub.subscribe(None);
+    for page in [library.page, page] {
+        let (context, _progress, _stop) = Context::for_test(
+            library.database.clone(),
+            library.blobs.clone(),
+            library.thumbnails.clone(),
+            hub.clone(),
+        );
+        Convert {
+            item: library.item,
+            page,
+            device: None,
+        }
+        .run(context)
+        .await
+        .unwrap();
+    }
+    // Every event published is here already; a last one marks their end.
+    hub.item_refused(Refusal {
+        item: library.item,
+        reason: RefusalReason::NotMedia,
+        device: None,
+        hidden: false,
+    });
+    let mut seen = Vec::new();
+    while let Some(events::Next::Event(published)) = stream.next().await {
+        match published.event {
+            hoard_api::ServerEvent::Converting { done, total, .. } => seen.push((done, total)),
+            _ => break,
+        }
+    }
+    assert!(seen.len() >= 2, "{seen:?}");
+    assert!(seen.iter().all(|(_, total)| *total == 3000), "{seen:?}");
+    assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "{seen:?}");
+    assert!(seen[0].0 <= 1000, "{seen:?}");
+    assert!(seen.last().unwrap().0 >= 1000, "{seen:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_convert_whose_item_is_deleted_stops_its_ffmpeg_and_writes_nothing() {
+    let scratch = Scratch::new();
+    let source = avi(&scratch, 120);
+    let root = scratch.path().to_owned();
+    let library = library_with_a_video(scratch, &source, 120).await;
+    let (context, mut progress, _stop) = Context::for_test(
+        library.database.clone(),
+        library.blobs.clone(),
+        library.thumbnails.clone(),
+        Events::new(),
+    );
+    let job = Convert {
+        item: library.item,
+        page: library.page,
+        device: None,
+    };
+    let running = tokio::spawn(job.run(context));
+    tokio::time::timeout(Duration::from_secs(120), progress.recv())
+        .await
+        .expect("progress was reported")
+        .unwrap();
+    let staged = root.join("derivatives/tmp/convert-1");
+    assert!(being_written(&staged));
+    #[cfg(target_os = "linux")]
+    assert_eq!(nices_of(&process_naming(&staged).unwrap()), [10]);
+    let item = library.item;
+    library
+        .database
+        .write(move |tx| {
+            tx.execute(
+                "DELETE FROM items WHERE id = ?1",
+                [item.as_bytes().as_slice()],
+            )
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(60), running)
+        .await
+        .expect("the job ended")
+        .unwrap()
+        .expect("and succeeded");
+    assert!(!being_written(&staged), "ffmpeg was killed");
+    assert!(!staged.exists());
+    assert_eq!(version_count(&library).await, 0);
+}
+
+/// The niceness of the threads of the process `id`, each once.
+#[cfg(target_os = "linux")]
+fn nices_of(id: &str) -> Vec<i32> {
+    let mut nices: Vec<i32> = std::fs::read_dir(format!("/proc/{id}/task"))
+        .unwrap()
+        .flatten()
+        .filter_map(|task| std::fs::read_to_string(task.path().join("stat")).ok())
+        // The 19th field, the 17th after the program's name in parentheses.
+        .map(|stat| {
+            let after = &stat[stat.rfind(')').unwrap() + 2..];
+            after.split(' ').nth(16).unwrap().parse().unwrap()
+        })
+        .collect();
+    nices.sort_unstable();
+    nices.dedup();
+    nices
 }

@@ -15,17 +15,21 @@ use std::borrow::Cow;
 use std::io::{self, Cursor};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use hoard_api::{ItemId, Kind};
 use image::codecs::avif::AvifEncoder;
 use image::codecs::png::{PngDecoder, PngEncoder};
 use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageReader, Limits};
-use moxcms::{ColorProfile, DataColorSpace, Layout, TransformOptions};
+use moxcms::{
+    CicpColorPrimaries, CicpProfile, ColorProfile, DataColorSpace, Layout, MatrixCoefficients,
+    TransferCharacteristics, TransformOptions,
+};
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 use crate::accounts::now;
 use crate::blobs::{BlobId, Stored};
@@ -59,6 +63,17 @@ const JOB_PROGRESS_EVERY: Duration = Duration::from_secs(30);
 
 /// How often a running `ffmpeg`'s job looks whether the server is stopping.
 const STOP_POLL: Duration = Duration::from_millis(200);
+
+/// How often a running conversion's job looks whether its item is gone.
+const GONE_POLL: Duration = Duration::from_secs(2);
+
+/// How much the conversion's `ffmpeg` gives way to the rest of the machine: its niceness
+/// on Unix.
+#[cfg(unix)]
+const NICE: i32 = 10;
+
+/// SVT-AV1's level of parallelism, which bounds the threads it takes.
+const AV1_PARALLELISM: u8 = 3;
 
 /// libwebp's quality for an animation that is not lossless.
 const WEBP_QUALITY: &str = "90";
@@ -142,12 +157,18 @@ impl Job for Convert {
         let staged = context
             .thumbnails()
             .staging(&format!("convert-{}", context.id()));
-        let total = source.duration_ms;
+        let (own, before, total) = (
+            source.duration_ms.unwrap_or(0),
+            source.converted_ms,
+            source.total_ms,
+        );
         // The job's progress, which the event ring keeps, less often than `converting`.
         let job_progress = std::sync::Mutex::new(None);
         let progress = |done: u64| {
-            let Some(total) = total else { return };
-            let done = done.min(total);
+            if total == 0 {
+                return;
+            }
+            let done = (before + done.min(own)).min(total);
             let mut last = job_progress
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -164,19 +185,28 @@ impl Job for Convert {
                 hidden: source.sensitive,
             });
         };
-        let encoded = convert_file(
-            &path,
-            &Run {
-                ffmpeg: FFMPEG,
-                stopping: &|| context.is_stopping(),
-                staged: &staged,
-                progress: &progress,
-            },
-        )
-        .await?;
+        // Set once the item is gone, which stops the conversion as a stopping server does.
+        let gone = AtomicBool::new(false);
+        let stopping = || context.is_stopping() || gone.load(Ordering::Relaxed);
+        let run = Run {
+            ffmpeg: FFMPEG,
+            stopping: &stopping,
+            staged: &staged,
+            progress: &progress,
+        };
+        let encoded = tokio::select! {
+            encoded = convert_file(&path, &run) => encoded,
+            never = watch_for_removal(&context, item, page, &gone) => match never {},
+        };
         if context.is_stopping() {
             return Err(Failure::stopped());
         }
+        // Gone, however the conversion ended: nothing is to be written.
+        if gone.load(Ordering::Relaxed) || (encoded.is_err() && is_gone(&context, item, page).await)
+        {
+            return Ok(());
+        }
+        let encoded = encoded?;
 
         // As a commit does: a staged file, which may be large, is hashed before the pin,
         // and nothing is removed from the store from before the blob is written until the
@@ -212,6 +242,34 @@ impl Job for Convert {
             .await?;
         drop(pin);
         Ok(())
+    }
+}
+
+/// Whether there is nothing left to convert at `page` of `item`: the item is gone. A
+/// database that cannot be read says nothing.
+async fn is_gone(context: &Context, item: ItemId, page: i64) -> bool {
+    let found = context
+        .database()
+        .read(move |connection| to_convert(connection, item, page))
+        .await;
+    matches!(found, Ok(None))
+}
+
+/// Looks every [`GONE_POLL`] whether the item is gone, and sets `gone` once it is. Never
+/// returns: it is dropped with the conversion.
+async fn watch_for_removal(
+    context: &Context,
+    item: ItemId,
+    page: i64,
+    gone: &AtomicBool,
+) -> std::convert::Infallible {
+    let mut poll = tokio::time::interval(GONE_POLL);
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        poll.tick().await;
+        if is_gone(context, item, page).await {
+            gone.store(true, Ordering::Relaxed);
+        }
     }
 }
 
@@ -267,6 +325,10 @@ struct Source {
     file_name: Option<String>,
     /// Its duration as the probe read it, the whole of a conversion's progress.
     duration_ms: Option<u64>,
+    /// The durations of the item's pages converted already, and of those converted or to
+    /// convert: a conversion's progress counts them all.
+    converted_ms: u64,
+    total_ms: u64,
     /// Whether the item is sensitive, which hides its progress from those who do not see
     /// sensitive items.
     sensitive: bool,
@@ -282,7 +344,17 @@ fn to_convert(
     connection
         .query_row(
             "SELECT versions.id, versions.blob_id, versions.file_name, versions.duration_ms, \
-                    items.sensitive FROM pages \
+                    items.sensitive, \
+                    (SELECT coalesce(sum(v.duration_ms), 0) FROM pages AS p \
+                     JOIN versions AS v ON v.page_id = p.id \
+                     WHERE p.item_id = ?2 AND v.is_original = 1), \
+                    (SELECT coalesce(sum(v.duration_ms), 0) FROM pages AS p \
+                     JOIN versions AS v ON v.page_id = p.id \
+                     WHERE p.item_id = ?2 AND (v.is_original = 1 OR \
+                           (v.is_default = 1 AND v.convertible = 1 AND NOT EXISTS \
+                            (SELECT 1 FROM versions AS o \
+                             WHERE o.page_id = p.id AND o.is_original = 1)))) \
+             FROM pages \
              JOIN items ON items.id = pages.item_id \
              JOIN versions ON versions.page_id = pages.id AND versions.is_default = 1 \
              WHERE pages.id = ?1 AND pages.item_id = ?2 AND items.processing = 1 \
@@ -299,26 +371,32 @@ fn to_convert(
                     row.get(2)?,
                     duration.and_then(|ms| u64::try_from(ms).ok()),
                     row.get(4)?,
+                    row.get::<_, i64>(5)?,
+                    row.get::<_, i64>(6)?,
                 ))
             },
         )
         .optional()?
-        .map(|(version, blob, file_name, duration_ms, sensitive)| {
-            let blob = blob.parse().map_err(|_| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    1,
-                    rusqlite::types::Type::Text,
-                    "not a blob ID".into(),
-                )
-            })?;
-            Ok(Source {
-                version,
-                blob,
-                file_name,
-                duration_ms,
-                sensitive,
-            })
-        })
+        .map(
+            |(version, blob, file_name, duration_ms, sensitive, converted, total)| {
+                let blob = blob.parse().map_err(|_| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        1,
+                        rusqlite::types::Type::Text,
+                        "not a blob ID".into(),
+                    )
+                })?;
+                Ok(Source {
+                    version,
+                    blob,
+                    file_name,
+                    duration_ms,
+                    converted_ms: u64::try_from(converted).unwrap_or(0),
+                    total_ms: u64::try_from(total).unwrap_or(0),
+                    sensitive,
+                })
+            },
+        )
         .transpose()
 }
 
@@ -437,15 +515,8 @@ async fn convert_file(path: &Path, run: &Run<'_>) -> Result<Encoded, Failure> {
         return Err(Failure::permanent("ffprobe cannot read the file"));
     };
     let facts = probe::facts(&report);
-    let mut head = Vec::new();
-    tokio::fs::File::open(path)
-        .await
-        .map_err(|error| Failure::retry(format!("could not read the file: {error}")))?
-        .take(jxl::HEAD as u64)
-        .read_to_end(&mut head)
-        .await
-        .map_err(|error| Failure::retry(format!("could not read the file: {error}")))?;
-    let Some(conversion) = formats::conversion(&report, &facts, &head) else {
+    let jxl_lossless = jxl_lossless(path, &report).await?;
+    let Some(conversion) = formats::conversion(&report, &facts, jxl_lossless) else {
         return Err(Failure::permanent(
             "the file is neither a picture nor a sound",
         ));
@@ -456,7 +527,10 @@ async fn convert_file(path: &Path, run: &Run<'_>) -> Result<Encoded, Failure> {
     let ffmpeg = run.ffmpeg;
     match conversion {
         Conversion::Png | Conversion::Avif => {
-            let picture = decode(path, &report, (facts.width, facts.height), ffmpeg).await?;
+            let mut picture = decode(path, &report, (facts.width, facts.height), ffmpeg).await?;
+            if picture.icc.is_none() && picture.image.color().has_color() {
+                picture.icc = untagged_profile(&report);
+            }
             if (run.stopping)() {
                 return Err(Failure::stopped());
             }
@@ -468,7 +542,9 @@ async fn convert_file(path: &Path, run: &Run<'_>) -> Result<Encoded, Failure> {
                 })?
         }
         Conversion::AnimatedWebp { lossless } => {
-            let bytes = animate(path, &report, lossless, ffmpeg, "libwebp_anim").await?;
+            let animating = animate(path, &report, lossless, ffmpeg, "libwebp_anim");
+            let bytes = unless_stopping(run.stopping, animating).await?;
+            let duration_ms = webp_duration(&bytes);
             let (width, height) = probe::webp_canvas(&bytes)
                 .map_or((facts.width, facts.height), |(w, h)| (Some(w), Some(h)));
             Ok(Encoded {
@@ -478,21 +554,84 @@ async fn convert_file(path: &Path, run: &Run<'_>) -> Result<Encoded, Failure> {
                 extension: "webp",
                 width,
                 height,
-                duration_ms: None,
+                duration_ms,
             })
         }
         Conversion::Video(plan) => {
             let staged = Staged(run.staged.to_owned());
-            convert_media(path, video_args(&plan), &staged, run).await?;
+            let input: &[&str] = if plan.generate_pts {
+                &["-fflags", "+genpts"]
+            } else {
+                &[]
+            };
+            convert_media(path, input, video_args(&plan), &staged, run).await?;
             stored_as(staged, Kind::Video, "video/mp4", "mp4").await
         }
         Conversion::Sound(plan) => {
             let staged = Staged(run.staged.to_owned());
-            convert_media(path, sound_args(&plan), &staged, run).await?;
+            convert_media(path, &[], sound_args(&plan), &staged, run).await?;
             let into = plan.into;
             stored_as(staged, Kind::Audio, into.media_type(), into.extension()).await
         }
     }
+}
+
+/// Whether the file at `path` is stored without loss, as its own header says, when its
+/// picture is a JPEG XL.
+async fn jxl_lossless(path: &Path, report: &Report) -> Result<Option<bool>, Failure> {
+    let codec = report
+        .streams()
+        .iter()
+        .find(|stream| stream.is_picture())
+        .and_then(|stream| stream.codec_name());
+    if !matches!(codec, Some("jpegxl" | "jpegxl_anim")) {
+        return Ok(None);
+    }
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let file = std::fs::File::open(path)
+            .map_err(|error| Failure::retry(format!("could not read the file: {error}")))?;
+        Ok(jxl::lossless(io::BufReader::new(file)))
+    })
+    .await
+    .map_err(|_| Failure::stopped())?
+}
+
+/// `work`'s answer, or the stop, once `stopping` says so, looked at every [`STOP_POLL`]:
+/// `work` is then dropped, which kills the `ffmpeg` it runs.
+async fn unless_stopping<T>(
+    stopping: &(dyn Fn() -> bool + Sync),
+    work: impl Future<Output = Result<T, Failure>>,
+) -> Result<T, Failure> {
+    let mut poll = tokio::time::interval(STOP_POLL);
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            done = &mut work => return done,
+            _ = poll.tick() => if stopping() {
+                return Err(Failure::stopped());
+            },
+        }
+    }
+}
+
+/// The milliseconds the animated WebP `bytes` plays for once: the sum of its frames'
+/// durations, each in its `ANMF` chunk; `None` when it has none.
+fn webp_duration(bytes: &[u8]) -> Option<u64> {
+    let mut total = None;
+    let mut at = 12;
+    while let Some(header) = bytes.get(at..at + 8) {
+        let size = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+        if &header[..4] == b"ANMF"
+            && let Some(ms) = bytes.get(at + 20..at + 23)
+        {
+            let ms = u32::from_le_bytes([ms[0], ms[1], ms[2], 0]);
+            total = Some(total.unwrap_or(0) + u64::from(ms));
+        }
+        at += 8 + size + (size & 1);
+    }
+    total
 }
 
 /// The staged conversion with what its version says of it: its size and duration as
@@ -523,6 +662,10 @@ async fn stored_as(
 fn video_args(plan: &VideoPlan) -> Vec<String> {
     let mut args: Vec<String> = Vec::new();
     let mut push = |items: &[&str]| args.extend(items.iter().map(|item| (*item).to_owned()));
+    // HEVC is tagged as Apple's players want it, not as `hev1`.
+    if plan.encode.is_none() && plan.hevc {
+        push(&["-tag:v", "hvc1"]);
+    }
     push(&["-map", &format!("0:{}", plan.picture)]);
     for (index, _) in &plan.sounds {
         push(&["-map", &format!("0:{index}")]);
@@ -539,11 +682,20 @@ fn video_args(plan: &VideoPlan) -> Vec<String> {
                 "yuv420p"
             };
             push(&["-c:v", "libsvtav1", "-preset", &AV1_PRESET.to_string()]);
-            push(&["-crf", &AV1_CRF.to_string(), "-pix_fmt", pixels]);
+            let parallel = format!("lp={AV1_PARALLELISM}");
+            push(&["-crf", &AV1_CRF.to_string(), "-svtav1-params", &parallel]);
+            push(&["-pix_fmt", pixels]);
+            let mut filters = Vec::new();
             if av1.deinterlace {
                 // One frame for each frame, not one for each field: the frame rate is
                 // kept.
-                push(&["-filter:v", "bwdif=mode=send_frame"]);
+                filters.push("bwdif=mode=send_frame");
+            }
+            if av1.small {
+                filters.push("scale=w='max(4,iw)':h='max(4,ih)':flags=neighbor");
+            }
+            if !filters.is_empty() {
+                push(&["-filter:v", &filters.join(",")]);
             }
             let names = [
                 "-color_primaries",
@@ -576,13 +728,17 @@ fn sound_args(plan: &SoundPlan) -> Vec<String> {
     let mut args: Vec<String> = Vec::new();
     let mut push = |items: &[&str]| args.extend(items.iter().map(|item| (*item).to_owned()));
     push(&["-map", &format!("0:{}", plan.stream)]);
-    for index in &plan.covers {
+    for (index, _) in &plan.covers {
         push(&["-map", &format!("0:{index}")]);
     }
     let codec = sound_codec(plan.sound, ":a");
     push(&codec.iter().map(String::as_str).collect::<Vec<_>>());
+    for (at, (_, png)) in plan.covers.iter().enumerate() {
+        let codec = if *png { "png" } else { "copy" };
+        push(&[&format!("-c:v:{at}"), codec]);
+    }
     if !plan.covers.is_empty() {
-        push(&["-c:v", "copy", "-disposition:v", "attached_pic"]);
+        push(&["-disposition:v", "attached_pic"]);
     }
     // The file's tags, and its sound stream's, which is where Ogg and Matroska keep
     // them, into the file's.
@@ -616,7 +772,18 @@ fn sound_codec(sound: Sound, specifier: &str) -> Vec<String> {
     let codec = format!("-c{specifier}");
     match sound {
         Sound::Copy => vec![codec, "copy".into()],
-        Sound::Flac => vec![codec, "flac".into()],
+        Sound::Flac { dsd: false } => vec![codec, "flac".into()],
+        Sound::Flac { dsd: true } => {
+            let mut options = vec![codec, "flac".into()];
+            for (name, value) in [
+                ("-sample_fmt", "s32"),
+                ("-ar", "88200"),
+                ("-bits_per_raw_sample", "24"),
+            ] {
+                options.extend([format!("{name}{specifier}"), value.to_owned()]);
+            }
+            options
+        }
         Sound::Opus { kbits, channels } => vec![
             codec,
             "libopus".into(),
@@ -636,13 +803,16 @@ fn sound_codec(sound: Sound, specifier: &str) -> Vec<String> {
 /// with its last line of errors.
 async fn convert_media(
     path: &Path,
+    input: &[&str],
     args: Vec<String>,
     staged: &Staged,
     run: &Run<'_>,
 ) -> Result<(), Failure> {
     let mut command = Command::new(run.ffmpeg);
     command
-        .args(["-v", "error", "-nostdin", "-i"])
+        .args(["-v", "error", "-nostdin"])
+        .args(input)
+        .arg("-i")
         .arg(path)
         .args(args)
         .args(["-progress", "pipe:1", "-nostats", "-y"])
@@ -654,13 +824,7 @@ async fn convert_media(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(Failure::permanent("ffmpeg is not installed"));
-        }
-        Err(error) => return Err(Failure::retry(format!("could not run ffmpeg: {error}"))),
-    };
+    let mut child = spawn(command)?;
     let mut lines = BufReader::new(child.stdout.take().expect("stdout was piped")).lines();
     let mut stderr = child.stderr.take().expect("stderr was piped");
     // Read apart, so that a full stderr never holds ffmpeg up; the last 64 KiB kept.
@@ -715,6 +879,38 @@ async fn convert_media(
         return Err(stopped_or(failure, run));
     }
     Ok(())
+}
+
+/// Starts the `ffmpeg` of `command` at a low priority, so that it gives way to the rest
+/// of the machine.
+fn spawn(mut command: Command) -> Result<Child, Failure> {
+    #[cfg(windows)]
+    command.creation_flags(windows_sys::Win32::System::Threading::BELOW_NORMAL_PRIORITY_CLASS);
+    match command.spawn() {
+        Ok(child) => {
+            #[cfg(unix)]
+            lower_priority(&child);
+            Ok(child)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            Err(Failure::permanent("ffmpeg is not installed"))
+        }
+        Err(error) => Err(Failure::retry(format!("could not run ffmpeg: {error}"))),
+    }
+}
+
+/// Sets the niceness of `child`, whose threads inherit it, to [`NICE`]. A failure is
+/// logged: the conversion goes on as it is.
+#[cfg(unix)]
+fn lower_priority(child: &Child) {
+    let pid = child
+        .id()
+        .and_then(|id| rustix::process::Pid::from_raw(id.cast_signed()));
+    if let Some(pid) = pid
+        && let Err(error) = rustix::process::setpriority_process(Some(pid), NICE)
+    {
+        tracing::warn!("could not lower ffmpeg's priority: {error}");
+    }
 }
 
 /// `failure`, or the stop when the server is stopping: an `ffmpeg` that ends then may
@@ -1140,13 +1336,7 @@ async fn run_limited(mut command: Command, limit: u64) -> Result<Vec<u8>, Failur
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(Failure::permanent("ffmpeg is not installed"));
-        }
-        Err(error) => return Err(Failure::retry(format!("could not run ffmpeg: {error}"))),
-    };
+    let mut child = spawn(command)?;
     let mut stdout = child
         .stdout
         .take()
@@ -1233,31 +1423,107 @@ fn png(picture: &Picture) -> Result<Vec<u8>, Failure> {
     Ok(out)
 }
 
-/// An 8-bit sRGB AVIF, full chroma, its alpha kept.
-fn avif(picture: &Picture) -> Result<Vec<u8>, Failure> {
+/// The ICC profile of a picture that carries none but says by its stream that its
+/// colours are of a wider gamut than sRGB's: Display P3, DCI-P3's primaries with sRGB's
+/// curve, or BT.2020. `None` for any other, and for one of high dynamic range.
+fn untagged_profile(report: &Report) -> Option<Vec<u8>> {
+    let stream = report.streams().iter().find(|stream| stream.is_picture())?;
+    let [primaries, transfer, ..] = stream.colour();
+    if matches!(transfer, Some("smpte2084" | "arib-std-b67")) {
+        return None;
+    }
+    let profile = match primaries? {
+        "smpte432" => ColorProfile::new_display_p3(),
+        "smpte431" => {
+            let mut profile = ColorProfile::new_srgb();
+            profile.update_rgb_colorimetry_from_cicp(CicpProfile {
+                color_primaries: CicpColorPrimaries::Smpte431,
+                transfer_characteristics: TransferCharacteristics::Srgb,
+                matrix_coefficients: MatrixCoefficients::Identity,
+                full_range: true,
+            });
+            profile
+        }
+        "bt2020" => ColorProfile::new_bt2020(),
+        _ => return None,
+    };
+    profile.encode().ok()
+}
+
+/// The pixels of `picture` in 8-bit sRGB, its alpha kept: one of more than 8 bits a
+/// channel is converted at 16 and cut after.
+fn srgb8(picture: &Picture) -> DynamicImage {
     let (width, height) = (picture.image.width(), picture.image.height());
-    let alpha = picture.image.color().has_alpha();
+    let color = picture.image.color();
+    let alpha = color.has_alpha();
+    if color.bytes_per_pixel() / color.channel_count() > 1 && picture.icc.is_some() {
+        let mut pixels = if alpha {
+            picture.image.to_rgba16().into_raw()
+        } else {
+            picture.image.to_rgb16().into_raw()
+        };
+        to_srgb16(picture.icc.as_deref(), alpha, &mut pixels);
+        let deep = if alpha {
+            image::ImageBuffer::from_raw(width, height, pixels).map(DynamicImage::ImageRgba16)
+        } else {
+            image::ImageBuffer::from_raw(width, height, pixels).map(DynamicImage::ImageRgb16)
+        }
+        .expect("the pixels are the picture's size");
+        return if alpha {
+            DynamicImage::ImageRgba8(deep.to_rgba8())
+        } else {
+            DynamicImage::ImageRgb8(deep.to_rgb8())
+        };
+    }
     let mut pixels = if alpha {
         picture.image.to_rgba8().into_raw()
     } else {
         picture.image.to_rgb8().into_raw()
     };
     to_srgb(picture.icc.as_deref(), alpha, &mut pixels);
-    let image = if alpha {
+    if alpha {
         image::RgbaImage::from_raw(width, height, pixels).map(DynamicImage::ImageRgba8)
     } else {
         image::RgbImage::from_raw(width, height, pixels).map(DynamicImage::ImageRgb8)
     }
-    .expect("the pixels are the picture's size");
+    .expect("the pixels are the picture's size")
+}
+
+/// Half of `cores`, at least 1: the threads an AVIF conversion's encoder takes.
+fn half_of(cores: usize) -> usize {
+    (cores / 2).max(1)
+}
+
+/// An 8-bit sRGB AVIF, full chroma, its alpha kept.
+fn avif(picture: &Picture) -> Result<Vec<u8>, Failure> {
+    let threads = half_of(std::thread::available_parallelism().map_or(1, usize::from));
     let mut out = Vec::new();
-    image
-        .write_with_encoder(AvifEncoder::new_with_speed_quality(
-            &mut out,
-            AVIF_SPEED,
-            AVIF_QUALITY,
-        ))
+    let encoder = AvifEncoder::new_with_speed_quality(&mut out, AVIF_SPEED, AVIF_QUALITY)
+        .with_num_threads(Some(threads));
+    srgb8(picture)
+        .write_with_encoder(encoder)
         .map_err(|error| Failure::permanent(format!("could not encode the AVIF: {error}")))?;
     Ok(out)
+}
+
+/// [`to_srgb`] at 16 bits a channel.
+fn to_srgb16(icc: Option<&[u8]>, alpha: bool, pixels: &mut Vec<u16>) {
+    let Some(profile) = icc.and_then(|icc| ColorProfile::new_from_slice(icc).ok()) else {
+        return;
+    };
+    let layout = if alpha { Layout::Rgba } else { Layout::Rgb };
+    let Ok(transform) = profile.create_transform_16bit(
+        layout,
+        &ColorProfile::new_srgb(),
+        layout,
+        TransformOptions::default(),
+    ) else {
+        return;
+    };
+    let mut out = vec![0; pixels.len()];
+    if transform.transform(pixels, &mut out).is_ok() {
+        *pixels = out;
+    }
 }
 
 /// Converts 8-bit RGB or RGBA `pixels` from the ICC profile `icc` to sRGB in place. No

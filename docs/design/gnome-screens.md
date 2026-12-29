@@ -18,8 +18,9 @@ keyboard, focus, every state, the icons and the starting copy.
   [Collections](#collections), the third [Tags](#tags), and the fourth what M3 adds
   to [Search](#suggested-values); then items of several pages
   ([Pages](#pages) in the viewer, [An item's pages](#an-items-pages),
-  [Add as One Item](#add-as-one-item) and [Combining](#combining)): designed, and not
-  built. For
+  [Add as One Item](#add-as-one-item) and [Combining](#combining)),
+  [Versions](#versions), [Attachments](#attachments) and
+  [Editing a picture](#editing-a-picture): designed, and not built. For
   the others the screens leave room as
   [interaction.md](interaction.md#every-area-of-v1) lays them out.
 
@@ -4706,9 +4707,11 @@ desktop.
   class, and popped by opening a tile; an `osd` box at the bottom start of the media
   beside a control bar clamped to 680 sp, and moved above it when they would meet; a
   `GtkDragSource` on a tile of a `GtkGridView` together with the view's rubber band
-  and the tile's click, a `GtkDropTarget` on the view that finds the gap under the
-  pointer, a line drawn in that gap, and the view scrolling while a drag nears its
-  edge, none of which `GtkGridView` does by itself; a drag of several selected tiles
+  and the tile's click, a drop target on each tile that tells the first half of its
+  width from the second, and a line drawn in the gap, as for
+  [collections](#reordering) above and for the reasons under
+  [Findings this rests on](#findings-this-rests-on); the view scrolling by itself
+  while a drag nears its edge, which `GtkListBase` does; a drag of several selected tiles
   with one picture and a count; a long press that opens the menu where a drag would
   begin on a touch screen; that the next page's picture can be fetched ahead without
   the texture cache of [gnome.md](gnome.md#images) dropping the one shown; rows

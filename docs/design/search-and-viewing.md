@@ -400,9 +400,9 @@ Designed by `design-gnome-selection` and not built. The rules the apps share are
 [server.md](server.md) and the core's state in [core.md](core.md). Tags and field
 values over a selection are designed too
 ([interaction.md](interaction.md#edits-over-a-selection)), and so are filing into
-collections and taking out of them ([interaction.md](interaction.md#collections));
-combining and slideshows belong to the design slices of those areas
-([roadmap](../ROADMAP.md)).
+collections and taking out of them ([interaction.md](interaction.md#collections)),
+and combining into one item ([interaction.md](interaction.md#combining)); slideshows
+belong to the track `design-gnome-slideshows` ([roadmap](../ROADMAP.md)).
 
 ## Tagging ergonomics
 
@@ -441,11 +441,11 @@ A slideshow is a thing of its own
 is what is decided; the track `design-gnome-slideshows` designs the rest
 ([roadmap](../ROADMAP.md)), and none of it is built.
 
-- Any view can be played at once, unsaved: a search result, a collection, a selection.
+- A place, a search's result or a selection can be played at once, unsaved.
 - A slideshow that is wanted again is saved on purpose. A **saved slideshow** has its
   own entry in a list of slideshows in the sidebar, which is flat: slideshows have no
-  hierarchy. It holds its sources, its layout and its settings. A collection remembers
-  nothing of a slideshow.
+  hierarchy. A saved slideshow holds its sources, its layout, its order, its transition
+  and its soundtrack. A collection remembers nothing of a slideshow.
 - A **layout** is one view, or any arrangement of tiled views and overlay layers shown
   at half opacity over what is beneath them, freely combined in the same slideshow.
   Each view plays a source of its own. Slideshows of one view are built first.

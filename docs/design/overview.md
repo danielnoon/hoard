@@ -117,6 +117,8 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Tag** | A named label in a tree. A tag implies all of its ancestors. |
 | **Alias** | An alternate name that resolves to a tag. The apps' text calls it another name of the tag ("Other Names"). |
 | **Collection** | A named, nestable group of items. A **regular** collection is hand-curated and ordered; a **smart** collection is a saved query. |
+| **Slideshow** | Items played one after another by themselves. An unsaved one plays a place, a search or a selection at once; a **saved slideshow** is kept on purpose, in a flat list of its own, with its sources, layout, order, transition and soundtrack. |
+| **Layout** | How a slideshow fills the screen: one view, or tiled views and overlay layers at half opacity, each view playing a source of its own. |
 | **Field** | A typed piece of metadata on an item, built in or user-defined. |
 | **Inbox** | The state of an item nobody has triaged yet. |
 | **Processing** | The state of a newly made item whose metadata, conversion and thumbnails the server has not finished with: it is in no place, search or count. |

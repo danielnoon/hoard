@@ -106,6 +106,30 @@ added to `tests/media`.
 Approved by the owner, 2026-12-28. Plan steps 1 to 6 are built and tested; the acceptance
 checks that the implementer can show pass. "An issue is filed" is the orchestrator's.
 
+Built (494a703d), and reviewed on the large model on 2026-12-28: no serious defect.
+
 ## Next step
 
-The orchestrator's check and review.
+The implementer fixes these, then the slice closes. The fixes are not reviewed again.
+
+1. server.md's module table: the row of `hoard_server::embedded` still names `of_picture`
+   and pictures only; name `of_file`, `quarter_turned`, `vorbis::description` and the part
+   `vorbis`. The first lines of `embedded/container.rs` too (GIF, video).
+2. `embedded/vorbis.rs`: a file that starts with an ID3v2 tag is read past it (its 10-byte
+   header, the syncsafe size, 10 more with the footer flag), then its magic is looked at.
+   Unit test.
+3. `embedded/container.rs`, `jpeg`: the bound on extended XMP is to be the named packet's,
+   not that of every GUID's parts together. Keep where each part is in the file and its
+   length, and read the bytes once the GUID is known; the number of segments bounds the
+   list. Test: stale parts of another GUID that together pass the bound.
+4. The GIF's sub-blocks are walked with a seek and a read each: read them through a
+   `BufReader` with `seek_relative`, so that a file of millions of sub-blocks costs reads
+   by its size, not by their number.
+5. `embedded/mod.rs`: a description a camera writes, in the standard XMP, is dropped before
+   the extended packet fills what is lacking, so that a real one there is found. Test.
+   (A date that does not parse: the same, if it falls out of the same change; else leave it.)
+6. Missing tests: `vorbis.rs`'s bound of a comment block (make it a parameter of an inner
+   function, not a file of 64 MiB); `quarter_turned` with several `ipma` boxes and with no
+   `iprp`; a GIF's packet over the bound and its bound on sub-blocks.
+7. server.md, "Probing": one sentence that a QuickTime file without an `ftyp` box, which
+   gives no brand, is `video/mp4` (the orchestrator files an issue).

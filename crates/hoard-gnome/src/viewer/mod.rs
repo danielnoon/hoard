@@ -2240,6 +2240,9 @@ impl ViewerPage {
         let Some((item, file)) = shown::media_to_play(state) else {
             return;
         };
+        // Before the return below: a later read of the item may measure what plays.
+        self.controls
+            .set_library_length(file.duration_ms.map(Duration::from_millis));
         if self.played.borrow().as_deref() == Some(file.request.url.as_str())
             || self.window().is_none_or(|window| !window.is_visible())
         {

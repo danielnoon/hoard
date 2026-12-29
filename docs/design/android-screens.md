@@ -728,6 +728,10 @@ Material components over the player's own listener.
 | Turn | `IconButton` at the end of that row | `screen_rotation`, "Turn" |
 
 - A video starts playing, with its sound, when its item is shown.
+- The length is the library's measured length of the file, as on its tile, and the
+  player's where the library has none; the time played never reads more than it
+  (`seekTimes`). The slider ends at the player's own length, which also bounds playing
+  and seeking.
 - **A tap** on the picture shows or hides the title bar and the controls together, and
   Android's bars with them. While it plays they hide by themselves after three
   seconds; while it is paused, while a menu is open and while the seek bar is held

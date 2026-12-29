@@ -506,7 +506,6 @@ fun BoxScope.PlaybackControls(
 ) {
     val player = state.player
     var dragging by remember { mutableStateOf<Float?>(null) }
-    val duration = state.durationMs.takeIf { it != C.TIME_UNSET && it > 0 } ?: lengthMs ?: 0L
     val buttons: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             FilledTonalIconButton({ player.seekBack() }, Modifier.size(40.dp)) {
@@ -547,9 +546,10 @@ fun BoxScope.PlaybackControls(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val position = dragging?.toLong() ?: state.positionMs
-                    Text(timeText(position), style = MaterialTheme.typography.labelLarge)
+                    val times = seekTimes(position, lengthMs, state.durationMs)
+                    Text(timeText(times.played), style = MaterialTheme.typography.labelLarge)
                     Slider(
-                        value = position.coerceIn(0L, duration.coerceAtLeast(0L)).toFloat(),
+                        value = position.coerceIn(0L, times.range).toFloat(),
                         // The time follows the thumb; the player seeks once, where it is let go.
                         onValueChange = {
                             if (dragging == null) onSeeking(true)
@@ -560,11 +560,11 @@ fun BoxScope.PlaybackControls(
                             dragging = null
                             onSeeking(false)
                         },
-                        valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-                        enabled = duration > 0,
+                        valueRange = 0f..times.range.coerceAtLeast(1L).toFloat(),
+                        enabled = times.range > 0,
                         modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
                     )
-                    Text(timeText(duration), style = MaterialTheme.typography.labelLarge)
+                    Text(timeText(times.total), style = MaterialTheme.typography.labelLarge)
                     if (turn != null) {
                         IconButton(turn, Modifier.padding(start = 4.dp)) {
                             Icon(painterResource(R.drawable.screen_rotation), stringResource(R.string.viewer_turn))

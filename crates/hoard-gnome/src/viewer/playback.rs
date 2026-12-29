@@ -29,6 +29,20 @@ pub fn time_text(time: Duration) -> String {
     }
 }
 
+/// The time played and the total the control bar shows. The total is the library's
+/// measured length, so that a file has one length wherever it is shown, else the
+/// player's; the time played is held to it. With neither, the total is 0.
+pub fn shown_times(
+    position: Duration,
+    library: Option<Duration>,
+    player: Option<Duration>,
+) -> (Duration, Duration) {
+    match library.or(player) {
+        Some(total) => (position.min(total), total),
+        None => (position, Duration::ZERO),
+    }
+}
+
 /// The volume button's icon for a level from 0 to 1.
 pub fn volume_icon(volume: f64, muted: bool) -> &'static str {
     if muted || volume <= 0.0 {
@@ -302,6 +316,38 @@ pub fn missing_codec(missing: Option<&Codec>, stream: Option<&Codec>) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_total_is_the_librarys_length_and_the_time_played_is_held_to_it() {
+        let ms = Duration::from_millis;
+        let library = Some(ms(20_000));
+        let player = Some(ms(19_980));
+        assert_eq!(
+            shown_times(ms(5_000), library, player),
+            (ms(5_000), ms(20_000))
+        );
+        assert_eq!(
+            shown_times(ms(19_980), library, player),
+            (ms(19_980), ms(20_000))
+        );
+        // A player that runs past the library's length.
+        assert_eq!(
+            shown_times(ms(20_040), library, Some(ms(20_040))),
+            (ms(20_000), ms(20_000))
+        );
+        // The library's length shows before the player has one.
+        assert_eq!(
+            shown_times(Duration::ZERO, library, None),
+            (ms(0), ms(20_000))
+        );
+        // With none from the library, the player's.
+        assert_eq!(
+            shown_times(ms(5_000), None, player),
+            (ms(5_000), ms(19_980))
+        );
+        // With neither, the time played is all there is.
+        assert_eq!(shown_times(ms(5_000), None, None), (ms(5_000), ms(0)));
+    }
 
     #[test]
     fn times_are_minutes_and_seconds_with_hours_only_when_there_are_any() {

@@ -48,4 +48,5 @@ How this machine is worked on: one cargo or Gradle command at a time, `CARGO_BUI
 
 ## Next step
 
-Steps 1 and 2 are built and committed. Implement step 3 of the plan.
+Steps 1 to 3 are built and committed, with their tests and the design files. Left: the two
+screenshots (the orchestrator's), the push and CI.

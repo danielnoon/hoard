@@ -1006,8 +1006,11 @@ written down: the next item plays at it. Subtitles and the playback menu are
 `gio::Menu`s whose items are the stateful actions `player.subtitles` (-1 for Off),
 `player.speed` (an index into the speeds), `player.audio-track` and `player.repeat`. The
 menu buttons open upwards, since the bar is at the window's bottom. The times are
-"0:07" and "1:02:03" (`playback::time_text`) in tabular figures. A track is named by its
-language as GStreamer reports it, or "Track 2" when it has none.
+"0:07" and "1:02:03" (`playback::time_text`) in tabular figures. The total is the
+library's measured length of the file, as on its tile, and the player's where the
+library has none; the time played never reads more than it (`playback::shown_times`).
+The seek scale runs to the player's own length, which also bounds playing. A track is
+named by its language as GStreamer reports it, or "Track 2" when it has none.
 - **Hiding:** the header and the controls over the media fade out after three seconds
   without the pointer moving, and any pointer movement or key brings them back. While
   a video plays, the pointer hides with them. The header and the controls

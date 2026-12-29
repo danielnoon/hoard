@@ -104,6 +104,12 @@ pub fn of_picture(path: &Path, exif: Option<&Exif>, zone: &TimeZone) -> Embedded
     }
 }
 
+/// Whether the HEIF or AVIF at `path` is shown turned a quarter; `None` when it is no
+/// HEIF, or does not parse. Reads the file on this thread.
+pub fn quarter_turned(path: &Path) -> Option<bool> {
+    container::quarter_turned(File::open(path).ok()?)
+}
+
 /// The first [`MAX_KEYWORDS`] of `keywords`, without repeats.
 fn each_once(keywords: impl Iterator<Item = String>) -> Vec<String> {
     let mut seen = HashSet::new();

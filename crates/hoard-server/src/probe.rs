@@ -183,7 +183,7 @@ impl Job for Probe {
                     continue;
                 };
                 let (mut width, mut height) = (read.facts.width, read.facts.height);
-                if kind == Kind::Image && read.orientation.is_some_and(swaps_axes) {
+                if kind == Kind::Image && read.turned {
                     std::mem::swap(&mut width, &mut height);
                 }
                 updates.push(Update {
@@ -318,7 +318,8 @@ struct Read {
     tags: Tags,
     /// What a picture says of itself; nothing for any other file.
     embedded: Embedded,
-    orientation: Option<u32>,
+    /// Whether a picture is shown turned a quarter from the size read.
+    turned: bool,
     /// The stream that is a sound's cover.
     cover: Option<usize>,
 }
@@ -343,15 +344,24 @@ async fn read_file(program: &str, path: &Path, zone: &TimeZone) -> Result<Option
         (facts.width, facts.height) = (Some(width), Some(height));
     }
     let judgement = formats::judge(&report, &facts);
-    let (mut embedded, mut orientation) = (Embedded::default(), None);
+    let (mut embedded, mut turned) = (Embedded::default(), false);
     if facts.kind == Some(Kind::Image) {
         let (path, zone) = (path.to_owned(), zone.clone());
+        // A HEIF says how it is turned itself; its EXIF's orientation only informs.
+        let heif = by_brand(&report).is_some_and(|(kind, _)| kind == Kind::Image);
         // Blocking file work, off the async threads.
-        (embedded, orientation) = tokio::task::spawn_blocking(move || {
+        (embedded, turned) = tokio::task::spawn_blocking(move || {
             let exif = read_exif(&path);
+            let turned = if heif {
+                embedded::quarter_turned(&path).unwrap_or(false)
+            } else {
+                exif.as_ref()
+                    .and_then(exif_orientation)
+                    .is_some_and(swaps_axes)
+            };
             (
                 embedded::of_picture(&path, exif.as_ref(), &zone),
-                exif.as_ref().and_then(exif_orientation),
+                turned,
             )
         })
         .await
@@ -363,7 +373,7 @@ async fn read_file(program: &str, path: &Path, zone: &TimeZone) -> Result<Option
         facts,
         judgement,
         embedded,
-        orientation,
+        turned,
     }))
 }
 

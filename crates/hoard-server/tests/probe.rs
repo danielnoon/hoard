@@ -1047,6 +1047,26 @@ async fn an_iphones_heic_has_the_size_of_its_picture_and_not_of_a_tile() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_heif_is_turned_by_its_irot_and_not_by_its_exif_orientation() {
+    let server = TestServer::start().await;
+    let iphone = sample("iphone.heic");
+    // Its `irot` box, angle 0, and its EXIF orientation, 1.
+    let irot = iphone.windows(4).position(|w| w == b"irot").unwrap() + 4;
+    let tag = [0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01];
+    let orientation = iphone.windows(8).position(|w| w == tag).unwrap() + 9;
+    assert_eq!((iphone[irot], iphone[orientation]), (0, 1));
+
+    let mut turned = iphone.clone();
+    turned[irot] = 1;
+    let mut exif_only = iphone;
+    exif_only[orientation] = 6;
+    for (bytes, shape) in [(turned, (4032, 3024)), (exif_only, (3024, 4032))] {
+        let (found, _) = probed_alone(&server, &bytes, None).await;
+        assert_eq!(size(version(&found)), (Some(shape.0), Some(shape.1)));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_avif_and_a_heif_sequence_are_animations() {
     let server = TestServer::start().await;
     let avif = sample("sequence.avif");

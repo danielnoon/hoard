@@ -215,14 +215,11 @@ fn find_box<F: Read + Seek, T>(
 
 fn heif(file: &mut (impl Read + Seek)) -> Option<Vec<u8>> {
     let length = file.seek(SeekFrom::End(0)).ok()?;
-    let of_kind = |kind: &'static [u8; 4]| {
-        move |_: &mut _, found: Part| (&found.kind == kind).then_some(found)
-    };
-    let meta = find_box(file, 0, length, of_kind(b"meta"))?;
+    let meta = child(file, 0, length, b"meta")?;
     // A version and flags come before the boxes in it.
     let children = meta.start + 4;
-    let items = find_box(file, children, meta.end, of_kind(b"iinf"))?;
-    let locations = find_box(file, children, meta.end, of_kind(b"iloc"))?;
+    let items = child(file, children, meta.end, b"iinf")?;
+    let locations = child(file, children, meta.end, b"iloc")?;
 
     let [version, ..] = array_at::<4>(file, items.start)?;
     let entries = items.start + if version == 0 { 6 } else { 8 };
@@ -238,7 +235,7 @@ fn heif(file: &mut (impl Read + Seek)) -> Option<Vec<u8>> {
     let within = match location.method {
         0 => (0, length),
         1 => {
-            let data = find_box(file, children, meta.end, of_kind(b"idat"))?;
+            let data = child(file, children, meta.end, b"idat")?;
             (data.start, data.end)
         }
         // Inside another item.
@@ -253,6 +250,89 @@ fn heif(file: &mut (impl Read + Seek)) -> Option<Vec<u8>> {
         packet.extend(bytes_at(file, start, length)?);
     }
     Some(packet)
+}
+
+/// Whether a HEIF's or an AVIF's primary item is shown turned a quarter, by its `irot`
+/// property; `None` when the file is no HEIF, or does not parse.
+pub(super) fn quarter_turned(mut file: impl Read + Seek) -> Option<bool> {
+    if &array_at::<4>(&mut file, 4)? != b"ftyp" {
+        return None;
+    }
+    let file = &mut file;
+    let length = file.seek(SeekFrom::End(0)).ok()?;
+    let meta = child(file, 0, length, b"meta")?;
+    let children = meta.start + 4;
+    let primary = child(file, children, meta.end, b"pitm")?;
+    let primary = bytes_at(file, primary.start, primary.end - primary.start)?;
+    let mut primary = Bytes(&primary);
+    let version = primary.uint(1)?;
+    primary.take(3)?;
+    let primary = primary.uint(if version == 0 { 2 } else { 4 })?;
+
+    // A file with no properties turns nothing.
+    let Some(properties) = child(file, children, meta.end, b"iprp") else {
+        return Some(false);
+    };
+    let Some(container) = child(file, properties.start, properties.end, b"ipco") else {
+        return Some(false);
+    };
+    // The associations may be in several boxes.
+    let mut at = properties.start;
+    for _ in 0..MAX_PARTS {
+        let Some(found) = box_at(file, at, properties.end) else {
+            break;
+        };
+        at = found.end;
+        if &found.kind != b"ipma" {
+            continue;
+        }
+        let ipma = bytes_at(file, found.start, found.end - found.start)?;
+        let Some(indexes) = associations(&ipma, primary)? else {
+            continue;
+        };
+        let mut property = container.start;
+        for index in 1..=MAX_PARTS {
+            let Some(found) = box_at(file, property, container.end) else {
+                break;
+            };
+            property = found.end;
+            if &found.kind == b"irot" && indexes.contains(&u64::from(index)) {
+                let [angle] = array_at::<1>(file, found.start)?;
+                return Some(angle & 1 == 1);
+            }
+        }
+        return Some(false);
+    }
+    Some(false)
+}
+
+/// The indexes of `item`'s properties in the content of an `ipma` box, `Some(None)` when
+/// it is not in it; `None` when the box does not parse.
+fn associations(ipma: &[u8], item: u64) -> Option<Option<Vec<u64>>> {
+    let mut bytes = Bytes(ipma);
+    let version = bytes.uint(1)?;
+    let flags = bytes.uint(3)?;
+    let wide = flags & 1 == 1;
+    for _ in 0..bytes.uint(4)? {
+        let id = bytes.uint(if version < 1 { 2 } else { 4 })?;
+        let count = bytes.uint(1)?;
+        let indexes = (0..count)
+            // The top bit says the property is essential.
+            .map(|_| match wide {
+                true => Some(bytes.uint(2)? & 0x7FFF),
+                false => Some(bytes.uint(1)? & 0x7F),
+            })
+            .collect::<Option<Vec<_>>>()?;
+        if id == item {
+            return Some(Some(indexes));
+        }
+    }
+    Some(None)
+}
+
+/// The first box of the type `kind` between `at` and `end`.
+fn child(file: &mut (impl Read + Seek), at: u64, end: u64, kind: &[u8; 4]) -> Option<Part> {
+    find_box(file, at, end, |_, found| (&found.kind == kind).then_some(found))
 }
 
 /// The ID of the item that an `infe` box describes, when it holds XMP.
@@ -665,6 +745,82 @@ pub(super) mod tests {
             found(&a_heif(&vec![b' '; limit + 1], false)),
             Packets::default()
         );
+    }
+
+    /// A HEIF whose primary item is `primary` and whose item 1 has the properties
+    /// `associated`, 1-based indexes among a `colr`, an `irot` of `angle` and an `ispe`.
+    fn a_turned_heif(primary: u32, angle: u8, associated: &[u16], version: u8, flags: u8) -> Vec<u8> {
+        let id = |id: u32| {
+            if version == 0 {
+                (id as u16).to_be_bytes().to_vec()
+            } else {
+                id.to_be_bytes().to_vec()
+            }
+        };
+        let mut ipma = vec![version, 0, 0, flags, 0, 0, 0, 2];
+        ipma.extend(id(9));
+        ipma.extend([1, if flags == 0 { 1 } else { 0 }]);
+        if flags != 0 {
+            ipma.push(1);
+        }
+        ipma.extend(id(1));
+        ipma.push(associated.len() as u8);
+        for index in associated {
+            if flags == 0 {
+                ipma.push(0x80 | *index as u8);
+            } else {
+                ipma.extend((0x8000 | index).to_be_bytes());
+            }
+        }
+        let pitm = [&[version, 0, 0, 0][..], &id(primary)].concat();
+        let ipco = boxed(
+            b"ipco",
+            &[
+                &boxed(b"colr", &[b"nclx"]),
+                &boxed(b"irot", &[&[angle]]),
+                &boxed(b"ispe", &[&[0; 12]]),
+            ],
+        );
+        let meta = boxed(
+            b"meta",
+            &[
+                &[0; 4],
+                &boxed(b"pitm", &[&pitm]),
+                &boxed(b"iprp", &[&ipco, &boxed(b"ipma", &[&ipma])]),
+            ],
+        );
+        [FTYP, &meta].concat()
+    }
+
+    #[test]
+    fn a_quarter_turn_is_the_primary_items_irot() {
+        let turned = |file: &[u8]| quarter_turned(Cursor::new(file));
+        for (version, flags) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+            for (angle, quarter) in [(0, false), (1, true), (2, false), (3, true)] {
+                let file = a_turned_heif(1, angle, &[1, 2, 3], version, flags);
+                assert_eq!(turned(&file), Some(quarter), "{version} {flags} {angle}");
+            }
+            // Not associated with the item, or with another index, or none.
+            for associated in [&[1, 3][..], &[0], &[4]] {
+                let file = a_turned_heif(1, 1, associated, version, flags);
+                assert_eq!(turned(&file), Some(false), "{associated:?}");
+            }
+            assert_eq!(turned(&a_turned_heif(2, 1, &[2], version, flags)), Some(false));
+        }
+        // No `pitm`, no `ftyp`, and a cut file.
+        assert_eq!(turned(&a_heif(XMP, false)), None);
+        assert_eq!(turned(&a_jpeg(XMP, b"")), None);
+        let file = a_turned_heif(1, 1, &[2], 0, 0);
+        for end in 0..file.len() {
+            assert!(matches!(turned(&file[..end]), None | Some(true)), "{end}");
+        }
+        for at in 0..file.len() {
+            for byte in [0, 1, 0x7F, 0xFF] {
+                let mut changed = file.clone();
+                changed[at] = byte;
+                turned(&changed);
+            }
+        }
     }
 
     #[test]

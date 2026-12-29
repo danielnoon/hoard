@@ -48,6 +48,8 @@ How this machine is worked on: one cargo or Gradle command at a time, `CARGO_BUI
 
 Checked by the orchestrator at 73fd3fdd: the diff is within the plan. The review (large model, one pass) has run. Of its findings, five were fixed after it. To be filed as issues: a 400 to `make_collection` does not say whether the name or the parent is refused, so a name over 128 as sent but not in NFC, into a parent that is gone, reads as too long (the plan's rule stands); GNOME's tag entry stops at 128 characters as typed. To be said in the pull request: a file whose player is a little short of the library's length ends reading 0:19 of 0:20.
 
+Decision record 0187 written; issues #413 and #414 filed.
+
 ## Next step
 
 Orchestrator: CI, screenshots, close

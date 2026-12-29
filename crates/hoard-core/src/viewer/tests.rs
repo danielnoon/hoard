@@ -713,3 +713,208 @@ fn the_thumbnail_is_of_the_default_version_that_is_not_the_first() {
         Some(crate::grid::Thumbnails::of(&client, id(), "b3:first"))
     );
 }
+
+/// A viewer of one item over a library of the test's own, which holds its requests, takes
+/// its edits and panics when told to.
+mod requests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use tokio::sync::mpsc;
+
+    use super::{id, item};
+    use crate::http::testing::{At, GatedClient, HANG};
+    use crate::http::{
+        HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead,
+        OpenResponse, StreamTimeouts,
+    };
+    use crate::libraries::HoardCore;
+    use crate::listener::ListenerError;
+    use crate::secrets::MemorySecretStore;
+    use crate::viewer::{
+        DetailsValue, EditError, ItemViewer, ViewerListener, ViewerState, ViewerStatus,
+    };
+
+    const ME: &str = r#"{"user":{"id":1,"name":"ann","role":"admin","sensitive_granted":false,"owner":true,"created_at":1},"device":{"id":2,"user_id":1,"name":"Phone","local":true,"shows_sensitive":false,"created_at":1,"last_seen_at":null},"capabilities":[],"sees_sensitive":false,"addresses":[]}"#;
+    const INFO: &str = r#"{"api_version":1,"server_version":"9","library_name":"lounge","library_id":"abababababababababababababababab"}"#;
+
+    /// Holds one item, whose title an edit sets.
+    struct Library {
+        title: Mutex<String>,
+        /// The next edit, or the next read of the item, panics.
+        edit_panics: AtomicBool,
+        read_panics: AtomicBool,
+    }
+
+    #[async_trait::async_trait]
+    impl HttpClient for Library {
+        async fn send(&self, request: HttpRequest, _: Duration) -> Result<HttpResponse, HttpError> {
+            let path = request
+                .url
+                .rsplit_once("/api/")
+                .map_or("", |(_, path)| path);
+            let (status, body) = match (request.method, path) {
+                (_, "server-info") => (200, INFO.to_owned()),
+                (_, "me") => (200, ME.to_owned()),
+                (_, "fields") => (200, "[]".to_owned()),
+                (HttpMethod::Patch, _) => {
+                    assert!(!self.edit_panics.swap(false, Ordering::SeqCst), "an edit");
+                    let change: hoard_api::ItemFieldsChange =
+                        serde_json::from_slice(&request.body).unwrap();
+                    let hoard_api::FieldValue::Text(title) = change.set[0].value.clone() else {
+                        panic!("a title");
+                    };
+                    *self.title.lock().unwrap() = title;
+                    (204, String::new())
+                }
+                _ => {
+                    assert!(!self.read_panics.swap(false, Ordering::SeqCst), "a read");
+                    let mut item = item();
+                    item.title = Some(self.title.lock().unwrap().clone());
+                    (200, serde_json::to_string(&item).unwrap())
+                }
+            };
+            Ok(HttpResponse {
+                head: HttpResponseHead {
+                    status,
+                    headers: vec![HttpHeader::new("content-type", "application/json")],
+                },
+                body: body.into_bytes(),
+            })
+        }
+
+        async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
+            // No notice comes.
+            std::future::pending().await
+        }
+    }
+
+    struct Watcher(mpsc::UnboundedSender<ViewerState>);
+
+    impl ViewerListener for Watcher {
+        fn on_change(&self, state: ViewerState) -> Result<(), ListenerError> {
+            let _ = self.0.send(state);
+            Ok(())
+        }
+    }
+
+    struct Fixture {
+        _core: Arc<HoardCore>,
+        library: Arc<Library>,
+        gate: Arc<GatedClient>,
+    }
+
+    impl Fixture {
+        async fn new(name: &str) -> Fixture {
+            let library = Arc::new(Library {
+                title: Mutex::new("Before".into()),
+                edit_panics: AtomicBool::new(false),
+                read_panics: AtomicBool::new(false),
+            });
+            let gate = GatedClient::new(library.clone());
+            let dir = format!("hoard-core-viewer-{}-{name}", std::process::id());
+            let dir = std::env::temp_dir().join(dir);
+            let _ = std::fs::remove_dir_all(&dir);
+            let http = gate.clone();
+            // It reads the library before it returns: off the runtime's threads.
+            let core = tokio::task::spawn_blocking(move || {
+                HoardCore::new(
+                    http.clone(),
+                    Arc::new(MemorySecretStore::new()),
+                    dir.to_string_lossy().into_owned(),
+                    Some(http),
+                    None,
+                )
+                .unwrap()
+            })
+            .await
+            .unwrap();
+            Fixture {
+                _core: core,
+                library,
+                gate,
+            }
+        }
+
+        /// The viewer, and its states from now on.
+        fn viewer(&self) -> (Arc<ItemViewer>, mpsc::UnboundedReceiver<ViewerState>) {
+            let viewer = self._core.viewer(id().to_string()).unwrap();
+            let (states, seen) = mpsc::unbounded_channel();
+            viewer.watch(Arc::new(Watcher(states)));
+            (viewer, seen)
+        }
+
+        /// The path of the item, which its reads are of.
+        fn path() -> String {
+            format!("/api/items/{}", id())
+        }
+
+        fn reads(&self) -> usize {
+            let read = format!("GET {}", Fixture::path());
+            self.gate.log().iter().filter(|r| **r == read).count()
+        }
+    }
+
+    /// The next state of `seen` that is `ok`.
+    async fn until(
+        seen: &mut mpsc::UnboundedReceiver<ViewerState>,
+        ok: impl Fn(&ViewerState) -> bool,
+    ) -> ViewerState {
+        tokio::time::timeout(HANG, async {
+            loop {
+                let state = seen.recv().await.expect("the viewer lives");
+                if ok(&state) {
+                    return state;
+                }
+            }
+        })
+        .await
+        .expect("the state was not reached")
+    }
+
+    fn title(state: &ViewerState) -> Option<&str> {
+        state.details.as_ref()?.title.as_deref()
+    }
+
+    /// The edit of the item's title to `title`, taken when it is first polled.
+    async fn edit(viewer: &ItemViewer, title: &str) -> Result<(), EditError> {
+        let value = DetailsValue::Text {
+            value: title.into(),
+        };
+        let edit = viewer.set_field(id().to_string(), "title".into(), value);
+        tokio::time::timeout(HANG, edit)
+            .await
+            .expect("the edit is answered")
+    }
+
+    #[tokio::test]
+    async fn a_panic_in_a_send_fails_the_items_edits_and_a_later_one_is_sent() {
+        let library = Fixture::new("panic").await;
+        let (viewer, mut seen) = library.viewer();
+        until(&mut seen, |s| s.status == ViewerStatus::Ready).await;
+        let path = format!("{}/fields", Fixture::path());
+        let edits = library.gate.hold(HttpMethod::Patch, &path, At::Send);
+        library.library.edit_panics.store(true, Ordering::SeqCst);
+        // The second waits for its turn when the first panics.
+        let both = async { tokio::join!(edit(&viewer, "First"), edit(&viewer, "Second")) };
+        let panics = async {
+            until(&mut seen, |s| title(s) == Some("Second")).await;
+            edits.release();
+        };
+        let ((first, second), ()) = tokio::join!(both, panics);
+        for answer in [first, second] {
+            assert!(
+                matches!(answer, Err(EditError::Failed { .. })),
+                "{answer:?}"
+            );
+        }
+        assert_eq!(title(&viewer.state()), Some("Before"), "put back");
+        assert_eq!(viewer.state().item.unwrap().title.unwrap(), "Before");
+        edits.open();
+        assert_eq!(edit(&viewer, "Later").await, Ok(()));
+        assert_eq!(*library.library.title.lock().unwrap(), "Later");
+        assert_eq!(title(&viewer.state()), Some("Later"));
+        assert!(library.reads() > 1, "read again");
+    }
+}

@@ -302,6 +302,8 @@ pub enum ValueProblem {
    a task of the core's own: dropping the future (a coroutine scope cancelled, a
    window closed) stops waiting for the answer and does not stop the edit. In this the
    commands differ from `make_collection`, whose work ends with its future.
+   Should the task that sends an item's edits panic, those not yet answered answer
+   `Failed`, as failures (rule 8), and a later one is sent as usual.
 3. **Checked first.** A value the server would refuse for its form is refused here as
    `NotValid`, by the server's own rules ([data-model.md](data-model.md#fields)), and
    nothing is sent. The type and the choices are those of the custom fields the viewer

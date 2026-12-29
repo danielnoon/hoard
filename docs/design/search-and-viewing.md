@@ -2,7 +2,7 @@
 
 ## Query language
 
-One language with one grammar is used everywhere: the search bar, the chips builder,
+One language with one grammar is used everywhere: the search bar,
 smart collections and the API. Its lexer, parser and syntax tree live in the
 `hoard-query` crate, used by the server (to run queries) and by the core (to edit them).
 
@@ -23,7 +23,7 @@ cat -dog (rating:>=4 or kind:video) added:>2026-01
 
 The parser is hand-written. For any input, including half-typed queries, it returns a
 tolerant syntax tree with source spans, precise error positions, and the set of things
-expected at the cursor. Autocomplete and the chips view are built on that. An error
+expected at the cursor. Autocomplete is built on that. An error
 carries a typed reason, and an unfinished query (a quote not closed, a key with no value
 yet) is told apart from a wrong one, because an app waits for the first and marks the
 second ([interaction.md](interaction.md#search); the rule is under [Errors](#errors)).
@@ -48,7 +48,8 @@ Sorting, the owner's choices of 2026-12-09 ([decision 0042](../decisions/0042-on
 - **Every place offers every sort**: every field, built-in or custom, and random, in
   All, the Inbox, a tag, a collection, the Trash and every search. A regular collection
   adds `collection`, its own order; the Trash adds `trashed`, when an item was trashed,
-  which is its default. A search offers neither, and the Trash is not searched.
+  which is its default. A search offers neither, but a search in the Trash, which
+  offers `trashed` and starts with it (M3, designed).
 - **Text sorts ignoring case, with numbers as numbers**: "Part 2" before "Part 10",
   "apple" beside "Apple".
 - **A single choice sorts in the order its choices were given**, not by name.
@@ -180,6 +181,38 @@ colon. It suggests no value, operator, `or`, `-` or parenthesis yet, and nothing
 nothing is typed. Its spans and cursors are in the text unit the app
 chose ([core.md](core.md#bindings)).
 
+#### Values that are suggested
+
+Designed by `design-gnome-search-building` on 2026-12-28 (issue #101), and **not
+built**. A value of key *k* is suggested where the library knows every value *k*
+takes:
+
+| Key | Its values | From |
+|---|---|---|
+| `is` | `inbox`, `sensitive`, `untagged` | The language |
+| `kind` | The kinds | The language |
+| A yes/no field | `yes`, `no` | The language |
+| A single-choice field | Its choices, in the order given | The fields the core holds |
+| `added_by`, `changed_by` | The names of the users who have added or changed an item | The library ([server.md](server.md#search)) |
+| `in` | The regular collections, each by its path | The tree of collections the core holds |
+
+- A value is suggested when it, or a word in it, starts with what is typed, ignoring
+  case, as a tag is; for `in`, when any level of the path does, and once a `/` is
+  typed, when the path's levels are those typed and its next level starts with what
+  follows the last `/`. With nothing typed yet every value is, up to the limit.
+- The order is the order above gives (the language's, the choices', by name for
+  users, by path for collections), an exact match first, then a start of the value
+  before a start of a later word.
+- A replacement is the value, quoted by the canonical rules, and replaces the token
+  at the cursor. The canonical rules gain one case with this: a value that holds a
+  comma or `..` is quoted, since bare it reads as a list or a range; the printer
+  quotes it wherever it prints a value, a saved query's `in:` path included.
+- In a list (`a,b`) a replacement is the one element at the cursor. Values the list
+  holds already are not suggested, nor are values that need quotes: a quoted value
+  is never an element of a list.
+- Nothing is suggested for dates, numbers, sizes, durations and text, nor after a
+  comparison: those values are not a set.
+
 ### Canonical text
 
 Text is canonical when terms are joined by one space, alternatives by ` or `, negation
@@ -193,7 +226,7 @@ operator precedes it, which keeps the rule independent of the operator). Inside 
 every `"` and `\` is escaped. A key is never quoted, so a field's key must be one the
 language can write ([data-model.md](data-model.md#fields)).
 
-A tree built in code, by the chips builder or a smart collection, reads back from its
+A tree built in code, by a smart collection or a builder if one is made, reads back from its
 canonical text as the same tree when it has no missing parts, only valid keys, at least
 two terms in every list, and nests no deeper than the limit.
 
@@ -212,7 +245,8 @@ editing checks syntax only; the library's mistakes come back with a search's ans
 `width`, `height`, `duration`, `pages`; the keywords `text` (full-text over title,
 description, artist, album and custom text fields), `in` (a collection) and `is` (`inbox`,
 `sensitive`, `untagged`); and every custom field by its key. Keys are compared ignoring
-case, as field keys are. No key reaches the Trash yet. How each
+case, as field keys are. No key reaches the Trash: it is searched as a place
+([decision 0156](../decisions/0156-the-trash-is-searched-as-a-place.md)). How each
 reads its value is under [Values](#values).
 
 Validation runs on the server (owner's choice, 2026-12-09): a search answers its results,
@@ -277,12 +311,15 @@ The owner's choices of 2026-12-09:
   ([data-model.md](data-model.md#collections)). Renaming or moving a collection breaks a
   saved query that names it, which then reports the mistake (accepted).
 - **The snapshot** of a search is the newest added date among its results at the first
-  read; later ranges leave out items added after it, whatever the order.
+  read; later ranges leave out items added after it, whatever the order. A search in
+  the Trash (M3, designed) is bounded as the Trash is, by when an item was trashed.
 
 ### Text and chips
 
-The text form is canonical. The chips builder produces the same query and re-renders the
-canonical text. A view of a query can be switched between the two at any time.
+The text form is canonical, and it is the only form the apps have. A chips builder,
+a second view of the same query, is not scheduled
+([decision 0154](../decisions/0154-the-chips-builder-is-not-scheduled.md), issue
+#400); it would produce the same query and re-render the canonical text.
 
 ### Addressable
 
@@ -308,7 +345,7 @@ How a person moves through these views is in [interaction.md](interaction.md).
   text is unfinished or wrong, the grid keeps the last good result.
 - A grid starts newest added first in All, the Inbox, tags and searches; in its own
   order in a regular collection; in its saved sort in a smart collection; most
-  recently trashed first in the Trash. The order chosen is remembered per place on each
+  recently trashed first in the Trash, and in a search there (M3). The order chosen is remembered per place on each
   device; one chosen while searching lasts for that search.
 - A tile is a square. A picture is shown whole inside it as far as 2:1 either way; a
   longer one is cut to 2:1 from its middle.
@@ -362,8 +399,10 @@ Designed by `design-gnome-selection` and not built. The rules the apps share are
 [gnome-screens.md](gnome-screens.md), what the library is asked in
 [server.md](server.md) and the core's state in [core.md](core.md). Tags and field
 values over a selection are designed too
-([interaction.md](interaction.md#edits-over-a-selection)); collections, combining and
-slideshows belong to the design slices of those areas ([roadmap](../ROADMAP.md)).
+([interaction.md](interaction.md#edits-over-a-selection)), and so are filing into
+collections and taking out of them ([interaction.md](interaction.md#collections));
+combining and slideshows belong to the design slices of those areas
+([roadmap](../ROADMAP.md)).
 
 ## Tagging ergonomics
 

@@ -72,6 +72,14 @@ in its own session; how many run at once is the owner's call.
 | `server-selection` | `grid-answers`, `change-items`, `delete-items`, `edit-items` | `design-gnome-selection`, `backlog-server` |
 | `core-selection` | `vm-selection`, `vm-selection-commands`, `vm-selection-edits` | `server-selection`, `backlog-core` |
 | `gnome-selection` | `gnome-selection-mode`, `gnome-selection-actions`, `gnome-sensitive`, `gnome-selection-details` | `core-selection`, `backlog-gnome` |
+| `server-collections` | `file-items`, `arrange-collections` | `design-gnome-organising`, `server-selection` |
+| `core-collections` | `vm-filing`, `vm-collections`, `vm-select-collections` | `server-collections`, `core-selection` |
+| `gnome-collections` | `gnome-collections-page`, `gnome-filing`, `gnome-collections-drag`, `gnome-select-collections` | `core-collections`, `gnome-selection` |
+| `server-tags` | `manage-tags`, `merge-tags` | `design-gnome-organising`, `server-selection` |
+| `core-tags` | `vm-tag-lists`, `vm-tag-commands` | `server-tags`, `core-selection` |
+| `gnome-tags` | `gnome-tag-manager`, `gnome-tag-actions`, `gnome-tags-drag` | `core-tags`, `gnome-collections` |
+| `search-saving` | `trash-scope`, `vm-suggest-values`, `vm-saved-searches` | `design-gnome-organising`, `server-selection`, `core-collections` |
+| `gnome-search-saving` | `gnome-suggest-values`, `gnome-saved-searches`, `gnome-trash-search` | `search-saving`, `gnome-collections` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -88,8 +96,8 @@ in its own session; how many run at once is the owner's call.
 
 ### GNOME complete
 
-Selection and bulk operations, collections and smart collections, the tag manager, the
-chips builder, multi-file items, slideshows, rotate and crop, custom fields, users and
+Selection and bulk operations, collections and smart collections, the tag manager,
+suggested values and saved searches, multi-file items, slideshows, rotate and crop, custom fields, users and
 devices, invites and pairing with other libraries, add by URL, export and import, wtag
 import, polish. The server sides of reshaping items, rotate and crop and add by URL are
 built here too; each is cut with the screen that needs it.
@@ -106,14 +114,16 @@ Approving it cuts the slices that build it.
   tags and setting field values over a selection, in the details pane of a selection, and
   whether such an edit has an undo
   ([decision 0125](decisions/0125-edits-over-a-selection-are-designed-in-a-slice-of-their-own.md)).
-- [ ] `design-gnome-collections` (after `design-gnome-selection`): filling, arranging,
+- [x] `design-gnome-collections` (after `design-gnome-selection`): filling, arranging,
   renaming and deleting collections, by drag and without, and filing an item from its
   details.
-- [ ] `design-gnome-tags` (after `design-gnome-collections`): the tag manager, and whether
+- [x] `design-gnome-tags` (after `design-gnome-collections`): the tag manager, and whether
   two tags can be merged. Takes issue #67.
-- [ ] `design-gnome-search-building` (after `design-gnome-tags`): the chips builder,
-  suggested values, saving a search as a collection, searching inside a smart collection,
-  and whether the Trash can be searched. Takes issues #84 and #101.
+- [x] `design-gnome-search-building` (after `design-gnome-tags`): suggested values,
+  saving a search as a collection and changing it, searching inside a smart
+  collection, and searching the Trash. Takes issues #84 and #101. The chips builder
+  its name comes from is not scheduled
+  ([decision 0154](decisions/0154-the-chips-builder-is-not-scheduled.md), issue #400).
 - [ ] `design-gnome-pages` (after `design-gnome-selection`): items of several files: adding
   as one, combining, splitting, attaching, versions, and the paged viewer.
 - [ ] `design-gnome-image-edits` (after `design-gnome-pages`): rotate and crop.
@@ -186,6 +196,107 @@ slice of its track above:
 - [ ] `gnome-selection-details` (medium; after `gnome-sensitive` and
   `vm-selection-edits`): the details of a selection, as the pane beside the grid and as
   the sheet, on the rows of one item's form, with its toasts and Undo.
+
+Built from `design-gnome-collections`
+([interaction.md](design/interaction.md#collections),
+[gnome-screens.md](design/gnome-screens.md#collections)):
+
+- [ ] `file-items` (large; after `edit-items`): the changes `file`, `unfile` and
+  `refile` of `PATCH /api/items`, and what `PATCH /api/collections/{id}/items` now
+  answers ([server.md](design/server.md#arranging-and-filing-many)), each measured at
+  100,000 items. Large for positions that an undo must put back exactly, and a move
+  between two collections in one write.
+- [ ] `arrange-collections` (medium; after `file-items`): `PATCH /api/collections`
+  with its `restore`, `POST /api/collections/delete`, and a collection's
+  `collection_count`.
+- [ ] `vm-filing` (large; after `file-items` and `vm-selection-edits`): filing a
+  selection and one item with its undo, the viewer's `file` and `unfile`, and an
+  order changed by hand in a grid, shown at once
+  ([core.md](design/core.md#collections)); their commands in the developer client.
+  Large for tiles that move before the library answers and go back when it refuses.
+- [ ] `vm-collections` (medium; after `arrange-collections`): a collection's commands
+  (`collection`, `rename_collection`, `move_collections` with its undo,
+  `delete_collections`) and the children's order changed by hand; their commands in
+  the developer client.
+- [ ] `vm-select-collections` (large; after `vm-collections` and `vm-filing`): the
+  selection that holds collections in the core's grid. Large for the state it shares
+  with the selection of items.
+- [ ] `gnome-collections-page` (large; after `vm-collections` and
+  `gnome-selection-actions`): the Collections page and the way to it, a collection's
+  menu in its three places, Rename, Delete and Move To with the chooser. Large because
+  it first confirms what [gnome-screens.md](design/gnome-screens.md#not-confirmed)
+  lists of `AdwSidebar`, the heading above all, and comes back to the owner where the
+  design does not hold.
+- [ ] `gnome-filing` (medium; after `gnome-collections-page`, `vm-filing` and
+  `gnome-selection-details`): Add to Collection… and Remove From Collection in the
+  action bar and the tile's menu, the Collections section of the details' editing
+  form, and their toasts with Undo.
+- [ ] `gnome-collections-drag` (large; after `gnome-filing`): dragging items, every
+  target of theirs, resting to open, the Trash's row, files from outside
+  onto a collection, and reordering by drop and by key. Large because it first
+  confirms the drag source beside the rubber band, the drop between tiles and the
+  nested targets, and comes back to the owner where the design does not hold.
+- [ ] `gnome-select-collections` (medium; after `gnome-collections-drag` and
+  `vm-select-collections`): selecting folder tiles, their action bar, and
+  dragging collections, one or several, onto their targets and between tiles: a
+  drag from a folder tile selects it, so it stands on this selection.
+
+Built from `design-gnome-tags`
+([interaction.md](design/interaction.md#tags),
+[gnome-screens.md](design/gnome-screens.md#tags)):
+
+- [ ] `manage-tags` (medium; after `change-items`): `GET /api/tags?text=`, `PATCH
+  /api/tags` with its `restore`, `POST /api/tags/delete`, what a `Tag` now answers
+  (`own_item_count`, `in_use`, `child_count`) and `taken_by` in `name_taken`
+  ([server.md](design/server.md#managing-tags)); the text range measured over 10,000
+  tags.
+- [ ] `merge-tags` (large; after `manage-tags`): `POST /api/tags/merge`, measured for
+  a tag 100,000 items carry. Large for one write that moves pairs, names and children
+  and keeps the one namespace of names whole. Issue #67 closed with the design;
+  this builds it.
+- [ ] `vm-tag-lists` (medium; after `manage-tags`): the lists of tags read whole
+  and the search of tags ([core.md](design/core.md#tags)), the tag manager in the
+  shell's history, and the abilities `manage_tags` and `arrange_collections`; `hoard-dev
+  tags --text`.
+- [ ] `vm-tag-commands` (medium; after `vm-tag-lists` and `merge-tags`): a tag's
+  commands with their errors and the undo of a move; their commands in the developer
+  client.
+- [ ] `gnome-tag-manager` (large; after `vm-tag-lists` and `gnome-collections-page`): the
+  tag manager's page and the ways to it, its tree, search and selection of rows, and
+  Show Items. Large because it first confirms what
+  [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of a tree list with
+  several rows selected, and comes back to the owner where the design does not hold.
+- [ ] `gnome-tag-actions` (medium; after `gnome-tag-manager` and `vm-tag-commands`): a tag's menu in its
+  three places, New Tag, Edit Tag with its offer to merge, Move To… and Merge Into…
+  with the chooser of tags, Delete…, and their toasts and questions.
+- [ ] `gnome-tags-drag` (medium; after `gnome-tag-actions` and
+  `gnome-collections-drag`): dragging a tag's row and its folder tile onto a tag, the
+  path bar and the strip for the top level, and resting to open.
+
+Built from `design-gnome-search-building`
+([interaction.md](design/interaction.md#search),
+[gnome-screens.md](design/gnome-screens.md#suggested-values)):
+
+- [ ] `trash-scope` (medium; after `delete-items`): the Trash as a search's scope and
+  in a selection, `POST /api/trash/delete` over such a search, and `GET
+  /api/users/names`
+  ([server.md](design/server.md#search)); measured for a Trash of 100,000 items.
+- [ ] `vm-suggest-values` (medium; after `trash-scope`): values in the query editor's
+  suggestions ([core.md](design/core.md#search-m3)), and the printer's quoting of a
+  value with a comma or `..`; `hoard-dev suggest`. Issue #101 closed with the design;
+  this builds it.
+- [ ] `vm-saved-searches` (medium; after `vm-suggest-values`, `vm-collections` and
+  `vm-filing`): in the grid, the query as it would be saved, saving a search as
+  either kind of collection, changing a saved one, and a search in the Trash; their
+  commands in the developer client.
+- [ ] `gnome-suggest-values` (medium; after `vm-suggest-values`): values in the
+  suggestions popover.
+- [ ] `gnome-saved-searches` (medium; after `vm-saved-searches` and
+  `gnome-collections-page`): Save as Collection… and its dialog, Edit Search… and the
+  editing state of the line above the results.
+- [ ] `gnome-trash-search` (medium; after `vm-saved-searches` and
+  `gnome-selection-actions`): the search entry in the Trash, its results and their
+  actions.
 
 What needs no such design:
 

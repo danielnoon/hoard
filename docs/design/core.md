@@ -96,7 +96,7 @@ platform, and leaves rendering and navigation to each toolkit.
   holding a value this build does not know (an `Unknown` role, order or code) fails the
   command with "the answer holds a value this build does not know", exit 1, never a
   panic.
-- Query editing: parsing, validation, autocomplete suggestions, text-to-chips and back.
+- Query editing: parsing, validation, autocomplete suggestions.
 - View-models, with state owned outside the widgets. What each one holds is set by
   the interaction model every app shares
   ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)):
@@ -1026,6 +1026,519 @@ IDs or a place with `--all` and `--except`, and `--ids` on its grid command.
 **What stays in the app:** the mode's look and its keys; which tile is the end of a
 range; the dimmed tiles; the toast, its Undo and the `Changed` it keeps; the questions
 that ask first.
+
+### Collections
+
+Designed for every app by `design-gnome-collections` on 2026-12-28
+([interaction.md](interaction.md#collections), decisions
+[0129](../decisions/0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md)
+to [0142](../decisions/0142-the-chooser-of-collections-can-make-one.md)), and **not
+built**: the signatures below are the design, and the slices that build them may
+change their spelling, not what they hold. GNOME is the first user
+([gnome-screens.md](gnome-screens.md#collections)). What it asks of the library is in
+[server.md](server.md#arranging-and-filing-many). `make_collection` and
+`collection_tree` are built, and are what the New Collection form, the chooser and
+the details' popover use.
+
+**Filing** is the `ShellModel`'s, for the reason a selection's commands are: a
+`Selected` outlives its grid, and a drag hands one back after the place has changed.
+
+```rust
+pub enum Filing {
+    /// Into a regular collection, at its end.
+    Add { into: i64 },
+    /// Into one and out of another, as one change.
+    Move { into: i64, out_of: i64 },
+    Remove { out_of: i64 },
+}
+
+#[uniffi::export]
+impl ShellModel {
+    /// One request for the whole selection. Answers what the library changed.
+    pub async fn file_selected(
+        &self, of: Arc<Selected>, filing: Filing,
+    ) -> Result<Arc<Filed>, FilingError>;
+    /// One item, from its tile.
+    pub async fn file_item(&self, item: String, filing: Filing)
+        -> Result<Arc<Filed>, FilingError>;
+    /// Reverses exactly what `filed` did, a reorder included: takes out what was
+    /// added, and puts back in its place what was taken out or moved. Answers how
+    /// many items it changed.
+    pub async fn undo_filing(&self, filed: Arc<Filed>) -> Result<u64, FilingError>;
+}
+
+/// What a filing or a reorder changed, with what it takes to reverse it.
+#[derive(uniffi::Object)]
+pub struct Filed { /* … */ }
+
+#[uniffi::export]
+impl Filed {
+    /// The items added, taken out or moved.
+    pub fn count(&self) -> u64;
+    pub fn can_undo(&self) -> bool;
+}
+
+pub enum FilingError {
+    NoLibrary, NoAnswer, NotAllowed,
+    /// A collection named is no more.
+    CollectionGone,
+    /// The item is gone, for one item's filing.
+    Gone,
+    TooMany, ResultChanged,
+    /// Not where an order can be changed, or the library refused it.
+    Refused,
+    Failed,
+}
+```
+
+- `file_selected` is `PATCH /api/items` with `file` or `unfile`; `file_item` is
+  `PATCH /api/collections/{id}/items`, and for a `Move` `PATCH /api/items` with
+  `file`, `out_of` and the one item, so that a move is one change whatever it holds
+  ([decision 0130](../decisions/0130-a-drop-on-a-collection-adds-and-with-shift-moves.md));
+  `undo_filing` is `refile` with what was answered.
+- **The order items are filed in** is the library's to find: `file` is sent with
+  `order`, the grid the `Selected` was made in, so a selection stays a set of IDs
+  (rule 1 of [a selection](#a-selection)) and still lands in the order its grid
+  showed. They follow the rules of
+  [a selection's commands](#a-selection): in order with every other command, nothing
+  shown before the answer, nothing tried again, waiting for ranges still being read.
+- **`Filing::Add` does not end the selection** and takes nothing out of it, as an
+  edit does not. `Remove` and `Move` are the app's to end the mode for. The grids
+  reload in place at the answer.
+- **The viewer** files the item it shows: `ItemViewer::file(collection: i64)` and
+  `unfile(collection: i64)`, by the rules of [an edit](#editing-an-item): sent in the
+  order made, the item read again after each, an edit already given carried through
+  a step. `Details::collections` holds only regular collections, as the library
+  answers them, so no `DetailsCollection` says whether it is smart (issue #241).
+
+**An order changed by hand** is the grid's, which knows the neighbours.
+
+```rust
+pub enum Step { Earlier, Later, ToStart, ToEnd }
+
+#[uniffi::export]
+impl GridModel {
+    /// In a regular collection's grid, in its own order and with no search, for
+    /// the items of `of` and the item at `before`, or the end. A selection of this
+    /// grid is moved there, side by side, in the order it has. One made elsewhere
+    /// is filed there, with `out_of` taken out of that collection too; those of
+    /// its items already in this collection stay where they are. `Refused`
+    /// anywhere else, and for "everything".
+    pub async fn place_items(
+        &self, of: Arc<Selected>, before: Option<u64>, out_of: Option<i64>,
+    ) -> Result<Arc<Filed>, FilingError>;
+    /// The selected items, or with none selected the item at `position`, one step.
+    pub async fn step_items(&self, position: u64, step: Step)
+        -> Result<(), FilingError>;
+    /// The same for the collections among this place's children.
+    pub async fn place_children(&self, collections: Vec<i64>, before: Option<u64>)
+        -> Result<Arc<Moved>, CollectionError>;
+    pub async fn step_children(&self, position: u64, step: Step)
+        -> Result<(), CollectionError>;
+}
+```
+
+- **Shown at once.** The loaded tiles take their new places at the call; the grid
+  reloads in place at the answer, and at a refusal, which puts them back.
+- A step is the library's to place, since the selected items need not be loaded or
+  side by side: `move` with `keep` and `to`. `Earlier` gathers them before the item
+  that precedes the first of them, `Later` after the item that follows the last of
+  them; a step with nowhere to go changes nothing.
+- `place_items` is `PATCH /api/collections/{id}/items` with `move` and `keep` for a
+  selection of this grid, whose `before` may be one of the items moved, and `PATCH
+  /api/items` with `file`, `before`, `order` and `out_of` for one made elsewhere.
+  `place_children` moves collections that are this place's children among
+  themselves, and brings in those that are not; `step_children` is `PATCH
+  /api/collections` with `keep` and `to`.
+- A reorder's `Filed` and a move's `Moved` hold every position the library says it
+  changed, not only the moved rows', so an undo restores the order exactly.
+
+**A collection's commands** are the `ShellModel`'s, beside `make_collection`.
+
+```rust
+pub struct CollectionInfo {
+    pub id: i64,
+    pub name: String,
+    pub kind: CollectionKind,
+    /// The names above it, from the top level.
+    pub path: Vec<PathStep>,
+    /// How many collections are inside it, at every depth.
+    pub collections_inside: u64,
+}
+
+#[uniffi::export]
+impl ShellModel {
+    /// Read from the library, for the question before a deletion.
+    pub async fn collection(&self, id: i64) -> Result<CollectionInfo, CollectionError>;
+    pub async fn rename_collection(&self, id: i64, name: String)
+        -> Result<(), CollectionError>;
+    /// Into a regular collection, or to the top level with `None`; before the
+    /// sibling `before`, or at the end.
+    pub async fn move_collections(
+        &self, collections: Vec<i64>, into: Option<i64>, before: Option<i64>,
+    ) -> Result<Arc<Moved>, CollectionError>;
+    /// Puts each back where it was.
+    pub async fn undo_move(&self, moved: Arc<Moved>) -> Result<(), CollectionError>;
+    pub async fn delete_collections(&self, collections: Vec<i64>)
+        -> Result<(), CollectionError>;
+}
+
+/// Where each collection moved was, to put it back.
+#[derive(uniffi::Object)]
+pub struct Moved { /* … */ }
+
+pub enum CollectionError {
+    NoLibrary, NoAnswer, NotAllowed,
+    /// As `make_collection` finds it, before anything is sent.
+    InvalidName { problem: NameProblem },
+    /// A sibling has the name, where the collection is or would be: `named` is the
+    /// collection it was refused for.
+    NameTaken { named: String },
+    /// The collection, or the one it was to go into, is no more.
+    Gone,
+    /// Into itself, into a collection inside it, or into a smart one.
+    Refused,
+    Failed,
+}
+```
+
+- They are `PATCH /api/collections/{id}` for a rename, `PATCH /api/collections` for a
+  move and its undo, and `POST /api/collections/delete`. Each answers once the
+  library has; the shell's top-level collections and every grid of collections
+  follow the `collections_changed` that the library then sends, as they do today.
+- A grid whose place was deleted fails as a place that is not found does; an app
+  that deleted it shows another place first.
+
+**A selection of collections** is the grid's too
+([decision 0138](../decisions/0138-folder-tiles-of-collections-can-be-selected.md)).
+
+```rust
+pub enum Selecting { Nothing, Items, Collections }
+
+pub struct SelectionState {
+    // …
+    /// What the selection holds. `count` counts that kind.
+    pub holds: Selecting,
+}
+
+#[uniffi::export]
+impl GridModel {
+    /// As `select` and `toggle`, over this place's children, which must be
+    /// collections. Changes nothing while items are selected, as `select` and
+    /// `toggle` change nothing while collections are.
+    pub fn select_children(&self, first: u64, last: u64, selected: bool);
+    pub fn toggle_child(&self, position: u64);
+    pub fn selected_children_in(&self, first: u64, count: u64) -> Vec<Run>;
+    /// The collections selected, in the grid's order.
+    pub fn selected_collections(&self) -> Vec<i64>;
+}
+```
+
+- It is a set of collection IDs, of at most `hoard_api::SELECTION_IDS`: a range or
+  `select_all` that would pass it stops there. `holds` goes back to `Nothing` when the last thing
+  is taken out. `select_all` selects every collection among the children while
+  `holds` is `Collections`, or while it is `Nothing` in a place with no items; every
+  item otherwise.
+- Children that a range or `select_all` covers and that are not loaded are read
+  first, a page at a time, with `reading` true meanwhile. Nothing here is
+  "everything": the set is always the IDs.
+- A collection that leaves the children (deleted or moved, by any device) leaves the
+  selection when the children are read again. The rest of rule 7 holds: it lasts
+  through a reload and ends with a search and with the model.
+- `size`, `sensitive` and `summary` are of a selection of items; for collections they
+  are `Fits`, `None` and `None`.
+- Tags are never selected: `select_children` in a tag's grid, or at the top level of
+  tags, changes nothing.
+
+**In the developer client:** `hoard-dev items-file` (with `--out-of` and `--before`),
+`items-unfile`, `collections-move`, `collections-delete` and `collection-rename`,
+beside the collection commands it has.
+
+**What stays in the app:** the drag, its picture and its targets, and the `Selected`
+or the collection IDs it carries; the half-second a drag rests; where between two
+tiles a drop lands, as a position; the chooser and its tree; the toasts with the
+`Filed` or `Moved` they keep; the questions.
+
+### Tags
+
+Designed for every app by `design-gnome-tags` on 2026-12-28
+([interaction.md](interaction.md#tags), decisions
+[0144](../decisions/0144-a-tags-actions-are-in-the-manager-and-on-its-tile.md) to
+[0153](../decisions/0153-a-tag-is-not-merged-into-a-tag-beneath-it.md)), and **not
+built**: the signatures below are the design, and the slices that build them may
+change their spelling, not what they hold. GNOME is the first user
+([gnome-screens.md](gnome-screens.md#tags)). What it asks of the library is in
+[server.md](server.md#managing-tags). Putting tags on items is
+[an edit](#editing-an-item), and is built.
+
+**The lists** a tree and a chooser are drawn from are the `ShellModel`'s.
+
+```rust
+pub struct TagRow {
+    pub id: i64,
+    pub name: String,
+    pub aliases: Vec<String>,
+    /// Items carrying it or a tag beneath it.
+    pub item_count: u64,
+    pub has_children: bool,
+    /// From the top level, for a search's results; empty in a list of children.
+    pub path: Vec<PathStep>,
+    /// The alias a search matched, when the name did not.
+    pub matched_alias: Option<String>,
+}
+
+pub enum TagListState { Reading, Ready, Failed { reason: LoadFailure } }
+
+#[uniffi::export]
+impl ShellModel {
+    /// The children of a tag, or the top level: read whole, in pages, and read
+    /// again when the library's tags change. Held by the app while it shows it. Its
+    /// counts are as of the last read: `reload` reads them again.
+    pub fn tag_list(&self, parent: Option<i64>, observer: Arc<dyn TagListObserver>)
+        -> Arc<TagList>;
+    /// The tags a text finds anywhere in the tree, read whole in the same way.
+    pub fn tag_search(&self, text: String, observer: Arc<dyn TagListObserver>)
+        -> Arc<TagList>;
+}
+
+#[uniffi::export]
+impl TagList {
+    pub fn state(&self) -> TagListState;
+    pub fn rows(&self) -> Vec<TagRow>;
+    pub fn reload(&self);
+}
+```
+
+- A list is `GET /api/tags`, by `parent` or by `text`, a page after another until it
+  is whole; the observer is told when its state or its rows change. A tree holds one
+  for the top level and one for each tag it has opened.
+- A search's text is sent as typed, once typing has paused, as a search of
+  items is; a list for a text that was replaced is dropped.
+
+**A tag's commands** are the `ShellModel`'s.
+
+```rust
+pub struct TagInfo {
+    pub id: i64,
+    pub name: String,
+    pub aliases: Vec<String>,
+    pub path: Vec<PathStep>,
+    /// Items carrying the tag itself, as this person sees them.
+    pub own_items: u64,
+    /// Whether any item at all carries it.
+    pub in_use: bool,
+    /// Tags directly inside it.
+    pub children: u64,
+}
+
+pub struct TakenBy {
+    pub tag: i64,
+    pub name: String,
+    /// The alias that has the name, when it is not the tag's name.
+    pub alias: Option<String>,
+    /// From the top level: an app offers no merge the library would refuse.
+    pub path: Vec<PathStep>,
+}
+
+#[uniffi::export]
+impl ShellModel {
+    pub async fn tag(&self, id: i64) -> Result<TagInfo, TagError>;
+    pub async fn make_tag(&self, name: String, parent: Option<i64>)
+        -> Result<i64, TagError>;
+    /// The name and the aliases together, as one change.
+    pub async fn edit_tag(
+        &self, id: i64, name: Option<String>,
+        add_aliases: Vec<String>, remove_aliases: Vec<String>,
+    ) -> Result<(), TagError>;
+    /// Under a tag, or to the top level with `None`.
+    pub async fn move_tags(&self, tags: Vec<i64>, into: Option<i64>)
+        -> Result<Arc<MovedTags>, TagError>;
+    pub async fn undo_move_tags(&self, moved: Arc<MovedTags>) -> Result<(), TagError>;
+    pub async fn merge_tags(&self, tags: Vec<i64>, into: i64) -> Result<(), TagError>;
+    /// With `only_unused`, deletes nothing when any of them is carried by an item
+    /// or holds a tag, and fails with `InUse`: what the question then says.
+    pub async fn delete_tags(&self, tags: Vec<i64>, only_unused: bool)
+        -> Result<(), TagError>;
+}
+
+/// The parent each moved tag had, to put it back.
+#[derive(uniffi::Object)]
+pub struct MovedTags { /* … */ }
+
+pub enum TagError {
+    NoLibrary, NoAnswer, NotAllowed,
+    /// Found before anything is sent, as a collection's name is.
+    InvalidName { problem: NameProblem },
+    /// `refused` is the name or alias the library would not take.
+    NameTaken { refused: String, by: TakenBy },
+    /// A tag named is no more.
+    Gone,
+    /// Under or into itself or a tag beneath it.
+    Refused,
+    /// More tags than a request names.
+    TooMany,
+    /// `items` as this person sees them; `more` when other items carry one.
+    InUse { items: u64, more: bool, children: u64 },
+    Failed,
+}
+```
+
+- They are `POST /api/tags`, `GET` and `PATCH /api/tags/{id}`, `PATCH /api/tags`,
+  `POST /api/tags/merge` and `POST /api/tags/delete`. Each answers once the library
+  has; every `TagList`, every grid of tags and the items' details follow the
+  `tags_changed` and `items_changed` the library then sends, as they do today.
+- `make_tag` makes a tag where it is asked for; a name typed on an item still makes
+  its tag at the top level, through `TagToAdd::New`.
+- **Two more abilities.** `Abilities` gains `manage_tags` (`manage_tags`), and
+  `arrange_collections` (`arrange_collections`), which
+  [Collections](#collections) needs and did not name: ten booleans.
+- A move of a tag and a tag beneath it moves the outer one, as the library has it;
+  the app need not thin the selection.
+- A grid whose place was a tag that is merged or deleted fails as a place that is
+  not found does; an app that did it shows another place first.
+
+**The tag manager in the shell's history.** It has no grid, so it is not a place:
+`ShellModel::show_tag_manager()` makes it the stop shown, Back and Forward pass
+through it as through a place, and `keep_last_shown` keeps the top level of Tags
+for it. What the manager shows (the rows open, the selection, the scroll) is the
+app's.
+
+**In the developer client:** `hoard-dev tags` with `--text`, `tag-make`, `tag-edit`,
+`tags-move`, `tags-merge` and `tags-delete`, beside the tag commands it has.
+
+**What stays in the app:** the tree and its selection; the drag and its targets; the
+choosers; the dialogs and the questions; the toast that keeps a `MovedTags`.
+
+### Search (M3)
+
+Designed for every app by `design-gnome-search-building` on 2026-12-28
+([interaction.md](interaction.md#search), decisions
+[0154](../decisions/0154-the-chips-builder-is-not-scheduled.md) to
+[0158](../decisions/0158-a-saved-search-is-changed-in-the-search-entry.md)), and **not
+built**: the signatures below are the design, and the slices that build them may
+change their spelling, not what they hold. GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#suggested-values); what it asks of the library is
+in [server.md](server.md#search).
+
+**Suggested values** are the query editor's, which answers tags and fields today
+([search-and-viewing.md](search-and-viewing.md#values-that-are-suggested), issue
+#101). Its suggestion gains a third case beside `Tag` and `Field`:
+
+```rust
+Value {
+    /// The key it is a value of, as the library spells it.
+    key: String,
+    /// The value as it is shown; what replaces the token is beside it, as for
+    /// the other cases, quoted where it must be.
+    value: String,
+    /// A second part to show: the collections above one, or nothing.
+    detail: Option<String>,
+}
+```
+
+- `QueryEditor::suggest` answers values where `hoard_query::expected_at` says a value
+  of a key is expected and the key's values are a set. From the language: `is`,
+  `kind`, yes and no. From the fields the editor already keeps: a choice's choices.
+  For `in`: the regular collections, which the editor reads with `collection_tree()`
+  the first time a value of `in` is asked for and again after a
+  `collections_changed`. For `added_by` and `changed_by`: `GET /api/users/names`,
+  read the first time one is asked for in an editor's life; a name that appears
+  later is suggested by the next editor.
+- What an app shows for `inbox`, `sensitive` and `untagged`, and a kind's icon, are
+  the app's strings: the core answers the word.
+- `hoard_query`'s printer quotes a value that holds a comma or `..`
+  ([search-and-viewing.md](search-and-viewing.md#values-that-are-suggested)).
+
+**Saving and changing a search** are the grid's, which holds the search
+(`GridModel::set_search`, `GridState::search`): its text, its scope, its order and its
+snapshot. Where the app goes afterwards, and the history an edit is an entry of, are
+the app's, as all navigation is.
+
+```rust
+pub enum SaveAs {
+    /// A smart collection of the query, its scope written in, and the order.
+    Smart,
+    /// A regular collection holding the results as they stand, in their order.
+    Results,
+}
+
+pub struct SearchView {
+    // … as built.
+    /// The query as `SaveAs::Smart` would save it; `None` while it has a mistake,
+    /// is unfinished or empty, in the Trash, and while `editing`.
+    pub to_save: Option<String>,
+    /// The order `SaveAs::Smart` would save: the one in force, or the default
+    /// when that is random.
+    pub sort_to_save: Option<GridOrder>,
+    /// The smart collection whose saved search this search is changing.
+    pub editing: Option<EditingSaved>,
+}
+
+pub struct EditingSaved {
+    pub collection: i64,
+    pub name: String,
+    /// Whether the query, or an order that is not random, differs from what was
+    /// saved when the edit began.
+    pub changed: bool,
+}
+
+pub struct GridSearch {
+    // … as built: the text and the scope.
+    /// With it, the search is an edit of this smart collection's saved search:
+    /// of the whole library, starting from the saved query and order.
+    pub editing: Option<i64>,
+}
+
+#[uniffi::export]
+impl GridModel {
+    /// Makes a collection of the search in force and answers its ID.
+    pub async fn save_search(&self, name: String, parent: Option<i64>, kind: SaveAs)
+        -> Result<Saved, CollectionError>;
+    /// Files the results into a collection `save_search` made and could not
+    /// fill.
+    pub async fn fill_saved(&self, collection: i64) -> Result<u64, FilingError>;
+    /// Saves the query and the order to the collection being edited, and forgets
+    /// the order this device kept for it.
+    pub async fn save_edit(&self) -> Result<(), CollectionError>;
+}
+
+pub struct Saved {
+    pub collection: i64,
+    /// False when a regular collection was made and its items could not be
+    /// filed: `fill_saved` tries that again.
+    pub filled: bool,
+}
+```
+
+- An edit is a grid of `Place::All` whose `GridSearch` names the collection: the
+  grid reads the collection's query and sort (`GET /api/collections/{id}`) and
+  starts from them. `CollectionInfo` answers them too (`query`, `sort`), for an app
+  that wants them.
+- `to_save` is the canonical text: `in:` with the path for a regular collection, the
+  tag's name for a tag, `is:inbox` for the Inbox, the saved query for a smart
+  collection, each joined to the typed query with parentheses where either needs
+  them.
+- `save_search` with `Smart` is `POST /api/collections` with `smart`. With `Results`
+  it is `POST /api/collections`, then `PATCH /api/items` with `file` over everything
+  the search holds at the grid's snapshot (`{"all": {"in": {"search": …}, …}}`), in
+  the grid's order. `save_edit` is `PATCH /api/collections/{id}` with `query` and
+  `sort`.
+- `CollectionError::Refused` covers a query the library will not save; the mistake
+  it names is shown as any mistake of the search.
+- Nothing follows a change of the saved search made elsewhere during an edit: the
+  edit holds what it began with, and `save_edit` writes over.
+
+**A search in the Trash.** The grid of `Place::Trash` takes a search, for someone
+with `see_trash`: its scope is the Trash and cannot be chosen, its default sort is
+`trashed:desc`, and `to_save` is `None`. A selection made in it names the search
+with that scope, for every command of the Trash's selection.
+
+**What is kept.** `keep_last_shown` takes a place: an app keeps the Trash for a
+search in it and the collection for an edit of it, as it keeps the place a search
+started in today.
+
+**In the developer client:** `hoard-dev search --scope trash`, `suggest` answering
+values, `search-save` and `collection-set-search`.
 
 ## What stays out
 

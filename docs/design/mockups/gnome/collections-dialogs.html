@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: renaming, moving and deleting a collection</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.line { display: flex; align-items: center; height: 44px; gap: 8px; white-space: nowrap; }
+.dim { color: var(--dim); }
+.toast .x { width: 30px; height: 30px; display: grid; place-items: center; opacity: .8; }
+.toast .x i[data-i] { width: 12px; height: 12px; }
+.mark { position: absolute; left: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 2px rgba(255,255,255,.92); display: grid; place-items: center; color: #fff; }
+.mark.on { background: var(--accent-bg); box-shadow: 0 0 0 2px #fff; }
+.mark i[data-i] { width: 14px; height: 14px; }
+.tile.folder .mark i[data-i] { width: 14px; height: 14px; opacity: 1; }
+.tile.sel { outline: 2px solid var(--accent-bg); outline-offset: -2px; }
+.tile.folder { padding: 8px 4px; }
+.tile.folder.off > *:not(.mark) { opacity: .5; }
+.tile.off { opacity: .5; }
+.actionbar { flex: none; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--headerbar-bg); box-shadow: 0 -1px var(--border); z-index: 2; }
+.actionbar .btn { background: var(--fill); }
+.actionbar .btn.destructive { background: var(--destructive); }
+.hbtn { display: inline-block; margin: -3px 0 -3px -10px; padding: 3px 10px; border-radius: 9px; color: var(--dim); }
+.hbtn.on { background: var(--fill-hover); color: var(--fg); }
+.ringed { box-shadow: 0 0 0 2px var(--accent-bg) inset; }
+.srow.ringed { background: color-mix(in srgb, var(--accent-bg) 14%, transparent); }
+.back { position: relative; width: 480px; height: 300px; }
+.alert { width: 380px; padding: 26px 24px 20px; gap: 10px; text-align: center; }
+.alert h4 { margin: 0; font-size: 19px; font-weight: 800; }
+.alert .resp { display: flex; gap: 10px; margin-top: 14px; }
+.alert .resp .btn { flex: 1; height: 38px; }
+.hl { background: color-mix(in srgb, var(--accent-bg) 40%, transparent); }
+.pathbar .mbtn { display: inline-flex; align-items: center; gap: 6px; background: var(--fill); }
+.pathbar .mbtn i[data-i] { opacity: .75; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="76">
+<div class="stage">
+<div class="mock" style="display:grid;grid-template-columns:480px 480px;gap:24px 26px;padding:6px;overflow:visible"><div class="panel"><p class="cap">Rename…</p><div class="win sm back"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><span class="title">Hoard</span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:14px"><div class="grid" style="--cols:4;--gap:12px" data-tiles="8" data-seed="4"></div></div></div><div class="scrim"><div class="dialog alert"><h4>Rename Collection</h4><div class="boxed" style="margin-top:8px;text-align:left"><div class="arow" style="min-height:54px"><span class="t"><small>Name</small><span class="hl">Hands</span></span></div></div><div class="resp"><span class="btn raised text">Cancel</span><span class="btn suggested">Rename</span></div></div></div></div><b class="co" style="left:412px;top:94px">1</b></div><div class="panel"><p class="cap">Delete…</p><div class="win sm back"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><span class="title">Hoard</span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:14px"><div class="grid" style="--cols:4;--gap:12px" data-tiles="8" data-seed="4"></div></div></div><div class="scrim"><div class="dialog alert"><h4>Delete “Reference”?</h4><div>The 4 collections inside it will be deleted too. Their items stay in the library. This can’t be undone.</div><div class="resp"><span class="btn raised text">Cancel</span><span class="btn destructive">Delete</span></div></div></div></div><b class="co" style="left:412px;top:94px">2</b></div><div class="panel"><p class="cap">The path bar's last part, for the collection shown</p><div class="win sm back"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><div class="center"><div class="entry" style="width:220px"><i data-i="search"></i><span class="placeholder">Search</span></div></div><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:6px 18px"><div class="line"><div class="pathbar" style="margin-left:-7px"><span>Collections</span><i data-i="right"></i><span>Reference</span><i data-i="right"></i><span class="mbtn">Hands<i data-i="down"></i></span></div></div><div class="grid" style="--cols:4;--gap:12px" data-tiles="8" data-seed="9"></div><div class="popover" style="left:200px;top:44px;width:246px"><div class="menu-item">Rename…<span class="accel">F2</span></div><div class="menu-item">Move To…</div><div class="menu-item">New Collection Inside…</div><div class="menu-sep"></div><div class="menu-item">Delete…</div></div></div></div></div><b class="co" style="left:450px;top:118px">3</b></div><div class="panel"><p class="cap">After Move To…</p><div class="win sm back"><div class="content"><div class="headerbar"><span class="btn split"><i data-i="plus"></i><i class="arrow" data-i="down"></i></span><span class="title">Reference</span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="padding:14px"><div class="grid" style="--cols:4;--gap:12px" data-tiles="8" data-seed="6"></div><div class="toast" style="bottom:16px"><span>“Hands” moved to “Reference”</span><span class="btn">Undo</span><span class="x"><i data-i="close"></i></span></div></div></div></div><b class="co" style="left:428px;top:252px">4</b></div></div>
+</div>
+<ol class="notes">
+  <li>Rename, with the present name in the entry and selected. Rename is unavailable while the name is empty, only spaces or unchanged.</li>
+  <li>Delete… asks first. Cancel is the default and Escape's answer. There is no Undo and no toast afterwards.</li>
+  <li>The last part of the path bar is a button with the collection's menu: Rename…, Move To…, New Collection Inside… and Delete….</li>
+  <li>A moved collection gets a toast with Undo, for five seconds.</li>
+</ol>
+</body>
+</html>

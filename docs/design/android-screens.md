@@ -846,7 +846,7 @@ The contents are one composable, scrolling as one:
 |---|---|
 | (no heading) | The title, in the title style; the description under it. A part the item lacks is left out |
 | Tags | A wrapping row of `AssistChip`s: `sell` and the name. A long press, or a pointer resting on it, shows the tag's whole path |
-| Collections | The same, with `folder` and the path as "Reference › Anatomy". Every one is a regular collection: an item is filed in no smart one |
+| Collections | The same, with `folder` and the path as "Reference › Anatomy". Only regular collections are listed, since the library answers those alone: a smart collection that finds the item is a search, not somewhere it was filed (issue #241, settled by `design-gnome-collections`, 2026-12-28) |
 | Fields | A `ListItem` for each field that has a value, the built-in ones included (Rating as five `star`s, filled up to the rating; Source, Created, Added as "2 Dec 2026, Daniel"): the name at the start, the value at the end. A long press copies the value, but not a rating's stars. A field the core gives a link opens it in the browser (a source or web address written without its scheme with `https://`); no other value opens |
 | File | The same: Kind ("Image, PNG"), Size ("2480 × 3508, 2.4 MB"), Length for a video or a sound, Original for an item whose file the library converted ("JPEG XL, 3.1 MB", the size alone when the type has no name; the first page's). An item of several files adds a row for each kind it has: Pages, Versions, Attachments, with how many |
 

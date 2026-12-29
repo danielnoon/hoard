@@ -2654,7 +2654,7 @@ shipped app never enables.
   client's state cannot be seen from the server, such as whether a cancelled `send` had
   read the head yet, the case's check holds whichever state it is in. A read it means
   to interrupt is started and polled once before the release or drop, which leaves a
-  Rust client's read waiting and only launches OkHttp's (see the limits above).
+  Rust client's read waiting; for OkHttp's it then waits for the `ReadProbe` (below).
 - The suite is two functions, exported through the bindings (with `proof_answer`, what a
   paired library answers `POST /api/prove`, for a test's stand-in library):
 

@@ -2246,8 +2246,8 @@ tells the grid shown and the viewer open when it begins, is done or fails.
   ([item-actions](mockups/gnome/item-actions.png) (4)), to half its opacity, and takes
   no click, key or menu from then: the action is on its way. A grid made meanwhile (by
   going away and back, or by beginning a search) shows the tile the same way. When the
-  library has answered, the grid reloads without the item, keeping what is on screen in place; nothing scrolls and no pill
-  shows, since it is the user's own doing
+  library has answered, the grid reloads without the item, keeping what is on screen in
+  place; nothing scrolls and no pill shows, since it is the user's own doing
   ([interaction.md](interaction.md#a-library-that-changes)). If the action fails the
   tile is as it was.
 - **The focus stays where it was**: on the tile that took the item's position, or on

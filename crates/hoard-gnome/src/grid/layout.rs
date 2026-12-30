@@ -84,6 +84,22 @@ pub fn columns(grid_width: i32, size: TileSize) -> u32 {
     (room + per - 1) as u32 / per as u32
 }
 
+/// The tile a change of size keeps in view, in the core's positions. `held` is the one a
+/// change of size last scrolled to, with the view's scroll value there: it stays the one
+/// while the view is still at that value, so that steps one way and back cannot drift by
+/// a row. Once the person has scrolled it is the first shown.
+pub fn tile_to_keep(
+    held: Option<(u64, f64)>,
+    value: f64,
+    first_shown: impl FnOnce() -> u64,
+) -> u64 {
+    match held {
+        // Half a pixel: the view may round what it was set to.
+        Some((position, at)) if (at - value).abs() < 0.5 => position,
+        _ => first_shown(),
+    }
+}
+
 /// The grid's margin in a window or content `width` wide at a text scale of
 /// `text_scale`: 12 under 500 sp, else 18. A sp is a pixel at a scale of 1, as
 /// libadwaita's breakpoints count it.
@@ -251,6 +267,15 @@ mod tests {
         assert_eq!(row(620), [5, 3, 3, 2]);
         assert_eq!(row(1200), [7, 5, 4, 3]);
         assert_eq!(row(3440), [23, 16, 12, 8]);
+    }
+
+    #[test]
+    fn a_change_of_size_holds_its_tile_until_the_person_scrolls() {
+        let held = Some((48, 960.0));
+        assert_eq!(tile_to_keep(held, 960.0, || 40), 48);
+        assert_eq!(tile_to_keep(held, 960.2, || 40), 48);
+        assert_eq!(tile_to_keep(held, 1200.0, || 40), 40);
+        assert_eq!(tile_to_keep(None, 960.0, || 40), 40);
     }
 
     #[test]

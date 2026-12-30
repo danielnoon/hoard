@@ -67,8 +67,8 @@ None: each issue says what is right.
 
 Approved by the owner, 2026-12-29.
 
-Nothing is built yet.
+Steps 1, 3 and 4 are built with their tests (641 pass); none is seen under Weston yet.
 
 ## Next step
 
-Step 1.
+Step 2, then the Weston checks, then step 5.

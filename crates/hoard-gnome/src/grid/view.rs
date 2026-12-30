@@ -438,6 +438,11 @@ pub struct GridPage {
     scroll_to: Cell<Option<u64>>,
     /// The tile to focus once the scroll is done: the core's position.
     focus_to: Cell<Option<u64>>,
+    /// The scroll pending is a change of size's.
+    sizing: Cell<bool>,
+    /// The tile a change of size last scrolled to, with the view's scroll value there
+    /// (`layout::tile_to_keep`).
+    held: Cell<Option<(u64, f64)>>,
     layout_queued: Cell<bool>,
     /// Whether the columns have been worked out from a real width.
     laid_out: Cell<bool>,
@@ -465,7 +470,8 @@ pub struct GridPage {
 impl GridPage {
     /// A grid over `grid`, which the page watches and which outlives it:
     /// scrolled to `restore` once its count is known. `window` is how wide the window is.
-    /// `width` is that of the page this one replaces, 0 when there is none:
+    /// `leaving` is the commands on their way, whose items' tiles are dimmed from the
+    /// start. `width` is that of the page this one replaces, 0 when there is none:
     /// the grid is laid out from it at once, so that its first frame is drawn, and the
     /// real width corrects it.
     #[allow(
@@ -480,6 +486,7 @@ impl GridPage {
         size: TileSize,
         window: Width,
         width: i32,
+        leaving: Leaving,
         events: PageEvents,
     ) -> Rc<GridPage> {
         let list = GridListModel::new(grid.clone());
@@ -489,6 +496,7 @@ impl GridPage {
             .map_or(400, |settings| settings.gtk_double_click_time())
             .max(0) as u64;
         let dimming: Rc<Dimming> = Rc::default();
+        dimming.leaving.replace(leaving);
         dimming
             .run
             .set(item_states::run_of(&grid.state(), Run::default()));
@@ -671,6 +679,8 @@ impl GridPage {
                 counting: RefCell::new(None),
                 scroll_to: Cell::new(restore.map(|kept| kept.first_shown)),
                 focus_to: Cell::new(restore.and_then(|kept| kept.focused)),
+                sizing: Cell::new(false),
+                held: Cell::new(None),
                 layout_queued: Cell::new(false),
                 laid_out: Cell::new(false),
                 guarded_until: Instant::now() + Duration::from_millis(guard),
@@ -1137,14 +1147,17 @@ impl GridPage {
     }
 
     /// Lays the grid out at tile size `size`, keeping the tile at the top of the view in
-    /// view.
+    /// view, and the same one through further steps (`layout::tile_to_keep`).
     pub fn set_size(self: &Rc<Self>, size: TileSize) {
         if self.size.get() == size {
             return;
         }
         if self.scroll_to.get().is_none() {
-            self.scroll_to.set(Some(self.first_shown()));
+            let value = self.scrolled.vadjustment().value();
+            let keep = layout::tile_to_keep(self.held.get(), value, || self.first_shown());
+            self.scroll_to.set(Some(keep));
         }
+        self.sizing.set(true);
         self.size.set(size);
         self.lay_out();
     }
@@ -1159,6 +1172,8 @@ impl GridPage {
         self.grid.set_order(order)?;
         self.scroll_to.set(None);
         self.focus_to.set(None);
+        self.sizing.set(false);
+        self.held.set(None);
         // Before the scroll, whose arrival at the top would read the place again.
         self.changes.borrow_mut().clicked();
         self.pill.set_visible(false);
@@ -1662,16 +1677,17 @@ impl GridPage {
             laid_out: self.laid_out.get(),
         };
         let empty = matches!(*self.status.borrow(), GridStatus::Empty { .. });
-        let done = match restore(u64::from(spaced.to_list(kept)), laid, empty) {
-            Restore::Wait => false,
-            Restore::Done => true,
+        // Where the view ends up: at its top when the whole grid is seen.
+        let value = match restore(u64::from(spaced.to_list(kept)), laid, empty) {
+            Restore::Wait => return,
+            Restore::Done => 0.0,
             Restore::To(value) => {
                 adjustment.set_value(value);
-                true
+                adjustment.value()
             }
         };
-        if !done {
-            return;
+        if self.sizing.replace(false) {
+            self.held.set(Some((kept, value)));
         }
         self.scroll_to.set(None);
         // A restore that ends at the top (the grid fits, or the kept place was the top)
@@ -1932,6 +1948,54 @@ mod tests {
             page: 600.0,
             laid_out: true,
         }
+    }
+
+    /// The changes of size `run` as the page makes them, from tile `top` at the top of a
+    /// view 600 high of 1000 tiles 1100 wide: the tile the view's first row starts with
+    /// and the value there, after each.
+    fn sizes(top: u64, run: &[TileSize]) -> Vec<(u64, f64)> {
+        let across = |size| u64::from(layout::columns(1100, size));
+        let row = |size| f64::from((1100 + GAP) / layout::columns(1100, size) as i32);
+        let mut size = TileSize::Medium;
+        let mut value = (top / across(size)) as f64 * row(size);
+        let mut held = None;
+        run.iter()
+            .map(|&next| {
+                let shown = shown_range(1000, across(size), row(size), value, 600.0);
+                let keep = layout::tile_to_keep(held, value, || shown.unwrap().0);
+                size = next;
+                let height = 1000_u64.div_ceil(across(size)) as f64 * row(size);
+                let laid = Laid {
+                    columns: across(size),
+                    row: row(size),
+                    ..laid(1000, height)
+                };
+                let Restore::To(to) = restore(keep, laid, false) else {
+                    panic!("no scroll to {keep}");
+                };
+                value = to;
+                held = Some((keep, value));
+                (
+                    shown_range(1000, across(size), row(size), value, 600.0)
+                        .unwrap()
+                        .0,
+                    value,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sizes_one_way_and_back_end_where_they_began() {
+        use TileSize::*;
+        // Tile 49 starts a row of 7 in this view at Medium.
+        let top = 49;
+        let start = (top / u64::from(layout::columns(1100, Medium))) as f64
+            * f64::from((1100 + GAP) / layout::columns(1100, Medium) as i32);
+        let steps = sizes(top, &[Large, ExtraLarge, Large, Medium]);
+        assert_eq!(steps[3].1, start);
+        let steps = sizes(top, &[Small, ExtraLarge, Small, Large, Small, Medium]);
+        assert_eq!(steps[5].1, start);
     }
 
     #[test]

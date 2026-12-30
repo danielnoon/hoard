@@ -393,6 +393,16 @@ impl Leaving {
         }
     }
 
+    /// Keeps the commands on their way alone: one answered, well or not, is taken out.
+    /// For the pages made meanwhile to start from.
+    pub fn on_the_way(&mut self, command: &Command, stage: Stage) {
+        match stage {
+            Stage::Begun => self.stage(command, stage),
+            // Taken out as a failed one is.
+            Stage::Done | Stage::Failed => self.stage(command, Stage::Failed),
+        }
+    }
+
     /// Whether the item `id` has left `run`, or is on its way out.
     pub fn out(&self, run: Run, id: &str) -> bool {
         let Some(commands) = self.0.get(id) else {
@@ -1393,6 +1403,21 @@ mod tests {
         assert!(leaving.out(Run::Inbox, "a"));
         leaving.prune(|_| false);
         assert!(leaving.is_empty());
+    }
+
+    #[test]
+    fn the_commands_on_their_way_are_those_not_answered() {
+        for answer in [Done, Failed] {
+            let mut leaving = Leaving::default();
+            leaving.on_the_way(&command(1, Trash), Begun);
+            leaving.on_the_way(&command(2, Triage), Begun);
+            assert!(leaving.out(Run::Elsewhere, "a"));
+            leaving.on_the_way(&command(1, Trash), answer);
+            assert!(!leaving.out(Run::Elsewhere, "a"));
+            assert!(leaving.out(Run::Inbox, "a"));
+            leaving.on_the_way(&command(2, Triage), answer);
+            assert!(leaving.is_empty());
+        }
     }
 
     #[test]

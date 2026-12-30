@@ -2027,7 +2027,7 @@ impl ViewerPage {
                 *self.animation.borrow_mut() = Some(playing);
             }
             Answer::CouldNotDecode => self.file.set(FileState::CouldNotDecode),
-            Answer::CouldNotFetch => self.file.set(FileState::CouldNotFetch),
+            Answer::CouldNotFetch(failure) => self.file.set(FileState::CouldNotFetch(failure)),
         }
         self.draw();
     }
@@ -2525,10 +2525,9 @@ impl ViewerPage {
                 eprintln!("hoard-gnome: playback failed: {error}");
                 // GstPlay gives every error its own domain; a missing decoder came
                 // before it as `MissingDecoder`.
-                self.file.set(if read_failed {
-                    FileState::CouldNotFetch
-                } else {
-                    FileState::CouldNotPlay
+                self.file.set(match read_failed {
+                    Some(failure) => FileState::CouldNotFetch(failure),
+                    None => FileState::CouldNotPlay,
                 });
                 self.stop_player();
             }

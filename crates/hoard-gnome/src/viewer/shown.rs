@@ -2,6 +2,7 @@
 //! (docs/design/gnome-screens.md, The viewer and States).
 
 use hoard_core::grid::{GridFailure, ItemKind};
+use hoard_core::http::HttpError;
 use hoard_core::shell::Abilities;
 use hoard_core::viewer::{ViewerFile, ViewerItem, ViewerState, ViewerStatus};
 
@@ -21,9 +22,73 @@ pub enum FileState {
     Decoded,
     /// The picture would not decode; this computer has no decoder for the stream.
     CouldNotDecode,
-    CouldNotFetch,
+    /// The file could not be read.
+    CouldNotFetch(FileFailure),
     /// The player failed for another reason than reading its file.
     CouldNotPlay,
+}
+
+/// Why a file could not be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileFailure {
+    /// No connection, a time limit passed or the connection was lost.
+    NoAnswer,
+    DeviceRevoked,
+    NotAllowed,
+    Other,
+}
+
+impl FileFailure {
+    /// Of an answer that is not the file.
+    pub fn of_status(status: u16) -> FileFailure {
+        match status {
+            401 => FileFailure::DeviceRevoked,
+            403 => FileFailure::NotAllowed,
+            _ => FileFailure::Other,
+        }
+    }
+
+    /// Of a request or a body that failed.
+    pub fn of_error(error: &HttpError) -> FileFailure {
+        match error {
+            HttpError::Connect { .. }
+            | HttpError::Timeout { .. }
+            | HttpError::ConnectionLost { .. } => FileFailure::NoAnswer,
+            HttpError::Cancelled
+            | HttpError::Protocol { .. }
+            | HttpError::Unexpected { .. } => FileFailure::Other,
+        }
+    }
+
+    /// The name it has in the details of the source element's error.
+    pub fn name(self) -> &'static str {
+        match self {
+            FileFailure::NoAnswer => "no-answer",
+            FileFailure::DeviceRevoked => "device-revoked",
+            FileFailure::NotAllowed => "not-allowed",
+            FileFailure::Other => "other",
+        }
+    }
+
+    /// The failure of a [`name`](FileFailure::name); an unknown one is `Other`.
+    pub fn of_name(name: &str) -> FileFailure {
+        match name {
+            "no-answer" => FileFailure::NoAnswer,
+            "device-revoked" => FileFailure::DeviceRevoked,
+            "not-allowed" => FileFailure::NotAllowed,
+            _ => FileFailure::Other,
+        }
+    }
+
+    /// The failure in a sentence.
+    fn reason(self) -> &'static str {
+        match self {
+            FileFailure::NoAnswer => strings::grid_no_answer(),
+            FileFailure::DeviceRevoked => strings::grid_device_revoked(),
+            FileFailure::NotAllowed => strings::viewer_not_allowed(),
+            FileFailure::Other => strings::viewer_file_failed(),
+        }
+    }
 }
 
 /// What stands where the media would be.
@@ -149,8 +214,8 @@ pub fn page(state: &ViewerState, file: FileState, count_before: Option<u64>) -> 
             Some(ItemKind::Other) => Page::CantShowImage,
             Some(ItemKind::Video | ItemKind::Audio) => match file {
                 FileState::CouldNotDecode => Page::CantPlay,
-                FileState::CouldNotFetch => Page::Failed {
-                    reason: strings::viewer_file_failed(),
+                FileState::CouldNotFetch(failure) => Page::Failed {
+                    reason: failure.reason(),
                     can_retry: true,
                     fetch: true,
                 },
@@ -163,8 +228,8 @@ pub fn page(state: &ViewerState, file: FileState, count_before: Option<u64>) -> 
             },
             _ => match file {
                 FileState::CouldNotDecode => Page::CantShowImage,
-                FileState::CouldNotFetch => Page::Failed {
-                    reason: strings::viewer_file_failed(),
+                FileState::CouldNotFetch(failure) => Page::Failed {
+                    reason: failure.reason(),
                     can_retry: true,
                     fetch: true,
                 },
@@ -416,15 +481,68 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_fetch_offers_to_fetch_again() {
-        assert_eq!(
-            page(&ready(ItemKind::Animation), FileState::CouldNotFetch, None),
-            Page::Failed {
-                reason: "The file could not be loaded",
-                can_retry: true,
-                fetch: true
+    fn a_failed_fetch_says_why_and_offers_to_fetch_again() {
+        for (failure, reason) in [
+            (FileFailure::NoAnswer, "The library did not answer"),
+            (
+                FileFailure::DeviceRevoked,
+                "This device is no longer allowed in this library",
+            ),
+            (
+                FileFailure::NotAllowed,
+                "This library does not let you see this item",
+            ),
+            (FileFailure::Other, "The file could not be loaded"),
+        ] {
+            for kind in [ItemKind::Animation, ItemKind::Video, ItemKind::Audio] {
+                assert_eq!(
+                    page(&ready(kind), FileState::CouldNotFetch(failure), None),
+                    Page::Failed {
+                        reason,
+                        can_retry: true,
+                        fetch: true
+                    },
+                    "{kind:?}"
+                );
             }
-        );
+        }
+    }
+
+    #[test]
+    fn a_failure_is_told_by_the_status_or_the_error() {
+        assert_eq!(FileFailure::of_status(401), FileFailure::DeviceRevoked);
+        assert_eq!(FileFailure::of_status(403), FileFailure::NotAllowed);
+        for status in [200, 404, 416, 500, 503] {
+            assert_eq!(FileFailure::of_status(status), FileFailure::Other);
+        }
+        let detail = String::new;
+        for error in [
+            HttpError::Connect { detail: detail() },
+            HttpError::Timeout { detail: detail() },
+            HttpError::ConnectionLost { detail: detail() },
+        ] {
+            assert_eq!(FileFailure::of_error(&error), FileFailure::NoAnswer);
+        }
+        for error in [
+            HttpError::Cancelled,
+            HttpError::Protocol { detail: detail() },
+            HttpError::Unexpected { detail: detail() },
+        ] {
+            assert_eq!(FileFailure::of_error(&error), FileFailure::Other);
+        }
+    }
+
+    #[test]
+    fn a_failures_name_reads_back_and_an_unknown_one_is_other() {
+        for failure in [
+            FileFailure::NoAnswer,
+            FileFailure::DeviceRevoked,
+            FileFailure::NotAllowed,
+            FileFailure::Other,
+        ] {
+            assert_eq!(FileFailure::of_name(failure.name()), failure);
+        }
+        assert_eq!(FileFailure::of_name("unheard-of"), FileFailure::Other);
     }
 
     #[test]
@@ -701,7 +819,7 @@ mod tests {
             Page::CantPlay
         );
         assert_eq!(
-            page(&video, FileState::CouldNotFetch, None),
+            page(&video, FileState::CouldNotFetch(FileFailure::Other), None),
             Page::Failed {
                 reason: strings::viewer_file_failed(),
                 can_retry: true,

@@ -29,14 +29,17 @@ use gst_base::subclass::prelude::*;
 use gstreamer as gst;
 use gstreamer_base as gst_base;
 use hoard_core::api::REQUEST_TIMEOUT;
-use hoard_core::http::{Body, HttpClient, HttpHeader, HttpRequest, StreamTimeouts};
+use hoard_core::http::{Body, HttpClient, HttpError, HttpHeader, HttpRequest, StreamTimeouts};
 use hoard_core::runtime::{Core, Task};
+
+use super::shown::FileFailure;
 
 /// The scheme of the element's addresses.
 pub const SCHEME: &str = "hoard";
 
 /// The name of the details of the element's errors: the file could not be read. GstPlay
-/// passes an error's details on, where it does not pass the error's domain.
+/// passes an error's details on, where it does not pass the error's domain. Their field
+/// `reason` is the [`FileFailure`]'s name.
 pub const READ_FAILED: &str = "hoard-read-failed";
 
 /// How far ahead of the open response a read may be and still be read from it, by
@@ -117,7 +120,8 @@ glib::wrapper! {
 enum End {
     /// The server completed the body.
     Finished,
-    Failed(String),
+    /// Why, and the words for the log.
+    Failed(FileFailure, String),
 }
 
 /// The response being read.
@@ -159,7 +163,7 @@ struct Shared {
 enum Unread {
     Flushing,
     Eos,
-    Failed(String),
+    Failed(FileFailure, String),
 }
 
 impl Shared {
@@ -257,21 +261,22 @@ impl Shared {
             match open.end.clone() {
                 None => {}
                 Some(End::Finished) => {
-                    return Err(Unread::Failed(format!(
+                    let text = format!(
                         "the file ended at byte {} of {}",
                         open.offset + open.bytes.len() as u64,
                         source.size
-                    )));
+                    );
+                    return Err(Unread::Failed(FileFailure::Other, text));
                 }
                 // A response that has been open a while may have been dropped by the
                 // server while the player was paused: one more try, from here.
-                Some(End::Failed(_)) if open.served && !reopened => {
+                Some(End::Failed(..)) if open.served && !reopened => {
                     reopened = true;
                     state.open = None;
                     self.open(&mut state, source, offset);
                     continue;
                 }
-                Some(End::Failed(reason)) => return Err(Unread::Failed(reason)),
+                Some(End::Failed(failure, text)) => return Err(Unread::Failed(failure, text)),
             }
             state = self
                 .changed
@@ -330,16 +335,18 @@ async fn read(
     let finish = |end: End| {
         with_open(&shared, generation, |open| open.end = Some(end));
     };
+    let failed = |error: HttpError| End::Failed(FileFailure::of_error(&error), error.to_string());
     let response = match http.open(request, timeouts).await {
         Ok(response) => response,
-        Err(error) => return finish(End::Failed(error.to_string())),
+        Err(error) => return finish(failed(error)),
     };
     let status = response.head.status;
     let mut body = Body::new(response.body);
     // A 200 is the whole file, which is what was asked for only from its start.
     if !(status == 206 || (status == 200 && offset == 0)) {
         body.release();
-        return finish(End::Failed(format!("the server answered {status}")));
+        let text = format!("the server answered {status}");
+        return finish(End::Failed(FileFailure::of_status(status), text));
     }
     // A 206 says where its bytes start; they must be the ones asked for.
     if status == 206
@@ -347,9 +354,8 @@ async fn read(
         && range_start(content_range) != Some(offset)
     {
         body.release();
-        return finish(End::Failed(format!(
-            "the server sent {content_range} for bytes from {offset}"
-        )));
+        let text = format!("the server sent {content_range} for bytes from {offset}");
+        return finish(End::Failed(FileFailure::Other, text));
     }
     loop {
         loop {
@@ -374,7 +380,7 @@ async fn read(
                 }
             }
             Ok(None) => return finish(End::Finished),
-            Err(error) => return finish(End::Failed(error.to_string())),
+            Err(error) => return finish(failed(error)),
         }
     }
 }
@@ -489,13 +495,15 @@ mod imp {
                 }
                 Err(Unread::Flushing) => Err(gst::FlowError::Flushing),
                 Err(Unread::Eos) => Err(gst::FlowError::Eos),
-                Err(Unread::Failed(reason)) => {
+                Err(Unread::Failed(failure, text)) => {
                     gst::element_imp_error!(
                         self,
                         gst::ResourceError::Read,
-                        ("{}", reason),
+                        ("{}", text),
                         ["reading {} bytes at {}", length, offset],
-                        details: gst::Structure::new_empty(READ_FAILED)
+                        details: gst::Structure::builder(READ_FAILED)
+                            .field("reason", failure.name())
+                            .build()
                     );
                     Err(gst::FlowError::Error)
                 }
@@ -563,6 +571,16 @@ mod tests {
         /// The element reading `/file` of a server with `route`, `size` bytes long,
         /// with the request's `headers`; its pad active in pull mode.
         fn new(route: Route, size: u64, headers: Vec<HttpHeader>) -> Fixture {
+            Fixture::reading(None, route, size, headers)
+        }
+
+        /// As [`Fixture::new`], reading `url` in place of the server's `/file`.
+        fn reading(
+            url: Option<&str>,
+            route: Route,
+            size: u64,
+            headers: Vec<HttpHeader>,
+        ) -> Fixture {
             gst::init().unwrap();
             register_element().unwrap();
             let core = Arc::new(Core::new().unwrap());
@@ -571,7 +589,8 @@ mod tests {
                     .unwrap()
                     .unwrap(),
             );
-            let mut request = HttpRequest::new(HttpMethod::Get, server.url("/file"));
+            let url = url.map_or_else(|| server.url("/file"), str::to_owned);
+            let mut request = HttpRequest::new(HttpMethod::Get, url);
             request.headers = headers;
             let registered = register(Source {
                 request,
@@ -663,6 +682,38 @@ mod tests {
         let text = error.error().message().to_owned();
         let details = error.details().map(|details| details.name().to_string());
         (error.error(), text, details)
+    }
+
+    #[test]
+    fn the_read_errors_details_say_why() {
+        let reason = |fixture: &Fixture| {
+            assert_eq!(fixture.pull(0, 4), Err(gst::FlowError::Error));
+            let message = fixture
+                .bus
+                .timed_pop_filtered(
+                    gst::ClockTime::from_nseconds(LIMIT.as_nanos() as u64),
+                    &[gst::MessageType::Error],
+                )
+                .expect("an error is posted");
+            let gst::MessageView::Error(error) = message.view() else {
+                unreachable!("only errors are popped");
+            };
+            let details = error.details().expect("the error has details");
+            assert_eq!(details.name(), READ_FAILED);
+            FileFailure::of_name(details.get::<&str>("reason").expect("a reason"))
+        };
+        for (status, failure) in [
+            (401, FileFailure::DeviceRevoked),
+            (500, FileFailure::Other),
+        ] {
+            let route = Route::new("/file").sized(status, 0).finish();
+            let fixture = Fixture::new(route, 10, Vec::new());
+            assert_eq!(reason(&fixture), failure, "{status}");
+        }
+        // Nothing listens at port 1: the connection is refused.
+        let url = Some("http://127.0.0.1:1/file");
+        let fixture = Fixture::reading(url, file(206), 10, Vec::new());
+        assert_eq!(reason(&fixture), FileFailure::NoAnswer);
     }
 
     #[test]

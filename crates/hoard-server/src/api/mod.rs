@@ -37,7 +37,7 @@ use crate::uploads::Uploads;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::{Method, Uri};
-use hoard_api::ErrorCode;
+use hoard_api::{ErrorCode, SELECTION_BODY};
 use tokio::sync::watch;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::openapi::{ComponentsBuilder, InfoBuilder, OpenApi, OpenApiBuilder};
@@ -198,14 +198,15 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(items::inbox))
         .routes(routes!(items::trash))
         .routes(routes!(items::commit))
-        // Its body alone holds a selection's IDs, so its limit is larger than the others'.
-        .routes(routes!(items::change_items).layer(DefaultBodyLimit::max(items::SELECTION_BODY)))
+        // The bodies that name a selection alone are larger than the others.
+        .routes(routes!(items::change_items).layer(DefaultBodyLimit::max(SELECTION_BODY)))
+        .routes(routes!(items::summarise_items).layer(DefaultBodyLimit::max(SELECTION_BODY)))
         .routes(routes!(items::processing))
         .routes(routes!(items::get, items::change, trash::delete))
         .routes(routes!(items::change_tags))
         .routes(routes!(items::change_fields))
         .routes(routes!(trash::empty))
-        .routes(routes!(trash::delete_items).layer(DefaultBodyLimit::max(items::SELECTION_BODY)))
+        .routes(routes!(trash::delete_items).layer(DefaultBodyLimit::max(SELECTION_BODY)))
         .routes(routes!(media::file))
         .routes(routes!(media::thumbnail))
         .routes(routes!(fields::list, fields::define))
@@ -298,7 +299,8 @@ fn document_base() -> OpenApi {
                             .scheme(HttpAuthScheme::Bearer)
                             .description(Some(
                                 "A paired device's token. Each operation's requirement names \
-                                 the one capability it needs; an empty requirement means \
+                                 the one capability it needs, or alternatives, of which \
+                                 what is asked needs one; an empty requirement means \
                                  anyone may ask. A request over the local socket carries \
                                  no token: it is the library's owner on the local device.",
                             ))

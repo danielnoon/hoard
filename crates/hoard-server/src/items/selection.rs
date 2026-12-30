@@ -1,6 +1,6 @@
 //! A change over many items in one write (docs/design/server.md, "Many items at once"): a
 //! selection resolved to a condition over `items`, the change made where it holds, and
-//! what that did, for the answer and the notices.
+//! what that did, for the answer and the notices; and what a selection has in common.
 //!
 //! What a grid or a search holds is asked of [`super::grid`] and [`crate::search`], whose
 //! ranges are made of the same conditions, so that "everything" cannot come to differ
@@ -10,10 +10,10 @@ use std::fmt;
 
 use hoard_api::{
     ErrorCode, Everything, ItemId, Place, SELECTION_IDS, SearchScope, SearchWithin, Selection,
-    Sort, Within,
+    SelectionSummary, Sort, Within,
 };
 use rusqlite::types::Value;
-use rusqlite::{Connection, Transaction, params_from_iter};
+use rusqlite::{Connection, Transaction, params, params_from_iter};
 
 use super::grid::{self, id_from};
 use super::{Actor, State, places_of};
@@ -21,7 +21,7 @@ use crate::accounts::now;
 use crate::api::ApiFailure;
 use crate::events::{ItemsChange, MOST_NAMED};
 use crate::search::compile::bind;
-use crate::{collections, search};
+use crate::{collections, fields, search, tags};
 
 /// Why a selection was refused, or a change over one failed.
 #[derive(Debug)]
@@ -32,6 +32,24 @@ pub enum Error {
     Search(search::Error),
     /// The smart collection has another query than the one named.
     ResultChanged,
+    /// The Trash, for a caller who may not see it.
+    Trash,
+    /// As an edit of tags refuses.
+    Tags(tags::Error),
+    /// As an edit of fields refuses.
+    Fields(fields::Error),
+}
+
+impl From<tags::Error> for Error {
+    fn from(error: tags::Error) -> Self {
+        Error::Tags(error)
+    }
+}
+
+impl From<fields::Error> for Error {
+    fn from(error: fields::Error) -> Self {
+        Error::Fields(error)
+    }
 }
 
 impl From<super::Error> for Error {
@@ -58,6 +76,9 @@ impl fmt::Display for Error {
             Error::Items(error) => error.fmt(f),
             Error::Search(error) => error.fmt(f),
             Error::ResultChanged => f.write_str("the smart collection has another query by now"),
+            Error::Trash => f.write_str("everything in the Trash needs the triage capability"),
+            Error::Tags(error) => error.fmt(f),
+            Error::Fields(error) => error.fmt(f),
         }
     }
 }
@@ -70,6 +91,9 @@ impl From<Error> for ApiFailure {
             Error::Items(error) => error.into(),
             Error::Search(error) => error.into(),
             Error::ResultChanged => ApiFailure::new(ErrorCode::ResultChanged, error.to_string()),
+            Error::Trash => ApiFailure::new(ErrorCode::Forbidden, error.to_string()),
+            Error::Tags(error) => error.into(),
+            Error::Fields(error) => error.into(),
         }
     }
 }
@@ -87,19 +111,29 @@ pub struct Resolved {
     pub parameters: Vec<Value>,
 }
 
-/// Resolves `of` as `actor` sees it. It only reads, so it serves a read as well as a
-/// write; run it in the transaction of the statement that uses it.
-pub fn resolve(connection: &Connection, of: &Selection, actor: Actor) -> Result<Resolved, Error> {
+/// Resolves `of` as `actor` sees it, trashed items only when `may_triage`: everything in
+/// the Trash is refused otherwise. It only reads, so it serves a read as well as a write;
+/// run it in the transaction of the statement that uses it.
+pub fn resolve(
+    connection: &Connection,
+    of: &Selection,
+    actor: Actor,
+    may_triage: bool,
+) -> Result<Resolved, Error> {
     let mut parameters = Vec::new();
     let condition = match of {
         Selection::Items(items) => {
             let mut condition = format!("items.id IN {}", list("items", items, &mut parameters)?);
-            if !actor.sees_sensitive {
-                condition.push_str(" AND items.sensitive = 0");
-            }
+            condition.push_str(seen(actor, may_triage));
             condition
         }
         Selection::All(all) => {
+            let trash = Within::Place {
+                place: Place::Trash,
+            };
+            if all.r#in == trash && !may_triage {
+                return Err(Error::Trash);
+            }
             let mut condition = everything(connection, all, actor, &mut parameters)?;
             if !all.except.is_empty() {
                 let except = list("except", &all.except, &mut parameters)?;
@@ -112,6 +146,16 @@ pub fn resolve(connection: &Connection, of: &Selection, actor: Actor) -> Result<
         condition,
         parameters,
     })
+}
+
+/// What narrows a condition over `items` to those `actor` sees.
+fn seen(actor: Actor, may_triage: bool) -> &'static str {
+    match (actor.sees_sensitive, may_triage) {
+        (true, true) => "",
+        (false, true) => " AND items.sensitive = 0",
+        (true, false) => " AND items.trashed_at IS NULL",
+        (false, false) => " AND items.sensitive = 0 AND items.trashed_at IS NULL",
+    }
 }
 
 /// The set of `ids`, bound as one JSON array of their hex digits.
@@ -296,6 +340,167 @@ fn change_sql(selection: Resolved, change: Change, actor: Actor, at: i64) -> (St
     (sql, parameters)
 }
 
+/// The items an edit over a selection changes, read once, before it writes anything: what
+/// it writes (a tag, a value, the changed date) may be what its selection's condition
+/// reads. They are the rows of `temp.edited`, by which the edit then writes, until
+/// [`Edited::changed`] ends it; a write that fails takes the table back with it.
+pub(crate) struct Edited<'t> {
+    tx: &'t Transaction<'t>,
+    actor: Actor,
+    /// The moment of the edit.
+    pub at: i64,
+    /// How many items it changes.
+    pub count: usize,
+    /// The most items its answer names.
+    pub limit: usize,
+}
+
+/// SQL of the value of [`Edited::named`] for the row of `items`. A join would have SQLite
+/// go through every item.
+pub(crate) const OWN_VALUE: &str =
+    "(SELECT edited.value FROM temp.edited WHERE edited.id = items.id)";
+
+impl<'t> Edited<'t> {
+    fn begin(tx: &'t Transaction<'t>, actor: Actor, limit: usize) -> rusqlite::Result<Self> {
+        tx.execute_batch(
+            "CREATE TEMP TABLE edited (id BLOB PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID",
+        )?;
+        Ok(Edited {
+            tx,
+            actor,
+            at: now(),
+            count: 0,
+            limit,
+        })
+    }
+
+    /// Those of `selection` for which the condition `differs` writes, binding its values,
+    /// holds. An answer names at most `limit` of them.
+    pub fn of(
+        tx: &'t Transaction<'t>,
+        selection: Resolved,
+        actor: Actor,
+        limit: usize,
+        differs: impl FnOnce(&mut Vec<Value>) -> String,
+    ) -> rusqlite::Result<Self> {
+        let mut edited = Edited::begin(tx, actor, limit)?;
+        let Resolved {
+            condition,
+            mut parameters,
+        } = selection;
+        let differs = differs(&mut parameters);
+        edited.count = tx.execute(
+            &format!(
+                "INSERT INTO temp.edited (id) \
+                 SELECT items.id FROM items WHERE {condition} AND {differs}"
+            ),
+            params_from_iter(&parameters),
+        )?;
+        Ok(edited)
+    }
+
+    /// Those of the items named with a value each, in `edited.value`, that `actor` sees
+    /// and where `held`, over `items`, is another. No item is named twice.
+    pub fn named(
+        tx: &'t Transaction<'t>,
+        named: &[(Value, &[ItemId])],
+        actor: Actor,
+        may_triage: bool,
+        held: &str,
+    ) -> rusqlite::Result<Self> {
+        let mut edited = Edited::begin(tx, actor, SELECTION_IDS)?;
+        let mut insert = tx.prepare("INSERT INTO temp.edited (id, value) VALUES (?1, ?2)")?;
+        for (value, items) in named {
+            for item in *items {
+                edited.count += insert.execute(params![item.as_bytes().as_slice(), value])?;
+            }
+        }
+        drop(insert);
+        let seen = seen(actor, may_triage);
+        edited.count -= tx.execute(
+            &format!(
+                "DELETE FROM temp.edited WHERE NOT EXISTS (SELECT 1 FROM items \
+                 WHERE items.id = edited.id AND {held} IS NOT edited.value{seen})"
+            ),
+            [],
+        )?;
+        Ok(edited)
+    }
+
+    /// Ends the edit: sets the items' changed date and changed by, and with them `set`,
+    /// assignments that each end in a comma, given what binds their values.
+    pub fn changed(self, set: impl FnOnce(&mut Vec<Value>) -> String) -> rusqlite::Result<Changed> {
+        let (sql, parameters) = self.changed_sql(set);
+        let mut changed = Changed::new(self.limit);
+        let mut statement = self.tx.prepare(&sql)?;
+        let mut rows = statement.query(params_from_iter(&parameters))?;
+        while let Some(row) = rows.next()? {
+            let state = State {
+                inbox: row.get(1)?,
+                sensitive: row.get(2)?,
+                trashed_at: row.get(3)?,
+                processing: row.get(4)?,
+            };
+            changed.add(id_from(row, 0)?, &state, &state);
+        }
+        drop(rows);
+        drop(statement);
+        self.tx.execute_batch("DROP TABLE temp.edited")?;
+        Ok(changed)
+    }
+
+    fn changed_sql(&self, set: impl FnOnce(&mut Vec<Value>) -> String) -> (String, Vec<Value>) {
+        let mut parameters = vec![self.at.into(), self.actor.user.into()];
+        let set = set(&mut parameters);
+        let sql = format!(
+            "UPDATE items SET {set}changed_at = ?1, changed_by = ?2 \
+             WHERE id IN (SELECT id FROM temp.edited) \
+             RETURNING id, inbox, sensitive, trashed_at, processing"
+        );
+        (sql, parameters)
+    }
+}
+
+/// What the items of `selection` have in common. It reads by the selection's condition
+/// more than once, so run it in one transaction, as `Database::read` does.
+pub fn summarise(
+    connection: &Connection,
+    selection: &Resolved,
+) -> rusqlite::Result<SelectionSummary> {
+    let Resolved {
+        condition,
+        parameters,
+    } = selection;
+    let (count, first, built_in) = connection.query_row(
+        &format!(
+            "SELECT count(*), min(items.id), {} FROM items WHERE {condition}",
+            fields::built_in_spreads()
+        ),
+        params_from_iter(parameters),
+        |row| {
+            let count: i64 = row.get(0)?;
+            let first = (count > 0).then(|| id_from(row, 1)).transpose()?;
+            Ok((count, first, fields::built_in_summary(row, 2, count)?))
+        },
+    )?;
+    let selected = format!(
+        "WITH selected (id) AS MATERIALIZED (SELECT items.id FROM items WHERE {condition})"
+    );
+    let mut fields = built_in;
+    fields.extend(fields::custom_summary(
+        connection, &selected, parameters, count,
+    )?);
+    let tags = match first {
+        Some(first) => tags::on_all(connection, &selected, parameters, count, first)?,
+        None => vec![],
+    };
+    Ok(SelectionSummary {
+        count: count.unsigned_abs(),
+        tags,
+        fields,
+    })
+}
+
 /// What a change over a selection did, gathered item by item.
 #[derive(Clone, Debug)]
 pub struct Changed {
@@ -430,7 +635,7 @@ mod tests {
 
     /// The items of the selection, read by its condition alone.
     fn held(db: &Connection, of: &Selection, actor: Actor) -> Result<BTreeSet<ItemId>, Error> {
-        let resolved = resolve(db, of, actor)?;
+        let resolved = resolve(db, of, actor, true)?;
         let mut statement = db
             .prepare(&format!(
                 "SELECT items.id FROM items WHERE {}",
@@ -666,7 +871,7 @@ mod tests {
         let whole = held(&db, &everything, SEES).unwrap();
         for (limit, named) in [(whole.len(), true), (whole.len() - 1, false)] {
             let tx = db.transaction().unwrap();
-            let resolved = resolve(&tx, &everything, SEES).unwrap();
+            let resolved = resolve(&tx, &everything, SEES, true).unwrap();
             let changed =
                 change_state_naming(&tx, resolved, Change::Trashed(true), SEES, limit).unwrap();
             assert_eq!(changed.count, whole.len() as u64);
@@ -676,6 +881,77 @@ mod tests {
             );
             tx.rollback().unwrap();
         }
+    }
+
+    /// No role edits without `triage`, so what one who may not triage reaches is checked
+    /// here and not through the API.
+    #[test]
+    fn the_trash_is_only_for_who_may_triage() {
+        let db = filled();
+        let trash = all(
+            Within::Place {
+                place: Place::Trash,
+            },
+            None,
+            1_000,
+        );
+        assert!(matches!(
+            resolve(&db, &trash, SEES, false),
+            Err(Error::Trash)
+        ));
+        // Items 1 to 5: the fourth is trashed, the fifth sensitive.
+        let id = |n: u128| ItemId::from_bytes(n.to_be_bytes());
+        let of = Selection::Items((1..=5).map(id).collect());
+        for (actor, may_triage, expected) in [
+            (SEES, true, vec![1, 2, 3, 4, 5]),
+            (SEES, false, vec![1, 2, 3, 5]),
+            (BLIND, true, vec![1, 2, 3, 4]),
+            (BLIND, false, vec![1, 2, 3]),
+        ] {
+            let resolved = resolve(&db, &of, actor, may_triage).unwrap();
+            let summary = summarise(&db, &resolved).unwrap();
+            assert_eq!(summary.count, expected.len() as u64);
+            let restore = hoard_api::FieldRestore {
+                key: "rating".into(),
+                was: vec![hoard_api::FieldWas {
+                    value: Some(hoard_api::FieldValue::Integer(2)),
+                    items: (1..=5).map(id).collect(),
+                }],
+            };
+            let tx = db.unchecked_transaction().unwrap();
+            let changed = fields::restore_over(&tx, &restore, actor, may_triage).unwrap();
+            assert_eq!(
+                changed.ids.unwrap().into_iter().collect::<BTreeSet<_>>(),
+                expected.into_iter().map(id).collect()
+            );
+        }
+    }
+
+    /// An edit writes by the items it read, each looked up by its key.
+    #[test]
+    fn an_edit_writes_by_the_items_it_read() {
+        let db = filled();
+        let tx = db.unchecked_transaction().unwrap();
+        let of = Selection::Items(vec![ItemId::from_bytes([1; 16])]);
+        let resolved = resolve(&tx, &of, SEES, true).unwrap();
+        let edited = Edited::of(&tx, resolved, SEES, 1, |_| "1".into()).unwrap();
+        let (sql, parameters) = edited.changed_sql(|_| format!("rating = {OWN_VALUE}, "));
+        let plan: Vec<String> = tx
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap()
+            .query_map(params_from_iter(&parameters), |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan.iter()
+                .any(|line| line.starts_with("SEARCH items USING INDEX")),
+            "{plan:?}"
+        );
+        // The next edit of the connection has a table of its own.
+        edited.changed(|_| String::new()).unwrap();
+        let resolved = resolve(&tx, &of, SEES, true).unwrap();
+        Edited::of(&tx, resolved, SEES, 1, |_| "1".into()).unwrap();
     }
 
     /// A change of named items looks each up by its key, however many the library holds.
@@ -692,7 +968,7 @@ mod tests {
                 Change::Trashed(true),
                 Change::Trashed(false),
             ] {
-                let resolved = resolve(&db, &of, actor).unwrap();
+                let resolved = resolve(&db, &of, actor, true).unwrap();
                 let (sql, parameters) = change_sql(resolved, change, actor, 1);
                 let plan: Vec<String> = db
                     .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))

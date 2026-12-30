@@ -506,6 +506,17 @@ pub struct ItemStateChange {
 /// The most items a [`Selection`] names one by one, in `items` or in `except`.
 pub const SELECTION_IDS: usize = 100_000;
 
+/// The most bytes of JSON the values a [`FieldEdit`] replaced take in its answer
+/// ([`ItemsChanged::was`]): a change that replaced more answers none, so that whatever it
+/// answers can be sent back as a [`FieldRestore`].
+pub const SELECTION_WAS: usize = 16 * 1024 * 1024;
+
+/// The largest body a request that names a [`Selection`] may have: a [`FieldRestore`] of
+/// [`SELECTION_WAS`] bytes as the library wrote it, with as much again for a client that
+/// writes its JSON at more length, and room for the rest of the body. [`SELECTION_IDS`] IDs,
+/// 39 bytes each, take less.
+pub const SELECTION_BODY: usize = 2 * SELECTION_WAS + 64 * 1024;
+
 /// The items a request acts on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -572,10 +583,12 @@ pub struct SearchWithin {
 }
 
 /// What `PATCH /api/items` changes: `of`, the items, and exactly one change.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SelectionChange {
-    pub of: Selection,
+    /// The items; required with every change but `restore`, which names its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<Selection>,
     /// Put the items in the Inbox, or take them out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inbox: Option<bool>,
@@ -585,16 +598,122 @@ pub struct SelectionChange {
     /// Move the items to the Trash, or restore them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trashed: Option<bool>,
+    /// Give the items a tag. A name no tag has makes a tag at the root, which also needs
+    /// `create_tags_and_collections`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_tag: Option<TagChoice>,
+    /// Take a tag off the items that carry it themselves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_tag: Option<TagId>,
+    /// Set or clear a field of the items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<FieldEdit>,
+    /// Put back the values a `field` change replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore: Option<FieldRestore>,
+}
+
+/// A field to set, or clear, on every item of a selection.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FieldEdit {
+    /// A built-in key from [`EDITABLE_KEYS`] but `title` and `description`, or a custom
+    /// field's.
+    pub key: String,
+    /// The value; null clears the field.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
+    pub value: Option<FieldValue>,
+}
+
+/// What a [`FieldEdit`] answered it replaced, to put back.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FieldRestore {
+    /// The key the field was edited by.
+    pub key: String,
+    /// The values and the items to put each on: together at most 100,000 items
+    /// ([`SELECTION_IDS`]), none of them named twice.
+    pub was: Vec<FieldWas>,
+}
+
+/// A value of a field and the items that held it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FieldWas {
+    /// The value; null for none.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
+    pub value: Option<FieldValue>,
+    pub items: Vec<ItemId>,
 }
 
 /// What a change over a selection did.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct ItemsChanged {
     /// How many items it changed: those that were not already as asked.
     pub count: u64,
     /// Those items, in no promised order, so that the opposite change over them undoes
     /// this one; null when they are more than 100,000 ([`SELECTION_IDS`]).
     pub changed: Option<Vec<ItemId>>,
+    /// The tag `add_tag` gave; left out of the answer to any other change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<TagRef>,
+    /// The values `field` replaced, one entry for each value that was held, naming between
+    /// them exactly the items of `changed`, to be sent back as `restore`; null when they
+    /// are too many or too long for that ([`SELECTION_WAS`]). Left out of the answer to any
+    /// other change.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<Vec<FieldWas>>)]
+    pub was: Option<Option<Vec<FieldWas>>>,
+}
+
+/// What `POST /api/items/summary` asks about.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SummaryRequest {
+    pub of: Selection,
+}
+
+/// What the items of a selection have in common.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct SelectionSummary {
+    /// How many items of the selection the caller sees.
+    pub count: u64,
+    /// The tags every one of them carries itself, by lowercase name.
+    pub tags: Vec<TagRef>,
+    /// Every field an edit over a selection takes: `rating`, `artist`, `album`, `source`
+    /// and `date`, then the custom fields in the order `GET /api/fields` gives.
+    pub fields: Vec<SummaryField>,
+}
+
+/// What the items of a selection hold in one field.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct SummaryField {
+    pub key: String,
+    pub held: Held,
+    /// The value every item holds; left out unless `held` is `same`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<FieldValue>,
+}
+
+/// Whether the items of a selection hold one value in a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Held {
+    /// No item has a value.
+    None,
+    /// Every item has the same value.
+    Same,
+    /// The items differ, one that has no value from one that has.
+    Mixed,
+    /// An answer this build does not know; a newer server sent it. Never sent by a server.
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 /// A tag's ID. Never given again once the tag is gone.
@@ -2425,10 +2544,9 @@ mod tests {
     fn a_selection_change_wire_forms() {
         let id = ItemId::new_v7(1_000, [0; 10]);
         let change = |of| SelectionChange {
-            of,
+            of: Some(of),
             inbox: Some(false),
-            sensitive: None,
-            trashed: None,
+            ..SelectionChange::default()
         };
         let everything = |within| {
             change(Selection::All(Everything {
@@ -2498,8 +2616,16 @@ mod tests {
             );
         }
         for bad in [
-            json!({"inbox": true}),
             json!({"of": {"items": []}, "title": "x"}),
+            json!({"of": {"items": []}, "field": {"key": "rating"}}),
+            json!({"of": {"items": []}, "field": {"value": 1}}),
+            json!({"of": {"items": []}, "field": {"key": "rating", "value": [1]}}),
+            json!({"of": {"items": []}, "field": {"key": "rating", "value": 1, "x": 1}}),
+            json!({"restore": {"key": "rating"}}),
+            json!({"restore": {"key": "rating", "was": [{"items": []}]}}),
+            json!({"restore": {"key": "rating", "was": [{"value": 1}]}}),
+            json!({"restore": {"key": "rating", "was": [], "x": 1}}),
+            json!({"restore": {"key": "rating", "was": [{"value": 1, "items": [], "x": 1}]}}),
             json!({"of": {}, "inbox": true}),
             json!({"of": {"some": []}, "inbox": true}),
             json!({"of": {"items": [], "x": 1}, "inbox": true}),
@@ -2525,6 +2651,107 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_over_a_selection_wire_forms() {
+        let id = ItemId::new_v7(1_000, [0; 10]);
+        let of = || Some(Selection::Items(vec![id]));
+        let was = || {
+            vec![
+                FieldWas {
+                    value: None,
+                    items: vec![id],
+                },
+                FieldWas {
+                    value: Some(FieldValue::Number(3.0)),
+                    items: vec![],
+                },
+            ]
+        };
+        let was_json = json!([{"value": null, "items": [id]}, {"value": 3.0, "items": []}]);
+        for (value, json) in [
+            (
+                SelectionChange {
+                    of: of(),
+                    add_tag: Some(TagChoice::Name("cat".into())),
+                    ..SelectionChange::default()
+                },
+                json!({"of": {"items": [id]}, "add_tag": "cat"}),
+            ),
+            (
+                SelectionChange {
+                    of: of(),
+                    remove_tag: Some(TagId(3)),
+                    ..SelectionChange::default()
+                },
+                json!({"of": {"items": [id]}, "remove_tag": 3}),
+            ),
+            (
+                SelectionChange {
+                    of: of(),
+                    field: Some(FieldEdit {
+                        key: "rating".into(),
+                        value: None,
+                    }),
+                    ..SelectionChange::default()
+                },
+                json!({"of": {"items": [id]}, "field": {"key": "rating", "value": null}}),
+            ),
+            (
+                SelectionChange {
+                    restore: Some(FieldRestore {
+                        key: "n".into(),
+                        was: was(),
+                    }),
+                    ..SelectionChange::default()
+                },
+                json!({"restore": {"key": "n", "was": was_json}}),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&value).unwrap(), json);
+            assert_eq!(
+                serde_json::from_value::<SelectionChange>(json).unwrap(),
+                value
+            );
+        }
+        // Values that were not sent back are null, and those of no field are not there.
+        for (was, json) in [
+            (None, json!({"count": 0, "changed": []})),
+            (Some(None), json!({"count": 0, "changed": [], "was": null})),
+            (
+                Some(Some(was())),
+                json!({"count": 0, "changed": [], "was": was_json}),
+            ),
+        ] {
+            let answer = ItemsChanged {
+                count: 0,
+                changed: Some(vec![]),
+                tag: None,
+                was,
+            };
+            assert_eq!(serde_json::to_value(&answer).unwrap(), json);
+            assert_eq!(
+                serde_json::from_value::<ItemsChanged>(json).unwrap(),
+                answer
+            );
+        }
+    }
+
+    /// An undo sends back the number it was answered, so reading one may not move it.
+    #[test]
+    fn a_number_reads_back_exactly() {
+        let mut bits = 0x9e37_79b9_7f4a_7c15_u64;
+        for _ in 0..10_000 {
+            bits = bits.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+            let number = f64::from_bits(bits);
+            if !number.is_finite() {
+                continue;
+            }
+            let written = serde_json::to_string(&FieldValue::Number(number)).unwrap();
+            let read = serde_json::from_str(&written).unwrap();
+            assert_eq!(FieldValue::Number(number), read, "{written}");
+        }
+    }
+
+    #[test]
     fn a_change_of_more_items_than_an_answer_names_says_null() {
         let id = ItemId::new_v7(1_000, [0; 10]);
         for (changed, json) in [
@@ -2537,6 +2764,8 @@ mod tests {
             let answer = ItemsChanged {
                 count: 100_001,
                 changed,
+                tag: None,
+                was: None,
             };
             assert_eq!(serde_json::to_value(&answer).unwrap(), json);
             assert_eq!(

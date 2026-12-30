@@ -93,7 +93,7 @@ pub async fn delete_items(
     let job = state
         .database
         .write(move |tx| {
-            let resolved = selection::resolve(tx, &body.of, actor)?;
+            let resolved = selection::resolve(tx, &body.of, actor, true)?;
             let job = Purge {
                 until: crate::accounts::now(),
                 device: Some(device),

@@ -103,8 +103,9 @@ in common.
 
 ## State
 
-Approved by the owner, 2026-12-29 (ahead of its turn).
+Approved by the owner, 2026-12-29 (ahead of its turn). Steps 1 to 7 are built, with their tests
+through the API in `tests/selection.rs`.
 
 ## Next step
 
-Step 1 of the plan.
+The unit tests of step 9, then step 8, the measurement and step 10.

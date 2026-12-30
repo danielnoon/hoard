@@ -8,15 +8,19 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 
 use hoard_api::{
-    BUILT_IN_KEYS, Choice, ChoiceId, EDITABLE_KEYS, ErrorCode, Field, FieldChange, FieldId,
-    FieldType, FieldValue, ItemField, ItemFieldsChange, ItemId, NewField, QUERY_KEYWORDS,
+    BUILT_IN_KEYS, Choice, ChoiceId, EDITABLE_KEYS, ErrorCode, Field, FieldChange, FieldEdit,
+    FieldId, FieldRestore, FieldType, FieldValue, FieldWas, Held, ItemField, ItemFieldsChange,
+    ItemId, NewField, QUERY_KEYWORDS, SELECTION_IDS, SELECTION_WAS, SummaryField,
 };
 use rusqlite::types::Value;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params, params_from_iter};
 
 use crate::api::ApiFailure;
+use crate::items::grid::id_from;
+use crate::items::selection::{Changed, Edited, OWN_VALUE, Resolved};
 use crate::items::{self, Actor};
 use crate::names::{Invalid as InvalidName, fold, valid_name};
+use crate::search::compile::bind;
 
 /// The longest key of a field, in characters.
 pub const MAX_KEY_CHARS: usize = 64;
@@ -795,6 +799,351 @@ pub fn change_item(
         )?;
     }
     Ok(changed)
+}
+
+/// The built-in fields an edit over a selection takes, in the order a summary answers
+/// them: those that are edited by hand but the title and the description
+/// (docs/decisions/0123-title-and-description-are-not-edited-over-a-selection.md).
+const OVER_SELECTION: [&str; 5] = ["rating", "artist", "album", "source", "date"];
+
+/// The field `key` names in an edit over a selection.
+fn over_selection(connection: &Connection, key: &str) -> Result<Target, Error> {
+    let mut named = by_keys(connection, &BTreeSet::from([fold(key)]))?;
+    match resolve(&mut named, key)? {
+        Target::BuiltIn(built_in) if !OVER_SELECTION.contains(&built_in) => Err(Error::Invalid(
+            format!("`{built_in}` is not edited over a selection"),
+        )),
+        target => Ok(target),
+    }
+}
+
+/// The column of `item_fields` a type's values are in.
+fn value_column(kind: FieldType) -> &'static str {
+    match kind {
+        FieldType::Number => "number_value",
+        FieldType::Date | FieldType::YesNo => "integer_value",
+        FieldType::Choice => "choice_id",
+        _ => "text_value",
+    }
+}
+
+impl Target {
+    /// SQL of what the row of `items` holds for the field, null for no value.
+    fn held(&self) -> String {
+        match self {
+            Target::BuiltIn(key) => format!("items.{}", built_in_column(key)),
+            Target::Custom(field) => format!(
+                "(SELECT {} FROM item_fields \
+                 WHERE item_fields.item_id = items.id AND item_fields.field_id = {})",
+                value_column(field.r#type),
+                field.id.0
+            ),
+        }
+    }
+
+    /// `value` as it is stored, null for none, checked as an edit of one item checks it.
+    fn stored(&self, connection: &Connection, value: Option<&FieldValue>) -> Result<Value, Error> {
+        let Some(value) = value else {
+            return Ok(Value::Null);
+        };
+        match self {
+            Target::BuiltIn(key) => built_in_value(key, value),
+            Target::Custom(field) => Ok(match custom_value(connection, field, value)? {
+                None => Value::Null,
+                Some(Stored::Text(text)) => Value::Text(text),
+                Some(Stored::Number(number)) => Value::Real(number),
+                Some(Stored::Integer(integer) | Stored::Choice(integer)) => Value::Integer(integer),
+            }),
+        }
+    }
+
+    /// [`Target::stored`] of a value that was held. An album may be longer than one given
+    /// today: migration `0020-item-album` made some of custom text values.
+    fn stored_again(
+        &self,
+        connection: &Connection,
+        value: Option<&FieldValue>,
+    ) -> Result<Value, Error> {
+        match (self, value) {
+            (Target::BuiltIn(key @ "album"), Some(FieldValue::Text(text)))
+                if text.chars().count() > MAX_LINE_CHARS && !text.trim().is_empty() =>
+            {
+                bounded(key, text, MAX_TEXT_CHARS)?;
+                Ok(Value::Text(text.clone()))
+            }
+            _ => self.stored(connection, value),
+        }
+    }
+
+    /// A stored value as [`of_item`] answers it.
+    fn shown(&self, stored: Value) -> Option<FieldValue> {
+        match (self, stored) {
+            (Target::Custom(field), Value::Integer(choice))
+                if field.r#type == FieldType::Choice =>
+            {
+                // The foreign key holds every choice in use.
+                let choice = field.choices.iter().find(|have| have.id.0 == choice)?;
+                Some(FieldValue::Text(choice.name.clone()))
+            }
+            (Target::Custom(field), Value::Integer(yes)) if field.r#type == FieldType::YesNo => {
+                Some(FieldValue::Bool(yes != 0))
+            }
+            (_, Value::Integer(integer)) => Some(FieldValue::Integer(integer)),
+            (_, Value::Real(number)) => Some(FieldValue::Number(number)),
+            (_, Value::Text(text)) => Some(FieldValue::Text(text)),
+            (_, Value::Null | Value::Blob(_)) => None,
+        }
+    }
+}
+
+/// Sets the field, or clears it, on every item of the selection whose value is another.
+/// Answers what that changed, and the values it replaced unless they cannot be sent back.
+pub fn set_over(
+    tx: &Transaction<'_>,
+    selection: Resolved,
+    edit: &FieldEdit,
+    actor: Actor,
+) -> Result<(Changed, Option<Vec<FieldWas>>), Error> {
+    set_over_within(tx, selection, edit, actor, SELECTION_IDS, SELECTION_WAS)
+}
+
+/// [`set_over`], its answer naming at most `limit` items and its replaced values taking at
+/// most `weight` bytes as JSON.
+fn set_over_within(
+    tx: &Transaction<'_>,
+    selection: Resolved,
+    edit: &FieldEdit,
+    actor: Actor,
+    limit: usize,
+    weight: usize,
+) -> Result<(Changed, Option<Vec<FieldWas>>), Error> {
+    let target = over_selection(tx, &edit.key)?;
+    let value = target.stored(tx, edit.value.as_ref())?;
+    let edited = Edited::of(tx, selection, actor, limit, |parameters| {
+        let value = bind(parameters, value.clone());
+        format!("{} IS NOT {value}", target.held())
+    })?;
+    let was = if edited.count > limit {
+        None
+    } else {
+        replaced(tx, &target, weight)?
+    };
+    let changed = write_over(tx, &target, edited, Some(value))?;
+    Ok((changed, was))
+}
+
+/// Puts back the values a [`set_over`] answered, on every item named that `actor` sees and
+/// that holds another, trashed ones only when `may_triage`.
+pub fn restore_over(
+    tx: &Transaction<'_>,
+    restore: &FieldRestore,
+    actor: Actor,
+    may_triage: bool,
+) -> Result<Changed, Error> {
+    let mut items = HashSet::new();
+    for item in restore.was.iter().flat_map(|was| &was.items) {
+        if !items.insert(item) {
+            return Err(Error::Invalid(format!("the item {item} is named twice")));
+        }
+        if items.len() > SELECTION_IDS {
+            return Err(Error::Invalid(format!(
+                "was names at most {SELECTION_IDS} items"
+            )));
+        }
+    }
+    let target = over_selection(tx, &restore.key)?;
+    let named = restore
+        .was
+        .iter()
+        .map(|was| {
+            let value = target.stored_again(tx, was.value.as_ref())?;
+            Ok((value, was.items.as_slice()))
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    let edited = Edited::named(tx, &named, actor, may_triage, &target.held())?;
+    Ok(write_over(tx, &target, edited, None)?)
+}
+
+/// What the edited items hold for the field, one entry for each value; `None` when that
+/// takes more than `weight` bytes as JSON.
+fn replaced(
+    tx: &Transaction<'_>,
+    target: &Target,
+    weight: usize,
+) -> rusqlite::Result<Option<Vec<FieldWas>>> {
+    // What an entry and an ID take beside the value and the ID itself, commas included.
+    const ENTRY: usize = r#"{"value":,"items":[]},"#.len();
+    const ID: usize = r#""00000000-0000-7000-8000-000000000000","#.len();
+    let mut was: Vec<FieldWas> = Vec::new();
+    // Where in `was` a value is, by its JSON.
+    let mut entries: HashMap<String, usize> = HashMap::new();
+    let mut taken = "[]".len();
+    let mut statement = tx.prepare(&format!(
+        "SELECT items.id, {} FROM temp.edited CROSS JOIN items ON items.id = edited.id",
+        target.held()
+    ))?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let value = target.shown(row.get(1)?);
+        let written = serde_json::to_string(&value).expect("a value is written as JSON");
+        let next = was.len();
+        taken += ID;
+        let entry = *entries.entry(written).or_insert_with_key(|written| {
+            taken += ENTRY + written.len();
+            was.push(FieldWas {
+                value,
+                items: Vec::new(),
+            });
+            next
+        });
+        if taken > weight {
+            return Ok(None);
+        }
+        was[entry].items.push(id_from(row, 0)?);
+    }
+    Ok(Some(was))
+}
+
+/// Writes the field of the edited items, `value` on every one or its own in
+/// `edited.value` on each, and ends the edit.
+fn write_over(
+    tx: &Transaction<'_>,
+    target: &Target,
+    edited: Edited<'_>,
+    value: Option<Value>,
+) -> rusqlite::Result<Changed> {
+    let new = |parameters: &mut Vec<Value>, own: &str| match value {
+        Some(value) => bind(parameters, value),
+        None => own.to_owned(),
+    };
+    let field = match target {
+        Target::BuiltIn(key) => {
+            let column = built_in_column(key);
+            return edited
+                .changed(|parameters| format!("{column} = {}, ", new(parameters, OWN_VALUE)));
+        }
+        Target::Custom(field) => field,
+    };
+    let mut parameters = vec![field.id.0.into()];
+    let new = new(&mut parameters, "edited.value");
+    let column = value_column(field.r#type);
+    tx.execute(
+        &format!(
+            "DELETE FROM item_fields WHERE field_id = ?1 \
+             AND item_id IN (SELECT id FROM temp.edited WHERE {new} IS NULL)"
+        ),
+        params_from_iter(&parameters),
+    )?;
+    tx.execute(
+        &format!(
+            "INSERT INTO item_fields (item_id, field_id, {column}) \
+             SELECT id, ?1, {new} FROM temp.edited WHERE {new} IS NOT NULL \
+             ON CONFLICT (item_id, field_id) DO UPDATE SET {column} = excluded.{column}"
+        ),
+        params_from_iter(&parameters),
+    )?;
+    edited.changed(|_| String::new())
+}
+
+/// What [`built_in_summary`] reads of a selection's rows of `items`: for each built-in
+/// field of a summary, how many hold a value, the least and the greatest.
+pub(crate) fn built_in_spreads() -> String {
+    OVER_SELECTION
+        .map(|key| {
+            let column = built_in_column(key);
+            format!("count(items.{column}), min(items.{column}), max(items.{column})")
+        })
+        .join(", ")
+}
+
+/// The built-in fields of a summary of `count` items, from the columns of `row` from
+/// `first` on, which are [`built_in_spreads`].
+pub(crate) fn built_in_summary(
+    row: &Row<'_>,
+    first: usize,
+    count: i64,
+) -> rusqlite::Result<Vec<SummaryField>> {
+    OVER_SELECTION
+        .into_iter()
+        .enumerate()
+        .map(|(index, key)| {
+            let spread = Spread::from(row, first + 3 * index)?;
+            Ok(spread.summary(key, &Target::BuiltIn(key), count))
+        })
+        .collect()
+}
+
+/// The custom fields of a summary of the `count` items of `selected`, a `WITH` clause that
+/// makes the table of that name, binding `parameters`; in the order of [`list`].
+pub(crate) fn custom_summary(
+    connection: &Connection,
+    selected: &str,
+    parameters: &[Value],
+    count: i64,
+) -> rusqlite::Result<Vec<SummaryField>> {
+    // A row has one value column set, so the others do not hide it.
+    let value = "coalesce(text_value, number_value, integer_value, choice_id)";
+    let mut spreads: HashMap<i64, Spread> = connection
+        .prepare(&format!(
+            "{selected} SELECT field_id, count(*), min({value}), max({value}) \
+             FROM selected CROSS JOIN item_fields ON item_fields.item_id = selected.id \
+             GROUP BY field_id"
+        ))?
+        .query_map(params_from_iter(parameters), |row| {
+            Ok((row.get(0)?, Spread::from(row, 1)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(list(connection)?
+        .into_iter()
+        .map(|field| {
+            let spread = spreads.remove(&field.id.0).unwrap_or_default();
+            let key = field.key.clone();
+            spread.summary(&key, &Target::Custom(field), count)
+        })
+        .collect())
+}
+
+/// How the values of one field lie over the items of a selection.
+struct Spread {
+    /// How many items have a value.
+    held: i64,
+    least: Value,
+    greatest: Value,
+}
+
+impl Default for Spread {
+    fn default() -> Self {
+        Spread {
+            held: 0,
+            least: Value::Null,
+            greatest: Value::Null,
+        }
+    }
+}
+
+impl Spread {
+    fn from(row: &Row<'_>, first: usize) -> rusqlite::Result<Spread> {
+        Ok(Spread {
+            held: row.get(first)?,
+            least: row.get(first + 1)?,
+            greatest: row.get(first + 2)?,
+        })
+    }
+
+    fn summary(self, key: &str, target: &Target, count: i64) -> SummaryField {
+        let (held, value) = if self.held == 0 {
+            (Held::None, None)
+        } else if self.held == count && self.least == self.greatest {
+            (Held::Same, target.shown(self.least))
+        } else {
+            (Held::Mixed, None)
+        };
+        SummaryField {
+            key: key.to_owned(),
+            held,
+            value,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1698,5 +2047,82 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    /// Resolves every item, for an edit over them.
+    fn everything(tx: &Transaction<'_>) -> Resolved {
+        let ids = tx
+            .prepare("SELECT id FROM items")
+            .unwrap()
+            .query_map([], |row| id_from(row, 0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        items::selection::resolve(tx, &hoard_api::Selection::Items(ids), SEES, true).unwrap()
+    }
+
+    #[test]
+    fn replaced_values_are_answered_up_to_a_number_of_items_and_a_weight() {
+        let mut db = new_database();
+        for (seed, album) in [(1, "\u{e9}\"\n"), (2, "b"), (3, "b")] {
+            let id = item(&mut db, seed);
+            set(&mut db, id, "album", text(album)).unwrap();
+        }
+        let clear = FieldEdit {
+            key: "album".into(),
+            value: None,
+        };
+        let edit = |limit, weight| {
+            let tx = db.unchecked_transaction().unwrap();
+            let (changed, was) =
+                set_over_within(&tx, everything(&tx), &clear, SEES, limit, weight).unwrap();
+            assert_eq!(changed.count, 3);
+            assert_eq!(changed.ids.is_some(), limit >= 3);
+            was
+        };
+        let whole = edit(3, usize::MAX).unwrap();
+        assert_eq!(whole.len(), 2);
+        // The weight counts a comma after each entry, and after each entry's last item.
+        let written = serde_json::to_string(&whole).unwrap().len() + 3;
+        assert_eq!(edit(3, written), Some(whole));
+        assert_eq!(edit(3, written - 1), None);
+        assert_eq!(edit(2, usize::MAX), None);
+    }
+
+    /// Migration `0020-item-album` made albums of custom text values, which may be longer
+    /// than an album given today.
+    #[test]
+    fn an_album_longer_than_one_given_today_is_put_back() {
+        let mut db = new_database();
+        let id = item(&mut db, 1);
+        let long = "a".repeat(MAX_TEXT_CHARS);
+        db.execute("UPDATE items SET album = ?1", [&long]).unwrap();
+        let tx = db.transaction().unwrap();
+        let edit = |value| FieldEdit {
+            key: "album".into(),
+            value,
+        };
+        let (_, was) = set_over(&tx, everything(&tx), &edit(None), SEES).unwrap();
+        let mut restore = FieldRestore {
+            key: "album".into(),
+            was: was.unwrap(),
+        };
+        assert_eq!(restore_over(&tx, &restore, SEES, true).unwrap().count, 1);
+        let album: String = tx
+            .query_row("SELECT album FROM items", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(album, long);
+        assert!(matches!(
+            set_over(&tx, everything(&tx), &edit(Some(text(&long))), SEES),
+            Err(Error::Invalid(_))
+        ));
+        restore.was = vec![FieldWas {
+            value: Some(text(&"a".repeat(MAX_TEXT_CHARS + 1))),
+            items: vec![id],
+        }];
+        assert!(matches!(
+            restore_over(&tx, &restore, SEES, true),
+            Err(Error::Invalid(_))
+        ));
     }
 }

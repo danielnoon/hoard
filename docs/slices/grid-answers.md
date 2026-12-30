@@ -13,28 +13,28 @@ owner is granted sensitive items from the start.
 
 ## Acceptance checks
 
-- [ ] Each item of a range of All, the Inbox, the Trash, a tag, a regular and a smart
+- [x] Each item of a range of All, the Inbox, the Trash, a tag, a regular and a smart
   collection and a search says `sensitive`, true for a sensitive item. A caller who does
   not see sensitive items is answered only items where it is false.
-- [ ] A range of the Trash has `unseen` for a caller with `empty_trash`: true when the
+- [x] A range of the Trash has `unseen` for a caller with `empty_trash`: true when the
   Trash holds a ready sensitive item and the caller does not see sensitive items, also when
   the range they see is empty; false when it holds none, and false for a caller who sees
   them. The key is absent in every other place and in a search, and for a caller with
   `triage` and without `empty_trash`.
-- [ ] `only=ids` on `/places/{all,inbox,trash}/items`, `/tags/{id}/items`,
+- [x] `only=ids` on `/places/{all,inbox,trash}/items`, `/tags/{id}/items`,
   `/collections/{id}/items` (regular and smart) and `/search` answers exactly the keys
   `total`, `offset`, `until`, `ids`, with the same IDs in the same order as the whole
   range by the same `sort`, `until`, `offset` and `limit`, through the sensitive filter.
-- [ ] With `only=ids`, `limit` is 1 to 10,000 and 1,000 when left out; 0 and 10,001 are
+- [x] With `only=ids`, `limit` is 1 to 10,000 and 1,000 when left out; 0 and 10,001 are
   `invalid_request`. Without it, `limit` stays 1 to 500, 100 when left out. Any other
   value of `only` is `invalid_request`.
-- [ ] A new library's owner has `sensitive_granted`, and `GET /api/me` still answers
+- [x] A new library's owner has `sensitive_granted`, and `GET /api/me` still answers
   `sees_sensitive: false` until the device's switch is on. A library at version 20 whose
   owner is not granted has the owner granted after migrating, and no other user; a grant
   withdrawn afterwards stays withdrawn when the library is opened again.
-- [ ] `crates/hoard-api/openapi.json` is regenerated, with both answers documented for
+- [x] `crates/hoard-api/openapi.json` is regenerated, with both answers documented for
   each of the seven operations.
-- [ ] The core's client reads a range's IDs from each kind of grid, and `hoard-dev`
+- [x] The core's client reads a range's IDs from each kind of grid, and `hoard-dev`
   prints them with `--ids`.
 
 ## Out of scope
@@ -119,10 +119,15 @@ only and is not bounded by the snapshot.
 
 Approved by the owner, 2026-12-29.
 
-All seven steps are built, with their tests. The last local runs passed:
-`cargo test` of `hoard-api`, `hoard-server`, `hoard-core` and `hoard-dev`, and `cargo
-clippy` of each.
+Built (commits d76d69a2 to 55390982). finish-slice, 2026-12-29:
+
+- Step 1 done: the tests of every check run and pass; on a scratch library `hoard-dev items
+  all --ids`, `search --ids`, `items trash` with `unseen: true` over an empty range and the
+  refusal of a limit of 10,001 were seen by hand.
+- Step 3 done: every changed file is the plan's.
+- Step 4 done: server.md and auth.md match; no decision beyond 0115, 0117 and 0118.
+- Step 2 (CI on 55390982) and step 5 (review) are running.
 
 ## Next step
 
-The orchestrator's check and review (`finish-slice`).
+Read CI and the review.

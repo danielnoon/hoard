@@ -116,6 +116,9 @@ before the pull request is ready, as `spike/grid-100k` was (319f7b88).
   first (owner, 2026-12-29; dependencies.md).
 - LibVLCSharp only when FFmpegInteropX fails, without asking again (owner, 2026-12-29;
   windows.md).
+- LibVLCSharp is tried on one question after all, whether it reports a damaged file, since
+  FFmpegInteropX ends one with no error (owner, 2026-12-30). `spike/windows-vlc` asks it
+  without a window; the rest of the list is not run through it.
 - Windows App SDK 2.7.2 on .NET 10, both inside the test program's folder (owner,
   2026-12-29; dependencies.md).
 - The virtual machine is tried before the owner's machine (owner, 2026-12-29; windows.md).

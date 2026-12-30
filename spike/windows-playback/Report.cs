@@ -28,7 +28,8 @@ sealed class Report : IDisposable
     public async Task HeaderAsync(string decoderMode)
     {
         using var current = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
-        var windows = $"{current?.GetValue("ProductName")} {current?.GetValue("DisplayVersion")} " +
+        // The registry still says Windows 10 on Windows 11: the build number tells them apart.
+        var windows = $"{(Environment.OSVersion.Version.Build >= 22000 ? "Windows 11 or Server" : current?.GetValue("ProductName"))} {current?.GetValue("EditionID")} {current?.GetValue("DisplayVersion")} " +
             $"build {current?.GetValue("CurrentBuildNumber")}.{current?.GetValue("UBR")}";
 
         var graphics = new List<string>();
@@ -74,7 +75,7 @@ sealed class Report : IDisposable
 
     static object Ffmpeg()
     {
-        var encoders = new[] { "libsvtav1", "libopus", "libwebp_anim", "flac", "libdav1d", "libx264" }
+        var encoders = new[] { "libsvtav1", "libopus", "libwebp_anim", "flac", "libx264" }
             .ToDictionary(n => n, n => avcodec_find_encoder_by_name(n) != 0);
         var dlls = Directory.GetFiles(AppContext.BaseDirectory, "*.dll")
             .Where(f => Path.GetFileName(f) is var n && (n.StartsWith("av") || n.StartsWith("sw")) && n.Contains('-'))

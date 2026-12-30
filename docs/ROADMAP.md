@@ -583,7 +583,7 @@ plan. Its plan settles the design questions those issues raise with the owner fi
 - [x] `gnome-viewer-points` (medium): why a file could not be loaded, a sound's cover, keys,
   dates and Reduced Motion. Takes issues #240, #243, #253, #254, #295, #336, #350 and
   #384.
-- [ ] `gnome-grid-points` (medium; after `gnome-viewer-points`): the grid's drift and
+- [x] `gnome-grid-points` (medium; after `gnome-viewer-points`): the grid's drift and
   dimming, the search entry's focus, and names in toasts. Takes issues #222, #310, #328 and
   #329.
 - [ ] `gnome-uploads-points` (medium; after `gnome-grid-points`): the upload list, the

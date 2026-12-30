@@ -3557,7 +3557,7 @@ the page; the show pauses while the dialog is open, as under any dialog.
   entry takes the `error` style until it is edited, and the dialog stays. Nothing
   here replaces a slideshow (owner, 2026-12-29). When a saved slideshow plays, Save
   Slideshow… saves another one: the saved one is changed on
-  [its page](#a-slideshows-page).
+  [its page](#a-slideshows-page), and its views in [Edit Layout](#edit-layout).
 - **Save** puts an `AdwSpinner` in the button until the library has answered. Then
   the dialog closes, the show goes on, its header's title is the slideshow's name,
   and a toast on the page says "Slideshow saved" for five seconds.
@@ -3777,7 +3777,7 @@ one view's in this:
   both sides. A video does the same. A sound shows its artwork or its glyph, sized
   to the view.
 - **The header** (3) has the saved slideshow's name as its title, or "3 Views" for
-  an unsaved one, and no line of counting.
+  an unsaved one of three, and no line of counting.
 - **The control bar** (4) is the same, without the line of a video's progress.
   Previous, Pause and Next, and their keys, act on every view at once: each view
   steps in its own order. Home takes every view to its first slide.
@@ -3809,26 +3809,30 @@ that was paused stays paused.
 
 | Part | Is |
 |---|---|
-| The header (1) | Shown for as long as the mode lasts, in place of the show's: "Cancel" (Escape), the title "Edit Layout", and a suggested "Done" |
-| A view's frame (2) | Every view has a line of 1 sp around it and a label at its top start corner: its number and its source's name ("2 · Wallpapers"; for an overlay "3 · Overlay · Textures"). The picked view's line is 3 sp in the accent colour. One view is always picked: the first when the mode is entered |
+| The header (1) | Shown for as long as the mode lasts, above the views, which take the room beneath it: "Cancel" (Escape), the title "Edit Layout", and a suggested "Done" |
+| A view's frame (2) | Every view has a line of 1 sp around it and a label at its top start corner: its number and its source's name ("2 · Wallpapers"; a search's query; "12 selected items"; for an overlay "4 · Overlay · textures"). Labels that would share a corner stack downward, the lowest view's first. The picked view's line is 3 sp in the accent colour. One view is always picked: the first when the mode is entered |
 | A divider (3) | Between the two halves of a split, a handle 8 sp wide with a grip, in place of the 2 sp line; the pointer over it is the resizing one |
-| The toolbar (4) | In the control bar's place and in its style, never hidden: Split Side by Side, Split Top and Bottom, Add Overlay, View Options, Remove View, and at its end, dimmed, "3 of 8 views" (8) |
+| The toolbar (4) | In the control bar's place and in its style, never hidden: Split Side by Side, Split Top and Bottom, Add Overlay, View Options, Remove View, and at its end, dimmed, "4 of 8 views" (8) |
 
 - **Picking.** A click on a view picks it. Where overlays lie over the place
   clicked, the topmost is picked, and a click on the picked view picks the one
   beneath it, round to the top again. Tab and Shift+Tab pick the next and the
-  previous view by number. An overlay that is picked has a dashed line (7).
+  previous view by number, then the dividers. An overlay that is picked has a dashed
+  line in the accent colour (7). A double-click is two clicks. F6 moves the focus
+  between the views, the toolbar and the header.
 - **Split Side by Side** and **Split Top and Bottom** (`view-dual-symbolic` and a
   glyph of two rows, "Split Side by Side", "Split Top and Bottom") halve the picked
   tile. The new view is the second half, at the end or beneath, a copy of the picked
   one in source and options, playing from its source's start, and it becomes the
   picked view. Both are unavailable for an overlay, when the slideshow has eight
   views (tooltip "A slideshow holds at most eight views"), and when a half would be
-  under 160 sp wide or high.
+  under 160 sp wide or high ("This view is too small to split"). The first half is
+  at the start, or on top.
 - **Dragging a divider** moves the line between its two halves, each kept to a tenth
   of the two at least and to 160 sp. A divider takes the focus by Tab after the
   views; Left and Right, or Up and Down, move it by a fiftieth.
-- **Add Overlay** (`list-add-symbolic`, "Add Overlay") is a menu (5): "Over This
+- **Add Overlay** (`list-add-symbolic`, "Add Overlay", Shift+Ctrl+L) is unavailable
+  at eight views, with the same tooltip. It is a menu (5): "Over This
   View", unavailable while an overlay is picked, and "Over Everything". The overlay
   is a copy of the picked view at 50 percent, becomes the picked view, and its
   options open at once, since what an overlay is for is another source.
@@ -3842,17 +3846,23 @@ that was paused stays paused.
   were added, and are counted again after each change. Overlays are not reordered
   and a tile is not moved to another place (issue #428).
 - **The show's controls** are away in the mode, the pointer is always shown, and
-  Space still pauses and resumes. Left, Right and Home do nothing.
+  Space still pauses and resumes, and the volume's keys and F11 work as in the
+  show. Left, Right and Home do nothing outside a focused divider. The show does not
+  end while the mode is open, and a show with nothing to play shows each view's room
+  here, not the page's Nothing to Play.
 - **Done** leaves the mode with the layout as it is.
   - A saved slideshow, for someone who may manage slideshows: the layout and every
-    view's source and options are written to the slideshow. Done holds an
+    view's source and options, as they stand in the show, are written to the
+    slideshow, over whatever it held. With nothing changed nothing is written and no
+    toast follows. Done holds an
     `AdwSpinner` until the library has answered, and a toast on the page says "Layout
     saved" for five seconds. A failure leaves the mode open with a toast, "Couldn't
     save the layout" and the reason.
   - Any other show, and a saved one for someone who may not manage slideshows: the
     layout lasts for this playing. Save Slideshow… keeps it.
 - **Cancel** (Escape) puts the layout, the sources and the options back as they were
-  when the mode was entered; views that were not changed go on from where they are.
+  when the mode was entered; views that were not changed go on from where they are,
+  and one put back starts from its source's start.
   When anything was changed it asks first: an `AdwAlertDialog`, "Discard Layout
   Changes?", with "Keep Editing", the default and Escape's, and "Discard" in the
   `destructive` style.
@@ -3870,17 +3880,19 @@ boxed list:
 | Row | Widget | Values |
 |---|---|---|
 | Plays | A row that opens [the chooser of what it plays](#choosing-what-a-slideshow-plays), its second line the source: "Collection · Wallpapers" | The chooser's suggested button reads "Choose", and choosing starts the view from the new source's start |
-| Order | `AdwComboRow` | "As in Its Source", "Shuffled", "Sorted", with Sort By and Direction while Sorted, as on [a slideshow's page](#a-slideshows-page) |
+| Order | `AdwComboRow` | "As in Its Source", "Shuffled", "Sorted", with Sort By and Direction while Sorted, as on [a slideshow's page](#a-slideshows-page). A view of the selection has "As Selected" and "Shuffled" alone |
 | Seconds per Slide | `AdwSpinRow` | 1 to 600 |
-| Scale | `AdwComboRow` | "Fit", "Fill" |
+| Scale, while the show has more than one view | `AdwComboRow` | "Fit", which shows the whole picture as large as the view allows, and "Fill". A show of one view is as [the slideshow's page](#the-slideshows-page) says, and a view that becomes the only one is Fit |
 | Play Item Sound | `AdwSwitchRow` | |
 | Longest Video or Sound | `AdwComboRow` | As in Slideshow Options |
 | Opacity, an overlay's only | `AdwActionRow` with a `GtkScale` | 10 to 90 percent in steps of 5, its value beside it ("50%") ([decision 0203](../decisions/0203-an-overlays-opacity-is-its-own.md)) |
 
 - Each change shows in the view at once. The popover closes on a click outside it
   and on Escape, which then does not cancel the mode.
-- In a show of a selection the source of a view starts as "12 selected items"; once
-  another source is chosen for a view the selection cannot be chosen for it again.
+- In a show of a selection the source of a view starts as "12 selected items", and
+  the chooser opens with no row picked; once another source is chosen for a view
+  the selection cannot be chosen for it again.
+- An overlay over a tile that is then split stays over the first half.
 - A refusal of the chooser's (a tag or a collection deleted meanwhile, a query with
   mistakes) shows in the chooser, as on a slideshow's page. Nothing is asked of the
   library by any other row until Done.
@@ -3901,12 +3913,16 @@ boxed list:
   [the page's states](#states-of-a-slideshows-page) word it.
 - **"Edit Layout…"** (3) is a button in the group's heading, for someone who may
   manage slideshows, on this page and on the page of a slideshow of one view (beside
-  "Plays"). It plays the slideshow and enters [Edit Layout](#edit-layout); Done and
+  "Plays"), available also when Play is not: it is how a slideshow whose views have
+  nothing to play is mended. It plays the slideshow and enters [Edit Layout](#edit-layout); Done and
   Cancel there stay in the show, and leaving the show returns here.
 - **Playing** (4) holds Repeat, Transition and Soundtrack alone. A view's source and
   options are changed in Edit Layout; this page has no Change… for them.
 - Play is unavailable only when no view has anything to play.
-- **Save Slideshow…** for a show of several views says "Plays 3 views" in its line.
+- **Save Slideshow…** for a show of several views says "Plays 3 views" in its line,
+  and its name starts empty. Once saved, the show is still the show it was: Done in
+  Edit Layout afterwards is for that playing, and the saved slideshow is changed by
+  playing it.
   Views that play the selection are saved through one new collection, and the line
   says so as for one view.
 
@@ -3918,6 +3934,7 @@ boxed list:
 |---|---|
 | A view's source is being read, for more than a second | An `AdwSpinner` in that view's room |
 | A view has nothing to play: its source is gone, empty or all passed over (1) | In its room, dimmed, `image-x-generic-symbolic` at 32 sp and "Nothing to play" beneath it; in Edit Layout too, where its options give it a source. The other views play |
+| Three slides in a row could not be shown in one view | As the next row |
 | A view's source cannot be read (2) | In its room, `dialog-warning-symbolic` and "Couldn't load". It is read again when the library answers again, and when the show is paused and resumed |
 | Every view has nothing to play | The page's own [Nothing to Play](#states-of-a-slideshow) |
 | No view can be read | The page's own Slideshow Paused, with Try Again for all |
@@ -3931,23 +3948,25 @@ A view too small for its words (under 120 sp either way) shows its glyph alone.
 
 ([slideshow-layout-narrow](mockups/gnome/slideshow-layout-narrow.png)) A layout is
 shares of the page, so it keeps its shape in any window (1). Under 500 sp the
-toolbar drops "3 of 8 views", and a view's options are a sheet from the bottom (2).
+toolbar drops its count, and a view's options are a sheet from the bottom (2).
 Splitting stays unavailable where a half would be under 160 sp, so a narrow window
 splits less; a layout made in a wider one plays as it is.
 
 #### Keys of a layout
 
 In Keyboard Shortcuts the section Slideshow gains "Edit Layout" (Ctrl+L), which
-enters the mode from a show. In the mode: Tab and Shift+Tab (the next and the
+enters the mode from a show, also from its Nothing to Play. "Add Overlay" is
+Shift+Ctrl+L. In the mode: Tab and Shift+Tab (the next and the
 previous view), Enter (View Options), Delete (Remove View), Ctrl+D (Split Side by
 Side), Shift+Ctrl+D (Split Top and Bottom), Ctrl+Return (Done), Escape (Cancel).
 
 #### Starting copy of layouts
 
-"Edit Layout…", "Edit Layout", "Cancel", "Done", "3 Views", "2 · Wallpapers", "3 ·
-Overlay · Textures", "Split Side by Side", "Split Top and Bottom", "Add Overlay",
-"Over This View", "Over Everything", "View Options", "Remove View", "3 of 8 views",
-"A slideshow holds at most eight views", "Plays", "Choose", "Collection ·
+"Edit Layout…", "Edit Layout", "Cancel", "Done", "3 Views", "2 · Wallpapers", "4 ·
+Overlay · textures", "Split Side by Side", "Split Top and Bottom", "Add Overlay",
+"Over This View", "Over Everything", "View Options", "Remove View", "4 of 8 views",
+"A slideshow holds at most eight views", "This view is too small to split", "As
+Selected", "Plays", "Choose", "Collection ·
 Wallpapers", "12 selected items", "Order", "Seconds per Slide", "Scale", "Fit",
 "Fill", "Play Item Sound", "Longest Video or Sound", "Opacity", "50%", "Layout
 saved", "Couldn't save the layout", "Couldn't save the layout. The slideshow was
@@ -5423,7 +5442,8 @@ has none: `tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`,
 `collection-symbolic` (a regular collection: the kit's `folder`, renamed so that the
 theme's does not win), `folder-loupe-symbolic` (a smart one), and `pages-symbolic`, the
 glyph on a tile's badge for an item of several pages (the kit's
-`view-paged`), `slideshow-symbolic`, a saved slideshow's row (which glyph of the kit
+`view-paged`), `view-dual-symbolic` and a glyph of two rows for the two splits of
+[Edit Layout](#edit-layout), `slideshow-symbolic`, a saved slideshow's row (which glyph of the kit
 is [not confirmed](#not-confirmed)), and `versions-symbolic`, the glyph of the version control (the kit's
 `copy`, two sheets one behind the other; `design-gnome-files`). They are in the app's GResource ([gnome.md](gnome.md#resources)).
 

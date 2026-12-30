@@ -676,10 +676,11 @@ Designed by `design-gnome-slideshow-layouts` on 2026-12-29 and **not built**
   frames of Edit Layout are children of the same widget, there only in the mode.
 - **A view is the stack of one view**, as [In a slideshow](#in-a-slideshow) says:
   two children and the transition. An overlay's has the widget `opacity` of its
-  view. Fit and Fill are `GtkPicture`'s `content-fit`, contain and cover.
+  view. Fit and Fill are `GtkPicture`'s `content-fit`, contain and cover, in a show of
+  several views; one view keeps the rule of one.
 - **A player for each view that plays.** A view makes a GstPlay when its slide is a
   video or a sound and drops it when the slide after is neither, so a layout of
-  pictures holds none. At most eight, with the soundtrack's a ninth.
+  pictures holds none. A turn from one video to another holds two for its length, as with one view.
 - **One volume.** Each view's player is at the page's volume, or muted while its
   view's Play Item Sound is off. The soundtrack's level is 0.2 while any view's
   player that is not muted reports sound, and 1 otherwise.

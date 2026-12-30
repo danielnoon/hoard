@@ -2618,23 +2618,38 @@ Playing one asks nothing more: its source is read as a grid or a search is
 | Operation | Requires | Answers |
 |---|---|---|
 | `GET /api/slideshows` | `view` | Every slideshow, as `Slideshow`s, in order of name (`hoard_sort_key`, ties by ID). The list is whole: a library holds at most `hoard_api::SLIDESHOWS` (500) |
-| `POST /api/slideshows` | `manage_slideshows` | 201 with the `Slideshow` made from `name`, `source`, and `order`, `playing` and `soundtrack` where given (their defaults otherwise) |
+| `POST /api/slideshows` | `manage_slideshows` | 201 with the `Slideshow` made from `name`, `views` and `layout`, and `playing` and `soundtrack` where given (their defaults otherwise) |
 | `GET /api/slideshows/{id}` | `view` | The `Slideshow` |
-| `PATCH /api/slideshows/{id}` | `manage_slideshows` | Changes `name`, `source`, `order`, any member of `playing`, and `soundtrack` (an ID, or null for none), all or none; the `Slideshow`. A `source` given with no `order` keeps the order |
+| `PATCH /api/slideshows/{id}` | `manage_slideshows` | Changes `name`, `views` with `layout`, any member of `playing`, and `soundtrack` (an ID, or null for none), all or none; the `Slideshow` |
 | `DELETE /api/slideshows/{id}` | `manage_slideshows` | 204; the slideshow alone is deleted |
 
-**A `Slideshow`** is its `id` (an integer, never given again), `name`, `source`,
-`order`, `playing` and `soundtrack`:
+**A `Slideshow`** is its `id` (an integer, never given again), `name`, `views`,
+`layout`, `playing` and `soundtrack`. It has one view until
+[layouts](data-model.md#slideshows) are built, and one to
+`hoard_api::SLIDESHOW_VIEWS` (8) after:
 
 | Member | Is |
 |---|---|
+| `views` | The views, tiles and overlays, overlays lying in this order. Each is the members of the next table |
+| `layout` | A tree: `{"view": id}`, or `{"split": "row" or "column", "ratio": 0.1 to 0.9, "first": …, "second": …}`. Its leaves are the views with no `over`, each once. For one view, `{"view": id}` |
+| `playing` | `repeat` (true); `transition`, `none`, `crossfade` or `slide` (`crossfade`) |
+| `soundtrack` | Null, or a collection's `id` with, in an answer, its `name` |
+
+**A view** is:
+
+| Member | Is |
+|---|---|
+| `id` | An integer of the client's choosing, unique in the slideshow |
 | `source` | `{"place": "all"}` or `"inbox"`; `{"tag": id}`; `{"collection": id}`; `{"search": {"q": …, "scope": …}}`, the scope as [Search](#search) takes it but `trash`; or null when the tag or the collection it named is deleted. A search whose scope was deleted keeps its `q`, with `scope` null |
 | `source_name` | In an answer only: a tag's or a collection's name and its `path` from the top level, a collection's `kind`; for a search with a tag's or a collection's scope, that scope's name. Null with a null source |
-| `source_gone` | In an answer only: null, or what was deleted: `"tag"`, `"collection"`, or `"scope"` for a search's scope. A slideshow with one plays nothing |
+| `source_gone` | In an answer only: null, or what was deleted: `"tag"`, `"collection"`, or `"scope"` for a search's scope. A view with one plays nothing |
 | `source_broken` | In an answer only: true when the source is a search, or a smart collection, whose query has mistakes now |
 | `order` | `"source"`, `"shuffled"`, or a sort as `hoard_api::Sort` writes it, which may not be `random`, `collection` or `trashed` |
-| `playing` | `interval` in seconds, 1 to 600 (default 5); `repeat` (true); `transition`, `none`, `crossfade` or `slide` (`crossfade`); `item_sound` (true); `longest` in seconds, 0 for no limit, 30, 60 or 300 (0) |
-| `soundtrack` | Null, or a collection's `id` with, in an answer, its `name` |
+| `interval` | Seconds, 1 to 600 (default 5) |
+| `item_sound` | Default true |
+| `longest` | Seconds: 0 for no limit, 30, 60 or 300 (default 0) |
+| `fit` | `"fit"` (default) or `"fill"` |
+| `over`, `opacity` | An overlay's alone, and then both: `over` a tile's `id` or `"all"`; `opacity` 10 to 90 |
 
 - **Names.** Unique among slideshows as `names::fold` compares them, trimmed, not
   empty, at most 128 characters, no control characters; `/` is allowed, since no
@@ -2647,10 +2662,13 @@ Playing one asks nothing more: its source is read as a grid or a search is
   mistakes, and over 4096 bytes `invalid_request`. A soundtrack that is no
   collection is `invalid_request`. `POST` in a library that holds
   `hoard_api::SLIDESHOWS` is `too_many_slideshows` (409), a new code.
-- **The table** is `slideshows`: the name and its folded key (unique), the source as
+- **The tables** are `slideshows` (the name and its folded key, unique; the layout's
+  tree as text; `repeat` and `transition`; the soundtrack's collection; who saved
+  and last changed it and when) and `slideshow_views`, a row for each view, deleted
+  with its slideshow: its `id` and place in the order, the source as
   a kind, which stays when what it named goes, with a tag's ID, a collection's ID, a place, and a query with its scope,
-  the order, the five values of `playing`, the soundtrack's collection, and who
-  saved and last changed it and when. A tag's and a collection's ID are foreign keys
+  the order, the interval, the item sound, the longest, the fit, and an overlay's
+  `over` and opacity. A tag's and a collection's ID are foreign keys
   that go null when their row is deleted (`ON DELETE SET NULL`), the source's, a
   search's scope's and the soundtrack's alike; a source whose key went null answers
   `source: null` and its kind as `source_gone`. A collection is deleted with its subtree row by row
@@ -2663,7 +2681,7 @@ Playing one asks nothing more: its source is read as a grid or a search is
   names a merged tag, as its source or as a search's scope, the tag merged into, in
   the merge's write (owner, 2026-12-29).
 - **A deleted field.** A slideshow sorted by a custom field that is deleted gets
-  `order: "source"` in that write.
+  `order: "source"` in that write, for each view so sorted.
 - **`order: "source"`** is read by the client as the source's default: it asks the
   source's range with no `sort`.
 - **The notice.** `slideshows_changed`, with `device`, when a slideshow is saved,
@@ -2679,28 +2697,16 @@ Playing one asks nothing more: its source is read as a grid or a search is
   `POST /api/slideshows`. They are not one write: a failure after the first leaves
   the collection. The client checks the name and the count against its list before
   the first.
-- **A layout** (designed by `design-gnome-slideshow-layouts` on 2026-12-29, built
-  after the rest, [data-model.md](data-model.md#slideshows)). A `Slideshow` of one
-  view is as above. One of several has `views` and `layout`, and the members above
-  that are a view's are its first view's:
-
-  | Member | Is |
-  |---|---|
-  | `views` | 1 to `hoard_api::SLIDESHOW_VIEWS` (8) of: `id`, an integer of the client's choosing, unique in the slideshow; `source`, with `source_name`, `source_gone` and `source_broken` in an answer; `order`; `interval`; `item_sound`; `longest`; `fit`, `"fit"` or `"fill"`; and for an overlay `over`, a tile's `id` or `"all"`, with `opacity`, 10 to 90 |
-  | `layout` | A tree: `{"view": id}`, or `{"split": "row" or "column", "ratio": 0.1 to 0.9, "first": …, "second": …}`. Its leaves are the views with no `over`, each once |
-  | `playing` | `repeat` and `transition` alone |
-
-  `POST` takes `views` and `layout` in place of `source`, `order` and the view's
-  members of `playing`; `PATCH` takes the two together, whole, and no part of them.
-  Overlays lie in the order `views` has them. A tree that does not hold every tile
-  once, an `over` naming no tile, an opacity or a ratio out of range, and more
+- **`views` and `layout` are given whole**, and together: `POST` needs both, and
+  `PATCH` takes both or neither. A tree that does not hold every tile once, a leaf
+  or an `over` naming no view of the body, two views with one `id`, `over` without
+  `opacity` or the reverse, an opacity or a ratio out of range, no tile, and more
   views than the limit are `invalid_request`. Each view's source is checked,
-  followed, rewritten and lost as a slideshow's one source is, and
-  `slideshows_changed` says so. The table gains `slideshow_views`, a row for each
-  view with what `slideshows` held for one, deleted with its slideshow, and
-  `slideshows` keeps the tree as text. `save-slideshows` builds the two tables from
-  the start, with one view allowed, so that the layout's slice changes no stored
-  shape.
+  followed, rewritten and lost as this section says of a source. **A view whose
+  `id` and `source` are as stored is not checked again**, so a slideshow with a view
+  that is gone or broken can still be changed; a new view needs a source that is
+  there. Until layouts are built a body with more than one view is
+  `invalid_request`.
 - **Export and import** do not carry slideshows until `export` is given them (issue
   #427).
 

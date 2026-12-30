@@ -1064,7 +1064,8 @@ and the core is in [server.md](server.md#slideshows) and
   the slideshow's page; saving from that show makes another slideshow.
 - **Changing one** is done on its page, by someone who may manage slideshows: the
   source, the order and each setting, every change saving itself as edits do
-  everywhere. The source is chosen from the places, the tags, the collections and a
+  everywhere. A slideshow of several views has its views changed in
+  [Edit Layout](#a-layout) and the rest on its page. The source is chosen from the places, the tags, the collections and a
   search that is typed.
 - **Renaming and deleting** are in its menu. Deleting asks first, has no undo, and
   deletes the slideshow alone: what it played stays.
@@ -1094,16 +1095,20 @@ after slideshows of one view
   given an overlay, over itself or over the whole; given another source, order,
   time, fit and sound; and, an overlay, another opacity. The line between two halves
   is dragged.
+- **Views are numbered** through the layout: a split's first half, and all within
+  it, before its second; then the overlays as added. The first half is at the start
+  or on top.
 - **A new view** starts as a copy of the picked one, source and settings, from that
   source's start. An overlay starts at 50 percent.
 - **Leaving the mode** is Done or Cancel. Cancel puts the layout back as it was when
   the mode was entered. Done keeps it: for a saved slideshow played by someone who
-  may manage slideshows it is written to that slideshow, layout and views; for any
+  may manage slideshows it is written to that slideshow, layout and views as they stand in the show; for any
   other show it lasts for that playing, and Save Slideshow… keeps it.
 - **Each view plays on its own**: its own source read as a show of one view reads
   it, its own order, its own time. A video in one view holds no other view. With
   Repeat off a view that reaches its end stays on its last slide, and the show ends
-  when every view has.
+  when every view has; a view with nothing to play counts as ended. A show does not
+  end while its layout is being edited.
 - **Pause, next, previous and first act on every view at once.** The transition is
   the slideshow's, used in each view.
 - **Every view may be heard**

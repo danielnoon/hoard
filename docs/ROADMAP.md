@@ -163,7 +163,7 @@ Approving it cuts the slices that build it.
   holds, changing, renaming and deleting it, whether it is the library's or each
   person's own and who may do what, and what it asks of the server and the core.
 - [ ] `design-gnome-slideshow-layouts` (after `design-gnome-saved-slideshows`): a layout of
-  several views: tiled views and overlay layers at half opacity, freely combined in one
+  several views: tiled views and overlay layers, freely combined in one
   slideshow, each view with a source of its own; how a layout is made and changed, how
   free it is, and what plays sound. Built after slideshows of one view, and may move to
   a later milestone.
@@ -536,8 +536,8 @@ Built from `design-gnome-saved-slideshows`
   and its five operations, the capability `manage_slideshows` in the bundles and in
   `GET /api/me`, the names' rules, the checks and refusals with `too_many_slideshows`,
   and the notice `slideshows_changed`; the core's calls and `hoard-dev`'s
-  commands for them. The tables are `slideshows` and `slideshow_views` from the
-  start, with one view allowed.
+  commands for them. A slideshow is `views` and `layout` from the start, with one
+  view allowed.
 - [ ] `slideshow-sources` (large; after `save-slideshows`, `merge-tags` and
   `arrange-collections`): what a slideshow names
   followed through the library: `source_name` and `source_broken`, a deleted tag or
@@ -581,11 +581,11 @@ after everything above, and free to move to a later milestone
   [server.md](design/server.md#slideshows)'s `views` and `layout` taken and
   answered for more than one view, their checks, and each view's source followed
   as one source is; the core's calls.
-- [ ] `vm-slideshow-views` (large; after `vm-save-slideshow`):
+- [ ] `vm-slideshow-views` (large; after `vm-save-slideshow` and `slideshow-views`):
   [core.md](design/core.md#a-layout)'s show of several views, each a sequence of its
   own, the commands that act on all, the end, saving and playing a saved layout.
   Large for several sequences' state under one show.
-- [ ] `vm-layout-edit` (medium; after `vm-slideshow-views` and `slideshow-views`):
+- [ ] `vm-layout-edit` (medium; after `vm-slideshow-views`):
   the mode's commands, Cancel's copy, `finish_layout` writing a saved slideshow.
 - [ ] `gnome-layout-playing` (large; after `vm-slideshow-views` and
   `gnome-saved-slideshow-page`): the widget that lays views out, overlays at their

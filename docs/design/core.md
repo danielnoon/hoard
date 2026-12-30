@@ -2470,14 +2470,26 @@ pub struct ViewState {
     pub over: Option<Over>,
     /// 10 to 90; an overlay's only.
     pub opacity: Option<u8>,
-    pub source: SavedSource,
-    /// `source` cannot say a selection: true for a view that plays the show's.
-    pub selection: bool,
+    /// `None` for a view that plays the show's selection.
+    pub source: Option<SavedSource>,
     pub settings: ViewSettings,
+    /// The fields `Sorted` can name for this view's source. Empty for a selection,
+    /// which is played as selected or shuffled.
+    pub sorts: Vec<SortField>,
     /// What `SlideshowState` holds for a show of one view, for this view.
     pub phase: SlideshowPhase,
     pub slide: Option<Slide>,
-    pub timing: Option<SlideTiming>,
+    pub next: Option<Slide>,
+    pub can_step_back: bool,
+    pub can_step_forward: bool,
+}
+
+pub struct SavedView {
+    pub id: u32,
+    pub over: Option<Over>,
+    pub opacity: Option<u8>,
+    pub source: SavedSource,
+    pub settings: ViewSettings,
 }
 
 pub struct SlideshowState {
@@ -2497,7 +2509,8 @@ impl SlideshowModel {
     pub fn edit_layout(&self);
     /// The new view's id. `None` at the limit, or for an overlay.
     pub fn split(&self, view: u32, direction: SplitDirection) -> Option<u32>;
-    /// The split whose first half holds `first`, a view's id in that half.
+    /// The split that parts `first` from `second`: the lowest one with `first` in
+    /// its first half and `second` in its second. Kept to 0.1 to 0.9.
     pub fn set_ratio(&self, first: u32, second: u32, ratio: f32);
     pub fn add_overlay(&self, copy_of: u32, over: Over) -> Option<u32>;
     /// False for the only tile. A tile's overlays go with it.
@@ -2512,18 +2525,49 @@ impl SlideshowModel {
     pub fn cancel_layout(&self);
     /// Whether anything changed since `edit_layout`.
     pub fn layout_changed(&self) -> bool;
-    /// For a view's player: what `advance`, `track_finished` and their like are
-    /// for a show of one view, named by view.
-    pub fn view_shown(&self, view: u32, serial: u64);
-    pub fn view_ended(&self, view: u32, serial: u64);
+    /// What `finished` and `failed` are for a show of one view, named by view.
+    pub fn view_finished(&self, view: u32, serial: u64);
     pub fn view_failed(&self, view: u32, serial: u64);
+    /// Reads again a view whose source could not be read.
+    pub fn try_again_view(&self, view: u32);
+}
+
+#[uniffi::export]
+impl SavedSlideshowModel {
+    /// A grid of what one view plays, for its count.
+    pub fn plays_of(&self, view: u32) -> Option<Arc<GridModel>>;
+}
+
+pub enum Saveable {
+    // …
+    /// A show of several views. `selection`: how many items the views that play
+    /// the selection would file, and whether that is allowed and not too many.
+    Layout { views: u32, selection: Option<SelectionSave> },
+}
+pub struct SelectionSave { pub count: u64, pub allowed: bool, pub too_many: bool }
+
+pub enum SlideshowError {
+    // …
+    /// What a view would name was deleted.
+    SourceGone { view: u32 },
 }
 ```
 
 - **A view is a sequence of one view's show.** Each reads its own source, keeps its
-  own order, pass and timing rule, and is passed over and fails as one view does.
-  `pause`, `resume`, `next`, `previous` and `first` act on every view. With Repeat
-  off the show is at its end when every view is at its own.
+  own order, pass and timing rule, and is passed over and fails as one view does;
+  its `slide` carries its timing. `step` and `first` act on every view; pausing is
+  the app's, as for one view. With Repeat off the show is at its end when every
+  view is at its own, a view that is `Empty` or cannot be read counting as there;
+  while `editing` the show does not end.
+- **The show's own state with several views:** `phase` is `Empty` when every view
+  is, the failure when no view can be read, and playing otherwise; `slide`, `next`
+  and the position are `None`, and `shown()` too; `can_step_back` and
+  `can_step_forward` are true when any view's is.
+- **Numbers** go through the tree, a split's first half and all within it before
+  its second, then the overlays as `views` has them.
+- **A view that cannot be read** is read again when the library is reached again,
+  and by `try_again_view`, which the app calls for each such view when the show is
+  resumed; `try_again` is for all.
 - **A show of one view** is a layout of one: the slices that build one view build
   `views` of one, and `set_settings` goes on naming that view's rows.
   `set_settings` for a show of several changes `repeat` alone; a view's rows are
@@ -2533,15 +2577,26 @@ impl SlideshowModel {
   the source's first range has been asked for, and starts that view afresh; no
   other command of the mode asks the library anything.
 - **`finish_layout`** with `done_saves` (a show made by `slideshow_of_saved`, with
-  `manage_slideshows`) writes `views` and `layout` whole. Options changed by
-  `set_settings` and `set_soundtrack` are not written
+  `manage_slideshows`) writes `views` and `layout` whole, each view as it stands in
+  the show, with what `set_settings` changed of it before the mode. `repeat`, the
+  transition and the soundtrack are not written
   ([0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
-  The slideshow deleted meanwhile is `Gone`.
+  With nothing changed it writes nothing and answers at once. It has no version to
+  compare: it overwrites what another device changed meanwhile. The slideshow
+  deleted meanwhile is `Gone`; a view's tag or collection deleted is `SourceGone`.
+- **`cancel_layout`** puts back views that were removed or given another source,
+  which start again from their source's start; the others go on.
+- **An overlay over a tile that is split** stays over that tile's first half.
 - **`save`** saves `views` and `layout`. Views of a selection share the collection
   it makes.
-- **`SavedSlideshow`** gains `layout` and `views` (each a `SavedView`: `id`, `over`,
-  `opacity`, `source`, `settings`), and `SavedSlideshowModel::plays()` is the first
-  view's; `set_source` and `set_order` are for a slideshow of one view.
+- **`SavedSlideshow`** gains `layout: LayoutNode` and `views: Vec<SavedView>`.
+  `SavedSlideshowModel::plays()` is the first view's and `plays_of` any view's;
+  `set_source` and `set_order` are for a slideshow of one view, and `set_playing`
+  for one of several changes `repeat` and the transition alone.
+- **A search chosen for a view** by `set_view_source` is in All, or keeps the scope
+  the view's search had.
+- **What an app keeps as the device's last settings** from an unsaved show of
+  several views is `repeat` alone.
 - **Whether every view is heard** is the app's to mix: the core says each view's
   `item_sound`.
 - **In the developer client:** `hoard-dev slides --layout <JSON>` plays several

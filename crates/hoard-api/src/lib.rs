@@ -2518,6 +2518,28 @@ mod tests {
     }
 
     #[test]
+    fn a_change_of_more_items_than_an_answer_names_says_null() {
+        let id = ItemId::new_v7(1_000, [0; 10]);
+        for (changed, json) in [
+            (None, json!({"count": 100_001, "changed": null})),
+            (
+                Some(vec![id]),
+                json!({"count": 100_001, "changed": [id.to_string()]}),
+            ),
+        ] {
+            let answer = ItemsChanged {
+                count: 100_001,
+                changed,
+            };
+            assert_eq!(serde_json::to_value(&answer).unwrap(), json);
+            assert_eq!(
+                serde_json::from_value::<ItemsChanged>(json).unwrap(),
+                answer
+            );
+        }
+    }
+
+    #[test]
     fn a_notice_says_many_only_when_it_is() {
         let many = ServerEvent::ItemsChanged {
             items: vec![],

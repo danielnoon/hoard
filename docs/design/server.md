@@ -1740,7 +1740,8 @@ resolves it), is one of:
   items than the grid showed; without `query` it is `invalid_request`. When the
   collection's query is another by the time of the request,
   "everything" is no longer what the person saw: nothing is changed and the answer is
-  `result_changed`. A regular collection takes no `query`: `invalid_request`.
+  `result_changed`. A regular collection takes no `query`: `invalid_request`;
+  an `utc_offset` with one is ignored, as its range ignores it.
 - `except` holds the items taken out of "everything". An ID in it that the grid does
   not hold is ignored.
 - A tag or a collection that is not there is `not_found`; a query with mistakes is

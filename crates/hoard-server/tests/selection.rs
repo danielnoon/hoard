@@ -459,6 +459,71 @@ async fn everything_in_a_grid_is_what_its_range_holds() {
 }
 
 #[tokio::test]
+async fn everything_leaves_the_sensitive_items_its_caller_does_not_see() {
+    let Filled {
+        server,
+        seeing,
+        blind,
+        tag,
+        regular,
+        smart,
+        ..
+    } = filled().await;
+    // In the state each change below is of, and in every grid named.
+    let hidden = server
+        .add_item(ItemSpec::titled("item hidden").sensitive().added_at(110))
+        .await;
+    let plain = server
+        .add_item(ItemSpec::titled("item plain").added_at(111))
+        .await;
+    for item in [hidden, plain] {
+        organise(&server, &seeing, tag, regular, item).await;
+    }
+    for (path, within) in [
+        (format!("/api/tags/{tag}/items?"), json!({"tag": tag})),
+        (
+            format!("/api/collections/{regular}/items?"),
+            json!({"collection": regular}),
+        ),
+        (
+            format!("/api/collections/{smart}/items?"),
+            json!({"collection": smart, "query": "cat"}),
+        ),
+        (
+            "/api/search?q=title:item".into(),
+            json!({"search": {"q": "title:item"}}),
+        ),
+    ] {
+        let path = format!("{path}&only=ids");
+        let whole = server.device(&seeing).get(&path).await.json();
+        assert!(strings(&whole["ids"]).contains(&hidden.to_string()));
+        for (key, value) in [("inbox", false), ("trashed", true)] {
+            let what = format!("{key}: {value} in {within}");
+            let range = server.device(&blind).get(&path).await.json();
+            let before = rows(&server).await;
+            let expected: BTreeSet<String> = strings(&range["ids"])
+                .into_iter()
+                .filter(|id| key == "trashed" || before[id].0)
+                .collect();
+            assert!(expected.contains(&plain.to_string()), "{what}");
+            let all = json!({"in": within, "until": range["until"]});
+            let body = json!({"of": {"all": all}, key: value});
+            let answered = changed(&server, &blind, body).await;
+            let after = rows(&server).await;
+            assert_eq!(
+                after[&hidden.to_string()],
+                before[&hidden.to_string()],
+                "{what}"
+            );
+            assert_eq!(answered, expected, "{what}");
+            assert_eq!(differing(&before, &after), expected, "{what}");
+            let undo = json!({"of": {"items": answered}, key: !value});
+            assert_eq!(changed(&server, &blind, undo).await, expected, "{what}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_change_that_empties_the_grid_it_names_changes_all_of_it() {
     let Filled { server, seeing, .. } = filled().await;
     for (place, body) in [
@@ -570,6 +635,10 @@ async fn what_is_refused_changes_nothing() {
         ),
         (
             all(json!({"search": {"q": "", "utc_offset": 5000}})),
+            "invalid_request",
+        ),
+        (
+            all(json!({"collection": smart, "query": "cat", "utc_offset": 5000})),
             "invalid_request",
         ),
         (json!({"all": {"in": {"place": "all"}}}), "invalid_request"),

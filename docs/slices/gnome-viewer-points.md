@@ -163,7 +163,7 @@ Finishing (`finish-slice`):
   the Czech and Slovak exception to #254 are corrected in the documents. Filed as
   #420, being a change to the plan: Try Again does not fetch a failed cover again.
 - For the owner: on Czech and Slovak layouts Ctrl with the 1 key is Zoom In, since the key
-  gives `+`; Ctrl+Plus was kept.
+  gives `+`; they chose to keep it (2026-12-29).
 - For "Not verified": nothing was driven in the running app: the reason pages, Keyboard
   Shortcuts, Ctrl+0 and Ctrl+1 on AZERTY, a double-click over hidden controls, Reduced
   Motion, and the cover and the glyph in the real viewer (the widgets were seen in a
@@ -172,7 +172,11 @@ Finishing (`finish-slice`):
 - The review's findings are fixed in bed7bd94, read by the orchestrator; for "Not
   verified": those fixes were not reviewed again, and Shift's level was not checked
   against a real AZERTY keymap.
+- The orchestrator's own runs on e2174aed: hoard-gnome 638 passed; hoard-server's
+  `fields::`, `probe::`, `embedded::` and `db::` 167 passed; hoard-core's `http::` 18
+  passed; no `Page_` in dialogs.rs.
 
 ## Next step
 
-CI on the pushed head, then the close-out.
+CI run 52661521177 on e2174aed, then the close-out. The next slice's implementer was
+started while it ran.

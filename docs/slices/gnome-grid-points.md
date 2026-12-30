@@ -78,11 +78,32 @@ Finishing (`finish-slice`), on e729af11:
   read against each check. The Weston observations are the implementer's.
 - Step 3: every changed file is the plan's; the departure in step 2 is accepted.
 - Step 4: gnome-screens.md's three places match the code.
-- Step 5: the review is running.
+- Step 5: the review of e729af11 has run. It found the departure in step 2 sound. Two
+  defects and three missing tests are under Next step; a page made between an answer and
+  its reload is #422, being past the plan's rule.
 - For "Not verified": no real keyboard or pointer was used (#310's typing was text put in
   by the program); a dimmed tile's refusal of clicks, keys and menu on a page made
   meanwhile, a mark as triaged there and a change that fails were not tried in the app.
 
 ## Next step
 
-The review's findings, then CI, then the close-out.
+The implementer fixes the review's findings, tests with each:
+
+1. **#222, `grid/view.rs`: the held tile outlives a scroll that comes back to its value.**
+   At Extra Large at the end of 1000 tiles, a smaller size holds (990, max); scrolling up
+   and back to the end, then a larger size, keeps 990 and not the tile at the top. The
+   adjustment's `value-changed` handler forgets `held` when no scroll is pending
+   (`scroll_to` is none) and the value is not the held one's (half a pixel, one rule
+   shared with `tile_to_keep`). A change of the grid's search forgets it too, and so does
+   a change of the grid's width, after which the value names another tile (a whole grid
+   that fits holds 0, and may stop fitting).
+2. **#329, `GridPage::stage` and `take`: an answered change is forgotten while the page has
+   no tile read yet.** Its first read may be from before the change, and then shows the
+   tile undimmed until the reload that follows. Nothing is pruned until the page has shown
+   an item's tile; from then on as now.
+3. **Tests:** in the sizes' test, scrolling away and back to the same value, and a grid
+   that fits and then grows; a page's record copied while a change is on its way, answered
+   with nothing read, then its tiles read; markup off on both toasts of
+   `viewer/editing.rs`, if a toast can be made in a test without a display, else say so.
+
+Then CI, then the close-out.

@@ -8,7 +8,10 @@
 //! the order index of `collection_items`, which the tests check with
 //! `EXPLAIN QUERY PLAN`. Any other sort is ordered in a temporary B-tree.
 
-use hoard_api::{CollectionId, FieldValue, GridItem, GridRange, ItemId, Kind, Sort, TagId};
+use hoard_api::{
+    CollectionId, FieldValue, GridAnswer, GridIds, GridItem, GridOnly, GridRange, ItemId, Kind,
+    Sort, TagId,
+};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 
@@ -16,8 +19,37 @@ use super::order::{self, Ordering, Snapshot};
 use super::{Actor, Error, kind_from_column, optional_unsigned};
 use crate::search::compile::bind;
 
-/// The greatest `limit` of a range.
+/// The greatest `limit` of a range of items.
 pub const MAX_LIMIT: u32 = 500;
+
+/// The `limit` of a range of items that names none.
+pub const DEFAULT_LIMIT: u32 = 100;
+
+/// The greatest `limit` of a range of IDs.
+pub const MAX_IDS: u32 = 10_000;
+
+/// The `limit` of a range of IDs that names none.
+pub const DEFAULT_IDS: u32 = 1_000;
+
+/// The columns of a range of items, before the ordering's value.
+const ITEM_COLUMNS: &str = "items.id, items.title, items.sensitive";
+
+/// The column of a range of IDs.
+const ID_COLUMNS: &str = "items.id";
+
+/// The `limit` of a range that asks for `only`: the one asked for, or its default. The
+/// reason when it is out of bounds.
+pub(crate) fn checked_limit(only: Option<GridOnly>, limit: Option<u32>) -> Result<u32, String> {
+    let (default, max) = match only {
+        None => (DEFAULT_LIMIT, MAX_LIMIT),
+        Some(GridOnly::Ids) => (DEFAULT_IDS, MAX_IDS),
+    };
+    let limit = limit.unwrap_or(default);
+    if limit == 0 || limit > max {
+        return Err(format!("limit is from 1 to {max}"));
+    }
+    Ok(limit)
+}
 
 /// A place whose items a grid shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,10 +122,12 @@ pub struct GridRequest {
     /// The sort; the place's default when `None`.
     pub sort: Option<Sort>,
     pub offset: u32,
-    /// 1 to [`MAX_LIMIT`].
-    pub limit: u32,
+    /// 1 to [`MAX_LIMIT`], or to [`MAX_IDS`] with `only`.
+    pub limit: Option<u32>,
     /// The snapshot of an earlier range of the same grid.
     pub until: Option<i64>,
+    /// The IDs alone, not the items.
+    pub only: Option<GridOnly>,
 }
 
 /// The statements of a grid in one place and sort, as `sees_sensitive` sees it. The
@@ -154,10 +188,23 @@ impl Statements<'_> {
         format!("SELECT count(*) {}", self.clauses("", Some(bound)))
     }
 
-    fn range(&self, ordering: &Ordering, bound: &str, limit: &str, offset: &str) -> String {
+    /// The range's query: `columns` of each row, the ordering's value after them unless
+    /// they are [`ID_COLUMNS`].
+    fn range(
+        &self,
+        columns: &str,
+        ordering: &Ordering,
+        bound: &str,
+        limit: &str,
+        offset: &str,
+    ) -> String {
+        let value = if columns == ID_COLUMNS {
+            String::new()
+        } else {
+            format!(", {}", ordering.value)
+        };
         format!(
-            "SELECT items.id, items.title, {} {} ORDER BY {} LIMIT {limit} OFFSET {offset}",
-            ordering.value,
+            "SELECT {columns}{value} {} ORDER BY {} LIMIT {limit} OFFSET {offset}",
             self.clauses(&ordering.join, Some(bound)),
             ordering.order_by,
         )
@@ -184,7 +231,7 @@ pub fn grid(
     connection: &Connection,
     request: &GridRequest,
     actor: Actor,
-) -> Result<GridRange, Error> {
+) -> Result<GridAnswer, Error> {
     let place = request.place;
     match place {
         Place::Tag(tag) => {
@@ -224,9 +271,7 @@ pub fn grid(
             "this place does not offer `{sort}`"
         )));
     }
-    if request.limit == 0 || request.limit > MAX_LIMIT {
-        return Err(Error::Invalid(format!("limit is from 1 to {MAX_LIMIT}")));
-    }
+    let limit = checked_limit(request.only, request.limit).map_err(Error::Invalid)?;
     let resolved = order::resolve(connection, sort)?.map_err(Error::Invalid)?;
 
     let mut parameters = Vec::new();
@@ -254,10 +299,19 @@ pub fn grid(
         default_sort: default_sort.to_string(),
         until,
         items: vec![],
+        unseen: None,
     };
     // No snapshot: the place is empty.
     let Some(until) = until else {
-        return Ok(range);
+        return Ok(match request.only {
+            None => GridAnswer::Range(range),
+            Some(GridOnly::Ids) => GridAnswer::Ids(GridIds {
+                total: 0,
+                offset: request.offset,
+                until: None,
+                ids: vec![],
+            }),
+        });
     };
 
     let bound = bind(&mut parameters, Value::Integer(until));
@@ -267,28 +321,59 @@ pub fn grid(
     range.total = u64::try_from(total).unwrap_or(0);
 
     let ordering = resolved.sql(&mut parameters);
-    let limit = bind(&mut parameters, i64::from(request.limit).into());
+    let limit = bind(&mut parameters, i64::from(limit).into());
     let offset = bind(&mut parameters, i64::from(request.offset).into());
+    let parameters = params_from_iter(&parameters);
+    if let Some(GridOnly::Ids) = request.only {
+        let ids = connection
+            .prepare_cached(&statements.range(ID_COLUMNS, &ordering, &bound, &limit, &offset))?
+            .query_map(parameters, |row| id_from(row, 0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        return Ok(GridAnswer::Ids(GridIds {
+            total: range.total,
+            offset: range.offset,
+            until: range.until,
+            ids,
+        }));
+    }
     let rows = connection
-        .prepare_cached(&statements.range(&ordering, &bound, &limit, &offset))?
-        .query_map(params_from_iter(&parameters), |row| {
+        .prepare_cached(&statements.range(ITEM_COLUMNS, &ordering, &bound, &limit, &offset))?
+        .query_map(parameters, |row| {
             Ok((
                 id_from(row, 0)?,
                 row.get::<_, Option<String>>(1)?,
-                ordering.read(row.get(2)?),
+                row.get::<_, bool>(2)?,
+                ordering.read(row.get(3)?),
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     range.items = grid_items(connection, rows)?;
-    Ok(range)
+    Ok(GridAnswer::Range(range))
 }
 
-/// The grid's items for `rows` of an item's ID, title and sort value, in their order:
+fn unseen_sql() -> String {
+    format!(
+        "SELECT EXISTS (SELECT 1 FROM items WHERE {} AND sensitive = 1)",
+        Place::Trash.condition("")
+    )
+}
+
+/// Whether the Trash holds a ready sensitive item that `actor` does not see. It is not
+/// bounded by a snapshot: it says what an emptying would delete.
+pub fn unseen(connection: &Connection, actor: Actor) -> rusqlite::Result<bool> {
+    if actor.sees_sensitive {
+        return Ok(false);
+    }
+    connection.query_row(&unseen_sql(), [], |row| row.get(0))
+}
+
+/// The grid's items for `rows` of an item's ID, title, sensitivity and sort value, in their
+/// order:
 /// each with its page count and its first page's default version's kind, file name,
 /// duration and blob, and whether that page keeps an original.
 pub(crate) fn grid_items(
     connection: &Connection,
-    rows: Vec<(ItemId, Option<String>, Option<FieldValue>)>,
+    rows: Vec<(ItemId, Option<String>, bool, Option<FieldValue>)>,
 ) -> rusqlite::Result<Vec<GridItem>> {
     let mut count = connection.prepare_cached("SELECT count(*) FROM pages WHERE item_id = ?1")?;
     let mut first = connection.prepare_cached(
@@ -299,7 +384,7 @@ pub(crate) fn grid_items(
          WHERE pages.item_id = ?1 ORDER BY pages.position LIMIT 1",
     )?;
     let mut items = Vec::with_capacity(rows.len());
-    for (id, title, sort_value) in rows {
+    for (id, title, sensitive, sort_value) in rows {
         let key = id.as_bytes().as_slice();
         let page_count: i64 = count.query_row([key], |row| row.get(0))?;
         let (kind, file_name, duration_ms, file, has_original) = first
@@ -325,6 +410,7 @@ pub(crate) fn grid_items(
             file,
             page_count: u32::try_from(page_count).unwrap_or(u32::MAX),
             has_original,
+            sensitive,
             sort_value,
         });
     }
@@ -354,6 +440,47 @@ mod tests {
         user: 1,
         sees_sensitive: false,
     };
+
+    /// [`super::grid`] for a range of items.
+    fn grid(
+        connection: &Connection,
+        request: &GridRequest,
+        actor: Actor,
+    ) -> Result<GridRange, Error> {
+        match super::grid(connection, request, actor)? {
+            GridAnswer::Range(range) => Ok(range),
+            GridAnswer::Ids(ids) => panic!("IDs answered: {ids:?}"),
+        }
+    }
+
+    /// The same range as `request`, its IDs alone.
+    fn ids(connection: &Connection, request: &GridRequest, actor: Actor) -> GridIds {
+        let request = GridRequest {
+            only: Some(GridOnly::Ids),
+            ..request.clone()
+        };
+        match super::grid(connection, &request, actor).unwrap() {
+            GridAnswer::Ids(ids) => ids,
+            GridAnswer::Range(range) => panic!("items answered: {range:?}"),
+        }
+    }
+
+    /// Asserts that the IDs-only range of `request` is the whole range's, without its
+    /// items.
+    fn assert_ids_are_the_ranges(connection: &Connection, request: &GridRequest, actor: Actor) {
+        let range = grid(connection, request, actor).unwrap();
+        let answered = ids(connection, request, actor);
+        assert_eq!(
+            answered,
+            GridIds {
+                total: range.total,
+                offset: range.offset,
+                until: range.until,
+                ids: range.items.iter().map(|item| item.id).collect(),
+            },
+            "{request:?}"
+        );
+    }
 
     /// An item added at `at` with one page of `kind`, its title `title`.
     fn add(connection: &mut Connection, title: &str, at: i64) -> ItemId {
@@ -400,8 +527,9 @@ mod tests {
             place,
             sort: Some(sort.parse().unwrap()),
             offset,
-            limit,
+            limit: Some(limit),
             until,
+            only: None,
         }
     }
 
@@ -581,6 +709,115 @@ mod tests {
     }
 
     #[test]
+    fn an_item_says_whether_it_is_sensitive() {
+        let mut db = new_database();
+        add(&mut db, "a", 10);
+        let hidden = add(&mut db, "b", 20);
+        update(&db, hidden, "sensitive = 1");
+        let said = |actor| -> Vec<bool> {
+            grid(&db, &ask(Place::All, "added:asc", 0, 5, None), actor)
+                .unwrap()
+                .items
+                .iter()
+                .map(|item| item.sensitive)
+                .collect()
+        };
+        assert_eq!(said(SEES), [false, true]);
+        assert_eq!(said(BLIND), [false]);
+    }
+
+    #[test]
+    fn unseen_is_of_ready_sensitive_items_in_the_trash_that_the_actor_does_not_see() {
+        let mut db = new_database();
+        let a = add(&mut db, "a", 10);
+        let b = add(&mut db, "b", 20);
+        // Sensitive and not trashed, and trashed and not sensitive.
+        update(&db, a, "sensitive = 1");
+        update(&db, b, "trashed_at = 30");
+        assert!(!unseen(&db, BLIND).unwrap());
+        // Sensitive and trashed, but still processing.
+        update(&db, a, "trashed_at = 40, processing = 1");
+        assert!(!unseen(&db, BLIND).unwrap());
+        update(&db, a, "processing = 0");
+        assert!(unseen(&db, BLIND).unwrap());
+        assert!(!unseen(&db, SEES).unwrap());
+    }
+
+    #[test]
+    fn unseen_is_served_by_the_trashs_index() {
+        let db = new_database();
+        let plan: Vec<String> = db
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", unseen_sql()))
+            .unwrap()
+            .query_map([], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan.iter()
+                .any(|line| line.contains("items_trash_by_trashed")),
+            "{plan:?}"
+        );
+    }
+
+    #[test]
+    fn the_ids_of_a_range_are_the_whole_ranges() {
+        let mut db = new_database();
+        let items: Vec<ItemId> = ["c", "a", "d", "b", "e"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, title)| add(&mut db, title, i as i64))
+            .collect();
+        update(&db, items[3], "sensitive = 1");
+        let tx = db.transaction().unwrap();
+        let collection = crate::collections::create(
+            &tx,
+            &hoard_api::NewCollection {
+                name: "c".into(),
+                parent: None,
+                smart: None,
+            },
+            1,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        for (position, item) in items.iter().rev().enumerate() {
+            file(&db, collection, *item, position as i64);
+        }
+        for actor in [SEES, BLIND] {
+            for (place, sort) in [
+                (Place::All, "added:desc"),
+                (Place::All, "title:asc"),
+                (Place::All, "random:5"),
+                (Place::Collection(collection), "collection"),
+            ] {
+                for request in [
+                    ask(place, sort, 0, 10, None),
+                    ask(place, sort, 1, 2, Some(3)),
+                    ask(place, sort, 9, 2, None),
+                ] {
+                    assert_ids_are_the_ranges(&db, &request, actor);
+                }
+            }
+            // An empty place answers no snapshot and no IDs.
+            assert_ids_are_the_ranges(&db, &ask(Place::Trash, "trashed:desc", 0, 5, None), actor);
+        }
+    }
+
+    #[test]
+    fn the_limit_depends_on_what_is_asked_for() {
+        assert_eq!(checked_limit(None, None), Ok(100));
+        assert_eq!(checked_limit(None, Some(500)), Ok(500));
+        assert!(checked_limit(None, Some(501)).is_err());
+        assert!(checked_limit(None, Some(0)).is_err());
+        let only = Some(GridOnly::Ids);
+        assert_eq!(checked_limit(only, None), Ok(1_000));
+        assert_eq!(checked_limit(only, Some(10_000)), Ok(10_000));
+        assert!(checked_limit(only, Some(10_001)).is_err());
+        assert!(checked_limit(only, Some(0)).is_err());
+    }
+
+    #[test]
     fn what_is_not_valid_is_refused() {
         let db = new_database();
         for bad in [
@@ -620,7 +857,8 @@ mod tests {
         [
             statements.newest(),
             statements.count(&bound),
-            statements.range(&ordering, &bound, &limit, &offset),
+            statements.range(ITEM_COLUMNS, &ordering, &bound, &limit, &offset),
+            statements.range(ID_COLUMNS, &ordering, &bound, &limit, &offset),
         ]
         .into_iter()
         .map(|sql| {
@@ -675,7 +913,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(checked, 3 * 2 * 2 * 3);
+        assert_eq!(checked, 3 * 2 * 2 * 4);
     }
 
     /// The Trash's snapshot and count in a field sort are served by the Trash's index
@@ -707,17 +945,17 @@ mod tests {
     fn another_sort_takes_a_temporary_b_tree() {
         let db = new_database();
         for sort in ["title:asc", "random:5", "added:desc"] {
-            let plans = plans(&db, Place::Trash, sort, false);
-            let (sql, plan) = &plans[2];
-            assert!(
-                plan.iter().any(|line| line.contains("TEMP B-TREE")),
-                "{sql}\n{plan:?}"
-            );
-            assert!(
-                plan.iter()
-                    .any(|line| line.contains("items_trash_by_trashed")),
-                "{sql}\n{plan:?}"
-            );
+            for (sql, plan) in &plans(&db, Place::Trash, sort, false)[2..] {
+                assert!(
+                    plan.iter().any(|line| line.contains("TEMP B-TREE")),
+                    "{sql}\n{plan:?}"
+                );
+                assert!(
+                    plan.iter()
+                        .any(|line| line.contains("items_trash_by_trashed")),
+                    "{sql}\n{plan:?}"
+                );
+            }
         }
     }
 

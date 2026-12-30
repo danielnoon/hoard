@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
     ApiError, Capability, Collection, CollectionChange, CollectionId, CollectionItemsChange,
-    CollectionItemsQuery, CollectionRange, CollectionsQuery, GridRange, NewCollection, Place,
+    CollectionItemsQuery, CollectionRange, CollectionsQuery, GridAnswer, NewCollection, Place,
     SearchScope,
 };
 
@@ -199,7 +199,7 @@ pub async fn remove(
     security(("device" = ["view"])),
     params(("id" = CollectionId, Path, description = "The collection"), CollectionItemsQuery),
     responses(
-        (status = 200, description = "The range", body = GridRange),
+        (status = 200, description = "The range", body = GridAnswer),
         (status = "default", description = "The request failed", body = ApiError),
     ),
 )]
@@ -208,7 +208,7 @@ pub async fn items(
     principal: Principal,
     Params(id): Params<CollectionId>,
     Query(query): Query<CollectionItemsQuery>,
-) -> Result<Json<GridRange>, ApiFailure> {
+) -> Result<Json<GridAnswer>, ApiFailure> {
     let actor = Actor::from(&principal);
     let sort = parse_sort(query.sort)?;
     let range = state
@@ -224,6 +224,7 @@ pub async fn items(
                     offset: query.offset,
                     limit: query.limit,
                     until: query.until,
+                    only: query.only,
                 };
                 return Ok::<_, ApiFailure>(search::search(connection, &request, actor)?);
             }
@@ -233,6 +234,7 @@ pub async fn items(
                 offset: query.offset,
                 limit: query.limit,
                 until: query.until,
+                only: query.only,
             };
             Ok(grid(connection, &request, actor)?)
         })

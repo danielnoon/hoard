@@ -922,7 +922,7 @@ mod tests {
     fn searched(connection: &Connection, word: &str) -> Vec<String> {
         use crate::items::Actor;
         use crate::search::{SearchRequest, search};
-        use hoard_api::SearchScope;
+        use hoard_api::{GridAnswer, SearchScope};
         let request = SearchRequest {
             query: format!("text:{word}"),
             scope: SearchScope::All,
@@ -930,15 +930,18 @@ mod tests {
             sort: None,
             saved_sort: None,
             offset: 0,
-            limit: 200,
+            limit: Some(200),
             until: None,
+            only: None,
         };
         let actor = Actor {
             user: 1,
             sees_sensitive: true,
         };
-        let mut titles: Vec<String> = search(connection, &request, actor)
-            .unwrap()
+        let GridAnswer::Range(range) = search(connection, &request, actor).unwrap() else {
+            panic!("IDs answered");
+        };
+        let mut titles: Vec<String> = range
             .items
             .into_iter()
             .map(|item| item.title.unwrap_or_default())

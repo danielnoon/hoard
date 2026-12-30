@@ -277,9 +277,10 @@ pub struct GridQuery {
     /// How many items to skip from the start of the order. Defaults to 0.
     #[serde(default)]
     pub offset: u32,
-    /// How many items to return, 1 to 500. Defaults to 100.
-    #[serde(default = "default_limit")]
-    pub limit: u32,
+    /// How many items to return: 1 to 500, 100 when left out; with `only=ids`, 1 to
+    /// 10,000, 1,000 when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
     /// The sort, as a `Sort` writes it; the place's default (`default_sort`) when left
     /// out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -288,6 +289,9 @@ pub struct GridQuery {
     /// arrived in the place after it. Leave it out on the first range and on a reload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<i64>,
+    /// `ids` answers the range's item IDs alone ([`GridIds`]); left out, its items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only: Option<GridOnly>,
 }
 
 /// A range of a place's grid.
@@ -311,6 +315,37 @@ pub struct GridRange {
     /// was empty.
     pub until: Option<i64>,
     pub items: Vec<GridItem>,
+    /// In the Trash, for a caller who may empty it: whether it holds a sensitive item,
+    /// ready, that they do not see. Left out everywhere else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unseen: Option<bool>,
+}
+
+/// What a range answers when it is asked for its IDs alone (`only=ids`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct GridIds {
+    /// As [`GridRange::total`].
+    pub total: u64,
+    /// The position of the first of `ids`.
+    pub offset: u32,
+    /// As [`GridRange::until`].
+    pub until: Option<i64>,
+    pub ids: Vec<ItemId>,
+}
+
+/// The query's `only`: what part of each item a range answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GridOnly {
+    Ids,
+}
+
+/// The body a range answers: its items, or with `only=ids` their IDs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum GridAnswer {
+    Range(GridRange),
+    Ids(GridIds),
 }
 
 /// One item as a grid shows it.
@@ -332,6 +367,10 @@ pub struct GridItem {
     /// False from a server that answered before it was added.
     #[serde(default)]
     pub has_original: bool,
+    /// Whether the item is sensitive. Only a caller who sees sensitive items is answered
+    /// a true one. False from a server that answered before it was added.
+    #[serde(default)]
+    pub sensitive: bool,
     /// The item's value for the sort's key, as a field's value is written (a date in
     /// milliseconds, a choice's or a user's name, a kind's name), or in a collection's
     /// own order the item's position in it; null when it has none, and in random.
@@ -1586,13 +1625,17 @@ pub struct SearchQuery {
     /// How many items to skip from the start of the order. Defaults to 0.
     #[serde(default)]
     pub offset: u32,
-    /// How many items to return, 1 to 500. Defaults to 100.
-    #[serde(default = "default_limit")]
-    pub limit: u32,
+    /// How many items to return: 1 to 500, 100 when left out; with `only=ids`, 1 to
+    /// 10,000, 1,000 when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
     /// The `until` of an earlier range of the same search, which leaves out the items
     /// added after it. Leave it out on the first range and on a reload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<i64>,
+    /// `ids` answers the range's item IDs alone ([`GridIds`]); left out, its items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only: Option<GridOnly>,
 }
 
 /// What a request for a range of a collection's items asks for, in the query string.
@@ -1603,9 +1646,10 @@ pub struct CollectionItemsQuery {
     /// How many items to skip from the start of the order. Defaults to 0.
     #[serde(default)]
     pub offset: u32,
-    /// How many items to return, 1 to 500. Defaults to 100.
-    #[serde(default = "default_limit")]
-    pub limit: u32,
+    /// How many items to return: 1 to 500, 100 when left out; with `only=ids`, 1 to
+    /// 10,000, 1,000 when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
     /// The sort, as a `Sort` writes it; the collection's default (`default_sort`) when
     /// left out: `collection` in a regular one, the saved sort in a smart one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1618,6 +1662,9 @@ pub struct CollectionItemsQuery {
     /// which dates in its query are read. Defaults to 0, UTC.
     #[serde(default)]
     pub utc_offset: i32,
+    /// `ids` answers the range's item IDs alone ([`GridIds`]); left out, its items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only: Option<GridOnly>,
 }
 
 /// Something the server tells a client over its event stream, `GET /api/events`: the
@@ -2011,8 +2058,9 @@ mod tests {
                 utc_offset: 0,
                 sort: None,
                 offset: 0,
-                limit: 100,
+                limit: None,
                 until: None,
+                only: None,
             }
         );
         assert!(serde_json::from_value::<SearchQuery>(json!({"order": "x"})).is_err());
@@ -2159,9 +2207,10 @@ mod tests {
             query,
             GridQuery {
                 offset: 0,
-                limit: 100,
+                limit: None,
                 sort: None,
-                until: None
+                until: None,
+                only: None
             }
         );
         let query: GridQuery =

@@ -4,8 +4,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
-    ApiError, Capability, CommitOutcome, CommitRequest, Committed, ErrorCode, GridQuery, GridRange,
-    Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ProcessingItems, Sort, TagRef,
+    ApiError, Capability, CommitOutcome, CommitRequest, Committed, ErrorCode, GridAnswer,
+    GridQuery, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ProcessingItems, Sort, TagRef,
 };
 use rusqlite::OptionalExtension;
 
@@ -17,7 +17,7 @@ use crate::collections;
 use crate::events::ItemsChange;
 use crate::fields;
 use crate::ingest;
-use crate::items::grid::{GridRequest, Place, grid};
+use crate::items::grid::{GridRequest, Place, grid, unseen};
 use crate::items::{self, Actor, Error, NewVersion, State as ItemState};
 use crate::tags;
 use crate::uploads::{UploadId, rows};
@@ -35,20 +35,30 @@ pub(super) async fn range(
     principal: Principal,
     place: Place,
     query: GridQuery,
-) -> Result<Json<GridRange>, ApiFailure> {
+) -> Result<Json<GridAnswer>, ApiFailure> {
     let request = GridRequest {
         place,
         sort: parse_sort(query.sort)?,
         offset: query.offset,
         limit: query.limit,
         until: query.until,
+        only: query.only,
     };
     let actor = Actor::from(&principal);
-    let range = state
+    // Only the Trash's range says what it holds that its caller does not see, and only
+    // to one who may empty it.
+    let says_unseen = place == Place::Trash && principal.can(Capability::EmptyTrash);
+    let answer = state
         .database
-        .read(move |connection| grid(connection, &request, actor))
+        .read(move |connection| {
+            let mut answer = grid(connection, &request, actor)?;
+            if says_unseen && let GridAnswer::Range(range) = &mut answer {
+                range.unseen = Some(unseen(connection, actor)?);
+            }
+            Ok::<_, Error>(answer)
+        })
         .await?;
-    Ok(Json(range))
+    Ok(Json(answer))
 }
 
 /// A range of every item that is not in the Trash. Items arrive in the Inbox, so this is
@@ -66,7 +76,7 @@ pub(super) async fn range(
     security(("device" = ["view"])),
     params(GridQuery),
     responses(
-        (status = 200, description = "The range", body = GridRange),
+        (status = 200, description = "The range", body = GridAnswer),
         (status = "default", description = "The request failed", body = ApiError),
     ),
 )]
@@ -74,7 +84,7 @@ pub async fn all(
     State(state): State<AppState>,
     principal: Principal,
     Query(query): Query<GridQuery>,
-) -> Result<Json<GridRange>, ApiFailure> {
+) -> Result<Json<GridAnswer>, ApiFailure> {
     range(state, principal, Place::All, query).await
 }
 
@@ -87,7 +97,7 @@ pub async fn all(
     security(("device" = ["view"])),
     params(GridQuery),
     responses(
-        (status = 200, description = "The range", body = GridRange),
+        (status = 200, description = "The range", body = GridAnswer),
         (status = "default", description = "The request failed", body = ApiError),
     ),
 )]
@@ -95,7 +105,7 @@ pub async fn inbox(
     State(state): State<AppState>,
     principal: Principal,
     Query(query): Query<GridQuery>,
-) -> Result<Json<GridRange>, ApiFailure> {
+) -> Result<Json<GridAnswer>, ApiFailure> {
     range(state, principal, Place::Inbox, query).await
 }
 
@@ -109,7 +119,7 @@ pub async fn inbox(
     security(("device" = ["triage"])),
     params(GridQuery),
     responses(
-        (status = 200, description = "The range", body = GridRange),
+        (status = 200, description = "The range", body = GridAnswer),
         (status = "default", description = "The request failed", body = ApiError),
     ),
 )]
@@ -117,7 +127,7 @@ pub async fn trash(
     State(state): State<AppState>,
     principal: Principal,
     Query(query): Query<GridQuery>,
-) -> Result<Json<GridRange>, ApiFailure> {
+) -> Result<Json<GridAnswer>, ApiFailure> {
     range(state, principal, Place::Trash, query).await
 }
 

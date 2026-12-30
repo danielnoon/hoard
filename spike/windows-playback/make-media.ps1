@@ -5,6 +5,7 @@ param([Parameter(Mandatory)] [string] $Folder)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $Folder | Out-Null
 $Folder = (Resolve-Path $Folder).Path
+$env:SVT_LOG = '1'
 
 # 20 seconds, 1280x720 at 30 frames a second, a key frame every 2 seconds; testsrc2 draws
 # the time.

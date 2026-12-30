@@ -403,8 +403,8 @@ Designed by `design-gnome-selection` and not built. The rules the apps share are
 values over a selection are designed too
 ([interaction.md](interaction.md#edits-over-a-selection)), and so are filing into
 collections and taking out of them ([interaction.md](interaction.md#collections)),
-and combining into one item ([interaction.md](interaction.md#combining)); slideshows
-belong to the track `design-gnome-slideshows` ([roadmap](../ROADMAP.md)).
+and combining into one item ([interaction.md](interaction.md#combining)); and playing
+one as a slideshow ([interaction.md](interaction.md#a-slideshow)).
 
 ## Tagging ergonomics
 
@@ -439,22 +439,31 @@ the page from it, in the format a conversion would give it
 ## Slideshows
 
 A slideshow is a thing of its own
-([decision 0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md)). What follows
-is what is decided; the track `design-gnome-slideshows` designs the rest
-([roadmap](../ROADMAP.md)), and none of it is built.
+([decision 0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md)). None of it
+is built.
 
-- A place, a search's result or a selection can be played at once, unsaved.
+- A place, a search's result or a selection can be played at once, unsaved, and so
+  can a collection from its menu and the grid a viewer steps through. How it plays is
+  designed ([interaction.md](interaction.md#a-slideshow), 2026-12-29; the GNOME app's
+  screens in [gnome-screens.md](gnome-screens.md#a-slideshow)): on a page of its own,
+  every page of every item a slide.
 - A slideshow that is wanted again is saved on purpose. A **saved slideshow** has its
   own entry in a list of slideshows in the sidebar, which is flat: slideshows have no
   hierarchy. A saved slideshow holds its sources, its layout, its order, its transition
-  and its soundtrack. A collection remembers nothing of a slideshow.
+  and its soundtrack. A collection remembers nothing of a slideshow. Designed by
+  `design-gnome-saved-slideshows` ([roadmap](../ROADMAP.md)).
 - A **layout** is one view, or any arrangement of tiled views and overlay layers shown
   at half opacity over what is beneath them, freely combined in the same slideshow.
   Each view plays a source of its own. Slideshows of one view are built first.
-- Settings: interval, order (as the source has it, shuffled, or sorted), transition,
-  soundtrack, whether item audio plays.
-- The soundtrack is a collection of audio items from the library.
-- Timing: still images and multi-page items use the interval. Videos and audio items
-  play to the end before advancing, with an optional cap. Short animations loop until at
-  least the interval has passed.
-- When a video with sound plays, the soundtrack ducks or pauses, then resumes.
+  Designed by `design-gnome-slideshow-layouts`.
+- Settings: the interval; the order, which for an unsaved slideshow is its source's
+  or shuffled, and for a saved one may be a sort of its own; whether it repeats; the
+  transition (none, crossfade or slide); whether item sound plays; the longest a
+  video or a sound may play; the soundtrack.
+- The soundtrack is a regular collection of the library, whose sounds play in its
+  order.
+- Timing: still pictures use the interval, and each page of an item of several pages
+  is a slide. Videos and sounds play to the end before advancing, or to the limit set.
+  Animations loop until at least the interval has passed.
+- While a video's or a sound's own sound is heard, the soundtrack ducks, then comes
+  back up.

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: Slideshow Options and the soundtrack</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.dim { color: var(--dim); }
+.actionbar { flex: none; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--headerbar-bg); box-shadow: 0 -1px var(--border); z-index: 2; }
+.actionbar .btn { background: var(--fill); }
+.mark { position: absolute; left: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 2px rgba(255,255,255,.92); display: grid; place-items: center; color: #fff; }
+.mark.on { background: var(--accent-bg); box-shadow: 0 0 0 2px #fff; }
+.mark i[data-i] { width: 14px; height: 14px; }
+.tile.sel { outline: 2px solid var(--accent-bg); outline-offset: -2px; }
+.vhead { position: absolute; left: 0; right: 0; top: 0; background: linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0)); height: 64px; align-items: flex-start; padding-top: 6px; color: #fff; }
+.vhead .title { padding-top: 5px; }
+.vhead .title small { color: rgba(255,255,255,.6); }
+.sbar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 18px; width: auto; gap: 4px; }
+.sbar .gap { width: 10px; }
+.sbar .prog { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 2px; background: rgba(255,255,255,.2); }
+.sbar .prog b { display: block; height: 100%; border-radius: 2px; background: #fff; }
+.opts { padding: 8px; }
+.opts .boxed { margin: 0; }
+.opts .arow { min-height: 46px; padding: 6px 12px; }
+.spin { display: flex; align-items: center; gap: 0; background: var(--fill); border-radius: 8px; font-variant-numeric: tabular-nums; }
+.spin span { padding: 4px 10px; }
+.spin b { padding: 4px 9px; font-weight: 400; box-shadow: -1px 0 var(--border); }
+.combo { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+.combo i[data-i] { width: 12px; height: 12px; }
+.sound { display: grid; justify-items: center; gap: 14px; color: #fff; }
+.sound .art { width: 200px; height: 200px; border-radius: 14px; background: #8f7ab3; display: grid; place-items: center; }
+.sound .art i[data-i] { width: 72px; height: 72px; }
+.playwide { display: flex; align-items: center; justify-content: center; gap: 8px; height: 36px; margin: 8px; border-radius: 9px; background: var(--fill); font-weight: 700; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="90">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:26px;padding:6px;overflow:visible;align-items:flex-start;max-width:1500px">
+<div class="panel"><p class="cap">Slideshow Options</p><div class="win sm dark" style="width:700px;height:560px"><div class="content" style="background:#000"><div class="body" style="display:grid;place-items:center"><div class="media" style="--h:140;width:700px;height:560px"><i data-i="image"></i></div><div class="headerbar vhead"><span class="btn "><i data-i="left"></i></span><span class="title">Reference<small>12 of 1204</small></span></div><div class="osd-bar sbar" style="bottom:14px"><span class="btn "><i data-i="prev"></i></span><span class="btn "><i data-i="pause"></i></span><span class="btn "><i data-i="next"></i></span><span class="gap"></span><span class="btn "><i data-i="volume"></i></span><span class="btn active" style="background:rgba(255,255,255,.2)"><i data-i="settings"></i></span><span class="btn "><i data-i="fullscreen"></i></span></div><div class="popover opts" style="left:50%;transform:translateX(-50%);bottom:62px;width:340px"><div class="boxed"><div class="arow"><span class="t">Seconds per Slide</span><span class="v" style="display:flex;align-items:center"><span class="spin"><span>5</span><b>−</b><b>+</b></span></span></div><div class="arow"><span class="t">Shuffle</span><span class="v" style="display:flex;align-items:center"><span class="switch"></span></span></div><div class="arow"><span class="t">Repeat</span><span class="v" style="display:flex;align-items:center"><span class="switch on"></span></span></div><div class="arow"><span class="t">Transition</span><span class="v" style="display:flex;align-items:center"><span class="combo">Crossfade<i data-i="down"></i></span></span></div><div class="arow"><span class="t">Play Item Sound<small>The sound of videos and sounds</small></span><span class="v" style="display:flex;align-items:center"><span class="switch on"></span></span></div><div class="arow"><span class="t">Longest Video or Sound</span><span class="v" style="display:flex;align-items:center"><span class="combo">No Limit<i data-i="down"></i></span></span></div><div class="arow"><span class="t">Soundtrack<small>Rain and Piano</small></span><span class="v" style="display:flex;align-items:center"><span class="combo"><i data-i="right"></i></span></span></div></div></div></div></div></div><b class="co" style="left:505px;top:198px">1</b><b class="co" style="left:505px;top:245px">2</b><b class="co" style="left:505px;top:291px">3</b><b class="co" style="left:505px;top:337px">4</b><b class="co" style="left:505px;top:384px">5</b><b class="co" style="left:505px;top:432px">6</b><b class="co" style="left:505px;top:480px">7</b><b class="co" style="left:420px;top:548px">8</b></div><div class="panel"><p class="cap">Choosing the soundtrack</p><div class="win sm dark" style="width:700px;height:560px"><div class="content" style="background:#000"><div class="body" style="display:grid;place-items:center"><div class="media" style="--h:140;width:700px;height:560px"><i data-i="image"></i></div><div class="scrim"><div class="dialog" style="width:420px;height:440px"><div class="headerbar"><span class="btn raised text">Cancel</span><span class="title">Soundtrack</span><span class="btn suggested text">Choose</span></div><div class="dbody" style="padding:10px 12px"><span class="entry focus" style="width:100%"><i data-i="search"></i><span class="placeholder">Search collections</span></span><div class="boxed" style="margin-top:10px"><div class="arow" style="min-height:40px;padding:6px 12px;"><i data-i="close" style="width:12px;height:12px;opacity:.6"></i><span class="t">No Soundtrack</span></div><div class="arow" style="min-height:40px;padding:6px 12px;"><i data-i="collection"></i><span class="t">Clips</span></div><div class="arow" style="min-height:40px;padding:6px 12px;"><i data-i="collection"></i><span class="t">Music</span></div><div class="arow" style="min-height:40px;padding:6px 12px;background:var(--fill-hover);padding-left:34px"><i data-i="collection"></i><span class="t">Rain and Piano</span></div><div class="arow" style="min-height:40px;padding:6px 12px;"><i data-i="collection"></i><span class="t">Reference</span></div><div class="arow" style="min-height:40px;padding:6px 12px;"><i data-i="collection"></i><span class="t">Wallpapers</span></div></div></div></div></div></div></div></div><b class="co" style="left:570px;top:93px">9</b><b class="co" style="left:118px;top:211px">10</b><b class="co" style="left:118px;top:334px">11</b></div>
+</div>
+</div>
+<ol class="notes">
+  <li>Seconds per Slide, 1 to 600: how long a still slide shows. Every change in this popover applies at once and is remembered for the next show.</li>
+  <li>Shuffle: a new random order each time through. An item's pages stay together.</li>
+  <li>Repeat, on at first: the show starts again after its last slide. Off, it ends there and returns to where it was started.</li>
+  <li>Transition: None, Crossfade or Slide.</li>
+  <li>Play Item Sound: whether a video's and a sound's own sound is heard. Off, videos are silent and sounds are passed over.</li>
+  <li>Longest Video or Sound: No Limit, 30 Seconds, 1 Minute or 5 Minutes, after which the show moves on.</li>
+  <li>Soundtrack: the collection whose sounds play behind the show, or None. It opens the chooser.</li>
+  <li>The bar's Slideshow Options button. The show plays on behind the popover, and the controls stay while it is open.</li>
+  <li>The chooser of collections, titled Soundtrack. The show pauses while it is open.</li>
+  <li>No Soundtrack, the first row.</li>
+  <li>The collection in use is picked when the chooser opens. Its sounds play in its own order, round again, and duck under a slide's own sound.</li>
+</ol>
+</body>
+</html>

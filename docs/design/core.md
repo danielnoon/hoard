@@ -114,8 +114,8 @@ platform, and leaves rendering and navigation to each toolkit.
   ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). Changing an
   item's state (the Inbox, the Trash) is built (`vm-item-states`, `vm-viewer-run`): [An
   item's state](#an-items-state)
-  ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)). [Selection](#a-selection), designed and not built, and
-  slideshow sequencing and timing are added in M3. Each comes after its design slice
+  ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)). [Selection](#a-selection) and [a slideshow](#a-slideshow)'s sequence and timing, designed and not built,
+  are added in M3. Each comes after its design slice
   ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
 - The tus client the upload queue drives (`hoard_core::uploads`): bounded chunks,
   resuming. The five calls are `ApiClient::upload_options`, `create_upload` (answers the
@@ -770,7 +770,9 @@ impl Selected {
 
 1. **As items.** Either a set of item IDs, or "everything" with a set of IDs taken
    out. Positions are how an app says what a person pointed at; nothing is kept as a
-   position but a range whose items are not yet known (rule 3).
+   position but a range whose items are not yet known (rule 3). With each ID the core
+   also keeps the position its tile had when it was picked, which says only in
+   what order [a slideshow](#a-slideshow) plays them.
 2. **A loaded tile gives its ID at once.** `select` and `toggle` over loaded tiles
    change the set in the call, and the state tells the listeners.
 3. **A range over tiles that are not loaded is read.** The core asks the library for
@@ -2052,6 +2054,196 @@ pub enum EditError {
 
 **What stays in the app:** the editor's widget, its frame while it is dragged, the
 ratio chosen, the scale, the question on leaving, the toast and its `SavedEdit`.
+
+### A slideshow
+
+Designed for every app by `design-gnome-slideshow-playing` on 2026-12-29
+([interaction.md](interaction.md#a-slideshow), decisions
+[0189](../decisions/0189-a-slideshow-plays-on-a-page-of-its-own.md) to
+[0193](../decisions/0193-the-soundtrack-ducks-under-an-items-own-sound.md)), and
+**not built**: the signatures below are the design, and the slices that build them
+may change their spelling, not what they hold. GNOME is the first user
+([gnome-screens.md](gnome-screens.md#a-slideshow)). It asks the library nothing new:
+it reads ranges, items and a collection's items as a grid and a viewer do
+([server.md](server.md#grids)). This is an unsaved slideshow of one view.
+
+**The core holds the sequence and the rule for each slide's time. The app holds the
+clock, the players and the transition.**
+
+```rust
+pub struct SlideshowSettings {
+    /// 1,000 to 600,000.
+    pub interval_ms: u32,
+    pub shuffle: bool,
+    pub repeat: bool,
+    pub item_sound: bool,
+    /// The longest a video or a sound plays. `None`: to its end.
+    pub longest_ms: Option<u32>,
+}
+
+#[uniffi::export]
+impl ShellModel {
+    /// The grid's place or search, in its order, from `from` or from its start.
+    pub fn slideshow_of_grid(&self, grid: Arc<GridModel>, from: Option<u64>,
+        settings: SlideshowSettings) -> Arc<SlideshowModel>;
+    /// What a selection named, in the order the grid had it.
+    pub fn slideshow_of_selected(&self, selected: Arc<Selected>,
+        settings: SlideshowSettings) -> Arc<SlideshowModel>;
+    /// A collection's own items, in the order kept for it.
+    pub fn slideshow_of_collection(&self, collection: String,
+        settings: SlideshowSettings) -> Arc<SlideshowModel>;
+    /// The viewer's grid, from the item and the page it shows.
+    pub fn slideshow_of_viewer(&self, viewer: Arc<ItemViewer>,
+        settings: SlideshowSettings) -> Arc<SlideshowModel>;
+}
+
+pub struct SlideshowState {
+    pub phase: SlideshowPhase,
+    /// The slide to show, while `Showing`.
+    pub slide: Option<Slide>,
+    /// The slide a step forward would show, for fetching a picture ahead. `None`
+    /// when it is not yet known, and at the end of a show that does not repeat.
+    pub next: Option<Slide>,
+    /// The place of the slide's item in this pass, from 1, and how many items the
+    /// pass has. Pages are not counted.
+    pub position: u64,
+    pub total: u64,
+    pub can_step_back: bool,
+    pub can_step_forward: bool,
+    /// The way the last step went, for a transition that has a direction.
+    pub forward: bool,
+    pub settings: SlideshowSettings,
+    pub soundtrack: SoundtrackState,
+}
+
+pub enum SlideshowPhase {
+    /// The source is being read.
+    Reading,
+    Showing,
+    /// The last slide of a show that does not repeat is over.
+    Ended,
+    /// The source holds nothing to play.
+    Empty,
+    /// The source could not be read, or three slides in a row could not be shown.
+    Stopped { reason: SlideshowTrouble },
+    /// The person may no longer view.
+    NotAllowed,
+}
+
+pub enum SlideshowTrouble { NoAnswer, Refused, CannotShow }
+
+pub struct Slide {
+    /// Different for every slide given, the same slide given twice included.
+    pub serial: u64,
+    pub item: String,
+    pub page: String,
+    pub kind: ItemKind,
+    pub title: String,
+    pub thumbnail: Option<HttpRequest>,
+    pub file: ViewerFile,
+    /// A sound's cover, when it has one.
+    pub cover: Option<HttpRequest>,
+    pub timing: SlideTiming,
+}
+
+pub enum SlideTiming {
+    /// A still picture.
+    For { ms: u32 },
+    /// An animation: whole loops until this long has passed.
+    Loops { at_least_ms: u32 },
+    /// A video or a sound: to its end, or to the limit if that comes first.
+    ToEnd { limit_ms: Option<u32>, sound: bool },
+}
+
+#[uniffi::export]
+impl SlideshowModel {
+    pub fn state(&self) -> SlideshowState;
+    pub fn listen(&self, listener: Arc<dyn SlideshowListener>);
+    /// The slide's time is over. Ignored unless `serial` is the slide shown.
+    pub fn finished(&self, serial: u64);
+    /// The slide could not be shown: it is passed over.
+    pub fn failed(&self, serial: u64);
+    pub fn step(&self, forward: bool);
+    pub fn first(&self);
+    pub fn set_settings(&self, settings: SlideshowSettings);
+    /// Reads the source again and goes on from the item it was at.
+    pub fn try_again(&self);
+    /// Where the show is, for the grid or the viewer it returns to. `position` is
+    /// the item's place in the source's grid, known only while the show plays in
+    /// that grid's order.
+    pub fn shown(&self) -> Option<SlideshowPlace>;
+    pub fn track_finished(&self, serial: u64);
+    pub fn track_failed(&self, serial: u64);
+    /// Chooses the library's soundtrack, or none, and keeps the choice.
+    pub fn set_soundtrack(&self, collection: Option<String>);
+}
+
+pub struct SlideshowPlace { pub item: String, pub page: String, pub position: Option<u64> }
+
+pub struct SoundtrackState {
+    /// The collection kept for this library, while it is there and regular.
+    pub collection: Option<SoundtrackCollection>,
+    /// The sound to play now. `None` with no soundtrack, and while it is read.
+    pub track: Option<SoundtrackTrack>,
+    /// The collection was read through and holds no sound.
+    pub no_sounds: bool,
+}
+pub struct SoundtrackCollection { pub id: String, pub name: String }
+pub struct SoundtrackTrack { pub serial: u64, pub item: String, pub file: ViewerFile }
+```
+
+- **What it reads.**
+  - A grid's, a viewer's and a collection's show read ranges of that place or
+    search themselves, 100 items at a time and one range ahead, with a snapshot of
+    their own taken at the first range: the grid they were made from is not moved,
+    and a show is not a grid's listener. The order is the grid's as it stood, a
+    collection's as `orders` keeps it ([Platform seams](#platform-seams)), and
+    `random:<seed>` with a seed of the core's choosing while shuffled, which the
+    library orders ([server.md](server.md#grids)).
+  - An item of one page is a slide from its range alone, which gives its kind, its
+    file and its length. An item of several pages is read (`GET /api/items/{id}`)
+    while the slide before it shows, and its pages are slides in order.
+  - **A selection keeps its order.** With each ID a selection holds, the core keeps
+    the position its tile had when it was picked, and uses it for nothing but this:
+    `slideshow_of_selected` plays the IDs by that position, or shuffled by the core
+    itself, reading each item as its turn nears. "Everything" less some is played
+    as its grid is, passing over the IDs taken out.
+- **What is passed over,** without a word to the app: an item whose read says it is
+  gone, in the Trash or no longer seen; an item with no page; a sound while
+  `item_sound` is off; and what the app reports with `failed`. Three slides failed
+  in a row, with none shown between, is `Stopped { CannotShow }`.
+- **The pass.** `position` and `total` count items of the pass being played;
+  `total` is the range's, less the IDs taken out. At the end of a pass, with
+  `repeat` the source is read afresh, with a new snapshot and a new seed, and the
+  show goes on; without, the phase is `Ended`. `step(false)` from the first slide
+  of a later pass shows the last slide of the pass before, and on the first pass
+  does nothing.
+- **Shuffle changed in mid-show** keeps the slide: turned on, a new seed orders what
+  follows, passing over the item shown when it comes; turned off, the source's order
+  follows from its first item. A show made from a viewer or with `from` begins with
+  that item whatever the order.
+- **The timing rule** is one function of the slide's kind and the settings, tested
+  by its table; `interval_ms` and `longest_ms` changed in mid-slide give the slide
+  shown again in the state, with the same `serial` and its new `timing`, and the app
+  measures from when it showed the slide.
+- **Changes in the library** are not followed: no notice moves a show. `me_changed`
+  without the right to view is `NotAllowed`.
+- **The soundtrack** is kept in `kept.json` as `soundtrack`, a collection's ID. The
+  model reads that collection's items in its own order (`collection_items`, sort
+  `collection`), gives the sounds among them one at a time, and after the last
+  begins again, reading afresh. A track the app reports `track_failed` is passed
+  over; when a whole round gave none that played, `track` is `None` until the
+  soundtrack is chosen again. A collection that is gone or smart clears what is
+  kept.
+- **In the developer client:** `hoard-dev slides (--place <place> | --collection
+  <id> | --search <q>) [--shuffle] [--count <n>]` prints the first `n` slides with
+  their timing, and `hoard-dev soundtrack [<collection> | --none]` reads or sets what
+  is kept.
+
+**What stays in the app:** the page, the clock and whether it is paused, the
+players, the volume and the soundtrack's level, the transition, fullscreen, keeping
+the screen awake, and the settings but the soundtrack, which each app keeps with its
+own.
 
 ## What stays out
 

@@ -230,3 +230,8 @@ What this makes easy, what it makes hard, what must be watched.
 | [0186](0186-a-slideshow-is-a-thing-of-its-own.md) | A slideshow is a thing of its own, saved on purpose | Accepted |
 | [0187](0187-the-server-alone-judges-a-names-length.md) | The server alone judges the length of a tag's or a collection's name | Accepted |
 | [0188](0188-a-saved-query-is-rewritten-when-a-name-in-it-changes.md) | A saved query is rewritten when a name in it changes | Accepted |
+| [0189](0189-a-slideshow-plays-on-a-page-of-its-own.md) | A slideshow plays on a page of its own, at once and fullscreen | Accepted |
+| [0190](0190-f5-plays-a-slideshow-and-reload-keeps-ctrl-r.md) | F5 plays a slideshow, and Reload keeps Ctrl+R | Accepted |
+| [0191](0191-a-slideshow-plays-every-page-of-an-item.md) | A slideshow plays every page of an item | Accepted |
+| [0192](0192-a-slideshows-transitions-are-none-crossfade-and-slide.md) | A slideshow's transitions are none, crossfade and slide | Accepted |
+| [0193](0193-the-soundtrack-ducks-under-an-items-own-sound.md) | The soundtrack ducks under an item's own sound | Accepted |

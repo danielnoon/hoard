@@ -404,6 +404,7 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 | `viewer` | `details` | Whether the viewer's details are open, as the pane or the sheet: off in a new install; written at each change (the header's button, F9, the sheet dragged down, Escape, Alt+Enter on a tile), read when the app starts |
 | `viewer` | `scroll-wheel` | What the scroll wheel does in the viewer, Preferences' Scroll Wheel: `items` (Previous and Next) or `zoom`; a missing or unknown value is `items`. Written at each change, read when the app starts |
 | `playback` | `repeat` | The playback menu's Repeat: off in a new install; written at each change, read when the app starts |
+| `slideshow` | `interval`, `shuffle`, `repeat`, `transition`, `item-sound`, `longest` | Designed by `design-gnome-slideshow-playing`, not built: what [Slideshow Options](gnome-screens.md#slideshow-options) holds for an unsaved slideshow, but its soundtrack, which the core keeps for each library ([core.md](core.md#a-slideshow)). `interval` in seconds, 1 to 600, default 5; `shuffle`, off; `repeat`, on; `transition`, `none`, `crossfade` or `slide`, default `crossfade`; `item-sound`, on; `longest` in seconds, 0 for no limit, 30, 60 or 300, default 0. A missing, unknown or out-of-range value is its default. Written at each change, read when a show starts |
 | `devel` | `item` | The development copy's only: the id of the item open in the viewer when it quit, removed when none was; it reopens that item when the library is ready |
 | `sharing` | `on` | Whether Share on the Network was left on: the app opens the listener when the library is ready. Off in a new install; set to the result of each flip of the switch, so a port in use stores off; a failed reopen at start leaves it as stored |
 
@@ -616,6 +617,32 @@ Built (`crates/hoard-gnome/src/viewer/`, with `gnome-playback`, 2026-12-15):
   describes (`fakesink sync=true` under headless Weston). GstPlay does not read
   `GST_AUDIO_SINK`.
 
+### In a slideshow
+
+Designed by `design-gnome-slideshow-playing` on 2026-12-29 and **not built**
+([gnome-screens.md](gnome-screens.md#the-slideshows-page)); what has not been seen
+is listed [there](gnome-screens.md#not-confirmed).
+
+- **Two players.** A slide that is a video or a sound has a player as the viewer's
+  is made (`player.rs`), one at a time. The soundtrack has a second GstPlay of its
+  own with no video sink, reading through the same `hoard://` source. Each track of
+  the soundtrack is a new address on that player; the player is kept for the life of
+  the page and dropped as the viewer's is.
+- **One volume.** The page holds the volume and the mute, and sets each player's
+  from them: the slide's at the volume, the soundtrack's at the volume times its
+  level, which is 1, or 0.2 while a slide's own sound is heard. A fade moves the
+  level in steps of a GLib timeout. Whether a slide has sound is the player's
+  report of its audio streams.
+- **The stack.** A `GtkStack` of two `GtkPicture`s. The incoming child is filled
+  while hidden (a picture decoded as the viewer decodes, [Images](#images); a video
+  opened and paused), then made the visible child, which runs the transition.
+- **Awake.** `GtkApplication::inhibit` with `IDLE` and the window, while the show
+  plays; the cookie is given back on pause, on a state page and with the page.
+- **What is tested without GTK:** the rule for what the Escape key, a click and F5
+  do on each page, and the level's arithmetic, as files of their own beside
+  `chrome.rs`. The sequence and the timing rule are the core's
+  ([core.md](core.md#a-slideshow)).
+
 ## Grid
 
 A `GtkGridView` over a sparse list model. Measured in a spike to hold at 100k and 1M
@@ -750,7 +777,7 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
 - **Cache.** Decoded textures are kept by URL in a cache bounded by bytes of decoded
   pixels (width × height × 4), 192 MiB: about 770 textures of 256 px, the least recently
   used evicted first. The spike reached 150 MB of pixels with 600 cached 256 px textures.
-- **Reload and changes.** `win.reload` (F5, Ctrl+R) calls `GridModel::reload`, as Try
+- **Reload and changes.** `win.reload` (F5, Ctrl+R; from M3 Ctrl+R alone, [decision 0190](../decisions/0190-f5-plays-a-slideshow-and-reload-keeps-ctrl-r.md)) calls `GridModel::reload`, as Try
   Again does (`GridPage::reload_asked`, which also forgets the answered items on their
   way out, as the pill's click does), and starts a generation of the thumbnails' failures. A state with
   `may_have_changed` reloads at once when the grid is at its top, once: the states

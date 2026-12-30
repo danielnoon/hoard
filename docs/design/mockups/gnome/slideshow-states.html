@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: States of a slideshow</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.dim { color: var(--dim); }
+.actionbar { flex: none; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--headerbar-bg); box-shadow: 0 -1px var(--border); z-index: 2; }
+.actionbar .btn { background: var(--fill); }
+.mark { position: absolute; left: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 2px rgba(255,255,255,.92); display: grid; place-items: center; color: #fff; }
+.mark.on { background: var(--accent-bg); box-shadow: 0 0 0 2px #fff; }
+.mark i[data-i] { width: 14px; height: 14px; }
+.tile.sel { outline: 2px solid var(--accent-bg); outline-offset: -2px; }
+.vhead { position: absolute; left: 0; right: 0; top: 0; background: linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0)); height: 64px; align-items: flex-start; padding-top: 6px; color: #fff; }
+.vhead .title { padding-top: 5px; }
+.vhead .title small { color: rgba(255,255,255,.6); }
+.sbar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 18px; width: auto; gap: 4px; }
+.sbar .gap { width: 10px; }
+.sbar .prog { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 2px; background: rgba(255,255,255,.2); }
+.sbar .prog b { display: block; height: 100%; border-radius: 2px; background: #fff; }
+.opts { padding: 8px; }
+.opts .boxed { margin: 0; }
+.opts .arow { min-height: 46px; padding: 6px 12px; }
+.spin { display: flex; align-items: center; gap: 0; background: var(--fill); border-radius: 8px; font-variant-numeric: tabular-nums; }
+.spin span { padding: 4px 10px; }
+.spin b { padding: 4px 9px; font-weight: 400; box-shadow: -1px 0 var(--border); }
+.combo { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+.combo i[data-i] { width: 12px; height: 12px; }
+.sound { display: grid; justify-items: center; gap: 14px; color: #fff; }
+.sound .art { width: 200px; height: 200px; border-radius: 14px; background: #8f7ab3; display: grid; place-items: center; }
+.sound .art i[data-i] { width: 72px; height: 72px; }
+.playwide { display: flex; align-items: center; justify-content: center; gap: 8px; height: 36px; margin: 8px; border-radius: 9px; background: var(--fill); font-weight: 700; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="91">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:26px;padding:6px;overflow:visible;align-items:flex-start;max-width:1500px">
+<div class="panel"><p class="cap">Reading what to play</p><div class="win sm dark" style="width:440px;height:360px"><div class="content" style="background:#000"><div class="body" style="display:grid;place-items:center"><span class="spinner big"></span><div class="headerbar vhead"><span class="btn "><i data-i="left"></i></span><span class="title">Reference</span></div></div></div></div><b class="co" style="left:250px;top:200px">1</b></div><div class="panel"><p class="cap">Nothing to play</p><div class="win sm dark" style="width:440px;height:360px"><div class="content" style="background:#1d1d20"><div class="body" style="display:grid;place-items:center"><div class="status" style="color:#fff"><i data-i="image" style="width:64px;height:64px;opacity:.5"></i><h2>Nothing to Play</h2><p>“Hands” holds no items</p></div><div class="headerbar vhead"><span class="btn "><i data-i="left"></i></span><span class="title">Hands</span></div></div></div></div><b class="co" style="left:250px;top:150px">2</b></div><div class="panel"><p class="cap">Trouble</p><div class="win sm dark" style="width:440px;height:360px"><div class="content" style="background:#1d1d20"><div class="body" style="display:grid;place-items:center"><div class="status" style="color:#fff"><i data-i="warning" style="width:64px;height:64px;opacity:.5"></i><h2>Slideshow Paused</h2><p>The library did not answer</p><span class="btn pill suggested text">Try Again</span></div><div class="headerbar vhead"><span class="btn "><i data-i="left"></i></span><span class="title">Reference<small>311 of 1204</small></span></div></div></div></div><b class="co" style="left:250px;top:150px">3</b></div>
+</div>
+</div>
+<ol class="notes">
+  <li>A spinner alone, when reading the source takes more than a second. The header stays, so Back is there.</li>
+  <li>Nothing to Play: a collection played from its menu that holds no items of its own, or a place emptied since.</li>
+  <li>Slideshow Paused, with the reason: the source could not be read, or three slides in a row could not be shown. Try Again reads it again and goes on from the item it was at. One slide that cannot be shown is passed over without a word.</li>
+</ol>
+</body>
+</html>

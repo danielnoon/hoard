@@ -1478,6 +1478,10 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
     fresh as the read. A client reads the Trash's range again when a `purge` job
     ends, whose `job` notices do reach it, so the value is right after an emptying.
   - `only=ids` answers a range's IDs alone ([Many items at once](#many-items-at-once)).
+- **A slideshow asks nothing new** (`design-gnome-slideshow-playing`, 2026-12-29,
+  [core.md](core.md#a-slideshow)): it reads ranges of a place, a search or a
+  collection as a grid does, in the grid's sort or in `random:<seed>`, and items
+  one at a time. Its soundtrack is a regular collection's range in `collection`.
 - **The places.** All holds every item not in the Trash, the Inbox's included; the Inbox
   every untrashed item in it; the Trash every trashed item; a tag's place
   (`items::grid::Place::Tag`, [Tags](#tags)) every untrashed item carrying that tag itself; a collection's place

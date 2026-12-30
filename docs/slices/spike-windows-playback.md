@@ -181,6 +181,11 @@ Seen in the virtual machine signed in to its desktop, 2026-12-30 (Windows 11 bui
 - One copy: with BtbN's n8.1.3 `lgpl-shared` libraries the same files played, AV1 black by
   default and shown in software there too.
 - CI's runner (`windows-2025`) has a desktop: the program at f7d3edb5 ran there with its window.
+- **LibVLC reports no damage either** (3.0.24 through LibVLCSharp 3.10.2, `spike/windows-vlc`,
+  no window, 2026-12-30). It plays the damaged file for its full 20 s, showing 462 pictures
+  where the good file showed 587, and ends with `EndReached`; its statistics count no
+  corruption. A stream that breaks midway is `EndReached` too, at 9.7 s of 20, and so is the text
+  file named `.mp4`, which FFmpegInteropX refuses.
 
 Not seen: a graphics card, sound by ear, the owner's Windows machine.
 

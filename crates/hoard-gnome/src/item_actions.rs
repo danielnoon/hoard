@@ -45,6 +45,28 @@ pub enum Target {
     Id(String),
 }
 
+/// Reads one item by its id, through a viewer of it alone, until it is ready. Dropping
+/// the future stops the read.
+pub async fn read_item(core: &HoardCore, id: &str) -> Option<ViewerItem> {
+    let viewer = core.viewer(id.to_owned()).ok()?;
+    let (send, mut states) = unbounded();
+    let watch = viewer.watch(Arc::new(States(send)));
+    let item = loop {
+        let Some(state) = states.next().await else {
+            break None;
+        };
+        match state.status {
+            ViewerStatus::Loading => {}
+            ViewerStatus::Ready => break state.item,
+            ViewerStatus::Failed { .. } | ViewerStatus::Gone | ViewerStatus::Trashed => {
+                break None;
+            }
+        }
+    };
+    viewer.unwatch(watch);
+    item
+}
+
 /// Numbers the requests of one kind, so that an older one can tell a newer replaced it.
 #[derive(Default)]
 struct Latest(Cell<u64>);
@@ -260,7 +282,7 @@ impl ItemActions {
         let item = match target {
             Target::Item(item) => Some(*item),
             Target::Id(id) => {
-                let read = std::pin::pin!(self.read(&id));
+                let read = std::pin::pin!(read_item(&self.core, &id));
                 match futures_util::future::select(read, stopped).await {
                     futures_util::future::Either::Left((item, _)) => item,
                     // Cancelled while reading.
@@ -295,27 +317,6 @@ impl ItemActions {
     fn failed(&self) {
         self.toasts
             .add_toast(adw::Toast::new(strings::could_not_get_file()));
-    }
-
-    /// Reads one item by its id, through a viewer of it alone, until it is ready.
-    async fn read(&self, id: &str) -> Option<ViewerItem> {
-        let viewer = self.core.viewer(id.to_owned()).ok()?;
-        let (send, mut states) = unbounded();
-        let watch = viewer.watch(Arc::new(States(send)));
-        let item = loop {
-            let Some(state) = states.next().await else {
-                break None;
-            };
-            match state.status {
-                ViewerStatus::Loading => {}
-                ViewerStatus::Ready => break state.item,
-                ViewerStatus::Failed { .. } | ViewerStatus::Gone | ViewerStatus::Trashed => {
-                    break None;
-                }
-            }
-        };
-        viewer.unwatch(watch);
-        item
     }
 
     /// A picture as a texture, decoded off the main thread, and the file; the rest as

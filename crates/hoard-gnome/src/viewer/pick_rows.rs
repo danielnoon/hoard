@@ -316,6 +316,21 @@ mod tests {
     }
 
     #[test]
+    fn the_first_and_last_dates_there_can_be_have_a_day_in_every_zone() {
+        // The server's range, 0001-01-02T00:00:00.000Z to 9999-12-30T23:59:59.999Z.
+        const FIRST: i64 = -62_135_510_400_000;
+        const LAST: i64 = 253_402_214_399_999;
+        for (hours, first, last) in [
+            (-12, day(1, 1, 1), day(9999, 12, 30)),
+            (14, day(1, 1, 2), day(9999, 12, 31)),
+        ] {
+            let zone = glib::TimeZone::from_offset(hours * 3600);
+            assert_eq!(day_of(FIRST, &zone), Some(first), "UTC{hours:+}");
+            assert_eq!(day_of(LAST, &zone), Some(last), "UTC{hours:+}");
+        }
+    }
+
+    #[test]
     fn a_day_is_read_as_year_month_and_day() {
         assert_eq!(parse_day("2026-03-14"), Some(day(2026, 3, 14)));
         assert_eq!(parse_day(" 1987-06-02 "), Some(day(1987, 6, 2)));

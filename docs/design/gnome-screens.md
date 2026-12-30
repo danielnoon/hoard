@@ -201,8 +201,9 @@ the place and scroll position last open. Nothing is asked and nothing is set up.
 
 - A server that has not answered five minutes after it was started is stopped, and the
   library could not start, with the reason "Hoard's server could not start" (owner,
-  2026-12-22, issue #132). The time is long because a database upgrade after an update
-  runs in it, and one that is stopped begins again.
+  2026-12-22, issue #132). While the server is upgrading the library's database after an
+  update, no time limit runs, and the five minutes run anew once it has finished (owner,
+  2026-12-29): an upgrade that is stopped begins again, and the person can quit.
 - The starting page, once shown, stays while the server is started again.
 - Copy Details copies the versions of the app and the server and the server's last
   lines of output, and a toast says "Details copied to clipboard".
@@ -507,11 +508,12 @@ A `GtkPopover` from the header's button
   Ctrl+Plus and Ctrl+Minus step through them from anywhere in the library.
 - The direction's items are listed descending first, but
   for text, which lists "A to Z" (ascending) first, as the words read. A change of tile
-  size keeps the row at the top of the view (the tile at its start); each step may move
-  it to the start of the row it is in, so steps one way and back can drift by a row.
-  Observed under Weston on 2026-12-11 at 1200 × 760 with the sidebar shown: Small 7
-  columns, Medium 5, Large 4, Extra Large 3. Tile size is also the window's: a grid
-  made by a folder tile, Back or Up takes it.
+  size keeps the tile at the top of the view (the start of its row) in view. Further
+  steps keep that same tile until the person scrolls, or the grid's search or width
+  changes, so steps one way and back end where they began (#222). Observed under Weston
+  on 2026-12-11 at 1200 × 760 with the sidebar shown: Small 7 columns, Medium 5, Large 4,
+  Extra Large 3. Tile size is also the window's: a grid made by a folder tile, Back or Up
+  takes it.
 - The order belongs to the place and is the core's to remember. Tile size belongs to
   the app on this computer and is in its settings.
 - Choosing an order reloads the grid from its top. The popover stays open until it is
@@ -878,7 +880,9 @@ who sees it.
   `GtkSearchBar` under the header (2), holding the entry at the window's width (3)
   and, under it, the scope switch (4). The entry and the switch are one widget each,
   moved between the header, the line above the grid and the bar as the window crosses
-  a breakpoint, so text, cursor and results carry over (2026-12-11). The button stays pressed while the bar is open.
+  a breakpoint, so text, cursor and results carry over (2026-12-11), and the focus in
+  the entry too (#310), for which the app, not the breakpoint, changes the header's
+  title. The button stays pressed while the bar is open.
   Escape, or the button, ends the search and closes the bar. Suggestions hang from the
   entry there too (5).
 
@@ -952,7 +956,10 @@ and `details.rs`; `details_pane.rs` is the pane's widget.
   ([viewer-states](mockups/gnome/viewer-states.png) (1)).
 - An animation plays by itself from when it is opened until it is left, over and over, at
   whatever zoom it is given ([gnome.md](gnome.md#images)). Space or a click pauses it on the
-  frame it shows and resumes it; there is no button, no sign that it is paused and no bar.
+  frame it shows and resumes it; there is no button and no bar. While it is paused a play
+  glyph lies over its middle (`media-playback-start-symbolic`, 32 px, in a round `osd` of
+  64 px), which takes no pointer: a click goes to the picture. With the desktop's Reduced
+  Motion on, it opens paused on its first frame (owner, 2026-12-29).
   Tiles in the grid stay still, and Copy takes the first frame.
 
 ### Header
@@ -1026,10 +1033,23 @@ named by its language as GStreamer reports it, or "Track 2" when it has none.
   keyboard focus is on one of them. A video's stay while it is paused; a picture has no
   such state, so its always hide after the three seconds. The hidden pointer is the
   `none` cursor on the media's toolbar view.
+- **A control a press reveals waits for the pointer.** A control that was faded when a
+  press landed on the media takes no pointer until the desktop's double-click time
+  (`gtk-double-click-time`) has passed since that press (a further press within that time
+  does not start it anew, `chrome::revealed_by`), so that the second press of a
+  double-click reaches the media, where a control would otherwise have just appeared.
+  A video's first press pauses it, which shows the controls, and the same holds there.
+  Pointer movement within the time does not end the wait, since a double-click jitters
+  (`chrome::takes_pointer`).
 - A sound shows `audio-x-generic-symbolic` on a tinted square (240 px, `#8f7ab3`, the
   class `hoard-viewer-sound-art`), with its title and description under it
-  ([viewer-audio](mockups/gnome/viewer-audio.png) (1)); its cover is to take the square's
-  place (issue #336; [Attachments](#attachments)). Its header and controls do not hide.
+  ([viewer-audio](mockups/gnome/viewer-audio.png) (1)). A sound with a cover shows it in
+  the square's place, whole, its longer side 240 px (a small one enlarged), with its
+  corners rounded by 12 px (`hoard-viewer-sound-cover`, `shown::cover_size`;
+  [Attachments](#attachments)). The square stays for a sound without one, while the cover
+  loads, and when it cannot be fetched or decoded, which is only logged. The cover is
+  fetched once each time the item is shown, as a picture's file is. Its header and
+  controls do not hide.
 - A wait for the file or the stream of more than a second shows an `AdwSpinner` over
   the media ([viewer-states](mockups/gnome/viewer-states.png) (1)). For a video or a
   sound that is until the player first plays, and while it buffers after a seek;
@@ -1079,7 +1099,7 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 | Play or pause | A click on a video or an animation, or Space. On a video the click acts on the press; on an animation on the release, and a press does not count that became a drag (it moved past GTK's drag threshold, even if it came back) or a pinch, or that began before the animation showed. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was (an animation that was paused may show a later frame) |
 | Fullscreen | A double-click on the media, whether a picture, a video or a sound ([decision 0068](../decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md)) |
 | Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next: down is next, up is previous |
-| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer. Zoomed in, a drag (once past GTK's drag threshold), a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
+| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer (on a layout where the digits want Shift, such as AZERTY, Ctrl with the main row's 0 and 1 keys alone is Best Fit and Full Size too, going by what the key gives with Shift in the layout in use and at no other level: `zoom::level_key`; a key that gives `+` without Shift, as Czech's and Slovak's 1 key does, stays Zoom In). Zoomed in, a drag (once past GTK's drag threshold), a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
 | Move to Trash; in the Trash's viewer, for an admin, Delete Permanently… | Delete, with the focus on the media or the header; in the details it is the row's own key |
@@ -1991,9 +2011,9 @@ while the page plays joins the menu without stopping it; removing the one that
 shows turns subtitles Off.
 
 **A sound's cover** (3) takes the place of the tinted square in the viewer, fitted
-into the same 240 sp square with its corners rounded, on the tile and in the grid of
+into the same 240 px square with its corners rounded, on the tile and in the grid of
 pages, whether the file carried it or it was attached. A sound with none keeps the
-placeholder. This is what issue #336 asks of the viewer.
+placeholder. The viewer does this already.
 
 **In the Trash's viewer** the section shows as for someone who may not edit: rows,
 Open in Another App… and Save a Copy….
@@ -2041,7 +2061,7 @@ media would be; the header, previous and next stay.
 | State | Icon | Title | Body | Button |
 |---|---|---|---|---|
 | A file this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | For a video or a sound: It uses HEVC, which this computer has no decoder for; "This computer has no decoder for its format" when the codec has no name. For an image: This computer cannot decode its format | Open in Another App… |
-| Failed to load (3) | `dialog-warning-symbolic` | Couldn't Load This Item | The reason in a sentence | Try Again |
+| Failed to load (3) | `dialog-warning-symbolic` | Couldn't Load This Item | The reason in a sentence. For a file that could not be read (`shown::FileFailure`): "The library did not answer" for no connection, a time limit or a lost connection; "This device is no longer allowed in this library" for a 401; "This library does not let you see this item" for a 403; "The file could not be loaded" for anything else | Try Again |
 | Deleted for good, here or elsewhere, or no longer seen ([viewer-more](mockups/gnome/viewer-more.png) (2)) | `user-trash-symbolic` | This Item Is Gone | It was deleted from the library | Next Item, or Back to the Grid when there is none |
 | In the Trash, and not opened from it: moved there here and stepped back to, or moved there elsewhere while open ([viewer-trashed](mockups/gnome/viewer-trashed.png) (1)) | `user-trash-symbolic` | In the Trash | This item was moved to the Trash | Restore |
 
@@ -2074,8 +2094,9 @@ media info, through a table of codec names; a codec the table lacks gets "This
 computer has no decoder for its format". A video whose sound has no decoder plays
 without sound (playbin3 plays on). A video file with no video stream shows the
 sound's page. Any other failure is Couldn't Load This
-Item with Try Again, which starts the player again: "The file could not be loaded" when
-reading the file failed, "The file could not be played" otherwise. Seen under Weston
+Item with Try Again, which starts the player again: with the reason above when reading
+the file failed, which the source element's error carries in its details, and "The file
+could not be played" otherwise. Seen under Weston
 (2026-12-15): Can't Play This Video for AV1 with and without a sound track, Can't Play
 This Sound for Opus (both with their decoders turned off by `GST_PLUGIN_FEATURE_RANK`),
 and Couldn't Load This Item with the server stopped through a seek, then Try Again
@@ -2225,9 +2246,10 @@ tells the grid shown and the viewer open when it begins, is done or fails.
 
 - **The tile dims at once**
   ([item-actions](mockups/gnome/item-actions.png) (4)), to half its opacity, and takes
-  no click, key or menu from then: the action is on its way. When the library has answered, the grid reloads
-  without the item, keeping what is on screen in place; nothing scrolls and no pill
-  shows, since it is the user's own doing
+  no click, key or menu from then: the action is on its way. A grid made meanwhile (by
+  going away and back, or by beginning a search) shows the tile the same way. When the
+  library has answered, the grid reloads without the item, keeping what is on screen in
+  place; nothing scrolls and no pill shows, since it is the user's own doing
   ([interaction.md](interaction.md#a-library-that-changes)). If the action fails the
   tile is as it was.
 - **The focus stays where it was**: on the tile that took the item's position, or on
@@ -3458,13 +3480,20 @@ picture is named.
 - **The list** (2): a `GtkPopover` from either, 390 sp wide, or the window's width less
   24 sp where that is smaller
   ([add-progress-narrow](mockups/gnome/add-progress-narrow.png) (2)). Its head is
-  "Adding 12 Files" ("12 Files Added" once done) and "Cancel All" while anything is
-  unfinished. While anything is unfinished the count is the running batch's files, the
+  "Adding 12 Files" and "Cancel All" while anything is unfinished. Once done it is "12
+  Files Added", "10 Files Added, 2 Failed" when some failed, and "2 Files Couldn't Be
+  Added" when every file did; a file already in the library counts as added (owner,
+  2026-12-29). While anything is unfinished the count is the running batch's files, the
   figure the sidebar's foot counts out of, though rows left from an earlier batch stay
   listed under it until cleared; once done it is the rows listed (owner's choice,
   2026-12-18, with `vm-formats`). Under it a scrolling list, a row per file: its kind's icon, name,
-  a second line, and what can be done. (A thumbnail in place of the icon needs the file's
-  picture, which the core's row does not carry before the item is added.)
+  a second line, and what can be done. Once a file's item is ready, its row, Added or
+  Already in the library, shows the item's thumbnail in the icon's place (owner,
+  2026-12-29): 32 px square, cropped to fill, corners of 5 px. Items are read only while
+  the list is open, one at a time, in the list's order. The icon stays when the item has
+  no thumbnail or it cannot be fetched, which is tried again the next time the list opens.
+  (Before the item is ready there is no thumbnail: it would need the file's path, which
+  the core's row does not carry.)
 
 | State | Second line | At the row's end |
 |---|---|---|
@@ -3528,6 +3557,9 @@ picture is named.
 The question is an `AdwAlertDialog`: "Stop Adding Files?", "5 of 12 files have not been
 added yet. Closing Hoard now stops them, and they will have to be added again.", with
 "Keep Open", the default and what Escape does, and the destructive "Stop and Close".
+Until the person has moved the focus in it, Enter and Space keep Hoard open, as in the
+[question before a delete](#delete-permanently): in a narrow window the focus is on the
+destructive button by itself.
 The count is of the files waiting or uploading. A file being processed is not asked
 about: it is committed, and the server finishes it (the bundled server at its next
 start), when it appears in the library.
@@ -4523,10 +4555,12 @@ one page, without search.
   (Ctrl+M); they are not listed for anyone else. For an admin, "Move to Trash" has
   "In the Trash, Delete Permanently" under it. M3 adds, for someone who may act on a
   selection, a section Selection: "Select" (Space), "Select a Range" (Shift with an
-  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T), and for someone who may reshape, "Combine Into One Item" (Ctrl+J). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). Versions and attachments add no keys; [the editor](#editing-a-picture) lists its own. `AdwShortcutLabel` draws a key by
-  its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
-  accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,
-  libadwaita 1.10), and an item with no accelerator shows "No Shortcut".
+  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T), and for someone who may reshape, "Combine Into One Item" (Ctrl+J). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). Versions and attachments add no keys; [the editor](#editing-a-picture) lists its own. `AdwShortcutLabel` would
+  draw Page Up and Page Down as `Page_Up` and `Page_Down`, in whatever spelling they are
+  given (seen 2026-12-15, libadwaita 1.10), and an item with no accelerator shows "No
+  Shortcut". So a row's subtitle says those two keys (owner, 2026-12-29): "Previous item" is
+  Left with "Or Page Up" under it, "Next item" is Right with "Or Page Down", and "Move
+  focus" has "Page Up and Page Down move by a screen".
 - **About Hoard** is the stock `AdwAboutDialog`: the icon, "Hoard", the version, the
   developer name "The Hoard contributors", links to the website and the issue tracker,
   and the licence. It has no Credits page. Its Troubleshooting

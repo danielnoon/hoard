@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as SyncMutex, Weak};
 use std::time::Duration;
 
+use hoard_api::serve::{UPGRADE_BEGINS, UPGRADE_ENDS};
 use rusqlite::hooks::Action;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use tokio::sync::{Mutex, Notify, OwnedSemaphorePermit, Semaphore};
@@ -68,6 +69,10 @@ impl Database {
         let found = migrations::version(&writer).map_err(sqlite)?;
         let pending =
             usize::try_from(found).is_ok_and(|version| (1..migrations.len()).contains(&version));
+        // The app that supervises the server sets no time limit between these two lines.
+        if pending {
+            tracing::info!("{UPGRADE_BEGINS}");
+        }
         let copy = pending
             .then(|| copies::write(&writer, path, found))
             .transpose()
@@ -79,6 +84,9 @@ impl Database {
             path: path.to_owned(),
             source,
         })?;
+        if pending {
+            tracing::info!("{UPGRADE_ENDS}");
+        }
         // Only now: after a migration that failed, every copy stays.
         if let Some(copy) = copy
             && let Err(error) = copies::prune(path, copies::KEPT, &copy)
@@ -479,6 +487,8 @@ impl std::error::Error for OpenError {
 mod tests {
     use std::sync::Barrier;
     use std::sync::mpsc;
+
+    use hoard_api::serve::Upgrade;
 
     use super::*;
     use crate::scratch::{HANG, Scratch};
@@ -1116,6 +1126,67 @@ mod tests {
         drop(Database::open_with(&path, &[COUNTER, EXTRA]).unwrap());
         let copy = library.join("backups").join("hoard-0001.db");
         assert_eq!(version_and_extra(&copy), (1, false));
+    }
+
+    /// What `open` logs, as `serve` writes its log to a pipe.
+    fn logged(open: impl FnOnce()) -> Vec<Upgrade> {
+        let log = Arc::new(SyncMutex::new(Vec::new()));
+        let writer = {
+            let log = log.clone();
+            move || Log(log.clone())
+        };
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(writer)
+            .with_ansi(false)
+            .with_target(false)
+            .finish();
+        // With one dispatcher alive, tracing asks the thread that first reaches a line
+        // whether anyone wants it, and another test's thread has no one; with two, it asks
+        // them all.
+        let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+        tracing::subscriber::with_default(subscriber, open);
+        let log = String::from_utf8(log.lock().unwrap().clone()).unwrap();
+        log.lines().filter_map(Upgrade::of_line).collect()
+    }
+
+    struct Log(Arc<SyncMutex<Vec<u8>>>);
+
+    impl std::io::Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn an_upgrade_is_logged_as_it_begins_and_as_it_ends() {
+        let scratch = Scratch::new();
+        let path = at_version_1(&scratch);
+        let said = logged(|| drop(Database::open_with(&path, &[COUNTER, EXTRA]).unwrap()));
+        assert_eq!(said, [Upgrade::Begins, Upgrade::Ends]);
+    }
+
+    #[test]
+    fn an_upgrade_that_fails_is_not_logged_as_ended() {
+        let scratch = Scratch::new();
+        let path = at_version_1(&scratch);
+        std::fs::write(scratch.path().join("backups"), b"").unwrap();
+        let said = logged(|| drop(Database::open_with(&path, &[COUNTER, EXTRA]).unwrap_err()));
+        assert_eq!(said, [Upgrade::Begins]);
+    }
+
+    #[test]
+    fn a_new_or_an_up_to_date_database_logs_no_upgrade() {
+        let scratch = Scratch::new();
+        let path = scratch.path().join(FILE);
+        let new = logged(|| drop(Database::open_with(&path, &[COUNTER, EXTRA]).unwrap()));
+        assert_eq!(new, []);
+        let again = logged(|| drop(Database::open_with(&path, &[COUNTER, EXTRA]).unwrap()));
+        assert_eq!(again, []);
     }
 
     #[test]

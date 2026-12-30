@@ -289,7 +289,7 @@ Two switches, both must be on:
 
 1. An admin grants a user the right to see sensitive items (`sensitive_granted`, through
    `PATCH /api/users/{id}`). The library's owner holds it from the start: migration
-   `0021-owner-sees-sensitive` grants it once, to the owner of a new library and of one
+   `0022-owner-sees-sensitive` grants it once, to the owner of a new library and of one
    that already existed. It is a grant like any other after that, and an admin may
    withdraw it (owner's choice, 2026-12-28,
    [decision 0118](../decisions/0118-the-librarys-owner-is-granted-sensitive-items-from-the-start.md)).

@@ -19,7 +19,9 @@ use hoard_core::grid::{GridModel, ItemKind, PathStep, Tile};
 use hoard_core::listener::ListenerError;
 use hoard_core::query::QueryEditor;
 use hoard_core::shell::{Abilities, Place};
-use hoard_core::viewer::{ItemViewer, ViewerItem, ViewerListener, ViewerState, ViewerStatus};
+use hoard_core::viewer::{
+    ItemViewer, ViewerAttachment, ViewerItem, ViewerListener, ViewerState, ViewerStatus,
+};
 
 use crate::grid::layout::kind_icon;
 use crate::grid::thumbnails::{Shown, Thumbnails, Token};
@@ -42,6 +44,7 @@ use self::playback::{AtEnd, Codec, PlayKey, Seek, Toggle, Transport};
 use self::player::{Event, Media, Player};
 use self::shown::{FileState, Page};
 use self::wheel::{ScrollWheel, Stepper};
+use self::zoom::LevelKey;
 
 /// When the header and the controls hide.
 pub mod chrome;
@@ -248,12 +251,22 @@ pub struct ViewerPage {
     /// A sound's page's title and description, under its placeholder.
     sound_title: gtk::Label,
     sound_description: gtk::Label,
+    /// The tinted square of a sound's page, and the cover shown in its place.
+    sound_art: gtk::Box,
+    sound_cover: gtk::Picture,
+    /// Around the cover, at its width: in the box alone, a picture grows with the height
+    /// there is for it.
+    cover_clamp: adw::Clamp,
+    /// The fetch of the item's cover, kept once it was asked for.
+    cover: RefCell<Option<glib::JoinHandle<()>>>,
     controls: Rc<Controls>,
     icon: gtk::Image,
     status: adw::StatusPage,
     status_button: gtk::Button,
     action: Cell<Action>,
     spinner: adw::Spinner,
+    /// Over the media while an animation is paused.
+    play_glyph: gtk::Image,
     previous: gtk::Button,
     next: gtk::Button,
     zoom_box: gtk::Box,
@@ -315,6 +328,9 @@ pub struct ViewerPage {
     made_fullscreen: Cell<bool>,
     wait: RefCell<Option<glib::SourceId>>,
     last_activity: Cell<Instant>,
+    /// When a press on the media revealed the controls, until the double-click time has
+    /// passed since.
+    revealed_by_press: Cell<Option<Instant>>,
     last_pointer: Cell<(f64, f64)>,
     hide: RefCell<Option<glib::SourceId>>,
     window: RefCell<Option<(gtk::Window, glib::SignalHandlerId)>>,
@@ -406,7 +422,19 @@ impl ViewerPage {
             .margin_start(12)
             .margin_end(12)
             .build();
+        let sound_cover = gtk::Picture::builder()
+            .css_classes(["hoard-viewer-sound-cover"])
+            .overflow(gtk::Overflow::Hidden)
+            .can_shrink(false)
+            .halign(gtk::Align::Center)
+            .build();
+        let cover_clamp = adw::Clamp::builder()
+            .unit(adw::LengthUnit::Px)
+            .child(&sound_cover)
+            .visible(false)
+            .build();
         sound_box.append(&sound_art);
+        sound_box.append(&cover_clamp);
         sound_title.set_margin_top(18);
         sound_box.append(&sound_title);
         sound_box.append(&sound_description);
@@ -436,6 +464,17 @@ impl ViewerPage {
             .valign(gtk::Align::Center)
             .width_request(48)
             .height_request(48)
+            .visible(false)
+            .can_target(false)
+            .build();
+        let play_glyph = gtk::Image::builder()
+            .icon_name("media-playback-start-symbolic")
+            .pixel_size(32)
+            .width_request(64)
+            .height_request(64)
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::Center)
+            .css_classes(["osd", "circular", "hoard-viewer-play-glyph"])
             .visible(false)
             .can_target(false)
             .build();
@@ -493,6 +532,7 @@ impl ViewerPage {
         let overlay = gtk::Overlay::new();
         overlay.set_child(Some(&stack));
         overlay.add_overlay(&spinner);
+        overlay.add_overlay(&play_glyph);
         overlay.add_overlay(&previous);
         overlay.add_overlay(&next);
         overlay.add_overlay(&zoom_box);
@@ -727,12 +767,17 @@ impl ViewerPage {
             video,
             sound_title,
             sound_description,
+            sound_art,
+            sound_cover,
+            cover_clamp,
+            cover: RefCell::new(None),
             controls,
             icon,
             status,
             status_button,
             action: Cell::new(Action::Back),
             spinner,
+            play_glyph,
             previous,
             next,
             zoom_box,
@@ -773,6 +818,7 @@ impl ViewerPage {
             made_fullscreen: Cell::new(false),
             wait: RefCell::new(None),
             last_activity: Cell::new(Instant::now()),
+            revealed_by_press: Cell::new(None),
             last_pointer: Cell::new((-1.0, -1.0)),
             hide: RefCell::new(None),
             window: RefCell::new(None),
@@ -1029,6 +1075,12 @@ impl ViewerPage {
             let weak = weak.clone();
             move |click, _, _, _| {
                 if let Some(page) = weak.upgrade() {
+                    let shown = !page.header.has_css_class("hoard-viewer-hidden");
+                    page.revealed_by_press.set(chrome::revealed_by(
+                        shown,
+                        page.revealed_by_press.get(),
+                        Instant::now(),
+                    ));
                     page.activity();
                     page.stack.grab_focus();
                 }
@@ -1127,8 +1179,16 @@ impl ViewerPage {
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         keys.connect_key_pressed({
             let weak = weak.clone();
-            move |_, key, _, modifiers| match weak.upgrade() {
-                Some(page) => page.key(key, modifiers),
+            move |keys, key, keycode, modifiers| match weak.upgrade() {
+                Some(page) => {
+                    let ctrl = modifiers.contains(gdk::ModifierType::CONTROL_MASK);
+                    let others = if ctrl && !modifiers.contains(gdk::ModifierType::ALT_MASK) {
+                        same_key(keys, keycode)
+                    } else {
+                        Vec::new()
+                    };
+                    page.key(key, modifiers, &others)
+                }
                 None => glib::Propagation::Proceed,
             }
         });
@@ -1437,6 +1497,13 @@ impl ViewerPage {
         let idle = self.last_activity.get().elapsed();
         let (over, focused) = self.held();
         let shown = !self.hides.get() || chrome::shown(idle, over, focused);
+        let double_click = double_click_time();
+        let since_press = self.revealed_by_press.get().map(|at| at.elapsed());
+        let takes_pointer = chrome::takes_pointer(shown, since_press, double_click);
+        let wait = since_press.and_then(|since| double_click.checked_sub(since));
+        if wait.is_none() {
+            self.revealed_by_press.set(None);
+        }
         for control in [
             self.header.upcast_ref::<gtk::Widget>(),
             self.previous.upcast_ref::<gtk::Widget>(),
@@ -1449,13 +1516,15 @@ impl ViewerPage {
             } else {
                 control.add_css_class("hoard-viewer-hidden");
             }
-            control.set_can_target(shown);
+            control.set_can_target(takes_pointer);
         }
         // The pointer hides with them while a video plays.
         let no_pointer = !shown && self.shown.get() == Some(Page::Playback);
         self.toolbar
             .set_cursor_from_name(no_pointer.then_some("none"));
-        let due = chrome::recheck_in(idle, over, focused).filter(|_| self.hides.get());
+        // The next change is the end of that wait or the hiding, whichever comes first.
+        let hide = chrome::recheck_in(idle, over, focused).filter(|_| self.hides.get());
+        let due = wait.filter(|_| shown).into_iter().chain(hide).min();
         if let Some(due) = due {
             let weak = Rc::downgrade(self);
             let timer = glib::timeout_add_local_once(due + Duration::from_millis(20), move || {
@@ -1469,7 +1538,12 @@ impl ViewerPage {
     }
 
     /// Takes a key; whether the viewer used it.
-    fn key(self: &Rc<Self>, key: gdk::Key, modifiers: gdk::ModifierType) -> glib::Propagation {
+    fn key(
+        self: &Rc<Self>,
+        key: gdk::Key,
+        modifiers: gdk::ModifierType,
+        others: &[gdk::Key],
+    ) -> glib::Propagation {
         self.activity();
         let ctrl = modifiers.contains(gdk::ModifierType::CONTROL_MASK);
         let alt = modifiers.contains(gdk::ModifierType::ALT_MASK);
@@ -1482,6 +1556,7 @@ impl ViewerPage {
         let add_tags = ctrl && !alt && !shift && matches!(key, gdk::Key::t | gdk::Key::T);
         let mark = ctrl && !alt && !shift && matches!(key, gdk::Key::m | gdk::Key::M);
         let step = plain && matches!(key, gdk::Key::Page_Up | gdk::Key::Page_Down);
+        let level = zoom::level_key(key, shift, others).filter(|_| ctrl && !alt);
         if !matches!(key, gdk::Key::Escape | gdk::Key::F9 | gdk::Key::F11)
             && !step
             && !add_tags
@@ -1549,12 +1624,12 @@ impl ViewerPage {
                     self.picture.zoom_out();
                 }
             }
-            gdk::Key::_0 | gdk::Key::KP_0 if ctrl && !alt => {
+            _ if level == Some(LevelKey::Fit) => {
                 if self.zoom_buttons() {
                     self.picture.fit();
                 }
             }
-            gdk::Key::_1 | gdk::Key::KP_1 if ctrl && !alt => {
+            _ if level == Some(LevelKey::Full) => {
                 if self.zoom_buttons() {
                     self.picture.full_size();
                 }
@@ -1909,6 +1984,7 @@ impl ViewerPage {
         *self.item.borrow_mut() = state.item.as_ref().map(|item| item.id.clone());
         self.acted.borrow_mut().clear();
         self.stop_loading();
+        self.drop_cover();
         *self.fetched.borrow_mut() = None;
         self.file.set(FileState::Idle);
         if let Some(token) = self.thumbnail_token.take() {
@@ -1969,6 +2045,58 @@ impl ViewerPage {
         self.animation.take();
     }
 
+    /// Fetches the cover of a sound's page once, to be shown in the square's place. A
+    /// failure leaves the square.
+    fn fetch_cover(self: &Rc<Self>, cover: &ViewerAttachment) {
+        if self.cover.borrow().is_some() {
+            return;
+        }
+        let fetched = self.thumbnails.fetch(cover.request.clone());
+        let weak = Rc::downgrade(self);
+        let handle = glib::spawn_future_local(async move {
+            let answer = file::load(fetched, async |_| None).await;
+            let Some(page) = weak.upgrade() else { return };
+            match answer {
+                Answer::Decoded(texture) => page.show_cover(&texture),
+                Answer::CouldNotFetch(failure) => {
+                    eprintln!("hoard-gnome: could not fetch a cover: {failure:?}");
+                }
+                // Logged where it was decoded.
+                Answer::CouldNotDecode | Answer::Animated { .. } => {}
+            }
+        });
+        *self.cover.borrow_mut() = Some(handle);
+    }
+
+    fn show_cover(&self, texture: &gdk::Texture) {
+        let (width, height) = shown::cover_size(texture.width(), texture.height());
+        self.cover_clamp.set_maximum_size(width);
+        self.cover_clamp.set_tightening_threshold(width);
+        let (width, height) = (width as f32, height as f32);
+        // A paintable of the size shown, which a picture takes as its natural size.
+        let snapshot = gtk::Snapshot::new();
+        snapshot.append_scaled_texture(
+            texture,
+            gtk::gsk::ScalingFilter::Trilinear,
+            &gtk::graphene::Rect::new(0.0, 0.0, width, height),
+        );
+        let size = gtk::graphene::Size::new(width, height);
+        self.sound_cover
+            .set_paintable(snapshot.to_paintable(Some(&size)).as_ref());
+        self.cover_clamp.set_visible(true);
+        self.sound_art.set_visible(false);
+    }
+
+    /// Drops the cover of the item left, and its fetch.
+    fn drop_cover(&self) {
+        if let Some(fetch) = self.cover.borrow_mut().take() {
+            fetch.abort();
+        }
+        self.sound_cover.set_paintable(None::<&gdk::Paintable>);
+        self.cover_clamp.set_visible(false);
+        self.sound_art.set_visible(true);
+    }
+
     /// Fetches the picture's file when the item is ready and it has not been asked for;
     /// an animation's only while the window is shown.
     fn fetch_if_needed(self: &Rc<Self>, state: &ViewerState) {
@@ -2018,16 +2146,21 @@ impl ViewerPage {
                 self.file.set(FileState::Decoded);
                 self.picture.set_picture(picture);
                 let weak = Rc::downgrade(self);
-                let playing =
-                    Playing::start(MainLoop::default(), frames, shown_for, move |texture| {
+                let playing = Playing::start(
+                    MainLoop::default(),
+                    frames,
+                    shown_for,
+                    reduced_motion(),
+                    move |texture| {
                         if let Some(page) = weak.upgrade() {
                             page.picture.set_frame(texture);
                         }
-                    });
+                    },
+                );
                 *self.animation.borrow_mut() = Some(playing);
             }
             Answer::CouldNotDecode => self.file.set(FileState::CouldNotDecode),
-            Answer::CouldNotFetch => self.file.set(FileState::CouldNotFetch),
+            Answer::CouldNotFetch(failure) => self.file.set(FileState::CouldNotFetch(failure)),
         }
         self.draw();
     }
@@ -2056,6 +2189,7 @@ impl ViewerPage {
         self.next.set_visible(state.has_next);
 
         self.shown.set(Some(page));
+        self.show_play_glyph();
         // A video or a sound has its own fullscreen button, in its control bar.
         self.zoom_box.set_visible(page == Page::Picture);
         self.zoom_group.set_visible(shown::zoom_buttons(page));
@@ -2080,6 +2214,11 @@ impl ViewerPage {
                     .unwrap_or_default();
                 self.sound_description.set_visible(!description.is_empty());
                 self.sound_description.set_label(&description);
+                if state.status == ViewerStatus::Ready
+                    && let Some(cover) = item.and_then(|item| item.cover.as_ref())
+                {
+                    self.fetch_cover(cover);
+                }
                 self.stack.set_visible_child_name(SOUND);
             }
             Page::Playback if self.first_frame.get() => self.stack.set_visible_child_name(VIDEO),
@@ -2202,6 +2341,17 @@ impl ViewerPage {
         if let Some(animation) = &*self.animation.borrow() {
             animation.toggle_pause();
         }
+        self.show_play_glyph();
+    }
+
+    /// Shows or hides the play glyph, by the page shown and the animation's pause.
+    fn show_play_glyph(&self) {
+        let paused = self.animation.borrow().as_ref().map(Playing::paused);
+        self.play_glyph.set_visible(
+            self.shown
+                .get()
+                .is_some_and(|page| shown::play_glyph(page, paused)),
+        );
     }
 
     /// Whether a video is what is shown, with its player.
@@ -2525,10 +2675,9 @@ impl ViewerPage {
                 eprintln!("hoard-gnome: playback failed: {error}");
                 // GstPlay gives every error its own domain; a missing decoder came
                 // before it as `MissingDecoder`.
-                self.file.set(if read_failed {
-                    FileState::CouldNotFetch
-                } else {
-                    FileState::CouldNotPlay
+                self.file.set(match read_failed {
+                    Some(failure) => FileState::CouldNotFetch(failure),
+                    None => FileState::CouldNotPlay,
                 });
                 self.stop_player();
             }
@@ -2596,6 +2745,7 @@ impl Drop for ViewerPage {
             timer.remove();
         }
         self.stop_loading();
+        self.drop_cover();
         if let Some(token) = self.thumbnail_token.take() {
             self.thumbnails.cancel(token);
         }
@@ -2696,6 +2846,35 @@ fn fullscreen_item(fullscreen: bool) -> gio::MenuItem {
         "viewer.fullscreen",
         Some("F11"),
     )
+}
+
+/// What the key being pressed, of `keycode`, gives with Shift in the layout in use.
+fn same_key(keys: &gtk::EventControllerKey, keycode: u32) -> Vec<gdk::Key> {
+    let current = keys.current_event();
+    let Some(event) = current.and_then(|event| event.downcast::<gdk::KeyEvent>().ok()) else {
+        return Vec::new();
+    };
+    let layout = event.layout();
+    let keys = event
+        .display()
+        .and_then(|display| display.map_keycode(keycode))
+        .into_iter()
+        .flatten()
+        .map(|(at, key)| (at.group(), at.level(), key));
+    zoom::with_shift(keys, layout)
+}
+
+/// Whether the desktop's Reduced Motion is on.
+fn reduced_motion() -> bool {
+    gtk::Settings::default().is_some_and(|settings| {
+        settings.gtk_interface_reduced_motion() == gtk::ReducedMotion::Reduce
+    })
+}
+
+/// The desktop's double-click time.
+fn double_click_time() -> Duration {
+    let millis = gtk::Settings::default().map_or(400, |settings| settings.gtk_double_click_time());
+    Duration::from_millis(u64::try_from(millis).unwrap_or(0))
 }
 
 #[cfg(test)]

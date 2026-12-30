@@ -23,9 +23,12 @@ pub fn shortcuts(edit: bool, triage: bool, delete: bool) -> adw::ShortcutsDialog
         general.add(adw::ShortcutsItem::new(title, accelerator));
     }
     let library = adw::ShortcutsSection::new(Some(strings::shortcuts_library()));
+    library.add(item(
+        strings::shortcut_move_focus(),
+        "Left Right Up Down",
+        strings::shortcut_move_focus_pages(),
+    ));
     for (title, accelerator) in [
-        (strings::shortcut_move_focus(), "Left Right Up Down"),
-        (strings::shortcut_move_focus_screen(), "Page_Up Page_Down"),
         (strings::shortcut_first(), "Home"),
         (strings::shortcut_last(), "End"),
         (strings::shortcut_open(), "Return"),
@@ -49,17 +52,28 @@ pub fn shortcuts(edit: bool, triage: bool, delete: bool) -> adw::ShortcutsDialog
         add_state_keys(&library, delete);
     }
     let search = adw::ShortcutsSection::new(Some(strings::shortcuts_search()));
-    let here = adw::ShortcutsItem::new(strings::shortcut_search_here(), "<Control>f");
-    here.set_subtitle(strings::shortcut_search_typing());
-    search.add(here);
+    search.add(item(
+        strings::shortcut_search_here(),
+        "<Control>f",
+        strings::shortcut_search_typing(),
+    ));
     search.add(adw::ShortcutsItem::new(
         strings::shortcut_search_everywhere(),
         "<Shift><Control>f",
     ));
     let viewer = adw::ShortcutsSection::new(Some(strings::shortcuts_viewer()));
+    // Page Up and Page Down are said in words: the dialog draws them by their GDK names.
+    viewer.add(item(
+        strings::shortcut_previous(),
+        "Left",
+        strings::shortcut_page_up(),
+    ));
+    viewer.add(item(
+        strings::shortcut_next(),
+        "Right",
+        strings::shortcut_page_down(),
+    ));
     for (title, accelerator) in [
-        (strings::shortcut_previous(), "Page_Up Left"),
-        (strings::shortcut_next(), "Page_Down Right"),
         (strings::shortcut_first(), "Home"),
         (strings::shortcut_last(), "End"),
         (strings::shortcut_zoom_in(), "<Control>plus"),
@@ -101,6 +115,13 @@ pub fn shortcuts(edit: bool, triage: bool, delete: bool) -> adw::ShortcutsDialog
     dialog.add(media);
     dialog.add(general);
     dialog
+}
+
+/// A row with a line under its name.
+fn item(title: &str, accelerator: &str, subtitle: &str) -> adw::ShortcutsItem {
+    let item = adw::ShortcutsItem::new(title, accelerator);
+    item.set_subtitle(subtitle);
+    item
 }
 
 /// The two keys that act on an item's state, on a tile and in the viewer; with

@@ -16,8 +16,8 @@ The log goes to standard error, one line per event, which the app that supervise
 server keeps. The server logs starting (with the library, its ID, the socket, the
 network listener's addresses, `on` when it has none to report or `off`, and the version),
 opening and closing the network
-listener, stopping and failures; per-request logging comes with the first slice that
-needs it.
+listener, the beginning and the end of a [database upgrade](#migrations), stopping and
+failures; per-request logging comes with the first slice that needs it.
 
 ## Library directory
 
@@ -111,6 +111,11 @@ named `NNNN-slug.sql`, listed in order in `db::migrations::MIGRATIONS`. The data
   reference. Enforcement is back on before the server serves.
 - The database is put in WAL mode after migrating, so a database the server refuses is
   left as it was.
+- A database that holds a library and has migrations pending is upgraded: the server logs
+  "upgrading the library's database" before the copy and, once every migration has
+  succeeded, "the library's database is upgraded"; a new or an up-to-date database logs
+  neither. The app that supervises the server sets no time limit between the two
+  (`hoard_api::serve::Upgrade`, which knows a line by how it ends).
 - Before it applies pending migrations to a database that already holds a library (a
   version of 1 or more), the server writes a complete copy of the database to
   `backups/hoard-<NNNN>.db` in the library, `NNNN` being the version the database is at,
@@ -447,7 +452,7 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   write as `until` and the asking device (owner's choice, 2026-12-09, over deleting every
   trashed item in the request's own write, which would hold every other write for seconds
   in a large Trash). `POST /api/trash/delete` enqueues it `named`, with the items it may
-  delete in `purge_items` (migration `0022-purge-items`: `job_id` and `item_id`, the
+  delete in `purge_items` (migration `0023-purge-items`: `job_id` and `item_id`, the
   primary key, each a foreign key that deletes its row with its job or item, and an index
   on `item_id` for the items' cascade). They are a table and not a list in the payload,
   since a selection of everything can name a whole library and the payload is read whole
@@ -1156,7 +1161,10 @@ measured, and a 10-bit encode's speed is not known.
     the EXIF's (below), then XMP's `exif:DateTimeOriginal` and `photoshop:DateCreated`,
     IPTC's 2:55 with 2:60, and `xmp:CreateDate`; a part an XMP date lacks is the
     earliest, and a date without an offset is read in the commit's zone. One of XMP's or
-    IPTC's in year 1 or before is none: `0001-01-01` is written for no date.
+    IPTC's in year 1 or before is none: `0001-01-01` is written for no date. From any
+    source, EXIF and `ffprobe`'s tags included, a date outside 0001-01-02 to 9999-12-30
+    UTC is none, and the next is looked at (`fields::DATES`,
+    [data-model.md](data-model.md#fields)).
   - XMP is found in a JPEG (an APP1 segment), a PNG (an `iTXt` chunk that is not
     compressed), a WebP, a TIFF (tag 700), a HEIF or AVIF (the `meta` box's first item of
     type `application/rdf+xml`), a GIF (the application extension `XMP DataXMP` before the
@@ -1175,7 +1183,8 @@ measured, and a 10-bit encode's speed is not known.
     for each element that declares one, which could take gigabytes, and compares an
     element's attributes pairwise). What does not parse says nothing, and is never an error.
   - A photo's EXIF is read in-process with kamadak-exif: `DateTimeOriginal`, else
-    `DateTimeDigitized`, with its offset tag when present, else in the commit's zone
+    `DateTimeDigitized` (also where the first does not parse or is outside a date's
+    range), with its offset tag when present, else in the commit's zone
     (UTC without one) ([decision
     0045](../decisions/0045-a-zoneless-date-is-read-in-the-clients-zone.md)); an
     orientation of 5 to 8 swaps the width and height read. Anything else comes from
@@ -2330,7 +2339,7 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
 | `POST /api/fields` | `define_fields` | 201 with the `Field` made from `key`, `name`, `type` and, for `choice`, `choices` (names, at least one). `invalid_request` for a key the query language cannot write or that holds a control character, a built-in key, a query keyword or a sort word (`random`, `trashed`), one over 64 characters, an empty, over-long or control-character name, `choices` on another type or none on a choice, an unknown type; `name_taken` for a key or name another field has, or two choices the same ignoring case |
 | `PATCH /api/fields/{id}` | `define_fields` | Renames (`name`), changes the key (`key`) and the type (`type`), and adds (`add_choices`, names), renames (`rename_choices`, `id` and `name`) and removes (`remove_choices`, IDs) choices, all or none, applied in the order choices removed, renamed, added, then name, key, type; the `Field`. A changed key rewrites the smart collections' saved sorts that name the field, and a changed key or renamed choice their queries ([Collections](#collections)). A type that differs while any item has a value for the field, and removing a choice an item uses, are `in_use`; a choice that is not the field's, choices added to a field that is not a choice after the change, and a change that would leave a choice field with no choice are `invalid_request`; a key or name another field has is `name_taken` |
 | `DELETE /api/fields/{id}` | `define_fields` | 204; the field, its choices and every item's value for it are deleted |
-| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request. Keys are matched by `names::fold`, ignoring case and surrounding whitespace (owner's choice, 2026-12-11). A value is checked against the field's type: a string for text (one that is blank once trimmed clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist`, `album` and `source` (strings; a blank one clears; `source` takes any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). A title, artist or album is at most 1,000 characters, and a description, a source or a text field's value at most 10,000. An unknown key, a built-in key that cannot be edited, a key given twice, a value of the wrong type and a text over its bound are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
+| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request. Keys are matched by `names::fold`, ignoring case and surrounding whitespace (owner's choice, 2026-12-11). A value is checked against the field's type: a string for text (one that is blank once trimmed clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, from 0001-01-02 to 9999-12-30 UTC, both days whole, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist`, `album` and `source` (strings; a blank one clears; `source` takes any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds in a date's range, the content date). A title, artist or album is at most 1,000 characters, and a description, a source or a text field's value at most 10,000. An unknown key, a built-in key that cannot be edited, a key given twice, a value of the wrong type and a text over its bound are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
 
 - **Values.** Each custom value is a row of `item_fields` with one typed column
   ([data-model.md](data-model.md#fields)); `fields::change_item` resolves each key by fold

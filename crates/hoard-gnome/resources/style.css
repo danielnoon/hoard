@@ -79,6 +79,11 @@ entry.hoard-search-entry.empty > image.right {
   opacity: 0;
 }
 
+/* A file's picture in the list of files being added, in its kind's icon's place. */
+.hoard-row-picture {
+  border-radius: 5px;
+}
+
 /* The viewer is always dark, on a light desktop too (docs/design/gnome-screens.md, The
    viewer). libadwaita has no dark style for one page, so the page carries the dark
    palette's variables, which everything below it, its popovers included, resolves its
@@ -165,6 +170,16 @@ entry.hoard-search-entry.empty > image.right {
 .hoard-viewer-sound-art {
   background-color: #8f7ab3;
   border-radius: 12px;
+}
+
+/* A sound's cover, in the square's place. */
+.hoard-viewer-sound-cover {
+  border-radius: 12px;
+}
+
+/* Over a paused animation. */
+.hoard-viewer-play-glyph {
+  border-radius: 999px;
 }
 
 .hoard-viewer-media:focus {

@@ -507,11 +507,11 @@ A `GtkPopover` from the header's button
   Ctrl+Plus and Ctrl+Minus step through them from anywhere in the library.
 - The direction's items are listed descending first, but
   for text, which lists "A to Z" (ascending) first, as the words read. A change of tile
-  size keeps the row at the top of the view (the tile at its start); each step may move
-  it to the start of the row it is in, so steps one way and back can drift by a row.
-  Observed under Weston on 2026-12-11 at 1200 × 760 with the sidebar shown: Small 7
-  columns, Medium 5, Large 4, Extra Large 3. Tile size is also the window's: a grid
-  made by a folder tile, Back or Up takes it.
+  size keeps the tile at the top of the view (the start of its row) in view. Further
+  steps keep that same tile until the person scrolls, so steps one way and back end
+  where they began (#222). Observed under Weston on 2026-12-11 at 1200 × 760 with the
+  sidebar shown: Small 7 columns, Medium 5, Large 4, Extra Large 3. Tile size is also
+  the window's: a grid made by a folder tile, Back or Up takes it.
 - The order belongs to the place and is the core's to remember. Tile size belongs to
   the app on this computer and is in its settings.
 - Choosing an order reloads the grid from its top. The popover stays open until it is
@@ -878,7 +878,9 @@ who sees it.
   `GtkSearchBar` under the header (2), holding the entry at the window's width (3)
   and, under it, the scope switch (4). The entry and the switch are one widget each,
   moved between the header, the line above the grid and the bar as the window crosses
-  a breakpoint, so text, cursor and results carry over (2026-12-11). The button stays pressed while the bar is open.
+  a breakpoint, so text, cursor and results carry over (2026-12-11), and the focus in
+  the entry too (#310), for which the app, not the breakpoint, changes the header's
+  title. The button stays pressed while the bar is open.
   Escape, or the button, ends the search and closes the bar. Suggestions hang from the
   entry there too (5).
 
@@ -2242,8 +2244,9 @@ tells the grid shown and the viewer open when it begins, is done or fails.
 
 - **The tile dims at once**
   ([item-actions](mockups/gnome/item-actions.png) (4)), to half its opacity, and takes
-  no click, key or menu from then: the action is on its way. When the library has answered, the grid reloads
-  without the item, keeping what is on screen in place; nothing scrolls and no pill
+  no click, key or menu from then: the action is on its way. A grid made meanwhile (by
+  going away and back, or by beginning a search) shows the tile the same way. When the
+  library has answered, the grid reloads without the item, keeping what is on screen in place; nothing scrolls and no pill
   shows, since it is the user's own doing
   ([interaction.md](interaction.md#a-library-that-changes)). If the action fails the
   tile is as it was.

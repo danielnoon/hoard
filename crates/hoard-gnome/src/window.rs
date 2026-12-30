@@ -236,6 +236,8 @@ struct Content {
     scope: adw::ToggleGroup,
     /// The scope's first toggle: the name of the place the search started in.
     scope_label: gtk::Label,
+    /// The content's header, whose title is the search or, under 500 sp, the place's name.
+    header: adw::HeaderBar,
     /// The header's title widget over 500 sp.
     search_box: gtk::Box,
     /// Holds the switch at the header's start over 700 sp, and fades it in.
@@ -1034,6 +1036,15 @@ impl Content {
         let scope: &gtk::Widget = self.scope.upcast_ref();
         detach(entry);
         detach(scope);
+        // Here, not a setter of the breakpoint: that would take the entry out of the header
+        // before the width is known to have changed, so before it can be seen to have the
+        // focus, which GTK then gives to a button of the header.
+        let narrow = self.width.get() == Width::Narrow;
+        self.header.set_title_widget(Some(if narrow {
+            self.title.upcast_ref::<gtk::Widget>()
+        } else {
+            self.search_box.upcast_ref()
+        }));
         self.entry.set_hexpand(true);
         self.entry.set_width_chars(10);
         // Over 700 sp the entry is centred, as wide as its natural width of about 440 sp;
@@ -1850,6 +1861,7 @@ impl Window {
             suggestions: OnceCell::new(),
             scope: scope.clone(),
             scope_label,
+            header: content_header.clone(),
             search_box,
             scope_reveal,
             search_bar: search_bar.clone(),
@@ -2006,11 +2018,6 @@ impl Window {
         narrowest.add_setter(&split, "collapsed", Some(&true.to_value()));
         narrowest.add_setter(&split, "show-sidebar", Some(&false.to_value()));
         narrowest.add_setter(&sidebar_button, "visible", Some(&true.to_value()));
-        narrowest.add_setter(
-            &content_header,
-            "title-widget",
-            Some(&content.title.to_value()),
-        );
         narrowest.add_setter(&search_button, "visible", Some(&true.to_value()));
         // The count above a grid is shorter under 700 sp, and the search moves with the
         // width.

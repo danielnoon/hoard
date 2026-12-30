@@ -65,10 +65,13 @@ None: each issue says what is right.
 
 ## State
 
-Approved by the owner, 2026-12-29.
+Approved by the owner, 2026-12-29. Built, and every check seen or tested.
 
-Steps 1, 3 and 4 are built with their tests (641 pass); none is seen under Weston yet.
+Step 2 is not the `map` handler. The focus was lost because the narrowest breakpoint's
+setter took the entry out of the header before `Content::set_width` ran; the app now
+sets the header's title itself, in `arrange`. The entry then takes the focus at once, so
+`focus_entry` is unchanged. Seen under headless Weston (scratch hooks, not committed).
 
 ## Next step
 
-Step 2, then the Weston checks, then step 5.
+The orchestrator's: check and review.

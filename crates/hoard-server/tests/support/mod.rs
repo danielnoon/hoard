@@ -187,6 +187,34 @@ impl TestServer {
         request(&self.socket, Method::GET, path, None).await
     }
 
+    /// Asserts that the range of items at `path` is answered with `only=ids` as exactly
+    /// its total, offset, snapshot and item IDs in order; answers the range of items.
+    pub async fn ids_are_the_ranges(&self, path: &str) -> serde_json::Value {
+        let and = if path.contains('?') { '&' } else { '?' };
+        let range = self.get(path).await;
+        assert_eq!(range.status, 200, "{path}: {range:?}");
+        let ids = self.get(&format!("{path}{and}only=ids")).await;
+        assert_eq!(ids.status, 200, "{path}: {ids:?}");
+        let range = range.json();
+        let wanted: Vec<&serde_json::Value> = range["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| &item["id"])
+            .collect();
+        assert_eq!(
+            ids.json(),
+            serde_json::json!({
+                "total": range["total"],
+                "offset": range["offset"],
+                "until": range["until"],
+                "ids": wanted,
+            }),
+            "{path}"
+        );
+        range
+    }
+
     /// Stores `bytes` as the thumbnail of `blob` at `size`.
     pub fn write_thumbnail(
         &self,

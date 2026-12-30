@@ -18,8 +18,8 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use hoard_api::{SearchScope, Sort};
 use hoard_api::{GridAnswer, GridRange};
+use hoard_api::{SearchScope, Sort};
 use hoard_server::collections;
 use hoard_server::db::Database;
 use hoard_server::items::Actor;

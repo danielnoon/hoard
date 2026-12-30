@@ -150,7 +150,7 @@ mod tests {
         assert_eq!(owner.name, "Owner");
         assert_eq!(owner.role, Role::Admin);
         assert!(owner.owner);
-        assert!(!owner.sensitive_granted);
+        assert!(owner.sensitive_granted);
         assert_eq!(super::owner(&connection).unwrap(), *owner);
     }
 
@@ -268,6 +268,11 @@ mod tests {
                 Err(Error::Permanent(_))
             ));
         }
+        let withdraw = UserChange {
+            sensitive_granted: Some(false),
+            ..UserChange::default()
+        };
+        assert!(!change(&tx, owner.id, &withdraw).unwrap().sensitive_granted);
         let changed = change(
             &tx,
             owner.id,

@@ -49,6 +49,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0018-refused-items"),
     migration!("0019-originals"),
     migration!("0020-item-album"),
+    migration!("0021-owner-sees-sensitive"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own
@@ -747,6 +748,31 @@ mod tests {
         assert_eq!(MIGRATIONS[19].name, "0020-item-album");
         migrate(&mut connection, &MIGRATIONS[..19]).unwrap();
         connection
+    }
+
+    #[test]
+    fn the_owner_alone_is_granted_sensitive_items_and_only_once() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        assert_eq!(MIGRATIONS[20].name, "0021-owner-sees-sensitive");
+        migrate(&mut connection, &MIGRATIONS[..20]).unwrap();
+        connection
+            .execute_batch("INSERT INTO users (name, role, created_at) VALUES ('Sam', 'admin', 1);")
+            .unwrap();
+        let granted = |connection: &Connection| {
+            rows(
+                connection,
+                "SELECT name FROM users WHERE sensitive_granted = 1",
+            )
+        };
+        assert!(granted(&connection).is_empty());
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        assert_eq!(granted(&connection), ["Owner"]);
+        // Withdrawn, it stays so when the library is opened again.
+        connection
+            .execute("UPDATE users SET sensitive_granted = 0", [])
+            .unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        assert!(granted(&connection).is_empty());
     }
 
     #[test]

@@ -119,8 +119,8 @@ only and is not bounded by the snapshot.
 
 Approved by the owner, 2026-12-29.
 
-Nothing is built yet.
+Steps 1 to 4 are built, with the server's tests; `cargo test -p hoard-server` passed.
 
 ## Next step
 
-Step 1 of the plan.
+Step 5 (core and developer client), its tests, then the documents and OpenAPI (step 7).

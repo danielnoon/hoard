@@ -9,11 +9,11 @@ Slideshow Options is open to whoever watches a show. When the show is a saved on
 
 ## Decision
 
-The owner chose, against the recommendation, that a change made while a saved slideshow plays is that playing's alone. It is not written to the slideshow and not to the app's own settings. A saved slideshow is changed on its page, or by Save Slideshow… from the show, which offers to replace it.
+The owner chose, against the recommendation, that a change made while a saved slideshow plays is that playing's alone. It is not written to the slideshow and not to the app's own settings. A saved slideshow is changed on its page. Save Slideshow… from that show makes another slideshow, under another name.
 
 ## Consequences
 
 - Everybody, whatever their role, can slow down, shuffle or mute a saved show without changing it for anybody else.
 - Playing a saved slideshow never changes it by accident.
-- Keeping a change takes a step: Save Slideshow… and Replace, or the page.
+- Keeping a change takes a step: making it again on the slideshow's page.
 - The app's own slideshow settings are left as they were by a saved show.

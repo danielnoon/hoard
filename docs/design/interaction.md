@@ -1046,8 +1046,8 @@ and the core is in [server.md](server.md#slideshows) and
     files the selected items into a new collection of the slideshow's name, at the
     top level, and the slideshow plays that collection. The app says so before it
     saves. It needs the rights to make a collection and to file into it as well.
-  - A name that a slideshow already has offers to replace that slideshow, and does
-    so only when the person says so.
+  - A name that a slideshow already has is refused: saving never replaces a
+    slideshow.
 - **The list** is flat and in order of name, with the other places of the app. It
   shows while the library has a slideshow.
 - **Opening one shows its page**: what it plays, with the first items of it as it
@@ -1060,12 +1060,12 @@ and the core is in [server.md](server.md#slideshows) and
 - **A change while it plays is that playing's alone**
   ([0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)):
   the settings changed in a show do not alter the saved slideshow, for anyone, and
-  are not kept as the device's last either. Saving from that show, under the same
-  name, is how such a change is kept.
+  are not kept as the device's last either. Such a change is kept by making it on
+  the slideshow's page; saving from that show makes another slideshow.
 - **Changing one** is done on its page, by someone who may manage slideshows: the
-  order and each setting, every change saving itself as edits do everywhere. Its
-  source is not changed there: another source is another show, saved under the
-  same name to replace it.
+  source, the order and each setting, every change saving itself as edits do
+  everywhere. The source is chosen from the places, the tags, the collections and a
+  search that is typed.
 - **Renaming and deleting** are in its menu. Deleting asks first, has no undo, and
   deletes the slideshow alone: what it played stays.
 - **A source that is gone** (its tag or collection was deleted), or a search whose
@@ -1969,7 +1969,7 @@ For [a saved slideshow](#a-saved-slideshow) (GNOME M3; designed, not built,
 - Commands that answer once the library has, saying why when they failed (no
   answer; the role; a name taken; a name not valid; the slideshow or what it names
   gone; as many slideshows as the library holds): save the show that plays under a
-  name, replacing or not, making a collection of a selection first; change the
+  name, making a collection of a selection first; change the source, the
   order or a setting; rename; delete.
 - A show made from a saved slideshow, which begins with its order and settings.
   Changes to that show's settings stay in the show.

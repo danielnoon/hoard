@@ -3457,6 +3457,7 @@ play", "Nothing to Play", "“Hands” holds no items", "There is nothing here t
 Pictures: [slideshows-sidebar](mockups/gnome/slideshows-sidebar.png),
 [slideshows-save](mockups/gnome/slideshows-save.png),
 [slideshows-one](mockups/gnome/slideshows-one.png),
+[slideshows-source](mockups/gnome/slideshows-source.png),
 [slideshows-states](mockups/gnome/slideshows-states.png),
 [slideshows-narrow](mockups/gnome/slideshows-narrow.png). Designed by
 `design-gnome-saved-slideshows` on 2026-12-29 and not built
@@ -3509,7 +3510,7 @@ the page; the show pauses while the dialog is open, as under any dialog.
 
 | Part | Is |
 |---|---|
-| Name | An `AdwEntryRow`, "Name", where the focus starts, its text selected. It starts as the name of what plays: the place's, the tag's or the collection's; the query for a search; "Selection" for a selection; the slideshow's own when a saved one plays |
+| Name | An `AdwEntryRow`, "Name", where the focus starts, its text selected. It starts as the name of what plays: the place's, the tag's or the collection's; the query for a search; "Selection" for a selection |
 | What is saved (3) | A line under it, dimmed: "Plays “Reference”, shuffled", "Plays the search “kind:video rating:>=4” in All, by Date Taken", "Plays the Inbox". The order is named only when it is not the source's own |
 | Buttons | "Cancel" (Escape) and the suggested "Save" (Enter), unavailable while the name is empty or only spaces |
 
@@ -3520,16 +3521,16 @@ the page; the show pauses while the dialog is open, as under any dialog.
   make a collection or file into one, Save Slideshow… is unavailable while a
   selection plays, with the tooltip "Saving a selection makes a collection, which you
   can't do in this library".
-- **A name a slideshow already has** (5): a line in the warning colour appears under
-  the entry as it is typed, "There is already a slideshow called “Evening wall”.
-  Saving replaces it", and the button reads "Replace" in the `destructive` style.
-  Replacing keeps the slideshow and gives it this show's source, order and settings.
-  When a saved slideshow plays, the name starts as its own, so the dialog opens this
-  way: that is how a change made while playing is kept.
+- **A name a slideshow already has** is refused (5): a line in the error colour
+  under the entry says "There is already a slideshow called “Evening wall”", the
+  entry takes the `error` style until it is edited, and the dialog stays. Nothing
+  here replaces a slideshow (owner, 2026-12-29). When a saved slideshow plays, Save
+  Slideshow… saves another one: the saved one is changed on
+  [its page](#a-slideshows-page).
 - **Save** puts an `AdwSpinner` in the button until the library has answered. Then
   the dialog closes, the show goes on, its header's title is the slideshow's name,
   and a toast on the page says "Slideshow saved" for five seconds.
-- **A refusal** shows under the entry and the dialog stays: the reason for a name
+- **Any other refusal** shows there too and the dialog stays: the reason for a name
   that is not valid; "There is already a collection called “Selection”" when a
   selection's collection cannot be made, which another name mends; "This library
   holds as many slideshows as it can"; "Couldn't save the slideshow. The library
@@ -3574,8 +3575,8 @@ Ctrl+F do nothing here; Shift+Ctrl+F searches everywhere, as from any place.
   Under the row, in the same card, a strip of the first seven items' thumbnails in
   the order it will play (4), or as many as there are. The row and the strip go to
   the source's own place, as a visit; a search's goes to that search.
-  The source is not changed here: playing something else and saving it under this
-  name replaces it.
+  For someone who may manage slideshows the row ends with a flat button, "Change…"
+  (7), which opens [the chooser of what it plays](#choosing-what-a-slideshow-plays).
 - **Playing** (5): the rows of [Slideshow Options](#slideshow-options) with the
   same widgets and values, but that Order takes Shuffle's place:
 
@@ -3606,6 +3607,46 @@ Ctrl+F do nothing here; Shift+Ctrl+F searches everywhere, as from any place.
   device shows in place, and the count and the strip are read again when the source's
   grid may have changed and the page is shown.
 
+#### Choosing what a slideshow plays
+
+([slideshows-source](mockups/gnome/slideshows-source.png)) "Change…" on the Plays
+row opens an `AdwDialog`, 420 sp wide and 560 sp high at most, an
+`AdwNavigationView` of two pages
+([decision 0196](../decisions/0196-a-saved-slideshows-source-is-a-reference.md)).
+
+**Its first page** (1) has the header "Cancel" (Escape), the title "Plays" and a
+suggested "Change", and one boxed list of five rows, each with a radio button at
+its start; the row of the present source is picked when it opens:
+
+| Row | Is |
+|---|---|
+| All | The whole library |
+| Inbox | |
+| Tag (2) | Its second line is the tag picked, with its path, or "None chosen". Picking the row, and pressing it again, pushes the page that picks one |
+| Collection | The same, for a collection |
+| Search (3) | While picked, an `AdwEntryRow` "Search" follows it in the list, with the query, checked as it is typed and completed as [the search entry](#the-search-entry) completes one. Under the list, dimmed: "Searches in All", or "Searches in “Reference”" when the slideshow's search has that scope, which is kept |
+
+- **The page that picks a tag** (4) has a back button, the title "Tag", a
+  `GtkSearchEntry` ("Search tags") where the focus starts, and the tree of tags as
+  [the Tags page](#tags) lists it, narrowed flat by typing as the collections'
+  chooser is. A click, or Enter, on a tag picks it and goes back.
+- **The page that picks a collection** is [the chooser](#the-chooser)'s list in the
+  same place, titled "Collection", with smart collections in it as for a soundtrack
+  and no New Collection….
+- **Change** is unavailable until what is picked differs from the present source
+  and is whole: a tag or a collection chosen, a query that is not empty and has no
+  mistakes. A query's first mistake shows under the entry as it does under the
+  search entry. It puts an `AdwSpinner` in the button until the library has
+  answered, then the dialog closes and the page shows the new source, its count and
+  its strip. A refusal shows in a line at the foot of the page and the dialog stays:
+  "The tag was deleted", "The collection was deleted", "Couldn't change the
+  slideshow. The library didn't answer".
+- **The order is kept.** Sorted by a field the new source cannot be sorted by, it
+  becomes As in Its Source, and the page shows that.
+- A search with another scope than All is made by saving a show of that search; here
+  a new search is in All.
+- In a narrow window the dialog is a sheet from the bottom.
+
 #### Renaming and deleting a slideshow
 
 - **Rename…** (F2) opens the dialog of [New Collection](#making-a-collection) with
@@ -3632,7 +3673,7 @@ Ctrl+F do nothing here; Shift+Ctrl+F searches everywhere, as from any place.
 |---|---|
 | Loading, for more than a second | An `AdwSpinner` in the body's place |
 | It cannot be read | An `AdwStatusPage`, `dialog-warning-symbolic`, "Couldn't Load the Slideshow", the reason, and "Try Again" |
-| Its source is gone (1) | The source's row holds `dialog-warning-symbolic` and "Nothing to play", with "The collection it played was deleted" or "The tag it played was deleted" under it, and no strip. Play is unavailable. The other rows work |
+| Its source is gone (1) | The source's row holds `dialog-warning-symbolic` and "Nothing to play", with "The collection it played was deleted" or "The tag it played was deleted" under it, and no strip. Play is unavailable. The other rows work, and Change… gives it a source again |
 | Its search has mistakes now (2) | The row holds the query, with "This search no longer works" under it, and no strip; the row still goes to the search, which says what is wrong. Play is unavailable |
 | Its source has no items (3) | The row as always, "Collection · No items", and in the strip's place the dimmed line "Nothing to play yet". Play is unavailable |
 | The count is not yet known | The row's second line ends "· …" |
@@ -3643,7 +3684,7 @@ Ctrl+F do nothing here; Shift+Ctrl+F searches everywhere, as from any place.
 the page as over a grid, and choosing a slideshow puts it away. The page's groups
 take the window's width with 12 sp at each side (1); the strip shows as many
 thumbnails as fit at 64 sp each. Under 500 sp Play is its icon. The Save dialog (2)
-is a sheet from the bottom.
+and the chooser of what it plays are sheets from the bottom.
 
 #### Starting copy of saved slideshows
 
@@ -3652,14 +3693,16 @@ Slideshow", "Name", "Selection", "Plays “Reference”", "Plays “Reference”
 "Plays the search “kind:video” in All, by Date Taken", "Plays the Inbox", "The 12
 selected items will be put in a new collection, “Selection”, which the slideshow
 plays", "Saving a selection makes a collection, which you can't do in this library",
-"There is already a slideshow called “Evening wall”. Saving replaces it", "Save",
-"Replace", "Cancel", "Slideshow saved", "There is already a collection called
+"There is already a slideshow called “Evening wall”", "Save", "Cancel", "Slideshow saved", "There is already a collection called
 “Selection”", "This library holds as many slideshows as it can", "Couldn't save the
 slideshow. The library didn't answer", "The collection “Selection” was made, but the
 slideshow couldn't be saved", "Play", "Slideshow Menu", "Plays", "Collection · 1204
 items", "Tag · 86 items", "Search in All · 312 items", "Inbox · 12 items", "All ·
 5210 items", "Playing", "Order", "As in Its Source", "Shuffled", "Sorted", "Sort
-By", "Direction", "Couldn't change the slideshow", "Rename Slideshow", "Rename",
+By", "Direction", "Change…", "Plays", "Change", "All", "Inbox", "Tag", "Collection",
+"Search", "None chosen", "Searches in All", "Searches in “Reference”", "Search
+tags", "The tag was deleted", "The collection was deleted", "Couldn't change the
+slideshow. The library didn't answer", "Couldn't change the slideshow", "Rename Slideshow", "Rename",
 "Delete “Evening wall”?", "Only the slideshow is deleted. What it plays stays in the
 library. This can't be undone.", "Delete", "Couldn't rename the slideshow",
 "Couldn't delete the slideshow", "Couldn't Load the Slideshow", "Try Again",

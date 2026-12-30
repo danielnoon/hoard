@@ -767,20 +767,28 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>Save Slideshow: the name, which starts as the name of what plays, with its text selected. Cancel and Save.</li>
   <li>What is saved, in words: the source, and the order when it is not the source's own.</li>
   <li>A selection has nothing to refer to, so saving puts its items in a new collection of the same name, which the slideshow plays.</li>
-  <li>A name a slideshow already has: the line says so and Save becomes Replace. When a saved slideshow plays the dialog opens this way, which is how a change made while playing is kept.</li></ol>
+  <li>A name a slideshow already has is refused, and the dialog stays for another name. Nothing here replaces a slideshow: a saved one is changed on its page.</li></ol>
 </section>
 <section><h3>GNOME: A saved slideshow&#x27;s page<small>gnome/slideshows-one.html</small></h3>
 <div class="pic"><img src="gnome/slideshows-one.png" alt="GNOME: A saved slideshow&#x27;s page" loading="lazy"></div>
 <ol><li>Play (F5) plays it, fullscreen as any show. A double-click on its row in the sidebar does the same without stopping here.</li>
   <li>The slideshow's menu, for someone who may manage slideshows: Rename… (F2), and Delete… in a section of its own.</li>
-  <li>Plays: the source, what it is and how many items it has now. The row goes to the source's own place. The source is not changed here.</li>
+  <li>Plays: the source, what it is and how many items it has now. The row goes to the source's own place.</li>
   <li>The first seven items in the order it will play.</li>
   <li>Playing: Order, then the rows of Slideshow Options. Each change saves itself; for someone who may not manage slideshows the rows are read only.</li>
-  <li>Sort By and Direction show only while Order is Sorted.</li></ol>
+  <li>Sort By and Direction show only while Order is Sorted.</li>
+  <li>Change… opens the chooser of what it plays, for someone who may manage slideshows.</li></ol>
+</section>
+<section><h3>GNOME: Choosing what a saved slideshow plays<small>gnome/slideshows-source.html</small></h3>
+<div class="pic"><img src="gnome/slideshows-source.png" alt="GNOME: Choosing what a saved slideshow plays" loading="lazy"></div>
+<ol><li>Plays: All, Inbox, a tag, a collection or a search, the present source picked. Change is unavailable until the choice differs and is whole.</li>
+  <li>Picking Tag or Collection pushes a page: the tree of tags with a search entry, or the collections' chooser with smart collections in it. A click picks one and goes back.</li>
+  <li>Search shows an entry for the query, checked and completed as the search entry is. A search made here is in All; one saved with a scope keeps it.</li>
+  <li>The page that picks a tag.</li></ol>
 </section>
 <section><h3>GNOME: States of a saved slideshow<small>gnome/slideshows-states.html</small></h3>
 <div class="pic"><img src="gnome/slideshows-states.png" alt="GNOME: States of a saved slideshow" loading="lazy"></div>
-<ol><li>The tag or the collection it played was deleted: the slideshow stays, with nothing to play, and Play is unavailable. Saving a show under its name gives it a source again.</li>
+<ol><li>The tag or the collection it played was deleted: the slideshow stays, with nothing to play, and Play is unavailable. Change… gives it a source again.</li>
   <li>A search, or a smart collection's query, that no longer works: the row still goes to the search, which says what is wrong. Play is unavailable.</li>
   <li>A source with no items: Play is unavailable until it has some.</li>
   <li>Delete… asks, since it cannot be undone. Only the slideshow goes; what it plays stays in the library.</li></ol>

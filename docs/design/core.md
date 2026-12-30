@@ -2346,11 +2346,16 @@ impl SavedSlideshowModel {
     /// A grid of what it plays, in its order (shuffled: the source's own), for the
     /// first items and the count. `None` with no source or a broken one.
     pub fn plays(&self) -> Option<Arc<GridModel>>;
+    /// The tag and the collection are picked from `tag_list`, `tag_search` and
+    /// `collection_tree_with_smart`; a search is in All, or keeps the scope it has.
+    pub async fn set_source(&self, source: SourceChoice) -> Result<(), SlideshowError>;
     pub async fn set_order(&self, order: SlideshowOrder) -> Result<(), SlideshowError>;
     pub async fn set_playing(&self, settings: SlideshowSettings, transition: Transition)
         -> Result<(), SlideshowError>;
     pub async fn set_soundtrack(&self, collection: Option<i64>) -> Result<(), SlideshowError>;
 }
+
+pub enum SourceChoice { All, Inbox, Tag { id: i64 }, Collection { id: i64 }, Search { text: String } }
 
 /// What saving the show that plays would save.
 pub enum Saveable {
@@ -2365,18 +2370,19 @@ impl SlideshowModel {
     pub fn saveable(&self) -> Saveable;
     /// The saved slideshow this show plays, or was last saved as.
     pub fn saved(&self) -> Option<SlideshowEntry>;
-    /// Saves the show under `name`, with the settings it has now. `replace`: the
-    /// slideshow of that name takes it. A selection is filed into a new top-level
-    /// collection of that name first.
-    pub async fn save(&self, name: String, transition: Transition, replace: bool)
+    /// Saves the show under `name`, with the settings it has now. A selection is
+    /// filed into a new top-level collection of that name first.
+    pub async fn save(&self, name: String, transition: Transition)
         -> Result<SlideshowEntry, SlideshowError>;
 }
 
 pub enum SlideshowError {
     NoAnswer,
     NotAllowed,
-    /// A slideshow has the name: the app offers to replace it.
-    NameTaken { id: i64 },
+    /// A slideshow has the name.
+    NameTaken,
+    /// A search's query has mistakes.
+    InvalidQuery,
     InvalidName,
     /// A selection's collection could not be made under the name.
     CollectionNameTaken,
@@ -2412,8 +2418,7 @@ pub enum SlideshowError {
   otherwise. A show of a selection files what it named
   ([Collections](#collections), `file`) into the collection it makes, and is then a
   show of that collection as far as saving goes: saved again, it is a reference.
-  `allowed` is whether the person may make a collection and file into it. `save`
-  with a name taken and `replace` false answers `NameTaken`.
+  `allowed` is whether the person may make a collection and file into it.
 - **In the developer client:** `hoard-dev slideshows`, `slideshow <id>`,
   `slideshow-save` (its body as JSON), `slideshow-change <id>` (JSON) and
   `slideshow-delete <id>`.

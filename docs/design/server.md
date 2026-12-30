@@ -2609,9 +2609,9 @@ Playing one asks nothing more: its source is read as a grid or a search is
 | Operation | Requires | Answers |
 |---|---|---|
 | `GET /api/slideshows` | `view` | Every slideshow, as `Slideshow`s, in order of name (`hoard_sort_key`, ties by ID). The list is whole: a library holds at most `hoard_api::SLIDESHOWS` (500) |
-| `POST /api/slideshows` | `manage_slideshows` | 201 with the `Slideshow` made from `name`, `source`, and `order`, `playing` and `soundtrack` where given (their defaults otherwise). With `replace`, a slideshow's ID, that slideshow takes all of these instead and 200 answers it |
+| `POST /api/slideshows` | `manage_slideshows` | 201 with the `Slideshow` made from `name`, `source`, and `order`, `playing` and `soundtrack` where given (their defaults otherwise) |
 | `GET /api/slideshows/{id}` | `view` | The `Slideshow` |
-| `PATCH /api/slideshows/{id}` | `manage_slideshows` | Changes `name`, `order`, any member of `playing`, and `soundtrack` (an ID, or null for none), all or none; the `Slideshow`. It takes no `source` |
+| `PATCH /api/slideshows/{id}` | `manage_slideshows` | Changes `name`, `source`, `order`, any member of `playing`, and `soundtrack` (an ID, or null for none), all or none; the `Slideshow`. A `source` given with no `order` keeps the order, but that an order by a field the new source does not sort by becomes `"source"` |
 | `DELETE /api/slideshows/{id}` | `manage_slideshows` | 204; the slideshow alone is deleted |
 
 **A `Slideshow`** is its `id` (an integer, never given again), `name`, `source`,
@@ -2628,16 +2628,14 @@ Playing one asks nothing more: its source is read as a grid or a search is
 
 - **Names.** Unique among slideshows as `names::fold` compares them, trimmed, not
   empty, at most 128 characters, no control characters; `/` is allowed, since no
-  query names a slideshow. A name another slideshow has is `name_taken`; with
-  `replace` naming that slideshow it is not.
+  query names a slideshow. A name another slideshow has is `name_taken`.
 - **What is checked when it is given.** A tag or a collection that is not there, the
   Trash as a place or a scope, a sort refused as a smart collection's is, a value of
   `playing` out of its range, and a body that does not parse are `invalid_request`.
   A search's query is checked as a smart collection's is: `invalid_query` with its
   mistakes, and over 4096 bytes `invalid_request`. A soundtrack that is no
   collection is `invalid_request`. `POST` in a library that holds
-  `hoard_api::SLIDESHOWS` is `too_many_slideshows` (409), a new code; `replace`
-  naming no slideshow is `not_found`.
+  `hoard_api::SLIDESHOWS` is `too_many_slideshows` (409), a new code.
 - **The table** is `slideshows`: the name and its folded key (unique), the source as
   a kind with a tag's ID, a collection's ID, a place, and a query with its scope,
   the order, the five values of `playing`, the soundtrack's collection, and who

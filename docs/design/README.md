@@ -45,7 +45,8 @@ screens are [gnome-screens.md](gnome-screens.md), approved on 2026-12-08, with i
 [an item's pages](gnome-screens.md#an-items-pages), [versions](gnome-screens.md#versions)
 and [attachments](gnome-screens.md#attachments) approved on 2026-12-28 and
 [its editor](gnome-screens.md#editing-a-picture) approved on 2026-12-28 and
-[playing a slideshow](gnome-screens.md#a-slideshow) on 2026-12-29, and the
+[playing a slideshow](gnome-screens.md#a-slideshow) and
+[saved slideshows](gnome-screens.md#saved-slideshows) on 2026-12-29, and the
 Android app's are [android-screens.md](android-screens.md), approved on 2026-12-09, and the
 Windows app's are [windows-screens.md](windows-screens.md), approved on 2026-12-24; the mockups' format
 is [decision 0023](../decisions/0023-mockups-are-html-rendered-to-png.md). A platform adapter

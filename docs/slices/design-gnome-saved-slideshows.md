@@ -122,8 +122,6 @@ Choices made while writing, put to the owner with the draft (2026-12-29):
 
 - Enter on a slideshow's row shows its page; only a double-click, F5 and Play
   Slideshow play.
-- The source is not changed on the page: playing something else and saving it under
-  the same name replaces it ("Replace").
 - The Slideshows section is absent while the library has none, and has no plus.
 - A library holds at most 500 slideshows; a name is at most 128 characters.
 - The page's Order row is As in Its Source, Shuffled or Sorted, with Sort By and
@@ -131,6 +129,13 @@ Choices made while writing, put to the owner with the draft (2026-12-29):
 - Changes on the page save themselves; someone who may not manage slideshows reads.
 - After a deletion the app shows All.
 - The transition is saved with the slideshow.
+
+The owner's answers to the draft, 2026-12-29: approved as drawn, with one change.
+The source is changed on the slideshow's page with a chooser (over the draft's
+replacing by saving under the same name), and a name a slideshow has is refused:
+nothing replaces a slideshow. The other choices above stay.
+The chooser (`slideshows-source`) was drawn after that answer and sent to the
+owner; it has not been approved on its own.
 
 ## State
 
@@ -141,4 +146,4 @@ build slices. Not yet approved as a design or reviewed.
 
 ## Next step
 
-Step 7 of the plan: the owner's review of the draft.
+Step 8 of the plan: `finish-slice`.

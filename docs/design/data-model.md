@@ -321,7 +321,7 @@ Designed by `design-gnome-saved-slideshows` on 2026-12-29 and not built
   A search's text follows the names in it as a smart collection's query does, and so
   does a sort's key. When the tag or the collection is deleted, as a source or as a
   search's scope, the slideshow stays and has no source: it plays nothing until it
-  is saved again. A search whose query has mistakes now plays nothing until the
+  is given another source. A search whose query has mistakes now plays nothing until the
   query is mended.
 - **The order** is the source's own (a place's and a tag's newest first, a regular
   collection's own order, a smart collection's saved sort, a search's default),

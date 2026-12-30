@@ -528,13 +528,13 @@ Built from `design-gnome-slideshow-playing`
 Built from `design-gnome-saved-slideshows`
 ([data-model.md](design/data-model.md#slideshows),
 [interaction.md](design/interaction.md#a-saved-slideshow),
-[gnome-screens.md](design/gnome-screens.md#saved-slideshows)). A saved slideshow of
-one view:
+[gnome-screens.md](design/gnome-screens.md#saved-slideshows)), approved on
+2026-12-29. A saved slideshow of one view:
 
 - [ ] `save-slideshows` (medium): [server.md](design/server.md#slideshows)'s table
   and its five operations, the capability `manage_slideshows` in the bundles and in
   `GET /api/me`, the names' rules, the checks and refusals with `too_many_slideshows`,
-  `replace`, and the notice `slideshows_changed`; the core's calls and `hoard-dev`'s
+  and the notice `slideshows_changed`; the core's calls and `hoard-dev`'s
   commands for them.
 - [ ] `slideshow-sources` (large; after `save-slideshows`): what a slideshow names
   followed through the library: `source_name` and `source_broken`, a deleted tag or
@@ -547,18 +547,18 @@ one view:
   changes shown at once and put back, renaming and deleting, and
   `slideshow_of_saved` with settings that are that show's alone.
 - [ ] `vm-save-slideshow` (medium; after `vm-saved-slideshows` and `vm-soundtrack`):
-  `saveable` and `save` for each kind of show, replacing, and a selection saved
+  `saveable` and `save` for each kind of show, and a selection saved
   through a collection it makes, with the failure that leaves the collection.
 - [ ] `gnome-slideshows-list` (medium; after `vm-saved-slideshows` and
   `gnome-slideshow-start`): the sidebar's Slideshows section, a row's menu, the
   double-click and F5 that play, Rename… and Delete…, and what follows a deletion.
 - [ ] `gnome-saved-slideshow-page` (medium; after `gnome-slideshows-list` and
   `gnome-soundtrack`): a slideshow's page with its header, Plays and its strip,
-  Playing and its changes, read only for someone who may not manage slideshows, its
-  states, the narrow window, and the place kept for the next launch and in Back.
+  Playing and its changes, the chooser of what it plays, read only for someone who
+  may not manage slideshows, its states, the narrow window, and the place kept for the next launch and in Back.
 - [ ] `gnome-save-slideshow` (medium; after `gnome-saved-slideshow-page` and
   `vm-save-slideshow`): Save Slideshow… in Slideshow Options and its dialog, a
-  selection's collection, Replace, the refusals and the toast.
+  selection's collection, the refusals and the toast.
 
 What needs no such design:
 
